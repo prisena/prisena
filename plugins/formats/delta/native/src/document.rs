@@ -824,7 +824,16 @@ pub(super) fn history(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterF
     Ok(p)
 }
 
-pub(super) fn files(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
+/// A held data file's footer link, by its active ordinal; none for a file
+/// this Open does not hold.
+pub(super) type Footer<'a> = &'a dyn Fn(usize) -> Option<Value>;
+const NOT_HELD: &str = "Not held by this Open";
+
+pub(super) fn files(
+    i: &DeltaInspection,
+    offset: u32,
+    footer: Footer<'_>,
+) -> Result<Page, AdapterFailure> {
     let offset = start(offset, i.active_files.len(), "delta-files")?;
     let rows = i
         .active_files
@@ -843,6 +852,7 @@ pub(super) fn files(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFai
                     .map_or_else(|| Value::absent("not declared"), number_cell),
                 Value::boolean(f.deletion_vector.is_some()),
                 Value::count(f.partition_values.len() as u64),
+                footer(n).unwrap_or_else(|| Value::absent(NOT_HELD)),
             ]
         })
         .collect();
@@ -861,6 +871,7 @@ pub(super) fn files(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFai
                 column("records", "Declared physical records", ValueKind::Number),
                 column("dv", "DV declaration", ValueKind::Boolean),
                 column("partitions", "Partition values", ValueKind::Number),
+                column("footer", "Footer", ValueKind::Link),
             ],
             rows,
             offset,
@@ -892,7 +903,11 @@ pub(super) fn file_outline(
     ))
 }
 
-pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFailure> {
+pub(super) fn file(
+    i: &DeltaInspection,
+    ordinal: u32,
+    footer: Footer<'_>,
+) -> Result<Page, AdapterFailure> {
     let f = i
         .active_files
         .get(ordinal as usize)
@@ -956,6 +971,16 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
                         |s| byte_value(s.len() as u64),
                     ),
                 ),
+                // The declared statistics as captured, beside their size
+                // rather than on the page's bar.
+                key(
+                    "Stats string",
+                    if f.stats_raw.is_some() {
+                        link(raw_descriptor("stats", 0, Some(ordinal), None))
+                    } else {
+                        Value::absent("not declared")
+                    },
+                ),
             ],
             false,
             BlockProvenance::SourceArtifact,
@@ -1002,6 +1027,8 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
     );
     p.kind = Some("Data file".into());
     p.breadcrumbs = file_trail(ordinal);
+    // A held file's footer is its first way on, as on the landing page.
+    p.actions.extend(footer(ordinal as usize));
     p.actions.push(checkpoint::origin(&f.origin));
     p.actions.push(state::file_fields_link(ordinal));
     if f.deletion_vector.is_some() {
@@ -1010,10 +1037,6 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
                 file: ordinal,
                 offset: 0,
             })));
-    }
-    if f.stats_raw.is_some() {
-        p.actions
-            .push(link(raw_descriptor("stats", 0, Some(ordinal), None)));
     }
     draw_cards(&mut p, DATA_FILE);
     Ok(p)

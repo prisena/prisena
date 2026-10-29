@@ -90,7 +90,11 @@ Their pages come from the shared `prisena-parquet-footer-document` leaf
 ([ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)):
 the data file, its physical schema, its Row Groups, each Row Group and each
 Column Chunk, in the Parquet page grammar, every request paid from the
-plugin's own original P.
+plugin's own original P. Every held data file opens its footer from the
+listing that names it and from its own page, and the footer's data file page
+leads back through the navigator's `member_links`: Delta's to the Add's file
+page, Paimon's to the file's rows and its manifest entry's page, Hudi's to a
+COW slice's rows and page or a MOR member's associations window.
 Logical table Preview/read-only SQL and independent standalone plugins retain
 their separate contracts. These limits require catalog/refusal/recovery and
 native qualification; no new acceptance is implied by the source change.

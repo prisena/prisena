@@ -738,10 +738,25 @@ impl DeltaFunctions for DeltaAdapter {
             let (nodes, more) = document::file_outline(&session.inspection, own.offset)?;
             return Ok(result(encode_outline_children(nodes, more)?));
         }
+        // A file the Open holds for rows opens its footer, as the landing
+        // page's held file does (D21).
+        let held = |active: usize| -> Option<prisena_model::document::Value> {
+            let row_source::RowSources::Bound(bound) = &session.row_sources else {
+                return None;
+            };
+            (self.row_source_policy.normal_profile()
+                && bound.adds.iter().any(|add| add.active_index == active))
+            .then_some(())?;
+            checked_rows::footer_inspection::navigation(
+                u32::try_from(active).ok()?,
+                &session.source_revision,
+            )
+            .ok()
+        };
         let page = match own.file {
-            Some(file) if own.offset == 0 => document::file(&session.inspection, file)?,
+            Some(file) if own.offset == 0 => document::file(&session.inspection, file, &held)?,
             Some(_) => return Err(AdapterFailure::new("invalidRequest", "delta-file")),
-            None => document::files(&session.inspection, own.offset)?,
+            None => document::files(&session.inspection, own.offset, &held)?,
         };
         Ok(result(encode_document_page(page)?))
     }

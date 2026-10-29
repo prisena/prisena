@@ -52,7 +52,7 @@ The callback admits one P on its actual Task. A pool without room is
 | P and read controls | `QueryPlanningOwner::control_bytes` and `QueryTableReads::control_bytes` |
 | Required verification | twice the source's `required_verification_attempt_bytes`: one remembered failure overlapping the final attempt |
 | Helper | `PhysicalLimits::default().max_working_bytes`, the helper's inherited joint ceiling |
-| Page model | `upper_bytes::<PlanningLease>` over 1,058 requests, the largest one request and the first error's storage |
+| Page model | `upper_bytes::<PlanningLease>` over 1,194 requests, the largest one request and the first error's storage |
 | Request decoding | 36 bytes per request byte, plus the serde error's owner and its fixed field-list text |
 
 This is a ceiling to admit, never credit to spend. Decoding, every footer
@@ -67,10 +67,14 @@ Reads are Metadata only: `metadata_bytes` is the footer's maximum input plus
 
 ## Page model
 
-- **Requests.** The leaf's 512 own requests and 68 links of eight requests
-  each, plus the page id and the envelope: 1,058 in all. A link pays its
+- **Requests.** The leaf's 512 own requests and 68 links of ten requests
+  each, plus the page id and the envelope: 1,194 in all. A link pays its
   request map, that map's validation scratch, its id, title, kind, icon,
-  function and descriptor Box.
+  function and descriptor Box, and a data file page action its own label
+  and icon.
+- **Ways back.** The data file page offers the file's own rows (`{ "entry":
+  n }`) when its Data file page does, then that page ("Manifest entry"), the
+  same id, title and request the Data files listing opens (D21).
 - **Largest request.** The leaf's 9,216-byte bound, a request map at a
   128-byte revision, four times the 256-byte longest private request (the
   validator's scratch), or a descriptor.

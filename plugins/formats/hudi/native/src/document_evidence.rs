@@ -7,6 +7,9 @@ use prisena_json::{self as json, JsonError, JsonLimits, Kind};
 use prisena_model::document::{MAX_DOCUMENT_PAGES, MAX_LABEL_BYTES, MAX_OUTLINE_NODES};
 
 const WINDOW: usize = 16;
+/// The rows of one catalog window, as a page that links into a catalog
+/// names its window.
+pub(crate) const CATALOG_WINDOW: usize = WINDOW;
 const PATH_BYTES: usize = 4096;
 const ID_BYTES: usize = 256;
 const DOC_WORK: usize = 8 * 1024 * 1024;
@@ -70,12 +73,16 @@ impl Catalog {
                 column("slice", "Selected COW slice", ValueKind::Link),
                 column("source", "Original metadata", ValueKind::Link),
             ],
+            // Every slice offers its rows and its base file's footer, its
+            // own page or not (D21).
             Self::Slices => vec![
                 column("ordinal", "Slice ordinal", ValueKind::Number),
                 column("group", "Selected group", ValueKind::Link),
                 column("instant", "Completed requested instant", ValueKind::Text),
                 column("base", "Observed base member", ValueKind::Link),
                 column("source", "Original metadata", ValueKind::Link),
+                column("rows", "Rows", ValueKind::Link),
+                column("footer", "Footer", ValueKind::Link),
             ],
             Self::Inventory => vec![
                 column("ordinal", "Inventory ordinal", ValueKind::Number),
@@ -166,8 +173,17 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
             size_of::<Page>()
                 + size_of::<OutlineNode>()
                 + 4 * size_of::<Block>()
-                + 5 * size_of::<TableColumn>()
+                + 7 * size_of::<TableColumn>()
                 + 4 * size_of::<KeyValueRow>(),
+        )?,
+    )?;
+    // A slice row's two more cells: its rows read and its base file's footer
+    // link, each made once (D21).
+    let slice_links = mul(
+        selected,
+        add(
+            mul(2, size_of::<Value>())?,
+            add(crate::footer::link_bytes(), super::slice::page_bytes())?,
         )?,
     )?;
     // Partition text once per distinct partition; file ID once per group;
@@ -237,7 +253,7 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         )?,
     )?;
     let bytes = add(
-        add(decoded, indices)?,
+        add(add(decoded, indices)?, mul(slice_links, 4)?)?,
         add(
             mul(add(payload_text, fixed_text)?, 4)?,
             add(mul(shells, 4)?, mul(entities, 4)?)?,
@@ -381,6 +397,14 @@ pub(super) fn slice_label(instant: &str, ordinal: usize) -> String {
 }
 fn entity_id(kind: &str, ordinal: usize) -> String {
     format!("cow-{kind}-{ordinal}")
+}
+/// The pages a file group may have, in the order a link prefers them: its
+/// own page, then the Groups window that lists it.
+pub(super) fn group_pages(ordinal: usize) -> [String; 2] {
+    [
+        entity_id("group", ordinal),
+        page_id(Catalog::Groups, ordinal),
+    ]
 }
 /// The selected file groups as a partition → file group → slice tree under
 /// one grouping row. Each row opens its own page when `entity` holds, else
@@ -844,6 +868,8 @@ fn validate_paths<C: FnMut() -> Result<(), AdapterFailure>>(
 /// Source accessor is the original capture's metadata-only ordinal bridge.
 /// It grants no path/member read and is not retained by the Document or Session.
 /// `revision` is the Open's, which each slice's footer link echoes.
+/// Returns whether the selected file groups got their own partition, file
+/// group and slice pages, which a held base file's footer page links back to.
 pub(crate) fn append<'a>(
     document: &mut InspectionDocumentV1,
     scope: &CowScope,
@@ -851,14 +877,14 @@ pub(crate) fn append<'a>(
     active_entries: usize,
     mut payload: impl FnMut(usize) -> Result<&'a [u8], AdapterFailure>,
     check: impl FnMut() -> Result<(), AdapterFailure>,
-) -> Result<(), AdapterFailure> {
+) -> Result<bool, AdapterFailure> {
     let mut meter = Meter { used: 0, check };
     meter.step(1)?;
     let CowScope::Frozen(recipe) = scope else {
         if let Some(overview) = document.pages.first_mut() {
             overview.blocks.push(properties_facts("COW evidence catalogs", vec![KeyValueRow::new("Partitions, groups, slices and inventory", Value::absent("a frozen COW recipe was not captured; MOR candidate catalogs are unavailable here and no catalog is inferred from directory names"))]));
         }
-        return Ok(());
+        return Ok(false);
     };
     let maximum_pages = counts(recipe, active_entries)?;
     check_shape(document, maximum_pages)?;
@@ -1027,6 +1053,8 @@ pub(crate) fn append<'a>(
                     "Observed member",
                 ),
                 source_link(selected.path),
+                super::slice::action(n),
+                crate::footer::link(selected.physical_ordinal, revision)?,
             ])
         },
     )?;
@@ -1100,7 +1128,8 @@ pub(crate) fn append<'a>(
             BlockProvenance::DecoderNative,
         ));
     }
-    meter.step(1)
+    meter.step(1)?;
+    Ok(entity)
 }
 
 #[cfg(test)]

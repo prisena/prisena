@@ -555,6 +555,7 @@ fn maximum_catalog_counts_page_every_entry_and_fit_the_named_model_quote() {
             Vec::new(),
         )],
     );
+    let revision = "r".repeat(128);
     let (_, peak, _) = crate::test_alloc::measure(|| {
         let mut meter = Meter {
             used: 0,
@@ -587,12 +588,16 @@ fn maximum_catalog_counts_page_every_entry_and_fit_the_named_model_quote() {
                         Value::absent("model"),
                         Value::absent("model"),
                     ],
+                    // A slice's rows read and its footer link at the
+                    // longest revision (D21).
                     Catalog::Slices => vec![
                         Value::count(n as u64),
                         Value::absent("model"),
                         Value::text("100"),
                         Value::absent("model"),
                         Value::absent("model"),
+                        super::super::slice::action(n),
+                        crate::footer::link(n, &revision).unwrap(),
                     ],
                     Catalog::Transitions => vec![
                         Value::text(format!("{n:032}")),

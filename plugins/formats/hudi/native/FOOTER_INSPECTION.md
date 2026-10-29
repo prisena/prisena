@@ -66,7 +66,7 @@ The callback admits one P on its actual Task. A pool without room is
 | P and read controls | `QueryPlanningOwner::control_bytes` and `QueryTableReads::control_bytes` |
 | Required verification | twice the source's `required_verification_attempt_bytes`: one remembered failure overlapping the final attempt |
 | Helper | `PhysicalLimits::hudi_v6_cow().max_working_bytes`, the helper's inherited joint ceiling |
-| Page model | `upper_bytes::<PlanningLease>` over 1,058 requests, the largest one request and the first error's storage |
+| Page model | `upper_bytes::<PlanningLease>` over 1,194 requests, the largest one request and the first error's storage |
 | Request decoding | 36 bytes per request byte, plus the serde error's owner and its fixed field-list text |
 
 This is a ceiling to admit, never credit to spend. Decoding, every footer
@@ -82,9 +82,15 @@ source refuses, before any read:
 - a range longer than one read quantum, or past the member's extent;
 - scratch smaller than the SDK's read storage.
 
-The page model is Paimon's: the leaf's 512 own requests and 68 links of eight
+The page model is Paimon's: the leaf's 512 own requests and 68 links of ten
 requests each, plus the page id and the envelope; request maps of at most six
 fields; the first error's bounded storage.
+
+The data file page leads back (D21). A COW base file's page offers its
+slice's rows (`{ "slice": n }`), then "File slice": the slice's own page when
+the Open gave it one, else the Slices window that lists it. The Session keeps
+which, as `cow_pages`. A MOR base member's page opens the associations window
+that lists it. Every target is a page the Open's Document lists.
 
 ## Result, drain and failures
 
@@ -119,6 +125,9 @@ The first cause decides the failure:
     the base file's own and whose schema keeps the `_hoodie_` columns;
   - the schema, Row Groups, Row Group and Column Chunk pages lead back to the
     file, metadata only;
+  - the data file page offers the slice page's own rows read, then that page;
+    the Slices catalog lists the same two links, and the landing bar opens
+    the file group's page;
   - each refusal fails alone, then the same Session reads;
   - a grown base file and a rewritten Required commit are `sourceChanged`,
     then a new Open reads;

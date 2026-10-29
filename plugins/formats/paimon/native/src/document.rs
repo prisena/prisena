@@ -242,7 +242,15 @@ fn trail(request: &PageRequest) -> Vec<Breadcrumb> {
     }
     crumbs
 }
-fn descriptor(request: &PageRequest) -> PageDescriptor {
+/// The Data files page's request for one held file's manifest entry.
+pub(super) fn file_request(entry: u32) -> PageRequest {
+    PageRequest {
+        section: Section::Files,
+        item: Some(entry),
+        ..Default::default()
+    }
+}
+pub(super) fn descriptor(request: &PageRequest) -> PageDescriptor {
     let icon = level_icon(request);
     PageDescriptor {
         id: identity(request),
@@ -1748,8 +1756,13 @@ fn files_page(
         let mut detail = request.clone();
         detail.offset = 0;
         detail.item = Some(ordinal as u32);
-        rows.push(entry_row(entry, &detail, ordinal));
+        let mut row = entry_row(entry, &detail, ordinal);
+        // A held file opens its footer from the listing too (D21).
+        row.push(footer(ordinal).unwrap_or_else(|| Value::absent("Not held by this Open")));
+        rows.push(row);
     }
+    let mut columns = entry_columns();
+    columns.push(column("footer", "Footer", ValueKind::Link));
     Ok(page(
         request,
         vec![
@@ -1774,7 +1787,7 @@ fn files_page(
             ),
             table(
                 "Active data-file declarations",
-                entry_columns(),
+                columns,
                 rows,
                 i.files.active_indices.len(),
                 request,

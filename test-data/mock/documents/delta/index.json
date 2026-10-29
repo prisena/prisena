@@ -23,251 +23,16 @@
         "activeFile": 0,
         "section": "file",
         "offset": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
       },
       "file": "projection-001.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 1,
-        "section": "file",
-        "offset": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-002.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 1,
-        "section": "rowGroups",
-        "offset": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-003.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 1,
-        "section": "rowGroup",
-        "offset": 0,
-        "rowGroup": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-004.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 1,
-        "section": "columnChunk",
-        "offset": 0,
-        "rowGroup": 0,
-        "column": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-005.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 1,
-        "section": "columnChunk",
-        "offset": 0,
-        "rowGroup": 0,
-        "column": 1,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-006.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 1,
-        "section": "rowGroup",
-        "offset": 0,
-        "rowGroup": 1,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-007.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 1,
-        "section": "columnChunk",
-        "offset": 0,
-        "rowGroup": 1,
-        "column": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-008.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 1,
-        "section": "columnChunk",
-        "offset": 0,
-        "rowGroup": 1,
-        "column": 1,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-009.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 1,
-        "section": "schema",
-        "offset": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-010.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 0,
-        "section": "rowGroups",
-        "offset": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-011.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 0,
-        "section": "rowGroup",
-        "offset": 0,
-        "rowGroup": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-012.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 0,
-        "section": "columnChunk",
-        "offset": 0,
-        "rowGroup": 0,
-        "column": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-013.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 0,
-        "section": "columnChunk",
-        "offset": 0,
-        "rowGroup": 0,
-        "column": 1,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-014.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 0,
-        "section": "rowGroup",
-        "offset": 0,
-        "rowGroup": 1,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-015.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 0,
-        "section": "columnChunk",
-        "offset": 0,
-        "rowGroup": 1,
-        "column": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-016.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 0,
-        "section": "columnChunk",
-        "offset": 0,
-        "rowGroup": 1,
-        "column": 1,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-017.json"
-    },
-    {
-      "functionId": "delta.physical",
-      "request": {
-        "activeFile": 0,
-        "section": "schema",
-        "offset": 0,
-        "revision": "rev·delta-held-source-v1·eed767b1a5fe5673a503d12b50a6f9735da8b8b8623ca68214696e2c0300e737"
-      },
-      "file": "projection-018.json"
-    },
-    {
-      "functionId": "delta.schema",
-      "request": {},
-      "file": "projection-019.json"
-    },
-    {
-      "functionId": "delta.raw",
-      "request": {
-        "section": "schema",
-        "offset": 0,
-        "file": null,
-        "version": null
-      },
-      "file": "projection-020.json"
-    },
-    {
-      "functionId": "delta.raw",
-      "request": {
-        "section": "log",
-        "offset": 0,
-        "file": null,
-        "version": "0"
-      },
-      "file": "projection-021.json"
-    },
-    {
-      "functionId": "delta.history",
-      "request": {},
-      "file": "projection-022.json"
-    },
-    {
-      "functionId": "delta.raw",
-      "request": {
-        "section": "log",
-        "offset": 0,
-        "file": null,
-        "version": "1"
-      },
-      "file": "projection-023.json"
-    },
-    {
-      "functionId": "delta.files",
-      "request": {},
-      "file": "projection-024.json"
     },
     {
       "functionId": "delta.files",
       "request": {
         "file": 0
       },
-      "file": "projection-025.json"
+      "file": "projection-002.json"
     },
     {
       "functionId": "delta.raw",
@@ -277,79 +42,254 @@
         "file": null,
         "version": "2"
       },
-      "file": "projection-026.json"
+      "file": "projection-003.json"
     },
     {
-      "functionId": "delta.state",
+      "functionId": "delta.physical",
       "request": {
-        "section": "fileFields",
-        "entry": 0
+        "activeFile": 1,
+        "section": "file",
+        "offset": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
       },
-      "file": "projection-027.json"
-    },
-    {
-      "functionId": "delta.value",
-      "request": {
-        "subject": "filePartition",
-        "file": 0,
-        "entry": 0,
-        "part": "value",
-        "offset": 0
-      },
-      "file": "projection-028.json"
-    },
-    {
-      "functionId": "delta.value",
-      "request": {
-        "subject": "filePartition",
-        "file": 0,
-        "entry": 0,
-        "part": "name",
-        "offset": 0
-      },
-      "file": "projection-029.json"
+      "file": "projection-004.json"
     },
     {
       "functionId": "delta.files",
       "request": {
         "file": 1
       },
-      "file": "projection-030.json"
+      "file": "projection-005.json"
     },
     {
-      "functionId": "delta.state",
+      "functionId": "delta.raw",
       "request": {
-        "section": "fileFields",
-        "entry": 1
+        "section": "log",
+        "offset": 0,
+        "file": null,
+        "version": "1"
       },
-      "file": "projection-031.json"
+      "file": "projection-006.json"
     },
     {
-      "functionId": "delta.value",
+      "functionId": "delta.physical",
       "request": {
-        "subject": "filePartition",
-        "file": 1,
-        "entry": 0,
-        "part": "value",
-        "offset": 0
+        "activeFile": 1,
+        "section": "rowGroups",
+        "offset": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
       },
-      "file": "projection-032.json"
+      "file": "projection-007.json"
     },
     {
-      "functionId": "delta.value",
+      "functionId": "delta.physical",
       "request": {
-        "subject": "filePartition",
-        "file": 1,
-        "entry": 0,
-        "part": "name",
-        "offset": 0
+        "activeFile": 1,
+        "section": "rowGroup",
+        "offset": 0,
+        "rowGroup": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
       },
-      "file": "projection-033.json"
+      "file": "projection-008.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 1,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-009.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 1,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 1,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-010.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 1,
+        "section": "rowGroup",
+        "offset": 0,
+        "rowGroup": 1,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-011.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 1,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 1,
+        "column": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-012.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 1,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 1,
+        "column": 1,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-013.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 1,
+        "section": "schema",
+        "offset": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-014.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 0,
+        "section": "rowGroups",
+        "offset": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-015.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 0,
+        "section": "rowGroup",
+        "offset": 0,
+        "rowGroup": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-016.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 0,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-017.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 0,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 1,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-018.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 0,
+        "section": "rowGroup",
+        "offset": 0,
+        "rowGroup": 1,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-019.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 0,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 1,
+        "column": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-020.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 0,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 1,
+        "column": 1,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-021.json"
+    },
+    {
+      "functionId": "delta.physical",
+      "request": {
+        "activeFile": 0,
+        "section": "schema",
+        "offset": 0,
+        "revision": "rev·delta-held-source-v1·8080a65d9166af4be21d1da68b6221363a708e60f9169792b3560a65a82839d2"
+      },
+      "file": "projection-022.json"
+    },
+    {
+      "functionId": "delta.schema",
+      "request": {},
+      "file": "projection-023.json"
+    },
+    {
+      "functionId": "delta.raw",
+      "request": {
+        "section": "schema",
+        "offset": 0,
+        "file": null,
+        "version": null
+      },
+      "file": "projection-024.json"
+    },
+    {
+      "functionId": "delta.raw",
+      "request": {
+        "section": "log",
+        "offset": 0,
+        "file": null,
+        "version": "0"
+      },
+      "file": "projection-025.json"
+    },
+    {
+      "functionId": "delta.history",
+      "request": {},
+      "file": "projection-026.json"
+    },
+    {
+      "functionId": "delta.files",
+      "request": {},
+      "file": "projection-027.json"
     },
     {
       "functionId": "delta.metadata",
       "request": {},
-      "file": "projection-034.json"
+      "file": "projection-028.json"
     },
     {
       "functionId": "delta.value",
@@ -359,7 +299,7 @@
         "part": "value",
         "offset": 0
       },
-      "file": "projection-035.json"
+      "file": "projection-029.json"
     },
     {
       "functionId": "delta.value",
@@ -369,14 +309,14 @@
         "part": "name",
         "offset": 0
       },
-      "file": "projection-036.json"
+      "file": "projection-030.json"
     },
     {
       "functionId": "delta.state",
       "request": {
         "section": "tombstones"
       },
-      "file": "projection-037.json"
+      "file": "projection-031.json"
     },
     {
       "functionId": "delta.state",
@@ -384,26 +324,26 @@
         "section": "tombstones",
         "entry": 0
       },
-      "file": "projection-038.json"
+      "file": "projection-032.json"
     },
     {
       "functionId": "delta.state",
       "request": {
         "section": "transactions"
       },
-      "file": "projection-039.json"
+      "file": "projection-033.json"
     },
     {
       "functionId": "delta.state",
       "request": {
         "section": "domains"
       },
-      "file": "projection-040.json"
+      "file": "projection-034.json"
     },
     {
       "functionId": "delta.actions",
       "request": {},
-      "file": "projection-041.json"
+      "file": "projection-035.json"
     },
     {
       "functionId": "delta.actions",
@@ -412,7 +352,7 @@
         "ordinal": 0,
         "offset": 0
       },
-      "file": "projection-042.json"
+      "file": "projection-036.json"
     },
     {
       "functionId": "delta.actions",
@@ -421,19 +361,19 @@
         "ordinal": 1,
         "offset": 0
       },
-      "file": "projection-043.json"
+      "file": "projection-037.json"
     },
     {
       "functionId": "delta.cdf",
       "request": {},
-      "file": "projection-044.json"
+      "file": "projection-038.json"
     },
     {
       "functionId": "delta.files",
       "request": {
         "outline": true
       },
-      "file": "projection-045.json"
+      "file": "projection-039.json"
     }
   ],
   "rows": [

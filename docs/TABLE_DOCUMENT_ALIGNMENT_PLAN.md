@@ -84,7 +84,7 @@ Mock beside Parquet.
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Merged: S6a ([#876](https://github.com/prisena/prisena/pull/876)), S6b ([#878](https://github.com/prisena/prisena/pull/878)), S6c ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 ([#882](https://github.com/prisena/prisena/pull/882)), S6e ([#883](https://github.com/prisena/prisena/pull/883)) |
-| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted; S7a implemented |
+| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)); S7b implemented |
 
 ## Per-format targets (S1 and S3)
 
@@ -666,3 +666,23 @@ every new allocation paid as its plugin's rules require.
       landing quote now names the title and the Rows card instead of a
       cloned caveat. A test measures the pass with the widest title and the
       card within it.
+- 2026-10-29: S7a merged as #896. The owner asked to run the remaining stages
+  back to back ("连续做完"): one PR each, merged once its checks pass. S7b
+  implemented: ways in and back (D21).
+  - Delta: the Files listing gains a Footer column and each held file's page
+    opens its footer first. The data file's raw statistics move from the page
+    bar to a "Stats string" row, so a page keeps its four actions. The
+    footer's data file page leads back through "Declared Add" to the Add's
+    file page (same id, title and request).
+  - Paimon: the Data files listing gains a Footer column. The footer's data
+    file page offers the file's rows when its page does, then "Manifest
+    entry". Its links pay ten requests each (was eight): 1,194 per page.
+  - Hudi: the Slices catalog offers every slice's rows and footer, priced in
+    the COW evidence quote. Each landing bar opens its file group's page, else
+    the Groups window that lists it. A footer's data file page offers the
+    slice's rows, then "File slice": its page when the Open made one (the
+    Session keeps `cow_pages`), else the Slices window. A MOR member's leads
+    to the associations window. Ten requests per link, as Paimon's.
+  - The Browser Mock recorder now follows the first two rows of each linking
+    table column. Row order let a second link column crowd out the second
+    row's page.

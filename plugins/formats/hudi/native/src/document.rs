@@ -270,11 +270,12 @@ pub(super) fn finish_landing(
         });
     }
     nest_outline(document)?;
+    let picture = base_file_picture(landing, &document.pages)?;
     let Some(overview) = document.pages.first_mut() else {
         return Ok(());
     };
     // The picture follows the figures (ADR-0177).
-    if let Some(picture) = base_file_picture(landing)? {
+    if let Some(picture) = picture {
         let at = overview
             .blocks
             .iter()
@@ -545,7 +546,23 @@ fn nest_outline(document: &mut InspectionDocumentV1) -> Result<(), AdapterFailur
 /// labelled `Group #n` and captioned with the file ID its name
 /// declares, opening the page that lists them. A few are bars; more are a
 /// series.
-fn base_file_picture(landing: &Landing<'_>) -> Result<Option<Block>, AdapterFailure> {
+/// The page a landing bar opens: its file group's own page, else the Groups
+/// window that lists it, else the page listing every base file (D21).
+fn bar_target(pages: &[Page], listing: &'static str, group: usize) -> LinkTarget {
+    if listing == "cow-recipe" {
+        for id in evidence::group_pages(group) {
+            if pages.iter().any(|page| page.id == id) {
+                return LinkTarget::page(id);
+            }
+        }
+    }
+    LinkTarget::page(listing)
+}
+
+fn base_file_picture(
+    landing: &Landing<'_>,
+    pages: &[Page],
+) -> Result<Option<Block>, AdapterFailure> {
     let Some((_, _, listing)) = landing.base_files else {
         return Ok(None);
     };
@@ -558,7 +575,7 @@ fn base_file_picture(landing: &Landing<'_>) -> Result<Option<Block>, AdapterFail
     for (group, (path, bytes)) in landing.base_parts.iter().take(LANDING_BARS).enumerate() {
         let row = KeyValueRow::new(format!("Group #{group}"), cow::observed_bytes(*bytes))
             .with_icon(DATA_FILE)
-            .with_link(LinkTarget::page(listing));
+            .with_link(bar_target(pages, listing, group));
         // A base file is named `<file ID>_<write token>_<instant>.<extension>`.
         let name = path.rsplit('/').next().unwrap_or(path);
         let file_id = name.split('_').next().unwrap_or(name);
@@ -1055,7 +1072,8 @@ pub(super) use encoding::{
 #[path = "document_evidence.rs"]
 mod evidence;
 pub(super) use evidence::{
-    append as append_cow_evidence, working_quote as cow_evidence_working_quote,
+    CATALOG_WINDOW as COW_CATALOG_WINDOW, append as append_cow_evidence,
+    working_quote as cow_evidence_working_quote,
 };
 
 #[path = "document_slice.rs"]
@@ -1067,7 +1085,8 @@ pub(crate) use slice::{
 #[path = "document_mor_evidence.rs"]
 mod mor_evidence;
 pub(super) use mor_evidence::{
-    append as append_mor_evidence, working_quote as mor_evidence_working_quote,
+    ASSOCIATION_WINDOW as MOR_ASSOCIATION_WINDOW, append as append_mor_evidence,
+    working_quote as mor_evidence_working_quote,
 };
 
 #[cfg(test)]

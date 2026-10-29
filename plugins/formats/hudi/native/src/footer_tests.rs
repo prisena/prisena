@@ -231,7 +231,13 @@ fn a_real_hudi_v6_base_file_draws_every_footer_page_under_its_profile() {
         let mut model = Model::new(&Free, REQUESTS, largest(), error_bytes()).unwrap();
         let built = footer::build(
             &mut model,
-            &Links { request: &request },
+            &Links {
+                request: &request,
+                back: Some(Back::Slice {
+                    ordinal: 0,
+                    page: true,
+                }),
+            },
             footer,
             &Subject {
                 name: "20240418/base.parquet",
@@ -247,6 +253,93 @@ fn a_real_hudi_v6_base_file_draws_every_footer_page_under_its_profile() {
         if page == FooterPage::File {
             assert_eq!(value.page.title, "base.parquet");
             assert_eq!(value.page.kind.as_deref(), Some(KIND));
+            // The slice's own rows first, then its page.
+            let labels = value
+                .page
+                .actions
+                .iter()
+                .map(|action| match action {
+                    Value::Link { label, target, .. } => (label.as_str(), target.clone()),
+                    _ => panic!("a link"),
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                labels,
+                [
+                    (
+                        ROWS,
+                        LinkTarget::rows(OperationRef::with_request(
+                            PREVIEW_FUNCTION,
+                            serde_json::json!({ "slice": 0 })
+                        ))
+                    ),
+                    (SLICE, LinkTarget::page("cow-slice-0")),
+                ]
+            );
         }
     }
+}
+
+#[test]
+fn the_data_file_page_leads_back_to_the_page_that_lists_its_slice_or_member() {
+    let bytes = Bytes::from(std::fs::read(FIXTURE).unwrap());
+    let prepared = physical::prepare_ranges_with_options(
+        Memory(bytes),
+        (),
+        RangeLimits::bounded_columns(),
+        PhysicalOptions::hudi_v6_cow(),
+        &mut Open,
+    )
+    .unwrap();
+    let request = request(FooterPage::File);
+    let actions = |back: Option<Back>| {
+        let mut model = Model::new(&Free, REQUESTS, largest(), error_bytes()).unwrap();
+        let built = footer::build(
+            &mut model,
+            &Links {
+                request: &request,
+                back,
+            },
+            prepared.footer_evidence(),
+            &Subject {
+                name: "20240418/base.parquet",
+                kind: KIND,
+                read: [512, 0],
+            },
+            FooterPage::File,
+        )
+        .unwrap();
+        let value = model.envelope(built).unwrap();
+        model.validate(&value).unwrap();
+        value
+            .page
+            .actions
+            .iter()
+            .map(|action| match action {
+                Value::Link { label, target, .. } => (label.clone(), target.clone()),
+                _ => panic!("a link"),
+            })
+            .collect::<Vec<_>>()
+    };
+    // A slice the Open gave no page of its own: the Slices window that
+    // lists it, after its rows.
+    let slice = actions(Some(Back::Slice {
+        ordinal: 17,
+        page: false,
+    }));
+    assert_eq!(slice.len(), 2);
+    assert_eq!(
+        slice[1],
+        (SLICE.to_owned(), LinkTarget::page("cow-slices-16"))
+    );
+    // A MOR base member: the associations window that lists it, and no rows,
+    // since MOR slices offer none.
+    assert_eq!(
+        actions(Some(Back::Associations { ordinal: 20 })),
+        [(
+            ASSOCIATIONS.to_owned(),
+            LinkTarget::page("mor-associated-16")
+        )]
+    );
+    assert!(actions(None).is_empty());
 }

@@ -91,6 +91,32 @@ fn the_landing_page_draws_base_file_bytes_per_file_group_after_its_figures() {
         rows.iter()
             .all(|row| row.link == Some(LinkTarget::page("cow-recipe")))
     );
+    // A bar opens its own file group's page when the Open made one, else
+    // the Groups window that lists the group (D21).
+    let mut grouped = recipe_document();
+    for id in ["cow-group-0", "cow-groups-0"] {
+        grouped.pages.push(page(id.into(), id.into(), Vec::new()));
+    }
+    finish_landing(&mut grouped, &properties(), &landing(&parts)).unwrap();
+    let bars = grouped.pages[0]
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::KeyValues {
+                rows,
+                layout: Some(KeyValuesLayout::Bars),
+                ..
+            } => Some(rows),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        bars.iter().map(|row| row.link.clone()).collect::<Vec<_>>(),
+        [
+            Some(LinkTarget::page("cow-group-0")),
+            Some(LinkTarget::page("cow-groups-0")),
+        ]
+    );
     // No held base file, no picture.
     let mut bare = recipe_document();
     let mut none = landing(&[]);

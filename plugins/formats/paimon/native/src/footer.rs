@@ -40,8 +40,9 @@ use std::{alloc::Layout, error::Error, fmt, io, mem::size_of, ops::Range};
 const SUBJECT: &str = "paimon-physical-footer";
 const FUNCTION: &str = "paimon.physical";
 /// The requests one link makes: its request map, that map's validation
-/// scratch, id, title, kind, icon, function and the descriptor's Box.
-const LINK_REQUESTS: usize = 8;
+/// scratch, id, title, kind, icon, function and the descriptor's Box, and a
+/// data file page action's own label and icon.
+const LINK_REQUESTS: usize = 10;
 /// A page's requests: the builder's own, its links', its id and its envelope.
 const REQUESTS: usize = footer::MAX_REQUESTS + footer::MAX_LINKS * LINK_REQUESTS + 2;
 /// The longest private request, every selector at u32 max and a 128-byte
@@ -53,6 +54,13 @@ const KEYS: [&str; 6] = [
 const KIND: &str = "Data file";
 const NAVIGATION: &str = "Parquet footer";
 const NAVIGATION_ICON: &str = "tableDataFile";
+/// The data file page's ways back (D21): the table's page for the file's
+/// manifest entry, and the file's own rows when that page offers them.
+const ENTRY: &str = "Manifest entry";
+const PAGE_FUNCTION: &str = "paimon.page";
+const ROWS: &str = "Preview data";
+const ROWS_ICON: &str = "preview";
+const PREVIEW_FUNCTION: &str = "paimon.preview";
 
 /// The selected held data file and footer page.
 #[derive(Deserialize)]
@@ -347,9 +355,58 @@ fn id<P: Payer>(
     ))
 }
 
-/// Page ids and `paimon.physical` links of one held data file.
+/// Page ids and `paimon.physical` links of one held data file, and whether
+/// its Data file page offers the file's own rows.
 struct Links<'r> {
     request: &'r FooterRequest,
+    rows: bool,
+}
+impl Links<'_> {
+    /// The table's page for this file's manifest entry, as the Data files
+    /// listing opens it: the same id, title and request, so the Workbench
+    /// keeps one page.
+    fn entry<P: Payer<Error = AdapterFailure>>(
+        &self,
+        model: &mut Model<'_, P>,
+    ) -> Result<LinkTarget, AdapterFailure> {
+        let entry = self.request.entry;
+        // Five fields of the six a request map is priced for.
+        let map = map_bytes(0);
+        model.pay(RequestKind::Map, map)?;
+        model.validation(4 * MAX_OPERATION_BYTES)?;
+        let request = model.construct(RequestKind::Map, map, || {
+            serde_json::to_value(super::document::file_request(entry))
+                .map_err(|_| refused("request"))
+        })?;
+        let descriptor = PageDescriptor {
+            id: model.format(format_args!("paimon-files-item-{entry}"))?,
+            title: model.format(format_args!("Data files · item #{entry}"))?,
+            kind: Some(model.text(KIND)?),
+            icon: Some(model.text(NAVIGATION_ICON)?),
+            breadcrumbs: Vec::new(),
+            load: OperationRef::with_request(model.text(PAGE_FUNCTION)?, request),
+        };
+        Ok(LinkTarget::DeferredPage {
+            page: model.boxed(descriptor)?,
+        })
+    }
+    /// This file's own rows, as its Data file page offers them (S6e).
+    fn rows<P: Payer<Error = AdapterFailure>>(
+        &self,
+        model: &mut Model<'_, P>,
+    ) -> Result<LinkTarget, AdapterFailure> {
+        let entry = self.request.entry;
+        let map = map_bytes(0);
+        model.pay(RequestKind::Map, map)?;
+        model.validation(4 * MAX_OPERATION_BYTES)?;
+        let request = model.construct(RequestKind::Map, map, || {
+            Ok(serde_json::json!({ "entry": entry }))
+        })?;
+        Ok(LinkTarget::rows(OperationRef::with_request(
+            model.text(PREVIEW_FUNCTION)?,
+            request,
+        )))
+    }
 }
 impl<P: Payer<Error = AdapterFailure>> Navigator<P> for Links<'_> {
     fn page_id(
@@ -393,6 +450,33 @@ impl<P: Payer<Error = AdapterFailure>> Navigator<P> for Links<'_> {
         Ok(LinkTarget::DeferredPage {
             page: model.boxed(descriptor)?,
         })
+    }
+    fn member_links(
+        &self,
+        model: &mut Model<'_, P>,
+        room: usize,
+        actions: &mut Vec<Value>,
+    ) -> Result<(), AdapterFailure> {
+        let room = room.min(actions.capacity());
+        // The file's own rows first, as its Data file page offers them.
+        if self.rows && actions.len() < room {
+            let target = self.rows(model)?;
+            actions.push(Value::icon_link(
+                model.text(ROWS)?,
+                target,
+                model.text(ROWS_ICON)?,
+            ));
+        }
+        // Then back to the table's page for its manifest entry (D21).
+        if actions.len() < room {
+            let target = self.entry(model)?;
+            actions.push(Value::icon_link(
+                model.text(ENTRY)?,
+                target,
+                model.text(NAVIGATION_ICON)?,
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -608,7 +692,10 @@ pub(super) fn execute(
             context: &context,
         };
         let mut model = Model::new(&funding, REQUESTS, largest(), error_bytes())?;
-        let links = Links { request: &request };
+        let links = Links {
+            request: &request,
+            rows: super::append_preview::file_rows(&session.rows, &session.inspection),
+        };
         let subject = Subject {
             name: &file.relative_path,
             kind: KIND,

@@ -486,6 +486,19 @@ Hudi:
   by Preview;
 - check System/Light/Dark and the 400×270 window.
 
+### Table footer ways in and back (2026-10-29, not yet accepted)
+
+Alignment S7b's links came after each format's native qualification. Rust,
+Host, spawned confined and Browser Mock checks cover them. A native run
+would, on source-bound App/Worker pairs:
+- Delta: open a held file's footer from the Files listing's Footer column
+  and from its File page's first action, and return through "Declared Add";
+- Paimon: open a held file's footer from the Data files listing, run its
+  "Preview data", and return through "Manifest entry";
+- Hudi: from the Slices catalog run a slice's rows and open its footer,
+  return through "File slice", and open a file group from a landing bar;
+- check System/Light/Dark and the 400×270 window.
+
 ## Opaque-token path encoding regression (2026-10-25)
 
 Source d3582574 on #729 parent 4e9245ab has a fresh ordinary debug Host/release

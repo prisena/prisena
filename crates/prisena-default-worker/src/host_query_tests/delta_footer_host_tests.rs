@@ -564,12 +564,48 @@ fn delta_held_footer_pages_keep_their_reads_within_the_page_action_bound() {
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(read(0, "file", None, None, 0), ["Next held Add"]);
+    // Each data file page leads back to its Add's page first (D21), then to
+    // the held Adds beside it.
+    assert_eq!(
+        read(0, "file", None, None, 0),
+        ["Declared Add", "Next held Add"]
+    );
     assert_eq!(
         read(1, "file", None, None, 0),
-        ["Previous held Add", "Next held Add"]
+        ["Declared Add", "Previous held Add", "Next held Add"]
     );
-    assert_eq!(read(2, "file", None, None, 0), ["Previous held Add"]);
+    assert_eq!(
+        read(2, "file", None, None, 0),
+        ["Declared Add", "Previous held Add"]
+    );
+    // The Files listing opens each held file's footer, and so does the
+    // file's own page first; the footer page's way back is that page (D21).
+    let listing: DocumentPageResultV1 =
+        serde_json::from_value(h.project("delta.files.v1", &session, b"{}")).unwrap();
+    let Some(Block::Table { columns, rows, .. }) = listing
+        .page
+        .blocks
+        .iter()
+        .find(|block| matches!(block, Block::Table { .. }))
+    else {
+        panic!("the Files listing")
+    };
+    assert_eq!(columns.last().map(|c| c.label.as_str()), Some("Footer"));
+    for (n, row) in rows.iter().enumerate() {
+        let Some(Value::Link {
+            target: prisena_model::document::LinkTarget::DeferredPage { page: footer },
+            ..
+        }) = row.last()
+        else {
+            panic!("held file {n} links its footer")
+        };
+        assert_eq!(footer.load.request["activeFile"], json!(n));
+        let request = serde_json::to_vec(&json!({ "file": n })).unwrap();
+        let own: DocumentPageResultV1 =
+            serde_json::from_value(h.project("delta.files.v1", &session, &request)).unwrap();
+        assert_eq!(own.page.actions.first(), row.last());
+        assert_eq!(own.page.id, format!("file-{n}"));
+    }
     // Every lower page leads back to the held Add's data file page, named by
     // its file. Ten Row Groups fit one window of 32; a window off that grid
     // names no page.

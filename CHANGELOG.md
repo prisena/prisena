@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Open every held data file's footer from where the file is listed, and come
+  back (table-format alignment S7b). Delta's Files listing and each File page
+  now open a held file's Parquet footer, and Paimon's Data files listing
+  does too. Each footer's data file page leads back: Delta to the file's Add,
+  Paimon to the file's rows and its manifest entry, and Hudi to the slice's
+  rows and page, or a MOR member's associations. Hudi's Slices catalog
+  offers every slice's rows and footer, and each landing bar opens its own
+  file group.
+
 - Say why a table's rows are unavailable, and title each table by its source
   (table-format alignment S7a). Delta, Paimon and Hudi now state their Open's
   caveats in the Properties Tool as "Open Attempt caveats", as Parquet does:

@@ -16,6 +16,9 @@ use prisena_plugin_sdk::local_table::TableMemberId;
 use std::{alloc::Layout, ops::Range};
 
 const WINDOW: usize = 16;
+/// The rows of one association window, as a page that links into the
+/// associations names its window.
+pub(crate) const ASSOCIATION_WINDOW: usize = WINDOW;
 /// The widest catalog's columns: the associations' eight.
 const COLUMNS: usize = 8;
 const PAGE_BLOCKS: usize = 4 + WINDOW;

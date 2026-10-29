@@ -35,6 +35,10 @@ const KEYS: [&str; 6] = [
 const KIND: &str = "Data file";
 const ICON: &str = "tableDataFile";
 const NAVIGATION: &str = "Parquet footer";
+/// The data file page's way back: the table's page for the Add that declares
+/// the file, which the Files listing opens (`delta.files`).
+const DECLARATION: &str = "Declared Add";
+const FILES_FUNCTION: &str = "delta.files";
 
 pub(super) fn refused(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("deltaPhysicalFooterRefused", subject)
@@ -173,6 +177,33 @@ impl Links<'_> {
             page: model.boxed(descriptor)?,
         })
     }
+
+    /// The table's page for this file's Add, as the Files listing opens it:
+    /// the same id, title and request, so the Workbench keeps one page.
+    fn declaration<P: Payer<Error = AdapterFailure>>(
+        &self,
+        model: &mut Model<'_, P>,
+    ) -> Result<LinkTarget, AdapterFailure> {
+        let file = self.request.active_file;
+        // One field of the six a request map is priced for.
+        let map = map_bytes(0);
+        model.pay(RequestKind::Map, map)?;
+        model.validation(4 * MAX_OPERATION_JSON)?;
+        let request = model.construct(RequestKind::Map, map, || {
+            Ok(serde_json::json!({ "file": file }))
+        })?;
+        let descriptor = PageDescriptor {
+            id: model.format(format_args!("file-{file}"))?,
+            title: model.format(format_args!("File #{file}"))?,
+            kind: Some(model.text(KIND)?),
+            icon: Some(model.text(ICON)?),
+            breadcrumbs: Vec::new(),
+            load: OperationRef::with_request(model.text(FILES_FUNCTION)?, request),
+        };
+        Ok(LinkTarget::DeferredPage {
+            page: model.boxed(descriptor)?,
+        })
+    }
 }
 
 impl<P: Payer<Error = AdapterFailure>> Navigator<P> for Links<'_> {
@@ -201,6 +232,15 @@ impl<P: Payer<Error = AdapterFailure>> Navigator<P> for Links<'_> {
         room: usize,
         actions: &mut Vec<Value>,
     ) -> Result<(), AdapterFailure> {
+        // Back to the table's own page for this file first (D21).
+        if actions.len() < room.min(actions.capacity()) {
+            let target = self.declaration(model)?;
+            actions.push(Value::icon_link(
+                model.text(DECLARATION)?,
+                target,
+                model.text(ICON)?,
+            ));
+        }
         for (member, label) in self
             .members
             .into_iter()
