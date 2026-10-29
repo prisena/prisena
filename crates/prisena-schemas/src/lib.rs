@@ -573,6 +573,65 @@ mod tests {
     }
 
     #[test]
+    fn browser_contract_bounds_every_string_and_collection_and_excludes_native_authority() {
+        fn walk(value: &Value) {
+            match value {
+                Value::Object(object) => {
+                    let kind = object.get("type").and_then(Value::as_str);
+                    if kind == Some("string")
+                        && !object.contains_key("enum")
+                        && !object.contains_key("const")
+                    {
+                        assert!(
+                            object.contains_key("maxLength"),
+                            "unbounded browser string: {value}"
+                        );
+                    }
+                    if kind == Some("array") {
+                        assert!(
+                            object.contains_key("maxItems"),
+                            "unbounded browser collection: {value}"
+                        );
+                    }
+                    if let Some(Value::Object(properties)) = object.get("properties") {
+                        for forbidden in [
+                            "owner",
+                            "ownerId",
+                            "windowId",
+                            "dispatchTicket",
+                            "token",
+                            "continuation",
+                            "providerHandle",
+                            "credential",
+                            "sourceCheckpoint",
+                        ] {
+                            assert!(
+                                !properties.contains_key(forbidden),
+                                "native field {forbidden}"
+                            );
+                        }
+                    }
+                    object.values().for_each(walk);
+                }
+                Value::Array(items) => items.iter().for_each(walk),
+                _ => {}
+            }
+        }
+        let browser: Vec<_> = render()
+            .unwrap()
+            .into_iter()
+            .filter(|root| {
+                root.file_name.starts_with("browser-")
+                    && !root.file_name.starts_with("browser-mock-")
+            })
+            .collect();
+        assert_eq!(browser.len(), 11, "register every frozen Browser root");
+        for root in browser {
+            walk(&serde_json::from_str::<Value>(&root.contents).unwrap());
+        }
+    }
+
+    #[test]
     fn file_names_are_kebab_case() {
         assert_eq!(
             kebab_case("OpenDocumentResultV1"),

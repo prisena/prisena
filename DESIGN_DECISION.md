@@ -511,8 +511,11 @@ ADR-0231 records the owner-accepted controlled Java runtime/module maintenance
 route for HDFS. ADR-0232 selects the current pure Rust HDFS client direction.
 ADR-0233 builds held Parquet footer pages in one shared leaf. ADR-0234 funds
 table plugins' metadata tables from the Query's planning P. The next
-provisional unreserved record is **ADR-0235**; coordinate against current
+provisional unreserved record is **ADR-0236**; coordinate against current
 main and active work before allocation. Archived numbers remain reserved.
+Proposed [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
+freezes Storage Browser's native/wire observation definitions for downstream
+work; D1 awaits the owner. It enables no application path, dependency or source.
 ADR-0216/0217 are existing Worker/source contracts; ADR-0218 accepts the local-development DuckDB native C++ funding boundary, and ADR-0219 accepts neutral database Query bindings
 (merged in [#777](https://github.com/prisena/prisena/pull/777)).
 ADR-0220/0221 canonically identify the original accepted HDFS route/cohort and

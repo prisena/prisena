@@ -1,0 +1,325 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserActivationIntent": {
+      "oneOf": [
+        {
+          "description": "Rendering/restoring interest never activates a NotActivated or Rebinding(AwaitingActivation) Root or acquires credentials for either. An already activated Root stays active; later finite work follows its existing calibration/acquisition policy, including after document reload.",
+          "enum": [
+            "preserveActivation"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "An explicit browsing gesture; native still checks Root authority/trust.",
+          "enum": [
+            "activateForBrowsing"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserDirectoryRef": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "root"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Only with observe.existing: use that lease's already retained directory binding. Updating child interest must not depend on a live parent view. Native validates the existing owner/epoch/root; this does not copy or retarget a lease. Create a new observation to target another directory.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "existingObservation"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "directoryBindingEpoch": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "displayId": {
+              "$ref": "#/definitions/BrowserDisplayId"
+            },
+            "kind": {
+              "enum": [
+                "entry"
+              ],
+              "type": "string"
+            },
+            "view": {
+              "$ref": "#/definitions/BrowserViewRef",
+              "description": "Parent view that retained this entry; not a transferable grant."
+            }
+          },
+          "required": [
+            "directoryBindingEpoch",
+            "displayId",
+            "kind",
+            "view"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserDisplayId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "BrowserFreshnessDemand": {
+      "enum": [
+        "cachedAllowed",
+        "reconcile",
+        "explicitRetry"
+      ],
+      "type": "string"
+    },
+    "BrowserInterest": {
+      "enum": [
+        "foregroundDirect",
+        "visibleDirectory",
+        "expandedDirectory",
+        "backgroundCalibration",
+        "backgroundRecognition"
+      ],
+      "type": "string"
+    },
+    "BrowserLeaseId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "BrowserPins": {
+      "additionalProperties": false,
+      "description": "Range selection does not pin every covered row. Pins must be resident or already retained, and additions fail explicitly at the configured limit.",
+      "properties": {
+        "expanded": {
+          "items": {
+            "$ref": "#/definitions/BrowserDisplayId"
+          },
+          "maxItems": 500,
+          "type": "array"
+        },
+        "focus": {
+          "$ref": "#/definitions/BrowserDisplayId"
+        },
+        "range": {
+          "$ref": "#/definitions/BrowserRangeSelection"
+        },
+        "selected": {
+          "items": {
+            "$ref": "#/definitions/BrowserDisplayId"
+          },
+          "maxItems": 500,
+          "type": "array"
+        }
+      },
+      "required": [
+        "expanded",
+        "selected"
+      ],
+      "type": "object"
+    },
+    "BrowserProjectionAnchor": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "BrowserQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "nameFilter": {
+          "description": "A projection filter, never a provider query or a locator.",
+          "maxLength": 4096,
+          "type": "string"
+        },
+        "sort": {
+          "$ref": "#/definitions/BrowserSort"
+        }
+      },
+      "required": [
+        "sort"
+      ],
+      "type": "object"
+    },
+    "BrowserRangeSelection": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "anchor": {
+              "$ref": "#/definitions/BrowserProjectionAnchor"
+            },
+            "focus": {
+              "$ref": "#/definitions/BrowserProjectionAnchor"
+            },
+            "kind": {
+              "enum": [
+                "orderedKeys"
+              ],
+              "type": "string"
+            },
+            "viewEpoch": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "anchor",
+            "focus",
+            "kind",
+            "viewEpoch"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "first": {
+              "$ref": "#/definitions/BrowserDisplayId"
+            },
+            "kind": {
+              "enum": [
+                "residentRows"
+              ],
+              "type": "string"
+            },
+            "last": {
+              "$ref": "#/definitions/BrowserDisplayId"
+            },
+            "viewEpoch": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "first",
+            "kind",
+            "last",
+            "viewEpoch"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserRootId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "BrowserSort": {
+      "enum": [
+        "sourceOrder",
+        "nameWithinRetainedWindow",
+        "nameWithinQualifiedIndex"
+      ],
+      "type": "string"
+    },
+    "BrowserViewRef": {
+      "additionalProperties": false,
+      "description": "Only the exact retained window of this lease may interpret these values.",
+      "properties": {
+        "epoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lease": {
+          "$ref": "#/definitions/BrowserLeaseId"
+        }
+      },
+      "required": [
+        "epoch",
+        "lease"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "activation": {
+      "$ref": "#/definitions/BrowserActivationIntent"
+    },
+    "directory": {
+      "$ref": "#/definitions/BrowserDirectoryRef"
+    },
+    "existing": {
+      "$ref": "#/definitions/BrowserViewRef"
+    },
+    "freshness": {
+      "$ref": "#/definitions/BrowserFreshnessDemand"
+    },
+    "interest": {
+      "$ref": "#/definitions/BrowserInterest"
+    },
+    "pins": {
+      "$ref": "#/definitions/BrowserPins",
+      "description": "Empty for a new observation. For an update, IDs and anchors resolve only within existing's current view; range.viewEpoch must match it."
+    },
+    "query": {
+      "$ref": "#/definitions/BrowserQuery"
+    },
+    "requestSequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "root": {
+      "$ref": "#/definitions/BrowserRootId"
+    },
+    "windowRows": {
+      "format": "uint32",
+      "maximum": 500,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "activation",
+    "directory",
+    "freshness",
+    "interest",
+    "pins",
+    "query",
+    "requestSequence",
+    "root",
+    "windowRows"
+  ],
+  "title": "BrowserObserveRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

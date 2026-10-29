@@ -1,0 +1,546 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserCommandRefusal": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "retryWindowExpired"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "ownerEpochGone"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "payloadConflict"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "expectedSequence": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "sequenceOutOfOrder"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "expectedSequence",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "unknownLease"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "expiredLease"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "wrongOwner"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "staleViewEpoch"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "staleDirectoryBinding"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "invalidCursor"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "anchorEvicted"
+              ],
+              "type": "string"
+            },
+            "relocation": {
+              "$ref": "#/definitions/BrowserRelocation"
+            }
+          },
+          "required": [
+            "kind",
+            "relocation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "ackBeyondLastSent"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "snapshotIncomplete"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "invalidPatchBase"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "invalidReset"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "pinLimit"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "unsupportedProjection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "invalidRequest"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "issue": {
+              "$ref": "#/definitions/BrowserIssue"
+            },
+            "kind": {
+              "enum": [
+                "unavailable"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserErrorCode": {
+      "enum": [
+        "credentialUnavailable",
+        "unauthorized",
+        "revoked",
+        "expired",
+        "permissionDenied",
+        "endpointUnavailable",
+        "throttled",
+        "operationExpired",
+        "trustChanged",
+        "protocol",
+        "limit",
+        "unsupportedPath",
+        "notFound",
+        "cancelled",
+        "continuationInvalid",
+        "feedGap",
+        "unknownCause"
+      ],
+      "type": "string"
+    },
+    "BrowserIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/BrowserErrorCode"
+        },
+        "message": {
+          "description": "Sanitized explanation; never a raw provider error, path or credential.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recovery": {
+          "$ref": "#/definitions/BrowserRecovery"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "recovery"
+      ],
+      "type": "object"
+    },
+    "BrowserLeaseId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "BrowserReceiptOutcome": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "observed"
+              ],
+              "type": "string"
+            },
+            "view": {
+              "$ref": "#/definitions/BrowserViewRef"
+            }
+          },
+          "required": [
+            "kind",
+            "view"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "advanced"
+              ],
+              "type": "string"
+            },
+            "view": {
+              "$ref": "#/definitions/BrowserViewRef"
+            }
+          },
+          "required": [
+            "kind",
+            "view"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "released"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "acknowledged"
+              ],
+              "type": "string"
+            },
+            "sequence": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "view": {
+              "$ref": "#/definitions/BrowserViewRef"
+            }
+          },
+          "required": [
+            "kind",
+            "sequence",
+            "view"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "resetAccepted"
+              ],
+              "type": "string"
+            },
+            "view": {
+              "$ref": "#/definitions/BrowserViewRef"
+            }
+          },
+          "required": [
+            "kind",
+            "view"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "refused"
+              ],
+              "type": "string"
+            },
+            "refusal": {
+              "$ref": "#/definitions/BrowserCommandRefusal"
+            }
+          },
+          "required": [
+            "kind",
+            "refusal"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserRecovery": {
+      "enum": [
+        "boundedBackoff",
+        "awaitCredentialAvailability",
+        "authenticationPaused",
+        "awaitUserActivation",
+        "awaitTrustRepair",
+        "budgetedPermissionRecheck",
+        "rebuildPass",
+        "awaitCapacityOrScopeChange",
+        "explicitRetry",
+        "terminal"
+      ],
+      "type": "string"
+    },
+    "BrowserRelocation": {
+      "enum": [
+        "retainedOnly",
+        "sourceKeySeek",
+        "restartTraversal",
+        "indexedWindow",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "BrowserViewRef": {
+      "additionalProperties": false,
+      "description": "Only the exact retained window of this lease may interpret these values.",
+      "properties": {
+        "epoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lease": {
+          "$ref": "#/definitions/BrowserLeaseId"
+        }
+      },
+      "required": [
+        "epoch",
+        "lease"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "All control commands use the same finite replay window and immediate receipt. Acceptance queues work; it does not claim that I/O has finished.",
+  "properties": {
+    "outcome": {
+      "$ref": "#/definitions/BrowserReceiptOutcome"
+    },
+    "requestSequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "outcome",
+    "requestSequence"
+  ],
+  "title": "BrowserCommandReceipt",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

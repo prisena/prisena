@@ -1,0 +1,356 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserCalibration": {
+      "additionalProperties": false,
+      "properties": {
+        "finishedAtUnixMs": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/definitions/BrowserCoverageScope"
+        },
+        "startedAtUnixMs": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "finishedAtUnixMs",
+        "scope",
+        "startedAtUnixMs"
+      ],
+      "type": "object"
+    },
+    "BrowserCalibrationMode": {
+      "oneOf": [
+        {
+          "enum": [
+            "budgetedWhileActivated"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "D3 undecided default for HDFS.",
+          "enum": [
+            "explicitAndManualOnly"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserComparator": {
+      "enum": [
+        "javaSignedBytes",
+        "utf8UnsignedBytes",
+        "noGlobalOrder"
+      ],
+      "type": "string"
+    },
+    "BrowserCoverageScope": {
+      "description": "Coverage is relative to the lease's frozen directory/query. A key range is evidence in source order, not a UI sort or an arbitrary new path.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "retainedWindow"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "queriedDirectory"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "$ref": "#/definitions/BrowserKeyBoundary"
+            },
+            "comparator": {
+              "$ref": "#/definitions/BrowserComparator"
+            },
+            "kind": {
+              "enum": [
+                "keyRange"
+              ],
+              "type": "string"
+            },
+            "through": {
+              "$ref": "#/definitions/BrowserKeyBoundary"
+            }
+          },
+          "required": [
+            "comparator",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserErrorCode": {
+      "enum": [
+        "credentialUnavailable",
+        "unauthorized",
+        "revoked",
+        "expired",
+        "permissionDenied",
+        "endpointUnavailable",
+        "throttled",
+        "operationExpired",
+        "trustChanged",
+        "protocol",
+        "limit",
+        "unsupportedPath",
+        "notFound",
+        "cancelled",
+        "continuationInvalid",
+        "feedGap",
+        "unknownCause"
+      ],
+      "type": "string"
+    },
+    "BrowserFacet": {
+      "oneOf": [
+        {
+          "enum": [
+            "object",
+            "prefix"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A filesystem name position; Unknown → File never changes this facet.",
+          "enum": [
+            "name"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserFreshnessState": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "unobserved"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "observed"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "catchingUp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "stale"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "issue": {
+              "$ref": "#/definitions/BrowserIssue"
+            },
+            "kind": {
+              "enum": [
+                "paused"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/BrowserErrorCode"
+        },
+        "message": {
+          "description": "Sanitized explanation; never a raw provider error, path or credential.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recovery": {
+          "$ref": "#/definitions/BrowserRecovery"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "recovery"
+      ],
+      "type": "object"
+    },
+    "BrowserKeyBoundary": {
+      "additionalProperties": false,
+      "properties": {
+        "facet": {
+          "$ref": "#/definitions/BrowserFacet",
+          "description": "Coverage of an object must not imply coverage of its same-name prefix."
+        },
+        "name": {
+          "$ref": "#/definitions/BrowserName"
+        }
+      },
+      "required": [
+        "facet",
+        "name"
+      ],
+      "type": "object"
+    },
+    "BrowserLeaseAcquisition": {
+      "oneOf": [
+        {
+          "enum": [
+            "freshPerOperation",
+            "noCredential"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "D2 undecided default; Status must disclose this mode.",
+          "enum": [
+            "mountedRootGeneration"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserName": {
+      "additionalProperties": false,
+      "properties": {
+        "display": {
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "rawHex": {
+          "description": "Lowercase continuous hex of the complete raw name, including invalid UTF-8. Never a truncated/normalized lookup key or an authority token.",
+          "maxLength": 8192,
+          "minLength": 2,
+          "pattern": "^(?:[0-9a-f]{2})+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "display",
+        "rawHex"
+      ],
+      "type": "object"
+    },
+    "BrowserRecovery": {
+      "enum": [
+        "boundedBackoff",
+        "awaitCredentialAvailability",
+        "authenticationPaused",
+        "awaitUserActivation",
+        "awaitTrustRepair",
+        "budgetedPermissionRecheck",
+        "rebuildPass",
+        "awaitCapacityOrScopeChange",
+        "explicitRetry",
+        "terminal"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "calibrationMode": {
+      "$ref": "#/definitions/BrowserCalibrationMode"
+    },
+    "lastCalibration": {
+      "$ref": "#/definitions/BrowserCalibration"
+    },
+    "leaseAcquisition": {
+      "$ref": "#/definitions/BrowserLeaseAcquisition"
+    },
+    "state": {
+      "$ref": "#/definitions/BrowserFreshnessState"
+    }
+  },
+  "required": [
+    "calibrationMode",
+    "leaseAcquisition",
+    "state"
+  ],
+  "title": "BrowserFreshness",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

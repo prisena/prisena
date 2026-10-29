@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserLeaseId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "BrowserViewRef": {
+      "additionalProperties": false,
+      "description": "Only the exact retained window of this lease may interpret these values.",
+      "properties": {
+        "epoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lease": {
+          "$ref": "#/definitions/BrowserLeaseId"
+        }
+      },
+      "required": [
+        "epoch",
+        "lease"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "requestSequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "view": {
+      "$ref": "#/definitions/BrowserViewRef"
+    }
+  },
+  "required": [
+    "requestSequence",
+    "view"
+  ],
+  "title": "BrowserReleaseRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

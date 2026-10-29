@@ -1301,6 +1301,65 @@ engine summary or a real observation, beside each operator's share of the
 summed summaries and a cell's shade against its strip's highest (#655 Q1,
 Q2).
 
+## Storage Browser
+
+WP0 freezes definitions under `prisena-core/src/workspace_browser/{contract,wire}.rs`
+and their schema roots for downstream development; modifications after merge
+require a CR. [ADR-0235](decisions/0235-freeze-storage-browser-observation-contract.md)
+is **Proposed** (D1 awaits owner), and the
+[complete design](research/storage-browser-complete-design-20261029.md) owns
+the proposed behavior. Only types, traits and pure validation rules exist here;
+the application still uses `workspace_root.rs`'s existing `RootSource` path.
+
+### Local
+
+Current `RootSource::Local` retains a bounded directory iterator. The frozen
+Driver contract represents observation-owned forward streams, raw name/facet
+identity and exact-name probes; descriptor-relative RootHandle and FSEvents
+implementation await WP4, integration WP7, and automatic calibration WP8/D5/D8.
+
+### S3
+
+Current `RootSource::Remote` retains `S3DiscoveryClient` and the mounted-root
+AccessLease. The frozen contract represents native token/StartAfter, object
+and prefix facets, and source-specific completion; WP5 implements the Driver,
+WP7 integrates it and WP9 awaits D2/D8 for automatic refresh and lease policy.
+
+### HDFS
+
+The current RootSource has no HDFS browsing path; settings and source foundations
+do not enable it. The frozen contract preserves signed-byte order, range
+re-listing and original HDFS ceilings; WP-H1 implements the Driver and WP-H2
+integrates it, with explicit/manual-only calibration while D3 is undecided.
+
+### SFTP
+
+The current RootSource has no SFTP path. The frozen contract represents owned
+connection handles, PathResolvable probes, ServerReported end and separate
+stop/drain ownership; implementation awaits WP10a/D6 and integration WP10b.
+
+### FTP
+
+The current RootSource has no FTP/FTPS path. The frozen contract distinguishes
+data/control/TLS completion, known truncation and ambiguous probes;
+implementation awaits WP11a/D7 and integration WP11b, without read authority.
+
+### IPC
+
+The current RootSource commands still return pages and recognition batches.
+WP0 defines generated observe/advance/release/ack/reset requests, typed receipts
+and lease/epoch/sequence events; WP6 implements projection, WP7 native owner and
+document-generation fencing. Wire ceilings are encoding envelopes documented in
+ADR-0235, not D8 policy defaults; segmented snapshots/ACK/reset have no runtime
+implementation yet. Rebinding(AwaitingActivation) represents D4's default.
+
+### Scheduler
+
+The current RootSource owns direct finite operations, with no Storage Browser
+calibration scheduler. WP2 will implement the frozen Slice/Ticket accounting,
+fairness, independent watermarks and paid quarantine; BrowserPolicy sections
+remain explicitly PendingD8, and HDFS consumes its original aggregate subaccount.
+
 ## Workspace, Session and Run lifetime
 
 Quick Look's transient reading is a display-only native child panel on macOS,

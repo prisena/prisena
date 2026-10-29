@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserErrorCode": {
+      "enum": [
+        "credentialUnavailable",
+        "unauthorized",
+        "revoked",
+        "expired",
+        "permissionDenied",
+        "endpointUnavailable",
+        "throttled",
+        "operationExpired",
+        "trustChanged",
+        "protocol",
+        "limit",
+        "unsupportedPath",
+        "notFound",
+        "cancelled",
+        "continuationInvalid",
+        "feedGap",
+        "unknownCause"
+      ],
+      "type": "string"
+    },
+    "BrowserRecovery": {
+      "enum": [
+        "boundedBackoff",
+        "awaitCredentialAvailability",
+        "authenticationPaused",
+        "awaitUserActivation",
+        "awaitTrustRepair",
+        "budgetedPermissionRecheck",
+        "rebuildPass",
+        "awaitCapacityOrScopeChange",
+        "explicitRetry",
+        "terminal"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "code": {
+      "$ref": "#/definitions/BrowserErrorCode"
+    },
+    "message": {
+      "description": "Sanitized explanation; never a raw provider error, path or credential.",
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+    },
+    "recovery": {
+      "$ref": "#/definitions/BrowserRecovery"
+    }
+  },
+  "required": [
+    "code",
+    "message",
+    "recovery"
+  ],
+  "title": "BrowserIssue",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

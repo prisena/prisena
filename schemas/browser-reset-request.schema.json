@@ -1,0 +1,85 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserLeaseId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "BrowserResetId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "BrowserResetReason": {
+      "enum": [
+        "sequenceGap",
+        "snapshotAborted",
+        "slowConsumer",
+        "deliveryReconnect",
+        "invalidProjection"
+      ],
+      "type": "string"
+    },
+    "BrowserViewRef": {
+      "additionalProperties": false,
+      "description": "Only the exact retained window of this lease may interpret these values.",
+      "properties": {
+        "epoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lease": {
+          "$ref": "#/definitions/BrowserLeaseId"
+        }
+      },
+      "required": [
+        "epoch",
+        "lease"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "lastAppliedSequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "reason": {
+      "$ref": "#/definitions/BrowserResetReason"
+    },
+    "requestSequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "resetId": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/BrowserResetId"
+        }
+      ],
+      "description": "Echo a native ResetRequired latch when one was delivered; a gap can also initiate reset. Reset replaces a window, not the EnumerationPass."
+    },
+    "view": {
+      "$ref": "#/definitions/BrowserViewRef"
+    }
+  },
+  "required": [
+    "lastAppliedSequence",
+    "reason",
+    "requestSequence",
+    "view"
+  ],
+  "title": "BrowserResetRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}
