@@ -1,8 +1,10 @@
 # ADR-0235: Freeze the Storage Browser observation contract
 
 - **Date:** 2026-10-29
-- **Status:** Proposed. D1 awaits the owner; WP0 may prepare this contract,
-  but merge/adoption requires that decision. No new browser behavior is enabled.
+- **Status:** Accepted. On 2026-10-29 the owner accepted the storage browser
+  execution plan and chose the recommended default for its decision gates
+  D1–D8 in one correctable selection; D1 accepts this record. No new browser
+  behavior is enabled by it.
 - **Scope:** WP0's native namespace/observation interfaces and generated
   WebView projection protocol. Source reads, credentials, dependencies, Tauri
   permissions and accepted HDFS policy remain with their existing owners.
@@ -19,7 +21,7 @@ parallel. A common page token would erase the differences between ordered
 S3/HDFS continuation, SFTP connection handles and FTP/Local streams. Ordinary
 protocol termination also cannot prove that a server omitted no entries.
 
-## Proposed decision
+## Decision
 
 1. Freeze `workspace_browser/mod.rs` exports, `contract.rs`, `wire.rs` and
    their `prisena-schemas` roots as one contract. After WP0 merges, changes
@@ -107,17 +109,20 @@ protocol termination also cannot prove that a server omitted no entries.
 
 ## Decision gates and numerical limits
 
-- **D1:** Proposed, awaiting owner acceptance; this record does not accept itself.
-- **D2:** Both MountedRootGeneration and FreshPerOperation are represented.
-  Pending a decision, S3 retains mounted-root lease semantics and discloses it
-  in Freshness. FreshPerOperation is the recommendation, not current behavior.
-- **D3:** ExplicitAndManualOnly is the undecided HDFS mode;
-  BudgetedWhileActivated represents the proposed alternative. KDC/NN errors
-  stay classified; no automatic new operation is authorized here.
-- **D4:** Rebinding(AwaitingActivation) is the undecided default. A later
-  browsing gesture is required; ReactivatePreviouslyVisible is represented
-  for an explicit future owner decision. Existing Session/Run bindings do not
-  migrate with a Browser Root.
+- **D1:** Accepted on 2026-10-29 with the owner's selection above.
+- **D2:** FreshPerOperation is selected for S3 background reconciliation;
+  WP9 enables it and updates the S3 and Credential Vault guides. Until then S3
+  keeps mounted-root lease semantics and discloses them in Freshness, so both
+  MountedRootGeneration and FreshPerOperation stay representable.
+- **D3:** BudgetedWhileActivated, under the complete design's §5 rules, is
+  selected for HDFS. It is not current behavior: WP-H2 implements it, and the
+  per-Binding KDC acquisition budget and calibration cadence still need HDFS
+  owner values. Until then HDFS uses ExplicitAndManualOnly, and KDC/NN errors
+  stay classified.
+- **D4:** Rebinding(AwaitingActivation) is selected: a later browsing gesture
+  activates the new generation. ReactivatePreviouslyVisible stays representable
+  but is not selected. Existing Session/Run bindings do not migrate with a
+  Browser Root.
 - **D8:** `BrowserPolicy::pending_d8` has a version/epoch and explicit
   PendingD8 sections, not runnable numerical defaults. Projection, native batch,
   protocol input, locators, Slice/cleanup, IPC, queues, resources/quarantine,

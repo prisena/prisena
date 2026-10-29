@@ -7,7 +7,7 @@ interfaces are still experimental.
 ## Unreleased
 
 - Define the Storage Browser native Driver/observation contract and generated
-  bounded wire protocol for WP0 (Proposed ADR-0235). Add pure contract checks;
+  bounded wire protocol for WP0 (ADR-0235, accepted). Add pure contract checks;
   runtime integration and BrowserPolicy values remain pending, with existing
   Root browsing behavior unchanged.
 

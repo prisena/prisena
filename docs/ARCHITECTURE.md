@@ -1306,9 +1306,9 @@ Q2).
 WP0 freezes definitions under `prisena-core/src/workspace_browser/{contract,wire}.rs`
 and their schema roots for downstream development; modifications after merge
 require a CR. [ADR-0235](decisions/0235-freeze-storage-browser-observation-contract.md)
-is **Proposed** (D1 awaits owner), and the
+is accepted (owner D1, 2026-10-29), and the
 [complete design](research/storage-browser-complete-design-20261029.md) owns
-the proposed behavior. Only types, traits and pure validation rules exist here;
+the planned behavior. Only types, traits and pure validation rules exist here;
 the application still uses `workspace_root.rs`'s existing `RootSource` path.
 
 ### Local
@@ -1323,14 +1323,16 @@ implementation await WP4, integration WP7, and automatic calibration WP8/D5/D8.
 Current `RootSource::Remote` retains `S3DiscoveryClient` and the mounted-root
 AccessLease. The frozen contract represents native token/StartAfter, object
 and prefix facets, and source-specific completion; WP5 implements the Driver,
-WP7 integrates it and WP9 awaits D2/D8 for automatic refresh and lease policy.
+WP7 integrates it and WP9 enables windowed refresh with D2's per-operation
+lease acquisition once D8 values exist.
 
 ### HDFS
 
 The current RootSource has no HDFS browsing path; settings and source foundations
 do not enable it. The frozen contract preserves signed-byte order, range
 re-listing and original HDFS ceilings; WP-H1 implements the Driver and WP-H2
-integrates it, with explicit/manual-only calibration while D3 is undecided.
+integrates it. D3 selects budgeted discovery while activated, but until WP-H2
+passes native acceptance HDFS calibration stays explicit and manual.
 
 ### SFTP
 
@@ -1351,7 +1353,8 @@ WP0 defines generated observe/advance/release/ack/reset requests, typed receipts
 and lease/epoch/sequence events; WP6 implements projection, WP7 native owner and
 document-generation fencing. Wire ceilings are encoding envelopes documented in
 ADR-0235, not D8 policy defaults; segmented snapshots/ACK/reset have no runtime
-implementation yet. Rebinding(AwaitingActivation) represents D4's default.
+implementation yet. Rebinding(AwaitingActivation) represents D4's selected
+rule.
 
 ### Scheduler
 
