@@ -4,6 +4,7 @@ use super::tests::{observe, outcome, service};
 use super::*;
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 #[cfg(feature = "storage-browser-measurements")]
 mod measurements;
@@ -24,6 +25,8 @@ struct Feed {
     view: Option<BrowserViewRef>,
     event_sequence: u64,
     ends: usize,
+    content_sequence: u64,
+    dirty_sequence: u64,
     complete_reason: Option<Option<BrowserQualificationReason>>,
     standalone_reason: Option<Option<BrowserQualificationReason>>,
 }
@@ -69,7 +72,7 @@ impl Harness {
                 .command(&self.document, kind, &value, None, Ok(())),
         )
     }
-    fn start(&self, deferred: bool) -> BrowserViewRef {
+    fn observe(&self, deferred: bool) -> BrowserViewRef {
         let weak = Arc::downgrade(&self.browser);
         let document = self.document.clone();
         let feed = self.feed.clone();
@@ -86,6 +89,20 @@ impl Harness {
                     snapshot: BrowserSnapshot::Complete { .. }
                 } | BrowserEventBody::Patch { .. }
             );
+            let dirty_delivery = match &event.body {
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Complete { window },
+                } => Some(&window.status),
+                BrowserEventBody::Patch { patch } => Some(&patch.status),
+                BrowserEventBody::Status { status } => Some(&status.state),
+                _ => None,
+            }
+            .is_some_and(|s| {
+                matches!(
+                    s.freshness.state,
+                    BrowserFreshnessState::CatchingUp | BrowserFreshnessState::Stale
+                )
+            });
             let atomic = match event.body {
                 BrowserEventBody::Snapshot {
                     snapshot: BrowserSnapshot::Complete { window },
@@ -132,6 +149,12 @@ impl Harness {
                 feed.view = Some(view.clone());
                 feed.event_sequence = event.sequence;
                 feed.ends += usize::from(content);
+                if content {
+                    feed.content_sequence = event.sequence;
+                }
+            }
+            if dirty_delivery {
+                feed.dirty_sequence = event.sequence;
             }
             drop(feed);
             if atomic && let Some(browser) = weak.upgrade() {
@@ -168,8 +191,40 @@ impl Harness {
         let BrowserReceiptOutcome::Observed { view } = outcome(receipt) else {
             panic!("observe refused")
         };
+        view
+    }
+    fn start(&self, deferred: bool) -> BrowserViewRef {
+        let view = self.observe(deferred);
         self.browser.start();
         view
+    }
+    /// Drive the real application pump explicitly so tests can freeze it at an
+    /// exact boundary without changing owner liveness or command admission.
+    async fn wait_with_pump(&self, predicate: impl Fn(&Feed) -> bool) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                self.browser.pump();
+                {
+                    let state = self.browser.state.lock().unwrap();
+                    let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
+                        panic!("local")
+                    };
+                    let policy = browser.scheduler.policy();
+                    for subscription in &state.subscriptions {
+                        let (_, reconcile, _) =
+                            browser.view(&self.document.0, &subscription.view).unwrap();
+                        assert!(reconcile.dirty_count() <= policy.queues.dirty.count);
+                    }
+                    assert!(browser.stats().resident <= policy.projection.resident.count);
+                }
+                if predicate(&self.feed.lock().unwrap()) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("new delivery through the application pump");
     }
     async fn wait(&self, predicate: impl Fn(&Feed) -> bool) {
         tokio::time::timeout(Duration::from_secs(20), async {
@@ -232,34 +287,170 @@ impl Drop for Harness {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn fake_gaps_are_explicit_bounded_and_do_not_block_foreground_progress() {
+async fn fake_b08_handoff_flood_keeps_scanning_and_delivering_after_first_screen() {
     let directory = fixture();
-    for n in 0..1000 {
+    let input_entries = 2000;
+    for n in 0..input_entries {
         std::fs::write(directory.path().join(format!("item-{n:05}")), b"").unwrap();
     }
-    let h = Harness::new(directory.path()).await;
-    h.start(false);
-    h.wait(|f| f.entries.len() == 50).await;
-    let view = h.feed.lock().unwrap().view.clone().unwrap();
-    for reason in [
-        InvalidationReason::Overflow,
-        InvalidationReason::Wake,
-        InvalidationReason::CheckpointExpired,
-    ] {
-        for id in 1..100 {
-            h.inject(reason, id);
-        }
+    let mut proposal = BrowserPolicy::proposed_v1(PolicyEpoch(1));
+    if let PolicyValue::Decided(limits) = &mut proposal.slice {
+        limits.entries = 500;
+    }
+    if let PolicyValue::Decided(limits) = &mut proposal.projection {
+        limits.native_batch.count = 50;
+    }
+    let policy = Policy::resolve(&proposal).unwrap();
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+    let h = Harness::using(
+        directory.path(),
+        ApplicationBrowser::with_runtime(Arc::new(Runtime {
+            scheduler: Scheduler::new(policy, clock.now()),
+            clock,
+        }))
+        .unwrap(),
+    )
+    .await;
+    let view = h.observe(false);
+    let (sync, root) = {
         let state = h.browser.state.lock().unwrap();
         let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
             panic!("local")
         };
-        let (_, reconcile, _) = browser.view(&h.document.0, &view).unwrap();
+        (
+            browser.driver().driver.sync().unwrap().clone(),
+            browser
+                .view(&h.document.0, &view)
+                .unwrap()
+                .0
+                .directory
+                .clone(),
+        )
+    };
+    let sent = Arc::new(AtomicU64::new(0));
+    // This is a deterministic synthetic feed. Native FSEvents has separate
+    // platform tests; it must not interleave receipts into this fake stream.
+    sync.test_polling(BrowserQualificationReason::LocalWatchUnavailablePolling);
+    let before_flood = h.feed.lock().unwrap().event_sequence;
+    let sent_by_source = sent.clone();
+    let (primed, ready) = tokio::sync::oneshot::channel();
+    // Flood starts before any pump/scan turn and never waits for a quiet
+    // namespace. It uses Local's paid single-slot handoff, not core.invalidate.
+    let flood = tokio::spawn(async move {
+        sync.test_hint_handoff(&root, InvalidationReason::Overflow, 1)
+            .await;
+        sent_by_source.store(1, Ordering::Release);
+        primed.send(()).unwrap();
+        for id in 2..=u64::MAX {
+            let reason = [
+                InvalidationReason::Overflow,
+                InvalidationReason::Wake,
+                InvalidationReason::CheckpointExpired,
+            ][id as usize % 3];
+            sync.test_hint_handoff(&root, reason, id).await;
+            sent_by_source.store(id, Ordering::Release);
+        }
+    });
+    ready.await.unwrap();
+    h.wait_with_pump(|f| f.entries.len() == 50).await;
+    let first = h.feed.lock().unwrap().event_sequence;
+    assert!(first > before_flood);
+    for _ in 0..3 {
+        let (before, names, cursor, current_view) = {
+            let feed = h.feed.lock().unwrap();
+            (
+                feed.event_sequence,
+                feed.entries
+                    .iter()
+                    .map(|e| e.display_id.clone())
+                    .collect::<Vec<_>>(),
+                feed.status
+                    .as_ref()
+                    .unwrap()
+                    .navigation
+                    .next
+                    .clone()
+                    .unwrap(),
+                feed.view.clone().unwrap(),
+            )
+        };
+        let sent_before = sent.load(Ordering::Acquire);
+        let (observed_before, received_before) = {
+            let state = h.browser.state.lock().unwrap();
+            let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
+                panic!("local")
+            };
+            let (_, reconcile, _) = browser.view(&h.document.0, &current_view).unwrap();
+            assert!(reconcile.coverage.observed_entries < input_entries);
+            let SourceCheckpoint::Fsevents {
+                stream_incarnation: u64::MAX,
+                event_id,
+            } = reconcile.source_received
+            else {
+                panic!("fake source receipt")
+            };
+            (reconcile.coverage.observed_entries, event_id)
+        };
+        assert!(matches!(
+            h.command(
+                BrowserCommandKind::Advance,
+                serde_json::json!({
+            "view":current_view,"intent":{"kind":"next","cursor":cursor}})
+            ),
+            BrowserReceiptOutcome::Advanced { .. }
+        ));
+        // Mutation point: replacing this driven wait with wait() permanently
+        // stops the pump after the first screen, while commands remain valid.
+        h.wait_with_pump(|f| {
+            f.content_sequence > before
+                && f.dirty_sequence > before
+                && f.entries.iter().any(|e| !names.contains(&e.display_id))
+                && sent.load(Ordering::Acquire) > sent_before
+        })
+        .await;
+        let state = h.browser.state.lock().unwrap();
+        let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
+            panic!("local")
+        };
+        let current_view = h.feed.lock().unwrap().view.clone().unwrap();
+        let (_, reconcile, _) = browser.view(&h.document.0, &current_view).unwrap();
+        assert!(
+            reconcile.coverage.observed_entries > observed_before,
+            "real scan advances during the flood"
+        );
+        assert!(
+            reconcile.dirty_count() > 0 && reconcile.dirty_count() <= policy.queues.dirty.count
+        );
         assert!(reconcile.feed_gap.is_some());
-        assert!(reconcile.dirty_count() <= 2);
-        assert!(browser.stats().resident <= browser.scheduler.policy().projection.resident.count);
+        assert!(
+            matches!(reconcile.source_received, SourceCheckpoint::Fsevents { stream_incarnation: u64::MAX, event_id } if event_id > received_before),
+            "new invalidations must keep arriving via the Local handoff"
+        );
+        assert!(browser.stats().resident <= policy.projection.resident.count);
+        assert!(!flood.is_finished());
     }
-    h.wait(|f| f.entries.len() == 50).await;
-    assert!(h.feed.lock().unwrap().ends > 0);
+    // Keep the source flooding until the entire traversal, including its Slice
+    // continuations, has completed and that completion has actually delivered.
+    let before_completion = h.feed.lock().unwrap().event_sequence;
+    h.wait_with_pump(|f| {
+        f.event_sequence > before_completion
+            && f.status.as_ref().is_some_and(|s| {
+                s.coverage.observed_entries == input_entries
+                    && matches!(
+                        s.coverage.traversal,
+                        BrowserTraversal::CompletedTraversal { .. }
+                    )
+                    && matches!(
+                        s.freshness.state,
+                        BrowserFreshnessState::CatchingUp | BrowserFreshnessState::Stale
+                    )
+            })
+    })
+    .await;
+    assert!(!flood.is_finished());
+    assert!(h.feed.lock().unwrap().content_sequence > first);
+    flood.abort();
+    let _ = flood.await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -363,7 +554,7 @@ async fn native_wp8_fsevents_adapter_latency() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn local_b31_forward_reach_and_paid_streams() {
+async fn local_b31_forward_reach_uses_default_and_small_slices() {
     let directory = fixture();
     for n in 0..10_001 {
         std::fs::write(directory.path().join(format!("item-{n:06}")), b"").unwrap();
@@ -428,14 +619,6 @@ async fn local_b31_forward_reach_and_paid_streams() {
                 panic!("local")
             };
             let policy = browser.scheduler.policy();
-            // Root + the original envelope owning the forward stream, including
-            // when transferred into an observation-owned continuation.
-            if slice_entries.is_some() {
-                assert!(
-                    browser.scheduler.usage().file_descriptors
-                        > policy.scheduler.per_pass.file_descriptors
-                );
-            }
             assert!(
                 browser.scheduler.usage().file_descriptors
                     <= policy.scheduler.per_root.file_descriptors
@@ -450,6 +633,135 @@ async fn local_b31_forward_reach_and_paid_streams() {
         .await
         .expect("directory streams keep payment until actual release");
     }
+}
+
+fn assert_continuation_fd_charge(total: u32, root_and_watchers: u32, envelope: u32, stream: u32) {
+    assert!(stream > 0, "the real directory stream has its own FD debit");
+    assert!(envelope >= stream);
+    assert_eq!(
+        total.checked_sub(root_and_watchers),
+        Some(envelope),
+        "continuation must add its original FD payment beyond Root/watcher baseline"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_b31_idle_continuation_pays_beyond_watchers_until_last_owner() {
+    let directory = fixture();
+    for n in 0..1001 {
+        std::fs::write(directory.path().join(format!("item-{n:05}")), b"").unwrap();
+    }
+    let mut proposal = BrowserPolicy::proposed_v1(PolicyEpoch(1));
+    if let PolicyValue::Decided(limits) = &mut proposal.slice {
+        limits.entries = 500;
+    }
+    let policy = Policy::resolve(&proposal).unwrap();
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+    let h = Harness::using(
+        directory.path(),
+        ApplicationBrowser::with_runtime(Arc::new(Runtime {
+            scheduler: Scheduler::new(policy, clock.now()),
+            clock,
+        }))
+        .unwrap(),
+    )
+    .await;
+    let view = h.observe(false);
+    let scheduler = h.browser.runtime.scheduler.clone();
+    // Always include an eight-FD watcher-like baseline, even when fseventsd
+    // cannot start in a sandbox. A real watch's additional reservation, if
+    // present, also remains in the measured baseline throughout this test.
+    let watcher_floor = {
+        let state = h.browser.state.lock().unwrap();
+        let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
+            panic!("local")
+        };
+        let binding = &browser.view(&h.document.0, &view).unwrap().0.directory;
+        scheduler
+            .reserve(
+                Account::observation(binding, None),
+                LiveResources {
+                    file_descriptors: 8,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    let (continuation, original_payment) = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            h.browser.pump();
+            {
+                let mut state = h.browser.state.lock().unwrap();
+                let Engine::Local(browser) = state.engine.as_mut().unwrap() else {
+                    panic!("local")
+                };
+                if let Some(owned) = browser.test_take_idle_continuation(&h.document.0, &view) {
+                    let (_, reconcile, _) = browser.view(&h.document.0, &view).unwrap();
+                    assert_eq!(browser.stats().running, 0);
+                    assert_eq!(reconcile.coverage.observed_entries, 500);
+                    assert!(matches!(
+                        reconcile.coverage.traversal,
+                        BrowserTraversal::Partial {
+                            restart_required: false,
+                            ..
+                        }
+                    ));
+                    break owned;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("Slice ends and only the real continuation owns its stream");
+    // No more pump turns: the original Slice is joined, and no new Slice can
+    // acquire a stream while we inspect this exact ownership boundary.
+    let stream_payment = continuation.test_stream_payment();
+    let stream_fds = stream_payment.live_resources().file_descriptors;
+    assert_eq!(stream_fds, 1);
+    let envelope_fds = original_payment.resources().file_descriptors;
+    let first_owner = Arc::new(Mutex::new((continuation, original_payment)));
+    let last_owner = first_owner.clone();
+    scheduler.collect_retired();
+    let with_stream = scheduler.usage().file_descriptors;
+    drop(first_owner);
+    assert_eq!(stream_payment.live_resources().file_descriptors, stream_fds);
+    assert_eq!(scheduler.usage().file_descriptors, with_stream);
+    drop(last_owner);
+    scheduler.collect_retired();
+    let root_and_watchers = scheduler.usage().file_descriptors;
+    assert_eq!(stream_payment.live_resources(), LiveResources::default());
+    assert_continuation_fd_charge(with_stream, root_and_watchers, envelope_fds, stream_fds);
+    assert_eq!(scheduler.usage().file_descriptors - root_and_watchers, 0);
+    println!(
+        "B31 continuation-only: total={with_stream}, Root/watchers={root_and_watchers}, envelope={envelope_fds}, stream={stream_fds}; last owner -> extra=0"
+    );
+
+    // Real no-stream counterexample: the old total > Pass bound still passes,
+    // but the SAME additional-payment assertion must reject this state.
+    assert!(root_and_watchers > policy.scheduler.per_pass.file_descriptors);
+    let no_stream = std::panic::catch_unwind(|| {
+        assert_continuation_fd_charge(
+            root_and_watchers,
+            root_and_watchers,
+            envelope_fds,
+            stream_fds,
+        );
+    });
+    assert!(
+        no_stream.is_err(),
+        "no-stream counterexample must fail the new FD assertion"
+    );
+    drop(watcher_floor);
+    h.browser.remove_root("root-test");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while scheduler.usage().file_descriptors > 0 {
+            scheduler.collect_retired();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("Root and real watcher also release their original FD payment");
 }
 
 async fn spelling_refresh(real_feed: bool) {

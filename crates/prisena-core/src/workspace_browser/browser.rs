@@ -2448,6 +2448,26 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 .collect(),
         )
     }
+
+    /// Move the real continuation and its original reservation out only after
+    /// the Slice has finished and its runner has exited. Tests can then retain
+    /// and release that one stream without racing another automatic Slice.
+    #[cfg(test)]
+    pub(crate) fn test_take_idle_continuation(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> Option<(D::Continuation, Reservation)> {
+        let i = self.lease_index(owner, view).ok()?;
+        if self.stats().running != 0
+            || self.leases[i].pending.is_some()
+            || self.leases[i].deferred.is_some()
+        {
+            return None;
+        }
+        let continuation = self.leases[i].continuation.take()?;
+        Some((continuation.value, continuation._payment))
+    }
 }
 impl<D: NamespaceDriver> Drop for StorageBrowser<D> {
     fn drop(&mut self) {

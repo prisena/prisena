@@ -348,6 +348,43 @@ impl LocalSync {
             .as_ref()
             .is_some_and(watch::LocalHintControl::running)
     }
+    /// Synthetic paid source packets enter the production one-slot handoff;
+    /// the application still has to drain, route, reconcile and deliver them.
+    #[cfg(test)]
+    pub async fn test_hint_handoff(
+        &self,
+        root: &DirectoryBinding,
+        reason: InvalidationReason,
+        event_id: u64,
+    ) {
+        let policy = self.scheduler.policy();
+        let payment = self
+            .scheduler
+            .reserve(
+                Account::observation(root, None),
+                LiveResources {
+                    bytes: policy.hints.batch.bytes as u64,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let batch = ChangeHintBatch {
+            hints: vec![ChangeHint::Subtree(SubtreeHint {
+                root: root.clone(),
+                relative_path: HintPath::new(Vec::new(), self.bounds()).unwrap(),
+                extent: HintInvalidationExtent::ObservedSubtree,
+                reason,
+                checkpoint: SourceCheckpoint::Fsevents {
+                    stream_incarnation: u64::MAX,
+                    event_id,
+                },
+            })],
+            ownership: Box::new(payment),
+        };
+        batch.validate(policy.hints).unwrap();
+        assert!(self.sender.send(batch).await.is_ok());
+        self.wake.notify_one();
+    }
     #[cfg(test)]
     pub fn test_polling(&self, reason: BrowserQualificationReason) {
         let mut status = self.status.lock().unwrap_or_else(|p| p.into_inner());
