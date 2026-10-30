@@ -41,6 +41,16 @@ pub async fn run(name: &str, args: &[String]) -> Value {
     }
 }
 
+/// serde's externally tagged `Result` shape (`{"Ok": ..}` / `{"Err": ..}`),
+/// spelled out so the lane-B build (whose graph has no `serde` facade
+/// enabling `serde_core/result`) serializes the same JSON.
+fn result_json<T: Into<Value>, E: Into<Value>>(r: Result<T, E>) -> Value {
+    match r {
+        Ok(v) => json!({ "Ok": v.into() }),
+        Err(e) => json!({ "Err": e.into() }),
+    }
+}
+
 fn arg<'a>(args: &'a [String], key: &str) -> Option<&'a str> {
     args.iter()
         .position(|a| a == key)
@@ -517,7 +527,7 @@ async fn behaviors(h: &Harness, args: &[String]) -> Value {
             json!({
                 "listings": listings,
                 "lstatStatusMapping": lookups,
-                "realpathDot": realpath.map(|p| escape(&p)).map_err(|s| s.code_name()),
+                "realpathDot": result_json(realpath.map(|p| escape(&p)).map_err(|s| s.code_name())),
                 "opensshLimits": limits,
                 "serverExtensions": ext,
             })
@@ -721,7 +731,7 @@ async fn channels(h: &Harness) -> Value {
             "separateChannels".into(),
             json!({
                 "sftpServerProcessesWithBothOpen": servers,
-                "browse": { "report": browse_rep, "ms": browse_ms, "tally": tally.to_json() },
+                "browse": { "report": result_json(browse_rep), "ms": browse_ms, "tally": tally.to_json() },
                 "read": { "bytes": bytes, "close": close, "ms": read_ms },
             }),
         );
@@ -772,7 +782,7 @@ async fn channels(h: &Harness) -> Value {
                 "channelAErrorAfterMs": a_err_ms,
                 "retireA": retire.to_json(),
                 "siblingBLstatOk": format!("{b_lstat:?}"),
-                "siblingBListSmall": b_list.map_err(|e| e.to_string()),
+                "siblingBListSmall": result_json(b_list.map_err(|e| e.to_string())),
                 "serverWhileAStopped": while_stopped,
                 "serverAfterAContinued": after_cont,
                 "retireB": b_retire.to_json(),
@@ -954,7 +964,7 @@ async fn evil(h: &Harness, args: &[String]) -> Value {
             };
             let r = e.list_dir(b"/x", opts, |n, _| names.push(escape(n))).await;
             let out = json!({
-                "result": r.map(|r| r.to_json()).map_err(|e| e.to_string()),
+                "result": result_json(r.map(|r| r.to_json()).map_err(|e| e.to_string())),
                 "names": names,
                 "poisoned": e.is_poisoned(),
             });
@@ -994,7 +1004,7 @@ async fn evil(h: &Harness, args: &[String]) -> Value {
                         crate::cand_openssh_sftp::list(&sftp, "/x", &mut tally),
                     )
                     .await;
-                    json!({ "result": r.map_err(|_| "timeout (20 s)"), "tally": tally.to_json() })
+                    json!({ "result": result_json(r.map_err(|_| "timeout (20 s)")), "tally": tally.to_json() })
                 }
                 Err(e) => json!({ "startError": e }),
             }

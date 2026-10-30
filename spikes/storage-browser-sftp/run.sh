@@ -1,31 +1,60 @@
 #!/usr/bin/env bash
-# One-shot WP10a-0 SFTP library spike run.
+# One-shot SFTP harness run: the WP10a-0 library spike, or (--driver) the
+# formal WP10a Driver in prisena-core against the same disposable fixture.
 #
-#   ./run.sh                 build, start the fixture, run every scenario, clean up
+#   ./run.sh                 build, start the fixture, run every prototype scenario, clean up
 #   ./run.sh --keep-image    keep the built image (container and secrets are always removed)
 #   ./run.sh --only list     run a single scenario group (auth|behaviors|list|cancel|channels|evil|cleanup|hostkey|systemssh)
+#   ./run.sh --lane-b        prototype lane B only (owned codec over russh): no
+#                            russh-sftp/openssh-sftp-client/ssh2 build or scenarios;
+#                            used to re-test a russh version (WP10a)
+#   ./run.sh --driver        drive the formal Driver instead: release-build the
+#                            prisena-core unit-test binary and run its ignored
+#                            `driver::sftp::harness` scenarios, one process each,
+#                            into results/driver/ (groups as for --only)
+#   ./run.sh --results DIR   write JSON into DIR (relative to results/, or absolute)
+#   ./run.sh --driver --fail-check --results DIR
+#                            self-test of the failure path: every driver scenario
+#                            adds one failing check, so the run must exit 1
 #
 # Everything secret (passwords, passphrases, private keys, host keys) is
 # generated per run into a mktemp directory and deleted on exit. The container
-# publishes its two sshd ports on 127.0.0.1 only and uses a tmpfs for /data.
+# publishes its sshd ports on 127.0.0.1 only and uses a tmpfs for /data.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RESULTS="$HERE/results"
+RESULTS=""
 IMAGE="prisena-sftp-spike:openssh-10.3p1"
 # Docker Desktop ships its credential helpers beside the CLI.
 export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"
 DOCKER="$(command -v docker)"
 KEEP_IMAGE=0
 ONLY=""
+DRIVER=0
+FAIL_CHECK=0
+ENGINES="mini russh-sftp openssh-sftp ssh2"
+CARGO_FEATURES=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --keep-image) KEEP_IMAGE=1 ;;
         --only) ONLY="$2"; shift ;;
+        --lane-b) ENGINES="mini"; CARGO_FEATURES=(--no-default-features) ;;
+        --driver) DRIVER=1 ;;
+        --fail-check) FAIL_CHECK=1 ;;
+        --results)
+            case "$2" in
+                /*) RESULTS="$2" ;;
+                *) RESULTS="$HERE/results/$2" ;;
+            esac
+            shift ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
     shift
 done
+if [ -z "$RESULTS" ]; then
+    if [ "$DRIVER" = 1 ]; then RESULTS="$HERE/results/driver"; else RESULTS="$HERE/results"; fi
+fi
+has_engine() { case " $ENGINES " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/prisena-sftp-spike.XXXXXX")"
 CONTAINER="prisena-sftp-spike-$$"
@@ -52,6 +81,9 @@ PASSPHRASE="$(cat "$WORK/client/passphrase")"
 ssh-keygen -q -t ed25519 -N "$PASSPHRASE" -C prisena-spike -f "$WORK/client/id_ed25519"
 ssh-keygen -q -t ecdsa -b 256 -N "$PASSPHRASE" -C prisena-spike -f "$WORK/client/id_ecdsa"
 ssh-keygen -q -t rsa -b 3072 -N "$PASSPHRASE" -C prisena-spike -f "$WORK/client/id_rsa"
+# 128 bcrypt rounds (the Driver's admitted maximum, about 0.9 s to decrypt):
+# the driver auth scenario stops an authentication while this key decrypts.
+ssh-keygen -q -t ed25519 -a 128 -N "$PASSPHRASE" -C prisena-spike -f "$WORK/client/id_ed25519_slow"
 cat "$WORK"/client/id_*.pub > "$WORK/server/authorized_keys"
 for k in ed25519 ecdsa rsa; do
     ssh-keygen -q -t "$k" -N '' -f "$WORK/server/ssh_host_${k}_key"
@@ -68,20 +100,27 @@ chmod 644 "$WORK"/server/*
 # ---- container ---------------------------------------------------------------
 "$DOCKER" build -q -t "$IMAGE" "$HERE/harness" >/dev/null
 # CAP_SYS_PTRACE lets the in-container probe (root) readlink the sftp-server
-# processes' /proc/<pid>/fd entries; it grants nothing outside the container.
+# processes' /proc/<pid>/fd entries; CAP_NET_ADMIN (driver runs only) lets
+# `tc` add netem delay to the container's own interface. Neither reaches
+# outside the container.
+EXTRA_CAPS=()
+if [ "$DRIVER" = 1 ]; then EXTRA_CAPS=(--cap-add NET_ADMIN); fi
 "$DOCKER" run -d --name "$CONTAINER" \
     --memory 6g \
-    --cap-add SYS_PTRACE \
+    --cap-add SYS_PTRACE ${EXTRA_CAPS[@]+"${EXTRA_CAPS[@]}"} \
     --tmpfs /data:rw,size=1g,nr_inodes=3000000,mode=1777 \
     -v "$WORK/server:/secrets:ro" \
-    -p 127.0.0.1::2222 -p 127.0.0.1::2223 \
+    -p 127.0.0.1::2222 -p 127.0.0.1::2223 -p 127.0.0.1::2224 \
     "$IMAGE" >/dev/null
 ADDR="$("$DOCKER" port "$CONTAINER" 2222/tcp | head -n1)"
 WEAK_ADDR="$("$DOCKER" port "$CONTAINER" 2223/tcp | head -n1)"
-case "$ADDR" in 127.0.0.1:*) ;; *) echo "unexpected binding $ADDR" >&2; exit 1 ;; esac
-case "$WEAK_ADDR" in 127.0.0.1:*) ;; *) echo "unexpected binding $WEAK_ADDR" >&2; exit 1 ;; esac
+RSA_ADDR="$("$DOCKER" port "$CONTAINER" 2224/tcp | head -n1)"
+for binding in "$ADDR" "$WEAK_ADDR" "$RSA_ADDR"; do
+    case "$binding" in 127.0.0.1:*) ;; *) echo "unexpected binding $binding" >&2; exit 1 ;; esac
+done
 for _ in $(seq 1 60); do
-    if nc -z 127.0.0.1 "${ADDR##*:}" 2>/dev/null && nc -z 127.0.0.1 "${WEAK_ADDR##*:}" 2>/dev/null; then break; fi
+    if nc -z 127.0.0.1 "${ADDR##*:}" 2>/dev/null && nc -z 127.0.0.1 "${WEAK_ADDR##*:}" 2>/dev/null \
+        && nc -z 127.0.0.1 "${RSA_ADDR##*:}" 2>/dev/null; then break; fi
     sleep 0.5
 done
 
@@ -98,63 +137,140 @@ printf 'Host *\n  HostName 192.0.2.1\n  Port 9\n  User decoy\n  IdentityFile ~/.
 printf '[127.0.0.1]:%s %s\n' "${ADDR##*:}" "$(cut -d' ' -f1-2 "$WORK/decoy-home/.ssh/id_ed25519.pub")" \
     > "$WORK/decoy-home/.ssh/known_hosts"
 
-# ---- build -------------------------------------------------------------------
-( cd "$HERE" && cargo build --release --locked --quiet )
-BIN="$HERE/target/release/prisena-storage-browser-sftp-spike"
-
-export SB_ADDR="$ADDR" SB_WEAK_ADDR="$WEAK_ADDR" SB_USER=browse SB_SECRETS="$WORK/client"
+export SB_ADDR="$ADDR" SB_WEAK_ADDR="$WEAK_ADDR" SB_RSA_ADDR="$RSA_ADDR" SB_USER=browse SB_SECRETS="$WORK/client"
 export SB_CONTAINER="$CONTAINER" SB_DOCKER="$DOCKER"
-# Each scenario is one process with a hard 300 s alarm. A failing or killed
-# scenario is recorded beside its (possibly partial) output; the run goes on.
-run() {
-    local out="$1"; shift
-    echo "  $out" >&2
-    rm -f "$RESULTS/$out.failed.json"
-    local rc=0
-    perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 300 "$BIN" "$@" > "$RESULTS/$out.json" || rc=$?
-    if [ "$rc" -ne 0 ]; then
-        echo "    exit $rc" >&2
-        printf '{"scenarioExit": %d, "note": "process failed or hit the 300 s alarm"}\n' "$rc" \
-            > "$RESULTS/$out.failed.json"
-    fi
-}
 
-# ---- scenarios ---------------------------------------------------------------
-echo "scenarios:" >&2
-if want auth; then
-    HOME="$WORK/decoy-home" SSH_AUTH_SOCK="$WORK/agent.sock" run auth auth
-fi
-if want behaviors; then
-    for e in mini russh-sftp ssh2; do run "behaviors-$e" behaviors --engine "$e"; done
-fi
-if want list; then
-    for d in d100k d1m; do
-        for ra in 1 4 16; do run "list-$d-mini-ra$ra" list --engine mini --dir "/data/$d" --readahead "$ra"; done
-        for ra in 1 4 16; do run "list-$d-russh-sftp-ra$ra" list --engine russh-sftp --dir "/data/$d" --readahead "$ra"; done
-        run "list-$d-openssh-sftp" list --engine openssh-sftp --dir "/data/$d"
-        run "list-$d-ssh2" list --engine ssh2 --dir "/data/$d"
-    done
-fi
-if want cancel; then run cancel cancel; fi
-if want channels; then run channels channels; fi
-if want evil; then
-    for u in evilbig evilcount evilhandle evilorder; do
-        for e in mini russh-sftp openssh-sftp ssh2; do run "evil-$u-$e" evil --engine "$e" --user "$u"; done
-    done
-fi
-if want cleanup; then run cleanup cleanup; fi
-if want hostkey; then run hostkey-change hostkey-change; fi
-if want systemssh; then
-    # The process-based candidate (openssh crate) runs the system `ssh`. Even
-    # with `-F /dev/null` it keeps ambient defaults; `-G` prints them without
-    # connecting. The user's home directory is redacted to `~`.
-    echo "  system-ssh-defaults" >&2
-    {
-        ssh -V 2>&1
-        ssh -G -F /dev/null -p "${ADDR##*:}" -l browse 127.0.0.1 2>/dev/null \
-            | grep -E '^(identityfile|userknownhostsfile|globalknownhostsfile|identityagent|stricthostkeychecking|batchmode|passwordauthentication|kbdinteractiveauthentication|updatehostkeys|addkeystoagent|identitiesonly|securitykeyprovider|hostkeyalgorithms) ' \
-            | sed "s|$(cd ~ && pwd)|~|g"
-    } > "$RESULTS/system-ssh-defaults.txt"
+if [ "$DRIVER" = 1 ]; then
+    # ---- formal Driver (prisena-core, release unit-test binary) --------------
+    REPO="$(cd "$HERE/../.." && pwd)"
+    TEST_BIN="$(cd "$REPO" && cargo test -p prisena-core --release --locked --no-run --message-format=json 2>/dev/null \
+        | python3 -I -c 'import json, sys
+for line in sys.stdin:
+    try:
+        message = json.loads(line)
+    except ValueError:
+        continue
+    if message.get("reason") == "compiler-artifact" and message.get("target", {}).get("name") == "prisena_core" \
+            and message.get("profile", {}).get("test") and message.get("executable"):
+        print(message["executable"])')"
+    [ -x "$TEST_BIN" ] || { echo "prisena-core test binary not built" >&2; exit 1; }
+    # One process per scenario (its own peak RSS) with a hard 600 s alarm. A
+    # scenario fails when its process fails (each one asserts its semantic
+    # checks after printing them) or its result cannot be read; the run goes
+    # on, records every result and exits 1 at the end.
+    DRIVER_FAILED=""
+    driver_run() {
+        local out="$1" test="$2"; shift 2
+        echo "  driver/$out" >&2
+        local rc=0 parsed=0
+        env SB_FAIL_CHECK="$FAIL_CHECK" "$@" perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 600 \
+            /usr/bin/time -l "$TEST_BIN" --ignored --exact "workspace_browser::driver::sftp::harness::$test" \
+            --nocapture --test-threads=1 > "$WORK/$out.log" 2> "$WORK/$out.err" || rc=$?
+        python3 -I "$HERE/driver_result.py" "$WORK/$out.log" "$WORK/$out.err" "$rc" > "$RESULTS/$out.json" || parsed=$?
+        if [ "$rc" -ne 0 ] || [ "$parsed" -ne 0 ]; then
+            echo "    FAILED (process exit $rc, result check $parsed)" >&2
+            DRIVER_FAILED="$DRIVER_FAILED $out"
+        fi
+    }
+    echo "driver scenarios:" >&2
+    driver_run baseline harness_baseline
+    if want auth; then
+        driver_run auth harness_auth HOME="$WORK/decoy-home" SSH_AUTH_SOCK="$WORK/agent.sock"
+    fi
+    if want behaviors; then driver_run behaviors harness_behaviors; fi
+    if want list; then
+        for d in d100k d1m; do
+            for ra in 1 4 8; do driver_run "list-$d-ra$ra" harness_list SB_DIR="/data/$d" SB_READAHEAD="$ra"; done
+        done
+    fi
+    if want evil; then
+        for u in evilbig evilcount evilhandle evilorder evilskew; do
+            driver_run "evil-$u" harness_evil SB_EVIL_USER="$u"
+        done
+    fi
+    if want cancel; then
+        # Slow network: netem delay on the server's egress (25 ms per reply).
+        NETEM="unavailable"
+        if "$DOCKER" exec "$CONTAINER" tc qdisc add dev eth0 root netem delay 25ms >/dev/null 2>&1; then
+            NETEM="$("$DOCKER" exec "$CONTAINER" tc qdisc show dev eth0)"
+        fi
+        driver_run cancel-slow harness_cancel SB_CANCEL_MODE=slow
+        "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
+        printf '{"netem": %s}\n' "$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$NETEM")" \
+            > "$RESULTS/cancel-slow.netem.json"
+        for mode in exhausted stalled tight-bytes tight-deadline; do
+            driver_run "cancel-$mode" harness_cancel SB_CANCEL_MODE="$mode"
+        done
+    fi
+    if want cleanup; then driver_run cleanup harness_cleanup; fi
+    if want channels; then driver_run channels harness_channels; fi
+    if want hostkey; then driver_run hostkey-change harness_hostkey_change; fi
+    DRIVER_COMMIT="$(cd "$REPO" && git rev-parse HEAD)"
+    DRIVER_DIRTY="$(cd "$REPO" && git status --porcelain -- crates/prisena-core Cargo.toml Cargo.lock | wc -l | tr -d ' ')"
+else
+    # ---- prototype (spike crate) -----------------------------------------------
+    ( cd "$HERE" && cargo build --release --locked --quiet ${CARGO_FEATURES[@]+"${CARGO_FEATURES[@]}"} )
+    BIN="$HERE/target/release/prisena-storage-browser-sftp-spike"
+
+    # Each scenario is one process with a hard 300 s alarm. A failing or killed
+    # scenario is recorded beside its (possibly partial) output; the run goes on.
+    run() {
+        local out="$1"; shift
+        echo "  $out" >&2
+        rm -f "$RESULTS/$out.failed.json"
+        local rc=0
+        perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 300 "$BIN" "$@" > "$RESULTS/$out.json" || rc=$?
+        if [ "$rc" -ne 0 ]; then
+            echo "    exit $rc" >&2
+            printf '{"scenarioExit": %d, "note": "process failed or hit the 300 s alarm"}\n' "$rc" \
+                > "$RESULTS/$out.failed.json"
+        fi
+    }
+
+    echo "scenarios:" >&2
+    if want auth; then
+        HOME="$WORK/decoy-home" SSH_AUTH_SOCK="$WORK/agent.sock" run auth auth
+    fi
+    if want behaviors; then
+        for e in mini russh-sftp ssh2; do
+            if has_engine "$e"; then run "behaviors-$e" behaviors --engine "$e"; fi
+        done
+    fi
+    if want list; then
+        for d in d100k d1m; do
+            for ra in 1 4 16; do run "list-$d-mini-ra$ra" list --engine mini --dir "/data/$d" --readahead "$ra"; done
+            if has_engine russh-sftp; then
+                for ra in 1 4 16; do run "list-$d-russh-sftp-ra$ra" list --engine russh-sftp --dir "/data/$d" --readahead "$ra"; done
+            fi
+            if has_engine openssh-sftp; then run "list-$d-openssh-sftp" list --engine openssh-sftp --dir "/data/$d"; fi
+            if has_engine ssh2; then run "list-$d-ssh2" list --engine ssh2 --dir "/data/$d"; fi
+        done
+    fi
+    if want cancel; then run cancel cancel; fi
+    if want channels; then run channels channels; fi
+    if want evil; then
+        for u in evilbig evilcount evilhandle evilorder; do
+            for e in mini russh-sftp openssh-sftp ssh2; do
+                if has_engine "$e"; then run "evil-$u-$e" evil --engine "$e" --user "$u"; fi
+            done
+        done
+    fi
+    if want cleanup; then run cleanup cleanup; fi
+    if want hostkey; then run hostkey-change hostkey-change; fi
+    if want systemssh; then
+        # The process-based candidate (openssh crate) runs the system `ssh`. Even
+        # with `-F /dev/null` it keeps ambient defaults; `-G` prints them without
+        # connecting. The user's home directory is redacted to `~`.
+        echo "  system-ssh-defaults" >&2
+        {
+            ssh -V 2>&1
+            ssh -G -F /dev/null -p "${ADDR##*:}" -l browse 127.0.0.1 2>/dev/null \
+                | grep -E '^(identityfile|userknownhostsfile|globalknownhostsfile|identityagent|stricthostkeychecking|batchmode|passwordauthentication|kbdinteractiveauthentication|updatehostkeys|addkeystoagent|identitiesonly|securitykeyprovider|hostkeyalgorithms) ' \
+                | sed "s|$(cd ~ && pwd)|~|g"
+        } > "$RESULTS/system-ssh-defaults.txt"
+    fi
+    DRIVER_COMMIT=""
+    DRIVER_DIRTY=""
 fi
 
 # ---- environment record (no secrets) -------------------------------------------
@@ -170,7 +286,13 @@ json.dump({
     "imageId": "$("$DOCKER" image inspect "$IMAGE" --format '{{.Id}}')",
     "openssh": "$("$DOCKER" exec "$CONTAINER" /usr/sbin/sshd -V 2>&1)",
     "fixtureSeconds": $FIXTURE_SECONDS,
-    "bindings": ["127.0.0.1:2222->ephemeral", "127.0.0.1:2223->ephemeral"],
+    "bindings": ["127.0.0.1:2222->ephemeral", "127.0.0.1:2223->ephemeral", "127.0.0.1:2224->ephemeral"],
+    "driverCommit": "$DRIVER_COMMIT",
+    "driverUncommittedPaths": "$DRIVER_DIRTY",
 }, open(sys.argv[1], "w"), indent=2)
 EOF
 echo "results in $RESULTS" >&2
+if [ -n "${DRIVER_FAILED:-}" ]; then
+    echo "failed driver scenarios:$DRIVER_FAILED" >&2
+    exit 1
+fi

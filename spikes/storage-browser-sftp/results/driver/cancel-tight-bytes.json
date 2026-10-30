@@ -1,0 +1,190 @@
+{
+  "checks": [
+    {
+      "check": "stopped with read-ahead in flight",
+      "ok": true
+    },
+    {
+      "check": "the drain stops at its ticket's bytes: no CLOSE, local retirement",
+      "ok": true
+    },
+    {
+      "check": "nothing is sent past the bound: no EOF, forced CLOSE or DISCONNECT, no cleanup call",
+      "ok": true
+    },
+    {
+      "check": "cleanup input stayed within the tickets' bytes",
+      "ok": true
+    },
+    {
+      "check": "tight-bytes: every dispatch ticket completed once",
+      "ok": true
+    },
+    {
+      "check": "tight-bytes: every owner released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "tight-bytes: logical requests = sent requests + authentication",
+      "ok": true
+    },
+    {
+      "check": "tight-bytes: read-ahead charged = read-ahead sent",
+      "ok": true
+    },
+    {
+      "check": "tight-bytes: the authority debited the same requests",
+      "ok": true
+    },
+    {
+      "check": "server idle once the connection is gone",
+      "ok": true
+    }
+  ],
+  "evidence": "measured",
+  "passed": true,
+  "result": {
+    "clientAfter": {
+      "openFds": 6,
+      "tokioAliveTasks": 0
+    },
+    "mode": "tight-bytes",
+    "outcome": {
+      "authorityCleanupCost": {
+        "authentications": 0,
+        "cleanupBytes": 0,
+        "cleanupCalls": 0,
+        "decodedBytes": 0,
+        "entries": 0,
+        "lateBytes": 4096,
+        "logicalRequests": 0,
+        "physicalAttempts": 0,
+        "readAhead": 0,
+        "sourceBytes": 0
+      },
+      "authorityInvalidTickets": 0,
+      "authorityOutstandingDispatches": 0,
+      "authorityRequestCost": {
+        "authentications": 1,
+        "cleanupBytes": 0,
+        "cleanupCalls": 0,
+        "decodedBytes": 785502,
+        "entries": 0,
+        "lateBytes": 0,
+        "logicalRequests": 60,
+        "physicalAttempts": 60,
+        "readAhead": 57,
+        "sourceBytes": 789848
+      },
+      "end": null,
+      "failure": null,
+      "firstBatchMs": 24.233999999999998,
+      "midPass": null,
+      "names": null,
+      "remainder": null,
+      "settleMs": 0.352875,
+      "settlement": {
+        "cost": {
+          "authentications": 1,
+          "cleanupBytes": 0,
+          "cleanupCalls": 0,
+          "decodedBytes": 785502,
+          "entries": 5098,
+          "lateBytes": 4096,
+          "logicalRequests": 60,
+          "physicalAttempts": 60,
+          "readAhead": 57,
+          "sourceBytes": 795966
+        },
+        "live": {
+          "bytes": 0,
+          "permits": 0,
+          "sockets": 0,
+          "tasks": 0
+        },
+        "projection": "Pending",
+        "remainingOwner": false,
+        "resources": "Released"
+      },
+      "stats": {
+        "abandonedRequests": 7,
+        "batches": 51,
+        "cleanupRefused": [],
+        "cleanupShort": [],
+        "closeSent": false,
+        "closeStatus": null,
+        "connected": true,
+        "decodedEntries": 5098,
+        "deliveredEntries": 5098,
+        "disconnectSent": false,
+        "dotEntries": 2,
+        "engine": {
+          "bytesIn": 786292,
+          "bytesOut": 1017,
+          "maxOutstanding": 8,
+          "maxRxBuffer": 15413,
+          "replies": 52,
+          "requests": 59,
+          "stderrBytes": 0
+        },
+        "eofBeforeEarlierReply": 0,
+        "hostKey": "Matched",
+        "lateReplies": 0,
+        "maxHeldBytes": 2098080,
+        "maxInflight": 8,
+        "maxOutOfOrder": 0,
+        "maxWindow": 8,
+        "namesAfterEof": 0,
+        "networkBytesIn": 795966,
+        "probeRequests": 0,
+        "readAheadRequests": 57,
+        "readdirRequests": 58,
+        "refusedCompletions": 0,
+        "retired": null,
+        "stoppedWithInflight": 7,
+        "transportExited": true,
+        "unrepresentable": 0
+      },
+      "stopRequestedMs": 42.952667,
+      "tally": {
+        "entries": 5098,
+        "entriesWithSize": 5098,
+        "nameBytes": 147842,
+        "residentWindow": 500,
+        "setHash": "32fbdc63b6e36886"
+      },
+      "terminal": "stopped",
+      "terminalMs": 42.952917
+    },
+    "readahead": 8,
+    "serverAfterContinue": null,
+    "serverAfterDisconnect": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "probeOk": true,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    },
+    "serverAfterFinish": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "probeOk": true,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    },
+    "serverBaseline": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "probeOk": true,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    }
+  },
+  "scenario": "cancel",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 28999680,
+    "wallSeconds": 0.61
+  }
+}

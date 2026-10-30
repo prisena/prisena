@@ -1,14 +1,64 @@
-# Storage browser SFTP library spike (WP10a-0)
+# Storage browser SFTP library spike (WP10a-0) and Driver harness (WP10a)
 
-Status: isolated library-selection prototype, 2026-10-29, awaiting the owner's
-choice under decision gate D6. Synthetic credentials and a disposable local
-container only. The application workspace, root `Cargo.toml`/`Cargo.lock`,
-settings, vault and native UI are unchanged. Nothing here adopts a dependency.
+Status: the owner chose route B under D6 (russh transport plus an owned SFTP
+v3 codec). The formal Driver now lives in
+`crates/prisena-core/src/workspace_browser/driver/sftp/`; this directory keeps
+the independent WP10a-0 prototype (its own crate, lockfile and scenarios,
+still runnable as before) and is the container harness that drives the formal
+Driver (`./run.sh --driver`, below). Synthetic credentials and a disposable
+local container only; this crate adopts no application dependency.
 
-The findings, comparison table and recommendation are in the research note
-[storage-browser-sftp-library-spike-20261029.md](../../docs/research/storage-browser-sftp-library-spike-20261029.md).
-This README covers what the prototype is, how to run it, and what its
-evidence does and does not show.
+The prototype's findings are in
+[storage-browser-sftp-library-spike-20261029.md](../../docs/research/storage-browser-sftp-library-spike-20261029.md);
+the formal Driver's evidence, the russh 0.64.1/0.65.0 re-test and the russh
+issue list are in
+[storage-browser-sftp-driver-verification-20261029.md](../../docs/research/storage-browser-sftp-driver-verification-20261029.md).
+This README covers what the prototype and harness are, how to run them, and
+what their evidence does and does not show.
+
+## Formal Driver harness (WP10a)
+
+`./run.sh --driver` builds the same container (plus an `rsa-sha2`-only sshd on
+port 2224 and `tc` for netem), release-builds the `prisena-core` unit-test
+binary and runs its ignored `workspace_browser::driver::sftp::harness`
+scenarios, one process each under `/usr/bin/time -l`, into `results/driver/`
+(`driver_result.py` merges the scenario's JSON line with the process peak).
+The scenarios use the formal `SftpDriver` with the real russh transport and a
+registering test authority; `harness_channels` uses the formal transport and
+engine directly to show two independent channels on one connection. Each
+scenario prints its semantic `checks` with its result and then asserts them;
+`driver_result.py` exits 1 for a missing result, a failed check or a failed
+process, and `run.sh --driver` records every result and then exits 1 if any
+scenario failed. `summarize_driver.py` exits 1 likewise, checking each
+result's process exit, test result and checks. A container probe that fails
+or returns incomplete data is recorded as `probeOk: false` and never counts
+as an idle server. Every settled outcome is checked for valid,
+once-completed tickets, owners released only by actual exit, and fixed costs
+equal to the requests sent. `./run.sh --driver --fail-check --results DIR`
+self-tests the failure path: every scenario then adds one failing check and
+the run must exit 1.
+
+| Scenario | What it shows |
+| --- | --- |
+| `auth` | first contact refused and reported with the out-of-band fingerprint; Ed25519/ECDSA keys with passphrase and password succeed; wrong/withheld passphrase fails locally; RSA user key refused at `prepare` with zero connections; a 128-round key decryption stopped mid-way stays paid (task, secret bytes, permit) until it ends; `ssh-rsa`-only and `rsa-sha2`-only endpoints refused at negotiation; decoy `~/.ssh` and agent socket unused |
+| `behaviors` | B21 (OpenSSH skips lstat failures, EOF still ServerReported, never Qualified), raw non-UTF-8 names round-trip, B22 (NO_SUCH_FILE from ENOENT/ENOTDIR/ELOOP is Indeterminate, never absence) |
+| `list-<dir>-ra<n>` | one pass over 100k/1M entries: time, first batch, peak RSS, read-ahead window, server handles/processes after |
+| `evil-<user>` | hostile subsystem: 512 MiB NAME, 0xFFFFFFF0 names, non-UTF-8 handle, EOF overtaking an earlier READDIR (B06), a held first READDIR overtaken by every later reply (`evilskew`: the window stays at the read-ahead) |
+| `cancel-<mode>` | B12: cancel under netem delay (`slow`), with every cleanup ticket refused (`exhausted`), with the server process stopped (`stalled`), with 4 KiB tickets (`tight-bytes`: the drain stops at its bytes and nothing more is sent) and with 200 ms tickets on a stopped server (`tight-deadline`: no message after a deadline) |
+| `cleanup` | handles, channels, tasks and descriptors back to zero |
+| `channels` | browse and another SFTP channel keep separate protocol state and retirement |
+| `hostkey-change` | rotated host keys stop the connection before authentication (last: destructive) |
+
+sshd discards a subsystem's stderr, and OpenSSH cannot be made to flood
+SSH_MSG_IGNORE, so the input allowance is proven by unit tests instead: a
+raw TCP peer flooding SSH_MSG_IGNORE against the real russh client, and an
+in-memory server flooding stderr while READDIRs wait.
+
+`--lane-b` builds only the prototype's owned-codec lane and `--results DIR`
+redirects output; `results/russh-0.64.1/` and `results/russh-0.65.0/` hold the
+WP10a re-test of both russh versions (`python3 -I compare_versions.py
+results/russh-0.64.1 results/russh-0.65.0`). The 0.64.1 run used a scratch
+copy of this crate whose manifest and lockfile differed only in the russh pin.
 
 ## What is compared
 
@@ -67,7 +117,13 @@ cargo test --release --locked          # codec unit tests, no container
 ./run.sh                               # every scenario; about 8 minutes
 ./run.sh --keep-image --only evil      # one group: auth|behaviors|list|cancel|channels|evil|cleanup|hostkey|systemssh
 python3 -I summarize.py
+./run.sh --driver                      # the formal WP10a Driver; also needs the repository's Cargo workspace
+python3 -I summarize_driver.py
 ```
+
+The driver mode additionally grants the container `CAP_NET_ADMIN` (only for
+`tc qdisc … netem` on its own interface) and publishes a third port, 2224
+(`rsa-sha2-*` host key only), again on `127.0.0.1` only.
 
 `run.sh` generates every secret for the run into a fresh `mktemp -d`
 directory (mode 700): the shared test password, the key passphrase, three

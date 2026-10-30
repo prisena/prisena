@@ -67,3 +67,54 @@ from the Code-OSS theme defaults already recorded in
 
 Theme names are used to identify the palette a user is choosing. Their use here
 does not imply sponsorship or endorsement by their authors.
+
+## Rust crates of the SFTP transport (russh 0.65.0)
+
+The Host links [russh 0.65.0](https://github.com/Eugeny/russh) (Apache-2.0)
+with default features disabled and only `ring`, for the read-only SFTP
+Namespace Driver (WP10a). `Cargo.lock` resolves 68 further crates.io packages
+for it: Apache-2.0; MIT; Apache-2.0 OR MIT; MIT OR Apache-2.0 OR BSD-1-Clause
+(`fiat-crypto`); and BSD-3-Clause for the two crates below, whose notices
+binary redistribution must reproduce. The package list with each license is in
+[the WP10a verification record](docs/research/storage-browser-sftp-driver-verification-20261029.md).
+A complete notice inventory of every Rust dependency remains a distribution
+gate ([SECURITY](SECURITY.md#security-gates-before-distribution)).
+
+### curve25519-dalek 5.0.0 and ed25519-dalek 3.0.0
+
+curve25519-dalek: Copyright (c) 2016-2021 isis agora lovecruft. All rights
+reserved. Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+
+ed25519-dalek: Copyright (c) 2017-2019 isis agora lovecruft. All rights
+reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+curve25519-dalek's `ACKNOWLEDGEMENTS.md` also credits portions derived from
+Adam Langley's Go ed25519 implementation, Copyright (c) 2012 The Go Authors,
+under the same three-clause terms (naming Google Inc. in clause 3).

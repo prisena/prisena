@@ -1,0 +1,38 @@
+{
+  "elapsedMs": 66.779583,
+  "engine": "mini",
+  "evidence": "measured",
+  "fixtureUser": "evilhandle",
+  "maxRssBytes": 4849664,
+  "outcome": {
+    "names": [
+      "ok-1",
+      "ok-2"
+    ],
+    "poisoned": null,
+    "result": {
+      "Ok": {
+        "batches": 1,
+        "cancelled": null,
+        "closeStatus": "OK",
+        "completenessBasis": "ServerReported",
+        "dotEntries": 0,
+        "drainedAfterCancel": 0,
+        "entries": 2,
+        "eofArrivedBeforeEarlierReply": 0,
+        "eofSeq": 1,
+        "errorStatus": null,
+        "firstBatchMs": 8.637959,
+        "maxBufferedOutOfOrder": 1,
+        "namesAfterEof": 0,
+        "opendirStatus": null,
+        "readdirRequests": 3,
+        "totalMs": 14.454417000000001
+      }
+    }
+  },
+  "rssBeforeBytes": 2719744,
+  "rssPeakSampledBytes": 4636672,
+  "rustLargestSingleAllocationBytes": 65536,
+  "rustPeakLiveBytes": 247137
+}

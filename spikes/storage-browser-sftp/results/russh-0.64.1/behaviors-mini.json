@@ -1,0 +1,192 @@
+{
+  "engine": "mini",
+  "evidence": "measured",
+  "groundTruthReaddirOnly": {
+    "deep": {
+      "path": "/data/deep/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "readdirEntries": 6
+    },
+    "noexec": {
+      "path": "/data/noexec",
+      "readdirEntries": 50
+    },
+    "nonutf8": {
+      "path": "/data/nonutf8",
+      "readdirEntries": 4
+    }
+  },
+  "result": {
+    "listings": {
+      "deep": {
+        "lstatByRawName": [],
+        "names": [
+          {
+            "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-long-name-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "size": 7
+          },
+          {
+            "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "size": 7
+          },
+          {
+            "name": "s3",
+            "size": 5
+          },
+          {
+            "name": "s2",
+            "size": 5
+          },
+          {
+            "name": "s1",
+            "size": 5
+          }
+        ],
+        "report": {
+          "batches": 1,
+          "cancelled": null,
+          "closeStatus": "OK",
+          "completenessBasis": "ServerReported",
+          "dotEntries": 2,
+          "drainedAfterCancel": 0,
+          "entries": 5,
+          "eofArrivedBeforeEarlierReply": 0,
+          "eofSeq": 1,
+          "errorStatus": null,
+          "firstBatchMs": 0.82675,
+          "maxBufferedOutOfOrder": 1,
+          "namesAfterEof": 0,
+          "opendirStatus": null,
+          "readdirRequests": 3,
+          "totalMs": 2.601334
+        }
+      },
+      "noexec": {
+        "lstatByRawName": [],
+        "names": [],
+        "report": {
+          "batches": 0,
+          "cancelled": null,
+          "closeStatus": "OK",
+          "completenessBasis": "ServerReported",
+          "dotEntries": 0,
+          "drainedAfterCancel": 0,
+          "entries": 0,
+          "eofArrivedBeforeEarlierReply": 0,
+          "eofSeq": 0,
+          "errorStatus": null,
+          "firstBatchMs": null,
+          "maxBufferedOutOfOrder": 1,
+          "namesAfterEof": 0,
+          "opendirStatus": null,
+          "readdirRequests": 2,
+          "totalMs": 1.1789999999999998
+        }
+      },
+      "nonutf8": {
+        "lstatByRawName": [
+          {
+            "lstat": "OK",
+            "name": "ok.parquet"
+          },
+          {
+            "lstat": "OK",
+            "name": "caf\\xe9.parquet"
+          },
+          {
+            "lstat": "OK",
+            "name": "\\xfe"
+          },
+          {
+            "lstat": "OK",
+            "name": "\\xff"
+          }
+        ],
+        "names": [
+          {
+            "name": "ok.parquet",
+            "size": 0
+          },
+          {
+            "name": "caf\\xe9.parquet",
+            "size": 0
+          },
+          {
+            "name": "\\xfe",
+            "size": 0
+          },
+          {
+            "name": "\\xff",
+            "size": 0
+          }
+        ],
+        "report": {
+          "batches": 1,
+          "cancelled": null,
+          "closeStatus": "OK",
+          "completenessBasis": "ServerReported",
+          "dotEntries": 2,
+          "drainedAfterCancel": 0,
+          "entries": 4,
+          "eofArrivedBeforeEarlierReply": 0,
+          "eofSeq": 1,
+          "errorStatus": null,
+          "firstBatchMs": 0.7404170000000001,
+          "maxBufferedOutOfOrder": 1,
+          "namesAfterEof": 0,
+          "opendirStatus": null,
+          "readdirRequests": 3,
+          "totalMs": 1.3677920000000001
+        }
+      }
+    },
+    "lstatStatusMapping": [
+      {
+        "case": "existing",
+        "path": "/data/lookup/regular.txt",
+        "status": "OK"
+      },
+      {
+        "case": "ENOENT leaf",
+        "path": "/data/lookup/missing",
+        "status": "NO_SUCH_FILE"
+      },
+      {
+        "case": "ENOTDIR parent is a file",
+        "path": "/data/lookup/regular.txt/child",
+        "status": "NO_SUCH_FILE"
+      },
+      {
+        "case": "ELOOP parent is a symlink loop",
+        "path": "/data/lookup/loop/child",
+        "status": "NO_SUCH_FILE"
+      },
+      {
+        "case": "EACCES parent not searchable",
+        "path": "/data/noexec/f00",
+        "status": "PERMISSION_DENIED"
+      }
+    ],
+    "opensshLimits": [
+      262144,
+      261120,
+      261120,
+      1048571
+    ],
+    "realpathDot": {
+      "Ok": "/home/browse"
+    },
+    "serverExtensions": [
+      "posix-rename@openssh.com",
+      "statvfs@openssh.com",
+      "fstatvfs@openssh.com",
+      "hardlink@openssh.com",
+      "fsync@openssh.com",
+      "lsetstat@openssh.com",
+      "limits@openssh.com",
+      "expand-path@openssh.com",
+      "copy-data",
+      "home-directory",
+      "users-groups-by-id@openssh.com"
+    ]
+  }
+}

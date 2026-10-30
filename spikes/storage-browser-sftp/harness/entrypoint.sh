@@ -1,11 +1,12 @@
 #!/bin/sh
 # Container entrypoint: create fixture accounts from the run's generated
 # secrets (mounted read-only at /secrets), start syslog for sftp-server's
-# INFO log, start the weak-algorithm sshd, then run the main sshd in front.
+# INFO log, start the weak-algorithm and RSA-only sshd instances, then run
+# the main sshd in front.
 set -eu
 
 S=/secrets
-USERS="browse evilbig evilcount evilhandle evilorder"
+USERS="browse evilbig evilcount evilhandle evilorder evilskew"
 
 for u in $USERS; do
     adduser -D -s /bin/sh "$u"
@@ -32,5 +33,7 @@ syslogd -O /var/log/messages
 
 /usr/sbin/sshd -t -f /opt/harness/sshd_config
 /usr/sbin/sshd -t -f /opt/harness/sshd_config_weak
+/usr/sbin/sshd -t -f /opt/harness/sshd_config_rsa
 /usr/sbin/sshd -f /opt/harness/sshd_config_weak -E /var/log/sshd-weak.log
+/usr/sbin/sshd -f /opt/harness/sshd_config_rsa -E /var/log/sshd-rsa.log
 exec /usr/sbin/sshd -D -e -f /opt/harness/sshd_config

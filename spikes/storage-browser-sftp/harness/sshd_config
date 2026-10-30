@@ -31,5 +31,5 @@ LogLevel VERBOSE
 Subsystem sftp /usr/lib/ssh/sftp-server -l INFO -f LOCAL5
 
 # Hostile SFTP fixtures: the same sshd/transport, a scripted subsystem.
-Match User evilbig,evilcount,evilhandle,evilorder
+Match User evilbig,evilcount,evilhandle,evilorder,evilskew
     ForceCommand /usr/bin/python3 /opt/harness/evil_sftp.py

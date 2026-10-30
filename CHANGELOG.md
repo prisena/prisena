@@ -111,6 +111,22 @@ interfaces are still experimental.
   Stage E/WP-H2 wiring and native acceptance remain pending. HDFS browsing and
   automatic calibration stay disabled.
 
+- Add the read-only SFTP Namespace Driver for the Storage Browser (WP10a, owner
+  D6 route B, ADR-0237): russh 0.65.0 with only `ring`, Prisena's bounded SFTP
+  v3 browse codec, pinned host keys that stop on first contact or change,
+  Ed25519/ECDSA keys (at most 128 bcrypt rounds) or a password (RSA user keys
+  refused before any connection), request-order delivery under a read-ahead
+  window that overtaking replies cannot widen, each request reserving what its
+  reply holds once arrived, replies decoded only when their decoded size fits
+  the retained bytes, input never read past its allowance, ServerReported EOF,
+  PathResolvable LSTAT probes, fixed request costs charged when sent, and
+  drain → CLOSE → STATUS settlement with EOF-first channel retirement under
+  each cleanup ticket's deadline, calls and both-way bytes (automatic SSH
+  replies included), the connection paused while no ticket is live.
+  `spikes/storage-browser-sftp/run.sh --driver` drives it against OpenSSH
+  10.3p1 and fails on any failed check (`--fail-check` proves that path). Not
+  wired into the application (WP10b).
+
 - Define the Storage Browser native Driver/observation contract and generated
   bounded wire protocol for WP0 (ADR-0235, accepted), including stopped Grant
   preparation, paid reservations, native input validation, registered tickets,

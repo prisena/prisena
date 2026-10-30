@@ -1,0 +1,91 @@
+{
+  "baselineServer": {
+    "evilServers": [],
+    "sftpServers": [
+      {
+        "dataDirFds": 0,
+        "dataFds": 0,
+        "fds": 3,
+        "otherTargets": [],
+        "pid": 201,
+        "unreadableFds": 0
+      }
+    ],
+    "sshdSessionProcesses": 2
+  },
+  "channelRetire": {
+    "abandonedHandles": 0,
+    "abandonedRequests": 0,
+    "discardedMessages": 2,
+    "eofSent": true,
+    "forcedCloseSent": false,
+    "serverCloseConfirmed": true,
+    "waitedMs": 0.5703750000000001
+  },
+  "droppedFuture": {
+    "dataFdsAfterSettle": 0,
+    "dataFdsDuringDrop": 1,
+    "dropped": true,
+    "openHandlesAfterDrop": 1,
+    "outstandingAfterDrop": 8,
+    "serverDuringDrop": {
+      "evilServers": [],
+      "sftpServers": [
+        {
+          "dataDirFds": 1,
+          "dataFds": 1,
+          "fds": 4,
+          "otherTargets": [],
+          "pid": 201,
+          "unreadableFds": 0
+        }
+      ],
+      "sshdSessionProcesses": 2
+    },
+    "settleMs": 0.573584,
+    "settledHandles": "Ok(1)"
+  },
+  "evidence": "measured",
+  "explicitCancel": {
+    "channelReusableLstat": "Ok(true)",
+    "dataFdsAfterCancel": 0,
+    "report": {
+      "batches": 58,
+      "cancelled": "stopAfterEntries",
+      "closeStatus": "OK",
+      "completenessBasis": "Partial",
+      "dotEntries": 2,
+      "drainedAfterCancel": 700,
+      "entries": 5098,
+      "eofArrivedBeforeEarlierReply": 0,
+      "eofSeq": null,
+      "errorStatus": null,
+      "firstBatchMs": 1.3325,
+      "maxBufferedOutOfOrder": 1,
+      "namesAfterEof": 0,
+      "opendirStatus": null,
+      "readdirRequests": 58,
+      "totalMs": 20.421333
+    },
+    "serverAfterCancel": {
+      "evilServers": [],
+      "sftpServers": [
+        {
+          "dataDirFds": 0,
+          "dataFds": 0,
+          "fds": 3,
+          "otherTargets": [],
+          "pid": 201,
+          "unreadableFds": 0
+        }
+      ],
+      "sshdSessionProcesses": 2
+    },
+    "settleMs": 20.422124999999998
+  },
+  "serverAfterDisconnect": {
+    "evilServers": [],
+    "sftpServers": [],
+    "sshdSessionProcesses": 0
+  }
+}

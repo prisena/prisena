@@ -1,0 +1,92 @@
+{
+  "clientAfter": {
+    "currentRssBytes": 5013504,
+    "maxRssBytes": 5013504,
+    "openFds": 6,
+    "osThreads": 3,
+    "rustAlloc": {
+      "allocations": 1130796,
+      "liveBytes": 96825,
+      "maxSingleRequestBytes": 65536,
+      "peakLiveBytes": 356738
+    },
+    "tokioAliveTasks": 0
+  },
+  "clientBefore": {
+    "currentRssBytes": 2818048,
+    "maxRssBytes": 2834432,
+    "openFds": 6,
+    "osThreads": 3,
+    "rustAlloc": {
+      "allocations": 109,
+      "liveBytes": 48759,
+      "maxSingleRequestBytes": 32768,
+      "peakLiveBytes": 49308
+    },
+    "tokioAliveTasks": 0
+  },
+  "dir": "/data/d1m",
+  "engine": "mini",
+  "engineReport": {
+    "channelRetire": {
+      "abandonedHandles": 0,
+      "abandonedRequests": 0,
+      "discardedMessages": 2,
+      "eofSent": true,
+      "forcedCloseSent": false,
+      "serverCloseConfirmed": true,
+      "waitedMs": 1.595583
+    },
+    "engineStats": "Stats { requests: 10004, replies: 10004, frames: 10005, bytes_in: 154130610, bytes_out: 170082, stderr_bytes: 0, max_rx_buffer: 15413, max_outstanding_seen: 1 }",
+    "passMs": 35115.728292,
+    "report": {
+      "batches": 10001,
+      "cancelled": null,
+      "closeStatus": "OK",
+      "completenessBasis": "ServerReported",
+      "dotEntries": 2,
+      "drainedAfterCancel": 0,
+      "entries": 1000000,
+      "eofArrivedBeforeEarlierReply": 0,
+      "eofSeq": 10001,
+      "errorStatus": null,
+      "firstBatchMs": 4.493083,
+      "maxBufferedOutOfOrder": 1,
+      "namesAfterEof": 0,
+      "opendirStatus": null,
+      "readdirRequests": 10002,
+      "totalMs": 35115.727083000005
+    },
+    "serverAfterPass": {
+      "evilServers": [],
+      "sftpServers": [
+        {
+          "dataDirFds": 0,
+          "dataFds": 0,
+          "fds": 3,
+          "otherTargets": [],
+          "pid": 107,
+          "unreadableFds": 0
+        }
+      ],
+      "sshdSessionProcesses": 2
+    }
+  },
+  "evidence": "measured",
+  "readahead": 1,
+  "serverAfterDisconnect": {
+    "evilServers": [],
+    "sftpServers": [],
+    "sshdSessionProcesses": 0
+  },
+  "stopAfter": null,
+  "tally": {
+    "entries": 1000000,
+    "entriesWithSize": 1000000,
+    "nameBytes": 29000000,
+    "namesWithReplacementChar": 0,
+    "residentWindow": 500,
+    "setHash": "21e485aba69e0a97"
+  },
+  "wallMs": 35306.437458
+}

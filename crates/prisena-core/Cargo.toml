@@ -25,6 +25,12 @@ quick-xml = "0.39"
 reqsign-aws-core = "=3.1.0"
 reqsign-core = "=3.3.0"
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-native-roots"] }
+# ADR-0237 (WP10a/D6 route B): SSH transport for the read-only SFTP Namespace
+# Driver; the SFTP v3 browse codec is Prisena's own. Exact pin, defaults off:
+# `ring` reuses the Host's existing provider; `rsa` (RSA host keys/user keys,
+# RUSTSEC-2023-0071 prerelease `rsa`) and `flate2`/`aws-lc-rs` stay out. Its
+# upgrade gate (harness, OSV, prerelease ssh-key check) is in the ADR.
+russh = { version = "=0.65.0", default-features = false, features = ["ring"] }
 sha2 = "0.10.9"
 rustix = { version = "1.1.4", features = ["fs"] }
 # FTPS browsing Driver (ADR-0236): the exact rustls/tokio-rustls identities and

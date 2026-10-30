@@ -8,7 +8,12 @@ The behaviour is selected by the authenticated account ($USER):
               answers only if the exact bytes come back.
   evilorder   With two READDIRs in flight, answers the second with EOF before
               the first with names (out-of-order completion).
-Only stdin/stdout of this process are used; it never touches /data.
+  evilskew    Holds the first READDIR and answers every later one at once
+              (10 names each); releases the first only after 1 s without a
+              new request; after 20 name replies answers EOF. A client that
+              lets overtaking replies free read-ahead slots keeps sending.
+Only stdin/stdout of this process are used; it never touches /data. (sshd
+discards a subsystem's stderr, so a stderr flood never reaches the client.)
 """
 
 import os
@@ -73,7 +78,22 @@ send(2, struct.pack(">I", 3))  # VERSION 3, no extensions
 
 held = []
 readdirs = 0
+skew_first = None
+skew_replies = 0
+
+
+def skew_names(rid):
+    global skew_replies
+    skew_replies += 1
+    names(rid, [b"s%02d-%d" % (skew_replies, i) for i in range(10)])
+
+
 while True:
+    if skew_first is not None and not readable(1.0):
+        # No new request for a second: release the held first READDIR.
+        skew_names(skew_first)
+        skew_first = None
+        continue
     if held and not readable(0.3):
         # A client with a single READDIR in flight: answer in order.
         rid = held.pop(0)
@@ -115,6 +135,13 @@ while True:
                 status(second, 1)  # EOF for the later request first
                 names(first, [b"x1", b"x2", b"x3"])
                 readdirs = 2
+        elif USER == "evilskew":
+            if readdirs == 1:
+                skew_first = rid  # held: every later request overtakes it
+            elif skew_replies < 20:
+                skew_names(rid)
+            else:
+                status(rid, 1)
         else:
             status(rid, 1)
     elif kind == 4:  # CLOSE

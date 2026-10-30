@@ -214,6 +214,17 @@ build contracts; consult the ledger when reviewing that migration.
   or source activity/final fences.
   Source quiescence is separate from value last-Drop and actual Job account-zero;
   these SDK mechanisms grant no native table-provider/row authority.
+- **Storage Browser (ADR-0235, map #912):** before changing
+  `crates/prisena-core/src/workspace_browser/` (contract, observation core,
+  the Local/S3/HDFS/SFTP/FTPS Drivers or the `sim/` harness) or the Explorer
+  projection, read the [execution plan](docs/research/storage-browser-execution-plan-20261029.md),
+  ADR-0235 and the Storage Browser section of `docs/ARCHITECTURE.md`;
+  `contract.rs`/`wire.rs` change only through a contract change request.
+  SFTP browsing pins `russh =0.65.0`, which exactly locks pre-release
+  `ssh-key 0.7.0-rc.11` (ADR-0237); FTPS browsing is a hand-written client on
+  the existing rustls/tokio-rustls (ADR-0236). When changing either, run the
+  Driver tests and its `spikes/storage-browser-{sftp,ftp}/run.sh` container
+  harness. Nothing is wired into the application before WP7.
 - DataFusion is pinned at `55.1.0` (Parquet/Arrow `59.3.0`); the root
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
