@@ -133,6 +133,7 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     retired: Vec<Running<D>>,
     pub total_cost: WorkCost,
     recognition_rules: [u8; 32],
+    hint_flush_pending: bool,
 }
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     pub fn new(
@@ -164,7 +165,123 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             retired: Vec::new(),
             total_cost: WorkCost::default(),
             recognition_rules: [0; 32],
+            hint_flush_pending: false,
         })
+    }
+    pub fn driver(&self) -> &D {
+        &self.driver
+    }
+    pub fn take_hint_flush(&mut self) -> bool {
+        std::mem::take(&mut self.hint_flush_pending)
+    }
+
+    /// Application-local feed routing over current interests only. The caller
+    /// retains the installed watch's paid map envelope; retired adapters cannot
+    /// inject into a different native owner/mount. No source enumeration here.
+    pub fn local_hint(
+        &mut self,
+        hint: &SubtreeHint,
+        bounds: SubtreeHintBounds,
+    ) -> Result<(), BrowserFailure> {
+        if !self
+            .owners
+            .iter()
+            .any(|o| o.live && o.native == hint.root.owner)
+            || !self.roots.iter().any(|r| {
+                r.registration.window == hint.root.owner.window
+                    && r.registration.root == hint.root.root
+                    && r.registration.mount_epoch == hint.root.mount_epoch
+            })
+        {
+            return Err(failure(BrowserErrorCode::ContinuationInvalid));
+        }
+        let root_invalidation = |reason| RoutedHint {
+            target: SourceInvalidation {
+                directory: hint.root.clone(),
+                scope: NativeScope::Directory,
+                extent: HintInvalidationExtent::ObservedSubtree,
+                reason,
+                checkpoint: hint.checkpoint.clone(),
+            },
+            containing: None,
+        };
+        let routed = if hint.reason != InvalidationReason::Changed {
+            root_invalidation(hint.reason)
+        } else {
+            (|| {
+                let mut observed = Vec::new();
+                for lease in &self.leases {
+                    let directory = &lease.projection.directory;
+                    if lease.released
+                        || lease.rebound
+                        || directory.owner != hint.root.owner
+                        || directory.root != hint.root.root
+                        || directory.mount_epoch != hint.root.mount_epoch
+                        || lease.traits.endpoint != EndpointKind::LocalVolume
+                    {
+                        continue;
+                    }
+                    if observed.len() >= bounds.max_observed_directories {
+                        return Err(limited(BrowserLimitReason::DirectoryCapacity));
+                    }
+                    let components = directory
+                        .locator
+                        .split(|b| *b == b'/')
+                        .filter(|n| !n.is_empty())
+                        .map(|n| {
+                            RawName::new(n.to_vec(), self.policy.locators.raw_name_bytes)
+                                .map_err(failure)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    observed.push(ObservedHintDirectory {
+                        watched_root_epoch: hint.root.directory_epoch,
+                        directory: directory.clone(),
+                        relative_path: HintPath::new(components, bounds)?,
+                    });
+                }
+                route_subtree_hint(hint, &observed, bounds)
+            })()
+            .unwrap_or_else(|_| root_invalidation(InvalidationReason::Overflow))
+        };
+        for i in 0..self.leases.len() {
+            let directory = &self.leases[i].projection.directory;
+            if self.leases[i].released
+                || directory.owner != hint.root.owner
+                || directory.root != hint.root.root
+                || directory.mount_epoch != hint.root.mount_epoch
+            {
+                continue;
+            }
+            let matches = |invalidation: &SourceInvalidation| {
+                directory.locator == invalidation.directory.locator
+                    || (invalidation.extent == HintInvalidationExtent::ObservedSubtree
+                        && (invalidation.directory.locator.is_empty()
+                            || directory
+                                .locator
+                                .strip_prefix(invalidation.directory.locator.as_slice())
+                                .is_some_and(|tail| tail.starts_with(b"/"))))
+            };
+            if !matches(&routed.target) && !routed.containing.as_ref().is_some_and(matches) {
+                continue;
+            }
+            if routed.target.reason == InvalidationReason::RootChanged {
+                // Conservative B03 refusal. A fresh selection must validate the
+                // original RootHandle; an old display path grants no rebinding.
+                self.stop_work(i, StopReason::Rebinding);
+                self.leases[i].rebound = true;
+                self.leases[i].pause = Some(failure(BrowserErrorCode::ContinuationInvalid));
+            } else {
+                let invalidation = SourceInvalidation {
+                    directory: self.leases[i].projection.directory.clone(),
+                    scope: NativeScope::Directory,
+                    extent: routed.target.extent,
+                    reason: routed.target.reason,
+                    checkpoint: hint.checkpoint.clone(),
+                };
+                self.invalidate(invalidation);
+            }
+        }
+        Ok(())
     }
     pub fn register_owner(&mut self, owner: NativeOwner) -> Result<(), BrowserFailure> {
         if let Some(index) = self
@@ -816,7 +933,15 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             pass_id,
         );
         let (limits, cleanup) = self.policy.source_limits(lease.traits.endpoint);
-        let scheduling_class = lease.operation_class(purpose);
+        let scheduling_class = if lease.traits.endpoint == EndpointKind::LocalVolume
+            && matches!(
+                purpose,
+                OperationPurpose::Reconcile | OperationPurpose::RequalifyLimitedScope
+            ) {
+            BrowserInterest::BackgroundCalibration
+        } else {
+            lease.operation_class(purpose)
+        };
         let mut request = PreparationRequest {
             id,
             owner: lease.owner.clone(),
@@ -1304,7 +1429,15 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 .recovery_interval(error, lease.recovery_failures, lease.interest)
         } else {
             lease.recovery_failures = 0;
-            lease.calibration_interval(self.policy)
+            if lease.traits.endpoint == EndpointKind::LocalVolume
+                && lease.reconcile.dirty_count() > 0
+            {
+                // Finish a frozen batch without waiting for global quiescence;
+                // the scheduler still limits actual work on the next batch.
+                self.policy.local_dirty_interval()
+            } else {
+                lease.calibration_interval(self.policy)
+            }
         };
         lease.next_due = after(self.clock.now(), delay);
         lease.recovery_not_before = if lease.pause.is_some() {
@@ -2156,6 +2289,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 lease
                     .reconcile
                     .end(end, &mut lease.projection, &lease.traits, self.clock.now())?;
+                self.hint_flush_pending |= lease.traits.endpoint == EndpointKind::LocalVolume;
                 if let Some(applied) = &lease.reconcile.applied
                     && Some(applied.sequence) != before
                 {

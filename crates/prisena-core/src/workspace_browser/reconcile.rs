@@ -20,6 +20,7 @@ pub(crate) struct Reconcile {
     pub applied: Option<AppliedObservation>,
     pub source_received: SourceCheckpoint,
     pub source_applied: SourceCheckpoint,
+    pub feed_gap: Option<InvalidationReason>,
     dirty: Vec<SourceInvalidation>,
     dirty_all: bool,
     dirty_generation: u64,
@@ -51,6 +52,7 @@ impl Reconcile {
             applied: None,
             source_received: SourceCheckpoint::None,
             source_applied: SourceCheckpoint::None,
+            feed_gap: None,
             dirty: Vec::new(),
             dirty_all: false,
             dirty_generation: 0,
@@ -431,6 +433,7 @@ impl Reconcile {
             self.dirty.clear();
             self.dirty_all = false;
             self.source_applied = self.source_received.clone();
+            self.feed_gap = None;
         }
         self.applied = Some(AppliedObservation {
             sequence: NativeObservationSequence(super::policy::next_id()?),
@@ -537,6 +540,9 @@ impl Reconcile {
         self.verified_scope_change();
     }
     pub fn invalidate(&mut self, invalidation: &SourceInvalidation) {
+        if invalidation.reason != InvalidationReason::Changed {
+            self.feed_gap = Some(invalidation.reason);
+        }
         self.source_received = match (&self.source_received, &invalidation.checkpoint) {
             (
                 SourceCheckpoint::Fsevents {
@@ -547,10 +553,12 @@ impl Reconcile {
                     stream_incarnation: b,
                     event_id,
                 },
-            ) if a == b => SourceCheckpoint::Fsevents {
-                stream_incarnation: *a,
-                event_id: (*previous).max(*event_id),
-            },
+            ) if a == b && invalidation.reason != InvalidationReason::CheckpointExpired => {
+                SourceCheckpoint::Fsevents {
+                    stream_incarnation: *a,
+                    event_id: (*previous).max(*event_id),
+                }
+            }
             (_, SourceCheckpoint::None) => self.source_received.clone(),
             _ => invalidation.checkpoint.clone(),
         };

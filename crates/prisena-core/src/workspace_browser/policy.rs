@@ -85,6 +85,17 @@ fn decided<T: Copy>(value: &PolicyValue<T>) -> Result<T, BrowserFailure> {
 }
 
 impl Policy {
+    /// Local D8 proposal, pending owner review: coalesce a dirty follow-up for
+    /// 100 ms (the existing application's pump fallback, twice #923's measured
+    /// 50 ms FSEvents setting). Rate/permit limits still fund actual work.
+    /// Periodic calibration keeps CR-1's 5/15/60 s proposal; other sources do
+    /// not inherit this event-driven cadence.
+    pub fn local_dirty_interval(&self) -> Duration {
+        self.scheduler
+            .foreground_direct
+            .max_wait
+            .min(Duration::from_millis(100))
+    }
     pub fn calibration_interval(&self, interest: BrowserInterest) -> Duration {
         match interest {
             BrowserInterest::ForegroundDirect | BrowserInterest::VisibleDirectory => {

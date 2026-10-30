@@ -512,20 +512,20 @@ impl ApplicationBrowser {
             handle.retain_owner(Arc::new(payment));
         }
         let budget = LocalBudget::new(policy.scheduler.per_root);
-        let driver = Arc::new(
-            LocalDriver::from_handle(
-                handle,
-                volume,
-                document.0.clone(),
-                root_id.clone(),
-                mount,
-                LocalLimits::proposed_v1(&policy),
-                budget,
-                Arc::new(directory_epoch),
-                self.runtime.clock.clone(),
-            )
-            .map_err(refusal)?,
-        );
+        let mut driver = LocalDriver::from_handle(
+            handle,
+            volume,
+            document.0.clone(),
+            root_id.clone(),
+            mount,
+            LocalLimits::proposed_v1(&policy),
+            budget,
+            Arc::new(directory_epoch),
+            self.runtime.clock.clone(),
+        )
+        .map_err(refusal)?;
+        driver.enable_sync(self.runtime.scheduler.clone(), self.wake.clone());
+        let driver = Arc::new(driver);
         let handle = driver.root_handle();
         let mut browser = StorageBrowser::with_scheduler(
             Arc::new(WakeDriver {
@@ -539,9 +539,9 @@ impl ApplicationBrowser {
         browser
             .register_owner(document.0.clone())
             .map_err(refusal)?;
-        browser
-            .register_root(registration(document, root_id.clone(), mount, None))
-            .map_err(refusal)?;
+        let mut local_registration = registration(document, root_id.clone(), mount, None);
+        local_registration.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+        browser.register_root(local_registration).map_err(refusal)?;
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         current(&state, document)?;
         if state.preparation_version != version {
@@ -1124,7 +1124,27 @@ impl ApplicationBrowser {
                 if index == 0
                     && let Some(engine) = &mut state.engine
                 {
+                    if let Engine::Local(browser) = engine
+                        && let Some(sync) = browser.driver().driver.sync().cloned()
+                    {
+                        if let Some(batch) = sync.drain() {
+                            for hint in batch.hints {
+                                if let ChangeHint::Subtree(hint) = hint {
+                                    let _ = browser.local_hint(&hint, sync.bounds());
+                                }
+                            }
+                        }
+                        if let Some(hint) = sync.fallback_hint() {
+                            let _ = browser.local_hint(&hint, sync.bounds());
+                        }
+                    }
                     let _ = with_engine!(engine, browser, browser.poll());
+                    if let Engine::Local(browser) = engine
+                        && browser.take_hint_flush()
+                        && let Some(sync) = browser.driver().driver.sync()
+                    {
+                        sync.flush();
+                    }
                 }
                 let State {
                     subscriptions,
@@ -1290,6 +1310,8 @@ fn resequence(command: &mut Command, sequence: u64) {
     }
 }
 
+#[cfg(test)]
+mod local_sync_tests;
 #[cfg(test)]
 mod migration_tests;
 #[cfg(test)]

@@ -6,6 +6,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Enable bounded Local auto calibration only on the opt-in Storage Browser
+  path: lazy FSEvents startup before scanning, a paid single-slot handoff,
+  observed-interest routing, RootChanged refusal, wake/gap invalidation and
+  budgeted fallback on network volumes or unavailable watchers. Legacy remains
+  default. Local D8 adds proposed 100 ms dirty follow-up and suspended-clock
+  noise tolerance, plus formula-funded watcher/map headroom (8 FD / 2 tasks),
+  pending owner review; these derive from the existing 100 ms pump, 50 ms
+  watcher setting and bounded queue/map capacities. Rust tests preserve 5,000
+  visible / 10,000 scanned reach. Counting-allocator measurements, real watcher
+  test commands and pending owner smoke are recorded in Architecture and Local
+  Acceptance. Network-specific Status copy needs the separate CR-3 application;
+  real FSEvents latency and native application acceptance remain pending.
+
 - Enable WP9 S3 window calibration only on the opt-in path, with the review
   repairs: D2 fresh acquisition is background-only; explicit gestures retain
   WP7's valid mounted Generation. Reserve one of the existing four Binding

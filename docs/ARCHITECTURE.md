@@ -1485,8 +1485,8 @@ seam, after navigation has been validated or has met the ManualOnly authorizatio
 gate. Invalid cursors never initiate discovery; the external receipt still replays
 once, and deferred advancement keeps ForegroundDirect. After the mount credit is consumed, passive rendering only reads cached
 content or shows NotActivated; Connect/refresh/expansion is explicit. Credential acquisition is charged to the real native credential Binding,
-using the shared independent minute budget. Automatic calibration and watchers are not enabled: both installed sources use
-ExplicitAndManualOnly. HDFS/SFTP/FTPS have no new application entry point.
+using the shared independent minute budget. WP8 enables Local budgeted calibration and lazy FSEvents on this opt-in path;
+S3 still uses ExplicitAndManualOnly until WP9. HDFS/SFTP/FTPS have no new application entry point.
 The core's cursor, epoch and ACK rules remain owned by CR-1, without local
 copies or modifications of those rules in this adapter.
 
@@ -1594,8 +1594,8 @@ and direct directory Open have native source-admission seams; a plugin needing
 an additional metadata-file picker is conservatively refused with translated
 UI text. Recognition is a hint, not source authority or native qualification.
 
-D8 numbers remain proposed pending owner review. Automatic Local sync remains
-WP8's gate; WP9 enables the S3 behavior below only on the opt-in path.
+D8 numbers remain proposed pending owner review. WP8 enables Local automatic
+calibration and WP9 the S3 behavior below, both only on the opt-in path.
 HDFS/SFTP/FTPS application scope is unchanged. Owner native B20
 and the Local/S3 smoke in LOCAL_ACCEPTANCE are pending. Browser Mock and Rust
 component tests cannot establish that acceptance.
@@ -1664,9 +1664,10 @@ B20 and Local/S3 acceptance remain separate.
 
 WP4 implements the macOS `driver/local` adapter. WP7 now installs it through
 the opt-in application adapter above; full UI/Open parity and native acceptance
-remain pending. WP8 owns automatic calibration and the measured D8 policy. The
-Driver adds no dependency or wire type. Capability records
-keep application qualification `NotQualified` until that native integration.
+remain pending. WP8 now enables automatic calibration on that opt-in path,
+with the measured/proposed D8 limits below. The Driver adds no dependency or
+wire type. Capability records keep application qualification `NotQualified`
+until native acceptance.
 
 The shared Host `root_handle` module opens one component at a time, relative to
 held descriptors, and refuses symlinks. Root and intermediate directory
@@ -1721,14 +1722,16 @@ reports only a frozen receipt, never coverage or caught-up. It is not a barrier
 for an earlier write: FlushCompleted (including event ID zero) may precede that
 write's event. Root callback paths match component boundaries and preserve exact
 relative spelling; ordinary child changes remain Changed. Latency is an explicit
-Local policy parameter, with production values still pending D8. Stop, invalidate,
+Local policy parameter (proposed 50 ms, pending owner review). Stop, invalidate,
 dispatch fence and release precede context destruction. Non-`MNT_LOCAL` volumes
-declare no hint source and use the future core's polling path. No wake handling,
-periodic calibration, recursive discovery or persisted checkpoint is enabled.
+declare no hint source and use budgeted calibration. Wake handling and
+periodic calibration are enabled only in the new application path; recursive
+discovery and persisted checkpoints remain absent.
 
-`LocalBudget` is a private reservation adapter awaiting WP2 aggregate wiring;
-the caller shares it across Drivers. It pays retained bindings, streams,
-buffers, callback queues and blocking work; original owners survive actual
+`LocalBudget` pays Driver-owned values; the installed core separately reserves
+original process/Window/Root operation and watcher envelopes in the shared
+scheduler. Neither ledger is an RSS measurement. LocalBudget pays retained
+bindings, streams, buffers, callback queues and blocking work; original owners survive actual
 join and continuation transfer. CoreServices internal allocations/threads are
 opaque and are not a proven RSS bound. Probe results now retain their original
 LocalBudget payment in DriverStep::Probe. Finish reports result/stream payment
@@ -1752,6 +1755,115 @@ FlushCompleted do not count as that event. The earlier nonempty-batch latency
 measurement is invalid; this corrected measurement needs a fresh native run.
 The test explicitly requests a flush and records its receipt separately, so its
 Changed latency is not a measurement of natural, unflushed delivery latency.
+
+
+#### WP8 Local automatic calibration (2026-10-30 candidate)
+
+`driver/local/sync.rs` installs memory-only state; the first receipt-confirmed
+paid `prepare` starts one Root/subtree watcher before the initial directory
+stream. Startup failure does not prevent first-screen progress: the activated
+Root keeps budgeted calibration. `application.rs` drains one paid single-slot
+batch per pump turn, then the core's `local_hint` routes raw component paths to
+bounded current interests (including the containing listing). This creates no
+recursive source discovery. The Root/mount/native owner fence rejects retired
+adapters. `RootChanged` conservatively refuses the old bindings and Open;
+reselecting a displayed path never substitutes for validating the original
+RootHandle. Child replacement and intermediate symlink checks retain WP4/CR-2's
+identity and ancestry fences.
+
+A watcher task owns its original scheduler payment, subscription and paid
+batches through actual `finish`; a full handoff can retain one queued and one
+blocked batch, while the callback queue coalesces overflow to one Root marker.
+Closing the receiver and stopping the independent control wakes both waits.
+One subscription serves the current Root, rather than one timer per directory.
+Core automatic Local reconciliation uses BackgroundCalibration rate/permit
+admission. Dirty events do not discard the current Pass or delay incremental
+rows until quiescence. A follow-up is bounded by the same scan/probe, capacity,
+restart and scheduler limits. Flush is requested after an accepted Local End;
+its receipt never advances applied coverage or frontend ACK. Rolled-back event
+IDs reset the received checkpoint with an explicit native gap, rather than
+keeping an obsolete high-water ID. Dirty observations remain CatchingUp/Stale;
+Observed means an observation, never an FSEvents barrier or atomic snapshot.
+
+The Local pump compares `mach_continuous_time` (includes suspend) against
+`mach_absolute_time` (excludes suspend). Bracketed reads avoid mistaking ordinary
+scheduling delay for sleep. A new suspended-time offset above the proposed
+100 ms tolerance injects Wake over the bounded observed subtree; the next paid
+calibration revalidates it. This detects wake on the existing application pump,
+not through a WebView timer or a new per-directory timer. Actual machine
+sleep/wake remains an owner smoke gate.
+
+SMB/AFP/NFS and other non-`MNT_LOCAL` volumes do not start FSEvents. Current
+Status states budgeted calibration and Unknown source qualification, with no
+source-event barrier claim. Watcher startup failure also falls back to that
+calibration instead of failing the first screen. **The current wire has no
+network-volume/watcher-unavailable reason suitable for this running state.**
+[CR-3 application](STORAGE_BROWSER_LOCAL_STATUS_CR3.md) requests a dedicated
+bounded qualification reason; network-specific Status disclosure remains
+pending that decision. No contract/wire or generated artifacts were changed.
+
+#### Local D8 proposals and test-environment measurements
+
+All values below remain **提议值，待 owner 复核 / proposals pending owner review**.
+The new source cadence is selected locally; S3/HDFS policy is unchanged.
+
+| Limit | Proposal and basis |
+| --- | --- |
+| Local scan/probe reach | 10,000 actual inspected entries per traversal/probe; at least 5,000 visible reach, preserving workspace_root's baseline. A retained forward directory stream and read-ahead keep their original FD/byte payment across Slices. |
+| FSEvents latency | Keep the existing 50 ms setting from WP4; the earlier flushed hint timing is not a natural application-event p95. |
+| Dirty follow-up | min(100 ms, the existing pump's foreground max wait), coalescing completed batches under background rate/permit limits. Basis: existing 100 ms pump and twice the 50 ms FSEvents setting; fresh real FSEvents p95 is still pending. |
+| Periodic fallback | Keep CR-1's proposed visible/expanded/background 5/15/60 s and existing bounded permission/capacity/restart recovery. These are conservative proposals, not measured safe network-volume cadences. |
+| Wake tolerance | 100 ms suspended-clock offset, above paired-read noise and below a normal human sleep cycle; proposed heuristic, with actual sleep/wake acceptance pending. |
+| Watcher/map reservation | `6 × hint_batch.bytes + binding_bytes + 16 KiB + directories.count × (2 × locator_bytes + 64 × depth + 1024)`; 8 FD / 2 tasks for startup, subscription, handoff and real cleanup. This funds fixed queue/copy/map headroom before allocation; it does not bound CoreServices internal allocations/threads. Existing process/Root limits and LocalBudget remain independently enforced. |
+
+Reproduce from this worktree (all disposable data/logs are under
+`target/wp8-checks/`):
+
+```bash
+cargo test -p prisena-core --locked --features storage-browser-measurements wp8_million_directory_memory -- --ignored --nocapture
+cargo test -p prisena-core --locked native_wp8_ -- --ignored --nocapture --test-threads=1
+cargo test -p prisena-core --locked workspace_browser::driver::local::tests::native_ -- --ignored --nocapture --test-threads=1
+```
+
+The million-entry test creates real regular-file directory entries (hard-link
+groups below the per-inode link limit), then measures each cohort in an isolated
+child. Fixture creation is outside the counting allocator interval. The real
+application `start()` pump includes cold Local installation, first 50-row
+projection and the policy-limited 10,000-entry scan; it stores only the current
+50-row test consumer projection. The allocator counts live Rust requested bytes
+including its baseline, excluding direct C/CF/libc allocations, allocator
+metadata, mappings and stacks. This is neither RSS nor a whole-native heap bound.
+
+One debug test-environment run on macOS 27.0.1 (26A434), arm64, produced:
+
+| Directory entries | Rust heap peak (includes baseline) | Peak paid reservation | Entries consumed / bulk reads | FD reservations at scan ceiling |
+| --- | --- | --- | --- | --- |
+| 10,000 | 6,330,391 B | 55,427,790 B | 10,000 / 35 | 9 |
+| 100,000 | 6,330,391 B | 55,427,790 B | 10,000 / 35 | 9 |
+| 1,000,000 | 6,330,391 B | 55,427,790 B | 10,000 / 35 | 9 |
+
+The retained set was 10,000 rows in each cohort; the test sink held only 50.
+The proposed scan/resident/batch limits constrain growth independently of N;
+this test does not promise a complete million-entry listing. All three children
+reported `watching=false`: FSEvents startup was unavailable here, so the numbers
+cover the real Local adapter and budgeted fallback plus attempted watcher
+startup, not a successfully running CoreServices stream. The separate fake
+handoff test verifies that queued batches retain process FD payment after a
+watch task exits; real stream/platform evidence still requires the rerun below.
+Paid reservation is a policy envelope, distinct from observed heap and actual
+OS descriptor counts. Logs are `target/wp8-checks/million-memory*.log`.
+
+The ignored application latency test uses 30 uniquely named writes after
+successful watcher startup and the receipt-confirmed initial view. It times
+write syscall through the sink's core event **before Channel delivery**, with no
+per-write flush; reports min/p95/max and asserts p95 < 1 s in that test environment.
+Channel/WebView rendering is excluded. In this sandbox the real Driver tests
+return EndpointUnavailable from watcher startup and the application tests refuse
+to measure without an active stream. **No real FSEvents p95 result is available
+here.** Rerun outside the sandbox with fseventsd access. The fake hint/suspended-
+clock tests are design evidence; real local filesystem/stream tests are platform
+library evidence. None is native application acceptance; the owner workflow is
+in [Local Acceptance](LOCAL_ACCEPTANCE.md#storage-browser-wp8-local-auto-calibration--owner-smoke-pending).
 
 ### S3
 

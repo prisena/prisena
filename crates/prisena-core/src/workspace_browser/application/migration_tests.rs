@@ -377,7 +377,8 @@ async fn first_window_rows_driven(
                 BrowserEventBody::Snapshot {
                     snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::End { .. }
                 } | BrowserEventBody::Patch { .. }
-            ) {
+            ) || matches!(&event.body, BrowserEventBody::Status { status } if status.committed_view.is_some())
+            {
                 browser.command(document, BrowserCommandKind::Ack, &serde_json::json!({"requestSequence":sequence,"view":{"lease":event.lease,"epoch":event.epoch},"sequence":event.sequence}), None, Ok(()));
                 sequence += 1;
             }
@@ -1208,7 +1209,7 @@ async fn cr2_original_mount_lease_survives_vault_lock_and_preparation_is_deferre
 }
 
 #[tokio::test]
-async fn cr2_recognition_waits_for_capacity_and_never_promotes_passive_interest() {
+async fn cr2_recognition_waits_for_capacity_and_uses_activated_local_interest() {
     let directory = fixture();
     std::fs::write(directory.path().join("a.parquet"), b"PAR1PAR1").unwrap();
     let browser = service();
@@ -1273,10 +1274,12 @@ async fn cr2_recognition_waits_for_capacity_and_never_promotes_passive_interest(
         BrowserReceiptOutcome::Observed { .. }
     ));
     let engine = state.engine.as_mut().unwrap();
+    // WP8's already-activated Local Root allows budgeted visible-interest
+    // recognition; no gesture promotion or credential acquisition is involved.
     assert!(
         with_engine!(engine, core, core.next_recognition(&document.0, &view))
             .unwrap()
-            .is_none()
+            .is_some()
     );
 }
 
@@ -1390,7 +1393,8 @@ async fn review_rows(
                 BrowserEventBody::Snapshot {
                     snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::End { .. }
                 } | BrowserEventBody::Patch { .. }
-            ) {
+            ) || matches!(&event.body, BrowserEventBody::Status { status } if status.committed_view.is_some())
+            {
                 browser.command(
                     document,
                     BrowserCommandKind::Ack,
@@ -2067,6 +2071,16 @@ async fn review_delivery_rearms_the_production_pump_without_waiting_for_timer() 
     let directory = fixture();
     let browser = service();
     let doc = local(&browser, directory.path()).await;
+    // Keep this generic delivery test's explicit ManualOnly fixture. WP8's
+    // activated Local policy otherwise starts real source work on Observe.
+    {
+        let mut state = browser.state.lock().unwrap();
+        let root = state.root.clone().unwrap();
+        let registration = registration(&doc, root.clone(), state.mount, None);
+        let engine = state.engine.as_mut().unwrap();
+        with_engine!(engine, core, core.remove_root(doc.0.window, &root));
+        with_engine!(engine, core, core.register_root(registration)).unwrap();
+    }
     let (sink, events) = collector();
     browser.command(
         &doc,
@@ -2075,7 +2089,7 @@ async fn review_delivery_rearms_the_production_pump_without_waiting_for_timer() 
         Some(sink),
         Ok(()),
     );
-    browser.wake.notified().await; // consume the command's wake; passive interest starts no Driver
+    browser.wake.notified().await; // consume the command's wake; ManualOnly starts no Driver
     browser.pump();
     assert!(!events.lock().unwrap().is_empty());
     tokio::time::timeout(browser.pump_interval() / 2, browser.wake.notified())
@@ -2187,7 +2201,8 @@ async fn review_production_pump_paces_segmented_snapshot() {
                 BrowserEventBody::Snapshot {
                     snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::End { .. }
                 } | BrowserEventBody::Patch { .. }
-            ) {
+            ) || matches!(&event.body, BrowserEventBody::Status { status } if status.committed_view.is_some())
+            {
                 browser.command(&document, BrowserCommandKind::Ack, &serde_json::json!({"requestSequence":sequence,"view":{"lease":event.lease,"epoch":event.epoch},"sequence":event.sequence}), None, Ok(()));
                 sequence += 1;
             }
