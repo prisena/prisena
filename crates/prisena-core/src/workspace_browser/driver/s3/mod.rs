@@ -99,6 +99,11 @@ impl S3Stop {
     fn is_stopped(&self) -> bool {
         self.0.reason.load(Ordering::Acquire) != 0
     }
+    fn permits_checkpoint_transfer(&self) -> bool {
+        // No stop, Deadline, and Capacity preserve a previously committed
+        // checkpoint after the current request has drained.
+        matches!(self.0.reason.load(Ordering::Acquire), 0 | 4 | 6)
+    }
     fn check(&self) -> Result<(), BrowserFailure> {
         match self.0.reason.load(Ordering::Acquire) {
             0 => Ok(()),
@@ -120,10 +125,19 @@ impl StopHandle for S3Stop {
             StopReason::Rebinding => 5,
             StopReason::Capacity => 6,
         };
+        let hard = !matches!(reason, StopReason::Deadline | StopReason::Capacity);
         let _ = self
             .0
             .reason
-            .compare_exchange(0, value, Ordering::AcqRel, Ordering::Acquire);
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                match current {
+                    0 => Some(value),
+                    3 => None, // Revocation is never weakened by a later stop.
+                    4 | 6 if hard => Some(value),
+                    _ if reason == StopReason::Revoked => Some(value),
+                    _ => None,
+                }
+            });
     }
 }
 
@@ -1267,7 +1281,7 @@ impl<T: HttpTransport> NamespaceOperation for S3Operation<T> {
                 restart_required: false,
                 ..
             }
-        ) && !self.stop.is_stopped()
+        ) && self.stop.permits_checkpoint_transfer()
             && self.client.admit_completion();
         let continuation = if keep { self.continuation.take() } else { None };
         let mut watch: Box<dyn RetainedOwnership> = Box::new(self.paid.watch());
@@ -1314,3 +1328,8 @@ impl<T: HttpTransport> NamespaceOperation for S3Operation<T> {
 
 #[cfg(test)]
 mod tests;
+
+// WP2's real-Driver regressions live with the core settlement tests.
+#[cfg(test)]
+#[path = "../../s3_settlement_tests.rs"]
+mod settlement_tests;

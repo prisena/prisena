@@ -1,0 +1,615 @@
+//! Process-shared budgets only. No clients, grants, paths or network pooling.
+use std::sync::{Arc, Mutex};
+
+use super::contract::*;
+use super::policy::{Policy, after, limited, next_id};
+use super::wire::*;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Account {
+    pub owner: NativeOwner,
+    pub root: BrowserRootId,
+    pub pass: PassId,
+    pub connection: String,
+    pub endpoint: String,
+    pub binding: String,
+}
+
+impl Account {
+    pub fn directory(
+        directory: &DirectoryBinding,
+        binding: Option<&BindingRevision>,
+        pass: PassId,
+    ) -> Self {
+        Self {
+            owner: directory.owner.clone(),
+            root: directory.root.clone(),
+            pass,
+            connection: binding.map_or_else(|| directory.root.0.clone(), |b| b.connection.clone()),
+            endpoint: binding.map_or_else(|| directory.root.0.clone(), |b| b.endpoint.clone()),
+            binding: binding.map_or_else(|| directory.root.0.clone(), |b| b.binding.clone()),
+        }
+    }
+}
+
+pub(crate) fn add(a: LiveResources, b: LiveResources) -> LiveResources {
+    LiveResources {
+        bytes: a.bytes.saturating_add(b.bytes),
+        file_descriptors: a.file_descriptors.saturating_add(b.file_descriptors),
+        sockets: a.sockets.saturating_add(b.sockets),
+        tasks: a.tasks.saturating_add(b.tasks),
+        permits: a.permits.saturating_add(b.permits),
+    }
+}
+pub(crate) fn fits(a: LiveResources, cap: LiveResources) -> bool {
+    a.bytes <= cap.bytes
+        && a.file_descriptors <= cap.file_descriptors
+        && a.sockets <= cap.sockets
+        && a.tasks <= cap.tasks
+        && a.permits <= cap.permits
+}
+fn subtract(a: LiveResources, b: LiveResources) -> LiveResources {
+    LiveResources {
+        bytes: a.bytes.saturating_sub(b.bytes),
+        file_descriptors: a.file_descriptors.saturating_sub(b.file_descriptors),
+        sockets: a.sockets.saturating_sub(b.sockets),
+        tasks: a.tasks.saturating_sub(b.tasks),
+        permits: a.permits.saturating_sub(b.permits),
+    }
+}
+fn reached(a: LiveResources, cap: LiveResources) -> bool {
+    (a.bytes > 0 && a.bytes >= cap.bytes)
+        || (a.file_descriptors > 0 && a.file_descriptors >= cap.file_descriptors)
+        || (a.sockets > 0 && a.sockets >= cap.sockets)
+        || (a.tasks > 0 && a.tasks >= cap.tasks)
+        || (a.permits > 0 && a.permits >= cap.permits)
+}
+
+struct Held {
+    id: u64,
+    account: Account,
+    resources: LiveResources,
+    quarantined: bool,
+    exceeded: bool,
+    class: Option<BrowserInterest>,
+}
+struct Rate {
+    account: Account,
+    class: BrowserInterest,
+    requests: u32,
+    acquisitions: u32,
+}
+struct Queued {
+    id: OperationId,
+    account: Account,
+    resources: LiveResources,
+    class: BrowserInterest,
+    since: Tick,
+}
+struct State {
+    held: Vec<Held>,
+    queue: Vec<Queued>,
+    rates: Vec<Rate>,
+    rate_end: Tick,
+    retired: Vec<(Reservation, Box<dyn RetainedOwnership>)>,
+}
+struct Inner {
+    policy: Policy,
+    state: Mutex<State>,
+}
+#[derive(Clone)]
+pub(crate) struct Scheduler(Arc<Inner>);
+
+/// Arc aliases extend the original payment; dropping a stopped task's UI owner
+/// cannot refund its resources. The last real owner releases the reservation.
+#[derive(Clone)]
+pub(crate) struct Reservation(Arc<Payment>);
+struct Payment {
+    scheduler: Scheduler,
+    id: u64,
+}
+impl Drop for Payment {
+    fn drop(&mut self) {
+        let mut state = self
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        state.held.retain(|held| held.id != self.id);
+    }
+}
+impl Reservation {
+    /// A Driver exceeding its declared envelope is refused, but its real live
+    /// work is still charged (and pauses the endpoint), never hidden by refusal.
+    pub fn observe_live(&self, live: LiveResources) -> bool {
+        let mut state = self
+            .0
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(held) = state.held.iter_mut().find(|h| h.id == self.0.id) else {
+            return false;
+        };
+        let admitted = fits(live, held.resources);
+        if !admitted {
+            held.resources = LiveResources {
+                bytes: held.resources.bytes.max(live.bytes),
+                tasks: held.resources.tasks.max(live.tasks),
+                sockets: held.resources.sockets.max(live.sockets),
+                file_descriptors: held.resources.file_descriptors.max(live.file_descriptors),
+                permits: held.resources.permits.max(live.permits),
+            };
+            held.quarantined = true;
+            held.exceeded = true;
+        }
+        admitted
+    }
+    pub fn quarantine(&self) {
+        let mut state = self
+            .0
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(held) = state.held.iter_mut().find(|held| held.id == self.0.id) {
+            held.quarantined = true;
+        }
+    }
+    /// Only after actual runner exit and authority settlement: the remaining
+    /// observation owns resources, not unfinished work. An envelope violation
+    /// remains isolated until that payment is released.
+    pub fn finish_transfer(&self) {
+        let mut state = self
+            .0
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(held) = state.held.iter_mut().find(|held| held.id == self.0.id) {
+            held.quarantined = held.exceeded;
+        }
+    }
+    pub fn resources(&self) -> LiveResources {
+        let state = self
+            .0
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        state
+            .held
+            .iter()
+            .find(|held| held.id == self.0.id)
+            .map_or(LiveResources::default(), |held| held.resources)
+    }
+}
+impl RetainedOwnership for Reservation {
+    fn live_resources(&self) -> LiveResources {
+        self.resources()
+    }
+}
+
+impl Scheduler {
+    pub fn new(policy: Policy, now: Tick) -> Self {
+        Self(Arc::new(Inner {
+            policy,
+            state: Mutex::new(State {
+                held: Vec::new(),
+                queue: Vec::new(),
+                rates: Vec::new(),
+                rate_end: after(now, policy.scheduler.rate_interval),
+                retired: Vec::new(),
+            }),
+        }))
+    }
+    pub fn retain_until_released(
+        &self,
+        payment: Reservation,
+        owner: Box<dyn RetainedOwnership>,
+        resources: ResourceSettlement,
+    ) {
+        let live = owner.live_resources();
+        if live != LiveResources::default() {
+            payment.observe_live(live);
+            // Observation-owned resources retain the original payment without
+            // consuming the endpoint's allowance for unfinished work.
+            if resources != ResourceSettlement::TransferredToObservation {
+                payment.quarantine();
+            }
+            self.0
+                .state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .retired
+                .push((payment, owner));
+        }
+    }
+    pub fn collect_retired(&self) {
+        let retired = {
+            let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+            std::mem::take(&mut state.retired)
+        };
+        let mut live = Vec::new();
+        for (payment, owner) in retired {
+            // A Driver owner may delegate to this scheduler; inspect and drop
+            // outside its mutex, including the last Reservation alias.
+            if owner.live_resources() != LiveResources::default() {
+                live.push((payment, owner));
+            }
+        }
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retired
+            .extend(live);
+    }
+    pub fn retired_count(&self) -> usize {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state
+            .retired
+            .iter()
+            .filter(|(payment, _)| {
+                state
+                    .held
+                    .iter()
+                    .any(|h| h.id == payment.0.id && h.quarantined)
+            })
+            .count()
+    }
+    pub fn policy(&self) -> Policy {
+        self.0.policy
+    }
+    pub fn usage(&self) -> LiveResources {
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .held
+            .iter()
+            .fold(LiveResources::default(), |a, h| add(a, h.resources))
+    }
+    pub fn quarantined(&self, account: &Account) -> bool {
+        Self::paused(
+            &self.0.state.lock().unwrap_or_else(|p| p.into_inner()),
+            account,
+            self.0.policy,
+        )
+    }
+    fn paused(state: &State, account: &Account, policy: Policy) -> bool {
+        let mut endpoint = LiveResources::default();
+        let mut process = LiveResources::default();
+        for h in state.held.iter().filter(|h| h.quarantined) {
+            process = add(process, h.resources);
+            if h.account.connection == account.connection && h.account.endpoint == account.endpoint
+            {
+                endpoint = add(endpoint, h.resources);
+            }
+        }
+        reached(endpoint, policy.quarantine.per_endpoint)
+            || reached(process, policy.quarantine.process)
+    }
+    fn can_reserve(
+        state: &State,
+        account: &Account,
+        resources: LiveResources,
+        work: bool,
+        policy: Policy,
+    ) -> bool {
+        if state.held.len()
+            >= policy
+                .projection
+                .directories
+                .count
+                .saturating_add(policy.scheduler.process.tasks as usize)
+        {
+            return false;
+        }
+        let mut process = resources;
+        let mut connection = resources;
+        let mut root = resources;
+        let mut pass = resources;
+        let mut window = resources;
+        for h in &state.held {
+            process = add(process, h.resources);
+            if h.account.connection == account.connection {
+                connection = add(connection, h.resources);
+            }
+            if h.account.owner.window == account.owner.window {
+                window = add(window, h.resources);
+            }
+            if h.account.owner == account.owner && h.account.root == account.root {
+                root = add(root, h.resources);
+            }
+            if h.account.owner == account.owner
+                && h.account.root == account.root
+                && h.account.pass == account.pass
+            {
+                pass = add(pass, h.resources);
+            }
+        }
+        let limits = policy.scheduler;
+        let process_cap = if work {
+            subtract(limits.process, limits.foreground_read_reserved)
+        } else {
+            limits.process
+        };
+        fits(process, process_cap)
+            && fits(connection, limits.per_connection)
+            && fits(root, limits.per_root)
+            && fits(pass, limits.per_pass)
+            && fits(window, limits.per_window)
+    }
+    pub fn reserve(
+        &self,
+        account: Account,
+        resources: LiveResources,
+    ) -> Result<Reservation, BrowserFailure> {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        if !Self::can_reserve(&state, &account, resources, false, self.0.policy) {
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
+        }
+        self.hold(&mut state, account, resources)
+    }
+    fn hold(
+        &self,
+        state: &mut State,
+        account: Account,
+        resources: LiveResources,
+    ) -> Result<Reservation, BrowserFailure> {
+        let id = next_id()?;
+        state.held.push(Held {
+            id,
+            account,
+            resources,
+            quarantined: false,
+            exceeded: false,
+            class: None,
+        });
+        Ok(Reservation(Arc::new(Payment {
+            scheduler: self.clone(),
+            id,
+        })))
+    }
+    pub fn enqueue(
+        &self,
+        id: OperationId,
+        account: Account,
+        class: BrowserInterest,
+        resources: LiveResources,
+        now: Tick,
+    ) -> Result<(), BrowserFailure> {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        if state.queue.len() >= self.0.policy.scheduler.process.tasks as usize
+            || state.queue.iter().any(|q| q.id == id)
+        {
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
+        }
+        state.queue.push(Queued {
+            id,
+            account,
+            resources,
+            class,
+            since: now,
+        });
+        Ok(())
+    }
+    pub fn cancel(&self, id: OperationId) {
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .queue
+            .retain(|q| q.id != id);
+    }
+    pub fn next(&self, now: Tick) -> Result<Option<(OperationId, Reservation)>, BrowserFailure> {
+        self.next_for(now, |_| true)
+    }
+    pub fn next_for(
+        &self,
+        now: Tick,
+        eligible: impl Fn(OperationId) -> bool,
+    ) -> Result<Option<(OperationId, Reservation)>, BrowserFailure> {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let p = self.0.policy;
+        if now >= state.rate_end {
+            state.rates.clear();
+            state.rate_end = after(now, p.scheduler.rate_interval);
+        }
+        // Starved eligible work precedes priority; age breaks ties. A rate or
+        // endpoint blockage never prevents a different endpoint from running.
+        let selected = state
+            .queue
+            .iter()
+            .enumerate()
+            .filter(|(_, q)| {
+                eligible(q.id)
+                    && !Self::paused(&state, &q.account, p)
+                    && Self::can_reserve(&state, &q.account, q.resources, true, p)
+                    && self.protect_fairness(&state, q)
+                    && self.rate_available(&state, &q.account, q.class)
+            })
+            .min_by_key(|(_, q)| {
+                let fair = self.fairness(q.class);
+                (
+                    now < after(q.since, fair.max_wait),
+                    if now >= after(q.since, fair.max_wait) {
+                        q.since
+                    } else {
+                        Tick(0)
+                    },
+                    priority(q.class),
+                )
+            })
+            .map(|(i, _)| i);
+        let Some(index) = selected else {
+            return Ok(None);
+        };
+        let q = state.queue.remove(index);
+        let permit = self.hold(&mut state, q.account, q.resources)?;
+        if let Some(held) = state.held.last_mut() {
+            held.class = Some(q.class);
+        }
+        Ok(Some((q.id, permit)))
+    }
+    fn protect_fairness(&self, state: &State, candidate: &Queued) -> bool {
+        let classes = [
+            BrowserInterest::ForegroundDirect,
+            BrowserInterest::VisibleDirectory,
+            BrowserInterest::ExpandedDirectory,
+            BrowserInterest::BackgroundCalibration,
+            BrowserInterest::BackgroundRecognition,
+        ];
+        let available = self
+            .0
+            .policy
+            .scheduler
+            .process
+            .permits
+            .saturating_sub(self.0.policy.scheduler.foreground_read_reserved.permits);
+        if classes.iter().fold(0u32, |sum, class| {
+            sum.saturating_add(self.fairness(*class).permits)
+        }) > available
+        {
+            return true;
+        }
+        let mut reserved = 0u32;
+        for class in classes {
+            if class == candidate.class
+                || !state.queue.iter().any(|q| {
+                    q.class == class
+                        && !Self::paused(state, &q.account, self.0.policy)
+                        && Self::can_reserve(state, &q.account, q.resources, true, self.0.policy)
+                        && self.rate_available(state, &q.account, q.class)
+                })
+            {
+                continue;
+            }
+            let running = state
+                .held
+                .iter()
+                .filter(|h| h.class == Some(class))
+                .fold(0u32, |sum, h| sum.saturating_add(h.resources.permits));
+            reserved =
+                reserved.saturating_add(self.fairness(class).permits.saturating_sub(running));
+        }
+        let used = state
+            .held
+            .iter()
+            .fold(0u32, |sum, h| sum.saturating_add(h.resources.permits));
+        used.saturating_add(candidate.resources.permits)
+            .saturating_add(reserved)
+            <= self
+                .0
+                .policy
+                .scheduler
+                .process
+                .permits
+                .saturating_sub(self.0.policy.scheduler.foreground_read_reserved.permits)
+    }
+    fn rate_available(&self, state: &State, account: &Account, class: BrowserInterest) -> bool {
+        let cap = self.fairness(class).requests_per_interval;
+        let count = |matches: &dyn Fn(&Rate) -> bool| {
+            state
+                .rates
+                .iter()
+                .filter(|r| r.class == class && matches(r))
+                .fold(0u32, |n, r| n.saturating_add(r.requests))
+        };
+        count(&|r| r.account.connection == account.connection) < cap
+            && count(&|r| r.account.owner == account.owner && r.account.root == account.root) < cap
+            && count(&|r| r.account.owner == account.owner && r.account.pass == account.pass) < cap
+    }
+    pub fn fairness(&self, class: BrowserInterest) -> FairnessReservation {
+        let p = self.0.policy.scheduler;
+        match class {
+            BrowserInterest::ForegroundDirect => p.foreground_direct,
+            BrowserInterest::VisibleDirectory => p.visible_directory,
+            BrowserInterest::ExpandedDirectory => p.expanded_directory,
+            BrowserInterest::BackgroundCalibration => p.background_calibration,
+            BrowserInterest::BackgroundRecognition => p.background_recognition,
+        }
+    }
+    /// Called for actual physical attempts, including retries and authentication.
+    pub fn admit_rate(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        authentication: bool,
+        now: Tick,
+    ) -> Result<(), BrowserFailure> {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        if now >= state.rate_end {
+            state.rates.clear();
+            state.rate_end = after(now, self.0.policy.scheduler.rate_interval);
+        }
+        if Self::paused(&state, account, self.0.policy) {
+            return Err(limited(BrowserLimitReason::QuarantineCapacity));
+        }
+        let cap = self.fairness(class).requests_per_interval;
+        let mut connection = 0u32;
+        let mut root = 0u32;
+        let mut pass = 0u32;
+        let mut acquisitions = 0u32;
+        for r in &state.rates {
+            if r.account.binding == account.binding && r.account.connection == account.connection {
+                acquisitions = acquisitions.saturating_add(r.acquisitions);
+            }
+            if r.class == class {
+                if r.account.connection == account.connection {
+                    connection = connection.saturating_add(r.requests);
+                }
+                if r.account.owner == account.owner && r.account.root == account.root {
+                    root = root.saturating_add(r.requests);
+                }
+                if r.account.pass == account.pass && r.account.owner == account.owner {
+                    pass = pass.saturating_add(r.requests);
+                }
+            }
+        }
+        if connection >= cap
+            || root >= cap
+            || pass >= cap
+            || (authentication
+                && acquisitions >= self.0.policy.scheduler.credential_acquisitions_per_binding)
+        {
+            return Err(limited(BrowserLimitReason::Requests));
+        }
+        let index = if let Some(index) = state
+            .rates
+            .iter()
+            .position(|r| r.account == *account && r.class == class)
+        {
+            index
+        } else {
+            if state.rates.len() >= self.0.policy.scheduler.process.tasks as usize {
+                return Err(limited(BrowserLimitReason::Requests));
+            }
+            state.rates.push(Rate {
+                account: account.clone(),
+                class,
+                requests: 0,
+                acquisitions: 0,
+            });
+            state.rates.len() - 1
+        };
+        state.rates[index].requests += 1;
+        state.rates[index].acquisitions += u32::from(authentication);
+        Ok(())
+    }
+}
+fn priority(class: BrowserInterest) -> u8 {
+    match class {
+        BrowserInterest::ForegroundDirect => 0,
+        BrowserInterest::VisibleDirectory => 1,
+        BrowserInterest::ExpandedDirectory => 2,
+        BrowserInterest::BackgroundCalibration => 3,
+        BrowserInterest::BackgroundRecognition => 4,
+    }
+}

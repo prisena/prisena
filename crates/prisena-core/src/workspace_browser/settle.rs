@@ -1,0 +1,418 @@
+//! Owned async runner. Pending prepare/next/finish futures are never selected
+//! away or aborted; cancellation only signals the independent StopHandle.
+use super::authority::Authority;
+use super::contract::*;
+use super::policy::{Clock, Policy, after, failure};
+use super::scheduler::Reservation;
+use super::wire::{BrowserErrorCode, BrowserLimitReason};
+use std::sync::{Arc, Mutex};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+
+pub(crate) enum Message<C> {
+    Ready {
+        deadline: Tick,
+        cleanup_deadline: Tick,
+    },
+    Step {
+        step: DriverStep,
+        resume: oneshot::Sender<()>,
+    },
+    Paused {
+        reason: BrowserLimitReason,
+    },
+    Finished(DriverSettlement<C>),
+    PreparationFailed(Box<PreparationFailure>),
+}
+#[derive(Clone)]
+pub(crate) struct Reaper(super::scheduler::Scheduler);
+impl Reaper {
+    pub fn new(scheduler: super::scheduler::Scheduler) -> Self {
+        Self(scheduler)
+    }
+    pub fn retain(&self, payment: Reservation, retained: Box<dyn RetainedOwnership>) {
+        self.0
+            .retain_until_released(payment, retained, ResourceSettlement::Quarantined);
+    }
+    pub fn settle(&self, payment: Reservation, settlement: Settlement) {
+        if let Some(retained) = settlement.remaining {
+            self.0
+                .retain_until_released(payment, retained, settlement.facts.resources);
+        }
+    }
+    pub fn collect(&self) {
+        self.0.collect_retired();
+    }
+    pub fn len(&self) -> usize {
+        self.0.retired_count()
+    }
+}
+
+pub(crate) struct Running<D: NamespaceDriver> {
+    pub id: OperationId,
+    pub purpose: OperationPurpose,
+    pub stop: D::Stop,
+    reason: Arc<Mutex<Option<StopReason>>>,
+    pub messages: mpsc::Receiver<Message<D::Continuation>>,
+    pub join: JoinHandle<()>,
+    pub payment: Reservation,
+    pub deadline: Tick,
+    pub cleanup_deadline: Tick,
+    pub terminal_received: bool,
+    pub observation_transferred: bool,
+    pub state: OperationState,
+}
+impl<D: NamespaceDriver> Running<D> {
+    pub fn stop(&mut self, reason: StopReason, authority: &Authority) {
+        let reason = signal_stop(&self.stop, &self.reason, reason);
+        authority.stop(
+            self.id,
+            match reason {
+                StopReason::Revoked => BrowserErrorCode::Revoked,
+                StopReason::Deadline => BrowserErrorCode::OperationExpired,
+                StopReason::Capacity => BrowserErrorCode::Limit,
+                _ => BrowserErrorCode::Cancelled,
+            },
+        );
+        self.state = OperationState::Stopping;
+    }
+    pub fn reason(&self) -> Option<StopReason> {
+        *self.reason.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    pub fn tick(&mut self, now: Tick, authority: &Authority) {
+        if now >= self.deadline
+            && matches!(
+                self.state,
+                OperationState::Authorizing | OperationState::Running
+            )
+        {
+            self.stop(StopReason::Deadline, authority);
+        }
+        if self.state == OperationState::Stopping {
+            self.state = OperationState::Draining;
+        }
+        if now >= self.cleanup_deadline && !self.join.is_finished() {
+            self.payment.quarantine();
+            self.state = OperationState::Quarantined;
+        }
+    }
+}
+
+pub(crate) struct Launch<D: NamespaceDriver> {
+    pub driver: Arc<D>,
+    pub authority: Arc<Authority>,
+    pub clock: Arc<dyn Clock>,
+    pub policy: Policy,
+    pub request: PreparationRequest,
+    pub work: NamespaceWork<D::Continuation>,
+    pub previous_payment: Option<Reservation>,
+    pub payment: Reservation,
+    pub reaper: Reaper,
+}
+impl<D: NamespaceDriver + 'static> Launch<D> {
+    pub fn spawn(self) -> Running<D> {
+        let stop = self.driver.new_stop_handle(self.request.id);
+        let reason = Arc::new(Mutex::new(None));
+        // Exactly one outstanding handoff is intrinsic to the single writer;
+        // its owned native batch is covered by Policy.native_batch.
+        let (sender, receiver) = mpsc::channel(1);
+        let running_stop = stop.clone();
+        let running_reason = reason.clone();
+        let payment = self.payment.clone();
+        let id = self.request.id;
+        let purpose = self.request.purpose;
+        let deadline = self.request.reservation_deadline;
+        let cleanup_deadline = after(deadline, self.policy.cleanup.grace);
+        let join = tokio::spawn(async move {
+            self.run(stop, reason, sender).await;
+        });
+        Running {
+            id,
+            purpose,
+            stop: running_stop,
+            reason: running_reason,
+            messages: receiver,
+            join,
+            payment,
+            deadline,
+            cleanup_deadline,
+            terminal_received: false,
+            observation_transferred: false,
+            state: OperationState::Authorizing,
+        }
+    }
+    async fn run(
+        self,
+        stop: D::Stop,
+        reason: Arc<Mutex<Option<StopReason>>>,
+        sender: mpsc::Sender<Message<D::Continuation>>,
+    ) {
+        let prepared = self
+            .driver
+            .prepare(self.request.clone(), stop.clone())
+            .await;
+        let prepared = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.preparation_failed(error, sender).await;
+                return;
+            }
+        };
+        let wrong_request = prepared.request != self.request;
+        let resources_fit = super::scheduler::fits(
+            prepared.reservations.live_resources(),
+            self.payment.resources(),
+        );
+        let prepared = match prepared.into_operation() {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.preparation_failed(error, sender).await;
+                return;
+            }
+        };
+        let stopped = reason.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+        if wrong_request || !resources_fit || stopped || self.clock.now() >= prepared.slice.deadline
+        {
+            let error = prepared.reject(failure(if stopped {
+                BrowserErrorCode::Cancelled
+            } else {
+                BrowserErrorCode::OperationExpired
+            }));
+            self.preparation_failed(error, sender).await;
+            return;
+        }
+        if let Err(error) = self.authority.register(
+            &prepared.slice,
+            self.request.scheduling_class,
+            prepared.preparation_cost,
+        ) {
+            self.preparation_failed(prepared.reject(error), sender)
+                .await;
+            return;
+        }
+        // Close the stop/register race before begin can dispatch anything.
+        if reason.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+            self.authority
+                .stop(prepared.slice.id, BrowserErrorCode::Cancelled);
+        }
+        let deadline = prepared.slice.deadline;
+        let cleanup_deadline = prepared.slice.cleanup.deadline;
+        let authority: Arc<dyn OperationAuthority> = self.authority.clone();
+        let mut operation = match self
+            .driver
+            .begin(prepared, self.work, stop.clone(), authority)
+        {
+            Ok(operation) => operation,
+            Err(error) => {
+                if let Some(retained) = error.retained.as_ref() {
+                    let _live = retained.live_resources();
+                }
+                if let Err(error) = sender.send(Message::PreparationFailed(error)).await {
+                    Self::retain_message(error.0, self.payment.clone(), &self.reaper);
+                }
+                return;
+            }
+        };
+        if sender
+            .send(Message::Ready {
+                deadline,
+                cleanup_deadline,
+            })
+            .await
+            .is_err()
+        {
+            signal_stop(&stop, &reason, StopReason::OwnerReleased);
+        }
+        let _previous_payment = self.previous_payment;
+        let mut batches = 0u64;
+        let mut entries = 0u64;
+        let finish = loop {
+            if self.clock.now() >= deadline {
+                signal_stop(&stop, &reason, StopReason::Deadline);
+            }
+            let demand = BatchDemand {
+                entries: self.policy.projection.native_batch.count,
+                retained_bytes: self.policy.projection.native_batch.bytes,
+                backpressure_deadline: after(
+                    self.clock.now(),
+                    self.policy.calibration.stream_backpressure,
+                )
+                .min(deadline),
+            };
+            let mut step = operation.next(demand).await;
+            if matches!(
+                &step,
+                DriverStep::Failed(error) if error.code == BrowserErrorCode::OperationExpired
+            ) {
+                signal_stop(&stop, &reason, StopReason::Deadline);
+            }
+            // A Slice's finite request/attempt or entry budget running out is
+            // found before the next dispatch: a batch boundary, not a failure,
+            // so a resumable source keeps its checkpoint for the next Slice.
+            // Other limits (protocol input, bytes, capacity) stay failures.
+            if matches!(
+                &step,
+                DriverStep::Failed(error)
+                    if error.code == BrowserErrorCode::Limit
+                        && matches!(
+                            error.limiting_axis,
+                            Some(BrowserLimitReason::Requests | BrowserLimitReason::Entries)
+                        )
+            ) {
+                signal_stop(&stop, &reason, StopReason::Capacity);
+            }
+            let terminal = match &step {
+                DriverStep::End(_) | DriverStep::ProbesFinished { .. } => Some(FinishReason::End),
+                DriverStep::Failed(error) => Some(FinishReason::Failed(error.clone())),
+                DriverStep::Stopped => Some(FinishReason::Stopped(
+                    reason
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .unwrap_or(StopReason::Cancelled),
+                )),
+                DriverStep::Batch(batch) => {
+                    batches = batches.saturating_add(1);
+                    entries = entries.saturating_add(batch.entries.len() as u64);
+                    None
+                }
+                DriverStep::Probe(_) => None,
+            };
+            let terminal = terminal.map(|finish| {
+                finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()))
+            });
+            // A drained soft pause retains the Pass while finish decides
+            // whether its last committed checkpoint can actually transfer.
+            if matches!(terminal, Some(FinishReason::Partial { .. }))
+                && matches!(step, DriverStep::Failed(_))
+            {
+                step = DriverStep::Stopped;
+            }
+            let (resume, wait) = oneshot::channel();
+            if sender.send(Message::Step { step, resume }).await.is_ok() {
+                if wait.await.is_err() {
+                    signal_stop(&stop, &reason, StopReason::OwnerReleased);
+                }
+            } else {
+                signal_stop(&stop, &reason, StopReason::OwnerReleased);
+            }
+            if let Some(finish) = terminal {
+                break finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()));
+            }
+            if batches >= self.request.limits.batches || entries >= self.request.limits.entries {
+                latch_stop(
+                    &mut reason.lock().unwrap_or_else(|p| p.into_inner()),
+                    StopReason::Capacity,
+                );
+                // next has completed and its owned result was consumed. Finish
+                // at this finite boundary without cancelling an idle Driver;
+                // cancelling would invalidate otherwise transferable cursors.
+                let finish = finish_reason(
+                    FinishReason::Stopped(StopReason::Capacity),
+                    *reason.lock().unwrap_or_else(|p| p.into_inner()),
+                );
+                if matches!(finish, FinishReason::Partial { .. }) {
+                    let _ = sender
+                        .send(Message::Paused {
+                            reason: BrowserLimitReason::Entries,
+                        })
+                        .await;
+                }
+                break finish;
+            }
+        };
+        // A hard fence received while handing off the last result wins over
+        // an earlier capacity/deadline pause.
+        let finish = finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()));
+        let settlement = operation.finish(finish).await;
+        if let Err(error) = sender.send(Message::Finished(settlement)).await {
+            Self::retain_message(error.0, self.payment.clone(), &self.reaper);
+        }
+    }
+    async fn preparation_failed(
+        self,
+        error: Box<PreparationFailure>,
+        sender: mpsc::Sender<Message<D::Continuation>>,
+    ) {
+        if let Err(error) = sender.send(Message::PreparationFailed(error)).await {
+            Self::retain_message(error.0, self.payment, &self.reaper);
+        }
+    }
+    fn retain_message(message: Message<D::Continuation>, payment: Reservation, reaper: &Reaper) {
+        match message {
+            Message::Finished(result) => {
+                drop(result.continuation);
+                reaper.settle(payment, result.settlement);
+            }
+            Message::PreparationFailed(error) => {
+                if let Some(retained) = error.retained {
+                    reaper.retain(payment, retained);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn latch_stop(current: &mut Option<StopReason>, requested: StopReason) -> StopReason {
+    let reason = match (*current, requested) {
+        (Some(StopReason::Revoked), _) | (_, StopReason::Revoked) => StopReason::Revoked,
+        (
+            Some(
+                hard @ (StopReason::Cancelled | StopReason::OwnerReleased | StopReason::Rebinding),
+            ),
+            _,
+        ) => hard,
+        (Some(soft), StopReason::Capacity | StopReason::Deadline) => soft,
+        _ => requested,
+    };
+    *current = Some(reason);
+    reason
+}
+
+fn signal_stop(
+    stop: &impl StopHandle,
+    current: &Mutex<Option<StopReason>>,
+    requested: StopReason,
+) -> StopReason {
+    let mut current = current.lock().unwrap_or_else(|p| p.into_inner());
+    let reason = latch_stop(&mut current, requested);
+    stop.request_stop(reason);
+    reason
+}
+
+fn finish_reason(finish: FinishReason, stop: Option<StopReason>) -> FinishReason {
+    match stop {
+        Some(
+            reason @ (StopReason::Cancelled
+            | StopReason::OwnerReleased
+            | StopReason::Revoked
+            | StopReason::Rebinding),
+        ) => FinishReason::Stopped(reason),
+        Some(reason @ (StopReason::Capacity | StopReason::Deadline))
+            if match &finish {
+                FinishReason::Stopped(_) | FinishReason::Partial { .. } => true,
+                FinishReason::Failed(error) => matches!(
+                    (reason, error.code),
+                    (StopReason::Deadline, BrowserErrorCode::OperationExpired)
+                        | (StopReason::Capacity, BrowserErrorCode::Limit)
+                ),
+                FinishReason::End => false,
+            } =>
+        {
+            FinishReason::Partial {
+                reason: match &finish {
+                    // Converting twice keeps the axis the first pass found.
+                    FinishReason::Partial { reason, .. } => *reason,
+                    FinishReason::Failed(BrowserFailure {
+                        limiting_axis: Some(axis),
+                        ..
+                    }) => *axis,
+                    _ if reason == StopReason::Deadline => BrowserLimitReason::Deadline,
+                    _ => BrowserLimitReason::Entries,
+                },
+                restart_required: false,
+            }
+        }
+        _ => finish,
+    }
+}

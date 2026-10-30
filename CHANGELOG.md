@@ -6,6 +6,24 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Implement the unwired Storage Browser observation core (WP2): bounded resident
+  identities/pins and evidence reconciliation, finite source-specific authority,
+  independent owner/document receipts and ACK/reset delivery, shared budget
+  scheduling and paid cancellation/quarantine. Add injected-clock/fake-Driver
+  unit coverage and a WP1 core API guide. Preserve prefix paging and backward
+  anchors across native batches, retain identity witnesses through unknown
+  attributes, apply omission-qualified batch evidence, separate transient-error
+  recovery from traversal restart limits, and reclaim destroyed Window control
+  state while its work drains. Separate returned-key membership from attribute
+  admission, scope identity witnesses to incarnations, request Partial finish
+  for transferable Slice pauses, consume bounded navigation tokens once, keep
+  Unknown completeness distinct from truncation, and preserve recovery cooldowns
+  under change hints. Keep transferred checkpoint ownership paid without
+  quarantining it, align real S3 Deadline/Capacity Partial handoff, and latch
+  hard stops across late commit refusal and drain. No application command, dependency,
+  frozen wire contract or production policy default changes; native acceptance
+  and measured D8 values remain separate.
+
 - Offer an Explorer storage browser listing's earlier window whenever native
   sends an anchor, whatever its relocation: the anchor means the earlier rows
   are reachable now. Only an AtAnchor refused as evicted, on a source that
