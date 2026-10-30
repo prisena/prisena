@@ -70,13 +70,13 @@
       },
       "end": null,
       "failure": null,
-      "firstBatchMs": 20.633374999999997,
+      "firstBatchMs": 26.826083,
       "midPass": {
         "stoppedSftpServerPid": 415
       },
       "names": null,
       "remainder": null,
-      "settleMs": 404.3405,
+      "settleMs": 403.681375,
       "settlement": {
         "cost": {
           "authentications": 1,
@@ -124,7 +124,7 @@
         "eofBeforeEarlierReply": 0,
         "hostKey": "Matched",
         "lateReplies": 7,
-        "maxHeldBytes": 2097184,
+        "maxHeldBytes": 2098080,
         "maxInflight": 8,
         "maxOutOfOrder": 0,
         "maxWindow": 8,
@@ -147,7 +147,7 @@
         "transportExited": true,
         "unrepresentable": 0
       },
-      "stopRequestedMs": 142.3125,
+      "stopRequestedMs": 151.544125,
       "tally": {
         "entries": 98,
         "entriesWithSize": 98,
@@ -156,7 +156,7 @@
         "setHash": "9d8b0dd2e3d51306"
       },
       "terminal": "stopped",
-      "terminalMs": 142.314042
+      "terminalMs": 151.545667
     },
     "readahead": 8,
     "serverAfterContinue": {
@@ -192,7 +192,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29343744,
-    "wallSeconds": 2.12
+    "maxRssBytes": 29507584,
+    "wallSeconds": 2.13
   }
 }

@@ -35,7 +35,7 @@
       "tokioAliveTasks": 0
     },
     "connectionExited": true,
-    "otherChannelWaitMs": 2003.6222920000002,
+    "otherChannelWaitMs": 2001.9344170000002,
     "otherChannelWhileStopped": "no reply before the deadline",
     "otherRetired": {
       "abandonedRequests": 1,
@@ -76,7 +76,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29327360,
-    "wallSeconds": 7.25
+    "maxRssBytes": 29343744,
+    "wallSeconds": 7.02
   }
 }

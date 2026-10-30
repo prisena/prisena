@@ -1,5 +1,5 @@
 {
-  "date": "2026-10-29T23:38:38Z",
+  "date": "2026-10-30T00:22:30Z",
   "host": "Darwin arm64",
   "macos": "27.0.1",
   "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
@@ -13,6 +13,6 @@
     "127.0.0.1:2223->ephemeral",
     "127.0.0.1:2224->ephemeral"
   ],
-  "driverCommit": "cceeb76aee5898be69db422847ce780b3a168ade",
+  "driverCommit": "cbbc343e170b17ee943ebeee041c556424d005f4",
   "driverUncommittedPaths": "0"
 }

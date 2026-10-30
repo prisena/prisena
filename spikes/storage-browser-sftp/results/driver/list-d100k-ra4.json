@@ -89,11 +89,11 @@
         "signal": "EofAndAllPriorReplies"
       },
       "failure": null,
-      "firstBatchMs": 19.981083,
+      "firstBatchMs": 25.553875,
       "midPass": null,
       "names": null,
       "remainder": null,
-      "settleMs": 0.811833,
+      "settleMs": 0.778667,
       "settlement": {
         "cost": {
           "authentications": 1,
@@ -105,7 +105,7 @@
           "logicalRequests": 1007,
           "physicalAttempts": 1007,
           "readAhead": 1004,
-          "sourceBytes": 15456530
+          "sourceBytes": 15456566
         },
         "live": {
           "bytes": 0,
@@ -133,7 +133,7 @@
           "bytesIn": 15413706,
           "bytesOut": 17135,
           "maxOutstanding": 4,
-          "maxRxBuffer": 15766,
+          "maxRxBuffer": 15734,
           "replies": 1007,
           "requests": 1007,
           "stderrBytes": 0
@@ -141,12 +141,12 @@
         "eofBeforeEarlierReply": 0,
         "hostKey": "Matched",
         "lateReplies": 0,
-        "maxHeldBytes": 1048592,
+        "maxHeldBytes": 1049040,
         "maxInflight": 4,
         "maxOutOfOrder": 0,
         "maxWindow": 4,
         "namesAfterEof": 0,
-        "networkBytesIn": 15456530,
+        "networkBytesIn": 15456566,
         "probeRequests": 0,
         "readAheadRequests": 1004,
         "readdirRequests": 1005,
@@ -173,7 +173,7 @@
         "setHash": "cbcd5925a9687e6a"
       },
       "terminal": "end",
-      "terminalMs": 350.730208
+      "terminalMs": 365.345292
     },
     "readahead": 4,
     "serverAfter": {
@@ -188,7 +188,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 28164096,
-    "wallSeconds": 0.77
+    "maxRssBytes": 28573696,
+    "wallSeconds": 0.79
   }
 }

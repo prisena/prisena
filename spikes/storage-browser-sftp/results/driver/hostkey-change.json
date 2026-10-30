@@ -28,7 +28,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 28721152,
-    "wallSeconds": 1.25
+    "maxRssBytes": 28704768,
+    "wallSeconds": 1.48
   }
 }

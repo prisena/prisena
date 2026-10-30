@@ -48,7 +48,7 @@
     "outcome": {
       "authorityCleanupCost": {
         "authentications": 0,
-        "cleanupBytes": 220,
+        "cleanupBytes": 168,
         "cleanupCalls": 3,
         "decodedBytes": 0,
         "entries": 0,
@@ -74,15 +74,15 @@
       },
       "end": null,
       "failure": null,
-      "firstBatchMs": 346.677166,
+      "firstBatchMs": 352.463084,
       "midPass": null,
       "names": null,
       "remainder": null,
-      "settleMs": 109.030625,
+      "settleMs": 92.301833,
       "settlement": {
         "cost": {
           "authentications": 1,
-          "cleanupBytes": 220,
+          "cleanupBytes": 168,
           "cleanupCalls": 3,
           "decodedBytes": 785502,
           "entries": 5098,
@@ -126,7 +126,7 @@
         "eofBeforeEarlierReply": 0,
         "hostKey": "Matched",
         "lateReplies": 7,
-        "maxHeldBytes": 2097184,
+        "maxHeldBytes": 2098080,
         "maxInflight": 8,
         "maxOutOfOrder": 0,
         "maxWindow": 8,
@@ -149,7 +149,7 @@
         "transportExited": true,
         "unrepresentable": 0
       },
-      "stopRequestedMs": 562.478833,
+      "stopRequestedMs": 555.414792,
       "tally": {
         "entries": 5098,
         "entriesWithSize": 5098,
@@ -158,7 +158,7 @@
         "setHash": "32fbdc63b6e36886"
       },
       "terminal": "stopped",
-      "terminalMs": 562.479875
+      "terminalMs": 555.415375
     },
     "readahead": 8,
     "serverAfterContinue": null,
@@ -188,7 +188,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29458432,
+    "maxRssBytes": 28835840,
     "wallSeconds": 1.36
   }
 }

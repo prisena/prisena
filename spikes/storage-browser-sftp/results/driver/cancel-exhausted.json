@@ -70,7 +70,7 @@
       },
       "end": null,
       "failure": null,
-      "firstBatchMs": 19.878415999999998,
+      "firstBatchMs": 24.967459,
       "midPass": null,
       "names": null,
       "remainder": {
@@ -86,9 +86,9 @@
           "sockets": 1,
           "tasks": 1
         },
-        "releasedAfterMs": 13.025542
+        "releasedAfterMs": 11.657458
       },
-      "settleMs": 0.015208000000000001,
+      "settleMs": 0.019,
       "settlement": {
         "cost": {
           "authentications": 1,
@@ -140,7 +140,7 @@
         "eofBeforeEarlierReply": 0,
         "hostKey": "Matched",
         "lateReplies": 0,
-        "maxHeldBytes": 2097184,
+        "maxHeldBytes": 2098080,
         "maxInflight": 8,
         "maxOutOfOrder": 0,
         "maxWindow": 8,
@@ -155,7 +155,7 @@
         "transportExited": false,
         "unrepresentable": 0
       },
-      "stopRequestedMs": 36.164791,
+      "stopRequestedMs": 44.051959000000004,
       "tally": {
         "entries": 5098,
         "entriesWithSize": 5098,
@@ -164,7 +164,7 @@
         "setHash": "32fbdc63b6e36886"
       },
       "terminal": "stopped",
-      "terminalMs": 36.164875
+      "terminalMs": 44.052167000000004
     },
     "readahead": 8,
     "serverAfterContinue": null,
@@ -194,7 +194,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29491200,
-    "wallSeconds": 0.6
+    "maxRssBytes": 28901376,
+    "wallSeconds": 0.63
   }
 }

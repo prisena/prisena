@@ -32,7 +32,7 @@
       "openFds": 6,
       "tokioAliveTasks": 0
     },
-    "elapsedMs": 28.321041,
+    "elapsedMs": 32.307375,
     "fixtureUser": "evilcount",
     "outcome": {
       "authorityCleanupCost": {
@@ -70,7 +70,7 @@
       "midPass": null,
       "names": [],
       "remainder": null,
-      "settleMs": 1.962625,
+      "settleMs": 2.025333,
       "settlement": {
         "cost": {
           "authentications": 1,
@@ -118,7 +118,7 @@
         "eofBeforeEarlierReply": 0,
         "hostKey": "Matched",
         "lateReplies": 1,
-        "maxHeldBytes": 524296,
+        "maxHeldBytes": 524520,
         "maxInflight": 2,
         "maxOutOfOrder": 0,
         "maxWindow": 2,
@@ -150,14 +150,14 @@
         "setHash": "0000000000000000"
       },
       "terminal": "failed",
-      "terminalMs": 26.323084
+      "terminalMs": 30.256041
     }
   },
   "scenario": "evil",
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 11894784,
+    "maxRssBytes": 12058624,
     "wallSeconds": 0.04
   }
 }
