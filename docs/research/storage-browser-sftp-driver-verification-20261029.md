@@ -232,3 +232,7 @@ python3 -I summarize_driver.py
 - **清理期间连接暂停**：`finish` 开始时与两张票据之间，客户端不读不写；服务端此时发来的报文留在内核缓冲区，下一张票据生效后才读取并计入该票据，被拒绝时随本地结束丢弃。
 - **测试 authority**：`TestAuthority` 代替 WP2 的真实 authority（含票据额度的发放方式），接入时要用真实登记表复核。
 - **契约相关的私有适配**（详见交付说明）：时钟接缝、`settle_operation` 的调用方、completion profile 的编号空间、清理票据的 calls/bytes/tasks 语义、建连预算。
+
+## 补记：CR-1 之后（2026-10-30）
+
+[ADR-0238](../decisions/0238-revise-storage-browser-contract-v2.md) 第 11 条把迟到回复的字节记回它们各自的派发，清理票据只计清理交换本身，上文“契约相关的私有适配”也都已改用契约 v2 的接缝。tight-bytes 场景随之改为每张票据 64 字节：7 个迟到回复（108,164 字节）记在原派发上；任何经 SSH 分帧的 CLOSE 都放不进 64 字节，所以不发 CLOSE、EOF 或 DISCONNECT，清理调用与清理字节都为 0，连接在本地退役。在 CR-1 合并分支上用 `run.sh --driver` 重跑：全部场景通过（tight-bytes 按新口径）。上文第 160 行附近的 tight-bytes 结果是旧口径下的记录。

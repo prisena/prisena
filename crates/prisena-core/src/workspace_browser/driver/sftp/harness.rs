@@ -1444,9 +1444,11 @@ async fn harness_cancel() {
         protocol,
         |authority| match mode.as_str() {
             "exhausted" => authority.cleanup_allowance = Some(0),
-            // 4 KiB per cleanup ticket: the late replies of 7 READDIRs
-            // (~15 KiB each) do not fit; the channel retires locally.
-            "tight-bytes" => authority.ticket_allowance.bytes = 4 * 1024,
+            // 64 bytes per cleanup ticket. Late READDIR replies are charged
+            // to their own dispatches (ADR-0238 ruling 11), so only the
+            // cleanup exchange is bounded: no SSH-framed CLOSE fits, and
+            // the channel retires locally.
+            "tight-bytes" => authority.ticket_allowance.bytes = 64,
             // Every cleanup ticket ends 200 ms after admission, well before
             // the configured 5 s settle and 2 s retire waits.
             "tight-deadline" => authority.ticket_wait = Some(Duration::from_millis(200)),
@@ -1535,18 +1537,25 @@ async fn harness_cancel() {
         }
         "tight-bytes" => {
             checks.check(
-                "the drain stops at its ticket's bytes: no CLOSE, local retirement",
-                stats["lateReplies"].as_u64() < Some(in_flight) && stats["closeSent"] == false,
+                "late replies are charged to their dispatches, never to cleanup",
+                outcome["authorityCleanupCost"]["lateBytes"] == 0,
+            );
+            checks.check(
+                "a CLOSE that does not fit the ticket's bytes is not sent: local retirement",
+                stats["closeSent"] == false,
             );
             checks.check(
                 "nothing is sent past the bound: no EOF, forced CLOSE or DISCONNECT, no cleanup call",
-                stats["retired"].is_null()
+                (stats["retired"].is_null()
+                    || (stats["retired"]["eofSent"] == false
+                        && stats["retired"]["forcedCloseSent"] == false
+                        && stats["retired"]["messages"] == 0))
                     && stats["disconnectSent"] == false
                     && outcome["settlement"]["cost"]["cleanupCalls"] == 0,
             );
             checks.check(
-                "cleanup input stayed within the tickets' bytes",
-                outcome["authorityCleanupCost"]["lateBytes"].as_u64() <= Some(3 * 4 * 1024),
+                "cleanup traffic stayed within the tickets' bytes",
+                outcome["authorityCleanupCost"]["cleanupBytes"].as_u64() <= Some(3 * 64),
             );
         }
         "tight-deadline" => {
