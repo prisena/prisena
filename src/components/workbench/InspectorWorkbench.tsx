@@ -636,6 +636,7 @@ function InspectorWorkbenchLayout({
                   onAddRoot={workspaceActions.pickWorkspaceRoot}
                   onLoadEntries={workspaceActions.loadWorkspaceEntries}
                   onActivateEntry={workspaceActions.activateWorkspaceEntry}
+                  onOpenStorageSelection={workspaceActions.activateBrowserSelection}
                   onRemoveRoot={workspaceActions.removeWorkspaceRoot}
                   onEntryDragStart={dragProjection.start}
                   onEntryDragEnd={dragProjection.finish}

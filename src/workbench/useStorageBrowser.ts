@@ -57,6 +57,7 @@ import type {
   BrowserViewVersion,
 } from "../generated/wire/types";
 import { evidenceWindowRows } from "../evidenceWindow";
+import { MAX_BROWSER_SNAPSHOT_BYTES, MAX_BROWSER_SNAPSHOT_ROWS } from "../generated/wire/constants";
 import {
   commandChannel,
   type QueuedCommand,
@@ -102,8 +103,10 @@ export type { StorageBrowserRange, StorageBrowserRangeEndpoint } from "./storage
 /** Directories observed at once; expanding past it is refused, never evicting anything. */
 export const MAX_OBSERVED_DIRECTORIES = 64;
 /** Events held for a lease whose observe receipt has not arrived yet. */
-const MAX_UNCLAIMED_EVENTS = 32;
-const MAX_UNCLAIMED_BYTES = MAX_BROWSER_EVENT_BYTES;
+// The wire also bounds the number of chunks by MAX_BROWSER_SNAPSHOT_ROWS.
+// Retain a complete first transaction and its control envelopes before receipt.
+const MAX_UNCLAIMED_EVENTS = MAX_BROWSER_SNAPSHOT_ROWS + 4;
+const MAX_UNCLAIMED_BYTES = MAX_BROWSER_SNAPSHOT_BYTES + 4 * MAX_BROWSER_EVENT_BYTES;
 /** Released leases whose late events are dropped rather than buffered. */
 const MAX_RELEASED_LEASES = 64;
 /**
@@ -259,6 +262,8 @@ interface DirectoryRecord {
   phase: StorageBrowserDirectory["phase"];
   lease: BrowserLeaseId | null;
   projection: BrowserProjection | null;
+  /** Presentation only while a replacement Root is authorizing; never ACKed or opened. */
+  retainedProjection: BrowserProjection | null;
   failure: StorageBrowserFailure | null;
   /** The parent version a stale-view refusal answered; a newer one retries. */
   failedAgainst: BrowserViewVersion | null;
@@ -332,6 +337,7 @@ export function createStorageBrowserController(options: StorageBrowserController
   let unsubscribe: (() => void) | null = null;
   let observesInFlight = 0;
   let snapshot: StorageBrowserSnapshot | null = null;
+  let rebindingProjection: BrowserProjection | null = null;
   let notifyScheduled = false;
 
   const changed = () => {
@@ -375,7 +381,13 @@ export function createStorageBrowserController(options: StorageBrowserController
   const enqueue = (command: QueuedCommand): boolean => {
     const kind = command.control ? "control" : "data";
     if (blocked[kind]) return false;
-    const result = channel.enqueue(command);
+    const result = channel.enqueue({ ...command, confirmationFailed(view, failure) {
+      const key = leases.get(view.lease);
+      const record = key === undefined ? undefined : records.get(key);
+      if (!record || !current(record) || record.projection?.epoch !== view.epoch) return;
+      fail(record, failure);
+      changed();
+    } });
     if (result === "queued") return true;
     if (result === "exhausted") {
       halt("sequenceExhausted");
@@ -501,6 +513,7 @@ export function createStorageBrowserController(options: StorageBrowserController
     phase: "observing",
     lease: null,
     projection: null,
+    retainedProjection: want.key === STORAGE_BROWSER_ROOT ? rebindingProjection : null,
     failure: null,
     failedAgainst: null,
     lostObserve: null,
@@ -733,6 +746,7 @@ export function createStorageBrowserController(options: StorageBrowserController
     if (halted) return;
     halted = reason;
     records.clear();
+    rebindingProjection = null;
     leases.clear();
     pendingReleases.length = 0;
     announce({ kind: "halted", reason });
@@ -996,6 +1010,10 @@ export function createStorageBrowserController(options: StorageBrowserController
     if (!before) return;
     const after = applyBrowserEvent(before, decoded.event, decoded.encodedBytes).state;
     record.projection = after;
+    if (after.view !== null && (after.view.entries.size > 0 || after.status?.freshness.state.kind === "observed") && record.retainedProjection !== null) {
+      record.retainedProjection = null;
+      if (record.key === STORAGE_BROWSER_ROOT) rebindingProjection = null;
+    }
     // A recovered lease that delivered a view is a recovery that worked.
     if (before.view === null && after.view !== null) recoveries.delete(record.key);
     if (record.advanceSent && advanceAnswered(record)) endAdvance(record);
@@ -1042,7 +1060,27 @@ export function createStorageBrowserController(options: StorageBrowserController
   const gesture = (fn: () => void) => {
     if (!running || halted) return;
     notice = null;
-    fn();
+    const rootRecord = records.get(STORAGE_BROWSER_ROOT);
+    if (rootRecord?.phase === "observing" && rootRecord.retainedProjection !== null) return;
+    // Different lease Channels can deliver Root status in different orders.
+    // A child carries the same native Root state and can reveal rebinding first.
+    const root = [...records.values()].map((record) => (record.projection ?? record.retainedProjection)?.status?.root)
+      .find((state) => state?.kind === "rebinding" && state.phase === "awaitingActivation")
+      ?? (rootRecord?.projection ?? rootRecord?.retainedProjection)?.status?.root;
+    if (!rootRecord?.lostObserve && root?.kind === "rebinding" && root.phase === "awaitingActivation") {
+      // Old child references belong to the retired binding. The next gesture
+      // activates only this Root, then new parent evidence can name children.
+      rebindingProjection = rootRecord?.retainedProjection ?? rootRecord?.projection ?? null;
+      if (rebindingProjection?.status) {
+        // Presentation only: this shared Root fact never becomes an ACK base.
+        rebindingProjection = { ...rebindingProjection, status: { ...rebindingProjection.status, root } };
+      }
+      for (const record of [...records.values()]) releaseRecord(record);
+      expanded.clear();
+      focus = null;
+      selection = null;
+      gestures.add(STORAGE_BROWSER_ROOT);
+    } else fn();
     reconcile();
   };
 
@@ -1124,7 +1162,7 @@ export function createStorageBrowserController(options: StorageBrowserController
       }
       return;
     }
-    records.delete(record.key);
+    releaseRecord(record);
     gestures.add(record.key);
   };
 
@@ -1283,17 +1321,26 @@ export function createStorageBrowserController(options: StorageBrowserController
         enqueueRelease({ lease: record.lease, epoch: record.projection?.epoch ?? 1 });
       }
       dropUnclaimed();
+      rebindingProjection = null;
       changed();
     },
   };
 }
 
 function directoryView(record: DirectoryRecord): StorageBrowserDirectory {
+  const retained = record.retainedProjection;
+  const latest = record.projection?.status;
+  // Presentation keeps old rows explicitly marked Rebinding, while reporting
+  // the new generation's failed authorization. ACK/Open still use the separate
+  // live projection in the controller, never this retained presentation.
+  const projection = retained?.status && latest?.freshness.state.kind === "paused"
+    ? { ...retained, status: { ...retained.status, freshness: latest.freshness } }
+    : retained ?? record.projection;
   return {
     key: record.key,
     parentKey: record.parentKey,
     phase: record.phase,
-    projection: record.projection,
+    projection,
     failure: record.failure,
     advancing: record.advancing,
     navigationFailure: record.navigationFailure,

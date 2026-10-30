@@ -181,6 +181,86 @@ describe("the Storage Browser controller's delivery (B09, WebView part)", () => 
     controller.dispose();
   });
 
+  test("a 42-event first snapshot can arrive before its receipt without losing Begin", async () => {
+    const native = scriptedPort();
+    let answer: (() => void) | null = null;
+    native.script("observe", (call) => new Promise((resolve) => { answer = () => resolve(native.accept(call)); }));
+    const controller = start(native.port, 500);
+    const chunks = Array.from({ length: 40 }, (_, i) => [entry(`early-${i}`)]);
+    const events = segmented(ROOT_LEASE, 1, 1, "early-snapshot", chunks);
+    expect(events).toHaveLength(42);
+    native.emit(...events);
+    await settle();
+    expect(rows(controller)).toEqual([]);
+    expect(native.of("acknowledge")).toHaveLength(0);
+    answer!();
+    await settle();
+    expect(rows(controller)).toHaveLength(40);
+    expect(native.of("reset")).toHaveLength(0);
+    expect(native.of("acknowledge").map((call) => call.request.sequence)).toEqual([42]);
+    controller.dispose();
+  });
+
+  test("rebinding retains the old display through failed authorization without reusing its Open references", async () => {
+    const native = scriptedPort();
+    const controller = start(native.port);
+    await settle();
+    native.emit(event(ROOT_LEASE, 1, 1, complete([entry("old")], status({ root: { kind: "rebinding", phase: "awaitingActivation" } }))));
+    await settle();
+    native.script("observe", (call) => native.sequenced(call.request.requestSequence, {
+      kind: "refused", refusal: { kind: "unavailable", issue: { code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "credentialUnavailable" } },
+    }));
+    controller.refresh(STORAGE_BROWSER_ROOT);
+    await settle();
+    expect(rows(controller)).toEqual(["old"]);
+    expect(controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.phase).toBe("failed");
+    expect(flattenStorageBrowser(controller.getSnapshot()).filter((row) => row.kind === "entry").map((row) => row.kind === "entry" && row.entry.displayId)).toEqual(["old"]);
+    expect(controller.openSelection(STORAGE_BROWSER_ROOT, "old")).toBeNull();
+    controller.refresh(STORAGE_BROWSER_ROOT);
+    await settle();
+    expect(rows(controller)).toEqual(["old"]);
+    native.emit(event("lease-2", 1, 1, complete([entry("new")])));
+    await settle();
+    expect(rows(controller)).toEqual(["new"]);
+    controller.dispose();
+  });
+
+  test("deferred authorization failure keeps old rows and exposes the new translated recovery", async () => {
+    const native = scriptedPort(); const controller = start(native.port);
+    await settle();
+    native.emit(event(ROOT_LEASE, 1, 1, complete([entry("old")], status({ root: { kind: "rebinding", phase: "awaitingActivation" } }))));
+    await settle(); controller.refresh(STORAGE_BROWSER_ROOT); await settle();
+    const initial = status();
+    native.emit(event("lease-2", 1, 1, complete([], { ...initial, freshness: { ...initial.freshness, state: {
+      kind: "paused", issue: { code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "credentialUnavailable" },
+    } } })));
+    await settle();
+    expect(rows(controller)).toEqual(["old"]);
+    const shown = controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection;
+    expect(shown?.status?.root.kind).toBe("rebinding");
+    expect(shown?.status?.freshness.state).toMatchObject({ kind: "paused", issue: { code: "credentialUnavailable" } });
+    expect(controller.openSelection(STORAGE_BROWSER_ROOT, "old")).toBeNull();
+    controller.dispose();
+  });
+
+  test("a child's earlier rebinding status makes the next gesture reactivate the Root", async () => {
+    const native = scriptedPort();
+    const controller = start(native.port);
+    await settle();
+    native.emit(event(ROOT_LEASE, 1, 1, complete([directoryEntry("folder", "folder", 11)])));
+    await settle();
+    controller.toggleDirectory(STORAGE_BROWSER_ROOT, "folder");
+    await settle();
+    native.emit(event("lease-2", 1, 1, complete([], status({ root: { kind: "rebinding", phase: "awaitingActivation" } }))));
+    await settle();
+    controller.refresh(childDirectoryKey(STORAGE_BROWSER_ROOT, "folder"));
+    await settle();
+    expect(native.of("observe").at(-1)?.request).toMatchObject({ directory: { kind: "root" }, activation: "activateForBrowsing" });
+    expect(controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection?.status?.root)
+      .toEqual({ kind: "rebinding", phase: "awaitingActivation" });
+    controller.dispose();
+  });
+
   test("a released lease's late events are dropped, not buffered", async () => {
     const native = scriptedPort();
     const controller = start(native.port);

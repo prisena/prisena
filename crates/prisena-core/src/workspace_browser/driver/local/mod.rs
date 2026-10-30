@@ -311,6 +311,55 @@ impl LocalDriver {
         })
     }
 
+    /// Adopt the native selection's original descriptor. Source I/O is deferred
+    /// to prepare/bind_directory under the core operation reservation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_handle(
+        handle: Arc<RootHandle>,
+        volume: VolumeFacts,
+        owner: NativeOwner,
+        root_id: BrowserRootId,
+        mount: MountAuthorityEpoch,
+        limits: LocalLimits,
+        budget: Arc<LocalBudget>,
+        epochs: EpochIssuer,
+        clock: Arc<dyn BrowserClock>,
+    ) -> Result<Self, BrowserFailure> {
+        if limits.scan_entries < BASELINE_SCAN_ENTRIES
+            || limits.directories == 0
+            || limits.locator.depth == 0
+            || root_id.0.is_empty()
+            || root_id.0.len() > MAX_BROWSER_REFERENCE_BYTES
+            || limits.probes.per_operation.count == 0
+            || handle.path().as_os_str().len() > limits.locator.locator_bytes
+        {
+            return Err(fail(BrowserErrorCode::Limit));
+        }
+        limits.binding_bytes()?;
+        limits.operation_bytes()?;
+        let payment = budget.reserve(LiveResources {
+            file_descriptors: 1,
+            bytes: limits.locator.locator_bytes.saturating_add(512) as u64,
+            ..Default::default()
+        })?;
+        Ok(Self {
+            root: Arc::new(PaidRoot {
+                handle,
+                volume,
+                _payment: payment,
+            }),
+            owner,
+            root_id,
+            mount,
+            limits,
+            budget,
+            epochs,
+            clock,
+            directories: Mutex::new(Vec::new()),
+            watch_active: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
     /// Native sharing seam for WP7; the RootHandle itself retains payment.
     pub fn root_handle(&self) -> Arc<RootHandle> {
         Arc::clone(&self.root.handle)
@@ -444,6 +493,34 @@ impl NamespaceDriver for LocalDriver {
         path_child_locator(parent, entry, self.limits.locator)
     }
 
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        let name = entry.key.name.bytes();
+        if entry.key.facet != BrowserFacet::Name
+            || matches!(name, b"." | b"..")
+            || name.contains(&0)
+            || name.contains(&b'/')
+        {
+            return Err(fail(BrowserErrorCode::UnsupportedPath));
+        }
+        BoundedLocator::joined(
+            &parent.locator,
+            if parent.locator.is_empty() { b"" } else { b"/" },
+            name,
+            self.limits.locator,
+        )
+    }
+    fn local_directory_witness(
+        &self,
+        directory: &DirectoryBinding,
+    ) -> Option<prisena_format_plugin_host::root_handle::DirectoryWitness> {
+        self.lookup(directory)
+            .ok()
+            .map(|bound| bound.handle.witness())
+    }
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         if directory.owner != self.owner
             || directory.root != self.root_id

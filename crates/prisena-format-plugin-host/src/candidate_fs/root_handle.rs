@@ -1,5 +1,5 @@
 //! Descriptor-relative directory authority shared by browser, recognition and
-//! Open. Existing SecureDirectory callers are deliberately unchanged (WP7).
+//! Open. Display paths never supply candidate authority (ADR-0239).
 
 use std::ffi::{CStr, CString};
 use std::fs::File;
@@ -9,6 +9,15 @@ use std::os::macos::fs::MetadataExt;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+
+macro_rules! count_browser_io {
+    ($op:ident) => {
+        #[cfg(feature = "storage-browser-measurements")]
+        crate::storage_browser_measurements::record(
+            crate::storage_browser_measurements::Operation::$op,
+        );
+    };
+}
 
 pub const BULK_BUFFER_BYTES: usize = 32 * 1024;
 pub const MAX_LOCAL_NAME_BYTES: usize = 3 * 255;
@@ -25,10 +34,8 @@ pub struct DirectoryIdentity {
 
 impl DirectoryIdentity {
     fn read(file: &File) -> io::Result<Self> {
+        count_browser_io!(Stat);
         let m = file.metadata()?;
-        if !m.is_dir() {
-            return Err(changed());
-        }
         Ok(Self {
             device: m.st_dev(),
             inode: m.st_ino(),
@@ -74,7 +81,8 @@ pub struct RootHandle {
     identity: DirectoryIdentity,
     // Native callers can attach their original resource account without making
     // this engine-free Host depend on the browser's accounting implementation.
-    _owner: Option<Arc<dyn Send + Sync>>,
+    // Declared last: the descriptor closes before its original account drops.
+    owner: OnceLock<Arc<dyn Send + Sync>>,
 }
 
 impl std::fmt::Debug for RootHandle {
@@ -107,10 +115,20 @@ impl RootHandle {
             descriptor,
             path: path.to_owned(),
             identity,
-            _owner: owner,
+            owner: owner.map_or_else(OnceLock::new, OnceLock::from),
         });
         root.validate()?;
         Ok(root)
+    }
+
+    pub fn has_owner(&self) -> bool {
+        self.owner.get().is_some()
+    }
+
+    /// Adopt one original account when native selection hands the descriptor
+    /// to the Browser. Reloads share it; losing attempts release their payment.
+    pub fn retain_owner(&self, owner: Arc<dyn Send + Sync>) {
+        let _ = self.owner.set(owner);
     }
 
     pub fn path(&self) -> &Path {
@@ -128,6 +146,63 @@ impl RootHandle {
         Ok(())
     }
 
+    /// Bounded descriptor-relative candidate selection. The caller carries
+    /// the observation witness; no path is re-resolved to grant authority.
+    pub fn candidate(
+        self: &Arc<Self>,
+        relative: &Path,
+        expected: CandidateWitness,
+    ) -> io::Result<HeldCandidate> {
+        let names = candidate_components(relative)?;
+        if names.is_empty() {
+            return Err(changed());
+        }
+        let parent = self.open_directory(relative.parent().ok_or_else(changed)?)?;
+        let candidate = HeldCandidate {
+            root: self.clone(),
+            directory: parent.witness(),
+            name: names.last().ok_or_else(changed)?.clone(),
+            expected,
+        };
+        candidate.open()?;
+        Ok(candidate)
+    }
+
+    pub fn observed_candidate(
+        self: &Arc<Self>,
+        observed: &DirectoryWitness,
+        relative: &Path,
+        expected: CandidateWitness,
+    ) -> io::Result<HeldCandidate> {
+        let names = candidate_components(relative)?;
+        if names.is_empty()
+            || relative.parent() != Some(observed.relative.as_path())
+            || self.identity != observed.root
+        {
+            return Err(changed());
+        }
+        let parent = self.open_directory(&observed.relative)?;
+        if parent.identity != observed.identity || parent.ancestors != observed.ancestors {
+            return Err(changed());
+        }
+        let candidate = HeldCandidate {
+            root: self.clone(),
+            directory: parent.witness(),
+            name: names.last().ok_or_else(changed)?.clone(),
+            expected,
+        };
+        candidate.open()?;
+        Ok(candidate)
+    }
+
+    pub(crate) fn recognition_directory(&self) -> io::Result<super::SecureDirectory> {
+        // Legacy recognition follows the selected descriptor across rename.
+        // Browser recognition uses HeldCandidate's strict ancestry validation.
+        Ok(super::SecureDirectory {
+            descriptor: self.descriptor.try_clone()?,
+        })
+    }
+
     pub fn open_directory(self: &Arc<Self>, relative: &Path) -> io::Result<DirectoryHandle> {
         self.validate()?;
         let names = relative_components(relative)?;
@@ -140,12 +215,14 @@ impl RootHandle {
         let identity = DirectoryIdentity::read(&current)?;
         let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
         // SAFETY: current is live and fs is writable for exactly statfs.
+        count_browser_io!(VolumeQuery);
         if unsafe { libc::fstatfs(current.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: fstatfs succeeded and initialized fs.
         let fs = unsafe { fs.assume_init() };
         // SAFETY: fpathconf only observes a live descriptor; -1 stays unknown.
+        count_browser_io!(VolumeQuery);
         let case_sensitive =
             match unsafe { libc::fpathconf(current.as_raw_fd(), libc::_PC_CASE_SENSITIVE) } {
                 0 => Some(false),
@@ -170,6 +247,23 @@ impl RootHandle {
     }
 }
 
+/// Bounded native ancestry proof captured by enumeration, not a display path.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DirectoryWitness {
+    root: DirectoryIdentity,
+    relative: PathBuf,
+    ancestors: Vec<DirectoryIdentity>,
+    identity: DirectoryIdentity,
+}
+
+impl DirectoryWitness {
+    pub fn retained_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self.relative.capacity()
+            + self.ancestors.capacity() * std::mem::size_of::<DirectoryIdentity>()
+    }
+}
+
 #[derive(Debug)]
 pub struct DirectoryHandle {
     root: Arc<RootHandle>,
@@ -181,6 +275,14 @@ pub struct DirectoryHandle {
 }
 
 impl DirectoryHandle {
+    pub fn witness(&self) -> DirectoryWitness {
+        DirectoryWitness {
+            root: self.root.identity,
+            relative: self.relative.clone(),
+            ancestors: self.ancestors.clone(),
+            identity: self.identity,
+        }
+    }
     pub fn same_binding(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.root, &other.root)
             && self.relative == other.relative
@@ -246,8 +348,147 @@ impl DirectoryHandle {
     }
 }
 
+/// Identity and optional metadata actually observed by the namespace Driver.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CandidateWitness {
+    pub identity: DirectoryIdentity,
+    pub directory: bool,
+    pub size: Option<u64>,
+    pub modified: Option<(i64, u32)>,
+}
+
+/// The original Root descriptor and observed ancestry, retained through Open.
+/// Child descriptors are short-lived; accepted Sessions share the Root FD.
+#[derive(Debug)]
+pub struct HeldCandidate {
+    root: Arc<RootHandle>,
+    directory: DirectoryWitness,
+    name: CString,
+    expected: CandidateWitness,
+}
+impl HeldCandidate {
+    pub fn display_path(&self) -> PathBuf {
+        self.root
+            .path
+            .join(&self.directory.relative)
+            .join(std::ffi::OsStr::from_bytes(self.name.to_bytes()))
+    }
+    pub fn is_directory(&self) -> bool {
+        self.expected.directory
+    }
+    pub fn open(&self) -> io::Result<File> {
+        let parent = self.open_parent()?;
+        // SAFETY: the held parent and checked single component remain live.
+        let raw = unsafe {
+            libc::openat(
+                parent.descriptor.as_raw_fd(),
+                self.name.as_ptr(),
+                libc::O_RDONLY
+                    | libc::O_CLOEXEC
+                    | libc::O_NOFOLLOW
+                    | libc::O_NONBLOCK
+                    | if self.expected.directory {
+                        libc::O_DIRECTORY
+                    } else {
+                        0
+                    },
+            )
+        };
+        if raw < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: openat returned one newly owned descriptor.
+        let file = unsafe { File::from_raw_fd(raw) };
+        self.check_file(&file)?;
+        parent.validate()?;
+        Ok(file)
+    }
+    fn open_parent(&self) -> io::Result<DirectoryHandle> {
+        let parent = self.root.open_directory(&self.directory.relative)?;
+        if parent.identity != self.directory.identity
+            || parent.ancestors != self.directory.ancestors
+        {
+            return Err(changed());
+        }
+        Ok(parent)
+    }
+    fn check_file(&self, file: &File) -> io::Result<()> {
+        count_browser_io!(Stat);
+        let m = file.metadata()?;
+        if DirectoryIdentity::read(file)? != self.expected.identity
+            || m.is_dir() != self.expected.directory
+            || !(m.is_dir() || m.is_file())
+            || self
+                .expected
+                .size
+                .is_some_and(|size| !m.is_dir() && size != m.len())
+            || self
+                .expected
+                .modified
+                .is_some_and(|time| time != (m.st_mtime(), m.st_mtime_nsec() as u32))
+        {
+            return Err(changed());
+        }
+        Ok(())
+    }
+    pub(crate) fn recognition_candidate(&self) -> Result<super::OpenedCandidate, super::FsError> {
+        let file = self.open().map_err(super::FsError::io)?;
+        let before = super::object_stamp(&file)?;
+        if self.expected.directory {
+            Ok(super::OpenedCandidate::Directory {
+                directory: super::SecureDirectory { descriptor: file },
+                before,
+            })
+        } else {
+            let bytes = file.metadata().map_err(super::FsError::io)?.len();
+            Ok(super::OpenedCandidate::File {
+                descriptor: file,
+                bytes,
+                before,
+            })
+        }
+    }
+
+    pub fn file_read_lease(
+        &self,
+        policy: &crate::FileReadLeasePolicy,
+        deadline: std::time::Instant,
+    ) -> Result<crate::FileReadLease, crate::FileReadLeaseError> {
+        let map = |_: io::Error| crate::FileReadLeaseError::source_changed();
+        self.open().map_err(map)?;
+        let parent = self.open_parent().map_err(map)?;
+        let lease = crate::FileReadLease::open_relative(
+            &self.display_path(),
+            parent.descriptor.try_clone().map_err(map)?,
+            self.name.clone(),
+            policy,
+            deadline,
+        )?;
+        self.check_file(lease.held_file()).map_err(map)?;
+        parent.validate().map_err(map)?;
+        Ok(lease)
+    }
+}
+
 fn changed() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "directory binding changed")
+}
+
+fn candidate_components(path: &Path) -> io::Result<Vec<CString>> {
+    use prisena_format_plugin_contract::{
+        MAX_PATH_COMPONENT_BYTES, MAX_PATH_COMPONENTS, MAX_RELATIVE_PATH_BYTES,
+    };
+    if path.as_os_str().len() > MAX_RELATIVE_PATH_BYTES
+        || path.components().count() > MAX_PATH_COMPONENTS
+        || path
+            .as_os_str()
+            .as_bytes()
+            .split(|b| *b == b'/')
+            .any(|p| p == b"." || p == b".." || p.len() > MAX_PATH_COMPONENT_BYTES)
+    {
+        return Err(changed());
+    }
+    relative_components(path)
 }
 
 fn relative_components(path: &Path) -> io::Result<Vec<CString>> {
@@ -310,6 +551,7 @@ fn extra_flags() -> i32 {
 }
 
 fn open_at(parent: RawFd, name: &CStr) -> io::Result<File> {
+    count_browser_io!(DirectoryOpen);
     let extra = if name.to_bytes() == b"/" {
         0
     } else {
@@ -406,6 +648,7 @@ impl DirectoryStream {
         };
         // SAFETY: fd is an independent directory stream, attrs and the fixed
         // aligned buffer are writable for the exact lengths passed to Darwin.
+        count_browser_io!(ReadCall);
         let count = unsafe {
             libc::getattrlistbulk(
                 self.descriptor.as_raw_fd(),
@@ -449,6 +692,7 @@ impl DirectoryStream {
         if self.remaining == 0 {
             return Ok(None);
         }
+        count_browser_io!(Entry);
         let length = u32_at(self.bytes(), self.position)? as usize;
         let end = self.position.checked_add(length).ok_or_else(changed)?;
         let record = self.bytes().get(self.position..end).ok_or_else(changed)?;
@@ -560,6 +804,69 @@ fn parse_record(record: &[u8]) -> io::Result<LocalEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cr2_original_payment_follows_last_shared_handle_without_reload_duplication() {
+        struct Payment(Arc<std::sync::atomic::AtomicUsize>);
+        impl Drop for Payment {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp7-checks");
+        std::fs::create_dir_all(&base).unwrap();
+        let tree = tempfile::tempdir_in(base.canonicalize().unwrap()).unwrap();
+        let root = RootHandle::open(tree.path()).unwrap();
+        let releases = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        root.retain_owner(Arc::new(Payment(releases.clone())));
+        assert!(root.has_owner());
+        let directory = root.open_directory(Path::new("")).unwrap();
+        root.retain_owner(Arc::new(Payment(releases.clone())));
+        assert_eq!(releases.load(std::sync::atomic::Ordering::SeqCst), 1);
+        drop(root);
+        assert_eq!(releases.load(std::sync::atomic::Ordering::SeqCst), 1);
+        directory.validate().unwrap();
+        drop(directory);
+        assert_eq!(releases.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn cr2_observed_ancestry_rejects_moving_the_same_directory_under_replacement() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp7-checks");
+        std::fs::create_dir_all(&base).unwrap();
+        let tree = tempfile::tempdir_in(base.canonicalize().unwrap()).unwrap();
+        std::fs::create_dir_all(tree.path().join("parent/child")).unwrap();
+        std::fs::write(tree.path().join("parent/child/file"), b"source").unwrap();
+        let root = RootHandle::open(tree.path()).unwrap();
+        let directory = root.open_directory(Path::new("parent/child")).unwrap();
+        let witness = directory.witness();
+        let mut stream = directory.stream().unwrap();
+        stream.refill().unwrap();
+        let LocalRecord::Entry(entry) = stream.pop().unwrap().unwrap() else {
+            panic!("entry");
+        };
+        let expected = CandidateWitness {
+            identity: entry.identity.unwrap(),
+            directory: false,
+            size: entry.size,
+            modified: entry.modified,
+        };
+        let relative = Path::new("parent/child/file");
+        root.observed_candidate(&witness, relative, expected)
+            .unwrap();
+        std::fs::rename(tree.path().join("parent"), tree.path().join("old")).unwrap();
+        std::fs::create_dir(tree.path().join("parent")).unwrap();
+        std::fs::rename(
+            tree.path().join("old/child"),
+            tree.path().join("parent/child"),
+        )
+        .unwrap();
+        assert!(
+            root.observed_candidate(&witness, relative, expected)
+                .is_err()
+        );
+        assert!(directory.validate().is_err());
+    }
 
     #[test]
     fn per_item_attribute_errors_leave_the_next_record_and_parent_available() {

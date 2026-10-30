@@ -2118,8 +2118,10 @@ export interface WireRoots {
     readonly BrowserMockDocumentIndexV1: BrowserMockDocumentIndexV1;
     readonly BrowserObserveRequest: BrowserObserveRequest;
     readonly BrowserOpenSelection: BrowserOpenSelection;
+    readonly BrowserOpenTarget: BrowserOpenTarget;
     readonly BrowserReleaseRequest: BrowserReleaseRequest;
     readonly BrowserResetRequest: BrowserResetRequest;
+    readonly BrowserSourceRequest: BrowserSourceRequest;
     readonly BucketDiscoveryResponse: BucketDiscoveryResponse;
     readonly BucketRegionResolutionResponse: BucketRegionResolutionResponse;
     readonly CapabilityDirectoryInvalidationV1: CapabilityDirectoryInvalidationV1;
@@ -2464,6 +2466,10 @@ export interface BrowserObserveRequest {
     readonly root: BrowserRootId;
     readonly windowRows: number;
 }
+export interface BrowserOpenTarget {
+    readonly entry: BrowserEntry;
+    readonly root: BrowserRootId;
+}
 /**
  * `order` is the COMPLETE bounded target window order after removals/upserts, not an append-only history. IDs are unique and exactly match retained rows. `base_sequence` is the precise last-applied event (including Status).
  *
@@ -2555,6 +2561,18 @@ export interface BrowserSnapshotWindow {
      */
     readonly entries: readonly BrowserEntry[];
     readonly status: BrowserViewStatus;
+}
+/**
+ * A Browser row as an Opening's source. Native revalidates its observation.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserSourceRequest".
+ */
+export interface BrowserSourceRequest {
+    readonly openRequestId: string;
+    readonly operationKey: string;
+    readonly selection: BrowserOpenSelection;
+    readonly workerGroupId?: string;
 }
 /**
  * A standalone Status describes exactly the committed content named here. During a segmented snapshot it may update only the old retained view, even if a reset has begun a new event epoch. It cannot mutate staged snapshot status. None is allowed only before any view has committed. End atomically replaces content and status; later Status must name End (or a later Patch) and have a later event sequence. A delayed old-view Status is refused. No committed view means no ACK boundary; first snapshot never waits for it.

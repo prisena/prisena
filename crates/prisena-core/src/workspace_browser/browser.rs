@@ -1,5 +1,8 @@
 //! Unwired native coordinator. All directory commits and commands require
 //! `&mut StorageBrowser`; asynchronous Drivers only send owned messages.
+mod recognition;
+pub(crate) use recognition::EntryWitness;
+
 use super::authority::{Authority, add_cost};
 use super::contract::*;
 use super::delivery::{Delivery, Receipts};
@@ -57,6 +60,8 @@ struct Lease<D: NamespaceDriver> {
     calibration: BrowserCalibrationMode,
     rows: usize,
     projection: Projection,
+    local_directory: Option<prisena_format_plugin_host::root_handle::DirectoryWitness>,
+    recognition_window: Vec<BrowserDisplayId>,
     reconcile: Reconcile,
     delivery: Delivery,
     pending: Option<Pending<D::Continuation>>,
@@ -67,6 +72,8 @@ struct Lease<D: NamespaceDriver> {
     window_after: Option<BrowserDisplayId>,
     parent: Option<(BrowserLeaseId, BrowserDisplayId)>,
     released: bool,
+    receipt_delivered: bool,
+    confirmation_deadline: Option<Tick>,
     rebound: bool,
     next_due: Tick,
     recovery_not_before: Tick,
@@ -117,6 +124,7 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     leases: Vec<Lease<D>>,
     retired: Vec<Running<D>>,
     pub total_cost: WorkCost,
+    recognition_rules: [u8; 32],
 }
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     pub fn new(
@@ -147,6 +155,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             leases: Vec::new(),
             retired: Vec::new(),
             total_cost: WorkCost::default(),
+            recognition_rules: [0; 32],
         })
     }
     pub fn register_owner(&mut self, owner: NativeOwner) -> Result<(), BrowserFailure> {
@@ -323,6 +332,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             return Err(BrowserCommandRefusal::StaleViewEpoch);
         }
         Ok(index)
+    }
+    pub fn last_recorded_request(&self, owner: &NativeOwner) -> Option<u64> {
+        self.owner_index(owner)
+            .ok()
+            .map(|i| self.owners[i].receipts.last_recorded())
     }
     pub fn command(&mut self, owner: &NativeOwner, command: Command) -> BrowserCommandReceipt {
         let sequence = command.sequence();
@@ -562,6 +576,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 calibration: root.calibration,
                 rows: request.window_rows as usize,
                 projection: Projection::new(directory, self.policy),
+                local_directory: None,
+                recognition_window: Vec::new(),
                 reconcile: Reconcile::new(self.policy),
                 delivery: Delivery::new(view, self.policy),
                 pending: None,
@@ -577,6 +593,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     _ => None,
                 },
                 released: false,
+                receipt_delivered: true,
+                confirmation_deadline: None,
                 rebound: false,
                 next_due: self.clock.now(),
                 recovery_not_before: self.clock.now(),
@@ -705,6 +723,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         purpose: OperationPurpose,
         requalify: bool,
     ) -> Result<(), BrowserFailure> {
+        if !self.leases[i].receipt_delivered {
+            self.leases[i].deferred = Some((purpose, requalify));
+            return Ok(());
+        }
         let lease = &self.leases[i];
         if lease.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
             && lease.interest != BrowserInterest::ForegroundDirect
@@ -854,6 +876,20 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let bytes = self
             .policy
             .lease_bytes()?
+            .saturating_add(
+                lease
+                    .local_directory
+                    .as_ref()
+                    .map_or(0, |w| w.retained_bytes()) as u64,
+            )
+            .saturating_add(
+                (lease.recognition_window.capacity() * std::mem::size_of::<BrowserDisplayId>()
+                    + lease
+                        .recognition_window
+                        .iter()
+                        .map(|id| id.0.capacity())
+                        .sum::<usize>()) as u64,
+            )
             .saturating_add(lease.projection.retained_bytes() as u64)
             .saturating_add(lease.reconcile.retained_bytes() as u64)
             .saturating_add(lease.delivery.retained_bytes() as u64)
@@ -884,6 +920,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             lease
                 .projection
                 .window_page(lease.rows, &lease.query, lease.window_anchor.as_ref());
+        lease.recognition_window = page
+            .entries
+            .iter()
+            .map(|entry| entry.display_id.clone())
+            .collect();
         lease.window_anchor = page.entries.first().map(|entry| entry.display_id.clone());
         let boundary = page.entries.last().map(|entry| entry.display_id.clone());
         let next_available = !lease.rebound
@@ -968,7 +1009,72 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         view: &BrowserViewRef,
     ) -> Result<Option<BrowserEvent>, BrowserCommandRefusal> {
         let i = self.lease_index(owner, view)?;
+        if !self.leases[i].receipt_delivered {
+            return Ok(None);
+        }
         self.leases[i].delivery.next_event().map_err(refusal)
+    }
+    pub fn admit_unconfirmed(&self, owner: &NativeOwner) -> Result<(), BrowserCommandRefusal> {
+        self.owner_index(owner)?;
+        if self
+            .leases
+            .iter()
+            .filter(|l| l.owner == *owner && !l.released && !l.receipt_delivered)
+            .count()
+            >= self.policy.ipc.unconfirmed_per_owner
+        {
+            return Err(refusal(limited(BrowserLimitReason::DirectoryCapacity)));
+        }
+        Ok(())
+    }
+    pub fn defer_until_receipt(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> Result<(), BrowserCommandRefusal> {
+        let i = self.lease_index(owner, view)?;
+        if !self.leases[i].receipt_delivered {
+            return Ok(());
+        }
+        self.admit_unconfirmed(owner)?;
+        if self.leases[i].running.is_some() {
+            return Err(BrowserCommandRefusal::InvalidRequest);
+        }
+        let lease = &mut self.leases[i];
+        if let Some(pending) = lease.pending.take() {
+            self.scheduler.cancel(pending.request.id);
+            lease.deferred = Some((pending.request.purpose, false));
+        }
+        lease.receipt_delivered = false;
+        lease.confirmation_deadline = Some(after(
+            self.clock.now(),
+            self.policy.ipc.confirmation_timeout,
+        ));
+        Ok(())
+    }
+    pub fn receipt_delivered(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> Result<(), BrowserCommandRefusal> {
+        let i = self.lease_index(owner, view)?;
+        if self.leases[i]
+            .confirmation_deadline
+            .is_some_and(|end| self.clock.now() >= end)
+        {
+            self.release_at(i, StopReason::OwnerReleased);
+            self.leases.remove(i);
+            return Err(BrowserCommandRefusal::ExpiredLease);
+        }
+        self.leases[i].receipt_delivered = true;
+        self.leases[i].confirmation_deadline = None;
+        if let Some((purpose, requalify)) = self.leases[i].deferred.take() {
+            if let Err(error) = self.queue(i, purpose, requalify) {
+                self.leases[i].pause = Some(error);
+            }
+            self.publish(i).map_err(refusal)?;
+        }
+        Ok(())
     }
     fn stop_work(&mut self, i: usize, reason: StopReason) {
         let lease = &mut self.leases[i];
@@ -1039,6 +1145,28 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             self.destroy_window(owner.window);
         }
     }
+    /// A failed configuration read/rebind still fences the old authority.
+    /// Keep its rows for explanation and publish the bounded recovery issue.
+    pub fn suspend_root(&mut self, window: OwnerId, root: &BrowserRootId, error: BrowserFailure) {
+        for record in &mut self.roots {
+            if record.registration.window == window && record.registration.root == *root {
+                record.state = BrowserRootState::Paused {
+                    issue: issue(error.clone()),
+                };
+            }
+        }
+        for i in 0..self.leases.len() {
+            if self.leases[i].owner.window == window && self.leases[i].root == *root {
+                self.stop_work(i, StopReason::Rebinding);
+                self.leases[i].rebound = true;
+                self.leases[i].pause = Some(error.clone());
+                if let Err(capacity) = self.publish(i) {
+                    self.leases[i].delivery.report_capacity(capacity);
+                }
+            }
+        }
+    }
+
     pub fn rebind_root(
         &mut self,
         mut registration: RootRegistration,
@@ -1206,6 +1334,15 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         self.reaper.collect();
         self.poll_retired();
         for i in 0..self.leases.len() {
+            if self.leases[i]
+                .confirmation_deadline
+                .is_some_and(|end| self.clock.now() >= end)
+            {
+                self.release_at(i, StopReason::OwnerReleased);
+            }
+            if !self.leases[i].receipt_delivered {
+                continue;
+            }
             if let Some(mut running) = self.leases[i].running.take() {
                 running.tick(self.clock.now(), &self.authority);
                 if let Ok(message) = running.messages.try_recv() {
@@ -1535,6 +1672,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 )
             });
             if active
+                && lease.receipt_delivered
                 && !lease.released
                 && !lease.rebound
                 && lease.running.is_none()
@@ -1563,9 +1701,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             }
         }
         while let Some((id, payment)) = self.scheduler.next_for(self.clock.now(), |id| {
-            self.leases
-                .iter()
-                .any(|l| l.pending.as_ref().is_some_and(|p| p.request.id == id))
+            self.leases.iter().any(|l| {
+                l.receipt_delivered && l.pending.as_ref().is_some_and(|p| p.request.id == id)
+            })
         })? {
             let Some(i) = self
                 .leases
@@ -1761,6 +1899,21 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         step: DriverStep,
         committed: &mut ProjectionSettlement,
     ) -> Result<(), BrowserFailure> {
+        if matches!(&step, DriverStep::Batch(_))
+            && self.leases[i].traits.endpoint == EndpointKind::LocalVolume
+        {
+            self.fund_lease(
+                i,
+                self.policy
+                    .locators
+                    .locator_bytes
+                    .saturating_add(self.policy.locators.depth.saturating_mul(64))
+                    .saturating_mul(4),
+            )?;
+            self.leases[i].local_directory = self
+                .driver
+                .local_directory_witness(&self.leases[i].projection.directory);
+        }
         let lease = &mut self.leases[i];
         match step {
             DriverStep::Batch(batch) => {
@@ -1774,7 +1927,12 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     || batch.evidence.entry_generation.is_some()
                     || batch.entries.capacity() > self.policy.projection.native_batch.count
                     || batch.entries.iter().any(|e| {
-                        Some(e.key.comparator) != lease.traits.comparator.value
+                        e.key.comparator
+                            != lease
+                                .traits
+                                .comparator
+                                .value
+                                .unwrap_or(BrowserComparator::NoGlobalOrder)
                             || !super::evidence::contains_key(&batch.scope, &e.key)
                     })
                     || !scope_contains(&pass.scope, &batch.scope)

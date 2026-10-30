@@ -13,6 +13,15 @@ use crate::remote_discovery::{
 };
 use crate::{SelectedHostError, SelectedHostErrorCode};
 
+macro_rules! count_browser_io {
+    ($op:ident) => {
+        #[cfg(feature = "storage-browser-measurements")]
+        prisena_format_plugin_host::storage_browser_measurements::record(
+            prisena_format_plugin_host::storage_browser_measurements::Operation::$op,
+        );
+    };
+}
+
 const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
 const MAX_WORKSPACE_PAGE_LIMIT: usize = 500;
 const MAX_DIRECTORY_SCAN_ENTRIES: usize = 10_000;
@@ -21,6 +30,9 @@ const MAX_ACTIVE_CURSORS: usize = 1_024;
 const MAX_CACHED_DIRECTORIES_PER_ROOT: usize = 256;
 const MAX_CACHED_ENTRIES_PER_ROOT: usize = 20_000;
 const MAX_RECOGNITION_ITEMS: usize = 64;
+// Local Browser endpoint accounts use the native Root reference. It must be
+// process-unique so independent Windows cannot share a quarantine/budget key.
+static NEXT_ROOT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorkspaceFormatRecognition {
@@ -31,9 +43,28 @@ pub enum WorkspaceFormatRecognition {
 
 pub trait BoundWorkspaceFormatRecognizer: Send + Sync {
     fn recognize(&self, candidate_relative_path: &Path) -> WorkspaceFormatRecognition;
+    fn rule_version(&self) -> [u8; 32] {
+        [1; 32]
+    }
+    fn recognize_held(
+        &self,
+        _candidate: &prisena_format_plugin_host::root_handle::HeldCandidate,
+    ) -> WorkspaceFormatRecognition {
+        WorkspaceFormatRecognition::Unavailable {
+            code: "localReadFailed".into(),
+            retryable: false,
+        }
+    }
 }
 
 pub trait WorkspaceFormatRecognizer: Send + Sync {
+    fn bind_shared_root(
+        &self,
+        root: Arc<prisena_format_plugin_host::root_handle::RootHandle>,
+    ) -> Result<Arc<dyn BoundWorkspaceFormatRecognizer>, String> {
+        self.bind_local_root(root.path())
+    }
+
     fn bind_local_root(
         &self,
         root: &Path,
@@ -158,9 +189,23 @@ pub struct ResolvedRemoteEntry {
     pub structural_kind: WorkspaceStructuralKind,
 }
 
+pub(crate) enum BrowserRootSource {
+    Local {
+        handle: Arc<prisena_format_plugin_host::root_handle::RootHandle>,
+        volume: prisena_format_plugin_host::root_handle::VolumeFacts,
+        recognizer: Arc<dyn BoundWorkspaceFormatRecognizer>,
+    },
+    S3 {
+        lease: Arc<crate::connection_registry::AccessLease>,
+        recognition: RemoteRecognition,
+    },
+}
+
 enum RootSource {
     Local {
         path: PathBuf,
+        handle: Arc<prisena_format_plugin_host::root_handle::RootHandle>,
+        volume: prisena_format_plugin_host::root_handle::VolumeFacts,
         recognizer: Arc<dyn BoundWorkspaceFormatRecognizer>,
     },
     Remote {
@@ -208,6 +253,7 @@ struct RootRecord {
     summary: WorkspaceRootSummary,
     generation: u64,
     root_listed: bool,
+    browser_mount_activation: bool,
     entries: BTreeMap<String, EntryRecord>,
     cursors: BTreeMap<u64, CursorRecord>,
     listed_directories: BTreeSet<Option<String>>,
@@ -329,6 +375,7 @@ impl Drop for WorkspaceOperation<'_> {
 
 impl SelectedWorkspaceRegistry {
     pub fn canonical_local_path(selected_path: &Path) -> Result<PathBuf, SelectedHostError> {
+        count_browser_io!(Stat);
         let metadata = fs::symlink_metadata(selected_path).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-root")
         })?;
@@ -355,8 +402,26 @@ impl SelectedWorkspaceRegistry {
         selected_path: PathBuf,
         recognizer: &dyn WorkspaceFormatRecognizer,
     ) -> Result<PreparedWorkspaceRoot, SelectedHostError> {
+        Self::prepare_local_after_selection(selected_path, recognizer, || {})
+    }
+    fn prepare_local_after_selection(
+        selected_path: PathBuf,
+        recognizer: &dyn WorkspaceFormatRecognizer,
+        after_selection: impl FnOnce(),
+    ) -> Result<PreparedWorkspaceRoot, SelectedHostError> {
         let path = Self::canonical_local_path(&selected_path)?;
-        let bound = recognizer.bind_local_root(&path).map_err(|_| {
+        after_selection();
+        let handle =
+            prisena_format_plugin_host::root_handle::RootHandle::open(&path).map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "recognizer")
+            })?;
+        let volume = handle
+            .open_directory(Path::new(""))
+            .map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "recognizer")
+            })?
+            .volume();
+        let bound = recognizer.bind_shared_root(handle.clone()).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "recognizer")
         })?;
         let display_name = path
@@ -370,6 +435,8 @@ impl SelectedWorkspaceRegistry {
             display_path: path.to_string_lossy().into_owned(),
             source: RootSource::Local {
                 path,
+                handle,
+                volume,
                 recognizer: bound,
             },
         })
@@ -426,7 +493,15 @@ impl SelectedWorkspaceRegistry {
         };
         let summary = WorkspaceRootSummary {
             kind,
-            root_id: self.mint("root")?,
+            root_id: format!(
+                "root-{}",
+                NEXT_ROOT_ID
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                    .map_err(|_| SelectedHostError::new(
+                        SelectedHostErrorCode::CapacityExceeded,
+                        "workspace-root-id"
+                    ))?
+            ),
             display_name: prepared.display_name,
             display_path: prepared.display_path,
             remote,
@@ -436,6 +511,7 @@ impl SelectedWorkspaceRegistry {
             summary: summary.clone(),
             generation: 1,
             root_listed: false,
+            browser_mount_activation: true,
             entries: BTreeMap::new(),
             cursors: BTreeMap::new(),
             listed_directories: BTreeSet::new(),
@@ -467,6 +543,84 @@ impl SelectedWorkspaceRegistry {
     /// An in-memory snapshot, never a filesystem/endpoint liveness probe.
     pub fn current(&self) -> Result<Option<WorkspaceRootSummary>, SelectedHostError> {
         Ok(lock(&self.root)?.as_ref().map(|root| root.summary.clone()))
+    }
+
+    /// Native presentation after Browser reauthorization. Legacy source and
+    /// already accepted Session authorities retain their original bindings.
+    pub(crate) fn publish_browser_remote_presentation(
+        &self,
+        root_id: &str,
+        facts: RemoteRootFacts,
+        display_name: String,
+        display_path: String,
+    ) -> Result<(), SelectedHostError> {
+        let mut state = lock(&self.root)?;
+        let root = state
+            .as_mut()
+            .filter(|root| {
+                root.summary.root_id == root_id
+                    && root
+                        .summary
+                        .remote
+                        .as_ref()
+                        .is_some_and(|old| old.mount_id == facts.mount_id)
+            })
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+            })?;
+        root.summary.remote = Some(facts);
+        root.summary.display_name = display_name;
+        root.summary.display_path = display_path;
+        Ok(())
+    }
+
+    pub(crate) fn take_browser_mount_activation(&self, root_id: &str) -> bool {
+        let Ok(mut state) = lock(&self.root) else {
+            return false;
+        };
+        state
+            .as_mut()
+            .filter(|r| r.summary.root_id == root_id)
+            .is_some_and(|r| std::mem::take(&mut r.browser_mount_activation))
+    }
+
+    /// In-memory handoff of the original native selection, never new I/O.
+    pub(crate) fn browser_source(
+        &self,
+        root_id: &str,
+    ) -> Result<BrowserRootSource, SelectedHostError> {
+        let state = lock(&self.root)?;
+        let root = state
+            .as_ref()
+            .filter(|r| r.summary.root_id == root_id)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+            })?;
+        Ok(match root.source.as_ref() {
+            RootSource::Local {
+                handle,
+                volume,
+                recognizer,
+                ..
+            } => BrowserRootSource::Local {
+                handle: handle.clone(),
+                volume: *volume,
+                recognizer: recognizer.clone(),
+            },
+            RootSource::Remote {
+                client,
+                recognition,
+                ..
+            } => BrowserRootSource::S3 {
+                lease: client.mounted_access_lease().ok_or_else(|| {
+                    SelectedHostError::new(
+                        SelectedHostErrorCode::InvalidAuthority,
+                        "workspace-lease",
+                    )
+                })?,
+                recognition: recognition.clone(),
+            },
+        })
     }
 
     pub(crate) fn authorized_local_root_path(
@@ -583,6 +737,7 @@ impl SelectedWorkspaceRegistry {
                     let directory = path.join(&parent_relative);
                     validate_workspace_directory(path, &directory)?;
                     operation.check_live()?;
+                    count_browser_io!(DirectoryOpen);
                     let entries = fs::read_dir(&directory).map_err(|_| {
                         SelectedHostError::new(
                             SelectedHostErrorCode::InvalidAuthority,
@@ -893,6 +1048,7 @@ impl SelectedWorkspaceRegistry {
         let structural_kind = record.entry.structural_kind;
         let generation = root.generation;
         drop(state);
+        count_browser_io!(Stat);
         let metadata = fs::symlink_metadata(&expected).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-entry")
         })?;
@@ -1125,6 +1281,21 @@ pub struct RemoteRecognition {
 }
 
 impl RemoteRecognition {
+    pub(crate) fn rule_version(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        for (format, extensions) in &self.extensions {
+            hash.update((format.len() as u64).to_le_bytes());
+            hash.update(format);
+            for extension in extensions {
+                hash.update((extension.len() as u64).to_le_bytes());
+                hash.update(extension);
+            }
+            hash.update([0]);
+        }
+        hash.finalize().into()
+    }
+
     pub fn new(extensions: BTreeMap<String, BTreeSet<String>>) -> Self {
         Self {
             extensions: extensions
@@ -1142,7 +1313,7 @@ impl RemoteRecognition {
         }
     }
 
-    fn recognize(
+    pub(crate) fn recognize(
         &self,
         relative_path: &str,
         structural_kind: WorkspaceStructuralKind,
@@ -1170,6 +1341,7 @@ impl RemoteRecognition {
 }
 
 fn validate_workspace_directory(root: &Path, directory: &Path) -> Result<(), SelectedHostError> {
+    count_browser_io!(Stat);
     let metadata = fs::symlink_metadata(directory).map_err(|_| {
         SelectedHostError::new(
             SelectedHostErrorCode::InvalidAuthority,
@@ -1302,11 +1474,14 @@ fn next_local_structural_entry(
             *truncated = true;
             return Ok(None);
         }
+        count_browser_io!(ReadCall);
         let Some(entry) = continuation.entries.next() else {
             return Ok(None);
         };
+        count_browser_io!(Entry);
         continuation.inspected += 1;
         let Ok(entry) = entry else { continue };
+        count_browser_io!(TypeQuery);
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -1422,6 +1597,25 @@ mod tests {
     }
 
     const OBJECT_PAGE: &str = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>part.parquet</Key></Contents></ListBucketResult>";
+
+    #[test]
+    fn review_local_prepare_keeps_legacy_recognizer_error_subject() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp7-checks");
+        fs::create_dir_all(&fixtures).unwrap();
+        let directory = tempfile::tempdir_in(fixtures).unwrap();
+        let root = directory.path().canonicalize().unwrap().join("selected");
+        std::fs::create_dir(&root).unwrap();
+        let result = SelectedWorkspaceRegistry::prepare_local_after_selection(
+            root.clone(),
+            &Recognizer,
+            || std::fs::remove_dir(&root).unwrap(),
+        );
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => panic!("removed root"),
+        };
+        assert_eq!(error.subject, "recognizer");
+    }
 
     #[test]
     fn remote_pages_reuse_one_keep_alive_connection() {

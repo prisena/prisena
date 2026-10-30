@@ -269,6 +269,7 @@ struct SigningCredential {
 /// One bound HTTP client for an exact Connection Revision. Discovery clients
 /// know no bucket; Mounted Root clients are scoped to one bucket and prefix.
 pub struct S3DiscoveryClient {
+    mounted_lease: Option<std::sync::Arc<AccessLease>>,
     http: reqwest::Client,
     connect_timeout: Duration,
     transport: TransportSecurity,
@@ -388,8 +389,13 @@ impl S3DiscoveryClient {
                 let lease = std::sync::Arc::clone(&lease);
                 Box::new(move || lease.authorize_request())
             },
+            mounted_lease: None,
             complete: Box::new(move || lease.admit_completion()),
         })
+    }
+
+    pub(crate) fn mounted_access_lease(&self) -> Option<std::sync::Arc<AccessLease>> {
+        self.mounted_lease.clone()
     }
 
     /// A Mounted Root client: one bucket, one contained prefix.
@@ -458,6 +464,7 @@ impl S3DiscoveryClient {
         }
         let prefix = normalize_prefix(&material.prefix)?;
         Ok(Self {
+            mounted_lease: Some(lease.clone()),
             http: match http {
                 Some(client) => client,
                 None => build_http(material.transport, connect_timeout)?,
@@ -493,6 +500,7 @@ impl S3DiscoveryClient {
         connect_timeout: Duration,
     ) -> Self {
         Self {
+            mounted_lease: None,
             connect_timeout,
             transport: TransportSecurity::HttpCleartext,
             http: build_http(TransportSecurity::HttpCleartext, connect_timeout).unwrap(),

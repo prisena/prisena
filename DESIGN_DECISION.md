@@ -532,7 +532,8 @@ records the owner-selected FTPS browsing trust boundary (WP11a), and
 [ADR-0237](docs/decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)
 pins the SFTP transport (russh 0.65.0) under the owner's D6 choice (WP10a).
 [ADR-0238](docs/decisions/0238-revise-storage-browser-contract-v2.md) amends the Storage Browser native/wire contract through coordinator CR-1, with D8 values proposed pending owner review.
-The next provisional unreserved record is **ADR-0239**; coordinate against current
+[ADR-0239](docs/decisions/0239-complete-storage-browser-native-integration-seams.md) records coordinator-approved CR-2: effective Slice narrowing, paid recognition, shared descriptor Open and deferred source preparation.
+The next provisional unreserved record is **ADR-0240**; coordinate against current
 main and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work

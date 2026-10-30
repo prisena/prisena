@@ -134,6 +134,7 @@ fn marker_kind(
 }
 
 impl SecureDirectory {
+    #[cfg(test)]
     pub(crate) fn open_root(path: &Path) -> Result<Self, FsError> {
         if !path.is_absolute() {
             return Err(FsError::kind(FsErrorKind::InvalidRoot));

@@ -1302,6 +1302,7 @@ export interface InspectorWorkspaceActions {
     parentEntryId?: string,
     cursor?: string,
   ): Promise<void>;
+  activateBrowserSelection?(selection: import("./generated/wire/types").BrowserOpenSelection): Promise<void>;
   activateWorkspaceEntry(
     rootId: string,
     entryId: string,

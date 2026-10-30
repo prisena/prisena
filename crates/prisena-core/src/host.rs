@@ -1080,6 +1080,7 @@ impl ProcessWorkbenchRuntime {
             window_id: window_id.into(),
             process: Arc::clone(self),
             workspace: crate::workspace_root::SelectedWorkspaceRegistry::default(),
+            storage_browser: std::sync::OnceLock::new(),
             state: Mutex::new(WorkbenchState::default()),
             closed: AtomicBool::new(false),
             shutdown_started: AtomicBool::new(false),
@@ -1538,6 +1539,8 @@ pub struct Workbench {
     window_id: String,
     process: Arc<ProcessWorkbenchRuntime>,
     workspace: crate::workspace_root::SelectedWorkspaceRegistry,
+    storage_browser:
+        std::sync::OnceLock<Arc<crate::workspace_browser::application::ApplicationBrowser>>,
     state: Mutex<WorkbenchState>,
     closed: AtomicBool,
     shutdown_started: AtomicBool,
@@ -1597,6 +1600,91 @@ impl Workbench {
 
     pub fn workspace(&self) -> &crate::workspace_root::SelectedWorkspaceRegistry {
         &self.workspace
+    }
+
+    pub fn storage_browser(
+        &self,
+    ) -> Result<
+        Arc<crate::workspace_browser::application::ApplicationBrowser>,
+        crate::workspace_browser::wire::BrowserCommandRefusal,
+    > {
+        let _state = self
+            .state
+            .lock()
+            .map_err(|_| crate::workspace_browser::wire::BrowserCommandRefusal::OwnerEpochGone)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(crate::workspace_browser::wire::BrowserCommandRefusal::OwnerEpochGone);
+        }
+        if let Some(browser) = self.storage_browser.get() {
+            return Ok(browser.clone());
+        }
+        // Capacity can recover: do not cache a failed initialization forever.
+        let browser = crate::workspace_browser::application::ApplicationBrowser::new()?;
+        Ok(self.storage_browser.get_or_init(|| browser).clone())
+    }
+
+    pub fn existing_storage_browser(
+        &self,
+    ) -> Option<Arc<crate::workspace_browser::application::ApplicationBrowser>> {
+        self.storage_browser.get().cloned()
+    }
+    pub fn storage_browser_for_mode(
+        &self,
+        enabled: bool,
+    ) -> Result<
+        Arc<crate::workspace_browser::application::ApplicationBrowser>,
+        crate::workspace_browser::wire::BrowserCommandRefusal,
+    > {
+        if !enabled {
+            return Err(crate::workspace_browser::application::unavailable(
+                crate::workspace_browser::wire::BrowserErrorCode::UnsupportedPath,
+            ));
+        }
+        self.storage_browser()
+    }
+    pub fn browser_registry_unavailable(&self, root: &str) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.registry_unavailable(root);
+        }
+    }
+
+    pub fn retire_browser_document(&self) {
+        let _state = self.state.lock();
+        if let Some(browser) = self.storage_browser.get() {
+            browser.replace_document();
+        }
+    }
+
+    pub fn close_browser(&self) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.close();
+        }
+    }
+
+    pub fn revoke_browser_revision(&self, revision: &str) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.revoke_revision(revision);
+        }
+    }
+
+    pub fn browser_registry_configuration(
+        &self,
+        revision: String,
+        scope: crate::application_settings::MountedRootScopeV1,
+    ) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.registry_configuration(revision, scope);
+        }
+    }
+
+    pub fn remove_browser_root(&self, root: &str) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.remove_root(root);
+        }
+    }
+
+    pub fn browser_local_path(&self, root: &str) -> Result<std::path::PathBuf, SelectedHostError> {
+        self.workspace.authorized_local_root_path(root)
     }
 
     pub fn process_worker_registry(&self) -> &Arc<FormatWorkerRegistry> {
@@ -2042,6 +2130,33 @@ impl Workbench {
         self.accept_workspace_source_routed(route, open_request_id, selection, remote_authority)
     }
 
+    pub fn accept_browser_source_qualified(
+        &self,
+        selection: &ValidatedOperationSelection,
+        open_request_id: &str,
+        source: crate::workspace_browser::application::BrowserOpenSource,
+        remote: Option<Arc<SessionSourceAuthority>>,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::verified(selection))?;
+        let reference = mint_private_identity("source")?;
+        // Descriptor-relative opening is outside all Root/Window state locks.
+        let delegated = source.delegated(reference.clone(), remote)?;
+        let browser = self.storage_browser().map_err(|_| {
+            SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "browser-owner")
+        })?;
+        // Same order as fence/document retirement: Workbench -> Browser.
+        // Source I/O above is complete; only the in-memory acceptance is atomic.
+        let mut state = lock(&self.state)?;
+        browser.accept_open(&source, || {
+            self.install_source_locked(&mut state, open_request_id, route, delegated)
+        })?;
+        Ok(reference)
+    }
+
     pub fn accept_workspace_source_qualified(
         &self,
         selection_binding: &ValidatedOperationSelection,
@@ -2226,13 +2341,23 @@ impl Workbench {
         route: OpeningRoute,
         source: DelegatedSource,
     ) -> Result<(), SelectedHostError> {
+        let mut state = lock(&self.state)?;
+        self.install_source_locked(&mut state, open_request_id, route, source)
+    }
+
+    fn install_source_locked(
+        &self,
+        state: &mut WorkbenchState,
+        open_request_id: &str,
+        route: OpeningRoute,
+        source: DelegatedSource,
+    ) -> Result<(), SelectedHostError> {
         if !valid_id(open_request_id) {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidIdentity,
                 "open-request",
             ));
         }
-        let mut state = lock(&self.state)?;
         if source
             .connection_revision()
             .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
@@ -4704,6 +4829,9 @@ impl Workbench {
         // Poison still fences; HDFS publication refuses the poisoned lock.
         let _state = self.state.lock();
         self.closed.store(true, Ordering::Release);
+        if let Some(browser) = self.storage_browser.get() {
+            browser.fence();
+        }
         self.hdfs_liveness_changed.notify_waiters();
     }
 
@@ -5422,7 +5550,7 @@ fn valid_id(value: &str) -> bool {
 // Availability references are presentation identities, not gRPC wire IDs.
 // The supervisor qualifies its epoch as `<entry-reference>:epoch-N`; match
 // the bounded reference grammar used by the frontend's Worker bindings.
-fn valid_worker_reference(value: &str) -> bool {
+pub(crate) fn valid_worker_reference(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 96
         && value.as_bytes()[0].is_ascii_alphanumeric()
@@ -5577,6 +5705,15 @@ mod tests {
         AccessIntent, ConnectionAuthority, ConnectionChangeIntent, ConnectionMutationOutcome,
         ConnectionMutationTarget, CredentialSourceIntent, RegistryDerivedTarget,
     };
+
+    #[test]
+    fn review_disabled_browser_mode_keeps_service_uninitialized() {
+        let process = Arc::new(ProcessWorkbenchRuntime::default());
+        let workbench = process.create_workbench("review-disabled-browser").unwrap();
+        assert!(workbench.storage_browser_for_mode(false).is_err());
+        assert!(workbench.existing_storage_browser().is_none());
+        assert!(workbench.storage_browser_for_mode(true).is_ok());
+    }
 
     #[test]
     fn generation_worker_loss_is_unknown_unless_a_terminal_outcome_was_observed() {

@@ -14,6 +14,112 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Storage Browser WP7 — owner smoke pending
+
+This checklist is **not an acceptance record**. Coordinator-approved
+[ADR-0239](decisions/0239-complete-storage-browser-native-integration-seams.md)
+implements effective Slice admission, paid recognition, descriptor-relative
+Browser Open and deferred source preparation. Rust tests include Local/S3 Open,
+S3 in-flight close/revoke, receipt confirmation and original mount-lease handoff.
+Full UI/Open parity is still pending as listed in
+[Architecture](ARCHITECTURE.md#remaining-parity-and-acceptance-gates).
+No native application smoke was performed for this candidate.
+
+The internal switch is native and process-frozen. `bun run dev` uses **legacy by
+default**. Use `PRISENA_STORAGE_BROWSER=1 bun run dev` for the new path. Presence
+of `PRISENA_STORAGE_BROWSER_LEGACY` (even `0`) forces legacy and overrides opt-in.
+A WebView flag cannot change this choice. Keep legacy until parity and owner
+native acceptance; deletion is an independent PR. Record the exact commit,
+build selection, App/Worker pair and macOS version. BrowserPolicy numbers
+remain D8 proposals pending owner review.
+
+1. In each mode, select the same disposable Local folder with 10,000 files,
+   nested directories, long/non-ASCII names and a symlink. For a recognized
+   table directory, use Shift+F10/menu key and Open; keep Enter/arrow disclosure
+   compatible with legacy. Expand, collapse,
+   manually refresh, page forward/backward and hold keyboard focus while
+   entries change. Verify the bounded retained window and honest coverage;
+   no automatic filesystem refresh is expected before WP8. Verify
+   declared recognition, ambiguity, changed markers/rule invalidation and
+   opening through the shared RootHandle; replace an intermediate directory
+   with a symlink between listing and Open and require refusal (B03/B19/B31).
+2. Open two observations in one owner and close only one. Keep an Inspection
+   Session and a completed Run open, then close the Root; those retain their
+   original source Revision. In a second native Window, reject references
+   copied from the first. Preserve the existing UI rule that selecting a Root
+   already owned by another Window focuses that owner; same-path independent
+   owner isolation is additionally a native-service unit scenario (B13).
+3. Reload/navigate the actual WebView with observations and an in-flight
+   listing. Verify every old document lease is retired, late events cannot
+   populate the new document, and command sequence restarts safely. Delay the
+   receipt-confirmation command and require zero initial source work/events.
+   Hold more than the proposed 32 unconfirmed leases in one Window; another
+   Window must still browse. After the proposed 30-second deadline, old
+   confirmations must fail and payments return (both values pending owner review).
+   Lose both confirmation replies: require a translated failure and Retry,
+   followed by release/observe recovery, never permanent Loading. Repeated
+   lost observe receipts must meet the policy-derived per-owner lease cap;
+   reload reclaims those leases. Use a paused Channel consumer to exercise a
+   segmented first snapshot, late receipt, ACK/reset, spent cursor refusal,
+   old-epoch Status and bounded pending releases (B09/B10/B13).
+4. Use the slow loopback S3 server in map #912's WP3 smoke comment. With a
+   listing already dispatched, synchronously close the Root, then repeat
+   with Window close, while another Window remains interactive. Require no
+   late rows and no new dispatch after stop. Repeat with explicit previous
+   revision revocation; late completion must be refused (B23/B24).
+5. Mount S3, then lock the vault before expanding the Root: the original
+   mounted generation must still browse without another acquisition. Reload
+   retains that generation; a genuinely new acquisition remains locked.
+   Separately edit Connection access and Mount scope. Keep the old projection
+   marked “configuration changed”; wait without a gesture and require zero
+   new HTTP/login work. The next gesture inside that Root activates only its
+   current configuration after native authorization. An old Session/Run keeps
+   its original Binding; revoke is a separate test. Reload during the waiting
+   state must not log in. Restored, inactive configurations stay inactive
+   (B11/B24/B29). HDFS remains on its existing gated path; do not use this smoke
+   to enable HDFS, SFTP or FTPS.
+6. Compare Local/S3 rendering in system/light/dark appearances, at 400×270 and
+   larger sizes, with two native Windows. During reconnect, use Tab, arrows,
+   expand/collapse, Enter and visible focus; confirm focus/selection stays
+   within retained evidence and stale scopes have an explanation (B20).
+7. Use explicit loopback failures to distinguish credential unavailable,
+   authentication refusal, revoke, expiry, endpoint outage, throttle and
+   operation deadline in translated UI. No raw provider messages, tokens,
+   expected identities or credential material may enter WebView data.
+
+The test-environment comparison command is
+`cargo test -p prisena-core --locked --features storage-browser-measurements wp7_migration_comparison -- --ignored --nocapture`.
+Its isolated old/new Rust heap peaks, paid reservations and explicit Local
+operation counts are in Architecture; the new path uses the real start() pump. It is not native application acceptance. For presentation only,
+run `bun run dev:browser` and open `http://localhost:1420/?storageBrowser=mock`;
+repeat light/dark and minimum viewport checks. On the resumed 2026-10-30 run,
+Chrome's native automation fallback became available after the initial browser
+host/cgWindowNotFound errors. Browser Mock's Data tree was visually checked in
+System, Light and Dark; the locked folder expanded by keyboard and displayed
+its credential pause/recovery text. Chrome's Responsive controls confirmed
+400×270 in both Light and Dark. At that size the existing Dock temporarily
+suppressed the sidebars; the workbench and appearance controls remained
+accessible. Appearance was restored to System and the QA window closed.
+After the CR-1 rebase, the current working tree (including the per-lease Channel and child-first
+Rebinding fixes) was checked again using
+`bun run dev:browser --port 1497`: Light/Dark and confirmed 400×270
+viewports passed the same presentation inspection. The dedicated QA window
+was closed after restoring System appearance and metadata columns. These
+observations are presentation evidence only, not native B20 acceptance. The
+CR-2 working tree was checked again on 2026-10-30 with the same command: Data's
+10-row tree, keyboard expansion of the locked folder, Light/Dark and confirmed
+400×270 Responsive viewports. The existing Dock suppresses sidebars at that
+size. System appearance and metadata columns were restored, and both QA and
+DevTools windows were closed. This remains Browser Mock evidence only.
+
+The review repair gates additionally require: a failed mode read followed by a
+successful native choice recovers the Explorer; disabled mode leaves the Browser
+service/pump/listener absent; registry lookup failure retains rows with a visible
+error; rebind capacity failure prevents old Open; capacity/revocation/changed-row
+Open errors remain distinct. Repeat concurrent close/revoke and peer gesture/ACK
+with the process-shared scheduler. Commands waiting on core bookkeeping dispatch
+off the native UI thread. These are smoke instructions, not an acceptance record.
+
 ## Delta/Iceberg ordinary local read-only verification — f985
 
 The [scoped native record](research/delta-iceberg-local-read-only-native-verification-20261027.md) completes the finite ordinary
@@ -2049,3 +2155,12 @@ local native C++ funding exception, preserving managed/source/Job rules; Intel
 runtime, native macOS 26 execution, whole-native memory and release/product
 promotion remain separate. Recording/consumer publication adds presentation
 proof only. Earlier excluded attempts remain excluded in the record.
+
+
+WP7 review-repair presentation attempt: the browser access host was unavailable
+for both Chrome and the isolated in-app browser. Native Chrome reached the
+Browser Mock page, but subsequent external Window changes and cgWindowNotFound
+prevented a reliable visual pass. Do not count this attempt as a new Light/Dark
+or minimum-window acceptance. The candidate-directory keyboard menu and
+confirmation-failure Retry flows have DOM/real-Tauri-JS-Channel unit coverage;
+repeat visual/native checks in the owner's environment.

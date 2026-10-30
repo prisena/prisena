@@ -47,6 +47,9 @@ pub enum RemoteSourceSelection {
 pub(crate) struct DelegatedSource {
     wire: SourceAuthority,
     remote: Option<Arc<SessionSourceAuthority>>,
+    local_candidate: Option<Arc<prisena_format_plugin_host::root_handle::HeldCandidate>>,
+    // Last-Drop payment follows every accepted source/Session alias.
+    browser_owner: Option<Arc<dyn Send + Sync>>,
 }
 
 pub(crate) struct ResolvedCredential {
@@ -97,6 +100,11 @@ impl fmt::Debug for PreparedLocalGrant {
 }
 
 impl DelegatedSource {
+    pub(crate) fn with_browser_owner(mut self, owner: Arc<dyn Send + Sync>) -> Self {
+        self.browser_owner = Some(owner);
+        self
+    }
+
     pub(crate) fn local(
         source_reference: String,
         selection: LocalSourceSelection<'_>,
@@ -140,6 +148,37 @@ impl DelegatedSource {
                 scope: Some(source_authority::Scope::Local(local)),
             },
             remote: None,
+            local_candidate: None,
+            browser_owner: None,
+        })
+    }
+
+    pub(crate) fn local_held(
+        source_reference: String,
+        candidate: Arc<prisena_format_plugin_host::root_handle::HeldCandidate>,
+    ) -> Result<Self, SelectedHostError> {
+        require_reference(&source_reference)?;
+        candidate
+            .open()
+            .map_err(|_| authority_error("browser-entry-changed"))?;
+        Ok(Self {
+            wire: SourceAuthority {
+                source_reference: Some(source_reference),
+                scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
+                    form: if candidate.is_directory() {
+                        LocalSourceForm::TableRoot
+                    } else {
+                        LocalSourceForm::StandaloneFile
+                    } as i32,
+                    canonical_path: encode_path(&candidate.display_path())?,
+                    canonical_metadata_path: Vec::new(),
+                    descriptor_ticket: None,
+                    sandbox_extension: None,
+                })),
+            },
+            remote: None,
+            local_candidate: Some(candidate),
+            browser_owner: None,
         })
     }
 
@@ -228,6 +267,8 @@ impl DelegatedSource {
                 scope: Some(source_authority::Scope::Remote(Box::new(remote))),
             },
             remote: Some(authority),
+            local_candidate: None,
+            browser_owner: None,
         })
     }
 
@@ -327,19 +368,28 @@ impl DelegatedSource {
                             )
                         })?;
                 PreparedLocalDescriptor::Leased(Box::new(
-                    prisena_format_plugin_host::FileReadLease::open(path, &policy, deadline)
-                        .map_err(|error| {
-                            SelectedHostError::from(
-                                prisena_format_plugin_host::WorkerConnectionError::FileReadLease(
-                                    error.kind,
-                                ),
-                            )
-                        })?,
+                    (match &self.local_candidate {
+                        Some(candidate) => candidate.file_read_lease(&policy, deadline),
+                        None => {
+                            prisena_format_plugin_host::FileReadLease::open(path, &policy, deadline)
+                        }
+                    })
+                    .map_err(|error| {
+                        SelectedHostError::from(
+                            prisena_format_plugin_host::WorkerConnectionError::FileReadLease(
+                                error.kind,
+                            ),
+                        )
+                    })?,
                 ))
             }
             Some(_) => return Err(authority_error("file-read-lease-source")),
             None => PreparedLocalDescriptor::Plain(
-                open_without_links(path, directory).map_err(|_| authority_error("local-source"))?,
+                match &self.local_candidate {
+                    Some(candidate) => candidate.open(),
+                    None => open_without_links(path, directory),
+                }
+                .map_err(|_| authority_error("local-source"))?,
             ),
         };
         let mut wire = self.wire.clone();
@@ -559,6 +609,72 @@ mod tests {
     fn table_source(root: &Path) -> DelegatedSource {
         DelegatedSource::local("source-table".into(), LocalSourceSelection::TableRoot(root))
             .unwrap()
+    }
+
+    #[test]
+    fn cr2_descriptor_relative_file_lease_preserves_policy_and_revision_fences() {
+        use prisena_format_plugin_contract::{
+            LocalFileReadLeaseModeV1, LocalFileReadLeasePolicyV1,
+        };
+        use prisena_format_plugin_host::root_handle::{CandidateWitness, LocalRecord, RootHandle};
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp7-checks");
+        fs::create_dir_all(&base).unwrap();
+        let tree = tempfile::tempdir_in(base.canonicalize().unwrap()).unwrap();
+        fs::write(tree.path().join("data.db"), b"database").unwrap();
+        let root = RootHandle::open(tree.path()).unwrap();
+        let directory = root.open_directory(Path::new("")).unwrap();
+        let mut stream = directory.stream().unwrap();
+        stream.refill().unwrap();
+        let LocalRecord::Entry(entry) = stream.pop().unwrap().unwrap() else {
+            panic!("entry");
+        };
+        let candidate = root
+            .observed_candidate(
+                &directory.witness(),
+                Path::new("data.db"),
+                CandidateWitness {
+                    identity: entry.identity.unwrap(),
+                    directory: false,
+                    size: entry.size,
+                    modified: entry.modified,
+                },
+            )
+            .unwrap();
+        let source =
+            DelegatedSource::local_held("source-held".into(), Arc::new(candidate)).unwrap();
+        let mut policy = LocalFileReadLeasePolicyV1 {
+            mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 1024,
+            absent_suffixes: vec![".wal".into()],
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let grant = source
+            .prepare_local_grant_with_policy(Some(&policy), deadline)
+            .unwrap()
+            .unwrap();
+        let (_, descriptor) = grant.into_parts();
+        assert!(matches!(descriptor, PreparedLocalDescriptor::Leased(_)));
+        policy.maximum_source_bytes = 1;
+        assert!(
+            source
+                .prepare_local_grant_with_policy(Some(&policy), deadline)
+                .is_err()
+        );
+        policy.maximum_source_bytes = 1024;
+        fs::write(tree.path().join("data.db.wal"), b"wal").unwrap();
+        assert!(
+            source
+                .prepare_local_grant_with_policy(Some(&policy), deadline)
+                .is_err()
+        );
+        fs::remove_file(tree.path().join("data.db.wal")).unwrap();
+        fs::rename(tree.path().join("data.db"), tree.path().join("original.db")).unwrap();
+        fs::write(tree.path().join("data.db"), b"database").unwrap();
+        assert!(
+            source
+                .prepare_local_grant_with_policy(Some(&policy), deadline)
+                .is_err()
+        );
     }
 
     #[test]

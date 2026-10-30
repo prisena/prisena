@@ -1,0 +1,485 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserDisplayId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserEntry": {
+      "additionalProperties": false,
+      "description": "Unknown fields are omitted, never synthesized as zero/empty validators.",
+      "properties": {
+        "directoryBindingEpoch": {
+          "description": "Some only when native has retained a navigable child-directory binding. None is unresolved/non-navigable; it is not a zero or a parent epoch.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "displayId": {
+          "$ref": "#/definitions/BrowserDisplayId"
+        },
+        "etag": {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        "facet": {
+          "$ref": "#/definitions/BrowserFacet"
+        },
+        "kind": {
+          "$ref": "#/definitions/BrowserEntryKind"
+        },
+        "modified": {
+          "$ref": "#/definitions/BrowserModifiedTime"
+        },
+        "name": {
+          "$ref": "#/definitions/BrowserName"
+        },
+        "observationGeneration": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "projectionAnchor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BrowserProjectionAnchor"
+            }
+          ],
+          "description": "Native supplies an endpoint for ordered range selection. Absent on an unordered/unsupported source; the renderer never manufactures anchors."
+        },
+        "recognition": {
+          "$ref": "#/definitions/BrowserRecognition"
+        },
+        "size": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "displayId",
+        "facet",
+        "kind",
+        "name",
+        "observationGeneration",
+        "recognition"
+      ],
+      "type": "object"
+    },
+    "BrowserEntryKind": {
+      "enum": [
+        "unknown",
+        "file",
+        "directory",
+        "prefix",
+        "symlink",
+        "unsupported"
+      ],
+      "type": "string"
+    },
+    "BrowserErrorCode": {
+      "oneOf": [
+        {
+          "description": "New credential acquisition is unavailable/locked; await availability.",
+          "enum": [
+            "credentialUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Authentication rejected (including KDC preauth/key version/principal); pause authentication, with no automatic retry.",
+          "enum": [
+            "unauthorized"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Original Binding explicitly revoked; await authorized user activation.",
+          "enum": [
+            "revoked"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Generation expired; await a separately authorized fresh operation.",
+          "enum": [
+            "expired"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Authenticated scope access denied; only budgeted permission rechecks.",
+          "enum": [
+            "permissionDenied"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Connection, individual request or KDC exchange timeout/unavailability; bounded backoff subject to the operation wall deadline and source policy.",
+          "enum": [
+            "endpointUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Peer throttling; bounded backoff within the original operation budget.",
+          "enum": [
+            "throttled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "ONLY the finite operation's wall deadline exhausted; explicit retry as a new operation. WP5/WP7 must remap the old remote_discovery.rs encoding: an individual request/KDC timeout is EndpointUnavailable, not this code.",
+          "enum": [
+            "operationExpired"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Host key/certificate/trust changed or rejected; await explicit repair.",
+          "enum": [
+            "trustChanged"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Malformed/incoherent protocol; explicit retry, never a network loop.",
+          "enum": [
+            "protocol"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Finite capacity/work bound reached; await capacity or scope change.",
+          "enum": [
+            "limit"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Path/profile cannot be safely represented or admitted; terminal refusal.",
+          "enum": [
+            "unsupportedPath"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Confirmed absence at the observed scope; terminal for this operation.",
+          "enum": [
+            "notFound"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Explicit stop/owner release; terminal, with actual cleanup still owed.",
+          "enum": [
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Native enumeration continuation invalid; rebuild under source policy.",
+          "enum": [
+            "continuationInvalid"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Hint/checkpoint continuity lost; rebuild the affected observation.",
+          "enum": [
+            "feedGap"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ambiguous peer refusal, not proven absence; budgeted recheck only.",
+          "enum": [
+            "unknownCause"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserFacet": {
+      "oneOf": [
+        {
+          "enum": [
+            "object",
+            "prefix"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A filesystem name position; Unknown → File never changes this facet.",
+          "enum": [
+            "name"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserFormatCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "callability": {
+          "$ref": "#/definitions/BrowserQualificationState",
+          "description": "Recognition is a hint. This separate state never grants source access."
+        },
+        "formatId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "callability",
+        "formatId"
+      ],
+      "type": "object"
+    },
+    "BrowserIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/BrowserErrorCode"
+        },
+        "message": {
+          "description": "Sanitized explanation; never a raw provider error, path or credential.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "qualificationReason": {
+          "$ref": "#/definitions/BrowserQualificationReason"
+        },
+        "recovery": {
+          "$ref": "#/definitions/BrowserRecovery"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "recovery"
+      ],
+      "type": "object"
+    },
+    "BrowserModifiedTime": {
+      "additionalProperties": false,
+      "properties": {
+        "nanoseconds": {
+          "format": "uint32",
+          "maximum": 999999999,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "precision": {
+          "$ref": "#/definitions/BrowserTimePrecision"
+        },
+        "unixSeconds": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "nanoseconds",
+        "precision",
+        "unixSeconds"
+      ],
+      "type": "object"
+    },
+    "BrowserName": {
+      "additionalProperties": false,
+      "properties": {
+        "display": {
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "rawHex": {
+          "description": "Lowercase continuous hex of the complete raw name, including invalid UTF-8. Never a truncated/normalized lookup key or an authority token.",
+          "maxLength": 8192,
+          "minLength": 2,
+          "pattern": "^(?:[0-9a-f]{2})+$(?![\\s\\S])",
+          "type": "string"
+        }
+      },
+      "required": [
+        "display",
+        "rawHex"
+      ],
+      "type": "object"
+    },
+    "BrowserProjectionAnchor": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserQualificationReason": {
+      "description": "Bounded user-facing causes. Protocol replies/details stay native; the UI renders only its storageBrowser i18n catalog for these values.",
+      "enum": [
+        "machineListingUnavailable",
+        "directoryBucketNotQualified",
+        "rsaHostKeyNotQualified",
+        "compatibleEndpointConsistencyUnknown",
+        "tlsListingNotQualified"
+      ],
+      "type": "string"
+    },
+    "BrowserQualificationState": {
+      "enum": [
+        "supported",
+        "unknown",
+        "unsupported",
+        "notQualified",
+        "disallowed"
+      ],
+      "type": "string"
+    },
+    "BrowserRecognition": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "unknown"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "checking"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "notTarget"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "candidates": {
+              "items": {
+                "$ref": "#/definitions/BrowserFormatCandidate"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "candidates"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "candidates",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "issue": {
+              "$ref": "#/definitions/BrowserIssue"
+            },
+            "kind": {
+              "enum": [
+                "unavailable"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserRecovery": {
+      "enum": [
+        "boundedBackoff",
+        "awaitCredentialAvailability",
+        "authenticationPaused",
+        "awaitUserActivation",
+        "awaitTrustRepair",
+        "budgetedPermissionRecheck",
+        "rebuildPass",
+        "awaitCapacityOrScopeChange",
+        "explicitRetry",
+        "terminal"
+      ],
+      "type": "string"
+    },
+    "BrowserRootId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserTimePrecision": {
+      "enum": [
+        "nanoseconds",
+        "milliseconds",
+        "seconds",
+        "minutes",
+        "unknown"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "entry": {
+      "$ref": "#/definitions/BrowserEntry"
+    },
+    "root": {
+      "$ref": "#/definitions/BrowserRootId"
+    }
+  },
+  "required": [
+    "entry",
+    "root"
+  ],
+  "title": "BrowserOpenTarget",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

@@ -14,6 +14,7 @@
  * counts and times through the i18n formatters and translates nested reasons.
  */
 import type {
+  BrowserCalibrationMode,
   BrowserCoverage,
   BrowserDisplayId,
   BrowserEntry,
@@ -107,7 +108,7 @@ export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 
       rows.push(note(directoryKey, rowDepth, "loading", { tone: "info", message: "storageBrowser.loading" }, true));
       return;
     }
-    if (directory.phase === "failed") {
+    if (directory.phase === "failed" && !directory.projection?.view) {
       rows.push(retryRow(directoryKey, rowDepth, directory.failure));
       return;
     }
@@ -118,7 +119,7 @@ export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 
     const projection = directory.projection;
     const status = projection.status;
     // A cursor or an anchor only means something beside content it belongs to.
-    const navigation = projection.view ? status?.navigation : undefined;
+    const navigation = projection.view && directory.phase !== "failed" ? status?.navigation : undefined;
     const isRoot = directoryKey === STORAGE_BROWSER_ROOT;
     if (isRoot && status) for (const fact of rootStateFacts(status)) rows.push(fact.row(directoryKey, rowDepth));
     // An anchor names an earlier window reachable now (still resident, or
@@ -165,6 +166,10 @@ export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 
       });
       if (expanded && childKey !== null) visit(childKey, rowDepth + 1);
     });
+    if (directory.phase === "failed") {
+      rows.push(retryRow(directoryKey, rowDepth, directory.failure));
+      return;
+    }
     for (const fact of directoryFacts(directory, entries.length, isRoot)) {
       rows.push(note(directoryKey, rowDepth, fact.id, fact.fact, fact.progress));
     }
@@ -306,7 +311,7 @@ function rootStateFacts(status: BrowserViewStatus): RootFact[] {
             offer("storageBrowser.reconnect")]
         : [stated("root", { tone: "info", message: "storageBrowser.root.rebinding" }, true)];
     case "paused":
-      return [stated("root", pausedFact(root.issue.code, root.issue.recovery, root.issue.qualificationReason))];
+      return [stated("root", pausedFact(root.issue.code, root.issue.recovery, root.issue.qualificationReason, status.freshness.calibrationMode))];
     case "stopping":
       return [stated("root", { tone: "info", message: "storageBrowser.root.stopping" }, true)];
     case "released":
@@ -349,7 +354,7 @@ export function directoryFacts(directory: StorageBrowserDirectory, shown: number
   // The Root's own pause is stated once, above its rows.
   const rootPause = isRoot && status.root.kind === "paused" ? status.root.issue.code : null;
   if (freshness.kind === "paused") {
-    if (freshness.issue.code !== rootPause) add("paused", pausedFact(freshness.issue.code, freshness.issue.recovery, freshness.issue.qualificationReason));
+    if (freshness.issue.code !== rootPause) add("paused", pausedFact(freshness.issue.code, freshness.issue.recovery, freshness.issue.qualificationReason, status.freshness.calibrationMode));
   } else if (freshness.kind === "catchingUp") {
     add("catchingUp", { tone: "info", message: "storageBrowser.catchingUp" }, true);
   } else if (freshness.kind === "stale" && staleness === null) {
@@ -512,12 +517,17 @@ export function rootSummaryFacts(directory: StorageBrowserDirectory | undefined)
 }
 
 /** "Paused: <reason>" with the recovery native plans as its detail. */
-export function pausedFact(code: BrowserErrorCode, recovery: BrowserRecovery, reason?: BrowserQualificationReason): StorageBrowserFact {
+export function pausedFact(code: BrowserErrorCode, recovery: BrowserRecovery, reason?: BrowserQualificationReason, calibration?: BrowserCalibrationMode): StorageBrowserFact {
+  const manual = calibration === "explicitAndManualOnly" && (
+    recovery === "boundedBackoff" || recovery === "awaitCredentialAvailability"
+    || recovery === "budgetedPermissionRecheck" || recovery === "rebuildPass"
+    || recovery === "awaitCapacityOrScopeChange"
+  );
   return {
     tone: "warning",
     message: "storageBrowser.paused",
     params: { reason: { kind: "message", key: reason ? QUALIFICATION_MESSAGES[reason] : ISSUE_MESSAGES[code] } },
-    detail: { tone: "info", message: RECOVERY_MESSAGES[recovery] },
+    detail: { tone: "info", message: RECOVERY_MESSAGES[manual ? "explicitRetry" : recovery] },
   };
 }
 
@@ -531,7 +541,7 @@ export function failureFact(failure: StorageBrowserFailure): StorageBrowserFact 
   const refusal = failure.refusal;
   switch (refusal.kind) {
     case "unavailable":
-      return pausedFact(refusal.issue.code, refusal.issue.recovery, refusal.issue.qualificationReason);
+      return pausedFact(refusal.issue.code, refusal.issue.recovery, refusal.issue.qualificationReason, "explicitAndManualOnly");
     case "pinLimit":
       return { tone: "warning", message: "storageBrowser.pinLimit" };
     case "staleDirectoryBinding":

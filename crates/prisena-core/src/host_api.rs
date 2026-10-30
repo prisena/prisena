@@ -621,6 +621,51 @@ pub struct WorkspaceSourceRequest {
     pub selection: WorkspaceSourceSelection,
 }
 
+/// A Browser row as an Opening's source. Native revalidates its observation.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BrowserSourceRequest {
+    #[serde(default)]
+    #[schemars(
+        skip_serializing_if = "Option::is_none",
+        length(min = 1, max = 96),
+        regex = "HOST_REFERENCE_PATTERN"
+    )]
+    pub worker_group_id: Option<String>,
+    #[schemars(length(
+        min = 1,
+        max = "prisena_format_plugin_contract::MAX_OPERATION_KEY_BYTES"
+    ))]
+    pub operation_key: String,
+    #[schemars(length(min = 1, max = 96), regex = "WIRE_ID_PATTERN")]
+    pub open_request_id: String,
+    pub selection: crate::workspace_browser::wire::BrowserOpenSelection,
+}
+impl BrowserSourceRequest {
+    pub fn validate(&self) -> Result<(), crate::workspace_browser::wire::BrowserCommandRefusal> {
+        self.selection.validate()?;
+        if !prisena_format_plugin_contract::grpc::valid_wire_id(
+            &self.operation_key,
+            prisena_format_plugin_contract::MAX_OPERATION_KEY_BYTES,
+        ) || !prisena_format_plugin_contract::grpc::valid_wire_id(&self.open_request_id, 96)
+            || self
+                .worker_group_id
+                .as_ref()
+                .is_some_and(|id| !crate::host::valid_worker_reference(id))
+        {
+            return Err(crate::workspace_browser::wire::BrowserCommandRefusal::InvalidRequest);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserOpenTarget {
+    pub root: crate::workspace_browser::wire::BrowserRootId,
+    pub entry: crate::workspace_browser::wire::BrowserEntry,
+}
+
 /// What the native picker shows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

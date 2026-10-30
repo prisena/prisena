@@ -5,6 +5,7 @@
   rulings under the owner-authorized execution plan §5.2 CR process. D8's
   numerical policy is a **proposal pending owner review**, not an assertion
   that the owner has accepted the individual numbers.
+- **Supplement:** 由 [ADR-0239](0239-complete-storage-browser-native-integration-seams.md) 补充。
 - **Amends:** [ADR-0235](0235-freeze-storage-browser-observation-contract.md).
   Its original body remains unchanged. No dependency, credential, source-read,
   Tauri capability, product or native acceptance is added.

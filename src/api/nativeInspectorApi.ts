@@ -1,4 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { isTauri } from "./realm";
+import type { StorageBrowserPort } from "../workbench/storageBrowserCommands";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
 import {
   FormatFrontendError,
@@ -53,6 +55,7 @@ import {
   requiredNonNegativeInteger,
 } from "./decode";
 import {
+  validateBrowserOpenTarget,
   validateLocalOpenSourceResponse,
   validateLocalOpenSourceCancelResponse,
   validateNewPluginOperationSelection,
@@ -75,7 +78,78 @@ import type {
   SessionSourceReopenRequest,
   WorkspaceSourceRequest,
   WorkspaceSourceSelection,
+  BrowserOpenSelection,
+  BrowserSourceRequest,
 } from "../generated/wire/types";
+
+// One port and one ordered command stream per WebView document, including
+// StrictMode remounts and Explorer Dock moves. Native alone selects the path.
+let browserPort: StorageBrowserPort | null = null;
+let browserEnabled: Promise<boolean> | null = null;
+const browserModeListeners = new Set<(enabled: boolean) => void>();
+export function subscribeNativeBrowserMode(listener: (enabled: boolean) => void): () => void {
+  browserModeListeners.add(listener);
+  return () => { browserModeListeners.delete(listener); };
+}
+const browserRootListeners = new Set<() => void>();
+
+export function subscribeNativeBrowserRoot(listener: () => void): () => void {
+  browserRootListeners.add(listener);
+  return () => { browserRootListeners.delete(listener); };
+}
+
+export function nativeStorageBrowserEnabled(): Promise<boolean> {
+  if (!isTauri()) return Promise.resolve(false);
+  if (browserEnabled) return browserEnabled;
+  const pending = invoke<unknown>("storage_browser_enabled").then((value) => {
+    if (typeof value !== "boolean") throw new Error("Invalid Storage Browser selection");
+    for (const listener of browserModeListeners) listener(value);
+    return value;
+  }).catch((error: unknown) => {
+    if (browserEnabled === pending) browserEnabled = null;
+    throw error;
+  });
+  browserEnabled = pending;
+  return pending;
+}
+
+export function nativeStorageBrowserPort(): StorageBrowserPort {
+  if (browserPort) return browserPort;
+  const listeners = new Set<(event: unknown) => void>();
+  browserPort = {
+    async observe(request) {
+      // A Tauri Channel has its own transport index. Each new observation
+      // gets one; updates retain that native sender instead of resetting its
+      // index. The port and request sequence remain document singletons.
+      const channel = request.existing ? null : new Channel<unknown>();
+      if (channel) channel.onmessage = (event) => { for (const listener of listeners) listener(event); };
+      const receipt = await invoke(
+        request.activation === "activateForBrowsing" ? "storage_browser_gesture" : "storage_browser_observe",
+        { request, onEvent: channel },
+      );
+      // A replacement Root can have a new native display name/URI. Read its
+      // existing summary once after root observation, independently of rows.
+      if (request.directory.kind === "root" && !request.existing) {
+        queueMicrotask(() => { for (const listener of browserRootListeners) listener(); });
+      }
+      return receipt;
+    },
+    async received(view) {
+      let confirmed: unknown;
+      try { confirmed = await invoke("storage_browser_receipt_received", { view }); }
+      catch { confirmed = await invoke("storage_browser_receipt_received", { view }); }
+      if (typeof confirmed !== "boolean") throw new Error("Invalid Storage Browser confirmation");
+      // The controller handles a retired view separately from transport loss.
+      return confirmed;
+    },
+    advance: (request) => invoke("storage_browser_advance", { request }),
+    release: (request) => invoke("storage_browser_release", { request }),
+    acknowledge: (request) => invoke("storage_browser_ack", { request }),
+    reset: (request) => invoke("storage_browser_reset", { request }),
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+  return browserPort;
+}
 import { validateWire } from "./wire";
 import {
   FormatJobFailure,
@@ -1127,6 +1201,31 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (typeof raw !== "boolean") throw new Error("Native Workspace Root removal returned an invalid response");
       if (raw) workspaces.delete(rootId);
       return raw;
+    },
+
+    async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string): Promise<DocumentOverview> {
+      const target = validateWire(await host<unknown>("describe_browser_selection", { selection }), validateBrowserOpenTarget, "Browser Open target");
+      if (target.entry.recognition.kind !== "candidates" || target.entry.recognition.candidates.length !== 1) {
+        throw new Error("storageBrowserOpenUnavailable");
+      }
+      const formatId = builtFormat(target.entry.recognition.candidates[0].formatId, "Browser entry");
+      const root = decodeWorkspaceRoot(await host<unknown>("get_window_workspace_root"));
+      if (root.rootId !== target.root) throw new Error("storageBrowserEntryChanged");
+      const opening = trackOpening(openRequestId, target.entry.name.display);
+      try {
+        const chosen = await newImplementation(formatId, "open");
+        opening.implementation = chosen;
+        if (opening.cancelRequested) throw new FormatJobFailure("", "canceled", null);
+        const descriptor = dependencies.capabilities().forProvider(chosen).frontendModule(requiredTargetKind(formatId)).descriptor;
+        const manifest = selectedManifestForPlugin(descriptor.pluginId);
+        // Metadata-file pickers need an additional held-entry selection seam.
+        if (!manifest || manifest.open.picker === "tableWithMetadata") throw new Error("storageBrowserOpenUnavailable");
+        await acceptNativeSource(opening, () => host("accept_browser_entry_source", {
+          request: { workerGroupId: chosen.workerGroupId, operationKey: chosen.operationKey, openRequestId, selection } satisfies BrowserSourceRequest,
+        }));
+      } catch (error) { settleOpening(opening, error); }
+      const origin: SourceOrigin = root.remote === undefined ? { kind: "local" } : { kind: "remote", facts: root.remote };
+      return openTracked(opening, formatId, origin);
     },
 
     async activateWorkspaceEntry(

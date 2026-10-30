@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { createOpenRequestId, inspectorApi, isTauri } from "../api";
+import { nativeStorageBrowserEnabled, subscribeNativeBrowserRoot } from "../api/nativeInspectorApi";
 import {
   enabledPluginPerformanceContext,
   observePluginPerformance,
@@ -252,6 +253,12 @@ export function useWorkspaceSources({
     parentEntryId?: string,
     cursor?: string,
   ) => {
+    try {
+      if (await nativeStorageBrowserEnabled()) return;
+    } catch {
+      dispatch({ type: "workspace/set-error", error: t("storageBrowser.failure.transport"), category: "workspaceDiscovery" });
+      return;
+    }
     workspaceEntryRequestSequenceRef.current += 1;
     const requestId = `workspace-entry-${workspaceEntryRequestSequenceRef.current}`;
     if (!dispatch({
@@ -285,7 +292,7 @@ export function useWorkspaceSources({
         error: errorMessage(error),
       });
     }
-  }, [dispatch, recognizeWorkspaceEntries]);
+  }, [dispatch, recognizeWorkspaceEntries, t]);
 
   const pickWorkspaceRoot = useCallback(async () => {
     nativeRootSyncSequenceRef.current += 1;
@@ -349,6 +356,9 @@ export function useWorkspaceSources({
   useEffect(() => {
     let admitted = true;
     let disconnect: (() => void) | null = null;
+    const disconnectBrowser = subscribeNativeBrowserRoot(() => {
+      if (admitted) void synchronizeWindowWorkspaceRoot();
+    });
     void synchronizeWindowWorkspaceRoot();
     if (isTauri()) {
       void connectConnectionRegistryChanges(() => {
@@ -369,6 +379,7 @@ export function useWorkspaceSources({
       admitted = false;
       nativeRootSyncSequenceRef.current += 1;
       disconnect?.();
+      disconnectBrowser();
     };
   }, [dispatch, synchronizeWindowWorkspaceRoot]);
 
@@ -562,6 +573,25 @@ export function useWorkspaceSources({
     workspaceRef,
     t,
   ]);
+
+  const activateBrowserSelection = useCallback(async (selection: import("../generated/wire/types").BrowserOpenSelection) => {
+    const { placement } = resolveWorkspaceEntryPlacement(workspaceRef.current, workspaceRef.current.activePaneId, false);
+    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET }, placement);
+    if (!openRequestId) return;
+    try {
+      const overview = await inspectorApi.activateBrowserSelection(selection, openRequestId);
+      const route = overviewRoute(overview);
+      if (await publishOpened({ type: "session/opened", openRequestId, placement,
+        session: { overview, openedAt: new Date().toISOString(), route } })) {
+        void initializeSession(overview.sessionId, route);
+      }
+    } catch (error) {
+      const code = errorMessage(error);
+      const key = code === "storageBrowserCapacityUnavailable" ? "storageBrowser.openCapacity"
+        : code === "storageBrowserRevoked" ? "storageBrowser.openRevoked" : "storageBrowser.openFailed";
+      await finishTrackedOpenFailure(openRequestId, new Error(t(key)));
+    }
+  }, [finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, t, workspaceRef]);
 
   /** The same tracked picker/publication lifetime, with an optional explicit format target. */
   const openPickedSource = useCallback(async (
@@ -900,6 +930,7 @@ export function useWorkspaceSources({
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateWorkspaceEntry,
+    activateBrowserSelection,
     openFormat,
     openFile,
     openGeneratedTarget,
