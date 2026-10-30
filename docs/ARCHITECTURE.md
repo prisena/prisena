@@ -1311,8 +1311,10 @@ is accepted (owner D1, 2026-10-29) and is amended by
 [ADR-0238](decisions/0238-revise-storage-browser-contract-v2.md), the coordinator's
 CR-1 v2 contract and synchronized migration. The observation core, five Drivers
 and sim use that contract; S3's network-byte obligations are a qualified v1
-exception described below. The application still uses `workspace_root.rs`'s
-existing `RootSource` path until WP7 and the source-specific integration gates.
+exception described below. WP7's application adapter selects the new path by
+default in this working-tree candidate; the incomplete integration gates below
+must be resolved before acceptance or publication. The old RootSource remains
+available through the native switch.
 
 WP1's deterministic `sim::properties` suite now drives the real observation
 core for B01/B02/B04/B05/B07–B13/B21/B22/B25/B30, judging fake-source observations
@@ -1382,12 +1384,167 @@ sources require a ForegroundDirect command for discovery/requalification;
 automatic interests read cached projections or stay NotActivated. WP7 supplies
 the native gesture provenance; retaining an interest does not permit polling.
 
+### Application integration candidate (WP7, 2026-10-30)
+
+`workspace_browser/application.rs` and `application/source.rs` own a native
+service per Workbench, a process-shared scheduler, typed command validation,
+source preparation, bounded receipt replay and Channel subscriptions. The
+facade in `src-tauri/src/host.rs` obtains the actual calling WebviewWindow's
+registered Workbench. Native mints its Window identity and document epoch;
+wire roots accept neither. A page-load Started callback retires the previous
+document, clears its subscriptions/receipt ledger and stops its work. Old
+asynchronous preparation retains its task payment and cannot publish into a
+replacement document, a removed Root or a canceled preparation version.
+Root removal and Window destruction fence Browser work independently of
+Inspection Session/Run source ownership.
+
+The process reads `PRISENA_STORAGE_BROWSER_LEGACY` once. **Absent selects the
+new path; present selects the legacy path** (including a value of `0`). For a
+local development rollback, start a fresh process with
+`PRISENA_STORAGE_BROWSER_LEGACY=1 bun run dev`. Unset it and restart for the
+candidate path. `storage_browser_enabled` only reports the native decision;
+no renderer flag selects it. The old list/recognize Tauri commands refuse in
+new-path mode. Deleting the legacy implementation is a separate PR after
+owner acceptance. Browser Mock's `?storageBrowser=mock` remains presentation
+only and cannot select the native switch.
+
+Observe, gesture-observe, advance, release, ack and reset use the existing
+wire roots and their validate methods. The facade receives Tauri's JSON value,
+counts its encoded request without allocating another buffer, then deserializes
+the bounded Browser request. This does **not** bound Tauri's earlier generic
+JSON parsing allocation. Native refusals are command-return receipts; only
+bridge failures reject the frontend Promise. The adapter reuses the core's
+Receipts ledger across replacement of a Root's core, translating internal
+request sequences without replaying an accepted command. Its additional
+control/metadata reservation and Local/S3 Driver accounts use the shared
+BrowserPolicy scheduler. Local Root descriptor ownership is paid separately
+from the core's Slice; construction resources release only after the blocking
+open joins. `application/wake.rs` forwards Driver results unchanged and sends
+a coalesced wake notification; the policy-derived timer is a progress fallback,
+not a source-calibration timer. A preparation task keeps its reservation until exit,
+including after its caller's timeout. The owner subscription count is bounded
+by `policy.projection.directories.count`; a lost receipt cannot create an
+unbounded collection, and reload retires every old lease.
+
+The frontend port is one module-level singleton per document. **Receipt/event
+ordering uses the permitted frontend buffering alternative**: the controller
+retains at most `MAX_BROWSER_SNAPSHOT_ROWS + 4` unknown-lease events and
+`MAX_BROWSER_SNAPSHOT_BYTES + 4 * MAX_BROWSER_EVENT_BYTES` encoded bytes,
+using generated structural envelopes. This admits a full maximally segmented
+snapshot plus control envelopes, including the 42-event regression. Events
+are applied only after the receipt names the lease. Native sends the original
+BrowserEvent through Channel with compact serde_json encoding, with no event
+rewriting, JSON-text-in-JSON wrapper, extra application event queue or polling
+from the WebView. Core ACK/backpressure still bounds outstanding delivery;
+pending frontend releases retain their existing 64-item oldest-drop rule.
+
+Only the native gesture command derives ForegroundDirect and activation.
+Ordinary observe rejects foreground/activation/explicit-refresh claims.
+Gestures and advances pass the scheduler's foreground_direct rate gate.
+Automatic calibration and watchers are not enabled: both installed sources use
+ExplicitAndManualOnly. HDFS/SFTP/FTPS have no new application entry point.
+The core's cursor, epoch and ACK rules remain owned by CR-1, without local
+copies or modifications of those rules in this adapter.
+
+Registry-change notifications trigger a read of the actual native registry,
+never trust the event payload as configuration. A changed access revision or
+Mount scope calls rebind_root, stops the old Browser generation, preserves its
+projection with Rebinding(AwaitingActivation), and performs no new login.
+The next gesture replaces the Root observation; old child references are
+released before new parent evidence can name children. The frontend retains
+one old Root projection for display until the new snapshot commits, including
+a failed authorization; its old references cannot be ACKed or opened. After
+reauthorization, workspace_root publishes the new native name/URI/Connection
+facts as presentation. An event-driven summary read updates the heading without
+changing the original legacy or accepted Session authority. Document reload does
+not bypass a pending rebind. Explicit revision fences additionally call revoke;
+configuration edits do not revoke an existing Session's original AccessLease.
+The same lifecycle rule is intended for HDFS when WP-H2 enables its existing
+source gates. No HDFS credential or RPC policy is changed here.
+
+**Incomplete; not Local/S3 parity or native acceptance.** At baseline db14d318:
+
+- B13's two independent leases, cross-owner refusal and reload recycling now
+  pass the native-service unit tests. The proposal's full 256-directory target
+  still needs the coordinator's CR-1 policy revision and acceptance; this
+  adapter does not substitute private resource limits.
+- S3 prepare multiplies its retained batch/correlation quote by the generic
+  Slice's maximum batches/entries. With proposed_v1 it refuses with Limit
+  before HTTP dispatch, for both 500 and 5,000-key fixtures. B23/B24's actual
+  in-flight HTTP regression cannot reach dispatch until this compatibility
+  issue is resolved. The integration does not raise a ceiling or replace the
+  shared policy to conceal it.
+- The core always builds BrowserEntry.recognition as Unknown and exposes no
+  result-commit seam. Recognition caching by binding fingerprint/rule version
+  and Browser Open are **not implemented**. RootHandle exposes directory
+  enumeration, but no descriptor-relative candidate/file open handoff usable
+  by recognition/source_authority. No path-based fallback is used. The new
+  Explorer therefore has no activatable recognized file rows; explicit native
+  pickers retain their existing behavior.
+- Initial source construction still precedes the first observe receipt, under
+  a policy Slice-wall timeout; ready-source commands have no Root I/O. A
+  deferred native source factory is needed to accept observation immediately
+  while initialization remains in the core's paid operation lifecycle.
+- The S3 legacy mount client does not expose its original AccessLease to this
+  adapter. The candidate requires an additional browsing gesture for its first
+  S3 acquisition, then retains that lease across document reloads, disclosing
+  MountedRootGeneration. Rendering cannot log into a possibly edited Mount.
+  A vault lock between mounting and first Browser use can therefore pause
+  this candidate. The original mounted-lease handoff is still required for
+  exact parity; FreshPerOperation remains WP9 work.
+
+These are **CR-2 requests**, not authority to modify the frozen files:
+(1) add a paid recognition-result commit seam keyed by binding fingerprint,
+observation dependencies and rule version; (2) supply shared RootHandle
+candidate/file/leased-file descriptor handoffs for recognition and Open;
+(3) reconcile S3's Slice reservation with BrowserPolicy and separate XML depth
+from namespace locator depth; (4) supply deferred source factory and original
+mount-lease handoff; (5) allow advance to promote its core scheduling interest
+as a native gesture without reconstructing observe/pin state. The present
+adapter rate-limits advances but the core still uses the lease's stored interest.
+S3's current XML depth constraint is temporarily narrowed to 32 in the one
+S3 construction helper; the upcoming CR-1 connect argument belongs in
+`browsing_s3_source`, from policy.slice.connect. The first two requests have
+no safe temporary authority adapter, so those features remain unavailable.
+No core, Driver, sim, frozen contract or schema root was edited by WP7.
+
+#### Reproducible migration comparison
+
+Run from this worktree, with fixtures/logs confined to target/wp7-checks:
+
+```bash
+cargo test -p prisena-core --locked wp7_migration_comparison -- --ignored --nocapture
+```
+
+The ignored test uses 10,000 real temporary Local files and the same loopback
+HTTP ListObjectsV2 server for legacy/new S3, with 500 then 5,000 keys. It starts
+both clocks after Root/credential construction, ends at the first nonempty
+50-row window, and counts actual HTTP requests. The new path drives the real
+core/Driver with a 1 ms test pump; this is **test-environment performance**, not
+Tauri latency or native application acceptance. One debug-profile run on
+2026-10-30 produced:
+
+| Source | Legacy first window | New first window | HTTP requests, old/new | New peak paid reservation |
+| --- | --- | --- | --- | --- |
+| Local, 10,000 files | 2.28 ms / 50 rows | 9.41 ms / 50 rows | 0 / 0 | 160,237,577 B |
+| S3 loopback, 500 keys | 2.13 ms / 50 rows | refused: Limit | 1 / 0 | 159,975,595 B |
+| S3 loopback, 5,000 keys | 1.22 ms / 50 rows | refused: Limit | 1 / 0 | 159,975,595 B |
+
+The harness prints all three records and fails if a source cannot display its
+window; S3's null time is not a speedup. The old path has no paid-memory ledger,
+so `legacy_paid_peak_bytes` is null. Its first-window encoding was 7,879 B in
+all three cases; this is not its live heap. New numbers are conservative shared
+scheduler reservations including projection/baseline/control/Driver envelopes,
+not measured RSS or allocated heap. Local syscall request counts and comparable
+legacy peak ownership remain uninstrumented. Therefore the requested complete
+memory/request parity comparison remains open, alongside the CR-1/CR-2 gates.
+
 ### Local
 
-WP4 implements the inactive macOS `driver/local` adapter; the application still
-uses `RootSource::Local`. WP7 owns integration with browsing, recognition and
-Open; WP8 owns automatic calibration and the measured D8 policy. No new
-dependency, wire type or application command is installed. Capability records
+WP4 implements the macOS `driver/local` adapter. WP7 now installs it through
+the application adapter above; recognition/Open and native acceptance remain
+incomplete. WP8 owns automatic calibration and the measured D8 policy. The
+Driver adds no dependency or wire type. Capability records
 keep application qualification `NotQualified` until that native integration.
 
 The shared Host `root_handle` module opens one component at a time, relative to
@@ -1477,10 +1634,11 @@ Changed latency is not a measurement of natural, unflushed delivery latency.
 
 ### S3
 
-Current `RootSource::Remote` retains `S3DiscoveryClient` and the mounted-root
-AccessLease. WP5 implements the separate, native-only
+The retained legacy `RootSource::Remote` holds `S3DiscoveryClient` and its
+mounted-root AccessLease. WP5 implements the separate, native-only
 [`driver/s3`](../crates/prisena-core/src/workspace_browser/driver/s3/mod.rs)
-`NamespaceDriver`; WP7 integration and WP9 windowed refresh remain pending.
+`NamespaceDriver`; WP7 wires the candidate path with the compatibility gaps
+above, and WP9 windowed refresh remains pending.
 The existing listing/recognition APIs, WP3 stop seams and completion closure
 are preserved. The shared SigV4 query canonicalizer now retains raw percent
 decoded bytes instead of substituting UTF-8 replacement characters.
@@ -1874,11 +2032,11 @@ records, Browser wiring and native acceptance are WP11b.
 
 ### IPC
 
-The application still uses RootSource commands. WP2 now implements the unwired
+WP7 installs the commands and lifecycle adapter described above over WP2's
 native observation core in `prisena-core/src/workspace_browser/`; its
 [core guide](../crates/prisena-core/src/workspace_browser/README.md) describes
-WP1's injected-clock/fake-Driver API and WP7's integration seams. No Tauri
-command or new source-read authority is installed. WP0's frozen generated
+WP1's injected-clock/fake-Driver API and WP7's integration seams. No new
+source-read authority is installed. WP0's frozen generated
 observe/advance/release/ack/reset roots are now wire v2. Rust schema metadata
 also generates `src/generated/wire/constants.ts`; the frontend imports its
 limits/reference pattern and renders bounded qualification reasons through i18n.
@@ -1918,7 +2076,7 @@ UI reset does not restart a valid EnumerationPass. Wire ceilings are
 encoding envelopes, not measured D8 defaults. Native input-root validators and
 generated output validators remain separate from these live authority checks.
 
-WP6 implements the WebView half, not yet wired to native:
+WP6 implements the WebView half, now connected to WP7's candidate native port:
 `src/workbench/workspaceBrowserReducer.ts` applies one lease's events,
 `storageBrowserWire.ts` proves events and receipts, `storageBrowserCommands.ts`
 sends commands through an injected port, `useStorageBrowser.ts` reconciles
@@ -1954,10 +2112,10 @@ their row leaves, they close with a stated reason. Ordered sources select an
 anchor plus a key range in the source's byte order; unordered windows select
 only resident rows. Only a qualified traversal of the whole folder with
 nothing omitted is called empty. The WebView's own retention bounds (64
-observed directories, 32 events awaiting a receipt, 64 remembered and 64
+observed directories, the generated-envelope receipt buffer above, 64 remembered and 64
 pending releases, one unasked lease recovery in a row and eight in all) are
-not D8 policy. Only the Browser Mock's `?storageBrowser=mock` preview drives
-it; WP7 supplies the Tauri port.
+not D8 policy. The Browser Mock's `?storageBrowser=mock` preview remains
+presentation evidence only; it does not qualify the Tauri port.
 
 ### Scheduler
 

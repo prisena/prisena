@@ -21,6 +21,9 @@ const MAX_ACTIVE_CURSORS: usize = 1_024;
 const MAX_CACHED_DIRECTORIES_PER_ROOT: usize = 256;
 const MAX_CACHED_ENTRIES_PER_ROOT: usize = 20_000;
 const MAX_RECOGNITION_ITEMS: usize = 64;
+// Local Browser endpoint accounts use the native Root reference. It must be
+// process-unique so independent Windows cannot share a quarantine/budget key.
+static NEXT_ROOT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorkspaceFormatRecognition {
@@ -426,7 +429,15 @@ impl SelectedWorkspaceRegistry {
         };
         let summary = WorkspaceRootSummary {
             kind,
-            root_id: self.mint("root")?,
+            root_id: format!(
+                "root-{}",
+                NEXT_ROOT_ID
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                    .map_err(|_| SelectedHostError::new(
+                        SelectedHostErrorCode::CapacityExceeded,
+                        "workspace-root-id"
+                    ))?
+            ),
             display_name: prepared.display_name,
             display_path: prepared.display_path,
             remote,
@@ -467,6 +478,35 @@ impl SelectedWorkspaceRegistry {
     /// An in-memory snapshot, never a filesystem/endpoint liveness probe.
     pub fn current(&self) -> Result<Option<WorkspaceRootSummary>, SelectedHostError> {
         Ok(lock(&self.root)?.as_ref().map(|root| root.summary.clone()))
+    }
+
+    /// Native presentation after Browser reauthorization. Legacy source and
+    /// already accepted Session authorities retain their original bindings.
+    pub(crate) fn publish_browser_remote_presentation(
+        &self,
+        root_id: &str,
+        facts: RemoteRootFacts,
+        display_name: String,
+        display_path: String,
+    ) -> Result<(), SelectedHostError> {
+        let mut state = lock(&self.root)?;
+        let root = state
+            .as_mut()
+            .filter(|root| {
+                root.summary.root_id == root_id
+                    && root
+                        .summary
+                        .remote
+                        .as_ref()
+                        .is_some_and(|old| old.mount_id == facts.mount_id)
+            })
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+            })?;
+        root.summary.remote = Some(facts);
+        root.summary.display_name = display_name;
+        root.summary.display_path = display_path;
+        Ok(())
     }
 
     pub(crate) fn authorized_local_root_path(

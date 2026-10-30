@@ -1,0 +1,1002 @@
+//! Native application adapter. No Window/document identity is deserializable.
+//! The shell supplies its actual caller; all source I/O runs outside this lock.
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use super::browser::{Command, RootRegistration, StorageBrowser};
+use super::contract::*;
+use super::delivery::Receipts;
+use super::driver::local::{LocalBudget, LocalDriver, LocalLimits};
+use super::driver::s3::{
+    S3Driver, S3Policy,
+    access::{AccessLeaseSource, LeaseSource},
+    transport::NativeHttp,
+};
+use super::policy::{Policy, directory_epoch, encoded_size, failure, issue, next_id, refusal};
+use super::scheduler::{Account, Reservation, Scheduler};
+use super::wire::*;
+use crate::connection_registry::AccessLease;
+mod source;
+pub use source::BrowserMountAccess;
+mod wake;
+use wake::WakeDriver;
+
+/// Frozen at process startup. The renderer can read, never select, this path.
+pub fn enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("PRISENA_STORAGE_BROWSER_LEGACY").is_none())
+}
+
+pub fn unavailable(code: BrowserErrorCode) -> BrowserCommandRefusal {
+    refusal(failure(code))
+}
+
+pub fn lease_revision(lease: &AccessLease) -> String {
+    lease.remote_material().connection_revision
+}
+
+/// Native token captured before any await. It is not a wire type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrowserDocument(NativeOwner);
+
+/// A Channel send consumes one event, without adding an application queue.
+pub type BrowserEventSink = Arc<dyn Fn(BrowserEvent) -> bool + Send + Sync>;
+
+pub struct BrowserPreparationPermit {
+    _payment: Reservation,
+    stop: BrowserPreparationStop,
+}
+
+#[derive(Clone)]
+pub struct BrowserPreparationStop(Arc<std::sync::atomic::AtomicBool>);
+
+impl BrowserPreparationStop {
+    pub fn stop(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl BrowserPreparationPermit {
+    pub fn stop_handle(&self) -> BrowserPreparationStop {
+        self.stop.clone()
+    }
+
+    fn check(&self) -> Result<(), BrowserCommandRefusal> {
+        if self.stop.0.load(std::sync::atomic::Ordering::Acquire) {
+            Err(unavailable(BrowserErrorCode::Cancelled))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub enum BrowserCommandKind {
+    Observe,
+    /// Only this native command derives ForegroundDirect/activation.
+    Gesture,
+    Advance,
+    Release,
+    Ack,
+    Reset,
+}
+
+struct Runtime {
+    scheduler: Scheduler,
+    clock: Arc<dyn BrowserClock>,
+}
+
+impl Runtime {
+    fn shared() -> Result<Arc<Self>, BrowserCommandRefusal> {
+        static RUNTIME: OnceLock<Result<Arc<Runtime>, BrowserFailure>> = OnceLock::new();
+        RUNTIME
+            .get_or_init(|| {
+                let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+                let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1)))?;
+                Ok(Arc::new(Self {
+                    scheduler: Scheduler::new(policy, clock.now()),
+                    clock,
+                }))
+            })
+            .clone()
+            .map_err(refusal)
+    }
+}
+
+enum Engine {
+    Local(StorageBrowser<WakeDriver<LocalDriver>>),
+    S3(StorageBrowser<WakeDriver<S3Driver<AccessLeaseSource>>>),
+}
+
+macro_rules! with_engine {
+    ($engine:expr, $browser:ident, $body:expr) => {
+        match $engine {
+            Engine::Local($browser) => $body,
+            Engine::S3($browser) => $body,
+        }
+    };
+}
+
+struct Subscription {
+    view: BrowserViewRef,
+    sink: BrowserEventSink,
+}
+
+struct State {
+    owner: NativeOwner,
+    live: bool,
+    root: Option<BrowserRootId>,
+    engine: Option<Engine>,
+    mount: MountAuthorityEpoch,
+    binding: Option<BindingRevision>,
+    rebinding: bool,
+    inner_sequence: u64,
+    preparation_version: u64,
+    receipts: Receipts,
+    subscriptions: Vec<Subscription>,
+    local_handle: Option<Arc<prisena_format_plugin_host::root_handle::RootHandle>>,
+    mounted_lease: Option<Arc<AccessLease>>,
+    configuration: Option<(String, crate::application_settings::MountedRootScopeV1)>,
+    _control: Reservation,
+}
+
+/// One Window's native service, with the process-shared scheduler. The outer
+/// receipt ledger survives Root/Driver replacement within a document. Inner
+/// sequences belong to the replaced core; no replay can create a second lease.
+pub struct ApplicationBrowser {
+    runtime: Arc<Runtime>,
+    state: Mutex<State>,
+    initializing: tokio::sync::Mutex<()>,
+    started: std::sync::atomic::AtomicBool,
+    wake: Arc<tokio::sync::Notify>,
+}
+
+impl ApplicationBrowser {
+    pub fn new() -> Result<Arc<Self>, BrowserCommandRefusal> {
+        Self::with_runtime(Runtime::shared()?)
+    }
+
+    fn with_runtime(runtime: Arc<Runtime>) -> Result<Arc<Self>, BrowserCommandRefusal> {
+        let owner = NativeOwner {
+            window: OwnerId(next_id().map_err(refusal)?),
+            document: OwnerDocumentEpoch(1),
+        };
+        let policy = runtime.scheduler.policy();
+        let control = runtime
+            .scheduler
+            .reserve(
+                control_account(&owner),
+                LiveResources {
+                    bytes: (policy.ipc.request_receipts.bytes as u64)
+                        .checked_add(policy.projection.directories.bytes as u64)
+                        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<State>() as u64))
+                        .ok_or_else(|| {
+                            refusal(super::policy::limited(BrowserLimitReason::Bytes))
+                        })?,
+                    ..LiveResources::default()
+                },
+            )
+            .map_err(refusal)?;
+        Ok(Arc::new(Self {
+            runtime,
+            state: Mutex::new(State {
+                owner,
+                live: true,
+                root: None,
+                engine: None,
+                mount: MountAuthorityEpoch(0),
+                binding: None,
+                rebinding: false,
+                inner_sequence: 0,
+                receipts: Receipts::new(policy.ipc),
+                preparation_version: 0,
+                subscriptions: Vec::new(),
+                local_handle: None,
+                mounted_lease: None,
+                configuration: None,
+                _control: control,
+            }),
+            initializing: tokio::sync::Mutex::new(()),
+            started: std::sync::atomic::AtomicBool::new(false),
+            wake: Arc::new(tokio::sync::Notify::new()),
+        }))
+    }
+
+    pub fn document(&self) -> BrowserDocument {
+        BrowserDocument(
+            self.state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .owner
+                .clone(),
+        )
+    }
+
+    pub fn start(self: &Arc<Self>) {
+        if self.started.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            return;
+        }
+        let service = Arc::downgrade(self);
+        let interval = self.pump_interval();
+        let wake = self.wake.clone();
+        tokio::spawn(async move {
+            loop {
+                let Some(browser) = service.upgrade() else {
+                    break;
+                };
+                if !browser.state.lock().unwrap_or_else(|p| p.into_inner()).live {
+                    break;
+                }
+                browser.pump();
+                drop(browser);
+                tokio::select! { _ = wake.notified() => {}, _ = tokio::time::sleep(interval) => {} }
+            }
+        });
+    }
+
+    pub fn replace_document(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let owner = state.owner.clone();
+        if let Some(engine) = &mut state.engine {
+            with_engine!(engine, browser, browser.retire_document(&owner));
+        }
+        state.engine = None;
+        state.preparation_version = state.preparation_version.saturating_add(1);
+        state.subscriptions.clear();
+        state.inner_sequence = 0;
+        state.receipts = Receipts::new(self.runtime.scheduler.policy().ipc);
+        match state
+            .owner
+            .document
+            .0
+            .checked_add(1)
+            .filter(|n| *n <= MAX_BROWSER_SEQUENCE)
+        {
+            Some(epoch) => state.owner.document = OwnerDocumentEpoch(epoch),
+            None => state.live = false,
+        }
+    }
+
+    pub fn close(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.live = false;
+        Self::remove_inner(&mut state);
+    }
+
+    pub fn fence(&self) {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).live = false;
+    }
+
+    pub fn remove_root(&self, root: &str) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if state.root.as_ref().is_some_and(|id| id.0 == root) {
+            Self::remove_inner(&mut state);
+        }
+    }
+
+    fn remove_inner(state: &mut State) {
+        state.preparation_version = state.preparation_version.saturating_add(1);
+        if let (Some(engine), Some(root)) = (&mut state.engine, &state.root) {
+            with_engine!(
+                engine,
+                browser,
+                browser.remove_root(state.owner.window, root)
+            );
+        }
+        // Core Drop transfers unjoined tasks and their payments to its reaper.
+        state.engine = None;
+        state.root = None;
+        state.local_handle = None;
+        state.mounted_lease = None;
+        state.subscriptions.clear();
+        state.binding = None;
+        state.inner_sequence = 0;
+        state.rebinding = false;
+        state.configuration = None;
+    }
+
+    pub fn needs_source(&self, document: &BrowserDocument, root: &str, gesture: bool) -> bool {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.live
+            && state.owner == document.0
+            && (!state.rebinding || gesture)
+            && (state.engine.is_none()
+                || state.root.as_ref().is_none_or(|id| id.0 != root)
+                || (state.rebinding && gesture))
+    }
+
+    pub fn acquisition_timeout(&self) -> Duration {
+        self.runtime.scheduler.policy().slice.wall
+    }
+
+    pub fn reserve_preparation(
+        &self,
+        document: &BrowserDocument,
+    ) -> Result<BrowserPreparationPermit, BrowserCommandRefusal> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        current(&state, document)?;
+        let payment = self
+            .runtime
+            .scheduler
+            .reserve(
+                control_account(&state.owner),
+                LiveResources {
+                    tasks: 1,
+                    ..LiveResources::default()
+                },
+            )
+            .map_err(refusal)?;
+        Ok(BrowserPreparationPermit {
+            _payment: payment,
+            stop: BrowserPreparationStop(Arc::new(std::sync::atomic::AtomicBool::new(false))),
+        })
+    }
+
+    pub fn preparation_version(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .preparation_version
+    }
+
+    fn source_current(
+        &self,
+        document: &BrowserDocument,
+        root: &str,
+    ) -> Result<(), BrowserCommandRefusal> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        current(&state, document)?;
+        if state.root.as_ref().is_some_and(|id| id.0 == root) {
+            Ok(())
+        } else {
+            Err(BrowserCommandRefusal::StaleDirectoryBinding)
+        }
+    }
+
+    pub fn cancel_preparation(&self, document: &BrowserDocument) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if state.owner == document.0 {
+            state.preparation_version = state.preparation_version.saturating_add(1);
+        }
+    }
+
+    pub fn pump_interval(&self) -> Duration {
+        self.runtime
+            .scheduler
+            .policy()
+            .scheduler
+            .foreground_direct
+            .max_wait
+    }
+
+    pub fn select_root(
+        &self,
+        document: &BrowserDocument,
+        root: &str,
+    ) -> Result<(), BrowserCommandRefusal> {
+        BrowserRootId(root.to_owned()).validate()?;
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        current(&state, document)?;
+        if state.root.as_ref().is_none_or(|id| id.0 != root) {
+            Self::remove_inner(&mut state);
+            state.root = Some(BrowserRootId(root.to_owned()));
+        }
+        Ok(())
+    }
+
+    /// Check size, shape and replay before a facade can start source preparation.
+    pub fn preflight(
+        &self,
+        document: &BrowserDocument,
+        kind: BrowserCommandKind,
+        payload: &serde_json::Value,
+    ) -> Result<Option<BrowserCommandReceipt>, BrowserCommandRefusal> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        current(&state, document)?;
+        encoded_size(
+            &(kind, payload),
+            self.runtime.scheduler.policy().ipc.request_payload_bytes,
+        )
+        .map_err(refusal)?;
+        let command = decode_command(kind, payload)?;
+        let sequence = match command {
+            Command::Observe(r) => r.request_sequence,
+            Command::Advance(r) => r.request_sequence,
+            Command::Ack(r) => r.request_sequence,
+            Command::Release(r) => r.request_sequence,
+            Command::Reset(r) => r.request_sequence,
+        };
+        let bytes = serde_json::to_vec(&(kind, payload))
+            .map_err(|_| BrowserCommandRefusal::InvalidRequest)?;
+        state.receipts.check(sequence, &bytes)
+    }
+
+    /// Only a root already authorized by the native workspace registry reaches
+    /// here. A concurrent close/reload invalidates publication after the await.
+    pub async fn install_local(
+        &self,
+        document: &BrowserDocument,
+        root: &str,
+        path: std::path::PathBuf,
+        version: u64,
+    ) -> Result<(), BrowserCommandRefusal> {
+        self.source_current(document, root)?;
+        if !self.needs_source(document, root, false) {
+            return Ok(());
+        }
+        let policy = self.runtime.scheduler.policy();
+        let mount = MountAuthorityEpoch(next_id().map_err(refusal)?);
+        let root_id = BrowserRootId(root.to_owned());
+        let account = Account::directory(
+            &DirectoryBinding {
+                owner: document.0.clone(),
+                root: root_id.clone(),
+                mount_epoch: mount,
+                directory_epoch: directory_epoch().map_err(refusal)?,
+                locator: Vec::new(),
+                expected_identity: None,
+            },
+            None,
+            // Root construction/descriptor ownership is separate from the
+            // core's PassId(0) projection account, within the same Root cap.
+            PassId(next_id().map_err(refusal)?),
+        );
+        let resources = LiveResources {
+            bytes: policy.projection.directories.bytes as u64,
+            file_descriptors: 1,
+            ..LiveResources::default()
+        };
+        let payment = self
+            .runtime
+            .scheduler
+            .reserve(account.clone(), resources)
+            .map_err(refusal)?;
+        // Only Root construction precedes a core Slice. Its temporary opens
+        // and join are paid until LocalDriver::open has actually returned.
+        let preparing = self
+            .runtime
+            .scheduler
+            .reserve(
+                account,
+                LiveResources {
+                    file_descriptors: policy
+                        .scheduler
+                        .per_pass
+                        .file_descriptors
+                        .saturating_sub(resources.file_descriptors),
+                    tasks: policy.scheduler.per_pass.tasks,
+                    ..LiveResources::default()
+                },
+            )
+            .map_err(refusal)?;
+        let budget = LocalBudget::new(policy.scheduler.per_root);
+        let driver = Arc::new(
+            LocalDriver::open(
+                &path,
+                document.0.clone(),
+                root_id.clone(),
+                mount,
+                LocalLimits::proposed_v1(&policy),
+                budget,
+                Arc::new(directory_epoch),
+                self.runtime.clock.clone(),
+            )
+            .await
+            .map_err(refusal)?,
+        );
+        drop(preparing);
+        let handle = driver.root_handle();
+        // Operation owners are already covered by the core's Slice payment.
+        // This separate payment follows only the shared Root descriptor and
+        // bounded Driver metadata through its last real alias.
+        let monitor = RootPaymentWatch {
+            root: Arc::downgrade(&handle),
+            resources,
+        };
+        self.runtime.scheduler.retain_until_released(
+            payment,
+            Box::new(monitor),
+            ResourceSettlement::TransferredToObservation,
+        );
+        let mut browser = StorageBrowser::with_scheduler(
+            Arc::new(WakeDriver {
+                driver,
+                wake: self.wake.clone(),
+            }),
+            self.runtime.clock.clone(),
+            self.runtime.scheduler.clone(),
+        )
+        .map_err(refusal)?;
+        browser
+            .register_owner(document.0.clone())
+            .map_err(refusal)?;
+        browser
+            .register_root(registration(document, root_id.clone(), mount, None))
+            .map_err(refusal)?;
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        current(&state, document)?;
+        if state.preparation_version != version {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        if state.root.as_ref() != Some(&root_id) {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        if state.root.as_ref().is_some_and(|id| id == &root_id)
+            && let Some(previous) = &state.local_handle
+            && previous.identity() != handle.identity()
+        {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        state.root = Some(root_id);
+        state.mount = mount;
+        state.local_handle = Some(handle);
+        state.engine = Some(Engine::Local(browser));
+        state.binding = None;
+        state.inner_sequence = 0;
+        Ok(())
+    }
+
+    pub fn mounted_lease(
+        &self,
+        document: &BrowserDocument,
+        root: &str,
+    ) -> Option<Arc<AccessLease>> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        (state.owner == document.0
+            && !state.rebinding
+            && state.root.as_ref().is_some_and(|id| id.0 == root))
+        .then(|| state.mounted_lease.clone())
+        .flatten()
+    }
+
+    pub fn install_s3(
+        &self,
+        document: &BrowserDocument,
+        root: &str,
+        lease: Arc<AccessLease>,
+        version: u64,
+    ) -> Result<String, BrowserCommandRefusal> {
+        let policy = self.runtime.scheduler.policy();
+        let material = lease.remote_material();
+        let binding = BindingRevision {
+            connection: material.connection_id.clone(),
+            revision: material.connection_revision.clone(),
+            binding: material.credential_binding_id.clone(),
+            endpoint: material.mount_id.clone(),
+            trust_epoch: 1,
+        };
+        let mount = MountAuthorityEpoch(next_id().map_err(refusal)?);
+        let root = BrowserRootId(root.to_owned());
+        let directory = DirectoryBinding {
+            owner: document.0.clone(),
+            root: root.clone(),
+            mount_epoch: mount,
+            directory_epoch: directory_epoch().map_err(refusal)?,
+            locator: Vec::new(),
+            expected_identity: None,
+        };
+        let source = browsing_s3_source(
+            lease.clone(),
+            binding.clone(),
+            self.runtime.clock.clone(),
+            policy,
+        )?;
+        let display_path = format!(
+            "s3://{}/{}",
+            material.bucket,
+            std::str::from_utf8(source.prefix())
+                .map_err(|_| BrowserCommandRefusal::InvalidRequest)?
+        );
+        let scheduler = self.runtime.scheduler.clone();
+        let account = Account::directory(&directory, Some(&binding), PassId(0));
+        // CR-2: S3's XML parser currently uses LocatorLimits.depth as its XML
+        // nesting limit (maximum 32); this is a stricter parser limit, not a
+        // second namespace or request budget. Keep the adaptation here only.
+        let mut locator = policy.locators;
+        locator.depth = locator.depth.min(32);
+        let driver = S3Driver::new(
+            source,
+            NativeHttp,
+            directory,
+            S3Policy {
+                input: policy.protocol,
+                locator,
+                native_page_entries: policy.projection.native_batch.count,
+                capability_epoch: CapabilityEpoch(0),
+                policy_epoch: policy.epoch,
+            },
+            self.runtime.clock.clone(),
+            Arc::new(move |bytes| {
+                scheduler
+                    .reserve(
+                        account.clone(),
+                        LiveResources {
+                            bytes,
+                            ..LiveResources::default()
+                        },
+                    )
+                    .map(|payment| Box::new(payment) as Box<dyn RetainedOwnership>)
+            }),
+        )
+        .map_err(refusal)?;
+        let mut browser = StorageBrowser::with_scheduler(
+            Arc::new(WakeDriver {
+                driver: Arc::new(driver),
+                wake: self.wake.clone(),
+            }),
+            self.runtime.clock.clone(),
+            self.runtime.scheduler.clone(),
+        )
+        .map_err(refusal)?;
+        browser
+            .register_owner(document.0.clone())
+            .map_err(refusal)?;
+        browser
+            .register_root(registration(
+                document,
+                root.clone(),
+                mount,
+                Some(binding.clone()),
+            ))
+            .map_err(refusal)?;
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        current(&state, document)?;
+        if state.preparation_version != version {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        if state.root.as_ref() != Some(&root) {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        state.engine = Some(Engine::S3(browser));
+        state.root = Some(root);
+        state.mount = mount;
+        state.binding = Some(binding);
+        state.mounted_lease = Some(lease);
+        state.rebinding = false;
+        state.subscriptions.clear();
+        state.inner_sequence = 0;
+        Ok(display_path)
+    }
+
+    /// Registry notification only fences browsing. No credential acquisition,
+    /// Session revocation, or source I/O is performed by this transition.
+    pub fn configuration_changed(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if state.rebinding {
+            return;
+        }
+        let Some(root) = state.root.clone() else {
+            return;
+        };
+        let document = BrowserDocument(state.owner.clone());
+        let Ok(id) = next_id() else {
+            state.live = false;
+            return;
+        };
+        let mount = MountAuthorityEpoch(id);
+        let registration = registration(&document, root, mount, state.binding.clone());
+        if let Some(engine) = &mut state.engine {
+            let _ = with_engine!(engine, browser, browser.rebind_root(registration));
+        }
+        state.mount = mount;
+        state.rebinding = true;
+        state.preparation_version = state.preparation_version.saturating_add(1);
+    }
+
+    pub fn registry_configuration(
+        &self,
+        revision: String,
+        scope: crate::application_settings::MountedRootScopeV1,
+    ) {
+        let changed = {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let next = (revision, scope);
+            let changed = state.configuration.as_ref().is_some_and(|old| old != &next);
+            state.configuration = Some(next);
+            changed
+        };
+        if changed {
+            self.configuration_changed();
+        }
+    }
+
+    pub fn revoke_revision(&self, revision: &str) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(binding) = state.binding.clone().filter(|b| b.revision == revision)
+            && let Some(engine) = &mut state.engine
+        {
+            with_engine!(engine, browser, browser.revoke(&binding));
+        }
+    }
+
+    pub fn command(
+        &self,
+        document: &BrowserDocument,
+        kind: BrowserCommandKind,
+        payload: &serde_json::Value,
+        sink: Option<BrowserEventSink>,
+        preparation: Result<(), BrowserCommandRefusal>,
+    ) -> BrowserCommandReceipt {
+        self.wake.notify_one();
+        let sequence = payload
+            .get("requestSequence")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let result = (|| {
+            current(&state, document)?;
+            if sequence > MAX_BROWSER_SEQUENCE {
+                return Err(BrowserCommandRefusal::SequenceExhausted);
+            }
+            encoded_size(
+                &(kind, payload),
+                self.runtime.scheduler.policy().ipc.request_payload_bytes,
+            )
+            .map_err(refusal)?;
+            let bytes = serde_json::to_vec(&(kind, payload))
+                .map_err(|_| BrowserCommandRefusal::InvalidRequest)?;
+            if let Some(receipt) = state.receipts.check(sequence, &bytes)? {
+                return Ok(receipt);
+            }
+            let outcome = (|| {
+                let mut command = decode_command(kind, payload)?;
+                preparation?;
+                if matches!(
+                    kind,
+                    BrowserCommandKind::Gesture | BrowserCommandKind::Advance
+                ) {
+                    self.runtime
+                        .scheduler
+                        .admit_rate(
+                            &control_account(&state.owner),
+                            BrowserInterest::ForegroundDirect,
+                            false,
+                            self.runtime.clock.now(),
+                        )
+                        .map_err(refusal)?;
+                }
+                if let Command::Observe(request) = &mut command {
+                    if request.existing.is_none()
+                        && state.subscriptions.len()
+                            >= self.runtime.scheduler.policy().projection.directories.count
+                    {
+                        return Err(BrowserCommandRefusal::Unavailable {
+                            issue: issue(super::policy::limited(
+                                BrowserLimitReason::DirectoryCapacity,
+                            )),
+                        });
+                    }
+                    if sink.is_none() {
+                        return Err(BrowserCommandRefusal::InvalidRequest);
+                    }
+                }
+                state.inner_sequence = state
+                    .inner_sequence
+                    .checked_add(1)
+                    .filter(|n| *n <= MAX_BROWSER_SEQUENCE)
+                    .ok_or(BrowserCommandRefusal::SequenceExhausted)?;
+                resequence(&mut command, state.inner_sequence);
+                let owner = state.owner.clone();
+                let engine = state
+                    .engine
+                    .as_mut()
+                    .ok_or_else(|| refusal(failure(BrowserErrorCode::UnsupportedPath)))?;
+                let receipt = with_engine!(engine, browser, browser.command(&owner, command));
+                let BrowserCommandReceipt::Sequenced { outcome, .. } = receipt else {
+                    return Err(BrowserCommandRefusal::SequenceExhausted);
+                };
+                if let BrowserReceiptOutcome::Observed { view } = &outcome {
+                    if let Some(subscription) = state
+                        .subscriptions
+                        .iter_mut()
+                        .find(|s| s.view.lease == view.lease)
+                    {
+                        subscription.view = view.clone();
+                        if let Some(sink) = sink {
+                            subscription.sink = sink;
+                        }
+                    } else if let Some(sink) = sink {
+                        state.subscriptions.push(Subscription {
+                            view: view.clone(),
+                            sink,
+                        });
+                    }
+                }
+                if let BrowserReceiptOutcome::ResetAccepted { view } = &outcome
+                    && let Some(subscription) = state
+                        .subscriptions
+                        .iter_mut()
+                        .find(|s| s.view.lease == view.lease)
+                {
+                    subscription.view = view.clone();
+                }
+                if outcome == BrowserReceiptOutcome::Released
+                    && let Some(lease) = payload
+                        .pointer("/view/lease")
+                        .and_then(serde_json::Value::as_str)
+                {
+                    state.subscriptions.retain(|s| s.view.lease.0 != lease);
+                }
+                Ok(outcome)
+            })()
+            .unwrap_or_else(|refusal| BrowserReceiptOutcome::Refused { refusal });
+            let receipt = BrowserCommandReceipt::for_request(sequence, outcome);
+            state.receipts.record(sequence, bytes, receipt.clone());
+            Ok(receipt)
+        })();
+        result.unwrap_or_else(|refusal| {
+            BrowserCommandReceipt::for_request(sequence, BrowserReceiptOutcome::Refused { refusal })
+        })
+    }
+
+    /// A bounded native pump, never a WebView polling loop. Sending one event
+    /// at a time keeps serialization inside the core's pre-reserved envelope.
+    pub fn pump(&self) {
+        self.runtime.scheduler.collect_retired();
+        let count = self.runtime.scheduler.policy().projection.directories.count;
+        for index in 0..count {
+            let delivery = {
+                let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+                if !state.live {
+                    return;
+                }
+                if index == 0
+                    && let Some(engine) = &mut state.engine
+                {
+                    let _ = with_engine!(engine, browser, browser.poll());
+                }
+                let Some(subscription) = state.subscriptions.get(index) else {
+                    break;
+                };
+                let view = subscription.view.clone();
+                let sink = subscription.sink.clone();
+                let owner = state.owner.clone();
+                state
+                    .engine
+                    .as_mut()
+                    .and_then(|engine| {
+                        with_engine!(engine, browser, browser.next_event(&owner, &view))
+                            .ok()
+                            .flatten()
+                    })
+                    .map(|event| (sink, event))
+            };
+            if let Some((sink, event)) = delivery {
+                let _ = sink(event);
+            }
+        }
+    }
+}
+
+fn current(state: &State, document: &BrowserDocument) -> Result<(), BrowserCommandRefusal> {
+    if state.live && state.owner == document.0 {
+        Ok(())
+    } else {
+        Err(BrowserCommandRefusal::OwnerEpochGone)
+    }
+}
+
+struct RootPaymentWatch {
+    root: std::sync::Weak<prisena_format_plugin_host::root_handle::RootHandle>,
+    resources: LiveResources,
+}
+impl RetainedOwnership for RootPaymentWatch {
+    fn live_resources(&self) -> LiveResources {
+        if self.root.strong_count() == 0 {
+            LiveResources::default()
+        } else {
+            self.resources
+        }
+    }
+}
+
+fn control_account(owner: &NativeOwner) -> Account {
+    Account {
+        owner: owner.clone(),
+        root: BrowserRootId("application-browser".into()),
+        pass: PassId(0),
+        connection: "application-browser".into(),
+        endpoint: "application-browser".into(),
+        binding: "application-browser".into(),
+    }
+}
+
+fn registration(
+    document: &BrowserDocument,
+    root: BrowserRootId,
+    mount_epoch: MountAuthorityEpoch,
+    binding: Option<BindingRevision>,
+) -> RootRegistration {
+    let acquisition = if binding.is_some() {
+        BrowserLeaseAcquisition::MountedRootGeneration
+    } else {
+        BrowserLeaseAcquisition::NoCredential
+    };
+    RootRegistration {
+        window: document.0.window,
+        root,
+        mount_epoch,
+        locator: Vec::new(),
+        binding,
+        acquisition,
+        calibration: BrowserCalibrationMode::ExplicitAndManualOnly,
+        activated: true,
+    }
+}
+
+/// The only browser S3 client construction site. CR-1's explicit connect-timeout
+/// parameter will be passed from policy.slice.connect here on rebase.
+fn browsing_s3_source(
+    lease: Arc<AccessLease>,
+    binding: BindingRevision,
+    clock: Arc<dyn BrowserClock>,
+    _policy: Policy,
+) -> Result<AccessLeaseSource, BrowserCommandRefusal> {
+    AccessLeaseSource::new(
+        lease,
+        binding,
+        clock,
+        Arc::new(|_| Box::pin(async { Err(failure(BrowserErrorCode::CredentialUnavailable)) })),
+        Some(BrowserLeaseAcquisition::MountedRootGeneration),
+    )
+    .map_err(refusal)
+}
+
+fn decode_command(
+    kind: BrowserCommandKind,
+    payload: &serde_json::Value,
+) -> Result<Command, BrowserCommandRefusal> {
+    use serde::Deserialize;
+    let invalid = |_| BrowserCommandRefusal::InvalidRequest;
+    Ok(match kind {
+        BrowserCommandKind::Observe | BrowserCommandKind::Gesture => {
+            let mut request = BrowserObserveRequest::deserialize(payload).map_err(invalid)?;
+            request.validate()?;
+            if matches!(kind, BrowserCommandKind::Gesture) {
+                request.interest = BrowserInterest::ForegroundDirect;
+                request.activation = BrowserActivationIntent::ActivateForBrowsing;
+            } else if request.interest == BrowserInterest::ForegroundDirect
+                || request.activation == BrowserActivationIntent::ActivateForBrowsing
+                || request.freshness != BrowserFreshnessDemand::CachedAllowed
+            {
+                return Err(BrowserCommandRefusal::InvalidRequest);
+            }
+            Command::Observe(Box::new(request))
+        }
+        BrowserCommandKind::Advance => {
+            let r = BrowserAdvanceRequest::deserialize(payload).map_err(invalid)?;
+            r.validate()?;
+            Command::Advance(r)
+        }
+        BrowserCommandKind::Release => {
+            let r = BrowserReleaseRequest::deserialize(payload).map_err(invalid)?;
+            r.validate()?;
+            Command::Release(r)
+        }
+        BrowserCommandKind::Ack => {
+            let r = BrowserAckRequest::deserialize(payload).map_err(invalid)?;
+            r.validate()?;
+            Command::Ack(r)
+        }
+        BrowserCommandKind::Reset => {
+            let r = BrowserResetRequest::deserialize(payload).map_err(invalid)?;
+            r.validate()?;
+            Command::Reset(r)
+        }
+    })
+}
+
+fn resequence(command: &mut Command, sequence: u64) {
+    match command {
+        Command::Observe(r) => r.request_sequence = sequence,
+        Command::Advance(r) => r.request_sequence = sequence,
+        Command::Release(r) => r.request_sequence = sequence,
+        Command::Ack(r) => r.request_sequence = sequence,
+        Command::Reset(r) => r.request_sequence = sequence,
+    }
+}
+
+#[cfg(test)]
+mod migration_tests;
+#[cfg(test)]
+mod tests;

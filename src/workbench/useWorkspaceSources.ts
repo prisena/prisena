@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { createOpenRequestId, inspectorApi, isTauri } from "../api";
+import { nativeStorageBrowserEnabled, subscribeNativeBrowserRoot } from "../api/nativeInspectorApi";
 import {
   enabledPluginPerformanceContext,
   observePluginPerformance,
@@ -252,6 +253,12 @@ export function useWorkspaceSources({
     parentEntryId?: string,
     cursor?: string,
   ) => {
+    try {
+      if (await nativeStorageBrowserEnabled()) return;
+    } catch {
+      dispatch({ type: "workspace/set-error", error: t("storageBrowser.failure.transport"), category: "workspaceDiscovery" });
+      return;
+    }
     workspaceEntryRequestSequenceRef.current += 1;
     const requestId = `workspace-entry-${workspaceEntryRequestSequenceRef.current}`;
     if (!dispatch({
@@ -285,7 +292,7 @@ export function useWorkspaceSources({
         error: errorMessage(error),
       });
     }
-  }, [dispatch, recognizeWorkspaceEntries]);
+  }, [dispatch, recognizeWorkspaceEntries, t]);
 
   const pickWorkspaceRoot = useCallback(async () => {
     nativeRootSyncSequenceRef.current += 1;
@@ -349,6 +356,9 @@ export function useWorkspaceSources({
   useEffect(() => {
     let admitted = true;
     let disconnect: (() => void) | null = null;
+    const disconnectBrowser = subscribeNativeBrowserRoot(() => {
+      if (admitted) void synchronizeWindowWorkspaceRoot();
+    });
     void synchronizeWindowWorkspaceRoot();
     if (isTauri()) {
       void connectConnectionRegistryChanges(() => {
@@ -369,6 +379,7 @@ export function useWorkspaceSources({
       admitted = false;
       nativeRootSyncSequenceRef.current += 1;
       disconnect?.();
+      disconnectBrowser();
     };
   }, [dispatch, synchronizeWindowWorkspaceRoot]);
 

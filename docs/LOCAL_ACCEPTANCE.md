@@ -14,6 +14,83 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Storage Browser WP7 — owner smoke pending
+
+This checklist is **not an acceptance record**. The working-tree integration
+candidate based on db14d318 is incomplete: S3 prepare refuses before HTTP
+dispatch, and
+recognition/RootHandle Open handoffs need CR-2. Resolve the gates recorded in
+[Architecture](ARCHITECTURE.md#application-integration-candidate-wp7-2026-10-30)
+before claiming Local/S3 parity or executing the complete Open workflow.
+No native application smoke was performed for this candidate.
+
+The internal switch is native and process-frozen. Start a fresh process with
+`PRISENA_STORAGE_BROWSER_LEGACY=1 bun run dev` for the retained old path; unset
+that variable and use `bun run dev` for the default new path. Presence of the
+variable, even `0`, selects legacy. A WebView flag cannot change it. Keep the
+legacy implementation until the owner finishes this comparison; deletion is
+an independent PR. Record the exact tested commit, build selection, App/Worker
+pair and macOS version. Current BrowserPolicy numbers are proposals pending
+owner review, not approved D8 values.
+
+1. In each mode, select the same disposable Local folder with 10,000 files,
+   nested directories, long/non-ASCII names and a symlink. Expand, collapse,
+   manually refresh, page forward/backward and hold keyboard focus while
+   entries change. Verify the bounded retained window and honest coverage;
+   no automatic filesystem refresh is expected before WP8. After CR-2, verify
+   declared recognition, ambiguity, changed markers/rule invalidation and
+   opening through the shared RootHandle; replace an intermediate directory
+   with a symlink between listing and Open and require refusal (B03/B19/B31).
+2. Open two observations in one owner and close only one. Keep an Inspection
+   Session and a completed Run open, then close the Root; those retain their
+   original source Revision. In a second native Window, reject references
+   copied from the first. Preserve the existing UI rule that selecting a Root
+   already owned by another Window focuses that owner; same-path independent
+   owner isolation is additionally a native-service unit scenario (B13).
+3. Reload/navigate the actual WebView with observations and an in-flight
+   listing. Verify every old document lease is retired, late events cannot
+   populate the new document, and command sequence restarts safely. Repeated
+   lost observe receipts must meet the policy-derived per-owner lease cap;
+   reload reclaims those leases. Use a paused Channel consumer to exercise a
+   segmented first snapshot, late receipt, ACK/reset, spent cursor refusal,
+   old-epoch Status and bounded pending releases (B09/B10/B13).
+4. Use the slow loopback S3 server in map #912's WP3 smoke comment. With a
+   listing already dispatched, synchronously close the Root, then repeat
+   with Window close, while another Window remains interactive. Require no
+   late rows and no new dispatch after stop. Repeat with explicit previous
+   revision revocation; late completion must be refused (B23/B24).
+5. Separately edit Connection access and Mount scope. Keep the old projection
+   marked “configuration changed”; wait without a gesture and require zero
+   new HTTP/login work. The next gesture inside that Root activates only its
+   current configuration after native authorization. An old Session/Run keeps
+   its original Binding; revoke is a separate test. Reload during the waiting
+   state must not log in. Restored, inactive configurations stay inactive
+   (B11/B24/B29). HDFS remains on its existing gated path; do not use this smoke
+   to enable HDFS, SFTP or FTPS.
+6. Compare Local/S3 rendering in system/light/dark appearances, at 400×270 and
+   larger sizes, with two native Windows. During reconnect, use Tab, arrows,
+   expand/collapse, Enter and visible focus; confirm focus/selection stays
+   within retained evidence and stale scopes have an explanation (B20).
+7. Use explicit loopback failures to distinguish credential unavailable,
+   authentication refusal, revoke, expiry, endpoint outage, throttle and
+   operation deadline in translated UI. No raw provider messages, tokens,
+   expected identities or credential material may enter WebView data.
+
+The test-environment comparison command is
+`cargo test -p prisena-core --locked wp7_migration_comparison -- --ignored --nocapture`.
+Its measurements and missing legacy memory/syscall instrumentation are in
+Architecture. It is not native application acceptance. For presentation only,
+run `bun run dev:browser` and open `http://localhost:1420/?storageBrowser=mock`;
+repeat light/dark and minimum viewport checks. On the resumed 2026-10-30 run,
+Chrome's native automation fallback became available after the initial browser
+host/cgWindowNotFound errors. Browser Mock's Data tree was visually checked in
+System, Light and Dark; the locked folder expanded by keyboard and displayed
+its credential pause/recovery text. Chrome's Responsive controls confirmed
+400×270 in both Light and Dark. At that size the existing Dock temporarily
+suppressed the sidebars; the workbench and appearance controls remained
+accessible. Appearance was restored to System and the QA window closed.
+These observations are presentation evidence only, not native B20 acceptance.
+
 ## Delta/Iceberg ordinary local read-only verification — f985
 
 The [scoped native record](research/delta-iceberg-local-read-only-native-verification-20261027.md) completes the finite ordinary

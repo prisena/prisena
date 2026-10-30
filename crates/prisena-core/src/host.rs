@@ -1080,6 +1080,7 @@ impl ProcessWorkbenchRuntime {
             window_id: window_id.into(),
             process: Arc::clone(self),
             workspace: crate::workspace_root::SelectedWorkspaceRegistry::default(),
+            storage_browser: std::sync::OnceLock::new(),
             state: Mutex::new(WorkbenchState::default()),
             closed: AtomicBool::new(false),
             shutdown_started: AtomicBool::new(false),
@@ -1538,6 +1539,8 @@ pub struct Workbench {
     window_id: String,
     process: Arc<ProcessWorkbenchRuntime>,
     workspace: crate::workspace_root::SelectedWorkspaceRegistry,
+    storage_browser:
+        std::sync::OnceLock<Arc<crate::workspace_browser::application::ApplicationBrowser>>,
     state: Mutex<WorkbenchState>,
     closed: AtomicBool,
     shutdown_started: AtomicBool,
@@ -1597,6 +1600,66 @@ impl Workbench {
 
     pub fn workspace(&self) -> &crate::workspace_root::SelectedWorkspaceRegistry {
         &self.workspace
+    }
+
+    pub fn storage_browser(
+        &self,
+    ) -> Result<
+        Arc<crate::workspace_browser::application::ApplicationBrowser>,
+        crate::workspace_browser::wire::BrowserCommandRefusal,
+    > {
+        let _state = self
+            .state
+            .lock()
+            .map_err(|_| crate::workspace_browser::wire::BrowserCommandRefusal::OwnerEpochGone)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(crate::workspace_browser::wire::BrowserCommandRefusal::OwnerEpochGone);
+        }
+        if let Some(browser) = self.storage_browser.get() {
+            return Ok(browser.clone());
+        }
+        // Capacity can recover: do not cache a failed initialization forever.
+        let browser = crate::workspace_browser::application::ApplicationBrowser::new()?;
+        Ok(self.storage_browser.get_or_init(|| browser).clone())
+    }
+
+    pub fn retire_browser_document(&self) {
+        let _state = self.state.lock();
+        if let Some(browser) = self.storage_browser.get() {
+            browser.replace_document();
+        }
+    }
+
+    pub fn close_browser(&self) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.close();
+        }
+    }
+
+    pub fn revoke_browser_revision(&self, revision: &str) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.revoke_revision(revision);
+        }
+    }
+
+    pub fn browser_registry_configuration(
+        &self,
+        revision: String,
+        scope: crate::application_settings::MountedRootScopeV1,
+    ) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.registry_configuration(revision, scope);
+        }
+    }
+
+    pub fn remove_browser_root(&self, root: &str) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.remove_root(root);
+        }
+    }
+
+    pub fn browser_local_path(&self, root: &str) -> Result<std::path::PathBuf, SelectedHostError> {
+        self.workspace.authorized_local_root_path(root)
     }
 
     pub fn process_worker_registry(&self) -> &Arc<FormatWorkerRegistry> {
@@ -4704,6 +4767,9 @@ impl Workbench {
         // Poison still fences; HDFS publication refuses the poisoned lock.
         let _state = self.state.lock();
         self.closed.store(true, Ordering::Release);
+        if let Some(browser) = self.storage_browser.get() {
+            browser.fence();
+        }
         self.hdfs_liveness_changed.notify_waiters();
     }
 

@@ -136,7 +136,9 @@ describe("the Explorer's Storage Browser projection", () => {
       const reconnect = [...view.dom.container.querySelectorAll("button")].find((item) => item.textContent === "Reconnect")!;
       await act(async () => { reconnect.click(); await settle(); });
       const update = view.native.of("observe").at(-1)!.request;
-      expect(update).toMatchObject({ activation: "activateForBrowsing", freshness: "reconcile", existing: { lease: LEASE } });
+      expect(update).toMatchObject({ activation: "activateForBrowsing", directory: { kind: "root" } });
+      expect(update.existing).toBeUndefined();
+      expect(view.native.of("release").some((call) => call.request.view.lease === LEASE)).toBe(true);
     } finally { await view.dom.dispose(); }
   });
 

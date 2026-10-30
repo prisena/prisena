@@ -162,6 +162,16 @@ describe("the Root summary", () => {
     ]);
     expect(summary(status())).toEqual(["storageBrowser.summary.shown", "storageBrowser.summary.serverReported"]);
   });
+
+  test("manual calibration and refused commands do not promise automatic retries", () => {
+    expect(pausedFact("endpointUnavailable", "boundedBackoff", undefined, "explicitAndManualOnly").detail?.message)
+      .toBe("storageBrowser.recovery.explicitRetry");
+    expect(pausedFact("endpointUnavailable", "boundedBackoff", undefined, "budgetedWhileActivated").detail?.message)
+      .toBe("storageBrowser.recovery.boundedBackoff");
+    expect(failureFact({ kind: "refused", refusal: { kind: "unavailable", issue: {
+      code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "credentialUnavailable",
+    } } }).detail?.message).toBe("storageBrowser.recovery.explicitRetry");
+  });
 });
 
 describe("selection over a large unordered window (P2-4)", () => {

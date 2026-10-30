@@ -1,4 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { isTauri } from "./realm";
+import type { StorageBrowserPort } from "../workbench/storageBrowserCommands";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
 import {
   FormatFrontendError,
@@ -76,6 +78,52 @@ import type {
   WorkspaceSourceRequest,
   WorkspaceSourceSelection,
 } from "../generated/wire/types";
+
+// One port and one ordered command stream per WebView document, including
+// StrictMode remounts and Explorer Dock moves. Native alone selects the path.
+let browserPort: StorageBrowserPort | null = null;
+let browserEnabled: Promise<boolean> | null = null;
+const browserRootListeners = new Set<() => void>();
+
+export function subscribeNativeBrowserRoot(listener: () => void): () => void {
+  browserRootListeners.add(listener);
+  return () => { browserRootListeners.delete(listener); };
+}
+
+export function nativeStorageBrowserEnabled(): Promise<boolean> {
+  if (!isTauri()) return Promise.resolve(false);
+  return browserEnabled ??= invoke<unknown>("storage_browser_enabled").then((value) => {
+    if (typeof value !== "boolean") throw new Error("Invalid Storage Browser selection");
+    return value;
+  });
+}
+
+export function nativeStorageBrowserPort(): StorageBrowserPort {
+  if (browserPort) return browserPort;
+  const listeners = new Set<(event: unknown) => void>();
+  const channel = new Channel<unknown>();
+  channel.onmessage = (event) => { for (const listener of listeners) listener(event); };
+  browserPort = {
+    async observe(request) {
+      const receipt = await invoke(
+        request.activation === "activateForBrowsing" ? "storage_browser_gesture" : "storage_browser_observe",
+        { request, onEvent: channel },
+      );
+      // A replacement Root can have a new native display name/URI. Read its
+      // existing summary once after root observation, independently of rows.
+      if (request.directory.kind === "root" && !request.existing) {
+        queueMicrotask(() => { for (const listener of browserRootListeners) listener(); });
+      }
+      return receipt;
+    },
+    advance: (request) => invoke("storage_browser_advance", { request }),
+    release: (request) => invoke("storage_browser_release", { request }),
+    acknowledge: (request) => invoke("storage_browser_ack", { request }),
+    reset: (request) => invoke("storage_browser_reset", { request }),
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+  return browserPort;
+}
 import { validateWire } from "./wire";
 import {
   FormatJobFailure,

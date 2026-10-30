@@ -46,6 +46,8 @@ import {
   STORAGE_BROWSER_ROOT, useStorageBrowser, type StorageBrowserHandle,
 } from "../../workbench/useStorageBrowser";
 import { storageBrowserPreviewPort } from "../../workbench/storageBrowserMock";
+import { nativeStorageBrowserEnabled, nativeStorageBrowserPort } from "../../api/nativeInspectorApi";
+import type { StorageBrowserPort } from "../../workbench/storageBrowserCommands";
 import { StorageBrowserRootSection } from "./StorageBrowserTree";
 
 type EntryOpenMode = "focusOrOpen" | "fresh";
@@ -147,7 +149,15 @@ export interface WorkspaceExplorerPresentation {
 export function useWorkspaceExplorerPresentation(
   rootId: string | null,
 ): WorkspaceExplorerPresentation {
-  const storageBrowser = useStorageBrowser(storageBrowserPreviewPort(), rootId);
+  const [browserPort, setBrowserPort] = useState<StorageBrowserPort | null>(storageBrowserPreviewPort);
+  useEffect(() => {
+    let current = true;
+    void nativeStorageBrowserEnabled().then((enabled) => {
+      if (current && enabled) setBrowserPort(nativeStorageBrowserPort());
+    }).catch(() => { /* Workspace source synchronization reports transport failure. */ });
+    return () => { current = false; };
+  }, []);
+  const storageBrowser = useStorageBrowser(browserPort, rootId);
   const [rootExpanded, setRootExpanded] = useState(true);
   const [expandedPaths, setExpandedPaths] = useState<
     ReadonlySet<string>

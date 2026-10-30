@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the WP7 Storage Browser application adapter and document-scoped Tauri
+  Channel port, native owner retirement, manual browsing and registry rebinding,
+  with a native legacy switch and reproducible migration checks. This is an
+  incomplete integration candidate: CR-1 policy compatibility, recognition and
+  descriptor-relative Open seams, and owner native acceptance remain required.
+
 - Run Storage Browser WP1's seeded property suite on the real observation core
   for B01/B02/B04/B05/B07–B13/B21/B22/B25/B30: journal-backed mutation/old-reply
   oracles, bounded 100k/1M fixtures, ACK/reset/replay, credential fences and paid
