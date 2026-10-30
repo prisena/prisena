@@ -5010,3 +5010,53 @@ async fn revocation_after_a_pending_deadline_remains_the_final_hard_stop() {
     );
     assert_eq!(browser.stats().resources.tasks, 0);
 }
+
+#[tokio::test]
+async fn request_budget_exhaustion_keeps_a_resumable_pass() {
+    // Final WP2 review: the actual admission gate, as in S3 fetch, ends this
+    // Slice after its first request while batch and entry ceilings are larger.
+    let inner = fake(false);
+    inner.resumable.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.logical_requests = 1;
+        slice.physical_attempts = 1;
+        slice.batches = 1000;
+        slice.entries = 1000;
+    }
+    let mut browser =
+        StorageBrowser::new(Arc::new(inner.clone()), inner.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    let original_pass = browser
+        .view(&owner(1), &view)
+        .unwrap()
+        .1
+        .pass
+        .as_ref()
+        .unwrap()
+        .id;
+    pump(&mut browser, 50).await;
+    let (projection, reconcile, _) = browser.view(&owner(1), &view).unwrap();
+    assert_eq!(projection.rows.len(), 1);
+    assert_eq!(
+        reconcile.pass.as_ref().map(|pass| pass.id),
+        Some(original_pass),
+        "a per-Slice request budget discarded a valid checkpoint: {:?}",
+        reconcile.coverage
+    );
+    // The view reports a resumable pause; the core names a Capacity pause
+    // Entries, while the Driver's finish carries the Requests axis.
+    assert!(
+        matches!(
+            reconcile.coverage.traversal,
+            BrowserTraversal::Partial {
+                restart_required: false,
+                ..
+            }
+        ),
+        "{:?}",
+        reconcile.coverage.traversal
+    );
+}

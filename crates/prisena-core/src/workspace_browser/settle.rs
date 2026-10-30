@@ -246,6 +246,21 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             ) {
                 signal_stop(&stop, &reason, StopReason::Deadline);
             }
+            // A Slice's finite request/attempt or entry budget running out is
+            // found before the next dispatch: a batch boundary, not a failure,
+            // so a resumable source keeps its checkpoint for the next Slice.
+            // Other limits (protocol input, bytes, capacity) stay failures.
+            if matches!(
+                &step,
+                DriverStep::Failed(error)
+                    if error.code == BrowserErrorCode::Limit
+                        && matches!(
+                            error.limiting_axis,
+                            Some(BrowserLimitReason::Requests | BrowserLimitReason::Entries)
+                        )
+            ) {
+                signal_stop(&stop, &reason, StopReason::Capacity);
+            }
             let terminal = match &step {
                 DriverStep::End(_) | DriverStep::ProbesFinished { .. } => Some(FinishReason::End),
                 DriverStep::Failed(error) => Some(FinishReason::Failed(error.clone())),
@@ -385,10 +400,15 @@ fn finish_reason(finish: FinishReason, stop: Option<StopReason>) -> FinishReason
             } =>
         {
             FinishReason::Partial {
-                reason: if reason == StopReason::Deadline {
-                    BrowserLimitReason::Deadline
-                } else {
-                    BrowserLimitReason::Entries
+                reason: match &finish {
+                    // Converting twice keeps the axis the first pass found.
+                    FinishReason::Partial { reason, .. } => *reason,
+                    FinishReason::Failed(BrowserFailure {
+                        limiting_axis: Some(axis),
+                        ..
+                    }) => *axis,
+                    _ if reason == StopReason::Deadline => BrowserLimitReason::Deadline,
+                    _ => BrowserLimitReason::Entries,
                 },
                 restart_required: false,
             }
