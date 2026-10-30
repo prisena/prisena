@@ -60,6 +60,7 @@ impl HttpTransport for Script {
             hook();
         }
         Ok(HttpResponse {
+            retry_after: None,
             status: 200,
             length: Some(reply.body.len() as u64),
             body: Body(Some(reply.body)),
@@ -94,10 +95,14 @@ fn operation() -> (S3Operation<Script>, Arc<TestClock>, Arc<Authority>) {
     );
     let native_clock = clock.clone();
     let operation = S3Operation {
+        health: EndpointHealth::unshared(Duration::from_secs(60))
+            .admit(slice.id, clock.now())
+            .unwrap(),
         idle_deadline: None,
         stop: S3Stop(Arc::new(StopState {
             operation: slice.id,
             reason: AtomicU8::new(0),
+            wake: tokio::sync::Notify::new(),
         })),
         slice,
         client: Arc::new(client),
@@ -113,6 +118,8 @@ fn operation() -> (S3Operation<Script>, Arc<TestClock>, Arc<Authority>) {
             native_page_entries: policy.projection.native_batch.count,
             capability_epoch: CapabilityEpoch(1),
             policy_epoch: policy.epoch,
+            backoff_max: policy.calibration.backoff_max,
+            health_capacity: policy.projection.directories.count,
         },
         clock: Arc::new(move || native_clock.now()),
         authority: authority.clone(),

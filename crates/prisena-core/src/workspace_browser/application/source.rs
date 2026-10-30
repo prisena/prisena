@@ -7,6 +7,10 @@ use crate::connection_registry::{
 };
 
 pub trait BrowserMountAccess: Clone + Send + Sync + 'static {
+    fn reacquire(
+        &self,
+        intent: crate::connection_registry::SessionAccessIntent,
+    ) -> impl std::future::Future<Output = Result<AccessLease, ConnectionAuthorityError>> + Send;
     fn configuration(
         &self,
         mount: &str,
@@ -151,6 +155,18 @@ impl ApplicationBrowser {
                 version,
             );
             let original = self.mounted_lease(&document, &root_id).unwrap_or(original);
+            let reacquire: super::super::driver::s3::access::ReacquireLease = Arc::new({
+                let registry = registry.clone();
+                move |intent| {
+                    let registry = registry.clone();
+                    Box::pin(async move {
+                        registry
+                            .reacquire(intent)
+                            .await
+                            .map_err(|error| command_failure(access_failure(error)))
+                    })
+                }
+            });
             let original_scope = original.remote_material();
             let scope = mount
                 .root
@@ -162,7 +178,14 @@ impl ApplicationBrowser {
                 && scope.prefix == original_scope.prefix
                 && scope.region_binding == original_scope.region_binding;
             if unchanged {
-                self.install_s3_checked(&document, &root_id, original, version, Some(check))?;
+                self.install_s3_checked(
+                    &document,
+                    &root_id,
+                    original,
+                    version,
+                    Some(check),
+                    Some(reacquire),
+                )?;
             } else {
                 if !gesture {
                     return Err(BrowserCommandRefusal::StaleDirectoryBinding);
@@ -207,7 +230,6 @@ impl ApplicationBrowser {
                 let factory_root = root_id.clone();
                 let factory_mount = mount.clone();
                 let factory_connection = connection.clone();
-                let factory_binding = binding.clone();
                 let factory: MountFactory = Arc::new(move || {
                     let registry = registry.clone();
                     let weak = weak.clone();
@@ -215,7 +237,6 @@ impl ApplicationBrowser {
                     let root = factory_root.clone();
                     let mount = factory_mount.clone();
                     let connection = factory_connection.clone();
-                    let binding = factory_binding.clone();
                     Box::pin(async move {
                         let browser = weak
                             .upgrade()
@@ -223,19 +244,6 @@ impl ApplicationBrowser {
                         browser
                             .source_current(&document, &root)
                             .map_err(command_failure)?;
-                        browser.runtime.scheduler.admit_rate(
-                            &Account {
-                                owner: document.0.clone(),
-                                root: BrowserRootId(root.clone()),
-                                pass: None,
-                                connection: binding.connection,
-                                endpoint: binding.endpoint,
-                                binding: binding.binding,
-                            },
-                            BrowserInterest::ForegroundDirect,
-                            true,
-                            browser.runtime.clock.now(),
-                        )?;
                         let lease = Arc::new(
                             registry
                                 .acquire(AccessIntent {
@@ -256,7 +264,7 @@ impl ApplicationBrowser {
                             || latest_connection.connection_revision
                                 != connection.connection_revision
                         {
-                            return Err(failure(BrowserErrorCode::Revoked));
+                            return Err(failure(BrowserErrorCode::ContinuationInvalid));
                         }
                         let mut state = browser.state.lock().unwrap_or_else(|p| p.into_inner());
                         current(&state, &document).map_err(command_failure)?;
@@ -279,6 +287,8 @@ impl ApplicationBrowser {
                     None,
                     version,
                     Some(check),
+                    Some(reacquire),
+                    true,
                 )?;
             }
             self.state

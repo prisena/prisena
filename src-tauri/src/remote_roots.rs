@@ -7,6 +7,7 @@
 use crate::connection_runtime::ApplicationRegistryState;
 use crate::format_plugin_runtime::FormatPluginRuntime;
 use crate::host::{RemoteWorkspaceBinding, SelectedHostState};
+
 use prisena_core::connection_registry::{
     AccessIntent, ConnectionAuthorityError, ConnectionAvailability, RegistryDerivedTarget,
 };
@@ -60,6 +61,36 @@ fn remote_command_error(
         message,
         remote_read_summary: summary.map(Box::new),
     }
+}
+
+/// Only the opt-in Browser installs this hint. Reread native vault state;
+/// neither the event payload nor a WebView can authorize credential use.
+pub(crate) fn install_browser_vault_resume<R: tauri::Runtime>(
+    app: &tauri::App<R>,
+    owners: impl Fn() -> Vec<Arc<prisena_core::Workbench>> + Send + Sync + 'static,
+) {
+    use tauri::{Listener, Manager};
+    let handle = app.handle().clone();
+    app.listen("prisena://credential-vault/changed", move |_| {
+        let owners = owners();
+        let vault = handle
+            .state::<crate::credential_vault::CredentialVaultState>()
+            .inner()
+            .clone();
+        tauri::async_runtime::spawn(async move {
+            use prisena_core::host_api::CredentialVaultStateKind;
+            let state = vault.projection().await.state;
+            for owner in owners {
+                if let Some(browser) = owner.existing_storage_browser() {
+                    match state {
+                        CredentialVaultStateKind::Unlocked => browser.credentials_available(),
+                        CredentialVaultStateKind::Locked => browser.credentials_locked(),
+                        _ => {}
+                    }
+                }
+            }
+        });
+    });
 }
 
 fn discovery_error(

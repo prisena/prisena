@@ -64,6 +64,7 @@ pub(crate) struct Running<D: NamespaceDriver> {
     pub cleanup_deadline: Tick,
     pub terminal_received: bool,
     pub observation_transferred: bool,
+    pub transferred_live: Option<LiveResources>,
     pub projection: Arc<Mutex<ProjectionSettlement>>,
     /// A delivered batch/probe that the core did not commit poisons the
     /// operation's continuation: its cursor may already be past those rows.
@@ -164,6 +165,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             cleanup_deadline,
             terminal_received: false,
             observation_transferred: false,
+            transferred_live: None,
             projection,
             uncommitted_delivery: false,
             state: OperationState::Authorizing,

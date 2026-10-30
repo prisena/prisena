@@ -123,6 +123,26 @@ issued to a Worker or promise that all existing credential bytes are erased.
 Password changes, mode changes and reset follow the same non-disruptive rule.
 Tasks that have not acquired credentials yet must obey the current vault state.
 
+The opt-in Storage Browser (`PRISENA_STORAGE_BROWSER=1`) now selects D2's
+**FreshPerOperation** for S3: every finite browsing/calibration Slice obtains a
+fresh AccessLease from its original Binding. Lock therefore pauses later
+background calibration, with CredentialUnavailable in Status and the previous
+rows retained. The background resolver never opens an unlock sheet. A native
+vault-change notification rereads protection state and, after unlock, wakes
+credential-paused S3 observations under the original shared acquisition quota;
+bounded retry also permits recovery if a hint is missed. This does not renew
+a running Slice, revoke an issued lease or invalidate an already dispatched
+S3 response solely because the vault was locked or the Generation naturally
+expired. Later dispatches still require a live Generation; explicit revoke,
+owner release and operation deadlines keep their independent fences.
+
+Legacy remains the default and retains its mounted-root S3 Generation.
+Anonymous S3 operations do not need stored secrets. Independent Session/Run
+Bindings and their credential policy are unchanged. See the
+[S3 guide](S3_REMOTE_READING.md#opt-in-storage-browser-window-refresh-wp9) for
+window limits and recovery. This is implemented library/native wiring, with
+[owner application smoke still pending](LOCAL_ACCEPTANCE.md#storage-browser-wp9--s3-owner-smoke-pending).
+
 Changing the master password requires the current password. Switching from a
 master password to the public key requires the current password and explicit
 risk confirmation. Enabling a master password from public-key mode asks for a

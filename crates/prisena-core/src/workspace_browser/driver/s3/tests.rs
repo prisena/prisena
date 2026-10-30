@@ -1,4 +1,5 @@
 mod native;
+mod wp9;
 
 use super::*;
 use std::collections::{HashMap, VecDeque};
@@ -28,6 +29,8 @@ fn policy() -> S3Policy {
         native_page_entries: 500,
         capability_epoch: CapabilityEpoch(1),
         policy_epoch: PolicyEpoch(1),
+        backoff_max: Duration::from_secs(60),
+        health_capacity: 256,
     }
 }
 
@@ -310,6 +313,7 @@ struct Gates {
     expired: AtomicBool,
     locked: AtomicBool,
     acquired: AtomicU64,
+    generation_expires: AtomicU64,
 }
 
 struct FakeSource {
@@ -346,7 +350,10 @@ impl LeaseSource for FakeSource {
             client: Arc::clone(&self.client),
             generation: Generation {
                 id: GenerationId(generation),
-                expires: None,
+                expires: match self.gates.generation_expires.load(Ordering::Acquire) {
+                    0 => None,
+                    expiry => Some(Tick(expiry)),
+                },
             },
         })
     }
@@ -422,6 +429,7 @@ impl HttpTransport for FakeHttp {
             pause.notified().await;
         }
         Ok(HttpResponse {
+            retry_after: None,
             status: answer.status,
             length: answer.length,
             body: FakeBody {

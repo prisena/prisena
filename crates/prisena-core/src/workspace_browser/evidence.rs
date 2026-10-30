@@ -38,7 +38,9 @@ pub(crate) fn contains_key(scope: &NativeScope, key: &RawKey) -> bool {
         NativeScope::NameBindings { keys } => keys.contains(key),
         NativeScope::KeyRange { after, through } => {
             let compare = |bound: &RawKey| {
-                if key.facet != bound.facet || key.comparator != bound.comparator {
+                if key.comparator != bound.comparator
+                    || (key.facet != bound.facet && !s3_key_pair(key, bound))
+                {
                     None
                 } else {
                     key.comparator.compare(key.name.bytes(), bound.name.bytes())
@@ -60,8 +62,47 @@ pub(crate) fn scope_contains(outer: &NativeScope, inner: &NativeScope) -> bool {
     match inner {
         NativeScope::NameBinding { key } => contains_key(outer, key),
         NativeScope::NameBindings { keys } => keys.iter().all(|key| contains_key(outer, key)),
+        NativeScope::KeyRange { after, through } => match outer {
+            NativeScope::KeyRange {
+                after: lower,
+                through: upper,
+            } => {
+                let comparable = |a: &RawKey, b: &RawKey| {
+                    a.comparator == b.comparator && (a.facet == b.facet || s3_key_pair(a, b))
+                };
+                lower.as_ref().is_none_or(|lower| {
+                    after.as_ref().is_some_and(|after| {
+                        comparable(lower, after)
+                            && matches!(
+                                lower
+                                    .comparator
+                                    .compare(lower.name.bytes(), after.name.bytes()),
+                                Some(Ordering::Less | Ordering::Equal)
+                            )
+                    })
+                }) && upper.as_ref().is_none_or(|upper| {
+                    through.as_ref().is_some_and(|through| {
+                        comparable(upper, through)
+                            && matches!(
+                                upper
+                                    .comparator
+                                    .compare(through.name.bytes(), upper.name.bytes()),
+                                Some(Ordering::Less | Ordering::Equal)
+                            )
+                    })
+                })
+            }
+            _ => false,
+        },
         _ => false, // no invented interval inclusions for different comparators/facets
     }
+}
+fn s3_key_pair(a: &RawKey, b: &RawKey) -> bool {
+    // S3 StartAfter/through compare complete raw names across object/prefix
+    // facets. Resident identity still includes the facet; it is never merged.
+    a.comparator == BrowserComparator::Utf8UnsignedBytes
+        && matches!(a.facet, BrowserFacet::Object | BrowserFacet::Prefix)
+        && matches!(b.facet, BrowserFacet::Object | BrowserFacet::Prefix)
 }
 pub(crate) fn wire_name(name: &RawName) -> BrowserName {
     BrowserName {

@@ -596,7 +596,15 @@ impl Projection {
                         .is_none_or(|filter| r.wire.name.display.contains(filter))
             })
             .collect();
-        if query.sort == BrowserSort::NameWithinRetainedWindow {
+        if query.sort == BrowserSort::NameWithinRetainedWindow
+            || visible.first().is_some_and(|r| {
+                r.native.key.comparator == BrowserComparator::Utf8UnsignedBytes
+                    && matches!(
+                        r.native.key.facet,
+                        BrowserFacet::Object | BrowserFacet::Prefix
+                    )
+            })
+        {
             visible.sort_by(|a, b| {
                 a.native
                     .key

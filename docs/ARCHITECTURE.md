@@ -1556,11 +1556,13 @@ source gates. No HDFS credential or RPC policy is changed here.
   acquisition to the Driver's paid prepare. Every S3 prepare also compares the
   current native registry binding/scope, so a delayed registry event cannot
   authorize another Slice under edited configuration. Initial mounting hands over its
-  original AccessLease, and reload retains that generation. Locking the vault
-  does not revoke it. Registry changes retain old projections until a useful
+  original AccessLease for scope/pool handoff. WP9 selects FreshPerOperation
+  for every new finite S3 operation, including after reload. Locking the vault
+  does not revoke issued material. Registry changes retain old projections until a useful
   new observation, and await a real in-Root gesture before a lazy factory can
   reauthorize. The original Binding's minute quota is unchanged. Sessions
-  retain their independent original Binding/Revision. FreshPerOperation is WP9.
+  retain their independent original Binding/Revision. The S3 subsection below
+  records WP9's acquisition, window calibration and recovery behavior.
 
 Registry read failure suspends the affected Browser Root with a bounded visible
 UnknownCause issue; it never silently removes it. A failed core rebind also
@@ -1591,8 +1593,9 @@ and direct directory Open have native source-admission seams; a plugin needing
 an additional metadata-file picker is conservatively refused with translated
 UI text. Recognition is a hint, not source authority or native qualification.
 
-D8 numbers remain proposed pending owner review. No automatic Local/S3 sync is
-enabled, and HDFS/SFTP/FTPS application scope is unchanged. Owner native B20
+D8 numbers remain proposed pending owner review. Automatic Local sync remains
+WP8's gate; WP9 enables the S3 behavior below only on the opt-in path.
+HDFS/SFTP/FTPS application scope is unchanged. Owner native B20
 and the Local/S3 smoke in LOCAL_ACCEPTANCE are pending. Browser Mock and Rust
 component tests cannot establish that acceptance.
 
@@ -1755,7 +1758,8 @@ The retained legacy `RootSource::Remote` holds `S3DiscoveryClient` and its
 mounted-root AccessLease. WP5 implements the separate, native-only
 [`driver/s3`](../crates/prisena-core/src/workspace_browser/driver/s3/mod.rs)
 `NamespaceDriver`; WP7 wires the candidate path with the compatibility gaps
-above, and WP9 windowed refresh remains pending.
+above. WP9 adds window calibration to that opt-in path; legacy and the default
+selection retain their mounted-root lease behavior.
 The existing listing/recognition APIs, WP3 stop seams and completion closure
 are preserved. The shared SigV4 query canonicalizer now retains raw percent
 decoded bytes instead of substituting UTF-8 replacement characters.
@@ -1790,11 +1794,13 @@ HTTP/TLS connection pool while installing new signing material and gates;
 original Binding/target and transport facts must still match. The explicit transitional
 `MountedRootGeneration` mode retains the mount's AccessLease. The Driver exposes
 `lease_acquisition()` for the existing `BrowserFreshness.lease_acquisition`
-Status field, so WP7/WP9 can disclose mount-generation reuse. A vault lock blocks
+Status field. Native WP9 selects FreshPerOperation; explicit mounted-generation
+library fixtures still disclose mount-generation reuse. A vault lock blocks
 fresh acquisition; it does not revoke already issued material. Offline tests
 exercise the real AccessLease adapter with an in-memory credential store,
-including access edit separately from explicit revocation. This does not change
-the current Root lifecycle or the current S3/Credential Vault product contract.
+including access edit separately from explicit revocation. The opt-in behavior
+change is also recorded in the S3 and Credential Vault guides; it does not
+change legacy Root or independent Session/Run authority.
 
 ListObjectsV2 always requests `encoding-type=url` and delimiter `/`. The
 incremental parser uses the already selected `quick-xml` **0.39.4**, with a
@@ -1886,6 +1892,106 @@ S3Driver and injected HTTP proves revocation after dispatch refuses a late page.
 Request, scope, omission, stop/revoke/expiry and resource tests provide Driver
 design/protocol evidence for B16/B24. Live endpoint and native application
 acceptance belong to WP7/WP9 and remain unclaimed.
+
+#### Window calibration and endpoint recovery (WP9)
+
+On the opt-in path, an activated S3 observation uses the process budget scheduler
+for visible, expanded and background calibration. A retained foreground gesture
+is scheduled as VisibleDirectory for automatic calibration. There is no timer
+per directory and no whole-directory restart on every refresh. For AWS general
+buckets the core derives a native `(after, through]` range from the current
+window and its predecessor, then uses StartAfter. Raw object/prefix names share
+that source ordering while their resident identities remain distinct. New
+positives are sorted in the declared S3 source order.
+
+Each calibration admits one logical LIST, at most three actual attempts and
+one native page of at most 500 entries, independently of the 50-row default UI
+window. A second bounded handoff can deliver End without another request. If
+insertions or omissions prevent completing the range in that budget, only
+returned observations apply: no completed-range claim or inferred whole-directory
+absence follows. `lastCalibration` names only a completed scope and its actual
+wall-clock display interval; scheduling/authority still use monotonic time.
+This is neither a snapshot nor caught-up evidence. Compatible endpoints retain
+Unknown ordering/consistency: they can refresh a bounded prefix, but cannot
+automatically re-list an arbitrary later window or claim a completed key range.
+An encoding echo is still required; no decoding fallback is added.
+
+The user's forward EnumerationPass and continuation are parked during a window
+calibration and restored afterwards. The new baseline/boundaries are prepaid
+while the old baseline remains live. S3's idle token owns memory, not an I/O
+permit: only after actual runner join and successful authority retirement does
+the core narrow its transferred reservation to the reported memory-only owner.
+The token's original payment survives until actual Drop. A later forward Slice
+reserves its full envelope again under the original Pass. The Root separately
+reserves one idle HTTP pool FD/socket before client construction and retains
+that reservation with the source owner; the browser client caps idle connections
+at one. Removing checkpoint I/O credit does not remove the pool's payment. Local/other stream
+continuations retain their existing reservation rules. This avoids all Root
+slots being occupied indefinitely by idle S3 checkpoints.
+
+`EndpointHealth` shares only paid, credential-free failure state for one native
+Connection Revision across its mounts/Windows. It never shares transport or
+credentials. Three consecutive endpoint/throttle failures open the circuit;
+after the bounded delay one finite probe is admitted. Other Connections can
+continue, and successful HTTP/parser/completion admission clears the circuit.
+429/503 respect valid Retry-After delay seconds or HTTP dates up to the backoff
+cap, combined with existing equal jitter. If the wait cannot fit the frozen
+Slice, the operation ends and the endpoint not-before fence remains. Stop can
+interrupt a retry timer, without dropping an unfinished HTTP/acquisition future.
+Every attempted request and delivered body chunk, including refused/late work,
+remains chargeable; the S3 transport-byte exception above is unchanged.
+
+Background preparation uses fresh original-Binding acquisition with no native
+prompt. Vault lock pauses later acquisition as CredentialUnavailable, while
+issued operations retain the original S3 completion rule. A native vault-change
+hint rereads vault state and wakes credential-paused S3 interests after unlock,
+subject to the original shared quota. Without a hint, bounded retry remains
+possible. PermissionDenied uses the independent 300-second recheck; temporary
+endpoint/throttle errors use bounded backoff. Unauthorized does not automatically
+retry: without a credential change/explicit action the browser cannot discover
+that authentication has recovered. Edit/rebind and revoke remain independent
+fences; neither vault lock nor natural expiry retroactively revokes a dispatch.
+
+#### S3 D8 proposals and test-environment measurement
+
+All following operational values are **proposals pending owner review**
+(“提议值，待 owner 复核”). The effective S3 conversion lives in `driver/s3/refresh.rs`,
+not shared BrowserPolicy fields. One LIST / three attempts / 500 native entries
+uses the existing WP5 page/attempt baseline; two handoffs permit Batch + End.
+The visible/expanded/background cadence floors are 30/60/120 seconds, derived
+from the existing four acquisitions per Binding per 60 seconds, leaving room
+for gestures rather than promising any per-window freshness deadline. The
+credential quota stays shared across interests, Roots and Windows. The circuit
+threshold reuses the three-attempt baseline; equal-jitter probe backoff starts
+at 2.5–5 seconds (the common 5-second calibration baseline) and grows to the
+existing 60-second cap. Retry-After shares that cap. Health records use the
+existing 256-directory capacity; Retry-After parsing accepts at most 128 header
+bytes (the existing reference-size envelope), independently of unmetered HTTP
+header transport. One idle pool connection with one Root FD/socket reservation
+uses WP5's single-connection keep-alive baseline; active operations retain their
+separate envelopes. The legacy client keeps its original pool configuration.
+No new dependency, handshake allowance or HDFS value changes.
+
+The following **test-environment measurements** (2026-10-31), on macOS arm64 with
+the Rust debug test profile and a loopback fake S3 HTTP service, count actual
+requests for one eligible refresh round after first-window setup. They exercise
+the real core/NativeHttp/streaming parser with a synthetic AWS-general capability
+declaration, 50 UI rows and a 500-row native page. Setup deliberately uses a
+one-request Slice to retain a forward checkpoint. The clock advances to an
+eligible quota interval; it is not a wall-clock polling/SLA measurement. No
+throttle/retry is scripted in this measurement.
+
+| Keys in fake directory | Windows | Actual refresh attempts | Round elapsed (ms) |
+| --- | --- | --- | --- |
+| 1,000 | 1 / 2 / 4 | 1 / 2 / 4 | 24.598 / 34.569 / 54.927 |
+| 50,000 | 1 / 2 / 4 | 1 / 2 / 4 | 24.100 / 32.443 / 54.837 |
+
+Reproduce with `cargo test -p prisena-core --locked wp9_measure_window_refresh -- --ignored --nocapture`.
+These are request-scaling measurements, not allocator/RSS peaks, real-provider
+qualification or native application acceptance. Loopback tests separately cover
+B11/B15/B16/B24, four idle checkpoints, permission/authentication recovery,
+chunked oversized input, Retry-After and revocation during a retry wait. Owner
+native steps remain pending in [Local acceptance](LOCAL_ACCEPTANCE.md#storage-browser-wp9--s3-owner-smoke-pending).
 
 ### HDFS
 

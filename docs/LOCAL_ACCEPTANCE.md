@@ -67,9 +67,13 @@ remain D8 proposals pending owner review.
    with Window close, while another Window remains interactive. Require no
    late rows and no new dispatch after stop. Repeat with explicit previous
    revision revocation; late completion must be refused (B23/B24).
-5. Mount S3, then lock the vault before expanding the Root: the original
-   mounted generation must still browse without another acquisition. Reload
-   retains that generation; a genuinely new acquisition remains locked.
+5. Mount S3, then lock the vault before expanding the Root. In legacy mode the
+   mounted generation still browses without another acquisition. With WP9 on
+   the opt-in path, the next finite Browser operation must pause new acquisition
+   and expose CredentialUnavailable, without a background unlock sheet.
+   Issued operations keep their original completion rule; follow the separate
+   WP9 checklist below for unlock and background calibration. Reload does not
+   bypass fresh acquisition on the new path.
    Separately edit Connection access and Mount scope. Keep the old projection
    marked “configuration changed”; wait without a gesture and require zero
    new HTTP/login work. The next gesture inside that Root activates only its
@@ -119,6 +123,80 @@ error; rebind capacity failure prevents old Open; capacity/revocation/changed-ro
 Open errors remain distinct. Repeat concurrent close/revoke and peer gesture/ACK
 with the process-shared scheduler. Commands waiting on core bookkeeping dispatch
 off the native UI thread. These are smoke instructions, not an acceptance record.
+
+## Storage Browser WP9 — S3 owner smoke pending
+
+This is a checklist, **not native acceptance**. Rust/loopback tests exercise the
+real core, NativeHttp and credential adapter with synthetic service/credential
+fixtures (B11/B15/B16/B24); they do not qualify an AWS account, compatible
+provider or the App/Worker pair. Record the exact commit, macOS version, build
+selection and pair identity when the owner performs this workflow. The default
+remains legacy; run a fresh process with `PRISENA_STORAGE_BROWSER=1 bun run dev`
+and no `PRISENA_STORAGE_BROWSER_LEGACY` to select WP9.
+
+Use disposable S3 data and a controlled test endpoint whose server log counts
+actual LIST requests/attempts and can delay a response or return 429/503 with
+Retry-After. Use synthetic saved credentials in an isolated master-password
+vault when checking lock; anonymous access cannot test vault gating. Do not
+publish credential/signature headers in acceptance evidence. Compatible HTTP
+test endpoints must echo `EncodingType=url`; their unknown ordering does not
+qualify the AWS StartAfter range profile. For ordered-range native acceptance,
+use a disposable general bucket in the selected AWS profile separately.
+
+1. Open a visible window in a large disposable prefix, leave other directories
+   expanded, and let several budget intervals pass without manually refreshing.
+   Modify names/metadata inside the observed window. Verify bounded updates,
+   stable focus/scroll/keyboard access, and honest partial/range coverage.
+   Record server LIST counts with one and then multiple interested windows.
+   Expect window-scaled work, subject to the shared four-acquisitions/minute
+   quota; do not infer a freshness SLA from the proposed 30/60/120 s cadence.
+   Browse forward, allow a background refresh, then advance past the cached
+   native page; require the original forward traversal to continue rather than
+   restarting the directory or substituting the refresh token (B16/B20).
+2. After a successful observation, lock the vault in Connections. The next
+   operation requiring saved credentials must retain rows with paused
+   CredentialUnavailable Status. Keep the view open through several intervals:
+   no repeated sheet and no new LIST may follow a denied acquisition. Unlock
+   explicitly through the native sheet; the unlock hint resumes eligible work
+   under quota without another browsing gesture. Repeat after deliberately
+   suppressing a recovery notification: budgeted fallback may recover later.
+   A lost hint is not proof that the service or permission has recovered (B11/B15).
+3. Delay an already dispatched LIST. Lock the vault, then release the response:
+   the result may complete under its frozen S3 rule. Repeat with credentials
+   naturally expiring while the response is held: later dispatch/retry must
+   fail, without retroactively recalling that dispatch. Repeat separately with
+   explicit previous-Revision revoke: the delayed result must not appear. Edit
+   access/scope in a separate run; require Rebinding/AwaitingActivation and no
+   new HTTP until an in-Root gesture, while an old Session keeps its original
+   Binding until independently revoked (B11/B24/B29).
+4. Delay connection establishment, then delay only LIST response headers/body
+   after establishment. Verify a bounded EndpointUnavailable failure for the
+   connector deadline, while a LIST may outlast the connect allowance within
+   its own request/Slice deadline. Close the Root during the delay and use a
+   second native Window: controls remain responsive and late rows do not
+   populate a retired observation (B12/B23).
+5. Return three consecutive 503/429 responses. Verify Throttled/backoff Status,
+   bounded attempts and a paused endpoint; another Connection must remain
+   usable. Restore the endpoint without emitting a recovery notification and
+   verify one eligible recovery probe followed by normal scheduling. Test
+   `Retry-After: 1`, a valid future HTTP date, an invalid header and a value
+   exceeding the proposed 60 s cap. Server timestamps must show bounded waits;
+   neither the header nor retries may extend the Slice. Revoke/close during a
+   retry wait and require no further attempt. Return 403 then restore permission
+   without notification: the independent low-frequency recheck can recover.
+   Return 401 separately: authentication remains paused, with an explicit
+   credential/retry action; do not claim automatic knowledge of recovery (B15).
+6. Exercise long names, invalid encoded names/raw non-UTF-8, malformed or
+   oversized/chunked responses, and a 500-entry native page consumed as ten
+   50-row UI windows. Require bounded refusal/omission reporting, complete raw
+   identity for representable names and real request counts. A compatible
+   endpoint with unknown order must disclose that later windows lack automatic
+   range recalibration; missing encoding echo must not silently alter names
+   or appear as an empty qualified directory (B16).
+
+Record failures and service/profile limitations separately from completed
+checks. D8 values remain “提议值，待 owner 复核”; owner native B20 and S3 service
+qualification remain pending until this workflow is actually executed.
 
 ## Delta/Iceberg ordinary local read-only verification — f985
 

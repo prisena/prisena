@@ -184,7 +184,7 @@ impl AccessFixture {
         .unwrap()
     }
 
-    fn revoke_original(&self) {
+    pub(super) fn edit_original(&self) -> String {
         let mut registry = self.registry.lock().unwrap();
         registry
             .apply(ConnectionChangeIntent::ReplaceConnectionAccess {
@@ -199,9 +199,14 @@ impl AccessFixture {
                 credential: CredentialChangeIntent::KeepCurrent,
             })
             .unwrap();
-        let current = registry.snapshot().connections[0]
+        registry.snapshot().connections[0]
             .connection_revision
-            .clone();
+            .clone()
+    }
+
+    pub(super) fn revoke_original(&self) {
+        let current = self.edit_original();
+        let mut registry = self.registry.lock().unwrap();
         registry.revoke_previous("connection", &current).unwrap();
     }
 }

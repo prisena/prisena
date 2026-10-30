@@ -42,9 +42,23 @@ pub(crate) struct AccessLeaseSource {
     acquisition: BrowserLeaseAcquisition,
     reacquire: ReacquireLease,
     clock: Arc<dyn BrowserClock>,
+    _pool_payment: Option<Box<dyn RetainedOwnership>>,
 }
 
 impl AccessLeaseSource {
+    pub(crate) fn retain_pool(mut self, payment: Box<dyn RetainedOwnership>) -> Self {
+        self._pool_payment = Some(payment);
+        self
+    }
+    pub(crate) fn initial(&self) -> Result<AcquiredLease, BrowserFailure> {
+        self.client
+            .authorize_browser_attempt()
+            .map_err(remote_failure)?;
+        Ok(AcquiredLease {
+            client: self.client.clone(),
+            generation: self.root_generation,
+        })
+    }
     /// D2's default. Transitional MountedRootGeneration is an explicit choice
     /// and is exposed verbatim for BrowserFreshness.lease_acquisition.
     pub fn new(
@@ -79,6 +93,7 @@ impl AccessLeaseSource {
             acquisition,
             reacquire,
             clock,
+            _pool_payment: None,
         })
     }
 }

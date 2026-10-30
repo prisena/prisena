@@ -229,6 +229,30 @@ impl Reservation {
             held.quarantined = held.exceeded;
         }
     }
+    /// S3 has actually joined and retired authority. Its idle token contains
+    /// separately owned memory only; do not retain fictitious I/O permits and
+    /// starve calibration when all Root slots contain forward checkpoints.
+    pub fn finish_memory_transfer(&self, live: LiveResources) {
+        let mut state = self
+            .0
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(held) = state.held.iter_mut().find(|held| held.id == self.0.id)
+            && !held.exceeded
+            && fits(live, held.resources)
+            && live.tasks == 0
+            && live.sockets == 0
+            && live.file_descriptors == 0
+            && live.permits == 0
+        {
+            held.resources = live;
+            held.class = None;
+            held.quarantined = false;
+        }
+    }
     pub fn resources(&self) -> LiveResources {
         let state = self
             .0

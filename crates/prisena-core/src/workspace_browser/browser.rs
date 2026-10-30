@@ -1,7 +1,9 @@
 //! Unwired native coordinator. All directory commits and commands require
 //! `&mut StorageBrowser`; asynchronous Drivers only send owned messages.
 mod recognition;
+mod s3_refresh;
 pub(crate) use recognition::EntryWitness;
+use s3_refresh::S3Refresh;
 
 use super::authority::{Authority, add_cost};
 use super::contract::*;
@@ -48,7 +50,7 @@ struct Pending<C> {
 }
 struct Continuation<C> {
     value: C,
-    _payment: Reservation,
+    _payment: Option<Reservation>,
 }
 struct Lease<D: NamespaceDriver> {
     owner: NativeOwner,
@@ -68,6 +70,8 @@ struct Lease<D: NamespaceDriver> {
     deferred: Option<(OperationPurpose, bool)>,
     running: Option<Running<D>>,
     continuation: Option<Continuation<D::Continuation>>,
+    s3_refresh: Option<S3Refresh<D::Continuation>>,
+    last_calibration: Option<BrowserCalibration>,
     window_anchor: Option<BrowserDisplayId>,
     window_after: Option<BrowserDisplayId>,
     parent: Option<(BrowserLeaseId, BrowserDisplayId)>,
@@ -584,6 +588,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 deferred: None,
                 running: None,
                 continuation: None,
+                s3_refresh: None,
+                last_calibration: None,
                 window_anchor: None,
                 window_after: None,
                 parent: match &request.directory {
@@ -787,7 +793,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     query: lease.query.clone(),
                     capability_epoch: lease.traits.epoch,
                     baseline_cut: NativeObservationSequence(cut),
-                    scope: NativeScope::Directory,
+                    scope: lease
+                        .s3_refresh
+                        .as_ref()
+                        .map_or(NativeScope::Directory, |r| r.scope.clone()),
                 },
                 &lease.projection,
             )?;
@@ -799,13 +808,23 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             pass_id,
         );
         let (limits, cleanup) = self.policy.source_limits(lease.traits.endpoint);
+        let scheduling_class =
+            if lease.s3_refresh.is_some() && lease.interest == BrowserInterest::ForegroundDirect {
+                BrowserInterest::VisibleDirectory
+            } else {
+                lease.interest
+            };
         let mut request = PreparationRequest {
             id,
             owner: lease.owner.clone(),
             pass: pass_id,
             binding: lease.traits.binding.clone(),
             directory: lease.projection.directory.clone(),
-            scope: NativeScope::Directory,
+            scope: lease
+                .reconcile
+                .pass
+                .as_ref()
+                .map_or(NativeScope::Directory, |p| p.scope.clone()),
             query: lease.query.clone(),
             purpose,
             limits,
@@ -814,10 +833,15 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             policy_epoch: self.policy.epoch,
             completion_rule: lease.traits.completion_rule,
             acquisition: lease.acquisition,
-            scheduling_class: lease.interest,
+            scheduling_class,
             reservation_deadline: after(self.clock.now(), limits.wall),
         };
-        let resources = if !probing && lease.continuation.is_some() {
+        let resources = if !probing
+            && lease
+                .continuation
+                .as_ref()
+                .is_some_and(|c| c._payment.is_some())
+        {
             LiveResources::default()
         } else {
             LiveResources {
@@ -829,7 +853,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             }
         };
         self.scheduler
-            .enqueue(id, account, lease.interest, resources, self.clock.now())?;
+            .enqueue(id, account, scheduling_class, resources, self.clock.now())?;
         let mut previous_payment = None;
         let work = if probing {
             let probe_batch = lease
@@ -844,10 +868,15 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             request.purpose = OperationPurpose::Probe;
             NamespaceWork::Probes(batch)
         } else if let Some(continuation) = lease.continuation.take() {
-            previous_payment = Some(continuation._payment);
+            previous_payment = continuation._payment;
             NamespaceWork::Enumerate(EnumerationStart::Continuation(continuation.value))
         } else {
-            NamespaceWork::Enumerate(EnumerationStart::Beginning)
+            NamespaceWork::Enumerate(match &request.scope {
+                NativeScope::KeyRange {
+                    after: Some(key), ..
+                } => EnumerationStart::StartAfter(key.clone()),
+                _ => EnumerationStart::Beginning,
+            })
         };
         lease.pending = Some(Pending {
             request,
@@ -868,6 +897,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     fn source_available(&self, i: usize) -> bool {
         let lease = &self.leases[i];
         lease.continuation.is_some()
+            || lease
+                .s3_refresh
+                .as_ref()
+                .is_some_and(|r| r.continuation.is_some())
             || (lease.reconcile.pass.is_some()
                 && (lease.pending.is_some() || lease.running.is_some()))
     }
@@ -892,6 +925,12 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             )
             .saturating_add(lease.projection.retained_bytes() as u64)
             .saturating_add(lease.reconcile.retained_bytes() as u64)
+            .saturating_add(
+                lease
+                    .s3_refresh
+                    .as_ref()
+                    .map_or(0, |r| r.reconcile.retained_bytes()) as u64,
+            )
             .saturating_add(lease.delivery.retained_bytes() as u64)
             .saturating_add(additional as u64);
         lease._payment.grow_bytes(bytes)
@@ -974,7 +1013,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             coverage: lease.reconcile.coverage.clone(),
             freshness: BrowserFreshness {
                 state: freshness,
-                last_calibration: None,
+                last_calibration: lease.last_calibration.clone(),
                 lease_acquisition: lease.acquisition,
                 calibration_mode: lease.calibration,
             },
@@ -1085,6 +1124,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             running.stop(reason, &self.authority);
         }
         lease.continuation = None;
+        lease.s3_refresh = None;
+        lease.last_calibration = None;
         lease.deferred = None;
     }
     fn release_at(&mut self, i: usize, reason: StopReason) {
@@ -1254,7 +1295,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 .recovery_interval(error, lease.recovery_failures, lease.interest)
         } else {
             lease.recovery_failures = 0;
-            self.policy.calibration_interval(lease.interest)
+            if matches!(
+                lease.traits.endpoint,
+                EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+            ) {
+                super::driver::s3::refresh::interval(self.policy, lease.interest)
+            } else {
+                self.policy.calibration_interval(lease.interest)
+            }
         };
         lease.next_due = after(self.clock.now(), delay);
         lease.recovery_not_before = if lease.pause.is_some() {
@@ -1492,6 +1540,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 );
                             }
                             self.leases[i].pause = Some(error.failure);
+                            self.restore_s3_refresh(i);
                             self.schedule_next(i);
                             running.terminal_received = true;
                         }
@@ -1582,7 +1631,17 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             {
                                 self.leases[i].continuation = Some(Continuation {
                                     value,
-                                    _payment: running.payment.clone(),
+                                    // S3 tokens own separately paid memory, no
+                                    // socket/task/dispatch permit. The next
+                                    // Slice obtains its own full reservation.
+                                    _payment: if matches!(
+                                        self.leases[i].traits.endpoint,
+                                        EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+                                    ) {
+                                        None
+                                    } else {
+                                        Some(running.payment.clone())
+                                    },
                                 });
                             }
                             if result.continuation.is_some() {
@@ -1596,6 +1655,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
 
                             running.observation_transferred = result.settlement.facts.resources
                                 == ResourceSettlement::TransferredToObservation;
+                            if running.observation_transferred
+                                && matches!(
+                                    self.leases[i].traits.endpoint,
+                                    EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+                                )
+                            {
+                                running.transferred_live = Some(result.settlement.facts.live);
+                            }
                             if !running.payment.observe_live(result.settlement.facts.live) {
                                 self.leases[i].pause =
                                     Some(limited(BrowserLimitReason::ResourceCapacity));
@@ -1607,6 +1674,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             self.reaper
                                 .settle(running.payment.clone(), result.settlement);
                             running.terminal_received = true;
+                            self.restore_s3_refresh(i);
                             self.schedule_next(i);
                         }
                     }
@@ -1619,7 +1687,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                         running.state = OperationState::Quarantined;
                         self.leases[i].running = Some(running);
                     } else if running.observation_transferred {
-                        running.payment.finish_transfer();
+                        if let Some(live) = running.transferred_live {
+                            running.payment.finish_memory_transfer(live);
+                        } else {
+                            running.payment.finish_transfer();
+                        }
                     }
                 } else {
                     self.leases[i].running = Some(running);
@@ -1686,15 +1758,23 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     lease.reconcile.coverage.progress,
                     BrowserProgress::Available
                 );
-                if let Err(error) = self.queue(
-                    i,
-                    if limited {
-                        OperationPurpose::RequalifyLimitedScope
-                    } else {
-                        OperationPurpose::Reconcile
-                    },
-                    limited,
+                let queued = if matches!(
+                    lease.traits.endpoint,
+                    EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
                 ) {
+                    self.queue_s3_refresh(i)
+                } else {
+                    self.queue(
+                        i,
+                        if limited {
+                            OperationPurpose::RequalifyLimitedScope
+                        } else {
+                            OperationPurpose::Reconcile
+                        },
+                        limited,
+                    )
+                };
+                if let Err(error) = queued {
                     self.leases[i].pause = Some(error);
                     self.schedule_next(i);
                 }
@@ -1718,6 +1798,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 .ok_or_else(|| failure(BrowserErrorCode::Cancelled))?;
             if self.clock.now() >= pending.request.reservation_deadline {
                 self.leases[i].pause = Some(failure(BrowserErrorCode::OperationExpired));
+                self.restore_s3_refresh(i);
+                self.schedule_next(i);
                 continue;
             }
             let admission = self
@@ -1749,6 +1831,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                         self.clock.now(),
                     );
                 }
+                self.restore_s3_refresh(i);
                 continue;
             }
             // A sequential continuation transfers the original Pass reservation;
@@ -2084,6 +2167,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     lease.projection.change_capability(traits.epoch);
                     lease.traits = traits;
                     lease.continuation = None;
+                    lease.s3_refresh = None;
+                    lease.last_calibration = None;
                     lease.reconcile.capability_changed();
                 }
             }

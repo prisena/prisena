@@ -268,6 +268,59 @@ Deletion persists deny/cleanup obligations, removes Mounts, unbinds matching
 Roots and rejects late sheet/discovery/read completions across Windows. It leaves
 Tabs and already-delivered evidence visible, without preserving live access.
 
+## Opt-in Storage Browser window refresh (WP9)
+
+The process-frozen `PRISENA_STORAGE_BROWSER=1` path now enables budgeted S3
+calibration while the Root is activated. Legacy remains the default; the
+presence of `PRISENA_STORAGE_BROWSER_LEGACY` overrides opt-in. Legacy discovery
+continues to retain its mounted AccessLease. No Session/Run source or default
+build selection changes.
+
+On the new path, **every finite S3 operation reacquires through the original
+Binding** (`FreshPerOperation`, owner D2), including background calibration and
+forward continuation. It never refreshes a running Slice's Generation or
+retargets it through mutable Connection settings. Only the HTTP/TLS pool is
+reused. Background acquisition does not call an unlock sheet: a locked/missing
+credential yields CredentialUnavailable and a paused Status retaining old rows.
+Unlock notifications reread native vault state and wake paused interests under
+the existing shared acquisition quota. If that notification is absent, budgeted
+retry can still recover. Lock stops new acquisition only; issued material and
+in-flight S3 dispatches retain their frozen completion rule. Natural expiry
+prevents later dispatch/retry; explicit revoke independently refuses late
+results. Connection/Mount edits still rebind the Browser and await an in-Root
+gesture, without revoking old Session bindings.
+
+AWS general-bucket refresh re-lists the current window's native key range with
+StartAfter, preserving the user's separate forward Pass/token. One refresh
+admits one logical LIST, up to the existing three attempts, and at most one
+500-entry native page, independently of UI demand. Visible work has priority;
+expanded/background interests retain scheduler fairness. Completed scope/time
+is disclosed through the existing `lastCalibration`; a partial response is not
+whole-directory or snapshot evidence. Unqualified compatible endpoints have
+Unknown ordering/consistency: only bounded prefix positives can refresh, with
+no claim to recalibrate arbitrary later windows. Missing `EncodingType=url`
+still fails closed rather than changing object names.
+
+Connection-Revision-scoped EndpointHealth pauses new operations after consecutive
+endpoint/throttle failures and admits one bounded recovery probe after backoff.
+429/503 honor bounded Retry-After delay seconds or HTTP dates along with jitter;
+a delay cannot extend the frozen Slice. Authentication rejection pauses rather
+than automatically retrying. Permission recovery has a low-frequency budgeted
+recheck even without a notification. Where automatic probes are forbidden,
+Status retains the recovery action: Prisena cannot automatically know that
+authentication or an unsupported endpoint profile has recovered.
+
+The S3 cadence/circuit numbers are **D8 proposals pending owner review**; their
+baseline, limits and loopback measurements live in
+[Architecture](ARCHITECTURE.md#s3-d8-proposals-and-test-environment-measurement).
+The native HTTP streaming path rejects/bounds names, collections and response
+growth before application allocations, and separately counts real attempts,
+native batches and UI windows. As qualified by ADR-0238, its metered input is
+delivered body bytes, including late chunks, not socket/TLS/header input. No
+hard network-byte or allocation/RSS claim follows. Library/loopback evidence
+does not complete the owner's pending
+[native smoke](LOCAL_ACCEPTANCE.md#storage-browser-wp9--s3-owner-smoke-pending).
+
 ## Window, command and discovery contract
 
 Commands derive the caller's Window from the trusted native label. Renderers
@@ -311,12 +364,12 @@ policy version 3: page size 1..=500, response acceptance at most 8 MiB, native
 continuation token at most 2048 bytes, object key at most 1024 bytes, 10000 parsed
 bucket candidates and 20000 parsed list items. Connect timeout is 10 s, each
 request attempt 30 s and a logical request has at most three attempts. The
-current retry loop handles transport failure, throttling and server error with
+legacy retry loop handles transport failure, throttling and server error with
 bounded attempts; it does not implement the archived jitter/Retry-After controller.
 Host summaries report cache counters as zero because this Host holds no cache.
 
-These are response/protocol acceptance bounds, not proof of a peak allocation
-ceiling: the current discovery client collects a response before testing its
+These legacy response/protocol acceptance bounds are not proof of a peak allocation
+ceiling: the legacy discovery client collects a response before testing its
 body length. Earlier streaming-parser/transport evidence belongs to its archived
 implementation. Restoring or extending stronger guarantees requires current-path
 implementation and tests, not reusing that old result.

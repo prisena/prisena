@@ -6,6 +6,26 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Enable WP9 S3 window calibration only on the opt-in Storage Browser path.
+  Preserve forward Passes/tokens while refreshing the current ordered range;
+  use FreshPerOperation original-Binding leases, credential-paused Status and
+  an unlock wake hint without background sheets. Add shared endpoint health,
+  bounded Retry-After/jitter and independent expiry/edit/revoke fences. Release
+  idle S3 checkpoints' I/O slots only after actual runner join/authority
+  retirement, retaining their memory payment. D8 **proposals pending owner
+  review**: one LIST / three attempts / 500 native entries / two handoffs uses
+  the WP5 page/attempt baseline; cadence floors 30/60/120 s derive from the
+  existing four acquisitions per Binding per minute. Circuit threshold three,
+  2.5–5 s initial equal jitter to the existing 60 s cap, 256 health records
+  and 128-byte Retry-After parsing reuse existing attempt/calibration/directory/
+  reference envelopes. Bound the new browser pool to one idle connection and
+  retain a separate Root FD/socket reservation, using WP5's keep-alive baseline.
+  Loopback measurement observes 1/2/4 refresh requests
+  for 1/2/4 windows with either 1,000 or 50,000 keys; this is test-environment
+  evidence, not native acceptance or an SLA. Compatible endpoints with unknown
+  order retain only bounded prefix calibration. Legacy/default selection,
+  transport-byte exception, dependencies and HDFS policy remain unchanged.
+
 - Add the opt-in WP7 Local/S3 Storage Browser adapter with native owner/document
   retirement, per-lease Channels, receipt-confirmed deferred preparation,
   registry rebinding, paid recognition and shared descriptor-relative Browser

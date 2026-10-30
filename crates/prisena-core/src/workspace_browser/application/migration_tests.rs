@@ -699,6 +699,101 @@ async fn b24_connection_edit_and_session_revoke_are_distinct() {
     assert!(!lease.admit_completion());
 }
 
+#[tokio::test]
+async fn wp9_lazy_pool_capacity_allows_four_fresh_observations_and_retires_with_the_root() {
+    let server = FakeS3::new(1, false).await;
+    let (_settings, authority, lease, _) = access(&server.endpoint).await;
+    let authority = Arc::new(Mutex::new(authority));
+    let acquisitions = Arc::new(AtomicUsize::new(0));
+    let reacquire: super::super::driver::s3::access::ReacquireLease = Arc::new({
+        let acquisitions = acquisitions.clone();
+        move |intent| {
+            acquisitions.fetch_add(1, Ordering::AcqRel);
+            let resolution = authority.lock().unwrap().begin_reacquire_session(intent);
+            Box::pin(async move {
+                let map = |_| failure(BrowserErrorCode::CredentialUnavailable);
+                resolution.map_err(map)?.resolve().await.map_err(map)
+            })
+        }
+    });
+    let browser = service();
+    let document = browser.document();
+    browser.select_root(&document, "root-test").unwrap();
+    browser
+        .install_s3_checked(
+            &document,
+            "root-test",
+            lease,
+            browser.preparation_version(),
+            None,
+            Some(reacquire),
+        )
+        .unwrap();
+    assert_eq!(
+        browser.runtime.scheduler.usage().sockets,
+        1,
+        "reserved capacity before any client/I/O"
+    );
+    assert_eq!(acquisitions.load(Ordering::Acquire), 0);
+    let (sink, events) = collector();
+    for sequence in 1..=4 {
+        assert!(matches!(
+            outcome(browser.command(
+                &document,
+                BrowserCommandKind::Observe,
+                &observe(sequence),
+                Some(sink.clone()),
+                Ok(())
+            )),
+            BrowserReceiptOutcome::Observed { .. }
+        ));
+    }
+    let mut sequence = 5;
+    let mut received = 0;
+    let mut populated = std::collections::BTreeSet::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while populated.len() < 4 {
+            browser.pump();
+            let sent = events.lock().unwrap()[received..].to_vec();
+            received += sent.len();
+            for event in sent {
+                assert!(paused(&event).is_none(), "{:?}", paused(&event));
+                let ack = match &event.body {
+                    BrowserEventBody::Snapshot { snapshot: BrowserSnapshot::Complete { window } } => {
+                        if !window.entries.is_empty() { populated.insert(event.lease.0.clone()); }
+                        true
+                    },
+                    BrowserEventBody::Patch { patch } => {
+                        if !patch.upserts.is_empty() { populated.insert(event.lease.0.clone()); }
+                        true
+                    },
+                    BrowserEventBody::Snapshot { snapshot: BrowserSnapshot::End { .. } } => true,
+                    BrowserEventBody::Status { status } => status.committed_view.is_some(),
+                    _ => false,
+                };
+                if ack {
+                    browser.command(&document, BrowserCommandKind::Ack, &serde_json::json!({
+                        "requestSequence":sequence,"view":{"lease":event.lease,"epoch":event.epoch},"sequence":event.sequence
+                    }), None, Ok(()));
+                    sequence += 1;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(acquisitions.load(Ordering::Acquire), 4);
+    assert_eq!(server.requests.load(Ordering::Acquire), 4);
+    browser.remove_root("root-test");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while browser.runtime.scheduler.usage().sockets != 0 {
+            browser.runtime.scheduler.collect_retired();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 fn first_selection(
     browser: &ApplicationBrowser,
     document: &BrowserDocument,
@@ -946,8 +1041,27 @@ struct MountedRegistry {
     connection: ConnectionProjection,
     acquisitions: Arc<AtomicUsize>,
     revision_override: Arc<Mutex<Option<String>>>,
+    authority: Arc<Mutex<ConnectionAuthority>>,
+    locked: bool,
 }
 impl BrowserMountAccess for MountedRegistry {
+    async fn reacquire(
+        &self,
+        intent: crate::connection_registry::SessionAccessIntent,
+    ) -> Result<AccessLease, ConnectionAuthorityError> {
+        self.acquisitions.fetch_add(1, Ordering::AcqRel);
+        if self.locked {
+            return Err(ConnectionAuthorityError::CredentialResolutionUnavailable {
+                availability: ConnectionAvailability::Locked,
+            });
+        }
+        let resolution = self
+            .authority
+            .lock()
+            .unwrap()
+            .begin_reacquire_session(intent)?;
+        resolution.resolve().await
+    }
     async fn configuration(
         &self,
         mount: &str,
@@ -968,7 +1082,7 @@ impl BrowserMountAccess for MountedRegistry {
 }
 
 #[tokio::test]
-async fn cr2_original_mount_lease_survives_vault_lock_and_preparation_is_deferred() {
+async fn wp9_original_mount_lease_survives_lock_but_new_browser_acquisition_pauses() {
     let server = FakeS3::new(1, false).await;
     let (_settings, authority, lease, facts) = access(&server.endpoint).await;
     let snapshot = authority.snapshot();
@@ -977,6 +1091,8 @@ async fn cr2_original_mount_lease_survives_vault_lock_and_preparation_is_deferre
         connection: snapshot.connections[0].clone(),
         acquisitions: Arc::new(AtomicUsize::new(0)),
         revision_override: Arc::new(Mutex::new(None)),
+        authority: Arc::new(Mutex::new(authority)),
+        locked: true,
     };
     let process = Arc::new(crate::ProcessWorkbenchRuntime::default());
     let workbench = Arc::new(process.create_workbench("cr2-mounted-window").unwrap());
@@ -1030,15 +1146,26 @@ async fn cr2_original_mount_lease_survives_vault_lock_and_preparation_is_deferre
     }
     assert_eq!(server.requests.load(Ordering::Acquire), 0);
     browser.confirm_receipt(&document, &view).unwrap();
+    let mut acknowledged = 0;
+    let mut sequence = 2;
     tokio::time::timeout(browser.acquisition_timeout(), async {
-        while server.requests.load(Ordering::Acquire) == 0 {
+        while !events.lock().unwrap().iter().any(|event| paused(event) == Some(BrowserErrorCode::CredentialUnavailable)) {
             browser.pump();
+            let sent = events.lock().unwrap()[acknowledged..].to_vec();
+            acknowledged += sent.len();
+            for event in sent {
+                if matches!(event.body, BrowserEventBody::Snapshot { snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::End { .. } } | BrowserEventBody::Patch { .. }) {
+                    browser.command(&document, BrowserCommandKind::Ack, &serde_json::json!({"requestSequence":sequence,"view":{"lease":event.lease,"epoch":event.epoch},"sequence":event.sequence}), None, Ok(()));
+                    sequence += 1;
+                }
+            }
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     })
     .await
     .unwrap();
-    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 0);
+    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 1);
+    assert_eq!(server.requests.load(Ordering::Acquire), 0);
     assert!(!events.lock().unwrap().is_empty());
     browser.replace_document();
     let document = browser.document();
@@ -1047,7 +1174,7 @@ async fn cr2_original_mount_lease_survives_vault_lock_and_preparation_is_deferre
         .prepare_source(workbench, document, root.root_id, false, &registry, &permit)
         .await
         .unwrap();
-    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 0);
+    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 1);
     // A registry event can be delayed: every paid prepare still checks the
     // current native binding before reusing an already issued generation.
     *registry.revision_override.lock().unwrap() = Some("native-edited-revision".into());
@@ -1072,7 +1199,7 @@ async fn cr2_original_mount_lease_survives_vault_lock_and_preparation_is_deferre
     .await
     .unwrap();
     assert_eq!(server.requests.load(Ordering::Acquire), count);
-    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 0);
+    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 1);
     assert!(
         lease.authorize_request().is_ok(),
         "browser editing does not revoke the original lease"
@@ -1580,6 +1707,8 @@ async fn review_cancel_preparation_does_not_wedge_installed_s3() {
         connection: snapshot.connections[0].clone(),
         acquisitions: Arc::new(AtomicUsize::new(0)),
         revision_override: Arc::new(Mutex::new(None)),
+        authority: Arc::new(Mutex::new(authority)),
+        locked: false,
     };
     let process = Arc::new(crate::ProcessWorkbenchRuntime::default());
     let workbench = Arc::new(process.create_workbench("review-cancel-window").unwrap());
@@ -1695,6 +1824,8 @@ async fn review_cancel_control_without_timeout_dispatches() {
         connection: snapshot.connections[0].clone(),
         acquisitions: Arc::new(AtomicUsize::new(0)),
         revision_override: Arc::new(Mutex::new(None)),
+        authority: Arc::new(Mutex::new(authority)),
+        locked: false,
     };
     let process = Arc::new(crate::ProcessWorkbenchRuntime::default());
     let workbench = Arc::new(process.create_workbench("review-cancel-control").unwrap());
@@ -1741,6 +1872,8 @@ async fn review_cancel_control_without_timeout_dispatches() {
         .await
         .unwrap();
     drop(permit);
+    // Native vault lock hints cannot gate an anonymous S3 Binding.
+    browser.credentials_locked();
     let mut request = observe(1);
     request["root"] = serde_json::json!(root.root_id);
     let (sink, events) = collector();

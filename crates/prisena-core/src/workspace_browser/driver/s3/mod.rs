@@ -3,6 +3,7 @@
 
 pub(crate) mod access;
 mod funding;
+pub(crate) mod refresh;
 pub(crate) mod transport;
 mod xml;
 
@@ -17,6 +18,7 @@ use crate::remote_discovery::{
 use crate::workspace_browser::{contract::*, wire::*};
 use access::{AcquiredLease, remote_failure};
 use funding::Paid;
+use refresh::{EndpointHealth, HealthPermit};
 use std::sync::{
     Arc,
     atomic::{AtomicU8, Ordering},
@@ -52,6 +54,8 @@ pub(crate) struct S3Policy {
     pub native_page_entries: usize,
     pub capability_epoch: CapabilityEpoch,
     pub policy_epoch: PolicyEpoch,
+    pub backoff_max: Duration,
+    pub health_capacity: usize,
 }
 
 impl S3Policy {
@@ -79,6 +83,8 @@ impl S3Policy {
                 .min(1000),
             capability_epoch,
             policy_epoch: policy.epoch,
+            backoff_max: policy.calibration.backoff_max,
+            health_capacity: policy.projection.directories.count,
         };
         result.validate()?;
         Ok(result)
@@ -100,6 +106,8 @@ impl S3Policy {
 
     fn validate(self) -> Result<(), BrowserFailure> {
         if self.native_page_entries == 0
+            || self.backoff_max.is_zero()
+            || self.health_capacity == 0
             || self.native_page_entries > 1000
             || self.input.collection_items < self.native_page_entries
             || self.input.body_bytes == 0
@@ -123,6 +131,7 @@ impl S3Policy {
 struct StopState {
     operation: OperationId,
     reason: AtomicU8,
+    wake: tokio::sync::Notify,
 }
 
 #[derive(Clone)]
@@ -171,6 +180,7 @@ impl StopHandle for S3Stop {
                     _ => None,
                 }
             });
+        self.0.wake.notify_waiters();
     }
 }
 
@@ -182,6 +192,7 @@ pub(crate) struct S3Driver<L, T = NativeHttp> {
     policy: S3Policy,
     clock: Arc<dyn BrowserClock>,
     reserve: Reserve,
+    health: Arc<EndpointHealth>,
 }
 
 /// Move-only, no Debug/serde. Private fields freeze prepare/begin correlation.
@@ -193,6 +204,7 @@ pub(crate) struct S3Grant {
     stop: S3Stop,
     paid: Paid,
     checkpoint_bound: usize,
+    health: HealthPermit,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -273,6 +285,7 @@ pub(crate) struct S3Accounting {
 }
 
 pub(crate) struct S3Operation<T> {
+    health: HealthPermit,
     idle_deadline: Option<Tick>,
     slice: OperationSlice,
     client: Arc<S3DiscoveryClient>,
@@ -339,7 +352,13 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
             policy,
             clock,
             reserve,
+            health: EndpointHealth::unshared(policy.backoff_max),
         })
+    }
+
+    pub fn share_endpoint_health(mut self) -> Result<Self, BrowserFailure> {
+        self.health = EndpointHealth::shared(self.source.binding(), self.policy, &self.reserve)?;
+        Ok(self)
     }
 
     pub fn lease_acquisition(&self) -> BrowserLeaseAcquisition {
@@ -374,6 +393,10 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
         &self,
         request: &mut PreparationRequest,
     ) -> Result<(), BrowserFailure> {
+        if request.purpose == OperationPurpose::Reconcile {
+            refresh::fit_refresh(request, self.policy.native_page_entries);
+            return self.reservation(request).map(|_| ());
+        }
         let original = request.limits;
         let mut low = 1;
         let mut high = original
@@ -672,6 +695,7 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
         S3Stop(Arc::new(StopState {
             operation,
             reason: AtomicU8::new(0),
+            wake: tokio::sync::Notify::new(),
         }))
     }
 
@@ -691,6 +715,7 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
                 return Err(failure(BrowserErrorCode::OperationExpired));
             }
             stop.check()?;
+            let health = self.health.admit(request.id, self.clock.now())?;
             if self.source.acquisition() == BrowserLeaseAcquisition::FreshPerOperation {
                 cost.authentications = 1;
             }
@@ -714,11 +739,11 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
                 .client
                 .authorize_browser_attempt()
                 .map_err(remote_failure)?;
-            Ok((started_at, lease, paid, checkpoint_bound))
+            Ok((started_at, lease, paid, checkpoint_bound, health))
         }
         .await;
         match result {
-            Ok((started_at, lease, paid, checkpoint_bound)) => Ok(Prepared {
+            Ok((started_at, lease, paid, checkpoint_bound, health)) => Ok(Prepared {
                 generation: Some(lease.generation),
                 started_at,
                 grant: S3Grant {
@@ -729,6 +754,7 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
                     stop,
                     paid: paid.clone(),
                     checkpoint_bound,
+                    health,
                 },
                 request,
                 reservations: Box::new(paid),
@@ -820,6 +846,7 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
             _ => (None, None, None, None, OmissionCounts::default()),
         };
         Ok(S3Operation {
+            health: grant.health,
             slice,
             client: grant.lease.client,
             transport: Arc::clone(&self.transport),
@@ -955,6 +982,7 @@ impl<T: HttpTransport> S3Operation<T> {
         let mut attempts = 0;
         loop {
             self.live()?;
+            self.health.check_dispatch(self.clock.now())?;
             let remaining_entries = self
                 .slice
                 .limits
@@ -1010,6 +1038,7 @@ impl<T: HttpTransport> S3Operation<T> {
                 },
             )?;
             let mut cost = WorkCost::default();
+            let mut retry_after = None;
             let mut sink = AttemptBody {
                 parser: Some(parser),
                 bytes: 0,
@@ -1019,6 +1048,7 @@ impl<T: HttpTransport> S3Operation<T> {
                 client: &self.client,
             };
             let dispatch = self.live().and_then(|()| {
+                self.health.check_dispatch(self.clock.now())?;
                 self.client
                     .authorize_browser_attempt()
                     .map_err(remote_failure)
@@ -1039,6 +1069,11 @@ impl<T: HttpTransport> S3Operation<T> {
                 match self.transport.execute(&self.client, request).await {
                     Err(error) => Err(error),
                     Ok(mut response) => {
+                        if matches!(response.status, 429 | 503) {
+                            retry_after = response
+                                .retry_after
+                                .map(|delay| delay.min(self.policy.backoff_max));
+                        }
                         if response.status != 200 {
                             sink.parser = None;
                         }
@@ -1156,6 +1191,7 @@ impl<T: HttpTransport> S3Operation<T> {
             }
             match result {
                 Ok(page) => {
+                    self.health.health.success();
                     return Ok((
                         page,
                         evidence.ok_or_else(|| failure(BrowserErrorCode::Revoked))?,
@@ -1168,11 +1204,34 @@ impl<T: HttpTransport> S3Operation<T> {
                             BrowserErrorCode::EndpointUnavailable | BrowserErrorCode::Throttled
                         ) =>
                 {
+                    self.health
+                        .health
+                        .failed(&error, self.clock.now(), retry_after);
                     // Bounded jitter affects timing only, never source/order
                     // decisions or the frozen operation deadline.
-                    tokio::time::sleep(retry_delay(attempts)?).await;
+                    let delay = retry_delay(attempts)?.max(retry_after.unwrap_or_default());
+                    if delay
+                        >= Duration::from_millis(
+                            self.slice.deadline.0.saturating_sub(self.clock.now().0),
+                        )
+                    {
+                        return Err(error);
+                    }
+                    // Only the timer is cancel-safe; never drop an HTTP future
+                    // or a pending credential acquisition to implement Stop.
+                    let wake = self.stop.0.wake.notified();
+                    self.stop.check()?;
+                    tokio::select! {
+                        () = tokio::time::sleep(delay) => {},
+                        () = wake => { self.stop.check()?; }
+                    }
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    self.health
+                        .health
+                        .failed(&error, self.clock.now(), retry_after);
+                    return Err(error);
+                }
             }
         }
     }
@@ -1209,14 +1268,9 @@ impl<T: HttpTransport> S3Operation<T> {
 }
 
 fn retry_delay(attempt: u32) -> Result<Duration, BrowserFailure> {
-    let mut sample = [0_u8; 8];
-    getrandom::fill(&mut sample).map_err(|_| failure(BrowserErrorCode::EndpointUnavailable))?;
     let ceiling = 150 * u64::from(attempt.min(REQUEST_ATTEMPTS));
     // Equal jitter keeps a nonzero floor while breaking synchronized retries.
-    let floor = ceiling / 2;
-    Ok(Duration::from_millis(
-        floor + u64::from_le_bytes(sample) % (ceiling - floor + 1),
-    ))
+    refresh::jitter(Duration::from_millis(ceiling))
 }
 
 fn add_omissions(total: &mut OmissionCounts, next: OmissionCounts) {

@@ -1417,6 +1417,15 @@ fn browser_refusal(
 impl prisena_core::workspace_browser::application::BrowserMountAccess
     for connection_runtime::ApplicationRegistryState
 {
+    async fn reacquire(
+        &self,
+        intent: prisena_core::connection_registry::SessionAccessIntent,
+    ) -> Result<
+        prisena_core::connection_registry::AccessLease,
+        prisena_core::connection_registry::ConnectionAuthorityError,
+    > {
+        self.reacquire_access_lease(intent).await
+    }
     async fn configuration(
         &self,
         mount: &str,
@@ -1438,7 +1447,7 @@ impl prisena_core::workspace_browser::application::BrowserMountAccess
         prisena_core::connection_registry::AccessLease,
         prisena_core::connection_registry::ConnectionAuthorityError,
     > {
-        self.acquire_access_lease(intent).await
+        self.acquire_browser_access_lease(intent).await
     }
 }
 
@@ -2299,6 +2308,15 @@ pub fn run() {
             connection_runtime::install_application_registry(app);
             if prisena_core::workspace_browser::application::enabled() {
                 use tauri::Listener;
+                let resume_host = setup_host.clone();
+                remote_roots::install_browser_vault_resume(app, move || {
+                    resume_host
+                        .inner
+                        .windows
+                        .lock()
+                        .map(|windows| windows.workbenches.values().cloned().collect::<Vec<_>>())
+                        .unwrap_or_default()
+                });
                 let app_handle = app.handle().clone();
                 let host = setup_host.clone();
                 app.listen("prisena://connection-registry/changed", move |_| {
