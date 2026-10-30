@@ -193,6 +193,10 @@ impl Injector {
         self.push(matcher, injections, Some(1));
     }
 
+    #[allow(
+        dead_code,
+        reason = "Bounded repeat scripting for other Driver harness cohorts"
+    )]
     pub(crate) fn times(&self, matcher: PointMatch, count: u32, injections: Vec<Injection>) {
         self.push(matcher, injections, Some(count));
     }

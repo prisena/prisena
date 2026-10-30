@@ -67,7 +67,7 @@ pub(crate) struct RunAccounts<'a> {
 
 /// A batch as the core received it; its payment owner was released after
 /// recording, as a consuming core would.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct DeliveredBatch {
     pub entries: Vec<NativeEntry>,
     pub scope: NativeScope,

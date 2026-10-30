@@ -255,6 +255,7 @@ pub(crate) struct SimOwnership {
 }
 
 impl SimOwnership {
+    #[allow(dead_code, reason = "Ownership correlation diagnostic")]
     pub(crate) fn id(&self) -> u64 {
         self.id
     }
@@ -281,6 +282,7 @@ pub(crate) struct SimTask {
 }
 
 impl SimTask {
+    #[allow(dead_code, reason = "Ownership correlation diagnostic")]
     pub(crate) fn id(&self) -> u64 {
         self.id
     }

@@ -65,7 +65,8 @@ pub(crate) struct BrowserFootprint {
 /// Commands take wire roots and return the receipt a Host facade would;
 /// `owner` is the native calling context (Window and document epoch), never
 /// request data. The browser shares the harness `SimEnv` (clock, credentials,
-/// ledger, injector, authority double) and the Drivers it was built with.
+/// ledger, injector) and the Drivers it was built with. The real-core adapter
+/// uses its own authority; `SimAuthority` remains the isolated Driver harness.
 pub(crate) trait BrowserUnderTest {
     fn env(&self) -> &SimEnv;
     fn observe(
@@ -323,6 +324,7 @@ impl SimWebView {
         self.committed
     }
 
+    #[allow(dead_code, reason = "Reference-consumer diagnostic API")]
     pub(crate) fn applied(&self) -> u64 {
         self.applied
     }
@@ -443,6 +445,12 @@ impl SimWebView {
                 )
                 .map_err(ConsumerViolation::StatusTarget)?;
                 self.status = Some(status.state.clone());
+                // A standalone status on committed content is an atomic
+                // delivery boundary, but does not change the content version.
+                // During staging it only describes the retained old view.
+                if self.staging.is_none() && self.committed.is_some() {
+                    self.acknowledgeable = Some(event.sequence);
+                }
             }
             BrowserEventBody::ResetRequired { reset } => {
                 // Latched once; repeated requests are not queued.
@@ -1537,6 +1545,7 @@ mod tests {
             })
         );
         webview.apply(&snapshot).unwrap();
+        assert_eq!(webview.ack(8).map(|a| a.sequence), Some(1));
         let committed = webview.committed();
         assert_eq!(
             webview.apply(&event(2, status_body(None, &status))),
@@ -1547,6 +1556,7 @@ mod tests {
         webview
             .apply(&event(2, status_body(committed, &status)))
             .unwrap();
+        assert_eq!(webview.ack(9).map(|a| a.sequence), Some(2));
         let order: Vec<BrowserDisplayId> = window
             .entries
             .iter()

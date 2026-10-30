@@ -1314,6 +1314,14 @@ and sim use that contract; S3's network-byte obligations are a qualified v1
 exception described below. The application still uses `workspace_root.rs`'s
 existing `RootSource` path until WP7 and the source-specific integration gates.
 
+WP1's deterministic `sim::properties` suite now drives the real observation
+core for B01/B02/B04/B05/B07–B13/B21/B22/B25/B30, judging fake-source observations
+against the namespace journal and independent accounts; it supplies design
+correctness only, and dirty observations remain CatchingUp/Stale until reconciled.
+Run `cargo test -p prisena-core --locked workspace_browser::sim::properties`,
+increase `PRISENA_SIM_SEEDS` for long runs, or use the printed
+`PRISENA_SIM_SEED=<seed>` replay command with the failing test name.
+
 Child locators come from the Driver's pure, synchronous, allocation-bounded
 `child_locator`; the core retains the parent raw entry, mints the binding epoch
 and carries its native-only `expected_identity`. Local dev/inode/birthtime and

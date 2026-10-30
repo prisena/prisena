@@ -104,6 +104,7 @@ pub(crate) fn sim_cleanup_limits() -> CleanupLimits {
 
 /// Native batch demand for tests: `entries` rows, generous bytes, and a
 /// backpressure deadline `patience` after now.
+#[allow(dead_code, reason = "Reusable single-operation Driver harness API")]
 pub(crate) fn sim_demand(_clock: &SimClock, entries: usize, patience: Duration) -> BatchDemand {
     BatchDemand {
         entries,
@@ -298,6 +299,7 @@ pub(crate) struct SimStream {
 }
 
 impl SimStream {
+    #[allow(dead_code, reason = "Continuation diagnostic for Driver harnesses")]
     pub(crate) fn undelivered(&self) -> usize {
         self.undelivered.len()
     }
@@ -349,10 +351,12 @@ impl SimDriver {
         &self.profile
     }
 
+    #[allow(dead_code, reason = "Reusable Driver harness API")]
     pub(crate) fn namespace(&self) -> &SimNamespace {
         &self.namespace
     }
 
+    #[allow(dead_code, reason = "Reusable Driver harness API")]
     pub(crate) fn env(&self) -> &SimEnv {
         &self.env
     }
@@ -910,8 +914,10 @@ impl NamespaceDriver for SimDriver {
                 })
         });
         let rng = match self.profile.reply_order {
-            ReplyOrder::Seeded(seed) => self.env.rng(seed ^ slice.id.0),
-            _ => self.env.rng(slice.id.0),
+            // Core operation IDs are process-global (and other tests may mint
+            // them concurrently). Replay randomness belongs to this Driver.
+            ReplyOrder::Seeded(seed) => self.env.rng(seed ^ grant.material),
+            _ => self.env.rng(grant.material),
         };
         Ok(SimOperation {
             env: self.env.clone(),
@@ -996,6 +1002,10 @@ struct Arrived {
 }
 
 struct HandleState {
+    #[allow(
+        dead_code,
+        reason = "Native handle-incarnation diagnostic, never wire authority"
+    )]
     incarnation: HandleIncarnation,
     directory: ObjectId,
     server_position: Option<OrderKey>,
@@ -1088,16 +1098,19 @@ pub(crate) struct SimOperation {
 }
 
 impl SimOperation {
+    #[allow(dead_code, reason = "Single-operation Driver harness diagnostic")]
     pub(crate) fn slice(&self) -> &OperationSlice {
         &self.slice
     }
 
     /// `next` calls after a terminal step (a core misuse the harness counts).
+    #[allow(dead_code, reason = "Single-operation Driver harness diagnostic")]
     pub(crate) fn misuse(&self) -> u32 {
         self.misuse
     }
 
     /// Entries the fake server dropped without telling the client (oracle only).
+    #[allow(dead_code, reason = "Single-operation Driver harness diagnostic")]
     pub(crate) fn hidden_omissions(&self) -> u64 {
         self.hidden
     }
@@ -1168,7 +1181,9 @@ impl SimOperation {
         let intent = RequestIntent {
             action,
             scope,
-            attempt,
+            // The protocol loop counts retries from zero; authority attempts
+            // are one-based, as in every real Driver.
+            attempt: attempt + 1,
             requested_deadline: if self.profile.mechanics == SimMechanics::Stream {
                 self.slice.deadline
             } else {
@@ -1405,7 +1420,9 @@ impl SimOperation {
             scope,
             evidence,
             omissions,
-            directory: if self.profile.traits.identity.value == Some(CrossOperationIdentity::None) {
+            directory: if self.slice.directory.expected_identity.is_none()
+                || self.profile.traits.identity.value == Some(CrossOperationIdentity::None)
+            {
                 DirectoryObservation::NotObservable
             } else {
                 DirectoryObservation::Unchanged
@@ -2441,6 +2458,17 @@ impl SimOperation {
     /// and the ticket stays outstanding inside the quarantined owner until
     /// the task exits. Returns whether cleanup is now blocked.
     async fn cleanup(&mut self, action: CleanupAction) -> bool {
+        // CR-1: idle native values release locally without a protocol ticket.
+        if action == CleanupAction::ReleaseLocalCredentialOwner {
+            if let Some(grant) = self.grant.as_mut() {
+                drop(grant.credential.take());
+            }
+            return false;
+        }
+        if self.profile.is_local() && action == CleanupAction::CloseOwnedHandle {
+            drop(self.connection.take());
+            return false;
+        }
         let Ok(ticket) = self.authority.admit_cleanup(self.slice.id, action) else {
             // No cleanup authority: only purely local release remains.
             return false;

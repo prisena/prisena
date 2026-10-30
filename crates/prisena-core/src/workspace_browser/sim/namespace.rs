@@ -93,6 +93,7 @@ impl NativeOrder {
 pub(crate) enum LookupBehavior {
     ByteExact,
     /// APFS case-sensitive: normalization-insensitive, normalization-preserving.
+    #[allow(dead_code, reason = "Volume variant for platform Driver harnesses")]
     NormalizationInsensitive,
     /// APFS default: also ASCII-case-insensitive, spelling-preserving.
     CaseAndNormalizationInsensitive,
@@ -543,6 +544,7 @@ impl SimNamespace {
         lock(&self.state).root
     }
 
+    #[allow(dead_code, reason = "Reusable namespace harness API")]
     pub(crate) fn clock(&self) -> &SimClock {
         &self.clock
     }
@@ -554,6 +556,10 @@ impl SimNamespace {
 
     /// Adds a volume whose directories use `lookup`, mounted as a new
     /// directory `name` in `parent` (journaled like any creation).
+    #[allow(
+        dead_code,
+        reason = "Volume-boundary scripting for platform Driver harnesses"
+    )]
     pub(crate) fn mount_volume(
         &self,
         parent: &[Vec<u8>],
@@ -711,6 +717,7 @@ impl SimNamespace {
         self.order().key(name)
     }
 
+    #[allow(dead_code, reason = "Reusable namespace diagnostic API")]
     pub(crate) fn len(&self, directory: ObjectId) -> usize {
         lock(&self.state)
             .directories
@@ -727,6 +734,7 @@ impl SimNamespace {
             .unwrap_or_default()
     }
 
+    #[allow(dead_code, reason = "Reusable namespace diagnostic API")]
     pub(crate) fn path_of(&self, directory: ObjectId) -> Option<SimPath> {
         lock(&self.state).path_of(directory)
     }

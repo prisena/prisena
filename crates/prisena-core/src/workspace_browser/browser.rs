@@ -908,6 +908,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             }
         } else if lease.rebound {
             BrowserFreshnessState::Stale
+        } else if lease.reconcile.dirty_count() > 0 {
+            // A received hint is not an applied observation. Keep the gap
+            // visible even while incremental batches publish useful rows.
+            if lease.running.is_some() || lease.pending.is_some() {
+                BrowserFreshnessState::CatchingUp
+            } else {
+                BrowserFreshnessState::Stale
+            }
         } else if lease.reconcile.applied.is_some() {
             BrowserFreshnessState::Observed
         } else {
@@ -1979,6 +1987,28 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             &lease.reconcile,
             lease.delivery.watermark,
         ))
+    }
+
+    /// Test executor seam: an empty handoff queue is not by itself quiescence.
+    /// The simulator must also prove every unfinished runner is parked in I/O.
+    #[cfg(test)]
+    pub(crate) fn test_driver_waits(&self) -> Option<Vec<OperationId>> {
+        let runners = self
+            .retired
+            .iter()
+            .chain(self.leases.iter().filter_map(|l| l.running.as_ref()));
+        if runners
+            .clone()
+            .any(|r| !r.messages.is_empty() || (r.join.is_finished() && !r.terminal_received))
+        {
+            return None;
+        }
+        Some(
+            runners
+                .filter(|r| !r.join.is_finished())
+                .map(|r| r.id)
+                .collect(),
+        )
     }
 }
 impl<D: NamespaceDriver> Drop for StorageBrowser<D> {
