@@ -12,6 +12,8 @@ struct Baseline {
 }
 pub(crate) struct Reconcile {
     pub pass: Option<EnumerationPass>,
+    /// The latest enumeration remains identifiable after End clears pass.
+    pub enumeration: Option<PassId>,
     baseline: Vec<Baseline>,
     probes: Vec<NameBindingProbe>,
     pub coverage: BrowserCoverage,
@@ -34,6 +36,7 @@ impl Reconcile {
     pub fn new(policy: Policy) -> Self {
         Self {
             pass: None,
+            enumeration: None,
             baseline: Vec::new(),
             probes: Vec::new(),
             coverage: BrowserCoverage {
@@ -61,35 +64,86 @@ impl Reconcile {
             policy,
         }
     }
+    pub fn baseline_bytes(projection: &Projection) -> usize {
+        projection
+            .rows
+            .iter()
+            .filter(|row| row.visible)
+            .map(|row| size_of::<Baseline>() + row.native.key.name.bytes().len())
+            .sum::<usize>()
+    }
+    pub fn retained_bytes(&self) -> usize {
+        self.baseline
+            .capacity()
+            .saturating_mul(size_of::<Baseline>())
+            .saturating_add(
+                self.baseline
+                    .iter()
+                    .map(|b| b.key.name.capacity())
+                    .sum::<usize>(),
+            )
+            .saturating_add(self.probe_bytes())
+            .saturating_add(
+                self.dirty
+                    .capacity()
+                    .saturating_mul(size_of::<SourceInvalidation>()),
+            )
+            .saturating_add(
+                self.dirty
+                    .iter()
+                    .map(|d| d.directory.locator.capacity() + d.directory.root.0.capacity())
+                    .sum::<usize>(),
+            )
+    }
+    /// Additional original payment before cloning absence candidates. Include
+    /// vector growth and the binding copied into each probe, not only names.
+    pub fn probe_growth_quote(&self, projection: &Projection, count: usize, names: usize) -> usize {
+        let binding = size_of::<NameBindingProbe>()
+            + projection.directory.locator.len()
+            + projection.directory.root.0.len();
+        count
+            .min(self.policy.queues.probes.count)
+            .saturating_mul(binding)
+            .saturating_add(names)
+            .min(self.policy.queues.probes.bytes)
+            .saturating_add(self.probe_bytes())
+            .saturating_mul(2)
+    }
+    pub fn coarsen_dirty(&mut self) {
+        self.dirty.clear();
+        self.dirty_all = true;
+        self.dirty_generation = self.dirty_generation.saturating_add(1);
+    }
     pub fn begin(
         &mut self,
         pass: EnumerationPass,
         projection: &Projection,
     ) -> Result<(), BrowserFailure> {
-        let bytes = projection
-            .rows
-            .iter()
-            .filter(|row| row.visible)
-            .map(|row| size_of::<Baseline>() + row.native.key.name.bytes().len())
-            .sum::<usize>();
+        let bytes = Self::baseline_bytes(projection);
         if bytes > self.policy.projection.pass_baseline_bytes {
             return Err(limited(BrowserLimitReason::ResidentCapacity));
         }
-        let baseline = projection
-            .rows
-            .iter()
-            .filter(|row| {
-                row.visible
-                    && row.evidence.native_sequence.0 <= pass.baseline_cut.0
-                    && contains_key(&pass.scope, &row.native.key)
-            })
-            .map(|row| Baseline {
-                key: row.native.key.clone(),
-                evidence: row.evidence.clone(),
-            })
-            .collect();
+        // Reserve exactly the visible-row count before cloning; a filtered
+        // collect must not introduce unquoted geometric Vec spare capacity.
+        let mut baseline =
+            Vec::with_capacity(projection.rows.iter().filter(|row| row.visible).count());
+        baseline.extend(
+            projection
+                .rows
+                .iter()
+                .filter(|row| {
+                    row.visible
+                        && row.evidence.native_sequence.0 <= pass.baseline_cut.0
+                        && contains_key(&pass.scope, &row.native.key)
+                })
+                .map(|row| Baseline {
+                    key: row.native.key.clone(),
+                    evidence: row.evidence.clone(),
+                }),
+        );
         self.baseline = baseline;
         self.pass_dirty_generation = self.dirty_generation;
+        self.enumeration = Some(pass.id);
         self.pass = Some(pass);
         self.pass_progress = 0;
         self.saw_truncation = false;
@@ -316,6 +370,7 @@ impl Reconcile {
             }
             let mut evidence = row.evidence.clone();
             evidence.interval = end.interval;
+            evidence.capability_epoch = end.capability_epoch;
             // Completion proves membership in the reported/qualified projection,
             // never physical deletion. Exact absence needs its own name probe.
             let probe = if matches!(
@@ -459,6 +514,15 @@ impl Reconcile {
         self.restart_attempts = 0;
         self.restart_cost = WorkCost::default();
     }
+    pub fn capability_changed(&mut self) {
+        self.pass = None;
+        self.enumeration = None;
+        self.baseline.clear();
+        self.probes.clear();
+        self.dirty_all = true;
+        self.dirty_generation = self.dirty_generation.saturating_add(1);
+        self.verified_scope_change();
+    }
     pub fn invalidate(&mut self, invalidation: &SourceInvalidation) {
         self.source_received = match (&self.source_received, &invalidation.checkpoint) {
             (
@@ -519,13 +583,15 @@ impl Reconcile {
             });
         }
     }
-    fn probe_bytes(&self) -> usize {
+    pub fn probe_bytes(&self) -> usize {
         self.probes.capacity() * size_of::<NameBindingProbe>()
             + self
                 .probes
                 .iter()
                 .map(|p| {
-                    p.key.name.bytes().len() + p.directory.locator.len() + p.directory.root.0.len()
+                    p.key.name.capacity()
+                        + p.directory.locator.capacity()
+                        + p.directory.root.0.capacity()
                 })
                 .sum::<usize>()
     }

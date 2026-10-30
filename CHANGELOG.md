@@ -6,7 +6,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Storage Browser CR-1 adopts the v2 shared contract: core-owned bindings, epochs and settlement; physical-request delivery fences, shared clock and cleanup budgets; owned probe results and cumulative omissions; generated wire constants and qualification copy. BrowserPolicy v1 numbers are runnable proposals pending owner review (ADR-0238); application integration and native acceptance remain separate.
+- Repair Storage Browser CR-1 core lifecycle and policy consistency: refused
+  deliveries require a fresh Pass, settlement reflects each operation's commits
+  and accepted continuation, idle runners stop without polling, identity and
+  ManualOnly discovery fences are enforced, and capability changes permit fresh
+  evidence. Pay leases incrementally outside Pass accounts; preserve 256
+  directories per Root, 500-row delivery and reachable resident baselines.
+  Align snapshot/reset/quarantine limits and separate minute-level credential
+  throttling. D8 proposals and native integration limits remain explicit in
+  ADR-0238; protocol Drivers stay self-implemented.
+
+- Storage Browser CR-1 adopts the v2 shared contract: core-owned bindings, epochs and settlement; physical-request delivery fences, shared clock and cleanup budgets; owned probe results and cumulative omissions; generated wire constants and qualification copy. BrowserPolicy v1 numbers are core policy proposals pending owner review; Drivers own effective-limit conversion (ADR-0238); application integration and native acceptance remain separate.
 
 
 - Implement the unwired Storage Browser observation core (WP2): bounded resident

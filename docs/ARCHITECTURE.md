@@ -1320,8 +1320,12 @@ and carries its native-only `expected_identity`. Local dev/inode/birthtime and
 HDFS fileId are checked before every operation, including probes. A replacement
 found before local descriptor preparation is preserved on PreparationFailure;
 there is no empty-directory substitution. Sources without object identity report
-NotObservable. CapabilityFinding reports learned qualification; only the core's
-process registry advances capability epochs. RawName exposes backing capacity.
+NotObservable, which never proves continuity; missing an expected identity
+requires rebinding (IdentityUnverifiable). Entry observation rejects rebound
+parents and independently rechecks locator depth. CapabilityFinding reports
+learned qualification; only the core's process registry advances epochs. New
+evidence may replace old-epoch rows; old evidence is never relabelled. RawName
+exposes backing capacity.
 
 One physical request owns one ticket. Intermediate stream cuts use
 `admit_delivery` without spending another request; the final completion consumes
@@ -1329,23 +1333,42 @@ it. Completed local syscall read-ahead uses `admit_retained_delivery` in its new
 Slice without inventing a dispatch. Stop/revoke/deadline fence both paths.
 BrowserClock is shared with the core; native instances use one process origin.
 Backpressure is an idle Duration starting when a Batch returns, checked on the
-next next(). A core that stops polling signals StopHandle.
+next next(). The core runner independently times the handoff, signals
+StopHandle(Capacity) and finishes Partial(Backpressure) if polling stops. An
+unsent or core-refused result requires restart and cannot transfer continuation.
 
 Driver finish returns unsettled facts and original live owners. After its
-projection decision the core calls authority settlement exactly once and moves
+operation-specific projection and actual continuation decisions, the core
+calls authority settlement exactly once and moves
 remaining owners to the common paid reaper. Probe replies carry owners just like
 batches; retained result/continuation payment survives finish until final Drop.
 Batch omissions are deltas, End is the authoritative Pass total, and failure and
-settlement expose cumulative counts. Cleanup calls are protocol messages, tasks
+settlement expose cumulative counts; probe/retired/rebound settlement cannot
+reset current enumeration totals. Cleanup calls are protocol messages, tasks
 are owned-task exit waits, and bytes are bidirectional network bytes including
 library traffic. Late replies use their original RequestOutcome; only extra
 traffic uses cleanup credit. Local non-network close needs no ticket.
 
-`BrowserPolicy::proposed_v1` is runnable but its values remain **proposals pending
-owner review**, based on the recorded Local/S3/SFTP/FTPS measurements and existing
+`BrowserPolicy::proposed_v1` runs in the core; each source Driver owns conversion
+to its effective limits. Values remain **proposals pending owner review**, based on the recorded Local/S3/SFTP/FTPS measurements and existing
 Root/Local baselines. ADR-0238 records every group and distinguishes measured
 facts from proposed headroom/cadences. UI demand remains default 50 / maximum
 500. HDFS's original aggregate ceilings and separate D3 gate remain in force.
+
+
+Observation leases reserve fixed binding/control state, then grow their original
+payment before retaining projection, Pass baseline, hint/probe and delivery
+state. They have no Pass account. Policy validates hierarchical headroom for
+256 directory leases per owner/Root and two Roots in two Windows. Baseline/ACK/
+staging allowances follow resident bytes (32 MiB proposed); unacknowledged
+count is rows (500), event count is 128, and the 500-row snapshot uses four
+chunks with two independent reset control slots. These calculations preserve
+reach within actual shared byte limits; they are not new measurements.
+Authenticate uses an existing grant only for the registered SFTP/FTPS profiles
+and shares the proposed four-per-minute binding acquisition budget. ManualOnly
+sources require a ForegroundDirect command for discovery/requalification;
+automatic interests read cached projections or stay NotActivated. WP7 supplies
+the native gesture provenance; retaining an interest does not permit polling.
 
 ### Local
 
@@ -1921,14 +1944,16 @@ projection writer. Direct foreground, visible, expanded, calibration and
 recognition work have priority/age fairness, scoped concurrency/rate limits and
 reserved foreground-read capacity. There is no cross-owner network merging.
 All policy sections must be explicitly Decided; PendingD8 is not runnable.
-CR-1 supplies BrowserPolicy::proposed_v1 as a runnable proposal pending owner
-review, with numeric provenance in ADR-0238; it grants no new source capability.
+CR-1 supplies BrowserPolicy::proposed_v1 for the core, with source-specific
+effective limits derived by each Driver. These proposals await owner review;
+ADR-0238 records their numeric provenance. They grant no new source capability.
 HDFS uses the existing ceilings and still requires its original aggregate
 subaccount and native qualification; the core grants no additional RPC scope.
 
-Projection reservations cover resident/pinned rows, bounded baselines/cursors,
-latest/acknowledged views, staged snapshots, serialization, controls and dirty/
-probe/negative queues. Full raw keys retain IDs only while resident or pinned;
+Observation reservations have no Pass id. They grow before retaining actual
+resident/pinned rows, bounded baselines/cursors, realized latest/acknowledged
+windows, staged snapshots, serialization, controls and dirty/probe/negative
+queues. Empty leases do not reserve the sum of every policy maximum. Full raw keys retain IDs only while resident or pinned;
 optional metadata loss does not erase the last identity witness, and Unknown
 kind is not replacement evidence. Confirmed incarnation replacement clears the
 previous identity witness. Batch membership records full returned keys even

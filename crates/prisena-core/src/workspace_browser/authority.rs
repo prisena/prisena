@@ -365,6 +365,7 @@ impl OperationAuthority for Authority {
         }
         // SFTP/FTPS authenticate a connection with the already issued Grant.
         // This never permits credential acquisition or another source profile.
+        // Login attempts nevertheless debit the same binding acquisition cap.
         if intent.action == AccessAction::Authenticate
             && !matches!(
                 s.completion_rule,
@@ -394,7 +395,12 @@ impl OperationAuthority for Authority {
         if now >= deadline {
             return Err(failure(BrowserErrorCode::EndpointUnavailable));
         }
-        self.scheduler.admit_rate(&o.account, o.class, false, now)?;
+        self.scheduler.admit_rate(
+            &o.account,
+            o.class,
+            intent.action == AccessAction::Authenticate,
+            now,
+        )?;
         o.dispatched += 1;
         o.logical += u64::from(intent.attempt == 1);
         o.reserved_input = o.reserved_input.saturating_add(intent.reserved_input_bytes);

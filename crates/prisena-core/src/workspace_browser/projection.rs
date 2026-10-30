@@ -60,6 +60,7 @@ pub(crate) struct Projection {
     /// Retiring a negative witness never reopens the door to old positives.
     /// This conservative interval floor is constant-space, not a history map.
     positive_floor: Option<Tick>,
+    capability: Option<CapabilityEpoch>,
     policy: Policy,
 }
 fn identity_bytes(identity: &Option<NativeObjectIdentity>) -> usize {
@@ -102,6 +103,7 @@ impl Projection {
             rows: Vec::new(),
             negatives: Vec::new(),
             positive_floor: None,
+            capability: None,
             policy,
         }
     }
@@ -113,6 +115,42 @@ impl Projection {
             .saturating_add(
                 self.rows.capacity().saturating_sub(self.rows.len()) * size_of::<Resident>(),
             )
+    }
+    /// Keep old evidence as stale evidence. Only an explicitly adopted epoch
+    /// may replace it; never relabel an old row as observed in the new epoch.
+    pub fn change_capability(&mut self, epoch: CapabilityEpoch) {
+        self.capability = Some(epoch);
+        self.negatives.clear();
+        self.positive_floor = None;
+        for row in &mut self.rows {
+            row.uncertain = true;
+        }
+    }
+    pub fn retained_bytes(&self) -> usize {
+        self.bytes().saturating_add(self.negative_bytes())
+    }
+    pub fn container_growth_quote(&self) -> usize {
+        self.rows
+            .capacity()
+            .saturating_mul(size_of::<Resident>())
+            .saturating_mul(2)
+            .saturating_add(
+                self.negatives
+                    .capacity()
+                    .saturating_mul(size_of::<Negative>()),
+            )
+    }
+    pub fn window_quote(&self, rows: usize) -> usize {
+        let max_row = self
+            .rows
+            .iter()
+            .filter(|r| r.visible)
+            .map(row_bytes)
+            .max()
+            .unwrap_or(0);
+        max_row
+            .saturating_mul(rows.min(self.rows.iter().filter(|r| r.visible).count()))
+            .min(self.policy.projection.ui_window.bytes)
     }
     pub fn find(&self, key: &RawKey) -> Option<&Resident> {
         self.rows
@@ -205,6 +243,13 @@ impl Projection {
         reclaimable: Option<&[BrowserDisplayId]>,
     ) -> Result<Applied, BrowserFailure> {
         self.expire_negatives(now);
+        if self
+            .capability
+            .is_some_and(|epoch| epoch != evidence.capability_epoch)
+        {
+            return Err(failure(BrowserErrorCode::ContinuationInvalid));
+        }
+        self.capability.get_or_insert(evidence.capability_epoch);
         if evidence.directory_epoch != self.directory.directory_epoch
             || evidence.interval.start > evidence.interval.end
             || entry.key.name.bytes().len() > self.policy.locators.raw_name_bytes
@@ -225,11 +270,10 @@ impl Projection {
             .rows
             .iter()
             .position(|r| r.native.key.name == key.name && r.native.key.facet == key.facet);
+        let capability_changed = index
+            .is_some_and(|i| self.rows[i].evidence.capability_epoch != evidence.capability_epoch);
         if let Some(index) = index {
             let row = &mut self.rows[index];
-            if row.evidence.capability_epoch != evidence.capability_epoch {
-                return Err(failure(BrowserErrorCode::ContinuationInvalid));
-            }
             if let Some(pass) = pass {
                 row.seen = Some(pass);
             }
@@ -246,11 +290,8 @@ impl Projection {
         {
             return Ok(Applied::Uncertain);
         }
-        if let Some(index) = index {
+        if let Some(index) = index.filter(|_| !capability_changed) {
             let row = &mut self.rows[index];
-            if row.evidence.capability_epoch != evidence.capability_epoch {
-                return Err(failure(BrowserErrorCode::ContinuationInvalid));
-            }
             if evidence
                 .entry_generation
                 .is_some_and(|generation| Some(generation) != row.evidence.entry_generation)
@@ -276,36 +317,37 @@ impl Projection {
             BrowserDisplayId(format!("entry-{generation}"))
         };
         let mut child = index.and_then(|i| self.rows[i].wire.directory_binding_epoch);
-        let changed = index.is_some_and(|i| {
-            let old = &self.rows[i];
-            (old.known_kind != entry.kind
-                && old.known_kind != BrowserEntryKind::Unknown
-                && entry.kind != BrowserEntryKind::Unknown)
-                || old.identity_witness.as_ref().is_some_and(|witness| {
-                    witness.evidence.interval.precedes(evidence.interval)
-                        && match (&witness.identity, &entry.identity) {
-                            (
-                                a @ NativeObjectIdentity::Local { .. },
-                                Some(b @ NativeObjectIdentity::Local { .. }),
-                            )
-                            | (
-                                a @ NativeObjectIdentity::Hdfs { .. },
-                                Some(b @ NativeObjectIdentity::Hdfs { .. }),
-                            ) => a != b,
-                            (
-                                NativeObjectIdentity::ConnectionScoped {
-                                    incarnation: a,
-                                    value: av,
-                                },
-                                Some(NativeObjectIdentity::ConnectionScoped {
-                                    incarnation: b,
-                                    value: bv,
-                                }),
-                            ) => a == b && av != bv,
-                            _ => false,
-                        }
-                })
-        });
+        let changed = capability_changed
+            || index.is_some_and(|i| {
+                let old = &self.rows[i];
+                (old.known_kind != entry.kind
+                    && old.known_kind != BrowserEntryKind::Unknown
+                    && entry.kind != BrowserEntryKind::Unknown)
+                    || old.identity_witness.as_ref().is_some_and(|witness| {
+                        witness.evidence.interval.precedes(evidence.interval)
+                            && match (&witness.identity, &entry.identity) {
+                                (
+                                    a @ NativeObjectIdentity::Local { .. },
+                                    Some(b @ NativeObjectIdentity::Local { .. }),
+                                )
+                                | (
+                                    a @ NativeObjectIdentity::Hdfs { .. },
+                                    Some(b @ NativeObjectIdentity::Hdfs { .. }),
+                                ) => a != b,
+                                (
+                                    NativeObjectIdentity::ConnectionScoped {
+                                        incarnation: a,
+                                        value: av,
+                                    },
+                                    Some(NativeObjectIdentity::ConnectionScoped {
+                                        incarnation: b,
+                                        value: bv,
+                                    }),
+                                ) => a == b && av != bv,
+                                _ => false,
+                            }
+                    })
+            });
         if changed {
             child = None;
         }
@@ -446,8 +488,16 @@ impl Projection {
             return Ok(false);
         };
         let row = &self.rows[index];
+        let new_capability_mirror = self.capability == Some(evidence.capability_epoch)
+            && row.evidence.directory_epoch == evidence.directory_epoch
+            && row.evidence.capability_epoch != evidence.capability_epoch
+            && matches!(
+                reason,
+                BrowserRemovalReason::ServerReportedWithdrawal
+                    | BrowserRemovalReason::NotObservedInQualifiedRange
+            );
         if row.evidence.entry_generation != evidence.entry_generation
-            || order(&row.evidence, &evidence) != EvidenceOrder::Newer
+            || (!new_capability_mirror && order(&row.evidence, &evidence) != EvidenceOrder::Newer)
         {
             return Ok(false);
         }
@@ -494,7 +544,7 @@ impl Projection {
             + self
                 .negatives
                 .iter()
-                .map(|n| n.key.name.bytes().len())
+                .map(|n| n.key.name.capacity())
                 .sum::<usize>()
     }
     fn retire_negative(&mut self, index: usize) {

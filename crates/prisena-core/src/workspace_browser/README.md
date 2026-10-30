@@ -9,16 +9,19 @@ use them without making the native contract public outside prisena-core.
 ## Driving the core from WP1
 
 1. Implement `contract::BrowserClock::now() -> contract::Tick` on an adapter over the
-   harness clock. No production clock, wall-clock timestamp or Tokio timer is
-   read by the core. Supply a fully `Decided` `BrowserPolicy`; `pending_d8`
-   deliberately fails admission; `BrowserPolicy::proposed_v1` is a runnable
-   proposal pending owner review. The numbers in `core_tests::fixture_policy`
+   harness clock. Evidence/deadlines use that clock; the runner additionally
+   uses a Tokio monotonic idle timer so backpressure stops work without poll.
+   Supply a fully `Decided` `BrowserPolicy`; `pending_d8`
+   deliberately fails admission; `BrowserPolicy::proposed_v1` runs in the core;
+   each Driver derives effective source limits. Values await owner review. The numbers in `core_tests::fixture_policy`
    are small test capacities, not D8 defaults or measured production limits.
 2. Construct `browser::StorageBrowser::new(Arc<D>, Arc<dyn BrowserClock>, policy)` with
    a fake implementing the frozen `NamespaceDriver`. Native callers install
    `NativeOwner` using `register_owner`, then `RootRegistration` using
    `register_root`. Owner/window/document information never comes from a wire
-   request. An inactive Root stays inactive until `ActivateForBrowsing`.
+   request. An inactive Root stays inactive until a ForegroundDirect native
+   gesture requests `ActivateForBrowsing`. ManualOnly sources never discover
+   from restored Visible/Expanded interests, including ExplicitRetry.
 3. Call `command(&owner, Command::{Observe,Advance,Release,Ack,Reset})` with the
    corresponding frozen request. `Observe` boxes its request to keep the
    command enum small. Sequence all command kinds through the same owner
@@ -70,6 +73,10 @@ Source-specific ticket deadlines distinguish S3 natural expiry, HDFS clamped
 Generation expiry, ordinary attempt timeouts and the finite Slice deadline.
 A fully consumed batch at a Slice capacity boundary has no pending next future;
 the runner requests `finish(Partial { restart_required: false, .. })` directly.
+A core-refused Batch/Probe invalidates the Pass and forbids continuation. The
+runner also enforces stream_backpressure without another poll: StopHandle uses
+Capacity, finish reports Partial(Backpressure); an undelivered batch requires
+restart, and a delivered batch transfers only after the core commits it.
 Deadline/Capacity stops that require draining use the same Partial finish once
 next has actually ended. A Driver's OperationExpired failure is normalized to
 that drained pause without discarding the Pass before settlement; unrelated
@@ -82,7 +89,11 @@ fences still reject transfer. The private fake obeys the same finish protocol.
 Access and cleanup ticket ledgers are separate and consume registered exact
 facts once. Intermediate stream deliveries fence an existing physical ticket
 without consuming it; no window-sized pseudo request is minted. Driver finish
-returns facts/owners; the core fills projection and calls settle_operation once. Work is charged even if publication is refused. Closing the core closes and
+returns facts/owners and the runner carries its actual FinishReason. The core
+records only that operation's projection commits, decides continuation
+ownership, then calls settle_operation once. Earlier commits survive hard stops
+and a late finish after core destruction. Work is charged even if publication
+is refused. Closing the core closes and
 drains each receiver: a queued finish still settles once and transfers its
 remaining owner; later sends use the same reaper path. A begin rejection after
 authority registration also settles once with a refused projection.
@@ -143,8 +154,10 @@ is reserved before changing the old delivered projection; capacity Status and
 reset controls use reserved control space. Event transfer does not authorize
 an unbounded queue in WP7's transport.
 
-`scheduler.rs` reserves the separate policy envelopes for projection, baselines,
-serialization, snapshots, pins, controls and requests. Operation resources use
+`scheduler.rs` pays fixed observation state outside Pass accounts and grows
+that reservation before retaining projection, baselines, hints/probes and realized
+window copies. Shared resource ceilings still apply to the actual reservation.
+Operation resources use
 the policy per-Pass FD/socket/task ceiling and the Slice byte envelope. Every
 returned owner is checked against the reservation; a Driver reporting excess
 live resources is refused and the actual excess remains charged/quarantined.
@@ -181,28 +194,30 @@ parent-observed expected_identity; no native bind_child injection is needed.
 WP7 must deliver the command receipt before the lease's first Channel event,
 use one port per document epoch, resolve native refusals as receipts, and derive
 ForegroundDirect only from native browsing gestures rather than trusting a
-WebView interest as authority. Global directory/lease limits also cap each
-owner's live leases if a receipt is lost. Chunk ordinals are 0..chunks-1;
+WebView interest as authority. Per-owner/Root directory counts and shared byte budgets also cap
+each owner's live leases if a receipt is lost. Chunk ordinals are 0..chunks-1;
 `totalEncodedBytes` is the sum of compact serde_json Chunk event bytes. WP7's
 Channel serialization must preserve that exact envelope/encoding. These native
 transport obligations are not application acceptance supplied by this core.
 
-The coordinator's CRs remain separate from these fixes: CR-1 adds a bounded,
-pure child-locator seam; CR-2 carries the parent's expected identity in the
-native binding for every operation; CR-3 separates a physical stream request's
-single ticket from non-consuming intermediate delivery fences; CR-4 makes the
-core settle after projection with retained ownership. The core's saved identity
-witness does not implement CR-2's Driver revalidation. RawName capacity, probe
-result ownership, failure/settlement omissions, interest/clock/backpressure
-semantics, user-facing failure reasons and CapabilityEpoch allocation also
-remain contract-owner work. Until omissions' wire/source convention is frozen,
-this core treats per-batch counts as increments and preserves any known omission
-for the Pass. Generated TS constants and the Channel ordering/port work belong
-to the CR/WP6/WP7 owners; none of the frozen files is changed here.
+CR-1 v2 owns the bounded child locator, native expected identity, delivery
+fences, shared clock, probe owners, omission totals, core epochs/settlement and
+generated TS constants. A missing required identity requires rebinding;
+NotObservable never proves continuity. A changed capability retires Pass/probe
+state and permits fresh evidence to replace old-epoch rows without relabelling
+old evidence. Only current enumeration settlement can update Pass omissions.
 
-D8 values, WP1's full five-driver property matrix, native Driver qualification,
-watcher startup/flush integration, frontend acceptance and performance measures
-remain their respective work packages. The private fixture tests here are
+Lease payment covers bounded fixed state, then grows before retaining actual
+projection/baseline/probe/hint/window state. It has no synthetic Pass account.
+D8 baselines/staging follow resident bytes, unacknowledged.count counts rows,
+and the proposed 500-row snapshot uses four 128-row chunks with separate
+Abort + Reset capacity. Authentication and acquisition share a per-binding
+minute window, independent of physical request throttling. D8 values still
+await owner review; source Drivers own effective-limit conversion.
+
+WP7 still owns native gesture derivation, receipt-before-event delivery,
+watcher startup/flush integration, source-specific qualification and native
+application acceptance. The private fixture tests here are
 **design-correctness evidence only**: B01/B02/B04/B05/B07, B09–B13 and related
 capacity, authority, query/reset and D4 regressions. They are not protocol
 library proof, native application acceptance or performance measurements.

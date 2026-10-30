@@ -141,6 +141,9 @@ impl Policy {
             || p.projection.resident.count == 0
             || p.projection.directories.count == 0
             || p.projection.cursors.count == 0
+            || p.projection.pass_baseline_bytes < p.projection.resident.bytes
+            || p.projection.acknowledged_baseline_bytes < p.projection.resident.bytes
+            || p.projection.snapshot_staging_bytes < p.projection.resident.bytes
             || p.locators.raw_name_bytes == 0
             || p.locators.raw_name_bytes > MAX_BROWSER_RAW_NAME_BYTES
             || p.ipc.event.count == 0
@@ -150,6 +153,7 @@ impl Policy {
             || p.ipc.snapshot_total.count > MAX_BROWSER_SNAPSHOT_ROWS
             || p.ipc.snapshot_total.bytes > MAX_BROWSER_SNAPSHOT_BYTES
             || p.ipc.in_flight.count == 0
+            || p.ipc.unacknowledged.count < p.projection.ui_window.count
             || p.ipc.reset_control.count == 0
             || p.ipc.request_receipts.count == 0
             || p.ipc.request_payload_bytes == 0
@@ -169,7 +173,45 @@ impl Policy {
         {
             return Err(limited(BrowserLimitReason::ResourceCapacity));
         }
-        p.lease_bytes()?;
+        let minimum_root = p
+            .lease_bytes()?
+            .checked_mul(p.projection.directories.count as u64)
+            .and_then(|n| n.checked_add(p.slice.retained_bytes))
+            .ok_or_else(|| limited(BrowserLimitReason::ResourceCapacity))?;
+        let minimum_window = minimum_root
+            .checked_mul(2)
+            .ok_or_else(|| limited(BrowserLimitReason::ResourceCapacity))?;
+        let minimum_process = minimum_window
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(p.scheduler.foreground_read_reserved.bytes))
+            .ok_or_else(|| limited(BrowserLimitReason::ResourceCapacity))?;
+        let fits = super::scheduler::fits;
+        let q = p.quarantine.per_endpoint;
+        let op = p.scheduler.per_pass;
+        if !fits(op, p.scheduler.per_root) || op == p.scheduler.per_root
+            || !fits(p.scheduler.per_root, p.scheduler.per_window)
+            || !fits(p.scheduler.per_window, p.scheduler.process)
+            || p.scheduler.per_root.bytes < minimum_root
+            || p.scheduler.per_connection.bytes < minimum_root
+            || p.scheduler.per_window.bytes < minimum_window
+            || p.scheduler.process.bytes < minimum_process
+            || p.ipc.snapshot_total.count < p.projection.ui_window.count
+            || p.ipc.unacknowledged.bytes < p.projection.ui_window.bytes
+            || p.ipc.snapshot_chunks < p.projection.ui_window.count.div_ceil(p.ipc.event.count)
+            || p.ipc.snapshot_chunks.saturating_add(2) > p.ipc.in_flight.count
+            || p.ipc.reset_control.count < 2
+            || p.ipc.in_flight.bytes < p.ipc.snapshot_total.bytes
+            // A single full operation must leave endpoint quarantine headroom.
+            || q.bytes <= p.slice.retained_bytes || q.tasks <= op.tasks
+            || q.sockets <= op.sockets || q.file_descriptors <= op.file_descriptors
+            || q.permits <= 1 || !fits(q, p.quarantine.process)
+            || p.scheduler.credential_interval < Duration::from_secs(60)
+            || p.scheduler.credential_acquisitions_per_binding == 0
+            || p.calibration.stream_backpressure.is_zero()
+        {
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
+        }
+
         Ok(p)
     }
 
@@ -196,31 +238,17 @@ impl Policy {
         (slice, cleanup)
     }
 
-    /// Reserve the separate maximum capacities BEFORE creating a projection.
-    /// Includes old/target/staging/serialization/receipt/baseline containers.
+    /// Fixed lease/control state only. Dynamic rows, baselines and realized
+    /// delivery windows grow their original reservation before allocation.
+    /// Proposed 64 KiB floor (pending owner review): bounded root/query/locator
+    /// copies plus control/native container headers; never a 118 MiB empty lease.
     pub fn lease_bytes(&self) -> Result<u64, BrowserFailure> {
-        let parts = [
-            self.projection.resident.bytes,
-            self.projection.pinned.bytes,
-            self.projection.directories.bytes,
-            self.projection.cursors.bytes,
-            self.projection.ui_window.bytes,
-            self.projection.native_batch.bytes,
-            self.projection.snapshot_staging_bytes,
-            self.projection.acknowledged_baseline_bytes,
-            self.projection.pass_baseline_bytes,
-            self.ipc.in_flight.bytes,
-            self.ipc.unacknowledged.bytes,
-            self.ipc.reset_control.bytes,
-            self.ipc.snapshot_total.bytes,
-            self.ipc.event.bytes,
-            self.queues.dirty.bytes,
-            self.queues.probes.bytes,
-            self.queues.negative_cache.bytes,
-        ];
-        parts
-            .into_iter()
-            .try_fold(0u64, |sum, n| sum.checked_add(n as u64))
+        self.locators
+            .locator_bytes
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(self.locators.metadata_bytes.checked_mul(4)?))
+            .and_then(|n| n.checked_add(16 * 1024 + 8 * MAX_BROWSER_REFERENCE_BYTES))
+            .map(|n| n.max(64 * 1024) as u64)
             .ok_or_else(|| limited(BrowserLimitReason::Bytes))
     }
 }
@@ -254,7 +282,8 @@ pub(crate) fn encoded_size<T: serde::Serialize>(
 }
 
 impl BrowserPolicy {
-    /// CR-1 D8 proposal, runnable for WP7 and pending owner review (ADR-0238).
+    /// CR-1 D8 proposal for the core, pending owner review (ADR-0238).
+    /// Each source Driver derives and validates its own effective limits.
     /// Measurements justify the direction/headroom, not these exact caps or an
     /// RSS guarantee. HDFS remains an original-account sublimit with no new D3
     /// automatic-login authority; source_limits applies its existing ceilings.
@@ -275,9 +304,15 @@ impl BrowserPolicy {
             pinned: cb(MAX_BROWSER_PIN_INTENTS, 4 * MIB),
             directories: cb(baseline::ROOT_CACHED_DIRECTORIES, 256 * 1024),
             cursors: cb(baseline::ROOT_CURSORS, MIB),
-            snapshot_staging_bytes: 8 * MIB,
-            acknowledged_baseline_bytes: 4 * MIB,
-            pass_baseline_bytes: 4 * MIB,
+            // Proposed, pending owner review: every baseline row is 88 B +
+            // its name, smaller than its resident row including native/wire
+            // copies. A view is likewise a subset of resident wire values.
+            // Thus each allowance follows the 32 MiB resident envelope:
+            // 5,000 * (88 + 765) = 4,265,000 B is no longer cut at 4 MiB;
+            // the same inequality covers all 20,000 reachable Root rows.
+            snapshot_staging_bytes: 32 * MIB,
+            acknowledged_baseline_bytes: 32 * MIB,
+            pass_baseline_bytes: 32 * MIB,
         };
         // Existing wire/name and Root locator envelopes; proposed depth and
         // working-space caps keep growth bounded before allocation (#922).
@@ -322,18 +357,22 @@ impl BrowserPolicy {
             tasks: 4,
             grace: Duration::from_secs(5),
         };
-        // Existing 8 MiB event envelope / 500 UI rows. At most 500 one-row
-        // chunks + Begin/End; 64 in flight is enough for measured 50-row windows.
-        // All retained/serialization copies are separately reserved, proposed.
+        // Proposal pending owner review, derived from the existing 500-row
+        // UI limit: 128 rows/event gives ceil(500/128) = 4 reachable chunks.
+        // 64 in-flight slots cover four chunks + Begin/End; two reserved control
+        // slots allow Abort + Reset even after Begin. This is arithmetic
+        // headroom, not a measured transport throughput or latency result.
         let ipc = IpcLimits {
-            event: cb(MAX_BROWSER_EVENT_ROWS, MAX_BROWSER_EVENT_BYTES),
+            event: cb(128, MAX_BROWSER_EVENT_BYTES),
             in_flight: cb(64, 16 * MIB),
-            unacknowledged: cb(64, 16 * MIB),
-            reset_control: cb(1, 64 * 1024),
+            // Proposal pending owner review: this is a row bound, so it
+            // follows the existing maximum 500-row UI window, not 64 events.
+            unacknowledged: cb(baseline::UI_MAX_ROWS, 16 * MIB),
+            reset_control: cb(2, 64 * 1024),
             request_receipts: cb(256, MIB),
             request_payload_bytes: 64 * 1024,
             snapshot_total: cb(500, 8 * MIB),
-            snapshot_chunks: 500,
+            snapshot_chunks: baseline::UI_MAX_ROWS.div_ceil(128),
         };
         // Existing Root directory/pin bounds; these queue caps and TTLs are
         // proposed bounded scheduling headroom, not benchmark conclusions.
@@ -364,7 +403,10 @@ impl BrowserPolicy {
         // Multiples below are proposed aggregate/quarantine headroom, not RSS
         // measurements. A stuck endpoint first exhausts its own allowance.
         let quarantine = QuarantineLimits {
-            per_endpoint: live((64 * MIB) as u64, 16, 4, 4, 2),
+            // Proposed two operation envelopes: 2 * 32 MiB / 8 FD /
+            // 2 sockets / 4 tasks / 1 permit; one stuck operation cannot
+            // saturate the endpoint merely by reaching its task allowance.
+            per_endpoint: live((64 * MIB) as u64, 16, 4, 8, 2),
             process: live((256 * MIB) as u64, 64, 16, 16, 8),
         };
         let fairness = |permits, wait, requests_per_interval| FairnessReservation {
@@ -381,6 +423,10 @@ impl BrowserPolicy {
             background_calibration: fairness(1, 30_000, 32),
             background_recognition: fairness(1, 30_000, 16),
             rate_interval: Duration::from_secs(1),
+            // Proposed, pending owner review: at most four acquisitions/login
+            // attempts per minute per binding, independent of the 1 s request
+            // window. Conservative account-lockout protection, not a benchmark.
+            credential_interval: Duration::from_secs(60),
             per_connection: live((512 * MIB) as u64, 32, 8, 16, 4),
             per_root: live((512 * MIB) as u64, 32, 8, 16, 4),
             per_pass: live((256 * MIB) as u64, 8, 2, 4, 1),

@@ -135,7 +135,10 @@ fn observation_failure(observation: &DirectoryObservation) -> BrowserFailure {
         DirectoryObservation::AbsentInAuthorizedView
         | DirectoryObservation::ReplacedByNonDirectory => BrowserErrorCode::NotFound,
         DirectoryObservation::RefusedPath => BrowserErrorCode::UnsupportedPath,
-        DirectoryObservation::IdentityChanged { .. } => BrowserErrorCode::ContinuationInvalid,
+        DirectoryObservation::IdentityChanged { .. }
+        | DirectoryObservation::IdentityUnverifiable { .. } => {
+            BrowserErrorCode::ContinuationInvalid
+        }
         DirectoryObservation::Unchanged | DirectoryObservation::NotObservable => {
             BrowserErrorCode::Protocol
         }

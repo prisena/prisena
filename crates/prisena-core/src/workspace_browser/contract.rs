@@ -133,7 +133,10 @@ pub(crate) struct DirectoryBinding {
 impl DirectoryBinding {
     pub fn observe_identity(&self, current: Option<NativeObjectIdentity>) -> DirectoryObservation {
         match (&self.expected_identity, current) {
-            (_, None) => DirectoryObservation::NotObservable,
+            (None, _) => DirectoryObservation::NotObservable,
+            (Some(expected), None) => DirectoryObservation::IdentityUnverifiable {
+                expected: expected.clone(),
+            },
             (Some(previous), Some(current)) if *previous != current => {
                 DirectoryObservation::IdentityChanged {
                     previous: previous.clone(),
@@ -147,7 +150,10 @@ impl DirectoryBinding {
 
 /// Child locator constructed synchronously without I/O. Limits are checked
 /// BEFORE allocating; the core alone assigns the resulting binding's epoch.
-pub(crate) struct BoundedLocator(Vec<u8>);
+pub(crate) struct BoundedLocator {
+    bytes: Vec<u8>,
+    depth: usize,
+}
 
 impl BoundedLocator {
     pub fn joined(
@@ -176,10 +182,13 @@ impl BoundedLocator {
         bytes.extend_from_slice(parent);
         bytes.extend_from_slice(separator);
         bytes.extend_from_slice(name);
-        Ok(Self(bytes))
+        Ok(Self { bytes, depth })
+    }
+    pub fn depth(&self) -> usize {
+        self.depth
     }
     pub fn into_bytes(self) -> Vec<u8> {
-        self.0
+        self.bytes
     }
 }
 
@@ -1127,6 +1136,10 @@ pub(crate) enum ResourceSettlement {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SettlementFacts {
     pub enumeration: Option<EnumerationEndEvidence>,
+    /// Only this operation's committed evidence; later refusal/retirement does
+    /// not erase it. A probe with no applied evidence is Refused, not the last
+    /// enumeration's committed sequence. The core decides continuation before
+    /// settling so resource transfer describes actual accepted ownership.
     pub projection: ProjectionSettlement,
     pub resources: ResourceSettlement,
     pub live: LiveResources,
@@ -1138,6 +1151,9 @@ pub(crate) struct SettlementFacts {
 /// A Driver reports learned qualification facts, never mints CapabilityEpoch.
 /// The core compares these with the retained declaration and advances its
 /// process registry epoch before publishing changed qualification.
+/// On adoption, old rows keep their original evidence as stale evidence.
+/// A positive observation in the adopted epoch replaces the old incarnation
+/// (including its identity/child witness); old-epoch replies are refused.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CapabilityFinding {
     pub enumeration: BrowserQualification,
@@ -1368,6 +1384,11 @@ pub(crate) enum DirectoryObservation {
     Unchanged,
     /// This source exposes no cross-operation directory object identity.
     NotObservable,
+    /// A known binding identity could not be checked (e.g. missing HDFS fileId).
+    /// Retire/rebind; it supplies neither continuity nor absence evidence.
+    IdentityUnverifiable {
+        expected: NativeObjectIdentity,
+    },
     ReplacedByNonDirectory,
     AbsentInAuthorizedView,
     RefusedPath,
@@ -1375,6 +1396,15 @@ pub(crate) enum DirectoryObservation {
         previous: NativeObjectIdentity,
         current: NativeObjectIdentity,
     },
+}
+
+impl DirectoryObservation {
+    /// NotObservable is only admissible when the binding has no identity to
+    /// validate. It never establishes identity continuity or absence evidence.
+    pub fn admits(&self, binding: &DirectoryBinding) -> bool {
+        matches!(self, Self::Unchanged)
+            || (matches!(self, Self::NotObservable) && binding.expected_identity.is_none())
+    }
 }
 
 pub(crate) struct NativeBatch {
@@ -1395,6 +1425,8 @@ pub(crate) struct BatchDemand {
     pub entries: usize,
     pub retained_bytes: usize,
     /// Idle budget beginning when a Batch returns; checked on the next next().
+    /// The core runner also enforces it independently of poll via StopHandle.
+    /// Only a fully handed-off, committed batch may retain continuation.
     /// If the core no longer polls it must stop through StopHandle.
     pub backpressure_budget: Duration,
 }
@@ -1493,6 +1525,8 @@ pub(crate) struct DriverSettlement<C> {
     /// Driver-specific owned value; NEVER serde or a ViewCursor. Token/name
     /// continuation binds directory/query/capability; handle/stream remains
     /// original-owner scoped and must carry payment for retained resources.
+    /// Core-refused Batch/Probe delivery vetoes transfer even if finish proposes
+    /// a checkpoint; the Pass then requires restart from its beginning.
     pub continuation: Option<C>,
 }
 
@@ -2084,6 +2118,8 @@ pub(crate) struct ProtocolInputLimits {
 pub(crate) struct IpcLimits {
     pub event: CountAndBytes,
     pub in_flight: CountAndBytes,
+    /// Retained projection rows/bytes awaiting ACK, NOT event envelopes.
+    /// Must cover ui_window.count even when one window spans several events.
     pub unacknowledged: CountAndBytes,
     pub reset_control: CountAndBytes,
     pub request_receipts: CountAndBytes,
@@ -2133,6 +2169,9 @@ pub(crate) struct SchedulerLimits {
     pub background_calibration: FairnessReservation,
     pub background_recognition: FairnessReservation,
     pub rate_interval: Duration,
+    /// Separate per-binding window for both credential acquisitions and login
+    /// attempts. It must not reset with the physical-request rate window.
+    pub credential_interval: Duration,
     pub per_connection: LiveResources,
     pub per_root: LiveResources,
     pub per_pass: LiveResources,
