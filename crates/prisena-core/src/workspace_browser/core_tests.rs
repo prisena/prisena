@@ -734,6 +734,7 @@ impl StopHandle for Stop {
     }
 }
 struct Fake {
+    reported_traits: std::sync::Mutex<Option<SourceTraits>>,
     spontaneous_cancel: AtomicBool,
     omissions: AtomicU64,
     finishes: AtomicUsize,
@@ -785,6 +786,9 @@ impl NamespaceDriver for Arc<Fake> {
         )
     }
     fn source_traits(&self, _: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        if let Some(traits) = self.reported_traits.lock().unwrap().clone() {
+            return Ok(traits);
+        }
         let mut traits = traits();
         traits.binding = self.binding.lock().unwrap().clone();
         if self.probes.load(Ordering::SeqCst) {
@@ -1001,6 +1005,7 @@ impl NamespaceOperation for FakeOperation {
 }
 fn fake(blocked: bool) -> Arc<Fake> {
     Arc::new(Fake {
+        reported_traits: std::sync::Mutex::new(None),
         spontaneous_cancel: AtomicBool::new(false),
         omissions: AtomicU64::new(0),
         finishes: AtomicUsize::new(0),
@@ -6768,4 +6773,74 @@ async fn review_p2_late_finish_after_core_drop_keeps_its_committed_sequence() {
             native_sequence: sequence
         }
     );
+}
+
+#[tokio::test]
+async fn finding_compares_complete_traits_but_ignores_driver_epoch() {
+    for changed in [false, true] {
+        let inner = fake(false);
+        let mut declared = traits();
+        let mut learned = qualification();
+        learned.server = BrowserQualificationState::NotQualified;
+        learned.reason = Some(BrowserQualificationReason::MachineListingUnavailable);
+        declared.enumeration.qualification = learned.clone();
+        declared.completion.qualification = learned;
+        *inner.reported_traits.lock().unwrap() = Some(declared.clone());
+        let driver = Arc::new(Cr1FindingDriver(inner.clone()));
+        let mut browser =
+            StorageBrowser::new(driver, inner.clock.clone(), fixture_policy()).unwrap();
+        browser.register_owner(owner(1)).unwrap();
+        browser.register_root(registration(1, true)).unwrap();
+        let view = observed(browser.command(&owner(1), observe(1)));
+        let before = browser.view_traits(&owner(1), &view).unwrap().clone();
+        declared.epoch = CapabilityEpoch(MAX_BROWSER_SEQUENCE);
+        if changed {
+            declared.identity = supported(CrossOperationIdentity::DevInoBirthtime);
+            declared.lookup = supported(NameLookup::VolumeCaseSensitive);
+            declared.comparator = supported(BrowserComparator::NoGlobalOrder);
+            declared.metadata.value.as_mut().unwrap().native_identity = true;
+            declared.continuation = supported(CrossOperationContinuation::ValidatedToken);
+        }
+        *inner.reported_traits.lock().unwrap() = Some(declared.clone());
+        pump_review(&mut browser, 40).await;
+        let after = browser.view_traits(&owner(1), &view).unwrap();
+        assert_eq!(after.epoch != before.epoch, changed);
+        assert_ne!(after.epoch, declared.epoch, "Driver cannot mint the epoch");
+        declared.epoch = after.epoch;
+        assert_eq!(after, &declared);
+        if changed {
+            assert!(browser.view(&owner(1), &view).unwrap().1.pass.is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn settlement_finding_rejects_a_different_binding() {
+    let inner = fake(false);
+    let driver = Arc::new(Cr1FindingDriver(inner.clone()));
+    let mut browser = StorageBrowser::new(driver, inner.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    let before = browser.view_traits(&owner(1), &view).unwrap().clone();
+    *inner.binding.lock().unwrap() = Some(BindingRevision {
+        revision: "different-revision".into(),
+        trust_epoch: 1,
+        connection: "different-connection".into(),
+        endpoint: "different-endpoint".into(),
+        binding: "different-binding".into(),
+    });
+    pump_review(&mut browser, 40).await;
+    assert_eq!(browser.view_traits(&owner(1), &view).unwrap(), &before);
+    let event = browser.next_event(&owner(1), &view).unwrap().unwrap();
+    let BrowserEventBody::Snapshot {
+        snapshot: BrowserSnapshot::Complete { window },
+    } = event.body
+    else {
+        panic!("complete view");
+    };
+    assert!(
+        matches!(window.status.freshness.state, BrowserFreshnessState::Paused { issue } if issue.code == BrowserErrorCode::ContinuationInvalid)
+    );
+    stale_binding(browser.command(&owner(1), refresh_review(2, &view)));
 }

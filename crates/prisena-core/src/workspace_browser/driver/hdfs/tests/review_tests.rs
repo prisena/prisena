@@ -614,3 +614,49 @@ async fn success_observed_after_a_network_failure_resets_its_exponential_backoff
         .preflight(Tick(1016), BrowserInterest::ForegroundDirect)
         .unwrap();
 }
+
+#[tokio::test]
+async fn missing_expected_directory_file_id_refuses_listing() {
+    let h = harness(vec![
+        Event::Open(Ok(None)),
+        batch(&["must-not-be-listed"], 0),
+    ]);
+    let expected = directory().expected_identity.expect("bound fileId");
+    let mut op = start(&h, request(1)).await;
+    let DriverStep::Batch(batch) = op.next(demand()).await else {
+        panic!("directory identity observation");
+    };
+    assert_eq!(
+        batch.directory,
+        DirectoryObservation::IdentityUnverifiable { expected }
+    );
+    assert!(batch.entries.is_empty());
+    assert_eq!(batch.basis, CompletenessBasis::Unknown);
+    drop(batch);
+    assert!(matches!(op.next(demand()).await, DriverStep::Failed(error)
+        if error.code == BrowserErrorCode::ContinuationInvalid));
+    let result = op
+        .finish(FinishReason::Failed(failure(
+            BrowserErrorCode::ContinuationInvalid,
+        )))
+        .await;
+    assert!(
+        result
+            .settlement
+            .facts
+            .enumeration
+            .unwrap()
+            .completed_basis()
+            .is_none()
+    );
+    let calls: Vec<_> = h
+        .runtime
+        .fixture
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(rpc, _)| rpc.clone())
+        .collect();
+    assert_eq!(calls, vec![Rpc::GetFileInfo]);
+}

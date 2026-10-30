@@ -292,6 +292,12 @@ impl NamespaceOperation for LocalOperation {
         if let DriverStep::Failed(failure) = &mut step {
             failure.omissions = self.last_omissions;
         }
+        if matches!(&step, DriverStep::Capability(_)) {
+            // The live directory supplied the complete traits at this handoff.
+            // Do not repeat it after finish drops that directory: the weak
+            // registry would then yield the unprepared conservative declaration.
+            self.capability = None;
+        }
         if matches!(&step, DriverStep::Batch(_)) {
             self.idle_deadline = Some(crate::workspace_browser::policy::after(
                 self.authority.clock().now(),

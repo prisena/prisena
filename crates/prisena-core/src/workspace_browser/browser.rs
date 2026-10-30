@@ -1365,12 +1365,22 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                     .reconcile
                                     .omission_totals(result.settlement.facts.omissions);
                             }
-                            if let Some(finding) = result.settlement.facts.capability.clone() {
-                                let _ = self.apply_step(
+                            if let Some(finding) = result.settlement.facts.capability.clone()
+                                && let Err(error) = self.apply_step(
                                     i,
                                     DriverStep::Capability(finding),
                                     &mut ProjectionSettlement::Refused,
+                                )
+                            {
+                                self.leases[i].continuation = None;
+                                self.leases[i].reconcile.partial(
+                                    error
+                                        .limiting_axis
+                                        .unwrap_or(BrowserLimitReason::Authorization),
+                                    true,
+                                    self.clock.now(),
                                 );
+                                self.leases[i].pause = Some(error);
                             }
                             let resumable = matches!(
                                 self.leases[i].traits.continuation.value,
@@ -1891,13 +1901,22 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 }
             }
             DriverStep::Capability(finding) => {
-                if lease.traits.enumeration.qualification != finding.enumeration
-                    || lease.traits.completion.qualification != finding.completion
-                {
-                    lease.traits.epoch = CapabilityEpoch(next_id()?);
-                    lease.projection.change_capability(lease.traits.epoch);
-                    lease.traits.enumeration.qualification = finding.enumeration;
-                    lease.traits.completion.qualification = finding.completion;
+                let mut traits = self.driver.source_traits(&lease.projection.directory)?;
+                if traits.binding != lease.traits.binding {
+                    lease.rebound = true;
+                    return Err(failure(BrowserErrorCode::ContinuationInvalid));
+                }
+                // The source can learn volume-wide facts during prepare. A
+                // finding also carries per-operation qualification (including
+                // Drivers whose static declaration does not retain it).
+                traits.enumeration.qualification = finding.enumeration;
+                traits.completion.qualification = finding.completion;
+                // The registry owns epochs; a Driver epoch alone is no change.
+                traits.epoch = lease.traits.epoch;
+                if traits != lease.traits {
+                    traits.epoch = CapabilityEpoch(next_id()?);
+                    lease.projection.change_capability(traits.epoch);
+                    lease.traits = traits;
                     lease.continuation = None;
                     lease.reconcile.capability_changed();
                 }
@@ -1937,6 +1956,16 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     .count(),
             resources: self.scheduler.usage(),
         }
+    }
+    /// Current native declaration adopted by this view, including its core
+    /// epoch. A Driver's declaration alone is not the view's accepted state.
+    pub fn view_traits(
+        &self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> Result<&SourceTraits, BrowserCommandRefusal> {
+        let i = self.lease_index(owner, view)?;
+        Ok(&self.leases[i].traits)
     }
     pub fn view(
         &self,

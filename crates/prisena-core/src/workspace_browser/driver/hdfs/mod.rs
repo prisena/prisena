@@ -1,6 +1,9 @@
 //! WP-H1: native browser adapter over the admitted NN listing, mock-qualified
 //! only. Stage E supplies the original Host acquisition/aggregate/transport
 //! caller; there is deliberately no production Runtime implementation.
+//! One Driver serves one Root. Each operation routes by the requested
+//! DirectoryBinding locator within that Root, keeping bounded paid scheduling
+//! state per directory and freezing that operation's binding/epochs/StopHandle.
 //!
 //! Scheduling contract (CR-1): explicit means ForegroundDirect.
 //! WP2/WP7 must derive it ONLY from an authorized native gesture command and
@@ -222,8 +225,9 @@ impl PermissionPause {
     }
 }
 
-/// One Root binding. Bounded resident ownership belongs to the Browser.
-/// This Driver retains paid directory scheduling state, but no listing index,
+/// One Root binding, routing operations by each validated directory locator.
+/// Bounded resident ownership belongs to the Browser. This Driver retains
+/// separate paid directory scheduling state, but no listing index,
 /// discovery reference or credential cache.
 pub(crate) struct HdfsDriver<R: Runtime> {
     runtime: Arc<R>,

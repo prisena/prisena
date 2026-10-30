@@ -1322,10 +1322,14 @@ found before local descriptor preparation is preserved on PreparationFailure;
 there is no empty-directory substitution. Sources without object identity report
 NotObservable, which never proves continuity; missing an expected identity
 requires rebinding (IdentityUnverifiable). Entry observation rejects rebound
-parents and independently rechecks locator depth. CapabilityFinding reports
-learned qualification; only the core's process registry advances epochs. New
-evidence may replace old-epoch rows; old evidence is never relabelled. RawName
-exposes backing capacity.
+parents and independently rechecks locator depth. CapabilityFinding makes the
+core re-read the directory's complete SourceTraits and apply the reported
+qualifications. A different Binding is refused. Any field change, excluding
+the Driver's epoch, advances the core registry epoch and retires the old Pass
+and continuation. This includes Local lookup/identity facts learned at prepare
+on a different volume. New evidence may replace old-epoch rows; old evidence is
+never relabelled. Local reports a delivered finding once, retaining the finish
+fallback only when no finding was delivered. RawName exposes backing capacity.
 
 One physical request owns one ticket. Intermediate stream cuts use
 `admit_delivery` without spending another request; the final completion consumes
@@ -1608,9 +1612,14 @@ NN fixtures; there is no production `Runtime` implementation or application
 constructor. Stage E/WP-H2 must compose original Host acquisition, bounded
 resolution, the NN transport and aggregate accounting before native acceptance.
 
-`HdfsDriver` freezes one directory, Binding, capability/policy epoch and Stop
-handle. It reserves an aggregate child-account channel before starting the
-Slice, then charges fresh credential preparation and all subsequent work to
+HDFS uses one Driver per Root. The Root fixes owner, mount and Binding; each
+operation routes through its core-issued DirectoryBinding locator within that
+Root, with its own frozen directory, capability/policy epoch and StopHandle.
+Directory scheduling state is separately bounded and paid in the original
+aggregate. Opening a directory checks its expected fileId: a changed or missing
+required identity reports IdentityChanged/IdentityUnverifiable and refuses
+listing. The Driver reserves an aggregate child-account channel before starting
+the Slice, then charges fresh credential preparation and all subsequent work to
 the original deadline. Its policy clamps to the existing 15 s, 64 batches,
 192 physical attempts and 64 MiB stream-byte ceilings; connect uses 5 s from
 actual connect dispatch. Every NN dispatch/completion uses the registered

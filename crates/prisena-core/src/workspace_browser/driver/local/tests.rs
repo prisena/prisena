@@ -1701,20 +1701,24 @@ async fn an_unprepared_cross_volume_child_has_conservative_traits_and_reports_di
         enumeration: after.enumeration.qualification.clone(),
         completion: after.completion.qualification.clone(),
     };
-    match op.next(demand(&driver, 1)).await {
-        DriverStep::Capability(actual) => assert_eq!(actual, finding),
+    let pending_finding = match op.next(demand(&driver, 1)).await {
+        DriverStep::Capability(actual) => {
+            assert_eq!(actual, finding);
+            None
+        }
         DriverStep::Directory(DirectoryObservation::IdentityChanged { previous, .. }) => {
             assert_eq!(Some(previous), child.expected_identity);
+            Some(finding)
         }
         _ => panic!("capability or identity finding must precede rows"),
-    }
+    };
     assert_eq!(
         op.finish(FinishReason::End)
             .await
             .settlement
             .facts
             .capability,
-        Some(finding)
+        pending_finding
     );
 }
 
@@ -1847,4 +1851,92 @@ async fn cr1_probe_result_keeps_its_original_payment_after_finish() {
     drop(probe);
     assert_eq!(monitor.live_resources(), LiveResources::default());
     assert_eq!(driver.budget.snapshot().0, baseline);
+}
+
+#[tokio::test]
+async fn core_adopts_cross_volume_traits_after_local_finding() {
+    use crate::workspace_browser::browser::{Command, RootRegistration, StorageBrowser};
+    let driver = Arc::new(driver(Path::new("/")).await);
+    let owner = driver.owner.clone();
+    let root_id = driver.root_id.clone();
+    let mut browser = StorageBrowser::new(
+        driver.clone(),
+        driver.clock.clone(),
+        BrowserPolicy::proposed_v1(PolicyEpoch(1)),
+    )
+    .unwrap();
+    browser.register_owner(owner.clone()).unwrap();
+    // /dev crosses from the root APFS volume to devfs. Use its native root
+    // binding without a parent inode witness: mount-point identity replacement
+    // is covered separately and must not obscure capability adoption here.
+    browser
+        .register_root(RootRegistration {
+            window: owner.window,
+            root: root_id.clone(),
+            mount_epoch: driver.mount,
+            locator: b"dev".to_vec(),
+            binding: None,
+            acquisition: BrowserLeaseAcquisition::NoCredential,
+            calibration: BrowserCalibrationMode::ExplicitAndManualOnly,
+            activated: true,
+        })
+        .unwrap();
+    let receipt = browser.command(
+        &owner,
+        Command::Observe(Box::new(BrowserObserveRequest {
+            request_sequence: 1,
+            existing: None,
+            root: root_id,
+            directory: BrowserDirectoryRef::Root,
+            interest: BrowserInterest::ForegroundDirect,
+            activation: BrowserActivationIntent::PreserveActivation,
+            query: BrowserQuery {
+                sort: BrowserSort::SourceOrder,
+                name_filter: None,
+            },
+            freshness: BrowserFreshnessDemand::Reconcile,
+            window_rows: 50,
+            pins: BrowserPins {
+                focus: None,
+                selected: Vec::new(),
+                expanded: Vec::new(),
+                range: None,
+            },
+        })),
+    );
+    let BrowserCommandReceipt::Sequenced {
+        outcome: BrowserReceiptOutcome::Observed { view },
+        ..
+    } = receipt
+    else {
+        panic!("native observation: {receipt:?}");
+    };
+    let before = browser.view_traits(&owner, &view).unwrap().clone();
+    assert_eq!(before.lookup.value, Some(NameLookup::Unknown));
+    for _ in 0..200 {
+        browser.poll().unwrap();
+        if browser.view_traits(&owner, &view).unwrap().epoch != before.epoch {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let adopted = browser.view_traits(&owner, &view).unwrap().clone();
+    assert_eq!(adopted.identity.value, Some(CrossOperationIdentity::None));
+    assert_eq!(adopted.lookup.value, Some(NameLookup::VolumeCaseSensitive));
+    assert_ne!(adopted.epoch, before.epoch);
+    let directory = browser.view(&owner, &view).unwrap().0.directory.clone();
+    let actual = driver.source_traits(&directory).unwrap();
+    assert_eq!(adopted.identity, actual.identity);
+    assert_eq!(adopted.lookup, actual.lookup);
+    assert_eq!(adopted.comparator, actual.comparator);
+    // The finish handoff must not undo facts learned from the live volume.
+    for _ in 0..200 {
+        browser.poll().unwrap();
+        if browser.stats().running == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(browser.stats().running, 0);
+    assert_eq!(browser.view_traits(&owner, &view).unwrap(), &adopted);
 }

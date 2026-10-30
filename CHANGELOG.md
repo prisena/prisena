@@ -6,18 +6,21 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Repair Storage Browser CR-1 core lifecycle and policy consistency: refused
-  deliveries require a fresh Pass, settlement reflects each operation's commits
-  and accepted continuation, idle runners stop without polling, identity and
-  ManualOnly discovery fences are enforced, and capability changes permit fresh
-  evidence. Pay leases incrementally outside Pass accounts; preserve 256
-  directories per Root, 500-row delivery and reachable resident baselines.
-  Align snapshot/reset/quarantine limits and separate minute-level credential
-  throttling. D8 proposals and native integration limits remain explicit in
-  ADR-0238; protocol Drivers stay self-implemented.
-
-- Storage Browser CR-1 adopts the v2 shared contract: core-owned bindings, epochs and settlement; physical-request delivery fences, shared clock and cleanup budgets; owned probe results and cumulative omissions; generated wire constants and qualification copy. BrowserPolicy v1 numbers are core policy proposals pending owner review; Drivers own effective-limit conversion (ADR-0238); application integration and native acceptance remain separate.
-
+- Adopt Storage Browser CR-1 v2: core-owned bindings, epochs and settlement,
+  shared physical-request delivery fences, clock/cleanup budgets, owned probes,
+  cumulative omissions, generated wire constants and qualification copy.
+  Refused deliveries restart their Pass; idle runners stop without polling;
+  identity, ManualOnly discovery and complete capability refresh are enforced.
+  Pay leases incrementally outside Pass accounts, preserving 256 directories
+  per Root, 500-row delivery and reachable resident baselines; align snapshot,
+  reset and quarantine limits with separate minute-level credential throttling.
+  Driver fixes bound FTPS batches, preserve SFTP tickets and late-byte charges,
+  qualify S3 connection-time accounting, route HDFS directories through one Root
+  Driver, learn Local cross-volume traits and run every Driver under its
+  proposed_v1 effective limits; the frontend refuses Status as a new epoch's
+  opening event. D8 values await owner review under ADR-0238, protocols retain
+  self-implemented Drivers, and application integration/native acceptance remain
+  separate.
 
 - Implement the unwired Storage Browser observation core (WP2): bounded resident
   identities/pins and evidence reconciliation, finite source-specific authority,

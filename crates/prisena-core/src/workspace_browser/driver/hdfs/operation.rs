@@ -1,3 +1,6 @@
+//! One frozen directory operation routed by the Root Driver. The request's
+//! locator selects getFileInfo/listing; its expected fileId must be verifiable
+//! before enumeration. Other directories keep separate scheduling state.
 use super::*;
 
 type Cursor<R> = <<<R as Runtime>::Nn as NameNode>::Listing as Listing>::Cursor;
@@ -547,13 +550,12 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                 };
                 match result {
                     Ok(opened) => {
-                        if let observation @ DirectoryObservation::IdentityChanged { .. } =
-                            self.slice.directory.observe_identity(
-                                opened
-                                    .file_id
-                                    .map(|file_id| NativeObjectIdentity::Hdfs { file_id }),
-                            )
-                        {
+                        let observation = self.slice.directory.observe_identity(
+                            opened
+                                .file_id
+                                .map(|file_id| NativeObjectIdentity::Hdfs { file_id }),
+                        );
+                        if !observation.admits(&self.slice.directory) {
                             return self.directory_observation(
                                 observation,
                                 evidence,

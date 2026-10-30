@@ -53,7 +53,8 @@ use them without making the native contract public outside prisena-core.
    Every reset/query-update epoch starts with Complete/Begin. UI reset keeps
    the same valid EnumerationPass and pending `next` future.
 6. Read `view()` for the resident evidence, coverage, Pass and independent
-   native/source/delivery watermarks; read `stats()` and `scheduler.usage()`
+   native/source/delivery watermarks; read `view_traits()` for that lease's
+   adopted full declaration and core epoch, and `stats()` / `scheduler.usage()`
    for bounded retention and live payment. `total_cost` includes failed
    preparation and refused/late completion. Inject Vault Lock through
    `authority.set_vault_locked`; it fences new acquisition only. Advance the
@@ -190,6 +191,19 @@ policy Slice; these are not additional HDFS credits or RPC admission.
 The Driver's pure `child_locator` constructs a bounded native locator from the
 retained raw parent entry. The core supplies its process-global epoch and the
 parent-observed expected_identity; no native bind_child injection is needed.
+
+HDFS uses one Driver per Root, routing each operation by its DirectoryBinding
+locator within the Root. Bounded directory scheduling state retains original
+aggregate payment; owner, mount and Binding fences remain shared. A missing
+required fileId fails identity verification before listing.
+
+CapabilityFinding refreshes the complete Driver declaration for the directory,
+then applies the finding's enumeration/completion qualifications. A Binding
+mismatch is refused; any other field change, ignoring the Driver's epoch,
+advances the core epoch and retires Pass/continuation state. This preserves
+Local identity/lookup/comparator facts learned on a cross-volume prepare.
+Local does not repeat an already delivered finding after releasing its temporary
+directory; finish reports only a finding not delivered earlier.
 
 WP7 must deliver the command receipt before the lease's first Channel event,
 use one port per document epoch, resolve native refusals as receipts, and derive
