@@ -135,10 +135,17 @@ for v1 instead of replacing the transport inside this CR:
 - **Input and handshake (rulings 11–12).** S3 source and protocol-input
   accounting count delivered response-body bytes, including late chunks. TLS
   records, HTTP headers and handshake input are bounded only by time and
-  finite library limits: the whole attempt is capped by the Slice connection
-  budget, the ticket deadline and the client request timeout; hyper bounds the
-  HTTP/1 header buffer and rustls bounds each handshake message. They are not
-  metered against `handshake_input_bytes` or a network-layer reservation.
+  finite library limits. Each attempt's total timeout is the lesser of its
+  ticket's remaining time and `REQUEST_TIMEOUT`; a slow LIST response does not
+  spend the connection budget again. The browser client explicitly receives
+  and records its connector timeout at construction (WP7 supplies the Slice
+  `connect` policy), and reqwest applies it to TCP plus TLS establishment.
+  `prepare` refuses a client whose connector timeout exceeds that Slice's
+  `connect`, with the operation/Binding and Deadline limit context. A connector
+  timeout is EndpointUnavailable; OperationExpired is reserved for the Slice
+  wall. Hyper bounds the HTTP/1 header buffer and rustls bounds each handshake
+  message. These bytes are not metered against `handshake_input_bytes` or a
+  network-layer reservation.
 - **Scope.** The exception covers S3 only and claims no hard network-byte
   bound. Local has no network layer; HDFS, SFTP and FTPS keep the network-layer
   rules. S3 application qualification remains NotQualified until native

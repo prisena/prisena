@@ -53,6 +53,7 @@ impl AccessLeaseSource {
         clock: Arc<dyn BrowserClock>,
         reacquire: ReacquireLease,
         acquisition: Option<BrowserLeaseAcquisition>,
+        connect_timeout: Duration,
     ) -> Result<Self, BrowserFailure> {
         let acquisition = acquisition.unwrap_or(BrowserLeaseAcquisition::FreshPerOperation);
         if acquisition == BrowserLeaseAcquisition::NoCredential {
@@ -67,7 +68,8 @@ impl AccessLeaseSource {
         }
         let generation = freeze_generation(material.credential_expires_at, clock.now())?;
         let client = Arc::new(
-            S3DiscoveryClient::from_access_lease(Arc::clone(&root)).map_err(remote_failure)?,
+            S3DiscoveryClient::for_browser(Arc::clone(&root), connect_timeout)
+                .map_err(remote_failure)?,
         );
         Ok(Self {
             root,

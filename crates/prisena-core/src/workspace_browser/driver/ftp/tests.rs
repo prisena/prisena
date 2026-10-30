@@ -620,6 +620,158 @@ async fn assert_released(fixture: &Fixture, run: &Run) {
 // ------------------------------------------------------------------- tests
 
 #[tokio::test]
+async fn backpressure_failure_preserves_cumulative_omissions() {
+    let fixture = setup(
+        Script {
+            listing: b"type=file; oversized\r\ntype=file; a\r\n".to_vec(),
+            ..Script::default()
+        },
+        Config {
+            limits: FtpProtocolLimits {
+                name_bytes: 1,
+                ..FtpProtocolLimits::prototype()
+            },
+            ..Config::default()
+        },
+    )
+    .await;
+    let (mut op, _) = begin_listing(&fixture, slice_limits()).await;
+    let demand = BatchDemand {
+        backpressure_budget: Duration::from_millis(1),
+        ..demand(1)
+    };
+    let DriverStep::Batch(batch) = op.next(demand).await else {
+        panic!("batch")
+    };
+    assert_eq!(batch.omissions.unrepresentable, 1);
+    drop(batch);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let DriverStep::Failed(failure) = op.next(demand).await else {
+        panic!("backpressure")
+    };
+    assert_eq!(
+        failure.limiting_axis,
+        Some(BrowserLimitReason::Backpressure)
+    );
+    assert_eq!(failure.omissions.unrepresentable, 1);
+    assert_eq!(
+        op.finish(FinishReason::Failed(failure))
+            .await
+            .settlement
+            .facts
+            .omissions
+            .unrepresentable,
+        1
+    );
+}
+
+#[tokio::test]
+async fn proposed_v1_prepares_and_delivers_an_ftps_window() {
+    use crate::workspace_browser::contract::{BrowserPolicy, EndpointKind};
+    let resolved = crate::workspace_browser::policy::Policy::resolve(&BrowserPolicy::proposed_v1(
+        PolicyEpoch(1),
+    ))
+    .unwrap();
+    let limits = FtpProtocolLimits::from_policy(&resolved).unwrap();
+    assert!(limits.batch_entries <= resolved.projection.native_batch.count);
+    assert!(limits.locator_depth <= resolved.locators.depth);
+    let fixture = setup(
+        Script::default(),
+        Config {
+            limits,
+            ..Config::default()
+        },
+    )
+    .await;
+    let (limits, cleanup) = resolved.source_limits(EndpointKind::Ftps);
+    let mut requested = preparation(1, b"/dir", fixture.driver.capability_epoch(), limits);
+    requested.cleanup = cleanup;
+    let run = drive(
+        &fixture,
+        requested,
+        resolved.projection.native_batch.count,
+        None,
+    )
+    .await;
+    assert!(run.batches > 0);
+    assert!(matches!(run.terminal, Terminal::End(_)));
+    assert_released(&fixture, &run).await;
+}
+
+#[tokio::test]
+async fn a_failed_data_tls_handshake_charges_the_original_mlsd_ticket() {
+    let fixture = setup(
+        Script {
+            invalid_data_tls: true,
+            ..Script::default()
+        },
+        Config::default(),
+    )
+    .await;
+    let run = list(&fixture, 1).await;
+    assert!(matches!(run.terminal, Terminal::Failed(_)));
+    {
+        let state = fixture.authority.state();
+        let index = state
+            .actions
+            .iter()
+            .position(|action| *action == AccessAction::Enumerate)
+            .unwrap();
+        assert!(
+            state.outcomes[index].cost.source_bytes >= 4101,
+            "the failed data handshake must survive in the MLSD outcome: {:?}",
+            state.outcomes[index].cost
+        );
+    }
+    assert_released(&fixture, &run).await;
+}
+
+#[tokio::test]
+async fn one_mlsd_ticket_respects_the_slice_batch_limit() {
+    let fixture = setup(Script::default(), Config::default()).await;
+    let mut limits = slice_limits();
+    limits.batches = 1;
+    let run = drive(
+        &fixture,
+        preparation(1, b"/dir", fixture.driver.capability_epoch(), limits),
+        1,
+        None,
+    )
+    .await;
+    assert_eq!(run.batches, 1);
+    let Terminal::Failed(failure) = &run.terminal else {
+        panic!("a bounded MLSD must require a fresh traversal")
+    };
+    assert_eq!(failure.limiting_axis, Some(BrowserLimitReason::Requests));
+    assert_eq!(
+        fixture
+            .authority
+            .state()
+            .actions
+            .iter()
+            .filter(|action| **action == AccessAction::Enumerate)
+            .count(),
+        1
+    );
+    {
+        let state = fixture.authority.state();
+        let index = state
+            .actions
+            .iter()
+            .position(|action| *action == AccessAction::Enumerate)
+            .unwrap();
+        let outcome = &state.outcomes[index];
+        assert_eq!(outcome.cost.entries, 1);
+        assert!(outcome.cost.source_bytes > 0);
+        assert_eq!(
+            outcome.result.as_ref().unwrap_err().limiting_axis,
+            Some(BrowserLimitReason::Requests)
+        );
+    }
+    assert_released(&fixture, &run).await;
+}
+
+#[tokio::test]
 async fn explicit_mlsd_lists_raw_names_over_a_resumed_data_session() {
     let fixture = setup(Script::default(), Config::default()).await;
     let run = list(&fixture, 1).await;

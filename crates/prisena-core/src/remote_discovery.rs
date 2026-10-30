@@ -270,6 +270,7 @@ struct SigningCredential {
 /// know no bucket; Mounted Root clients are scoped to one bucket and prefix.
 pub struct S3DiscoveryClient {
     http: reqwest::Client,
+    connect_timeout: Duration,
     transport: TransportSecurity,
     endpoint: Url,
     addressing: Addressing,
@@ -289,11 +290,19 @@ impl std::fmt::Debug for S3DiscoveryClient {
     }
 }
 
-fn build_http(transport: TransportSecurity) -> Result<reqwest::Client, RemoteDiscoveryError> {
+fn build_http(
+    transport: TransportSecurity,
+    connect_timeout: Duration,
+) -> Result<reqwest::Client, RemoteDiscoveryError> {
+    if connect_timeout.is_zero() {
+        return Err(RemoteDiscoveryError::new(
+            RemoteDiscoveryErrorCode::InvalidRequest,
+        ));
+    }
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
-        .connect_timeout(CONNECT_TIMEOUT)
+        .connect_timeout(connect_timeout)
         .timeout(REQUEST_TIMEOUT)
         .https_only(transport != TransportSecurity::HttpCleartext)
         .build()
@@ -364,7 +373,8 @@ impl S3DiscoveryClient {
         let (endpoint, signing_region, aws_regional) =
             endpoint_of(&material.endpoint, material.transport)?;
         Ok(Self {
-            http: build_http(material.transport)?,
+            http: build_http(material.transport, CONNECT_TIMEOUT)?,
+            connect_timeout: CONNECT_TIMEOUT,
             transport: material.transport,
             endpoint,
             addressing: material.addressing,
@@ -386,7 +396,20 @@ impl S3DiscoveryClient {
     pub fn from_access_lease(
         lease: std::sync::Arc<AccessLease>,
     ) -> Result<Self, RemoteDiscoveryError> {
-        Self::access_lease_client(lease, None)
+        Self::access_lease_client(lease, None, CONNECT_TIMEOUT)
+    }
+
+    /// Storage Browser construction: WP7 supplies the Slice connection budget.
+    /// reqwest applies it to TCP + TLS, independently of the request timeout.
+    pub(crate) fn for_browser(
+        lease: std::sync::Arc<AccessLease>,
+        connect_timeout: Duration,
+    ) -> Result<Self, RemoteDiscoveryError> {
+        Self::access_lease_client(lease, None, connect_timeout)
+    }
+
+    pub(crate) fn connect_timeout(&self) -> Duration {
+        self.connect_timeout
     }
 
     /// Retains the exact Root's HTTP/TLS pool while installing only the newly
@@ -396,7 +419,8 @@ impl S3DiscoveryClient {
         &self,
         lease: std::sync::Arc<AccessLease>,
     ) -> Result<Self, RemoteDiscoveryError> {
-        let client = Self::access_lease_client(lease, Some(self.http.clone()))?;
+        let client =
+            Self::access_lease_client(lease, Some(self.http.clone()), self.connect_timeout)?;
         if client.connection_revision != self.connection_revision
             || client.endpoint != self.endpoint
             || client.transport != self.transport
@@ -415,6 +439,7 @@ impl S3DiscoveryClient {
     fn access_lease_client(
         lease: std::sync::Arc<AccessLease>,
         http: Option<reqwest::Client>,
+        connect_timeout: Duration,
     ) -> Result<Self, RemoteDiscoveryError> {
         lease.authorize_request().map_err(map_lease_error)?;
         let material = lease.remote_material();
@@ -435,8 +460,9 @@ impl S3DiscoveryClient {
         Ok(Self {
             http: match http {
                 Some(client) => client,
-                None => build_http(material.transport)?,
+                None => build_http(material.transport, connect_timeout)?,
             },
+            connect_timeout,
             transport: material.transport,
             endpoint,
             addressing: material.addressing,
@@ -456,13 +482,20 @@ impl S3DiscoveryClient {
 
     #[cfg(test)]
     pub(crate) fn for_test(endpoint: Url, bucket: Option<&str>, prefix: &str) -> Self {
+        Self::for_browser_test(endpoint, bucket, prefix, Duration::from_secs(5))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_browser_test(
+        endpoint: Url,
+        bucket: Option<&str>,
+        prefix: &str,
+        connect_timeout: Duration,
+    ) -> Self {
         Self {
+            connect_timeout,
             transport: TransportSecurity::HttpCleartext,
-            http: reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .no_proxy()
-                .build()
-                .unwrap(),
+            http: build_http(TransportSecurity::HttpCleartext, connect_timeout).unwrap(),
             endpoint,
             addressing: Addressing::PathStyle,
             signing_region: "us-east-1".into(),

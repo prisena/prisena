@@ -241,12 +241,11 @@ function consumeBrowserEvent(
     : null;
 
   if (event.epoch > state.epoch) {
-    // A reset starts a new epoch with a snapshot, or with a Status that still
-    // describes the retained old view (`validate_status_target` allows it).
+    // A reset starts a new epoch with Complete/Begin. A Status may describe
+    // the retained old view only after that opening (ADR-0238 ruling 19).
     // The old view stays on screen — for a segmented snapshot until End —
     // while every late event of the old epoch is now ignored.
-    const opensWithStatus = body.kind === "status" && event.sequence === 1;
-    if (opening === null && !opensWithStatus) {
+    if (opening === null) {
       return ignored(desynchronize(state, "sequenceGap"), "unopenedEpoch");
     }
     const opened: BrowserProjection = {
@@ -259,8 +258,7 @@ function consumeBrowserEvent(
       acknowledgeable: 0,
       acknowledged: 0,
     };
-    if (opening !== null) return applySnapshot(opened, event, opening, encodedBytes);
-    if (body.kind === "status") return applyStatus(opened, event, body.status);
+    return applySnapshot(opened, event, opening, encodedBytes);
   }
 
   if (event.sequence <= state.applied) return ignored(state, "duplicate");

@@ -39,11 +39,21 @@ impl LocalLimits {
     /// 50 ms configured latency. Existing Local reach stays 10k scanned/5k visible.
     pub fn proposed_v1(policy: &crate::workspace_browser::policy::Policy) -> Self {
         Self {
-            directories: policy.projection.directories.count,
+            directories: policy
+                .projection
+                .directories
+                .count
+                .min(baseline::ROOT_CACHED_DIRECTORIES),
             scan_entries: baseline::LOCAL_SCANNED_PER_DIRECTORY,
             probe_entries: baseline::LOCAL_SCANNED_PER_DIRECTORY,
             probes: policy.probes,
-            locator: policy.locators,
+            locator: LocatorLimits {
+                raw_name_bytes: policy
+                    .locators
+                    .raw_name_bytes
+                    .min(prisena_format_plugin_host::root_handle::MAX_LOCAL_NAME_BYTES),
+                ..policy.locators
+            },
             watch_latency: std::time::Duration::from_millis(50),
         }
     }
@@ -203,6 +213,7 @@ pub(crate) struct LocalGrant {
     operation: OperationId,
     activity: Arc<Payment>,
     frozen: PreparationRequest,
+    capability: Option<CapabilityFinding>,
     started: Tick,
 }
 
@@ -454,7 +465,13 @@ impl NamespaceDriver for LocalDriver {
         Ok(self
             .lookup(directory)
             .map(|bound| bound.traits.clone())
-            .unwrap_or_else(|_| traits_for_volume(self.root.volume, CapabilityEpoch(0))))
+            .unwrap_or_else(|_| {
+                if directory.locator.is_empty() {
+                    traits_for_volume(self.root.volume, CapabilityEpoch(0))
+                } else {
+                    unknown_volume_traits()
+                }
+            }))
     }
     fn new_stop_handle(&self, operation: OperationId) -> LocalStop {
         LocalStop {
@@ -467,6 +484,9 @@ impl NamespaceDriver for LocalDriver {
         request: PreparationRequest,
         stop: LocalStop,
     ) -> PreparationResult<Prepared<LocalGrant>> {
+        let previous = self
+            .source_traits(&request.directory)
+            .map_err(|failure| preparation_failure(request.id, failure))?;
         let directory = match self.lookup(&request.directory) {
             Ok(directory) => directory,
             Err(_) => {
@@ -535,6 +555,10 @@ impl NamespaceDriver for LocalDriver {
         })();
         let (directory, reservations, activity) =
             result.map_err(|failure| preparation_failure(request.id, failure))?;
+        let capability = (previous != directory.traits).then(|| CapabilityFinding {
+            enumeration: directory.traits.enumeration.qualification.clone(),
+            completion: directory.traits.completion.qualification.clone(),
+        });
         let started = self.clock.now();
         Ok(Prepared {
             started_at: started,
@@ -545,6 +569,7 @@ impl NamespaceDriver for LocalDriver {
                 operation: request.id,
                 activity,
                 frozen: request.clone(),
+                capability,
                 started,
             },
             request,
@@ -572,6 +597,21 @@ impl NamespaceDriver for LocalDriver {
             Arc::clone(&self.clock),
         )
     }
+}
+
+fn unknown_volume_traits() -> SourceTraits {
+    let mut traits = traits_for_volume(
+        VolumeFacts {
+            device: 0,
+            local: false,
+            case_sensitive: None,
+            kind: VolumeKind::Other([0; 16]),
+        },
+        CapabilityEpoch(0),
+    );
+    traits.completion.qualification.server = BrowserQualificationState::Unknown;
+    traits.hints.qualification.server = BrowserQualificationState::Unknown;
+    traits
 }
 
 fn traits_for(handle: &DirectoryHandle, epoch: CapabilityEpoch) -> SourceTraits {

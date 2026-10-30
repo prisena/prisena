@@ -214,6 +214,13 @@ impl<P: Pipe> Engine<P> {
         self.poisoned
     }
 
+    /// An interrupted frame still belongs to its dispatched request.
+    pub(super) fn partial_reply_id(&self) -> Option<u32> {
+        let bytes: [u8; 4] = self.rx.get(5..9)?.try_into().ok()?;
+        let id = u32::from_be_bytes(bytes);
+        self.outstanding.contains_key(&id).then_some(id)
+    }
+
     pub(super) fn buffered_bytes(&self) -> usize {
         self.rx.capacity()
     }

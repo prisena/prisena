@@ -447,7 +447,15 @@ async fn raw_transfer(
         passive: target.passive,
         incarnation: HandleIncarnation(1),
     };
-    let mut transfer = match open_listing(&mut control, command, &limits, &guard, &mut facts).await
+    let mut transfer = match open_listing(
+        &mut control,
+        command,
+        &limits,
+        &guard,
+        &mut facts,
+        &mut None,
+    )
+    .await
     {
         Ok(transfer) => transfer,
         Err((error, phase)) => {

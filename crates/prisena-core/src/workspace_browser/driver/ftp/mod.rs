@@ -500,7 +500,13 @@ pub(crate) fn validate_locator(
         code: BrowserErrorCode::UnsupportedPath,
         limiting_axis: None,
     });
-    if locator.len() > limits.locator_bytes {
+    if locator.len() > limits.locator_bytes
+        || locator
+            .split(|byte| *byte == b'/')
+            .filter(|part| !part.is_empty())
+            .count()
+            > limits.locator_depth
+    {
         return Err(BrowserFailure {
             qualification_reason: None,
             omissions: Default::default(),
@@ -571,7 +577,7 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
                 raw_name_bytes: self.shared.limits.name_bytes,
                 locator_bytes: self.shared.limits.locator_bytes,
                 metadata_bytes: self.shared.limits.unique_bytes,
-                depth: self.shared.limits.locator_bytes,
+                depth: self.shared.limits.locator_depth,
             },
         )
     }

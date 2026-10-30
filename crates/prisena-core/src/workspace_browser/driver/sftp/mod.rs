@@ -159,6 +159,7 @@ pub(crate) struct SftpDriverConfig {
     pub connections: u32,
     /// Raw child-name bytes this Driver represents (≤ the wire envelope).
     pub max_name_bytes: usize,
+    pub max_depth: usize,
 }
 
 impl SftpDriverConfig {
@@ -170,7 +171,30 @@ impl SftpDriverConfig {
             transport: TransportLimits::PROTOTYPE,
             connections: 2,
             max_name_bytes: 1024,
+            max_depth: ProtocolLimits::PROTOTYPE.max_path as usize,
         }
+    }
+
+    pub fn from_policy(
+        binding: BindingRevision,
+        capability_epoch: CapabilityEpoch,
+        policy: &crate::workspace_browser::policy::Policy,
+    ) -> Result<Self, BrowserFailure> {
+        let mut config = Self::prototype(binding, capability_epoch);
+        config.protocol = config.protocol.within(&policy.protocol)?;
+        config.protocol.max_path = config
+            .protocol
+            .max_path
+            .min(u32::try_from(policy.locators.locator_bytes).unwrap_or(u32::MAX));
+        config.max_name_bytes = config.max_name_bytes.min(policy.locators.raw_name_bytes);
+        config.max_depth = config.max_depth.min(policy.locators.depth);
+        config.connections = config
+            .connections
+            .min(policy.scheduler.per_connection.permits)
+            .min(policy.scheduler.per_connection.sockets);
+        config.transport.connect = config.transport.connect.min(policy.slice.connect);
+        config.validate()?;
+        Ok(config)
     }
 
     /// Internal coherence, including the R2/R3 rule: the reply bytes one
@@ -178,6 +202,7 @@ impl SftpDriverConfig {
     pub(crate) fn validate(&self) -> Result<(), BrowserFailure> {
         self.protocol.validate()?;
         let coherent = self.connections >= 1
+            && self.max_depth >= 1
             && self.max_name_bytes >= 1
             && self.max_name_bytes <= MAX_BROWSER_RAW_NAME_BYTES
             && self.max_name_bytes <= self.protocol.max_path as usize
@@ -310,6 +335,11 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpDriver<S, T> {
         let max = self.shared.config.protocol.max_path as usize;
         let well_formed = locator.first() == Some(&b'/')
             && locator.len() <= max
+            && locator
+                .split(|byte| *byte == b'/')
+                .filter(|part| !part.is_empty())
+                .count()
+                <= self.shared.config.max_depth
             && !locator.contains(&0)
             && (locator == b"/"
                 || locator[1..]
@@ -411,7 +441,7 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceDriver for SftpDriver<S, T
                 raw_name_bytes: self.shared.config.max_name_bytes,
                 locator_bytes: self.shared.config.protocol.max_path as usize,
                 metadata_bytes: 0,
-                depth: self.shared.config.protocol.max_path as usize,
+                depth: self.shared.config.max_depth,
             },
         )
     }

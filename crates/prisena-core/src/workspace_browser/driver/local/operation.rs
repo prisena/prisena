@@ -31,6 +31,8 @@ pub(crate) struct LocalOperation {
     _activity: Arc<Payment>,
     authority: Arc<dyn OperationAuthority>,
     last_cost: WorkCost,
+    last_omissions: OmissionCounts,
+    capability: Option<CapabilityFinding>,
 }
 
 struct State {
@@ -56,6 +58,7 @@ struct State {
     terminal: bool,
     transfer_ready: bool,
     identity_checked: bool,
+    capability: Option<CapabilityFinding>,
     omissions: OmissionCounts,
     outputs: budget::OutputMonitor,
 }
@@ -187,6 +190,8 @@ impl LocalOperation {
             _activity: Arc::clone(&prepared.grant.activity),
             authority: Arc::clone(&authority),
             last_cost: prepared.preparation_cost,
+            last_omissions: omissions,
+            capability: prepared.grant.capability.clone(),
             idle_deadline: None,
             state: Some(State {
                 slice: prepared.slice,
@@ -211,6 +216,7 @@ impl LocalOperation {
                 terminal: false,
                 transfer_ready: false,
                 identity_checked: false,
+                capability: prepared.grant.capability,
                 outputs: budget::OutputMonitor::default(),
                 omissions,
             }),
@@ -252,16 +258,16 @@ impl NamespaceOperation for LocalOperation {
     }
 
     async fn next(&mut self, demand: BatchDemand) -> DriverStep {
-        if self
-            .idle_deadline
-            .take()
-            .is_some_and(|deadline| self.authority.clock().now() > deadline)
-        {
-            return DriverStep::Failed(crate::workspace_browser::policy::limited(
-                BrowserLimitReason::Backpressure,
-            ));
-        }
-        let step = async {
+        let mut step = async {
+            if self
+                .idle_deadline
+                .take()
+                .is_some_and(|deadline| self.authority.clock().now() > deadline)
+            {
+                return DriverStep::Failed(crate::workspace_browser::policy::limited(
+                    BrowserLimitReason::Backpressure,
+                ));
+            }
             let Some(mut state) = self.state.take() else {
                 return DriverStep::Failed(fail(BrowserErrorCode::Protocol));
             };
@@ -275,6 +281,7 @@ impl NamespaceOperation for LocalOperation {
             {
                 Ok((state, step)) => {
                     self.last_cost = state.cost;
+                    self.last_omissions = state.omissions;
                     self.state = Some(state);
                     step
                 }
@@ -282,6 +289,9 @@ impl NamespaceOperation for LocalOperation {
             }
         }
         .await;
+        if let DriverStep::Failed(failure) = &mut step {
+            failure.omissions = self.last_omissions;
+        }
         if matches!(&step, DriverStep::Batch(_)) {
             self.idle_deadline = Some(crate::workspace_browser::policy::after(
                 self.authority.clock().now(),
@@ -299,7 +309,7 @@ impl NamespaceOperation for LocalOperation {
         } else {
             None
         };
-        let (facts, continuation, remaining) = match finished {
+        let (mut facts, continuation, remaining) = match finished {
             Some(finished) => {
                 // Core probe accounting owns the delivered replies. This idle
                 // reservation ends after join; it is not quarantined work.
@@ -308,7 +318,7 @@ impl NamespaceOperation for LocalOperation {
             }
             None => (
                 SettlementFacts {
-                    omissions: Default::default(),
+                    omissions: self.last_omissions,
                     capability: None,
                     enumeration: None,
                     projection: ProjectionSettlement::Pending,
@@ -320,6 +330,7 @@ impl NamespaceOperation for LocalOperation {
                 None,
             ),
         };
+        facts.capability = self.capability;
         drop(self._activity);
         DriverSettlement {
             settlement: Settlement {
@@ -508,6 +519,9 @@ impl State {
                 self.taint();
                 return DriverStep::Directory(observation);
             }
+        }
+        if let Some(finding) = self.capability.take() {
+            return DriverStep::Capability(finding);
         }
         self.transfer_ready = false;
         let step = match self.try_step(demand) {

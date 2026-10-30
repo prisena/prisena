@@ -43,8 +43,8 @@ fn limited(axis: BrowserLimitReason) -> BrowserFailure {
 
 const AWS_COMPLETENESS_PROFILE: &str = "aws-s3-general-list-objects-v2";
 
-/// No runnable D8 defaults. The owner supplies decided input/locator/batch
-/// bounds and an original-account reservation before any credential work.
+/// Source ceilings narrow a resolved BrowserPolicy; original-account
+/// reservation still precedes all credential work.
 #[derive(Clone, Copy)]
 pub(crate) struct S3Policy {
     pub input: ProtocolInputLimits,
@@ -55,6 +55,35 @@ pub(crate) struct S3Policy {
 }
 
 impl S3Policy {
+    pub fn from_policy(
+        policy: &crate::workspace_browser::policy::Policy,
+        capability_epoch: CapabilityEpoch,
+    ) -> Result<Self, BrowserFailure> {
+        let mut input = policy.protocol;
+        input.body_bytes = input.body_bytes.min(MAX_RESPONSE_BYTES);
+        input.packet_bytes = input.packet_bytes.min(input.body_bytes);
+        input.line_bytes = input.line_bytes.min(input.body_bytes);
+        input.native_continuation_bytes = input.native_continuation_bytes.min(MAX_TOKEN_BYTES);
+        let mut locator = policy.locators;
+        locator.raw_name_bytes = locator.raw_name_bytes.min(MAX_KEY_BYTES);
+        locator.locator_bytes = locator.locator_bytes.min(MAX_KEY_BYTES);
+        locator.depth = locator.depth.min(32);
+        let result = Self {
+            input,
+            locator,
+            native_page_entries: policy
+                .projection
+                .native_batch
+                .count
+                .min(input.collection_items)
+                .min(1000),
+            capability_epoch,
+            policy_epoch: policy.epoch,
+        };
+        result.validate()?;
+        Ok(result)
+    }
+
     fn xml(self, items: usize, body: usize, retained: usize) -> xml::XmlLimits {
         xml::XmlLimits {
             body,
@@ -338,6 +367,106 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
         Ok(())
     }
 
+    /// Prepare applies this source conversion before freezing the Slice.
+    /// Sparse pages still reserve full Vec capacity. Keep the largest
+    /// payable page/entry allowance, including both live checkpoints.
+    pub fn fit_request_limits(
+        &self,
+        request: &mut PreparationRequest,
+    ) -> Result<(), BrowserFailure> {
+        let original = request.limits;
+        let mut low = 1;
+        let mut high = original
+            .batches
+            .min(original.logical_requests)
+            .min(original.physical_attempts);
+        let mut best = None;
+        while low <= high {
+            let batches = low + (high - low) / 2;
+            request.limits.batches = batches;
+            request.limits.entries = original
+                .entries
+                .min(batches.saturating_mul(self.policy.native_page_entries as u64));
+            if self.reservation(request).is_ok() {
+                best = Some(request.limits);
+                let Some(next) = batches.checked_add(1) else {
+                    break;
+                };
+                low = next;
+            } else {
+                high = batches - 1;
+            }
+        }
+        request.limits = best.unwrap_or(original);
+        best.map(|_| ())
+            .ok_or_else(|| limited(BrowserLimitReason::Bytes))
+    }
+
+    fn reservation(&self, request: &PreparationRequest) -> Result<(usize, usize), BrowserFailure> {
+        let retained = usize::try_from(request.limits.retained_bytes)
+            .map_err(|_| limited(BrowserLimitReason::Bytes))?;
+        let entries = usize::try_from(request.limits.entries)
+            .map_err(|_| limited(BrowserLimitReason::Entries))?;
+        let batches = usize::try_from(request.limits.batches)
+            .map_err(|_| limited(BrowserLimitReason::Bytes))?;
+        // A sparse or even empty server page still owns the requested
+        // Vec capacity. Both scope and Qualified.scope each own two raw
+        // names. Pay every transferable batch, not just populated entries.
+        let batch_capacity = entries
+            .min(self.policy.native_page_entries)
+            .checked_mul(size_of::<NativeEntry>())
+            .and_then(|bytes| {
+                bytes.checked_add(4 * self.policy.locator.raw_name_bytes.min(MAX_KEY_BYTES))
+            })
+            .and_then(|bytes| bytes.checked_add(size_of::<NativeBatch>()))
+            .and_then(|bytes| {
+                bytes.checked_add(AWS_COMPLETENESS_PROFILE.len() + 2 * size_of::<Paid>())
+            })
+            .and_then(|bytes| bytes.checked_mul(batches))
+            .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
+        let request_bytes = correlation_bytes(
+            &request.directory,
+            request.binding.as_ref(),
+            &request.query,
+            &request.scope,
+        );
+        let checkpoint_bound = checkpoint_bytes(
+            request_bytes,
+            self.policy
+                .input
+                .native_continuation_bytes
+                .min(MAX_TOKEN_BYTES),
+            self.policy.locator.raw_name_bytes.min(MAX_KEY_BYTES),
+        );
+        // Prepared/request correlation, cursor comparison/replacement and
+        // working raw key/token copies coexist at their ownership cuts.
+        let bookkeeping = request_bytes * 4
+            + 4 * MAX_TOKEN_BYTES
+            + 8 * MAX_KEY_BYTES
+            + size_of::<S3Grant>()
+            + size_of::<S3Continuation>()
+            + size_of::<S3Operation<T>>();
+        // Reserve the whole Slice, including ALL transferred pages and
+        // its bounded checkpoint, before acquiring a credential.
+        let reservation = self
+            .policy
+            .xml(entries, self.policy.input.body_bytes, retained)
+            .reservation()
+            .and_then(|bytes| bytes.checked_add(batch_capacity))
+            .and_then(|bytes| bytes.checked_add(bookkeeping))
+            .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
+        // The old/new small checkpoints can coexist during replacement.
+        // Their original-account reservations are separate from the large
+        // parser/result owner and are obtained before copying each cursor.
+        if reservation
+            .checked_add(2 * checkpoint_bound)
+            .is_none_or(|total| total > retained)
+        {
+            return Err(limited(BrowserLimitReason::Bytes));
+        }
+        Ok((reservation, checkpoint_bound))
+    }
+
     fn validate_request(
         &self,
         request: &PreparationRequest,
@@ -417,7 +546,15 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
         {
             return Err(failure(BrowserErrorCode::UnsupportedPath));
         }
-        validate_key(&entry.key, self.policy.locator.raw_name_bytes)?;
+        validate_key_structure(&entry.key, self.policy.locator.raw_name_bytes)?;
+        let comparator = if self.source.endpoint() == EndpointKind::S3GeneralBucket {
+            BrowserComparator::Utf8UnsignedBytes
+        } else {
+            BrowserComparator::NoGlobalOrder
+        };
+        if entry.key.comparator != comparator {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
         BoundedLocator::joined(
             &parent.locator,
             b"",
@@ -525,73 +662,14 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
 
     async fn prepare(
         &self,
-        request: PreparationRequest,
+        mut request: PreparationRequest,
         stop: S3Stop,
     ) -> PreparationResult<Prepared<S3Grant>> {
         let mut cost = WorkCost::default();
         let result = async {
             self.validate_request(&request, &stop)?;
-            let retained = usize::try_from(request.limits.retained_bytes)
-                .map_err(|_| limited(BrowserLimitReason::Bytes))?;
-            let entries = usize::try_from(request.limits.entries)
-                .map_err(|_| limited(BrowserLimitReason::Entries))?;
-            let batches = usize::try_from(request.limits.batches)
-                .map_err(|_| limited(BrowserLimitReason::Bytes))?;
-            // A sparse or even empty server page still owns the requested
-            // Vec capacity. Both scope and Qualified.scope each own two raw
-            // names. Pay every transferable batch, not just populated entries.
-            let batch_capacity = entries
-                .min(self.policy.native_page_entries)
-                .checked_mul(size_of::<NativeEntry>())
-                .and_then(|bytes| {
-                    bytes.checked_add(4 * self.policy.locator.raw_name_bytes.min(MAX_KEY_BYTES))
-                })
-                .and_then(|bytes| bytes.checked_add(size_of::<NativeBatch>()))
-                .and_then(|bytes| {
-                    bytes.checked_add(AWS_COMPLETENESS_PROFILE.len() + 2 * size_of::<Paid>())
-                })
-                .and_then(|bytes| bytes.checked_mul(batches))
-                .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
-            let request_bytes = correlation_bytes(
-                &request.directory,
-                request.binding.as_ref(),
-                &request.query,
-                &request.scope,
-            );
-            let checkpoint_bound = checkpoint_bytes(
-                request_bytes,
-                self.policy
-                    .input
-                    .native_continuation_bytes
-                    .min(MAX_TOKEN_BYTES),
-                self.policy.locator.raw_name_bytes.min(MAX_KEY_BYTES),
-            );
-            // Prepared/request correlation, cursor comparison/replacement and
-            // working raw key/token copies coexist at their ownership cuts.
-            let bookkeeping = request_bytes * 4
-                + 4 * MAX_TOKEN_BYTES
-                + 8 * MAX_KEY_BYTES
-                + size_of::<S3Grant>()
-                + size_of::<S3Continuation>()
-                + size_of::<S3Operation<T>>();
-            // Reserve the whole Slice, including ALL transferred pages and
-            // its bounded checkpoint, before acquiring a credential.
-            let reservation = self
-                .policy
-                .xml(entries, self.policy.input.body_bytes, retained)
-                .reservation()
-                .and_then(|bytes| bytes.checked_add(batch_capacity))
-                .and_then(|bytes| bytes.checked_add(bookkeeping))
-                .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
-            // The old/new small checkpoints can coexist during replacement.
-            // Their original-account reservations are separate from the large
-            // parser/result owner and are obtained before copying each cursor.
-            if reservation
-                .checked_add(2 * checkpoint_bound)
-                .is_none_or(|total| total > retained)
-            {
-                return Err(limited(BrowserLimitReason::Bytes));
-            }
+            self.fit_request_limits(&mut request)?;
+            let (reservation, checkpoint_bound) = self.reservation(&request)?;
             let paid = Paid::new((self.reserve)(reservation as u64)?);
             let started_at = self.clock.now();
             if started_at >= request.reservation_deadline {
@@ -604,6 +682,9 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
             // Never discard this future on stop/deadline. Its caller must
             // retain funding until the credential resolution actually exits.
             let lease = self.source.acquire().await?;
+            if lease.client.connect_timeout() > request.limits.connect {
+                return Err(limited(BrowserLimitReason::Deadline));
+            }
             stop.check()?;
             let wall = u64::try_from(request.limits.wall.as_millis())
                 .map_err(|_| limited(BrowserLimitReason::Deadline))?;
@@ -782,6 +863,13 @@ fn grant_matches(grant: &S3Grant, slice: &OperationSlice) -> bool {
 }
 
 fn validate_key(key: &RawKey, maximum: usize) -> Result<(), BrowserFailure> {
+    if key.comparator != BrowserComparator::Utf8UnsignedBytes {
+        return Err(failure(BrowserErrorCode::UnsupportedPath));
+    }
+    validate_key_structure(key, maximum)
+}
+
+fn validate_key_structure(key: &RawKey, maximum: usize) -> Result<(), BrowserFailure> {
     let component = if key.facet == BrowserFacet::Prefix {
         key.name
             .bytes()
@@ -790,8 +878,7 @@ fn validate_key(key: &RawKey, maximum: usize) -> Result<(), BrowserFailure> {
     } else {
         key.name.bytes()
     };
-    if key.comparator != BrowserComparator::Utf8UnsignedBytes
-        || key.name.bytes().len() > maximum.min(MAX_KEY_BYTES)
+    if key.name.bytes().len() > maximum.min(MAX_KEY_BYTES)
         || (key.facet != BrowserFacet::Prefix && component.is_empty())
         || component.contains(&b'/')
         || !matches!(key.facet, BrowserFacet::Object | BrowserFacet::Prefix)
@@ -926,15 +1013,14 @@ impl<T: HttpTransport> S3Operation<T> {
             } else {
                 *request.timeout_mut() = Some(
                     Duration::from_millis(ticket.deadline.0.saturating_sub(self.clock.now().0))
-                        .min(REQUEST_TIMEOUT)
-                        .min(self.slice.limits.connect),
+                        .min(REQUEST_TIMEOUT),
                 );
                 cost.physical_attempts = 1;
                 cost.logical_requests = u64::from(attempts == 1);
                 cost.retries = u64::from(attempts > 1);
                 // The selected reqwest transport owns its timeout/drain.
-                // Conservatively bound the entire attempt by the connection
-                // budget; do not drop an arbitrary transport future on a timer.
+                // TCP + TLS has its own connector budget. The whole LIST
+                // keeps the ticket/request timeout, including a slow response.
                 match self.transport.execute(&self.client, request).await {
                     Err(error) => Err(error),
                     Ok(mut response) => {
@@ -1143,16 +1229,16 @@ impl<T: HttpTransport> NamespaceOperation for S3Operation<T> {
     }
 
     async fn next(&mut self, demand: BatchDemand) -> DriverStep {
-        if self
-            .idle_deadline
-            .take()
-            .is_some_and(|deadline| self.authority.clock().now() > deadline)
-        {
-            return DriverStep::Failed(crate::workspace_browser::policy::limited(
-                BrowserLimitReason::Backpressure,
-            ));
-        }
         let mut step = async {
+            if self
+                .idle_deadline
+                .take()
+                .is_some_and(|deadline| self.authority.clock().now() > deadline)
+            {
+                return DriverStep::Failed(crate::workspace_browser::policy::limited(
+                    BrowserLimitReason::Backpressure,
+                ));
+            }
             if self.terminal {
                 return DriverStep::Stopped;
             }
