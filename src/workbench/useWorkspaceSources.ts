@@ -585,8 +585,11 @@ export function useWorkspaceSources({
         session: { overview, openedAt: new Date().toISOString(), route } })) {
         void initializeSession(overview.sessionId, route);
       }
-    } catch {
-      await finishTrackedOpenFailure(openRequestId, new Error(t("storageBrowser.openFailed")));
+    } catch (error) {
+      const code = errorMessage(error);
+      const key = code === "storageBrowserCapacityUnavailable" ? "storageBrowser.openCapacity"
+        : code === "storageBrowserRevoked" ? "storageBrowser.openRevoked" : "storageBrowser.openFailed";
+      await finishTrackedOpenFailure(openRequestId, new Error(t(key)));
     }
   }, [finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, t, workspaceRef]);
 

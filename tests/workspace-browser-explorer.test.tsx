@@ -1,3 +1,4 @@
+import { ContextMenuProvider } from "../src/components/overlays/ContextMenu";
 import { describe, expect, test } from "bun:test";
 import { act, useState } from "react";
 import { I18nProvider, interpolate, messages, type MessageKey } from "../src/i18n";
@@ -55,7 +56,7 @@ function Harness({ port, onOpen }: { port: StorageBrowserPort; onOpen?: () => vo
 
 async function mount(onOpen?: () => void) {
   const native = scriptedPort();
-  const dom = await mountReactDom(<I18nProvider locale="en"><Harness port={native.port} onOpen={onOpen} /></I18nProvider>);
+  const dom = await mountReactDom(<I18nProvider locale="en"><ContextMenuProvider><Harness port={native.port} onOpen={onOpen} /></ContextMenuProvider></I18nProvider>);
   await act(settle);
   const emit = async (...events: Parameters<typeof native.emit>) => {
     await act(async () => {
@@ -212,6 +213,26 @@ describe("the Explorer's Storage Browser projection", () => {
       expect(opened).toBe(1);
     } finally { await view.dom.dispose(); }
   });
+});
+
+test("candidate directories open from the legacy keyboard menu and arrows still disclose", async () => {
+  let opened = 0; const view = await mount(() => { opened += 1; });
+  try {
+    await view.emit(event(LEASE, 1, 1, complete([{ ...directoryEntry("table", "table", 11),
+      recognition: { kind: "candidates", candidates: [{ formatId: "delta", callability: "supported" }] } }])));
+    await act(async () => { view.button("table").focus(); });
+    await view.press("F10", { shiftKey: true });
+    const open = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(e => e.textContent === "Open");
+    expect(open).toBeDefined();
+    await act(async () => { open!.focus(); });
+    await view.press("Enter");
+    expect(opened).toBe(1);
+    await act(async () => { view.button("table").focus(); });
+    await view.press("ArrowRight");
+    expect(view.row("table").getAttribute("aria-expanded")).toBe("true");
+    await view.press("ArrowLeft");
+    expect(view.row("table").getAttribute("aria-expanded")).toBe("false");
+  } finally { await view.dom.dispose(); }
 });
 
 describe("times on the projection", () => {

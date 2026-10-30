@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -36,6 +37,12 @@ pub struct RecognitionRoot {
 
 impl RecognitionRoot {
     pub fn open_authorized(path: &Path) -> Result<Self, RecognitionRejection> {
+        Self::open_authorized_after_stat(path, || {})
+    }
+    fn open_authorized_after_stat(
+        path: &Path,
+        after_stat: impl FnOnce(),
+    ) -> Result<Self, RecognitionRejection> {
         // Legacy selection canonicalizes before adopting a handle. Browser
         // callers use from_handle and never resolve the display path again.
         let metadata = std::fs::symlink_metadata(path).map_err(|_| RecognitionRejection {
@@ -46,14 +53,21 @@ impl RecognitionRoot {
                 code: RecognitionRejectionCode::CandidateTypeUnsupported,
             });
         }
+        after_stat();
         let canonical = path.canonicalize().map_err(|_| RecognitionRejection {
             code: RecognitionRejectionCode::CandidateUnavailable,
         })?;
-        crate::root_handle::RootHandle::open(&canonical)
-            .map(Self::from_handle)
-            .map_err(|_| RecognitionRejection {
+        let handle =
+            crate::root_handle::RootHandle::open(&canonical).map_err(|_| RecognitionRejection {
                 code: RecognitionRejectionCode::CandidateUnavailable,
-            })
+            })?;
+        let opened = handle.identity();
+        if opened.device != metadata.dev() || opened.inode != metadata.ino() {
+            return Err(RecognitionRejection {
+                code: RecognitionRejectionCode::CandidateChanged,
+            });
+        }
+        Ok(Self::from_handle(handle))
     }
 
     pub fn from_handle(handle: Arc<crate::root_handle::RootHandle>) -> Self {
@@ -278,13 +292,7 @@ pub(crate) fn recognize(
             });
         }
     };
-    let result = recognize_opened(recognitions, candidate, candidate_relative_path);
-    if root.handle.validate().is_err() {
-        return RecognitionOutcome::Rejected(RecognitionRejection {
-            code: RecognitionRejectionCode::CandidateChanged,
-        });
-    }
-    result
+    recognize_opened(recognitions, candidate, candidate_relative_path)
 }
 
 fn recognize_opened(
@@ -455,6 +463,62 @@ mod tests {
             magic_end_hex: Some("50415231".into()),
             magic_extensionless: false,
         }
+    }
+
+    #[test]
+    fn review_authorized_root_rejects_replacement_between_lstat_and_open() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp7-checks");
+        std::fs::create_dir_all(&fixtures).unwrap();
+        let parent = tempfile::tempdir_in(fixtures).unwrap();
+        let base = parent.path().canonicalize().unwrap();
+        let path = base.join("selected");
+        std::fs::create_dir(&path).unwrap();
+        let result = RecognitionRoot::open_authorized_after_stat(&path, || {
+            std::fs::rename(&path, base.join("old")).unwrap();
+            std::fs::create_dir(&path).unwrap();
+        });
+        assert!(
+            matches!(
+                result,
+                Err(RecognitionRejection {
+                    code: RecognitionRejectionCode::CandidateChanged
+                })
+            ),
+            "selection may not silently adopt a replacement"
+        );
+    }
+
+    #[test]
+    fn review_legacy_recognition_keeps_the_selected_descriptor_after_root_rename() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp7-checks");
+        std::fs::create_dir_all(&fixtures).unwrap();
+        let parent = tempfile::tempdir_in(fixtures).unwrap();
+        let base = parent.path().canonicalize().unwrap();
+        let path = base.join("selected");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("file.parquet"), b"PAR1bodyPAR1").unwrap();
+        let root = RecognitionRoot::open_authorized(&path).unwrap();
+        let catalog = RecognitionCatalog::new(vec![
+            compile_plugin_recognition(
+                "parquet",
+                vec![SourceMode::LocalFd],
+                &declaration(),
+                InspectionTargetShapeV1::File,
+            )
+            .unwrap(),
+        ]);
+        let before = catalog.recognize_relative(&root, Path::new("file.parquet"));
+        assert!(matches!(before, RecognitionOutcome::Recognized { .. }));
+        std::fs::rename(&path, base.join("renamed")).unwrap();
+        assert_eq!(
+            catalog.recognize_relative(&root, Path::new("file.parquet")),
+            before
+        );
+        let shared = RecognitionRoot::from_handle(root.handle());
+        assert_eq!(
+            catalog.recognize_relative(&shared, Path::new("file.parquet")),
+            before
+        );
     }
 
     #[test]

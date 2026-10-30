@@ -102,6 +102,8 @@ struct Queued {
     since: Tick,
 }
 struct State {
+    #[cfg(feature = "storage-browser-measurements")]
+    peak_bytes: u64,
     held: Vec<Held>,
     queue: Vec<Queued>,
     rates: Vec<Rate>,
@@ -165,6 +167,12 @@ impl Reservation {
             return Err(limited(BrowserLimitReason::ResourceCapacity));
         }
         state.held[index].resources = resources;
+        #[cfg(feature = "storage-browser-measurements")]
+        {
+            state.peak_bytes = state
+                .peak_bytes
+                .max(state.held.iter().map(|h| h.resources.bytes).sum());
+        }
         Ok(())
     }
     /// A Driver exceeding its declared envelope is refused, but its real live
@@ -247,6 +255,8 @@ impl Scheduler {
         Self(Arc::new(Inner {
             policy,
             state: Mutex::new(State {
+                #[cfg(feature = "storage-browser-measurements")]
+                peak_bytes: 0,
                 held: Vec::new(),
                 queue: Vec::new(),
                 rates: Vec::new(),
@@ -314,6 +324,15 @@ impl Scheduler {
     pub fn policy(&self) -> Policy {
         self.0.policy
     }
+    #[cfg(feature = "storage-browser-measurements")]
+    pub fn peak_reserved_bytes(&self) -> u64 {
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .peak_bytes
+    }
+
     pub fn usage(&self) -> LiveResources {
         self.0
             .state
@@ -427,6 +446,12 @@ impl Scheduler {
             exceeded: false,
             class: None,
         });
+        #[cfg(feature = "storage-browser-measurements")]
+        {
+            state.peak_bytes = state
+                .peak_bytes
+                .max(state.held.iter().map(|h| h.resources.bytes).sum());
+        }
         Ok(Reservation(Arc::new(Payment {
             scheduler: self.clone(),
             id,

@@ -25,6 +25,7 @@ import type {
   BrowserReleaseRequest,
   BrowserResetRequest,
   BrowserViewRef,
+  BrowserCommandRefusal,
 } from "../generated/wire/types";
 import { decodeBrowserReceipt, type CommandKind, type CommandResult } from "./storageBrowserWire";
 
@@ -49,7 +50,7 @@ export interface StorageBrowserPort {
    * re-thrown on its own turn, as an uncaught error the developer sees.
    */
   reportError?(error: unknown): void;
-  received?(view: BrowserViewRef): Promise<void>;
+  received?(view: BrowserViewRef): Promise<boolean | void>;
 }
 
 export type CommandRequest =
@@ -82,6 +83,7 @@ export interface QueuedCommand {
   build(requestSequence: number): CommandRequest | null;
   /** `sent` is null only when the stream was exhausted before it could leave. */
   settle(result: CommandResult, sent: SentCommand | null): void;
+  confirmationFailed?(view: BrowserViewRef, failure: { kind: "transport" } | { kind: "refused"; refusal: BrowserCommandRefusal }): void;
   /** Its owner no longer needs it: the channel may drop it unsent to make room. */
   stale(): boolean;
   /** It was dropped unsent. Undo what marks it queued; never enqueue from here. */
@@ -208,7 +210,13 @@ function createCommandChannel(port: StorageBrowserPort): CommandChannel {
     if (result.kind === "receipt" && result.outcome.kind === "observed") {
       // The controller has installed the lease before native can prepare a
       // source or send its first event. Confirmation is idempotent.
-      void port.received?.(result.outcome.view).catch(report);
+      const view = result.outcome.view;
+      void port.received?.(view).then((confirmed) => {
+        if (confirmed === false) guarded(() => command.confirmationFailed?.(view, { kind: "refused", refusal: { kind: "expiredLease" } }), undefined);
+      }, (error: unknown) => {
+        if (command.confirmationFailed) guarded(() => command.confirmationFailed?.(view, { kind: "transport" }), undefined);
+        else report(error);
+      });
     }
   };
 

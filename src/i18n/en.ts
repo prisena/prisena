@@ -1972,9 +1972,11 @@ export const en = {
   // shown, whether there is more, the last check, catching up or why it
   // paused. Removal reasons say why a row left the view, never that it was
   // deleted; protocol tokens, sequences and watermarks have no copy at all.
+  "storageBrowser.openCapacity": "Could not open this entry because the resource limit was reached. Close an unused source and retry.",
+  "storageBrowser.openRevoked": "Access to this source was revoked. Reconnect using an authorized connection.",
   "storageBrowser.openFailed": "Could not open this observed entry. Refresh the directory and try again.",
   "storageBrowser.treeLabel": "Storage entries",
-  "storageBrowser.keyboardHelp": "Shift with the arrow keys extends the selection. Space selects; Control+Space adds or removes an item.",
+  "storageBrowser.keyboardHelp": "Shift with the arrow keys extends the selection. Space selects; Control+Space adds or removes an item. Shift+F10 opens a candidate’s Open menu.",
   "storageBrowser.unresolvedDirectory": "This folder cannot be opened yet.",
   "storageBrowser.kind.file": "File",
   "storageBrowser.kind.directory": "Folder",

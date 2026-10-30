@@ -34,7 +34,9 @@ build selection, App/Worker pair and macOS version. BrowserPolicy numbers
 remain D8 proposals pending owner review.
 
 1. In each mode, select the same disposable Local folder with 10,000 files,
-   nested directories, long/non-ASCII names and a symlink. Expand, collapse,
+   nested directories, long/non-ASCII names and a symlink. For a recognized
+   table directory, use Shift+F10/menu key and Open; keep Enter/arrow disclosure
+   compatible with legacy. Expand, collapse,
    manually refresh, page forward/backward and hold keyboard focus while
    entries change. Verify the bounded retained window and honest coverage;
    no automatic filesystem refresh is expected before WP8. Verify
@@ -50,8 +52,12 @@ remain D8 proposals pending owner review.
 3. Reload/navigate the actual WebView with observations and an in-flight
    listing. Verify every old document lease is retired, late events cannot
    populate the new document, and command sequence restarts safely. Delay the
-   receipt-confirmation command and require zero initial source work/events;
-   confirm it only after the controller has installed the receipt. Repeated
+   receipt-confirmation command and require zero initial source work/events.
+   Hold more than the proposed 32 unconfirmed leases in one Window; another
+   Window must still browse. After the proposed 30-second deadline, old
+   confirmations must fail and payments return (both values pending owner review).
+   Lose both confirmation replies: require a translated failure and Retry,
+   followed by release/observe recovery, never permanent Loading. Repeated
    lost observe receipts must meet the policy-derived per-owner lease cap;
    reload reclaims those leases. Use a paused Channel consumer to exercise a
    segmented first snapshot, late receipt, ACK/reset, spent cursor refusal,
@@ -82,9 +88,9 @@ remain D8 proposals pending owner review.
    expected identities or credential material may enter WebView data.
 
 The test-environment comparison command is
-`cargo test -p prisena-core --locked wp7_migration_comparison -- --ignored --nocapture`.
-Its measurements and missing legacy memory/syscall instrumentation are in
-Architecture. It is not native application acceptance. For presentation only,
+`cargo test -p prisena-core --locked --features storage-browser-measurements wp7_migration_comparison -- --ignored --nocapture`.
+Its isolated old/new Rust heap peaks, paid reservations and explicit Local
+operation counts are in Architecture; the new path uses the real start() pump. It is not native application acceptance. For presentation only,
 run `bun run dev:browser` and open `http://localhost:1420/?storageBrowser=mock`;
 repeat light/dark and minimum viewport checks. On the resumed 2026-10-30 run,
 Chrome's native automation fallback became available after the initial browser
@@ -105,6 +111,14 @@ CR-2 working tree was checked again on 2026-10-30 with the same command: Data's
 400×270 Responsive viewports. The existing Dock suppresses sidebars at that
 size. System appearance and metadata columns were restored, and both QA and
 DevTools windows were closed. This remains Browser Mock evidence only.
+
+The review repair gates additionally require: a failed mode read followed by a
+successful native choice recovers the Explorer; disabled mode leaves the Browser
+service/pump/listener absent; registry lookup failure retains rows with a visible
+error; rebind capacity failure prevents old Open; capacity/revocation/changed-row
+Open errors remain distinct. Repeat concurrent close/revoke and peer gesture/ACK
+with the process-shared scheduler. Commands waiting on core bookkeeping dispatch
+off the native UI thread. These are smoke instructions, not an acceptance record.
 
 ## Delta/Iceberg ordinary local read-only verification — f985
 
@@ -2141,3 +2155,12 @@ local native C++ funding exception, preserving managed/source/Job rules; Intel
 runtime, native macOS 26 execution, whole-native memory and release/product
 promotion remain separate. Recording/consumer publication adds presentation
 proof only. Earlier excluded attempts remain excluded in the record.
+
+
+WP7 review-repair presentation attempt: the browser access host was unavailable
+for both Chrome and the isolated in-app browser. Native Chrome reached the
+Browser Mock page, but subsequent external Window changes and cgWindowNotFound
+prevented a reliable visual pass. Do not count this attempt as a new Light/Dark
+or minimum-window acceptance. The candidate-directory keyboard menu and
+confirmation-failure Retry flows have DOM/real-Tauri-JS-Channel unit coverage;
+repeat visual/native checks in the owner's environment.

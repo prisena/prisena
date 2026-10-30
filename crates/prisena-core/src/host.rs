@@ -1623,6 +1623,31 @@ impl Workbench {
         Ok(self.storage_browser.get_or_init(|| browser).clone())
     }
 
+    pub fn existing_storage_browser(
+        &self,
+    ) -> Option<Arc<crate::workspace_browser::application::ApplicationBrowser>> {
+        self.storage_browser.get().cloned()
+    }
+    pub fn storage_browser_for_mode(
+        &self,
+        enabled: bool,
+    ) -> Result<
+        Arc<crate::workspace_browser::application::ApplicationBrowser>,
+        crate::workspace_browser::wire::BrowserCommandRefusal,
+    > {
+        if !enabled {
+            return Err(crate::workspace_browser::application::unavailable(
+                crate::workspace_browser::wire::BrowserErrorCode::UnsupportedPath,
+            ));
+        }
+        self.storage_browser()
+    }
+    pub fn browser_registry_unavailable(&self, root: &str) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.registry_unavailable(root);
+        }
+    }
+
     pub fn retire_browser_document(&self) {
         let _state = self.state.lock();
         if let Some(browser) = self.storage_browser.get() {
@@ -5680,6 +5705,15 @@ mod tests {
         AccessIntent, ConnectionAuthority, ConnectionChangeIntent, ConnectionMutationOutcome,
         ConnectionMutationTarget, CredentialSourceIntent, RegistryDerivedTarget,
     };
+
+    #[test]
+    fn review_disabled_browser_mode_keeps_service_uninitialized() {
+        let process = Arc::new(ProcessWorkbenchRuntime::default());
+        let workbench = process.create_workbench("review-disabled-browser").unwrap();
+        assert!(workbench.storage_browser_for_mode(false).is_err());
+        assert!(workbench.existing_storage_browser().is_none());
+        assert!(workbench.storage_browser_for_mode(true).is_ok());
+    }
 
     #[test]
     fn generation_worker_loss_is_unknown_unless_a_terminal_outcome_was_observed() {

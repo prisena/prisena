@@ -1421,9 +1421,21 @@ from the core's Slice and is attached once to the original shared handle, after
 its descriptor in Drop order; reloads do not duplicate that payment and a weak
 reference count never substitutes for actual descriptor closure. Native selection
 opens it outside the windows lock; the browser's memory-only factory adopts it.
-Directory preparation and remote client/acquisition work run in paid Slices. `application/wake.rs` forwards Driver results unchanged and sends
+Directory preparation and remote client/acquisition work run in paid Slices.
+Cancellation checks its captured version and leaves an already installed engine
+valid. Inner request sequences advance only when the core recorded the request;
+an encoding refusal cannot permanently desynchronize later commands.
+`application/wake.rs` forwards Driver results unchanged and sends
 a coalesced wake notification; the policy-derived timer is a progress fallback,
-not a source-calibration timer. A preparation task keeps its reservation until exit,
+not a source-calibration timer. Every turn that delivers events coalesces one
+immediate next wake; an idle turn does not wake itself. Each bounded turn yields,
+so segmented snapshots do not wait one timer interval per event. Control,
+confirmation and description commands use Tauri's async dispatch attribute:
+mutex waits are off the native UI thread, as specified by the
+[Tauri command threading contract](https://v2.tauri.app/develop/calling-rust/#asynchronous-commands).
+There is no claimed fixed millisecond bound for all core bookkeeping; collection
+and byte limits bound its work. Root I/O and Channel sends remain outside the
+application state lock. A preparation task keeps its reservation until exit,
 including after its caller's timeout. The owner subscription count is bounded
 by `policy.projection.directories.count`; a lost receipt cannot create an
 unbounded collection, and reload retires every old lease.
@@ -1440,8 +1452,13 @@ preparation and the first Channel event by construction:** after the controller
 installs an observe receipt, the port calls `storage_browser_receipt_received`
 with its existing BrowserViewRef. The core's idempotent receipt gate holds
 initial source work and events until this actual native owner confirms it.
-The port retries a transport failure once; lease caps and reload retirement
-bound abandoned confirmations. Native tests hold the confirmation and assert
+The port retries confirmation transport failure once. A second failure is
+associated with that lease: the controller shows the translated transport
+failure and Retry, retaining its ability to release. Retry releases that lease
+and observes normally. Unconfirmed leases never occupy the process scheduling
+queue. BrowserPolicy proposes a per-owner cap of 32 and a 30-second monotonic
+confirmation deadline (both pending owner review); expiration retires the lease,
+subscription and original payments. Document reload is an additional fence. Native tests hold the confirmation and assert
 zero HTTP requests/events, then release it. A frontend test asserts the lease
 is already installed when confirmation runs.
 
@@ -1458,7 +1475,10 @@ The native gesture command and a one-use native mount-gesture credit derive
 ForegroundDirect and activation. The latter continues the original selection
 gesture without requiring a second click or credential acquisition.
 Ordinary observe rejects foreground/activation/explicit-refresh claims.
-Gestures and advances pass the scheduler's foreground_direct rate gate.
+Gestures and advances pass the scheduler's foreground_direct rate gate. The
+application control account's connection/endpoint/binding keys are native-Window
+specific, so one Window cannot spend another's control rate or preparation quota.
+Actual source credential quotas remain shared by Credential Binding.
 Accepted query/pin intentions have their own measured reservation. Advance uses
 those intentions to promote the existing observation through the normal observe
 seam, after navigation has been validated or has met the ManualOnly authorization
@@ -1500,7 +1520,9 @@ source gates. No HDFS credential or RPC policy is changed here.
   native row and observation evidence, capability epoch and declaration-rule
   SHA-256 rule version. Owner/view release, changed rows/bindings/epochs or rules reject
   late results. Observation space is prepaid before background work allocates
-  bounded results. BackgroundRecognition uses shared queue/rate/permit fairness;
+  bounded results. BackgroundRecognition debits admit_rate before enqueueing, uses queue/permit
+  fairness and resumes admission after its rate interval. A rejected entry witness
+  becomes Unavailable until fresh rules/evidence, allowing later rows to proceed;
   it reads only current-window or pinned candidates under an explicit interest,
   never the entire resident cache, and never enumerates/acquires credentials,
   and HDFS recognition remains disabled. Results use ordinary core snapshots
@@ -1540,6 +1562,23 @@ source gates. No HDFS credential or RPC policy is changed here.
   reauthorize. The original Binding's minute quota is unchanged. Sessions
   retain their independent original Binding/Revision. FreshPerOperation is WP9.
 
+Registry read failure suspends the affected Browser Root with a bounded visible
+UnknownCause issue; it never silently removes it. A failed core rebind also
+suspends the old generation, preventing Open even after capacity recovers.
+A stale Connection/Document revision reports ContinuationInvalid, missing
+configuration NotFound, and explicit revocation Revoked. Credential acquisition
+and internal settings failures remain distinct. Open preserves capacity,
+revocation and changed-row codes for translated frontend recovery.
+
+The default legacy path's recognition uses the selected descriptor across Root
+rename; its initial lstat/open identity comparison is restored. Browser Open
+still validates the observed ancestry. Native mode transport errors do not stay
+cached: the next caller can retry, and success updates mounted Explorer path
+selectors. Disabled mode creates no Browser service/pump or Browser-specific
+registry listener. Candidate-directory keyboard Open uses the legacy keyboard
+context-menu route (Shift+F10/menu key, then Open); Enter and arrows continue
+folder disclosure.
+
 #### Remaining parity and acceptance gates
 
 The four approved CR-2 seams are implemented, but **full Explorer/Open parity
@@ -1559,39 +1598,63 @@ component tests cannot establish that acceptance.
 
 #### Reproducible migration comparison
 
-Run from this worktree, with fixtures/logs confined to target/wp7-checks:
+Run from the worktree; fixtures, logs and child process output stay in
+`target/wp7-checks/`:
 
 ```bash
-cargo test -p prisena-core --locked wp7_migration_comparison -- --ignored --nocapture
+cargo test -p prisena-core --locked --features storage-browser-measurements wp7_migration_comparison -- --ignored --nocapture
+cargo test -p prisena-core --locked --features storage-browser-measurements review_migration_report -- --ignored --nocapture
+cargo test -p prisena-core --locked review_production_pump -- --ignored --nocapture
 ```
 
-The ignored test uses 10,000 real temporary Local files and the same loopback
-HTTP ListObjectsV2 server for legacy/new S3, with 500 then 5,000 keys. It starts
-both clocks after Root/credential construction, ends at the first nonempty
-50-row window, and counts actual HTTP requests. The new path drives the real
-core/Driver with a 1 ms test pump; this is **test-environment performance**, not
-Tauri latency or native application acceptance. Legacy already constructed its
-HTTP client during mounting; the new lazy client's first construction is inside
-the observed interval. Thus this measures moved cold-start work as well as
-listing/delivery, not a pure HTTP throughput comparison. One debug-profile run on
-2026-10-30 produced:
+The opt-in feature adds no dependency. It enables Local operation counters in
+core/Host and a counting global allocator **only in the core test executable**;
+it is absent from default production builds. The comparison starts six isolated
+child processes: old/new Local with the same 10,000-file directory, then old/new
+S3 with 500 and 5,000 keys. The HTTP fake runs in the parent, so its allocations
+are excluded. Credentials, runtime and fixtures are set up before measurement;
+both modes include cold Root/client construction through the first complete
+50-row display. New measurements use `ApplicationBrowser::start()`, not a test
+loop driving pump(). Shell/Channel transport and WebView rendering are excluded.
 
-| Source | Legacy first window | New first window | HTTP requests, old/new | New peak paid reservation |
-| --- | --- | --- | --- | --- |
-| Local, 10,000 files | 0.77 ms / 50 rows | 10.41 ms / 50 rows | 0 / 0 | 37,070,778 B |
-| S3 loopback, 500 keys | 1.48 ms / 50 rows | 163.90 ms / 50 rows | 1 / 1 | 69,860,434 B |
-| S3 loopback, 5,000 keys | 1.23 ms / 50 rows | 164.93 ms / 50 rows | 1 / 2 | 69,862,308 B |
+One debug test-environment run produced (milliseconds and bytes):
 
-The harness prints all three records and fails if a source cannot display its
-window. S3 is slower in this debug fixture and may start a second paid request
-before the first window is delivered; these results are not a performance-parity
-claim. The old path has no paid-memory ledger,
-so `legacy_paid_peak_bytes` is null. Its first-window encoding was 7,878 B in
-all three cases; this is not its live heap. New numbers are conservative shared
-scheduler reservations including projection/baseline/control/Driver envelopes,
-not measured RSS or allocated heap. Local syscall request counts and comparable
-legacy peak ownership remain uninstrumented. Therefore the requested complete
-memory comparison remains limited to the reported ownership measures.
+| Source | Old first 50 rows | New first 50 rows / browse phase | Old heap peak | New heap peak | New peak paid reservation | HTTP old/new |
+| --- | --- | --- | --- | --- | --- | --- |
+| Local 10,000 | 1.40 ms | 7.09 / 6.28 ms | 85,903 B | 468,535 B | 37,100,542 B | 0 / 0 |
+| S3 500 | 346.23 ms | 355.06 / 354.92 ms | 248,351 B | 1,458,794 B | 69,860,418 B | 1 / 1 |
+| S3 5,000 | 342.25 ms | 350.51 / 350.36 ms | 248,351 B | 1,821,673 B | 69,890,840 B | 1 / 2 |
+
+The heap columns count live Rust global-allocation requested bytes, including
+the reported baseline (Local old/new 53,428/53,425 B; S3 56,037/56,034 B).
+They exclude allocator overhead, direct C allocations, mappings, thread stacks
+and allocator-internal realloc transients: they are measured Rust heap peaks,
+not RSS or whole-native heap bounds. Paid reservation is the scheduler's peak
+aggregate policy ceiling, not observed heap use. The old path has no equivalent
+ledger, so the comparison uses the same measured heap metric for both paths.
+The instrumented allocator can affect timing; this is not native application
+acceptance or a production performance guarantee.
+
+Local counts use the same **explicit calls/entries issued or consumed by this
+code** definition, including Root construction and validation:
+
+| Mode | Directory opens | Read calls | Entries consumed | stat calls | Volume queries | Cached type queries |
+| --- | --- | --- | --- | --- | --- | --- |
+| Legacy | 51 | 51 | 51 | 9 | 2 | 51 |
+| New, real pump | 181 | 2 | 584 | 27 | 6 | 0 |
+
+Directory opens count explicit openat/read_dir calls; reads count ReadDir::next
+or getattrlistbulk calls, and entries count consumed iterator/stream records.
+Stat counts explicit symlink_metadata/File::metadata calls. fstatfs/fpathconf and
+DirEntry::file_type are reported separately. These are API-operation counts,
+not hidden libc/std read-ahead or canonicalize syscall totals. New traversal can
+read ahead before the first display; the count includes that real work.
+
+R6 now waits for the **full 500-row** view, not the earlier partial End. In the
+recorded production-pump run it reached the final End at 31 ms, including a
+partial snapshot and bounded reset; an idle-pump test proves delivery rearming
+without busy waiting. All numbers are test-environment evidence. Owner native
+B20 and Local/S3 acceptance remain separate.
 
 ### Local
 

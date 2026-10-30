@@ -381,7 +381,13 @@ export function createStorageBrowserController(options: StorageBrowserController
   const enqueue = (command: QueuedCommand): boolean => {
     const kind = command.control ? "control" : "data";
     if (blocked[kind]) return false;
-    const result = channel.enqueue(command);
+    const result = channel.enqueue({ ...command, confirmationFailed(view, failure) {
+      const key = leases.get(view.lease);
+      const record = key === undefined ? undefined : records.get(key);
+      if (!record || !current(record) || record.projection?.epoch !== view.epoch) return;
+      fail(record, failure);
+      changed();
+    } });
     if (result === "queued") return true;
     if (result === "exhausted") {
       halt("sequenceExhausted");
@@ -1156,7 +1162,7 @@ export function createStorageBrowserController(options: StorageBrowserController
       }
       return;
     }
-    records.delete(record.key);
+    releaseRecord(record);
     gestures.add(record.key);
   };
 

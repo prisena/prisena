@@ -146,6 +146,8 @@ impl Policy {
             || p.projection.snapshot_staging_bytes < p.projection.resident.bytes
             || p.locators.raw_name_bytes == 0
             || p.locators.raw_name_bytes > MAX_BROWSER_RAW_NAME_BYTES
+            || p.ipc.unconfirmed_per_owner == 0
+            || p.ipc.confirmation_timeout.is_zero()
             || p.ipc.event.count == 0
             || p.ipc.event.count > MAX_BROWSER_EVENT_ROWS
             || p.ipc.event.bytes == 0
@@ -363,6 +365,9 @@ impl BrowserPolicy {
         // slots allow Abort + Reset even after Begin. This is arithmetic
         // headroom, not a measured transport throughput or latency result.
         let ipc = IpcLimits {
+            // Coordinator repair proposal; the owner has not approved these values.
+            unconfirmed_per_owner: 32,
+            confirmation_timeout: Duration::from_secs(30),
             event: cb(128, MAX_BROWSER_EVENT_BYTES),
             in_flight: cb(64, 16 * MIB),
             // Proposal pending owner review: this is a row bound, so it

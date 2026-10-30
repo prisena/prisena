@@ -28,10 +28,20 @@ fn access_failure(error: ConnectionAuthorityError) -> BrowserCommandRefusal {
             availability: ConnectionAvailability::Expired,
         } => BrowserErrorCode::Expired,
         ConnectionAuthorityError::UnsupportedProtocol => BrowserErrorCode::UnsupportedPath,
+        ConnectionAuthorityError::StaleConnectionRevision { .. }
+        | ConnectionAuthorityError::StaleDocumentRevision { .. } => {
+            BrowserErrorCode::ContinuationInvalid
+        }
         ConnectionAuthorityError::UnknownConnection
-        | ConnectionAuthorityError::UnknownMountedRoot
-        | ConnectionAuthorityError::StaleConnectionRevision { .. } => BrowserErrorCode::Revoked,
-        _ => BrowserErrorCode::CredentialUnavailable,
+        | ConnectionAuthorityError::UnknownMountedRoot => BrowserErrorCode::NotFound,
+        ConnectionAuthorityError::InvalidSessionAccessIntent => BrowserErrorCode::Unauthorized,
+        ConnectionAuthorityError::CredentialResolutionUnavailable { .. }
+        | ConnectionAuthorityError::NativeCredentialPresentation { .. }
+        | ConnectionAuthorityError::NativeCredentialStore { .. }
+        | ConnectionAuthorityError::NativeCredentialCompensationFailed { .. } => {
+            BrowserErrorCode::CredentialUnavailable
+        }
+        _ => BrowserErrorCode::UnknownCause,
     })
 }
 
@@ -118,6 +128,7 @@ impl ApplicationBrowser {
         if !self.needs_source(&document, &root_id, gesture) {
             return Ok(());
         }
+        permit.check()?;
         let version = self.preparation_version();
         let selected_source = workbench
             .workspace()
@@ -338,4 +349,96 @@ fn command_failure(refusal: BrowserCommandRefusal) -> BrowserFailure {
         BrowserCommandRefusal::StaleDirectoryBinding => BrowserErrorCode::ContinuationInvalid,
         _ => BrowserErrorCode::Cancelled,
     })
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use crate::application_settings::{PortableSettingsError, SettingsApplyError};
+    use crate::connection_registry::{
+        NativeCredentialPresentationError, NativeCredentialStoreError,
+        NativeCredentialStoreOperation,
+    };
+    #[test]
+    fn review_access_failures_keep_configuration_credentials_and_internal_errors_distinct() {
+        let mut cases = vec![
+            (
+                ConnectionAuthorityError::StaleConnectionRevision {
+                    expected: "a".into(),
+                    actual: "b".into(),
+                },
+                "continuationInvalid",
+            ),
+            (
+                ConnectionAuthorityError::StaleDocumentRevision {
+                    expected: 1,
+                    actual: 2,
+                },
+                "continuationInvalid",
+            ),
+            (ConnectionAuthorityError::UnknownConnection, "notFound"),
+            (ConnectionAuthorityError::UnknownMountedRoot, "notFound"),
+            (
+                ConnectionAuthorityError::UnsupportedProtocol,
+                "unsupportedPath",
+            ),
+            (
+                ConnectionAuthorityError::InvalidSessionAccessIntent,
+                "unauthorized",
+            ),
+            (
+                ConnectionAuthorityError::NativeCredentialPresentation {
+                    status: NativeCredentialPresentationError::OwnerWindowUnavailable,
+                },
+                "credentialUnavailable",
+            ),
+            (
+                ConnectionAuthorityError::NativeCredentialStore {
+                    operation: NativeCredentialStoreOperation::Read,
+                    status: NativeCredentialStoreError::Locked,
+                },
+                "credentialUnavailable",
+            ),
+            (
+                ConnectionAuthorityError::NativeCredentialCompensationFailed {
+                    status: NativeCredentialStoreError::Unavailable,
+                },
+                "credentialUnavailable",
+            ),
+            (
+                ConnectionAuthorityError::IdentityGeneration(std::io::Error::other("fixture")),
+                "unknownCause",
+            ),
+            (
+                ConnectionAuthorityError::PortableSettings(PortableSettingsError::Invalid),
+                "unknownCause",
+            ),
+            (
+                ConnectionAuthorityError::Settings(SettingsApplyError::InvalidMutation),
+                "unknownCause",
+            ),
+        ];
+        for (availability, expected) in [
+            (ConnectionAvailability::Unchecked, "credentialUnavailable"),
+            (ConnectionAvailability::Ready, "credentialUnavailable"),
+            (ConnectionAvailability::Missing, "credentialUnavailable"),
+            (ConnectionAvailability::Locked, "credentialUnavailable"),
+            (ConnectionAvailability::Expired, "expired"),
+            (ConnectionAvailability::Revoked, "revoked"),
+            (
+                ConnectionAvailability::Misconfigured,
+                "credentialUnavailable",
+            ),
+            (ConnectionAvailability::Unavailable, "credentialUnavailable"),
+        ] {
+            cases.push((
+                ConnectionAuthorityError::CredentialResolutionUnavailable { availability },
+                expected,
+            ));
+        }
+        for (error, expected) in cases {
+            let refusal = serde_json::to_value(access_failure(error)).unwrap();
+            assert_eq!(refusal["issue"]["code"], expected);
+        }
+    }
 }

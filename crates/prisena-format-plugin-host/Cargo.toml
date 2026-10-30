@@ -7,6 +7,10 @@ edition = "2024"
 rust-version = "1.94"
 publish = false
 
+[features]
+# Opt-in call counters for the isolated Storage Browser benchmark.
+storage-browser-measurements = []
+
 [dependencies]
 prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 hyper-util.workspace = true

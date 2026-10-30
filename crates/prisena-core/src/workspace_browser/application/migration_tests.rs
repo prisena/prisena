@@ -216,6 +216,16 @@ async fn first_window_rows(
     rows: usize,
     minimum_rows: usize,
 ) -> Result<FirstWindow, (BrowserErrorCode, u64)> {
+    first_window_rows_driven(browser, document, rows, minimum_rows, false).await
+}
+
+async fn first_window_rows_driven(
+    browser: &Arc<ApplicationBrowser>,
+    document: &BrowserDocument,
+    rows: usize,
+    minimum_rows: usize,
+    production: bool,
+) -> Result<FirstWindow, (BrowserErrorCode, u64)> {
     let (sink, events) = collector();
     let started = std::time::Instant::now();
     let mut request = observe(1);
@@ -230,6 +240,9 @@ async fn first_window_rows(
         )),
         BrowserReceiptOutcome::Observed { .. }
     ));
+    if production {
+        browser.start();
+    }
     let mut sequence = 2;
     let mut peak = browser.runtime.scheduler.usage().bytes;
     let deadline = started + browser.acquisition_timeout();
@@ -244,7 +257,9 @@ async fn first_window_rows(
         BrowserNavigation,
     )> = None;
     loop {
-        browser.pump();
+        if !production {
+            browser.pump();
+        }
         peak = peak.max(browser.runtime.scheduler.usage().bytes);
         let received = std::mem::take(&mut *events.lock().unwrap());
         for event in received {
@@ -459,85 +474,17 @@ fn paused(event: &BrowserEvent) -> Option<BrowserErrorCode> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "measurement: cargo test -p prisena-core --locked wp7_migration_comparison -- --ignored --nocapture"]
+#[ignore = "measurement: cargo test -p prisena-core --locked --features storage-browser-measurements wp7_migration_comparison -- --ignored --nocapture"]
 async fn wp7_migration_comparison() {
-    let directory = fixture();
-    for item in 0..10_000 {
-        std::fs::write(
-            directory.path().join(format!("file-{item:06}.parquet")),
-            b"PAR1PAR1",
-        )
-        .unwrap();
-    }
-    let registry = Arc::new(SelectedWorkspaceRegistry::default());
-    let root = registry
-        .bind_local(directory.path().canonicalize().unwrap(), &NoFormats)
-        .unwrap();
-    let old = registry.clone();
-    let started = std::time::Instant::now();
-    let page = tokio::task::spawn_blocking(move || old.list(&root.root_id, None, None, Some(50)))
-        .await
-        .unwrap()
-        .unwrap();
-    let old_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let browser = service();
-    let document = local(&browser, directory.path()).await;
-    let (new_ms, paid, rows) = first_window(&browser, &document).await.unwrap();
-    println!(
-        "{}",
-        serde_json::json!({"source":"Local", "items":10000, "legacy_first_ms":old_ms, "new_first_ms":new_ms, "legacy_rows":page.items.len(), "new_rows":rows, "legacy_first_window_encoded_bytes":serde_json::to_vec(&page).unwrap().len(), "legacy_paid_peak_bytes":null, "new_paid_reservation_peak_bytes":paid, "legacy_network_requests":0, "new_network_requests":0})
-    );
-    browser.close();
-    let mut refused = Vec::new();
-    for keys in [500, 5000] {
-        let server = FakeS3::new(keys, false).await;
-        let (_settings, _authority, lease, facts) = access(&server.endpoint).await;
-        let client = Arc::new(
-            crate::remote_discovery::S3DiscoveryClient::from_access_lease(lease.clone()).unwrap(),
-        );
-        let registry = Arc::new(SelectedWorkspaceRegistry::default());
-        let root = registry
-            .bind_remote(
-                facts,
-                "WP7".into(),
-                "s3://bucket/".into(),
-                client,
-                RemoteRecognition::default(),
-            )
-            .unwrap();
-        let old = registry.clone();
-        let started = std::time::Instant::now();
-        let page =
-            tokio::task::spawn_blocking(move || old.list(&root.root_id, None, None, Some(50)))
-                .await
-                .unwrap()
-                .unwrap();
-        let old_ms = started.elapsed().as_secs_f64() * 1000.0;
-        let old_requests = server.requests.swap(0, Ordering::AcqRel);
-        let browser = service();
-        let document = browser.document();
-        browser.select_root(&document, "root-test").unwrap();
-        browser
-            .install_s3(&document, "root-test", lease, browser.preparation_version())
-            .unwrap();
-        let (new_ms, paid, rows, issue) = match first_window(&browser, &document).await {
-            Ok((ms, paid, rows)) => (Some(ms), paid, rows, None),
-            Err((code, paid)) => {
-                refused.push((keys, code));
-                (None, paid, 0, Some(code))
-            }
-        };
-        println!(
-            "{}",
-            serde_json::json!({"source":"S3 loopback", "items":keys, "legacy_first_ms":old_ms, "new_first_ms":new_ms, "new_issue":issue, "legacy_rows":page.items.len(), "new_rows":rows, "legacy_first_window_encoded_bytes":serde_json::to_vec(&page).unwrap().len(), "legacy_paid_peak_bytes":null, "new_paid_reservation_peak_bytes":paid, "legacy_network_requests":old_requests, "new_network_requests":server.requests.load(Ordering::Acquire)})
-        );
-        browser.close();
-    }
-    assert!(
-        refused.is_empty(),
-        "source policies did not admit these comparisons: {refused:?}"
-    );
+    #[cfg(feature = "storage-browser-measurements")]
+    measurements::comparison().await;
+    #[cfg(not(feature = "storage-browser-measurements"))]
+    panic!("enable --features storage-browser-measurements for isolated heap and I/O measurements");
 }
+
+#[cfg(feature = "storage-browser-measurements")]
+#[path = "measurements.rs"]
+mod measurements;
 
 #[tokio::test]
 async fn b23_b24_inflight_s3_close_and_revoke_do_not_publish_late_rows() {
@@ -584,14 +531,64 @@ async fn b23_b24_inflight_s3_close_and_revoke_do_not_publish_late_rows() {
         })
         .await
         .unwrap();
-        if revoke {
-            browser.revoke_revision(&facts.connection_revision);
-        } else {
-            browser.remove_root("root-test");
-        }
-        // Another owner/control command requires no server progress.
-        let peer = service();
-        peer.replace_document();
+        let peer = ApplicationBrowser::with_runtime(browser.runtime.clone()).unwrap();
+        assert!(Arc::ptr_eq(&peer.runtime, &browser.runtime));
+        let directory = fixture();
+        std::fs::write(directory.path().join("peer.parquet"), b"PAR1PAR1").unwrap();
+        let peer_document = review_install(&peer, "root-peer", directory.path()).await;
+        let closing = browser.clone();
+        let revision = facts.connection_revision.clone();
+        tokio::time::timeout(Duration::from_secs(2), async move {
+            let close = tokio::task::spawn_blocking(move || {
+                if revoke {
+                    closing.revoke_revision(&revision);
+                } else {
+                    closing.remove_root("root-test");
+                }
+            });
+            let controls = tokio::task::spawn_blocking(move || {
+                let (sink, events) = collector();
+                let BrowserReceiptOutcome::Observed { view } = outcome(peer.command(
+                    &peer_document,
+                    BrowserCommandKind::Gesture,
+                    &review_observe(1, "root-peer"),
+                    Some(sink),
+                    Ok(()),
+                )) else {
+                    panic!("peer gesture");
+                };
+                peer.pump();
+                let sequence = events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find_map(|event| {
+                        matches!(
+                            event.body,
+                            BrowserEventBody::Snapshot {
+                                snapshot: BrowserSnapshot::Complete { .. }
+                            }
+                        )
+                        .then_some(event.sequence)
+                    })
+                    .unwrap();
+                assert!(matches!(
+                    outcome(peer.command(
+                        &peer_document,
+                        BrowserCommandKind::Ack,
+                        &serde_json::json!({"requestSequence":2,"view":view,"sequence":sequence}),
+                        None,
+                        Ok(())
+                    )),
+                    BrowserReceiptOutcome::Acknowledged { .. }
+                ));
+                peer.close();
+            });
+            close.await.unwrap();
+            controls.await.unwrap();
+        })
+        .await
+        .expect("shared-scheduler control commands do not await S3");
         server.release.notify_one();
         for _ in 0..100 {
             browser.pump();
@@ -1197,4 +1194,973 @@ async fn cr2_recognition_follows_the_window_not_every_resident_row() {
         .unwrap()
         .is_none()
     );
+}
+
+// Coordinator review regressions, migrated from the native R1–R6 reproductions.
+// ---------------------------------------------------------------------------
+
+fn review_runtime() -> Arc<Runtime> {
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    Arc::new(Runtime {
+        scheduler: Scheduler::new(policy, clock.now()),
+        clock,
+    })
+}
+
+fn review_observe(sequence: u64, root: &str) -> serde_json::Value {
+    let mut request = observe(sequence);
+    request["root"] = serde_json::json!(root);
+    request
+}
+
+async fn review_install(
+    browser: &ApplicationBrowser,
+    root: &str,
+    path: &std::path::Path,
+) -> BrowserDocument {
+    let document = browser.document();
+    browser.select_root(&document, root).unwrap();
+    browser
+        .install_local(
+            &document,
+            root,
+            path.canonicalize().unwrap(),
+            browser.preparation_version(),
+        )
+        .await
+        .unwrap();
+    document
+}
+
+/// Pumps one window until it shows a nonempty window or the budget ends.
+async fn review_rows(
+    browser: &ApplicationBrowser,
+    document: &BrowserDocument,
+    events: &Arc<Mutex<Vec<BrowserEvent>>>,
+    mut sequence: u64,
+    budget: Duration,
+) -> (usize, Vec<BrowserErrorCode>) {
+    let deadline = std::time::Instant::now() + budget;
+    let mut rows = 0;
+    let mut codes = Vec::new();
+    while std::time::Instant::now() < deadline && rows == 0 {
+        browser.pump();
+        let received = std::mem::take(&mut *events.lock().unwrap());
+        for event in received {
+            if let Some(code) = paused(&event) {
+                codes.push(code);
+            }
+            match &event.body {
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Complete { window },
+                } => rows = rows.max(window.entries.len()),
+                BrowserEventBody::Patch { patch } => rows = rows.max(patch.order.len()),
+                _ => {}
+            }
+            if matches!(
+                event.body,
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::End { .. }
+                } | BrowserEventBody::Patch { .. }
+            ) {
+                browser.command(
+                    document,
+                    BrowserCommandKind::Ack,
+                    &serde_json::json!({"requestSequence":sequence,"view":{"lease":event.lease,"epoch":event.epoch},"sequence":event.sequence}),
+                    None,
+                    Ok(()),
+                );
+                sequence += 1;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    (rows, codes)
+}
+
+/// R1: one Window that never confirms receipts must not starve another Window.
+#[tokio::test]
+async fn review_unconfirmed_receipts_do_not_starve_another_window() {
+    let runtime = review_runtime();
+    let (dir_a, dir_b) = (fixture(), fixture());
+    for name in ["a.parquet", "b.parquet"] {
+        std::fs::write(dir_b.path().join(name), b"PAR1PAR1").unwrap();
+    }
+    let a = ApplicationBrowser::with_runtime(runtime.clone()).unwrap();
+    let b = ApplicationBrowser::with_runtime(runtime.clone()).unwrap();
+    let doc_a = review_install(&a, "root-review-a", dir_a.path()).await;
+    let doc_b = review_install(&b, "root-review-b", dir_b.path()).await;
+    let queue_cap = runtime.scheduler.policy().scheduler.process.tasks as u64;
+    let mut held = 0;
+    for n in 1..=queue_cap {
+        // The facade path: a new lease is deferred until its receipt is confirmed.
+        if matches!(
+            outcome(a.command_deferred(
+                &doc_a,
+                BrowserCommandKind::Gesture,
+                &review_observe(n, "root-review-a"),
+                Some(Arc::new(|_| true)),
+                Ok(()),
+            )),
+            BrowserReceiptOutcome::Observed { .. }
+        ) {
+            held += 1;
+        }
+    }
+    let (sink, events) = collector();
+    let BrowserReceiptOutcome::Observed { view } = outcome(b.command_deferred(
+        &doc_b,
+        BrowserCommandKind::Gesture,
+        &review_observe(1, "root-review-b"),
+        Some(sink),
+        Ok(()),
+    )) else {
+        panic!("window B observe");
+    };
+    b.confirm_receipt(&doc_b, &view).unwrap();
+    let (rows, codes) = review_rows(&b, &doc_b, &events, 2, Duration::from_secs(3)).await;
+    println!(
+        "R1: window A held {held} unconfirmed leases (process queue cap {queue_cap}); window B rows={rows} paused={codes:?}"
+    );
+    assert!(
+        rows > 0,
+        "window B starved by window A's unconfirmed leases: rows={rows}, paused={codes:?}"
+    );
+}
+
+#[derive(Default)]
+struct ReviewClock(std::sync::atomic::AtomicU64);
+impl BrowserClock for ReviewClock {
+    fn now(&self) -> Tick {
+        Tick(self.0.load(Ordering::Acquire))
+    }
+}
+#[tokio::test]
+async fn review_unconfirmed_leases_have_owner_cap_and_expire_with_payment() {
+    let clock = Arc::new(ReviewClock::default());
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let browser = ApplicationBrowser::with_runtime(Arc::new(Runtime {
+        scheduler: Scheduler::new(policy, clock.now()),
+        clock: clock.clone(),
+    }))
+    .unwrap();
+    let directory = fixture();
+    let doc = review_install(&browser, "root-review-expiry", directory.path()).await;
+    let mut views = Vec::new();
+    let cap = browser.runtime.scheduler.policy().ipc.unconfirmed_per_owner as u64;
+    for n in 1..=cap + 1 {
+        if let BrowserReceiptOutcome::Observed { view } = outcome(browser.command_deferred(
+            &doc,
+            BrowserCommandKind::Gesture,
+            &review_observe(n, "root-review-expiry"),
+            Some(Arc::new(|_| true)),
+            Ok(()),
+        )) {
+            views.push(view);
+        }
+    }
+    assert_eq!(
+        views.len(),
+        32,
+        "coordinator proposal: per-owner unconfirmed cap"
+    );
+    let paid = browser.runtime.scheduler.usage().bytes;
+    clock.0.store(
+        browser
+            .runtime
+            .scheduler
+            .policy()
+            .ipc
+            .confirmation_timeout
+            .as_millis() as u64
+            + 1,
+        Ordering::Release,
+    );
+    browser.pump();
+    assert!(browser.runtime.scheduler.usage().bytes < paid);
+    for view in views {
+        assert!(browser.confirm_receipt(&doc, &view).is_err());
+    }
+    let response = browser.command_deferred(
+        &doc,
+        BrowserCommandKind::Gesture,
+        &review_observe(cap + 2, "root-review-expiry"),
+        Some(Arc::new(|_| true)),
+        Ok(()),
+    );
+    assert!(matches!(
+        outcome(response),
+        BrowserReceiptOutcome::Observed { .. }
+    ));
+}
+
+#[tokio::test]
+async fn review_confirmation_deadline_retires_an_otherwise_valid_lease() {
+    let clock = Arc::new(ReviewClock::default());
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let browser = ApplicationBrowser::with_runtime(Arc::new(Runtime {
+        scheduler: Scheduler::new(policy, clock.now()),
+        clock: clock.clone(),
+    }))
+    .unwrap();
+    let directory = fixture();
+    let doc = review_install(&browser, "root-review-deadline", directory.path()).await;
+    let BrowserReceiptOutcome::Observed { view } = outcome(browser.command_deferred(
+        &doc,
+        BrowserCommandKind::Gesture,
+        &review_observe(1, "root-review-deadline"),
+        Some(Arc::new(|_| true)),
+        Ok(()),
+    )) else {
+        panic!("observe");
+    };
+    let before = browser.runtime.scheduler.usage().bytes;
+    clock.0.store(
+        browser
+            .runtime
+            .scheduler
+            .policy()
+            .ipc
+            .confirmation_timeout
+            .as_millis() as u64
+            + 1,
+        Ordering::Release,
+    );
+    browser.pump();
+    assert!(
+        browser.confirm_receipt(&doc, &view).is_err(),
+        "expired confirmation cannot start I/O"
+    );
+    assert!(
+        browser.runtime.scheduler.usage().bytes < before,
+        "expired lease and intent payments retire"
+    );
+}
+
+/// R2: one Window's gestures must not spend another Window's foreground rate.
+#[tokio::test]
+async fn review_gesture_rate_is_per_window() {
+    let runtime = review_runtime();
+    let (dir_a, dir_b) = (fixture(), fixture());
+    let a = ApplicationBrowser::with_runtime(runtime.clone()).unwrap();
+    let b = ApplicationBrowser::with_runtime(runtime.clone()).unwrap();
+    let doc_a = review_install(&a, "root-review-a", dir_a.path()).await;
+    let doc_b = review_install(&b, "root-review-b", dir_b.path()).await;
+    let cap = runtime
+        .scheduler
+        .policy()
+        .scheduler
+        .foreground_direct
+        .requests_per_interval as u64;
+    for n in 1..=cap {
+        let mut request = review_observe(n, "root-review-a");
+        request["existing"] = serde_json::json!({"lease":"lease-999999999","epoch":1});
+        request["directory"] = serde_json::json!({"kind":"existingObservation"});
+        let _ = a.command(&doc_a, BrowserCommandKind::Gesture, &request, None, Ok(()));
+    }
+    let receipt = b.command(
+        &doc_b,
+        BrowserCommandKind::Gesture,
+        &review_observe(1, "root-review-b"),
+        Some(Arc::new(|_| true)),
+        Ok(()),
+    );
+    println!("R2: window B first gesture after A spent {cap}: {receipt:?}");
+    assert!(
+        matches!(outcome(receipt), BrowserReceiptOutcome::Observed { .. }),
+        "window B's first gesture was refused by window A's spending"
+    );
+}
+
+/// R3: one Window's preparation permits must not exhaust another Window's.
+#[tokio::test]
+async fn review_preparation_permits_are_per_window() {
+    let runtime = review_runtime();
+    let a = ApplicationBrowser::with_runtime(runtime.clone()).unwrap();
+    let b = ApplicationBrowser::with_runtime(runtime.clone()).unwrap();
+    let (doc_a, doc_b) = (a.document(), b.document());
+    let mut permits = Vec::new();
+    while let Ok(permit) = a.reserve_preparation(&doc_a) {
+        permits.push(permit);
+        if permits.len() > 1024 {
+            break;
+        }
+    }
+    let result = b.reserve_preparation(&doc_b);
+    println!(
+        "R3: window A holds {} preparation permits; window B reserve ok={}",
+        permits.len(),
+        result.is_ok()
+    );
+    assert!(
+        result.is_ok(),
+        "window B cannot prepare while window A holds its permits"
+    );
+}
+
+/// R5: BackgroundRecognition's requests_per_interval should bound a burst.
+#[tokio::test]
+async fn review_recognition_burst_respects_requests_per_interval() {
+    let directory = fixture();
+    for item in 0..40 {
+        std::fs::write(
+            directory.path().join(format!("f-{item:02}.parquet")),
+            b"PAR1PAR1",
+        )
+        .unwrap();
+    }
+    let browser = service();
+    let document = local(&browser, directory.path()).await;
+    let window = first_window_rows(&browser, &document, 50, 40)
+        .await
+        .unwrap();
+    let cap = browser
+        .runtime
+        .scheduler
+        .policy()
+        .scheduler
+        .background_recognition
+        .requests_per_interval;
+    let started = std::time::Instant::now();
+    let mut admitted = 0u32;
+    {
+        let mut state = browser.state.lock().unwrap();
+        let engine = state.engine.as_mut().unwrap();
+        loop {
+            let Some(work) = with_engine!(
+                engine,
+                core,
+                core.next_recognition(&document.0, &window.view)
+            )
+            .ok()
+            .flatten() else {
+                break;
+            };
+            admitted += 1;
+            with_engine!(
+                engine,
+                core,
+                core.commit_recognition(&document.0, &work, BrowserRecognition::NotTarget)
+            )
+            .unwrap();
+        }
+    }
+    let elapsed = started.elapsed();
+    println!(
+        "R5: {admitted} recognitions admitted in {elapsed:?}; BackgroundRecognition requests_per_interval={cap}"
+    );
+    assert!(
+        admitted <= cap,
+        "recognition burst exceeded the class rate: {admitted} > {cap} within {elapsed:?}"
+    );
+    tokio::time::sleep(browser.runtime.scheduler.policy().scheduler.rate_interval).await;
+    let mut state = browser.state.lock().unwrap();
+    let engine = state.engine.as_mut().unwrap();
+    assert!(
+        with_engine!(
+            engine,
+            core,
+            core.next_recognition(&document.0, &window.view)
+        )
+        .unwrap()
+        .is_some(),
+        "rate interval restores admission"
+    );
+}
+
+/// R4: a later preparation timeout must not wedge an installed S3 generation.
+#[tokio::test]
+async fn review_cancel_preparation_does_not_wedge_installed_s3() {
+    let server = FakeS3::new(1, false).await;
+    let (_settings, authority, lease, facts) = access(&server.endpoint).await;
+    let snapshot = authority.snapshot();
+    let registry = MountedRegistry {
+        mount: snapshot.mounted_roots[0].clone(),
+        connection: snapshot.connections[0].clone(),
+        acquisitions: Arc::new(AtomicUsize::new(0)),
+        revision_override: Arc::new(Mutex::new(None)),
+    };
+    let process = Arc::new(crate::ProcessWorkbenchRuntime::default());
+    let workbench = Arc::new(process.create_workbench("review-cancel-window").unwrap());
+    let root = workbench
+        .workspace()
+        .bind_remote(
+            facts,
+            "Mounted".into(),
+            "s3://bucket/".into(),
+            Arc::new(
+                crate::remote_discovery::S3DiscoveryClient::from_access_lease(lease.clone())
+                    .unwrap(),
+            ),
+            RemoteRecognition::default(),
+        )
+        .unwrap();
+    let browser = service();
+    let document = browser.document();
+    let permit = browser.reserve_preparation(&document).unwrap();
+    browser
+        .prepare_source(
+            workbench.clone(),
+            document.clone(),
+            root.root_id.clone(),
+            false,
+            &registry,
+            &permit,
+        )
+        .await
+        .unwrap();
+    drop(permit);
+    // Facade timeout of an unrelated, later observe's preparation.
+    browser.cancel_preparation(&document, browser.preparation_version());
+    // The user's next gesture asks native to prepare again.
+    let permit = browser.reserve_preparation(&document).unwrap();
+    browser
+        .prepare_source(
+            workbench.clone(),
+            document.clone(),
+            root.root_id.clone(),
+            true,
+            &registry,
+            &permit,
+        )
+        .await
+        .unwrap();
+    drop(permit);
+    let mut request = observe(1);
+    request["root"] = serde_json::json!(root.root_id);
+    let (sink, events) = collector();
+    let BrowserReceiptOutcome::Observed { view } = outcome(browser.command_deferred(
+        &document,
+        BrowserCommandKind::Gesture,
+        &request,
+        Some(sink),
+        Ok(()),
+    )) else {
+        panic!("observed");
+    };
+    browser.confirm_receipt(&document, &view).unwrap();
+    let dispatched = tokio::time::timeout(Duration::from_secs(5), async {
+        while server.requests.load(Ordering::Acquire) == 0 {
+            browser.pump();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await;
+    let codes: Vec<_> = events.lock().unwrap().iter().filter_map(paused).collect();
+    let states: Vec<String> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|event| match &event.body {
+            BrowserEventBody::Status { status } => {
+                format!("status:{:?}", status.state.freshness.state)
+            }
+            BrowserEventBody::Snapshot {
+                snapshot: BrowserSnapshot::Complete { window },
+            } => format!(
+                "complete:{}:{:?}",
+                window.entries.len(),
+                window.status.freshness.state
+            ),
+            BrowserEventBody::Patch { patch } => format!(
+                "patch:{}:{:?}",
+                patch.order.len(),
+                patch.status.freshness.state
+            ),
+            other => format!("{other:?}").chars().take(60).collect(),
+        })
+        .collect();
+    println!("R4 events: {states:?}");
+    println!(
+        "R4: dispatched={} http_requests={} paused={codes:?}",
+        dispatched.is_ok(),
+        server.requests.load(Ordering::Acquire)
+    );
+    browser.close();
+    assert!(
+        dispatched.is_ok(),
+        "installed S3 generation never dispatches after an unrelated preparation timeout: {codes:?}"
+    );
+}
+
+/// R4 control: identical flow without the unrelated preparation timeout.
+#[tokio::test]
+async fn review_cancel_control_without_timeout_dispatches() {
+    let server = FakeS3::new(1, false).await;
+    let (_settings, authority, lease, facts) = access(&server.endpoint).await;
+    let snapshot = authority.snapshot();
+    let registry = MountedRegistry {
+        mount: snapshot.mounted_roots[0].clone(),
+        connection: snapshot.connections[0].clone(),
+        acquisitions: Arc::new(AtomicUsize::new(0)),
+        revision_override: Arc::new(Mutex::new(None)),
+    };
+    let process = Arc::new(crate::ProcessWorkbenchRuntime::default());
+    let workbench = Arc::new(process.create_workbench("review-cancel-control").unwrap());
+    let root = workbench
+        .workspace()
+        .bind_remote(
+            facts,
+            "Mounted".into(),
+            "s3://bucket/".into(),
+            Arc::new(
+                crate::remote_discovery::S3DiscoveryClient::from_access_lease(lease.clone())
+                    .unwrap(),
+            ),
+            RemoteRecognition::default(),
+        )
+        .unwrap();
+    let browser = service();
+    let document = browser.document();
+    let permit = browser.reserve_preparation(&document).unwrap();
+    browser
+        .prepare_source(
+            workbench.clone(),
+            document.clone(),
+            root.root_id.clone(),
+            false,
+            &registry,
+            &permit,
+        )
+        .await
+        .unwrap();
+    drop(permit);
+    // Facade timeout of an unrelated, later observe's preparation.
+    // The user's next gesture asks native to prepare again.
+    let permit = browser.reserve_preparation(&document).unwrap();
+    browser
+        .prepare_source(
+            workbench.clone(),
+            document.clone(),
+            root.root_id.clone(),
+            true,
+            &registry,
+            &permit,
+        )
+        .await
+        .unwrap();
+    drop(permit);
+    let mut request = observe(1);
+    request["root"] = serde_json::json!(root.root_id);
+    let (sink, events) = collector();
+    let BrowserReceiptOutcome::Observed { view } = outcome(browser.command_deferred(
+        &document,
+        BrowserCommandKind::Gesture,
+        &request,
+        Some(sink),
+        Ok(()),
+    )) else {
+        panic!("observed");
+    };
+    browser.confirm_receipt(&document, &view).unwrap();
+    let dispatched = tokio::time::timeout(Duration::from_secs(5), async {
+        while server.requests.load(Ordering::Acquire) == 0 {
+            browser.pump();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await;
+    let codes: Vec<_> = events.lock().unwrap().iter().filter_map(paused).collect();
+    println!(
+        "R4-control: dispatched={} http_requests={} paused={codes:?}",
+        dispatched.is_ok(),
+        server.requests.load(Ordering::Acquire)
+    );
+    browser.close();
+    assert!(
+        dispatched.is_ok(),
+        "installed S3 generation never dispatches after an unrelated preparation timeout: {codes:?}"
+    );
+}
+
+#[tokio::test]
+async fn review_core_unrecorded_refusal_does_not_poison_next_command() {
+    let directory = fixture();
+    let browser = service();
+    let doc = local(&browser, directory.path()).await;
+    let BrowserReceiptOutcome::Observed { view } = outcome(browser.command(
+        &doc,
+        BrowserCommandKind::Observe,
+        &observe(1),
+        Some(collector().0),
+        Ok(()),
+    )) else {
+        panic!("initial");
+    };
+    let mut large = observe(2);
+    large["existing"] = serde_json::to_value(view).unwrap();
+    large["directory"] = serde_json::json!({"kind":"existingObservation"});
+    large["pins"]["selected"] = serde_json::json!(
+        (0..MAX_BROWSER_PIN_INTENTS)
+            .map(|n| format!("e{n:04}{}", "x".repeat(MAX_BROWSER_REFERENCE_BYTES - 5)))
+            .collect::<Vec<_>>()
+    );
+    let limit = browser.runtime.scheduler.policy().ipc.request_payload_bytes;
+    while serde_json::to_vec(&(BrowserCommandKind::Gesture, &large))
+        .unwrap()
+        .len()
+        > limit
+    {
+        let pins = large["pins"]["selected"].as_array_mut().unwrap();
+        let value = pins
+            .iter_mut()
+            .rev()
+            .find(|v| v.as_str().unwrap().len() > 10)
+            .unwrap();
+        let mut text = value.as_str().unwrap().to_owned();
+        text.pop();
+        *value = serde_json::json!(text);
+    }
+    assert_eq!(
+        serde_json::to_vec(&(BrowserCommandKind::Gesture, &large))
+            .unwrap()
+            .len(),
+        limit
+    );
+    assert_eq!(
+        serde_json::to_vec(&decode_command(BrowserCommandKind::Gesture, &large).unwrap())
+            .unwrap()
+            .len(),
+        limit + 1
+    );
+    assert!(matches!(
+        outcome(browser.command(&doc, BrowserCommandKind::Gesture, &large, None, Ok(()))),
+        BrowserReceiptOutcome::Refused { .. }
+    ));
+    assert!(
+        matches!(
+            outcome(browser.command(
+                &doc,
+                BrowserCommandKind::Observe,
+                &observe(3),
+                Some(collector().0),
+                Ok(())
+            )),
+            BrowserReceiptOutcome::Observed { .. }
+        ),
+        "next small request must still be sequenced"
+    );
+}
+
+#[tokio::test]
+async fn review_rebinding_failure_fences_old_open_authority() {
+    let directory = fixture();
+    std::fs::write(directory.path().join("file.parquet"), b"PAR1PAR1").unwrap();
+    let browser = service();
+    let doc = local(&browser, directory.path()).await;
+    first_window(&browser, &doc).await.unwrap();
+    tokio::time::timeout(browser.acquisition_timeout(), async {
+        while browser.runtime.scheduler.usage().tasks > 0 {
+            browser.pump();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let selection = first_selection(&browser, &doc);
+    drop(browser.prepare_open(&doc, &selection).unwrap());
+    let held = {
+        let state = browser.state.lock().unwrap();
+        let engine = state.engine.as_ref().unwrap();
+        let view = &state.subscriptions[0].view;
+        let account = with_engine!(
+            engine,
+            core,
+            Account::observation(&core.view(&doc.0, view).unwrap().0.directory, None)
+        );
+        browser
+            .runtime
+            .scheduler
+            .reserve(account, LiveResources::default())
+            .unwrap()
+    };
+    let (mut low, mut high) = (
+        0,
+        browser.runtime.scheduler.policy().scheduler.per_root.bytes,
+    );
+    while low < high {
+        let next = low + (high - low).div_ceil(2);
+        if held.grow_bytes(next).is_ok() {
+            low = next;
+        } else {
+            high = next - 1;
+        }
+    }
+    browser.configuration_changed();
+    drop(held);
+    assert!(
+        browser.prepare_open(&doc, &selection).is_err(),
+        "a failed core rebind must not leave old rows openable"
+    );
+}
+
+#[test]
+fn review_open_refusals_do_not_flatten_capacity_revocation_and_changed_rows() {
+    assert_eq!(
+        open_refusal_code(&unavailable(BrowserErrorCode::Limit)),
+        "storageBrowserCapacityUnavailable"
+    );
+    assert_eq!(
+        open_refusal_code(&unavailable(BrowserErrorCode::Revoked)),
+        "storageBrowserRevoked"
+    );
+    assert_eq!(
+        open_refusal_code(&BrowserCommandRefusal::StaleDirectoryBinding),
+        "storageBrowserEntryChanged"
+    );
+}
+
+#[tokio::test]
+async fn review_open_after_revoke_preserves_the_revocation_issue() {
+    let server = FakeS3::new(1, false).await;
+    let (_settings, _authority, lease, facts) = access(&server.endpoint).await;
+    let browser = service();
+    let doc = browser.document();
+    browser.select_root(&doc, "root-test").unwrap();
+    browser
+        .install_s3(&doc, "root-test", lease, browser.preparation_version())
+        .unwrap();
+    first_window(&browser, &doc).await.unwrap();
+    let selection = first_selection(&browser, &doc);
+    browser.revoke_revision(&facts.connection_revision);
+    assert!(
+        matches!(browser.prepare_open(&doc, &selection), Err(BrowserCommandRefusal::Unavailable { issue }) if issue.code == BrowserErrorCode::Revoked)
+    );
+}
+
+#[tokio::test]
+async fn review_delivery_rearms_the_production_pump_without_waiting_for_timer() {
+    let directory = fixture();
+    let browser = service();
+    let doc = local(&browser, directory.path()).await;
+    let (sink, events) = collector();
+    browser.command(
+        &doc,
+        BrowserCommandKind::Observe,
+        &observe(1),
+        Some(sink),
+        Ok(()),
+    );
+    browser.wake.notified().await; // consume the command's wake; passive interest starts no Driver
+    browser.pump();
+    assert!(!events.lock().unwrap().is_empty());
+    tokio::time::timeout(browser.pump_interval() / 2, browser.wake.notified())
+        .await
+        .expect("delivery schedules the next bounded turn");
+    browser.pump();
+    assert!(
+        tokio::time::timeout(browser.pump_interval() / 2, browser.wake.notified())
+            .await
+            .is_err(),
+        "idle pump must not busy-wait"
+    );
+}
+
+/// R6: production pump pacing (start()) for one segmented maximum window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "production-pump measurement; run with --ignored --nocapture"]
+async fn review_production_pump_paces_segmented_snapshot() {
+    let directory = fixture();
+    let browser = service();
+    let rows = browser
+        .runtime
+        .scheduler
+        .policy()
+        .projection
+        .ui_window
+        .count;
+    for item in 0..rows {
+        std::fs::write(directory.path().join(format!("item-{item:06}")), b"test").unwrap();
+    }
+    let document = local(&browser, directory.path()).await;
+    let (sink, events) = collector();
+    let mut request = observe(1);
+    request["windowRows"] = serde_json::json!(rows);
+    assert!(matches!(
+        outcome(browser.command(
+            &document,
+            BrowserCommandKind::Gesture,
+            &request,
+            Some(sink),
+            Ok(())
+        )),
+        BrowserReceiptOutcome::Observed { .. }
+    ));
+    browser.start();
+    let started = std::time::Instant::now();
+    let mut log = Vec::new();
+    let mut sequence = 2u64;
+    let mut done = false;
+    let mut staged_rows = 0;
+    while started.elapsed() < Duration::from_secs(20) && !done {
+        for event in std::mem::take(&mut *events.lock().unwrap()) {
+            let at = started.elapsed().as_millis();
+            let kind = match &event.body {
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Begin { total_rows, .. },
+                } => {
+                    staged_rows = *total_rows as usize;
+                    "begin".to_string()
+                }
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Chunk { entries, .. },
+                } => format!("chunk{}", entries.len()),
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::End { .. },
+                } => {
+                    done = staged_rows == rows;
+                    "end".to_string()
+                }
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Complete { window },
+                } => {
+                    if window.entries.len() == rows {
+                        done = true;
+                    }
+                    format!("complete{}", window.entries.len())
+                }
+                BrowserEventBody::Patch { patch } => {
+                    done = patch.order.len() == rows;
+                    format!("patch{}", patch.order.len())
+                }
+                BrowserEventBody::Status { .. } => "status".to_string(),
+                BrowserEventBody::Snapshot { .. } => "snapshot-other".to_string(),
+                BrowserEventBody::ResetRequired { reset } => {
+                    browser.command(
+                        &document,
+                        BrowserCommandKind::Reset,
+                        &serde_json::to_value(BrowserResetRequest {
+                            request_sequence: sequence,
+                            view: BrowserViewRef {
+                                lease: event.lease.clone(),
+                                epoch: event.epoch,
+                            },
+                            last_applied_sequence: event.sequence,
+                            reason: reset.reason,
+                            reset_id: Some(reset.reset_id.clone()),
+                        })
+                        .unwrap(),
+                        None,
+                        Ok(()),
+                    );
+                    sequence += 1;
+                    format!("reset:{:?}", reset.reason)
+                }
+            };
+            log.push(format!("{at}ms:{kind}"));
+            if matches!(
+                event.body,
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::End { .. }
+                } | BrowserEventBody::Patch { .. }
+            ) {
+                browser.command(&document, BrowserCommandKind::Ack, &serde_json::json!({"requestSequence":sequence,"view":{"lease":event.lease,"epoch":event.epoch},"sequence":event.sequence}), None, Ok(()));
+                sequence += 1;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    println!(
+        "R6: rows={rows} pump_interval={:?} events={log:?}",
+        browser.pump_interval()
+    );
+    browser.close();
+    assert!(
+        done,
+        "production pump must deliver the complete maximum window"
+    );
+}
+
+#[tokio::test]
+async fn review_registry_read_failure_keeps_rows_and_publishes_recovery() {
+    let directory = fixture();
+    std::fs::write(directory.path().join("file"), b"x").unwrap();
+    let browser = service();
+    let doc = local(&browser, directory.path()).await;
+    let (sink, events) = collector();
+    let BrowserReceiptOutcome::Observed { view } = outcome(browser.command(
+        &doc,
+        BrowserCommandKind::Gesture,
+        &observe(1),
+        Some(sink),
+        Ok(()),
+    )) else {
+        panic!("observe");
+    };
+    assert!(
+        review_rows(&browser, &doc, &events, 2, Duration::from_secs(2))
+            .await
+            .0
+            > 0
+    );
+    browser.registry_unavailable("root-test");
+    browser.pump();
+    let state = browser.state.lock().unwrap();
+    let engine = state
+        .engine
+        .as_ref()
+        .expect("read failure is not Root removal");
+    assert!(!with_engine!(
+        engine,
+        core,
+        core.view(&doc.0, &view).unwrap().0.rows.is_empty()
+    ));
+    assert!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| paused(event) == Some(BrowserErrorCode::UnknownCause))
+    );
+}
+
+#[test]
+#[ignore = "migration measurement contract; run explicitly"]
+fn review_migration_report_has_heap_and_local_operation_measurements() {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "workspace_browser::application::migration_tests::wp7_migration_comparison",
+            "--ignored",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let records: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert_eq!(records.len(), 3);
+    for record in &records {
+        assert!(
+            record["legacy_peak_heap_bytes"]
+                .as_u64()
+                .is_some_and(|n| n > 0),
+            "legacy heap peak must be measured: {record}"
+        );
+        assert!(
+            record["new_peak_heap_bytes"]
+                .as_u64()
+                .is_some_and(|n| n > 0)
+        );
+        assert_eq!(record["new_pump"], "start");
+    }
+    let local = records.iter().find(|r| r["source"] == "Local").unwrap();
+    for mode in ["legacy_local_ops", "new_local_ops"] {
+        assert!(
+            local[mode]["directory_opens"]
+                .as_u64()
+                .is_some_and(|n| n > 0)
+        );
+        assert!(local[mode]["read_calls"].as_u64().is_some_and(|n| n > 0));
+        assert!(local[mode]["entries"].as_u64().is_some_and(|n| n >= 50));
+        assert!(local[mode]["stat_calls"].as_u64().is_some_and(|n| n > 0));
+    }
 }

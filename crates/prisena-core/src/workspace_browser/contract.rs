@@ -2138,6 +2138,9 @@ pub(crate) struct ProtocolInputLimits {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct IpcLimits {
+    /// ADR-0239 repair proposal, pending owner review; no scheduler slot until confirmation.
+    pub unconfirmed_per_owner: usize,
+    pub confirmation_timeout: Duration,
     pub event: CountAndBytes,
     pub in_flight: CountAndBytes,
     /// Retained projection rows/bytes awaiting ACK, NOT event envelopes.

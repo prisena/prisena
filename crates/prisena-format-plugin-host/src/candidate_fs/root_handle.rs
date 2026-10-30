@@ -10,6 +10,15 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+macro_rules! count_browser_io {
+    ($op:ident) => {
+        #[cfg(feature = "storage-browser-measurements")]
+        crate::storage_browser_measurements::record(
+            crate::storage_browser_measurements::Operation::$op,
+        );
+    };
+}
+
 pub const BULK_BUFFER_BYTES: usize = 32 * 1024;
 pub const MAX_LOCAL_NAME_BYTES: usize = 3 * 255;
 const ATTR_CMN_ERROR: u32 = 0x2000_0000;
@@ -25,6 +34,7 @@ pub struct DirectoryIdentity {
 
 impl DirectoryIdentity {
     fn read(file: &File) -> io::Result<Self> {
+        count_browser_io!(Stat);
         let m = file.metadata()?;
         Ok(Self {
             device: m.st_dev(),
@@ -186,7 +196,8 @@ impl RootHandle {
     }
 
     pub(crate) fn recognition_directory(&self) -> io::Result<super::SecureDirectory> {
-        self.validate()?;
+        // Legacy recognition follows the selected descriptor across rename.
+        // Browser recognition uses HeldCandidate's strict ancestry validation.
         Ok(super::SecureDirectory {
             descriptor: self.descriptor.try_clone()?,
         })
@@ -204,12 +215,14 @@ impl RootHandle {
         let identity = DirectoryIdentity::read(&current)?;
         let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
         // SAFETY: current is live and fs is writable for exactly statfs.
+        count_browser_io!(VolumeQuery);
         if unsafe { libc::fstatfs(current.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: fstatfs succeeded and initialized fs.
         let fs = unsafe { fs.assume_init() };
         // SAFETY: fpathconf only observes a live descriptor; -1 stays unknown.
+        count_browser_io!(VolumeQuery);
         let case_sensitive =
             match unsafe { libc::fpathconf(current.as_raw_fd(), libc::_PC_CASE_SENSITIVE) } {
                 0 => Some(false),
@@ -400,6 +413,7 @@ impl HeldCandidate {
         Ok(parent)
     }
     fn check_file(&self, file: &File) -> io::Result<()> {
+        count_browser_io!(Stat);
         let m = file.metadata()?;
         if DirectoryIdentity::read(file)? != self.expected.identity
             || m.is_dir() != self.expected.directory
@@ -537,6 +551,7 @@ fn extra_flags() -> i32 {
 }
 
 fn open_at(parent: RawFd, name: &CStr) -> io::Result<File> {
+    count_browser_io!(DirectoryOpen);
     let extra = if name.to_bytes() == b"/" {
         0
     } else {
@@ -633,6 +648,7 @@ impl DirectoryStream {
         };
         // SAFETY: fd is an independent directory stream, attrs and the fixed
         // aligned buffer are writable for the exact lengths passed to Darwin.
+        count_browser_io!(ReadCall);
         let count = unsafe {
             libc::getattrlistbulk(
                 self.descriptor.as_raw_fd(),
@@ -676,6 +692,7 @@ impl DirectoryStream {
         if self.remaining == 0 {
             return Ok(None);
         }
+        count_browser_io!(Entry);
         let length = u32_at(self.bytes(), self.position)? as usize;
         let end = self.position.checked_add(length).ok_or_else(changed)?;
         let record = self.bytes().get(self.position..end).ok_or_else(changed)?;

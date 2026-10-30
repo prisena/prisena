@@ -196,3 +196,17 @@ impl ApplicationBrowser {
 fn open_error(_: BrowserCommandRefusal) -> SelectedHostError {
     SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "browser-entry")
 }
+
+/// Bounded command error codes, never provider diagnostics.
+pub fn open_refusal_code(refusal: &BrowserCommandRefusal) -> &'static str {
+    match refusal {
+        BrowserCommandRefusal::Unavailable { issue } if issue.code == BrowserErrorCode::Limit => {
+            "storageBrowserCapacityUnavailable"
+        }
+        BrowserCommandRefusal::Unavailable { issue } if issue.code == BrowserErrorCode::Revoked => {
+            "storageBrowserRevoked"
+        }
+        BrowserCommandRefusal::Unavailable { .. } => "storageBrowserOpenUnavailable",
+        _ => "storageBrowserEntryChanged",
+    }
+}

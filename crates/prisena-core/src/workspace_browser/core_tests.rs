@@ -96,6 +96,8 @@ pub(super) fn fixture_policy() -> BrowserPolicy {
             grace: Duration::from_millis(10),
         }),
         ipc: PolicyValue::Decided(IpcLimits {
+            unconfirmed_per_owner: 8,
+            confirmation_timeout: Duration::from_secs(30),
             event: caps(4),
             in_flight: caps(8),
             unacknowledged: caps(8),
@@ -734,6 +736,7 @@ impl StopHandle for Stop {
     }
 }
 struct Fake {
+    reject_first_locator: AtomicBool,
     reported_traits: std::sync::Mutex<Option<SourceTraits>>,
     spontaneous_cancel: AtomicBool,
     omissions: AtomicU64,
@@ -784,6 +787,16 @@ impl NamespaceDriver for Arc<Fake> {
                 depth: 256,
             },
         )
+    }
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        if self.reject_first_locator.load(Ordering::SeqCst) && entry.key.name.bytes() == b"name-0" {
+            return Err(super::policy::failure(BrowserErrorCode::UnsupportedPath));
+        }
+        self.child_locator(parent, entry)
     }
     fn source_traits(&self, _: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         if let Some(traits) = self.reported_traits.lock().unwrap().clone() {
@@ -1005,6 +1018,7 @@ impl NamespaceOperation for FakeOperation {
 }
 fn fake(blocked: bool) -> Arc<Fake> {
     Arc::new(Fake {
+        reject_first_locator: AtomicBool::new(false),
         reported_traits: std::sync::Mutex::new(None),
         spontaneous_cancel: AtomicBool::new(false),
         omissions: AtomicU64::new(0),
@@ -6935,4 +6949,47 @@ fn cr2_new_observation_invalidates_recognition_even_at_the_same_display_path() {
         BrowserRecognition::Unknown
     );
     assert_eq!(projection.rows[0].wire.size, Some(12));
+}
+
+#[tokio::test]
+async fn review_recognition_bad_locator_does_not_block_later_rows() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    driver.reject_first_locator.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 40).await;
+    let mut found = None;
+    for _ in 0..3 {
+        if let Some(work) = browser
+            .next_recognition(&owner(1), &view)
+            .expect("one bad locator does not poison recognition")
+        {
+            found = Some(work);
+            break;
+        }
+    }
+    assert_ne!(
+        found
+            .expect("later row reaches recognition")
+            .entry
+            .native
+            .key
+            .name
+            .bytes(),
+        b"name-0"
+    );
+    assert!(matches!(
+        browser.view(&owner(1), &view).unwrap().0.rows[0]
+            .wire
+            .recognition,
+        BrowserRecognition::Unavailable { .. }
+    ));
 }

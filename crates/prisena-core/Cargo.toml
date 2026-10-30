@@ -6,6 +6,10 @@ authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"
 
+[features]
+# Test/benchmark counters only; no dependency or production default changes.
+storage-browser-measurements = ["prisena-format-plugin-host/storage-browser-measurements"]
+
 [dependencies]
 prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
 # The host owns Windows, Workspaces, Settings/Connection authority and Worker

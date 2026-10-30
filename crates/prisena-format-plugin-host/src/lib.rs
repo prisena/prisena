@@ -60,3 +60,6 @@ pub use prisena_format_plugin_contract::{
     StartupAdmissionDiagnostic as AdmissionDiagnostic,
     StartupAdmissionDiagnosticCode as AdmissionDiagnosticCode,
 };
+
+#[cfg(feature = "storage-browser-measurements")]
+pub mod storage_browser_measurements;

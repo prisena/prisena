@@ -86,6 +86,11 @@ import type {
 // StrictMode remounts and Explorer Dock moves. Native alone selects the path.
 let browserPort: StorageBrowserPort | null = null;
 let browserEnabled: Promise<boolean> | null = null;
+const browserModeListeners = new Set<(enabled: boolean) => void>();
+export function subscribeNativeBrowserMode(listener: (enabled: boolean) => void): () => void {
+  browserModeListeners.add(listener);
+  return () => { browserModeListeners.delete(listener); };
+}
 const browserRootListeners = new Set<() => void>();
 
 export function subscribeNativeBrowserRoot(listener: () => void): () => void {
@@ -95,10 +100,17 @@ export function subscribeNativeBrowserRoot(listener: () => void): () => void {
 
 export function nativeStorageBrowserEnabled(): Promise<boolean> {
   if (!isTauri()) return Promise.resolve(false);
-  return browserEnabled ??= invoke<unknown>("storage_browser_enabled").then((value) => {
+  if (browserEnabled) return browserEnabled;
+  const pending = invoke<unknown>("storage_browser_enabled").then((value) => {
     if (typeof value !== "boolean") throw new Error("Invalid Storage Browser selection");
+    for (const listener of browserModeListeners) listener(value);
     return value;
+  }).catch((error: unknown) => {
+    if (browserEnabled === pending) browserEnabled = null;
+    throw error;
   });
+  browserEnabled = pending;
+  return pending;
 }
 
 export function nativeStorageBrowserPort(): StorageBrowserPort {
@@ -127,8 +139,8 @@ export function nativeStorageBrowserPort(): StorageBrowserPort {
       try { confirmed = await invoke("storage_browser_receipt_received", { view }); }
       catch { confirmed = await invoke("storage_browser_receipt_received", { view }); }
       if (typeof confirmed !== "boolean") throw new Error("Invalid Storage Browser confirmation");
-      // false means this native owner/view has already retired; it is a
-      // resolved refusal, not a transport failure or permission to resend I/O.
+      // The controller handles a retired view separately from transport loss.
+      return confirmed;
     },
     advance: (request) => invoke("storage_browser_advance", { request }),
     release: (request) => invoke("storage_browser_release", { request }),

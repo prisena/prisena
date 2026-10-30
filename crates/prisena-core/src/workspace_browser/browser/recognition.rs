@@ -53,14 +53,15 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     ) -> Result<EntryWitness, BrowserCommandRefusal> {
         let i = self.lease_index(owner, view)?;
         let lease = &self.leases[i];
-        if lease.rebound
-            || lease.pause.as_ref().is_some_and(|e| {
-                matches!(
-                    e.code,
-                    BrowserErrorCode::Revoked | BrowserErrorCode::TrustChanged
-                )
-            })
-        {
+        if let Some(error) = lease.pause.as_ref().filter(|e| {
+            matches!(
+                e.code,
+                BrowserErrorCode::Revoked | BrowserErrorCode::TrustChanged
+            )
+        }) {
+            return Err(refusal(error.clone()));
+        }
+        if lease.rebound {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
         let row = lease
@@ -180,6 +181,18 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         } else {
             0
         };
+        if self
+            .scheduler
+            .admit_rate(
+                &account,
+                BrowserInterest::BackgroundRecognition,
+                false,
+                self.clock.now(),
+            )
+            .is_err()
+        {
+            return Ok(None);
+        }
         self.scheduler
             .enqueue(
                 id,
@@ -203,7 +216,28 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             self.scheduler.cancel(id);
             return Ok(None);
         };
-        let entry = self.entry_witness(owner, view, &row.wire.display_id)?;
+        let entry = match self.entry_witness(owner, view, &row.wire.display_id) {
+            Ok(entry) => entry,
+            Err(error) => {
+                let display = row.wire.display_id.clone();
+                let issue = match error {
+                    BrowserCommandRefusal::Unavailable { issue } => issue,
+                    _ => issue(failure(BrowserErrorCode::ContinuationInvalid)),
+                };
+                // The observation/rule update path resets this to Unknown.
+                // A permanently unusable locator must not monopolize the head.
+                if let Some(row) = self.leases[i]
+                    .projection
+                    .rows
+                    .iter_mut()
+                    .find(|r| r.wire.display_id == display)
+                {
+                    row.wire.recognition = BrowserRecognition::Unavailable { issue };
+                }
+                self.publish(i).map_err(refusal)?;
+                return Ok(None);
+            }
+        };
         Ok(Some(RecognitionWork {
             entry,
             _operation: payment,

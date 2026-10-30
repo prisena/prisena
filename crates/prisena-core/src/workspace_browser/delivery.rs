@@ -838,6 +838,9 @@ impl Receipts {
             });
         }
     }
+    pub fn last_recorded(&self) -> u64 {
+        self.high_water
+    }
     pub fn len(&self) -> usize {
         self.rows.len()
     }

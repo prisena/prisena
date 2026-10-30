@@ -124,7 +124,7 @@ macro_rules! with_engine {
 
 mod open;
 mod recognition;
-pub use open::BrowserOpenSource;
+pub use open::{BrowserOpenSource, open_refusal_code};
 
 struct Subscription {
     view: BrowserViewRef,
@@ -138,6 +138,7 @@ struct State {
     live: bool,
     root: Option<BrowserRootId>,
     engine: Option<Engine>,
+    engine_version: Option<u64>,
     mount: MountAuthorityEpoch,
     binding: Option<BindingRevision>,
     rebinding: bool,
@@ -198,6 +199,7 @@ impl ApplicationBrowser {
                 live: true,
                 root: None,
                 engine: None,
+                engine_version: None,
                 mount: MountAuthorityEpoch(0),
                 binding: None,
                 rebinding: false,
@@ -258,6 +260,7 @@ impl ApplicationBrowser {
                     });
                 }
                 drop(browser);
+                tokio::task::yield_now().await;
                 tokio::select! { _ = wake.notified() => {}, _ = tokio::time::sleep(interval) => {} }
             }
         });
@@ -270,6 +273,7 @@ impl ApplicationBrowser {
             with_engine!(engine, browser, browser.retire_document(&owner));
         }
         state.engine = None;
+        state.engine_version = None;
         state.preparation_version = state.preparation_version.saturating_add(1);
         state.subscriptions.clear();
         state.inner_sequence = 0;
@@ -314,6 +318,7 @@ impl ApplicationBrowser {
         }
         // Core Drop transfers unjoined tasks and their payments to its reaper.
         state.engine = None;
+        state.engine_version = None;
         state.root = None;
         state.local_handle = None;
         state.recognizer = None;
@@ -332,6 +337,7 @@ impl ApplicationBrowser {
             && state.owner == document.0
             && (!state.rebinding || gesture)
             && (state.engine.is_none()
+                || state.engine_version != Some(state.preparation_version)
                 || state.root.as_ref().is_none_or(|id| id.0 != root)
                 || (state.rebinding && gesture))
     }
@@ -384,9 +390,12 @@ impl ApplicationBrowser {
         }
     }
 
-    pub fn cancel_preparation(&self, document: &BrowserDocument) {
+    pub fn cancel_preparation(&self, document: &BrowserDocument, version: u64) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if state.owner == document.0 {
+        if state.owner == document.0
+            && state.preparation_version == version
+            && state.engine_version != Some(version)
+        {
             state.preparation_version = state.preparation_version.saturating_add(1);
         }
     }
@@ -551,6 +560,7 @@ impl ApplicationBrowser {
         state.mount = mount;
         state.local_handle = Some(handle);
         state.engine = Some(Engine::Local(browser));
+        state.engine_version = Some(version);
         state.binding = None;
         state.inner_sequence = 0;
         Ok(())
@@ -719,6 +729,7 @@ impl ApplicationBrowser {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
         state.engine = Some(Engine::S3(browser));
+        state.engine_version = Some(version);
         state.root = Some(root);
         state.mount = mount;
         state.binding = Some(binding);
@@ -749,13 +760,41 @@ impl ApplicationBrowser {
             return;
         };
         let mount = MountAuthorityEpoch(id);
-        let registration = registration(&document, root, mount, state.binding.clone());
-        if let Some(engine) = &mut state.engine {
-            let _ = with_engine!(engine, browser, browser.rebind_root(registration));
+        let registration = registration(&document, root.clone(), mount, state.binding.clone());
+        if let Some(engine) = &mut state.engine
+            && let Err(error) = with_engine!(engine, browser, browser.rebind_root(registration))
+        {
+            with_engine!(
+                engine,
+                browser,
+                browser.suspend_root(document.0.window, &root, error)
+            );
         }
         state.mount = mount;
         state.rebinding = true;
         state.preparation_version = state.preparation_version.saturating_add(1);
+    }
+
+    pub fn registry_unavailable(&self, root: &str) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if !state.root.as_ref().is_some_and(|id| id.0 == root) {
+            return;
+        }
+        let owner = state.owner.clone();
+        if let Some(engine) = &mut state.engine {
+            with_engine!(
+                engine,
+                browser,
+                browser.suspend_root(
+                    owner.window,
+                    &BrowserRootId(root.to_owned()),
+                    failure(BrowserErrorCode::UnknownCause)
+                )
+            );
+        }
+        state.rebinding = true;
+        state.preparation_version = state.preparation_version.saturating_add(1);
+        self.wake.notify_one();
     }
 
     pub fn registry_configuration(
@@ -890,6 +929,9 @@ impl ApplicationBrowser {
                     }
                     if request.existing.is_none() && sink.is_none() {
                         return Err(BrowserCommandRefusal::InvalidRequest);
+                    }
+                    if defer && request.existing.is_none() && let Some(engine) = &state.engine {
+                        with_engine!(engine, browser, browser.admit_unconfirmed(&document.0))?;
                     }
                 }
                 let mut retained = if let Command::Observe(request) = &command {
@@ -1047,6 +1089,21 @@ impl ApplicationBrowser {
                 {
                     let _ = with_engine!(engine, browser, browser.poll());
                 }
+                let State {
+                    subscriptions,
+                    engine,
+                    owner,
+                    ..
+                } = &mut *state;
+                subscriptions.retain(|s| {
+                    engine.as_ref().is_some_and(|engine| {
+                        !matches!(
+                            with_engine!(engine, browser, browser.view(owner, &s.view)),
+                            Err(BrowserCommandRefusal::UnknownLease
+                                | BrowserCommandRefusal::ExpiredLease)
+                        )
+                    })
+                });
                 let Some(subscription) = state.subscriptions.get(index) else {
                     break;
                 };
@@ -1065,6 +1122,9 @@ impl ApplicationBrowser {
             };
             if let Some((sink, event)) = delivery {
                 let _ = sink(event);
+                // One coalesced next turn drains the remaining bounded events.
+                // An idle turn emits no wake; the loop yields between turns.
+                self.wake.notify_one();
             }
         }
     }
@@ -1086,13 +1146,17 @@ fn run_core_command(
         .engine
         .as_mut()
         .ok_or_else(|| unavailable(BrowserErrorCode::UnsupportedPath))?;
-    state.inner_sequence = state
+    let next = state
         .inner_sequence
         .checked_add(1)
         .filter(|n| *n <= MAX_BROWSER_SEQUENCE)
         .ok_or(BrowserCommandRefusal::SequenceExhausted)?;
-    resequence(&mut command, state.inner_sequence);
-    match with_engine!(engine, browser, browser.command(&state.owner, command)) {
+    resequence(&mut command, next);
+    let receipt = with_engine!(engine, browser, browser.command(&state.owner, command));
+    if with_engine!(engine, browser, browser.last_recorded_request(&state.owner)) == Some(next) {
+        state.inner_sequence = next;
+    }
+    match receipt {
         BrowserCommandReceipt::Sequenced { outcome, .. } => Ok(outcome),
         BrowserCommandReceipt::SequenceExhausted {} => {
             Err(BrowserCommandRefusal::SequenceExhausted)
@@ -1101,13 +1165,14 @@ fn run_core_command(
 }
 
 fn control_account(owner: &NativeOwner) -> Account {
+    let key = format!("application-browser-{}", owner.window.0);
     Account {
         owner: owner.clone(),
-        root: BrowserRootId("application-browser".into()),
+        root: BrowserRootId(key.clone()),
         pass: None,
-        connection: "application-browser".into(),
-        endpoint: "application-browser".into(),
-        binding: "application-browser".into(),
+        connection: key.clone(),
+        endpoint: key.clone(),
+        binding: key,
     }
 }
 

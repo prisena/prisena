@@ -49,8 +49,9 @@
    Source preparation starts within the core's paid operation lifecycle. The
    WebView first processes the observe receipt, then sends an idempotent
    confirmation for its BrowserViewRef; until then the core neither prepares
-   that lease nor sends its events. Lost confirmations are bounded by existing
-   owner lease caps and document retirement. A native mount gesture contributes
+   that lease nor sends its events. Unconfirmed leases stay out of the process
+   scheduling queue and have a per-owner count cap and monotonic confirmation
+   deadline; the coordinator's review-round proposals are recorded below. A native mount gesture contributes
    one foreground activation; rendering cannot mint another. Registry changes
    fence the old generation and wait for a new in-Root gesture. Reauthorization
    runs in the deferred S3 factory with the original per-Binding acquisition
@@ -72,3 +73,47 @@ implemented coverage and remaining parity limits;
 [Local acceptance](../LOCAL_ACCEPTANCE.md#storage-browser-wp7--owner-smoke-pending)
 owns the owner's pending native smoke. Library tests, loopback measurements and
 Browser Mock rendering do not constitute that acceptance.
+
+## Coordinator review-round rulings
+
+The coordinator accepted the following repair requirements after independent
+native/core/authority and frontend/wire/documentation reviews (no P0 findings).
+This supplements the decision above under the same delegated CR process.
+
+- Unconfirmed leases cancel their initial pending queue entry. Confirmation
+  queues their work once; timeout retires the lease and its payment. The new
+  BrowserPolicy IPC settings propose **32 unconfirmed leases per owner** and a
+  **30-second confirmation deadline**, pending owner review. These are not
+  claims that the owner has approved the numbers. Confirmed leases retain the
+  separate directory limit. Document reload remains a further reclamation fence.
+- Recognition debits BackgroundRecognition's rate before enqueueing. An
+  exhausted interval returns no work and can recover in the next interval.
+  A failed row locator becomes bounded Unavailable until rule/evidence change,
+  so it cannot block later candidates. Existing D8 rate values remain proposals.
+- Application control accounts are keyed by native Window, while actual source
+  credential quotas retain their shared per-Binding scope. B23 tests share the
+  process scheduler and run peer gesture/ACK alongside close/revoke during S3 I/O.
+- Preparation cancellation names the captured version and cannot invalidate an
+  installed engine of that version. Adapter sequencing follows the core's
+  recorded high-water mark, including pre-ledger refusals. Failed rebinding
+  suspends the old core authority and preserves a visible recovery issue.
+- A delivery wakes one further bounded pump turn; idle turns do not self-wake.
+  The loop yields between turns. Shell control/confirmation/description commands
+  dispatch asynchronously, so their mutex waits do not occupy the native UI thread.
+- Native mode read failures are not cached. A later successful read notifies
+  mounted Explorer selectors. Two failed receipt confirmations produce a
+  lease-associated transport failure and Retry; release remains available and
+  retry uses normal observe/release operations, without polling.
+- Legacy recognition keeps its original descriptor across Root rename, and
+  selection compares initial lstat dev/inode against the opened descriptor.
+  Browser candidate/Open ancestry checks remain strict. Disabled mode creates
+  no ApplicationBrowser/pump and installs no Browser registry listener. Registry
+  read failures suspend with a visible issue rather than silently remove the Root.
+- Configuration concurrency maps to ContinuationInvalid, separately from
+  explicit revocation. Open reports capacity, revocation and changed-row errors
+  distinctly. Candidate directories retain legacy Enter disclosure and gain the
+  legacy Shift+F10/menu-key → Open route; arrow disclosure is unchanged.
+- Migration measurements use isolated child test processes with an opt-in
+  counting Rust global allocator and explicit Local I/O call counters. They
+  measure the first 50 rows using start()'s real production pump. Heap-request
+  peak, paid reservation ceilings and OS/native acceptance are separate evidence.

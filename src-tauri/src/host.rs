@@ -1458,7 +1458,9 @@ async fn observe_browser<R: Runtime>(
     let Ok(workbench) = state.source_workbench(&window) else {
         return browser_refusal(payload, BrowserCommandRefusal::OwnerEpochGone);
     };
-    let browser = match workbench.storage_browser() {
+    let browser = match workbench
+        .storage_browser_for_mode(prisena_core::workspace_browser::application::enabled())
+    {
         Ok(browser) => browser,
         Err(refusal) => return browser_refusal(payload, refusal),
     };
@@ -1493,6 +1495,7 @@ async fn observe_browser<R: Runtime>(
             Err(refusal) => Err(refusal),
             Ok(permit) => {
                 let stop = permit.stop_handle();
+                let version = browser.preparation_version();
                 let deadline = browser.acquisition_timeout();
                 let source_browser = browser.clone();
                 let source_document = document.clone();
@@ -1515,7 +1518,7 @@ async fn observe_browser<R: Runtime>(
                     Ok(Err(_)) => Err(browser_unavailable(BrowserErrorCode::UnknownCause)),
                     Err(_) => {
                         stop.stop();
-                        browser.cancel_preparation(&document);
+                        browser.cancel_preparation(&document, version);
                         Err(browser_unavailable(BrowserErrorCode::OperationExpired))
                     }
                 }
@@ -1580,32 +1583,41 @@ fn browser_control<R: Runtime>(
         );
     };
     let payload = body.get("request").unwrap_or(&serde_json::Value::Null);
+    if !prisena_core::workspace_browser::application::enabled() {
+        return browser_refusal(
+            payload,
+            browser_unavailable(BrowserErrorCode::UnsupportedPath),
+        );
+    }
     match state
         .source_workbench(&window)
         .ok()
-        .and_then(|workbench| workbench.storage_browser().ok())
+        .and_then(|workbench| workbench.existing_storage_browser())
     {
         Some(browser) => browser.command(&browser.document(), kind, payload, None, Ok(())),
         None => browser_refusal(payload, BrowserCommandRefusal::OwnerEpochGone),
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn storage_browser_receipt_received<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     view: prisena_core::workspace_browser::wire::BrowserViewRef,
 ) -> bool {
+    if !prisena_core::workspace_browser::application::enabled() {
+        return false;
+    }
     let Ok(workbench) = state.source_workbench(&window) else {
         return false;
     };
-    let Ok(browser) = workbench.storage_browser() else {
+    let Some(browser) = workbench.existing_storage_browser() else {
         return false;
     };
     browser.confirm_receipt(&browser.document(), &view).is_ok()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn storage_browser_advance<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
@@ -1613,7 +1625,7 @@ fn storage_browser_advance<R: Runtime>(
 ) -> BrowserCommandReceipt {
     browser_control(window, &state, request, BrowserCommandKind::Advance)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn storage_browser_release<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
@@ -1621,7 +1633,7 @@ fn storage_browser_release<R: Runtime>(
 ) -> BrowserCommandReceipt {
     browser_control(window, &state, request, BrowserCommandKind::Release)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn storage_browser_ack<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
@@ -1629,7 +1641,7 @@ fn storage_browser_ack<R: Runtime>(
 ) -> BrowserCommandReceipt {
     browser_control(window, &state, request, BrowserCommandKind::Ack)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn storage_browser_reset<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
@@ -1708,19 +1720,24 @@ async fn remove_workspace_root<R: Runtime>(
         })?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn describe_browser_selection<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     selection: prisena_core::workspace_browser::wire::BrowserOpenSelection,
 ) -> Result<prisena_core::host_api::BrowserOpenTarget, String> {
+    if !prisena_core::workspace_browser::application::enabled() {
+        return Err("storageBrowserOpenUnavailable".into());
+    }
     let workbench = state.source_workbench(&window)?;
     let browser = workbench
-        .storage_browser()
-        .map_err(|_| "storageBrowserUnavailable".to_owned())?;
+        .existing_storage_browser()
+        .ok_or_else(|| "storageBrowserUnavailable".to_owned())?;
     let (root, entry) = browser
         .selected_entry(&browser.document(), &selection)
-        .map_err(|_| "storageBrowserEntryChanged".to_owned())?;
+        .map_err(|error| {
+            prisena_core::workspace_browser::application::open_refusal_code(&error).to_owned()
+        })?;
     Ok(prisena_core::host_api::BrowserOpenTarget { root, entry })
 }
 
@@ -1735,17 +1752,22 @@ async fn accept_browser_entry_source<R: Runtime>(
     request
         .validate()
         .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
+    if !prisena_core::workspace_browser::application::enabled() {
+        return Err("storageBrowserOpenUnavailable".into());
+    }
     let workbench = state.source_workbench(&window)?;
     let guard =
         crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
     let selected = format_plugins
         .select_operation(&request.operation_key, request.worker_group_id.as_deref())?;
     let browser = workbench
-        .storage_browser()
-        .map_err(|_| "storageBrowserUnavailable".to_owned())?;
+        .existing_storage_browser()
+        .ok_or_else(|| "storageBrowserUnavailable".to_owned())?;
     let source = browser
         .prepare_open(&browser.document(), &request.selection)
-        .map_err(|_| "storageBrowserEntryChanged".to_owned())?;
+        .map_err(|error| {
+            prisena_core::workspace_browser::application::open_refusal_code(&error).to_owned()
+        })?;
     let remote = if let Some(intent) = source.remote_intent() {
         Some(registry.bind_worker_session_source(intent).await?)
     } else {
@@ -2275,7 +2297,7 @@ pub fn run() {
         .manage(remote_roots::BucketCursorRegistry::default())
         .setup(move |app| {
             connection_runtime::install_application_registry(app);
-            {
+            if prisena_core::workspace_browser::application::enabled() {
                 use tauri::Listener;
                 let app_handle = app.handle().clone();
                 let host = setup_host.clone();
@@ -2305,7 +2327,7 @@ pub fn run() {
                                     connection.connection_revision,
                                     mount.root,
                                 ),
-                                Err(_) => owner.remove_browser_root(&root.root_id),
+                                Err(_) => owner.browser_registry_unavailable(&root.root_id),
                             }
                         }
                     });

@@ -38,3 +38,6 @@ pub mod model {
 /// Pure non-secret persistence/restore/portable migration scenarios.
 #[cfg(test)]
 mod hdfs_settings_migration_tests;
+
+#[cfg(all(test, feature = "storage-browser-measurements"))]
+mod wp7_measurement_allocator;

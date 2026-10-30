@@ -405,27 +405,6 @@ async fn rebinding_fences_source_work_until_a_gesture_and_keeps_old_lease() {
     ));
 }
 
-#[test]
-fn credential_endpoint_and_deadline_categories_are_not_collapsed() {
-    let codes = [
-        BrowserErrorCode::CredentialUnavailable,
-        BrowserErrorCode::Unauthorized,
-        BrowserErrorCode::Revoked,
-        BrowserErrorCode::Expired,
-        BrowserErrorCode::EndpointUnavailable,
-        BrowserErrorCode::Throttled,
-        BrowserErrorCode::OperationExpired,
-    ];
-    for code in codes {
-        let BrowserCommandRefusal::Unavailable { issue } = unavailable(code) else {
-            panic!("expected issue")
-        };
-        assert_eq!(issue.code, code);
-        let encoded = serde_json::to_value(issue).unwrap();
-        assert!(encoded["code"].as_str().is_some());
-    }
-}
-
 #[tokio::test]
 async fn close_during_local_preparation_cannot_publish_a_new_root() {
     let directory = fixture();

@@ -73,6 +73,7 @@ struct Lease<D: NamespaceDriver> {
     parent: Option<(BrowserLeaseId, BrowserDisplayId)>,
     released: bool,
     receipt_delivered: bool,
+    confirmation_deadline: Option<Tick>,
     rebound: bool,
     next_due: Tick,
     recovery_not_before: Tick,
@@ -332,6 +333,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
         Ok(index)
     }
+    pub fn last_recorded_request(&self, owner: &NativeOwner) -> Option<u64> {
+        self.owner_index(owner)
+            .ok()
+            .map(|i| self.owners[i].receipts.last_recorded())
+    }
     pub fn command(&mut self, owner: &NativeOwner, command: Command) -> BrowserCommandReceipt {
         let sequence = command.sequence();
         let result = self.command_inner(owner, &command);
@@ -588,6 +594,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 },
                 released: false,
                 receipt_delivered: true,
+                confirmation_deadline: None,
                 rebound: false,
                 next_due: self.clock.now(),
                 recovery_not_before: self.clock.now(),
@@ -716,6 +723,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         purpose: OperationPurpose,
         requalify: bool,
     ) -> Result<(), BrowserFailure> {
+        if !self.leases[i].receipt_delivered {
+            self.leases[i].deferred = Some((purpose, requalify));
+            return Ok(());
+        }
         let lease = &self.leases[i];
         if lease.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
             && lease.interest != BrowserInterest::ForegroundDirect
@@ -1003,13 +1014,42 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
         self.leases[i].delivery.next_event().map_err(refusal)
     }
+    pub fn admit_unconfirmed(&self, owner: &NativeOwner) -> Result<(), BrowserCommandRefusal> {
+        self.owner_index(owner)?;
+        if self
+            .leases
+            .iter()
+            .filter(|l| l.owner == *owner && !l.released && !l.receipt_delivered)
+            .count()
+            >= self.policy.ipc.unconfirmed_per_owner
+        {
+            return Err(refusal(limited(BrowserLimitReason::DirectoryCapacity)));
+        }
+        Ok(())
+    }
     pub fn defer_until_receipt(
         &mut self,
         owner: &NativeOwner,
         view: &BrowserViewRef,
     ) -> Result<(), BrowserCommandRefusal> {
         let i = self.lease_index(owner, view)?;
-        self.leases[i].receipt_delivered = false;
+        if !self.leases[i].receipt_delivered {
+            return Ok(());
+        }
+        self.admit_unconfirmed(owner)?;
+        if self.leases[i].running.is_some() {
+            return Err(BrowserCommandRefusal::InvalidRequest);
+        }
+        let lease = &mut self.leases[i];
+        if let Some(pending) = lease.pending.take() {
+            self.scheduler.cancel(pending.request.id);
+            lease.deferred = Some((pending.request.purpose, false));
+        }
+        lease.receipt_delivered = false;
+        lease.confirmation_deadline = Some(after(
+            self.clock.now(),
+            self.policy.ipc.confirmation_timeout,
+        ));
         Ok(())
     }
     pub fn receipt_delivered(
@@ -1018,7 +1058,22 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         view: &BrowserViewRef,
     ) -> Result<(), BrowserCommandRefusal> {
         let i = self.lease_index(owner, view)?;
+        if self.leases[i]
+            .confirmation_deadline
+            .is_some_and(|end| self.clock.now() >= end)
+        {
+            self.release_at(i, StopReason::OwnerReleased);
+            self.leases.remove(i);
+            return Err(BrowserCommandRefusal::ExpiredLease);
+        }
         self.leases[i].receipt_delivered = true;
+        self.leases[i].confirmation_deadline = None;
+        if let Some((purpose, requalify)) = self.leases[i].deferred.take() {
+            if let Err(error) = self.queue(i, purpose, requalify) {
+                self.leases[i].pause = Some(error);
+            }
+            self.publish(i).map_err(refusal)?;
+        }
         Ok(())
     }
     fn stop_work(&mut self, i: usize, reason: StopReason) {
@@ -1090,6 +1145,28 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             self.destroy_window(owner.window);
         }
     }
+    /// A failed configuration read/rebind still fences the old authority.
+    /// Keep its rows for explanation and publish the bounded recovery issue.
+    pub fn suspend_root(&mut self, window: OwnerId, root: &BrowserRootId, error: BrowserFailure) {
+        for record in &mut self.roots {
+            if record.registration.window == window && record.registration.root == *root {
+                record.state = BrowserRootState::Paused {
+                    issue: issue(error.clone()),
+                };
+            }
+        }
+        for i in 0..self.leases.len() {
+            if self.leases[i].owner.window == window && self.leases[i].root == *root {
+                self.stop_work(i, StopReason::Rebinding);
+                self.leases[i].rebound = true;
+                self.leases[i].pause = Some(error.clone());
+                if let Err(capacity) = self.publish(i) {
+                    self.leases[i].delivery.report_capacity(capacity);
+                }
+            }
+        }
+    }
+
     pub fn rebind_root(
         &mut self,
         mut registration: RootRegistration,
@@ -1257,6 +1334,12 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         self.reaper.collect();
         self.poll_retired();
         for i in 0..self.leases.len() {
+            if self.leases[i]
+                .confirmation_deadline
+                .is_some_and(|end| self.clock.now() >= end)
+            {
+                self.release_at(i, StopReason::OwnerReleased);
+            }
             if !self.leases[i].receipt_delivered {
                 continue;
             }
@@ -1589,6 +1672,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 )
             });
             if active
+                && lease.receipt_delivered
                 && !lease.released
                 && !lease.rebound
                 && lease.running.is_none()

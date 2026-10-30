@@ -13,6 +13,15 @@ use crate::remote_discovery::{
 };
 use crate::{SelectedHostError, SelectedHostErrorCode};
 
+macro_rules! count_browser_io {
+    ($op:ident) => {
+        #[cfg(feature = "storage-browser-measurements")]
+        prisena_format_plugin_host::storage_browser_measurements::record(
+            prisena_format_plugin_host::storage_browser_measurements::Operation::$op,
+        );
+    };
+}
+
 const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
 const MAX_WORKSPACE_PAGE_LIMIT: usize = 500;
 const MAX_DIRECTORY_SCAN_ENTRIES: usize = 10_000;
@@ -366,6 +375,7 @@ impl Drop for WorkspaceOperation<'_> {
 
 impl SelectedWorkspaceRegistry {
     pub fn canonical_local_path(selected_path: &Path) -> Result<PathBuf, SelectedHostError> {
+        count_browser_io!(Stat);
         let metadata = fs::symlink_metadata(selected_path).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-root")
         })?;
@@ -392,15 +402,23 @@ impl SelectedWorkspaceRegistry {
         selected_path: PathBuf,
         recognizer: &dyn WorkspaceFormatRecognizer,
     ) -> Result<PreparedWorkspaceRoot, SelectedHostError> {
+        Self::prepare_local_after_selection(selected_path, recognizer, || {})
+    }
+    fn prepare_local_after_selection(
+        selected_path: PathBuf,
+        recognizer: &dyn WorkspaceFormatRecognizer,
+        after_selection: impl FnOnce(),
+    ) -> Result<PreparedWorkspaceRoot, SelectedHostError> {
         let path = Self::canonical_local_path(&selected_path)?;
+        after_selection();
         let handle =
             prisena_format_plugin_host::root_handle::RootHandle::open(&path).map_err(|_| {
-                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-root")
+                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "recognizer")
             })?;
         let volume = handle
             .open_directory(Path::new(""))
             .map_err(|_| {
-                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-root")
+                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "recognizer")
             })?
             .volume();
         let bound = recognizer.bind_shared_root(handle.clone()).map_err(|_| {
@@ -719,6 +737,7 @@ impl SelectedWorkspaceRegistry {
                     let directory = path.join(&parent_relative);
                     validate_workspace_directory(path, &directory)?;
                     operation.check_live()?;
+                    count_browser_io!(DirectoryOpen);
                     let entries = fs::read_dir(&directory).map_err(|_| {
                         SelectedHostError::new(
                             SelectedHostErrorCode::InvalidAuthority,
@@ -1029,6 +1048,7 @@ impl SelectedWorkspaceRegistry {
         let structural_kind = record.entry.structural_kind;
         let generation = root.generation;
         drop(state);
+        count_browser_io!(Stat);
         let metadata = fs::symlink_metadata(&expected).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-entry")
         })?;
@@ -1321,6 +1341,7 @@ impl RemoteRecognition {
 }
 
 fn validate_workspace_directory(root: &Path, directory: &Path) -> Result<(), SelectedHostError> {
+    count_browser_io!(Stat);
     let metadata = fs::symlink_metadata(directory).map_err(|_| {
         SelectedHostError::new(
             SelectedHostErrorCode::InvalidAuthority,
@@ -1453,11 +1474,14 @@ fn next_local_structural_entry(
             *truncated = true;
             return Ok(None);
         }
+        count_browser_io!(ReadCall);
         let Some(entry) = continuation.entries.next() else {
             return Ok(None);
         };
+        count_browser_io!(Entry);
         continuation.inspected += 1;
         let Ok(entry) = entry else { continue };
+        count_browser_io!(TypeQuery);
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -1573,6 +1597,25 @@ mod tests {
     }
 
     const OBJECT_PAGE: &str = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>part.parquet</Key></Contents></ListBucketResult>";
+
+    #[test]
+    fn review_local_prepare_keeps_legacy_recognizer_error_subject() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp7-checks");
+        fs::create_dir_all(&fixtures).unwrap();
+        let directory = tempfile::tempdir_in(fixtures).unwrap();
+        let root = directory.path().canonicalize().unwrap().join("selected");
+        std::fs::create_dir(&root).unwrap();
+        let result = SelectedWorkspaceRegistry::prepare_local_after_selection(
+            root.clone(),
+            &Recognizer,
+            || std::fs::remove_dir(&root).unwrap(),
+        );
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => panic!("removed root"),
+        };
+        assert_eq!(error.subject, "recognizer");
+    }
 
     #[test]
     fn remote_pages_reuse_one_keep_alive_connection() {

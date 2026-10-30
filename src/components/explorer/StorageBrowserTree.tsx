@@ -1,3 +1,5 @@
+import { useContextMenu } from "../overlays/ContextMenu";
+import { elementContextMenuAnchor, isContextMenuKey } from "../overlays/contextMenuModel";
 import {
   useEffect,
   useId,
@@ -192,6 +194,7 @@ function StorageBrowserTree({
   onOpenSelection?(selection: BrowserOpenSelection): void;
 }) {
   const { t, formats } = useI18n();
+  const showContextMenu = useContextMenu();
   const helpId = useId();
   const { scrollTop, activeRowKey, setScrollTop, setActiveRowKey } = presentation;
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -336,6 +339,17 @@ function StorageBrowserTree({
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (isContextMenuKey(event) && activeIndex >= 0) {
+      const row = rows[activeIndex];
+      if (row.kind === "entry" && row.entry.recognition.kind === "candidates" && onOpenSelection && event.target instanceof HTMLElement) {
+        const target = event.target;
+        showContextMenu({ label: t("contextMenu.explorerAria", { name: row.entry.name.display }),
+          anchor: elementContextMenuAnchor(target), selectFirst: true, returnFocusTo: () => target,
+          entries: [{ kind: "action", id: "storageBrowser.open", label: t("contextMenu.open"), run: () => openRow(row) }],
+        });
+        event.preventDefault(); event.stopPropagation(); return;
+      }
+    }
     if (activeIndex < 0) return;
     const row = rows[activeIndex];
     const rowsPerPage = Math.max(1, Math.floor(viewportHeight / STORAGE_BROWSER_ROW_HEIGHT) - 1);
@@ -578,6 +592,7 @@ function StorageBrowserEntryRow({
         aria-expanded={row.childKey !== null ? row.expanded : undefined}
         aria-disabled={row.unresolvedDirectory || undefined}
         aria-description={description}
+        aria-keyshortcuts={openable ? "Shift+F10" : undefined}
         title={`${entry.name.display}\n${description}`}
         disabled={disabled}
         data-storage-row-index={index}
