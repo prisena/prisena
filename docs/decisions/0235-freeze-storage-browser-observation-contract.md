@@ -5,6 +5,7 @@
   execution plan and chose the recommended default for its decision gates
   D1–D8 in one correctable selection; D1 accepts this record. No new browser
   behavior is enabled by it.
+  Amended by [ADR-0238](0238-revise-storage-browser-contract-v2.md) (CR-1).
 - **Scope:** WP0's native namespace/observation interfaces and generated
   WebView projection protocol. Source reads, credentials, dependencies, Tauri
   permissions and accepted HDFS policy remain with their existing owners.

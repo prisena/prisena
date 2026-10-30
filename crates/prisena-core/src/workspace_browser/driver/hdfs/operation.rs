@@ -1,3 +1,6 @@
+//! One frozen directory operation routed by the Root Driver. The request's
+//! locator selects getFileInfo/listing; its expected fileId must be verifiable
+//! before enumeration. Other directories keep separate scheduling state.
 use super::*;
 
 type Cursor<R> = <<<R as Runtime>::Nn as NameNode>::Listing as Listing>::Cursor;
@@ -17,11 +20,11 @@ struct Dispatch {
 }
 
 pub(crate) struct HdfsOperation<R: Runtime> {
+    idle_deadline: Option<Tick>,
     runtime: Arc<R>,
     binding: Arc<BindingBudget>,
     binding_recovery: Option<u64>,
     state: Arc<Mutex<DirectoryState>>,
-    expected_file_id: Option<NonZeroU64>,
     slice: OperationSlice,
     nn: R::Nn,
     account: Arc<R::Account>,
@@ -58,10 +61,11 @@ impl<R: Runtime> HdfsOperation<R> {
     ) -> Self {
         Self {
             runtime: Arc::clone(&driver.runtime),
+            idle_deadline: None,
             binding: Arc::clone(&driver.binding),
             binding_recovery: prepared.grant.recovery_epoch,
-            state: Arc::clone(&driver.state),
-            expected_file_id: driver.file_id,
+            state: prepared.grant.directory_state,
+
             slice: prepared.slice,
             nn: prepared.grant.nn,
             account: prepared.grant.account,
@@ -103,12 +107,16 @@ impl<R: Runtime> HdfsOperation<R> {
             .is_none_or(|expiry| expiry <= self.slice.deadline && now >= expiry)
         {
             return Err(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::Expired,
                 limiting_axis: Some(BrowserLimitReason::Authorization),
             });
         }
         if now >= self.slice.deadline {
             return Err(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::OperationExpired,
                 limiting_axis: Some(BrowserLimitReason::Deadline),
             });
@@ -351,9 +359,6 @@ impl<R: Runtime> HdfsOperation<R> {
 
     fn project_page(&mut self, demand: BatchDemand) -> Result<NativeBatch, BrowserFailure> {
         self.checkpoint()?;
-        if self.runtime.now() >= demand.backpressure_deadline {
-            return Err(limited(BrowserLimitReason::Backpressure));
-        }
         let listing = self
             .listing
             .as_ref()
@@ -488,157 +493,176 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
     }
 
     async fn next(&mut self, demand: BatchDemand) -> DriverStep {
-        if let Some(error) = self.terminal.clone() {
-            return self.failed(error);
+        if self
+            .idle_deadline
+            .take()
+            .is_some_and(|deadline| self.authority.clock().now() > deadline)
+        {
+            return DriverStep::Failed(crate::workspace_browser::policy::limited(
+                BrowserLimitReason::Backpressure,
+            ));
         }
-        if let Err(error) = self.checkpoint() {
-            return self.failed(error);
-        }
-        if demand.entries == 0 || self.runtime.now() >= demand.backpressure_deadline {
-            return self.failed(limited(BrowserLimitReason::Backpressure));
-        }
-        if !self.opened {
-            let path = match std::str::from_utf8(&self.slice.directory.locator)
-                .ok()
-                .and_then(|path| HdfsAbsolutePath::new(path).ok())
-            {
-                Some(path) => path,
-                None => return self.failed(failure(BrowserErrorCode::UnsupportedPath)),
-            };
-            let dispatch = match self.dispatch() {
-                Ok(v) => v,
-                Err(e) => return self.failed(e),
-            };
-            let result = self
-                .nn
-                .open_directory(&path, dispatch.attempt, &self.stop)
-                .await;
-            let observation = result
-                .as_ref()
-                .err()
-                .copied()
-                .and_then(|error| special(error, true));
-            let outcome = result
-                .as_ref()
-                .map(|_| ())
-                .map_err(|error| self.nn_error(*error));
-            let evidence = match self.completed(
-                dispatch,
-                if observation.is_some() {
-                    Ok(())
-                } else {
-                    outcome
-                },
-            ) {
-                Ok(v) => v,
-                Err(e) => return self.failed(e),
-            };
-            match result {
-                Ok(opened) => {
-                    if let (Some(previous), Some(current)) = (self.expected_file_id, opened.file_id)
-                        && previous != current
-                    {
+        let step = async {
+            if let Some(error) = self.terminal.clone() {
+                return self.failed(error);
+            }
+            if let Err(error) = self.checkpoint() {
+                return self.failed(error);
+            }
+            if demand.entries == 0 {
+                return self.failed(limited(BrowserLimitReason::Backpressure));
+            }
+            if !self.opened {
+                let path = match std::str::from_utf8(&self.slice.directory.locator)
+                    .ok()
+                    .and_then(|path| HdfsAbsolutePath::new(path).ok())
+                {
+                    Some(path) => path,
+                    None => return self.failed(failure(BrowserErrorCode::UnsupportedPath)),
+                };
+                let dispatch = match self.dispatch() {
+                    Ok(v) => v,
+                    Err(e) => return self.failed(e),
+                };
+                let result = self
+                    .nn
+                    .open_directory(&path, dispatch.attempt, &self.stop)
+                    .await;
+                let observation = result
+                    .as_ref()
+                    .err()
+                    .copied()
+                    .and_then(|error| special(error, true));
+                let outcome = result
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(|error| self.nn_error(*error));
+                let evidence = match self.completed(
+                    dispatch,
+                    if observation.is_some() {
+                        Ok(())
+                    } else {
+                        outcome
+                    },
+                ) {
+                    Ok(v) => v,
+                    Err(e) => return self.failed(e),
+                };
+                match result {
+                    Ok(opened) => {
+                        let observation = self.slice.directory.observe_identity(
+                            opened
+                                .file_id
+                                .map(|file_id| NativeObjectIdentity::Hdfs { file_id }),
+                        );
+                        if !observation.admits(&self.slice.directory) {
+                            return self.directory_observation(
+                                observation,
+                                evidence,
+                                failure(BrowserErrorCode::ContinuationInvalid),
+                            );
+                        }
+                        self.input = Some(ListInput::First(opened.directory));
+                        self.opened = true;
+                    }
+                    Err(error) => {
                         return self.directory_observation(
-                            DirectoryObservation::IdentityChanged {
-                                previous: NativeObjectIdentity::Hdfs { file_id: previous },
-                                current: NativeObjectIdentity::Hdfs { file_id: current },
-                            },
+                            observation.unwrap_or(DirectoryObservation::RefusedPath),
                             evidence,
-                            failure(BrowserErrorCode::ContinuationInvalid),
+                            error.browser(),
                         );
                     }
-                    self.input = Some(ListInput::First(opened.directory));
-                    self.opened = true;
-                }
-                Err(error) => {
-                    return self.directory_observation(
-                        observation.unwrap_or(DirectoryObservation::RefusedPath),
-                        evidence,
-                        error.browser(),
-                    );
                 }
             }
-        }
-        if self.listing.is_none() && !self.server_end {
-            if self.batches >= self.slice.limits.batches {
-                return self.failed(limited(BrowserLimitReason::Requests));
-            }
-            // Remaining is a server-reported reachability bound, not absence
-            // evidence. Do not dispatch a continuation whose batch cannot fit
-            // the visible-entry allowance.
-            if self.entries >= self.slice.limits.entries || self.exceeds_visible_entries() {
-                return self.failed(limited(BrowserLimitReason::Entries));
-            }
-            let Some(input) = self.input.take() else {
-                return self.failed(failure(BrowserErrorCode::Protocol));
-            };
-            let dispatch = match self.dispatch() {
-                Ok(v) => v,
-                Err(e) => return self.failed(e),
-            };
-            self.batches += 1;
-            let result = self.nn.list(input, dispatch.attempt, &self.stop).await;
-            let observation = result
-                .as_ref()
-                .err()
-                .copied()
-                .and_then(|error| special(error, false));
-            let outcome = result
-                .as_ref()
-                .map(|_| ())
-                .map_err(|error| self.nn_error(*error));
-            let evidence = match self.completed(
-                dispatch,
-                if observation.is_some() {
-                    Ok(())
-                } else {
-                    outcome
-                },
-            ) {
-                Ok(v) => v,
-                Err(e) => return self.failed(e),
-            };
-            match result {
-                Ok(listing) => {
-                    if listing.total_entries() > HDFS_DISCOVERY_CEILINGS.statuses_per_batch
-                        || listing.entries().len() > HDFS_DISCOVERY_CEILINGS.public_page_rows
-                    {
-                        return self.failed(limited(BrowserLimitReason::ProtocolInput));
+            if self.listing.is_none() && !self.server_end {
+                if self.batches >= self.slice.limits.batches {
+                    return self.failed(limited(BrowserLimitReason::Requests));
+                }
+                // Remaining is a server-reported reachability bound, not absence
+                // evidence. Do not dispatch a continuation whose batch cannot fit
+                // the visible-entry allowance.
+                if self.entries >= self.slice.limits.entries || self.exceeds_visible_entries() {
+                    return self.failed(limited(BrowserLimitReason::Entries));
+                }
+                let Some(input) = self.input.take() else {
+                    return self.failed(failure(BrowserErrorCode::Protocol));
+                };
+                let dispatch = match self.dispatch() {
+                    Ok(v) => v,
+                    Err(e) => return self.failed(e),
+                };
+                self.batches += 1;
+                let result = self.nn.list(input, dispatch.attempt, &self.stop).await;
+                let observation = result
+                    .as_ref()
+                    .err()
+                    .copied()
+                    .and_then(|error| special(error, false));
+                let outcome = result
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(|error| self.nn_error(*error));
+                let evidence = match self.completed(
+                    dispatch,
+                    if observation.is_some() {
+                        Ok(())
+                    } else {
+                        outcome
+                    },
+                ) {
+                    Ok(v) => v,
+                    Err(e) => return self.failed(e),
+                };
+                match result {
+                    Ok(listing) => {
+                        if listing.total_entries() > HDFS_DISCOVERY_CEILINGS.statuses_per_batch
+                            || listing.entries().len() > HDFS_DISCOVERY_CEILINGS.public_page_rows
+                        {
+                            return self.failed(limited(BrowserLimitReason::ProtocolInput));
+                        }
+                        if listing.total_entries() == 0 && listing.remaining() != 0 {
+                            return self.failed(failure(BrowserErrorCode::Protocol));
+                        }
+                        let Some(total) = self
+                            .entries
+                            .checked_add(listing.total_entries() as u64)
+                            .filter(|total| *total <= self.slice.limits.entries)
+                        else {
+                            return self.failed(limited(BrowserLimitReason::Entries));
+                        };
+                        self.entries = total;
+                        self.server_remaining = listing.remaining();
+                        self.last_batch_entries =
+                            u32::try_from(listing.total_entries()).unwrap_or(u32::MAX);
+                        self.listing = Some(listing);
                     }
-                    if listing.total_entries() == 0 && listing.remaining() != 0 {
-                        return self.failed(failure(BrowserErrorCode::Protocol));
+                    Err(error) => {
+                        return self.directory_observation(
+                            observation.unwrap_or(DirectoryObservation::RefusedPath),
+                            evidence,
+                            error.browser(),
+                        );
                     }
-                    let Some(total) = self
-                        .entries
-                        .checked_add(listing.total_entries() as u64)
-                        .filter(|total| *total <= self.slice.limits.entries)
-                    else {
-                        return self.failed(limited(BrowserLimitReason::Entries));
-                    };
-                    self.entries = total;
-                    self.server_remaining = listing.remaining();
-                    self.last_batch_entries =
-                        u32::try_from(listing.total_entries()).unwrap_or(u32::MAX);
-                    self.listing = Some(listing);
-                }
-                Err(error) => {
-                    return self.directory_observation(
-                        observation.unwrap_or(DirectoryObservation::RefusedPath),
-                        evidence,
-                        error.browser(),
-                    );
                 }
             }
+            if self.listing.is_some() {
+                return match self.project_page(demand) {
+                    Ok(batch) => DriverStep::Batch(batch),
+                    Err(error) => self.failed(error),
+                };
+            }
+            let end = self.end_evidence(true);
+            self.end = Some(end.clone());
+            DriverStep::End(end)
         }
-        if self.listing.is_some() {
-            return match self.project_page(demand) {
-                Ok(batch) => DriverStep::Batch(batch),
-                Err(error) => self.failed(error),
-            };
+        .await;
+        if matches!(&step, DriverStep::Batch(_)) {
+            self.idle_deadline = Some(crate::workspace_browser::policy::after(
+                self.authority.clock().now(),
+                demand.backpressure_budget,
+            ));
         }
-        let end = self.end_evidence(true);
-        self.end = Some(end.clone());
-        DriverStep::End(end)
+        step
     }
 
     async fn finish(self, reason: FinishReason) -> DriverSettlement<Self::Continuation> {
@@ -663,14 +687,56 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                 self.binding.succeeded(recovery.binding);
             }
         }
-        let enumeration = self.end_evidence(legal);
-        let ticket = self
-            .authority
-            .admit_cleanup(self.slice.id, CleanupAction::CloseOwnedChannel)
-            .ok();
+        let mut enumeration = self.end_evidence(legal);
         drop(self.listing);
         drop(self.input);
-        let retained = self.nn.retire().await;
+        let mut retained = None;
+        if let Some(owner) = self.nn.close() {
+            match self
+                .authority
+                .admit_cleanup(self.slice.id, CleanupAction::JoinOwnedTask)
+            {
+                Ok(ticket) => {
+                    let allowance = CleanupAllowance {
+                        calls: ticket.allowance.calls.min(self.slice.cleanup.calls),
+                        bytes: ticket.allowance.bytes.min(self.slice.cleanup.bytes),
+                        tasks: ticket.allowance.tasks.min(self.slice.cleanup.tasks),
+                        deadline: ticket
+                            .allowance
+                            .deadline
+                            .min(self.slice.cleanup.deadline)
+                            .min(
+                                add(self.runtime.now(), HDFS_DISCOVERY_CEILINGS.cleanup_grace)
+                                    .unwrap_or(Tick(u64::MAX)),
+                            ),
+                    };
+                    let retired = if allowance.tasks > 0 && self.runtime.now() < allowance.deadline
+                    {
+                        owner.retire(allowance).await
+                    } else {
+                        Retirement {
+                            cost: WorkCost::default(),
+                            waited_tasks: 0,
+                            remaining: Some(Box::new(owner)),
+                        }
+                    };
+                    self.account.record(retired.cost);
+                    let exceeded = retired.cost.cleanup_calls > allowance.calls
+                        || retired.cost.cleanup_bytes > allowance.bytes
+                        || retired.waited_tasks > allowance.tasks;
+                    if self
+                        .authority
+                        .complete_cleanup(ticket, retired.cost)
+                        .is_err()
+                        || exceeded
+                    {
+                        enumeration.legal_protocol_end = false;
+                    }
+                    retained = retired.remaining;
+                }
+                Err(_) => retained = Some(Box::new(owner) as Box<dyn RetainedOwnership>),
+            }
+        }
         drop(self.payment);
         let remaining: Option<Box<dyn RetainedOwnership>> = if let Some(owner) = retained {
             Some(Box::new(Owners(vec![owner, self.reservations])))
@@ -678,36 +744,33 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
             drop(self.reservations);
             None
         };
-        if let Some(ticket) = ticket {
-            let _ = self.authority.complete_cleanup(ticket, WorkCost::default());
-        }
         let live = self.account.live_resources();
         let resources = if remaining.is_some() {
             ResourceSettlement::Quarantined
         } else if live == LiveResources::default() {
             ResourceSettlement::Released
         } else {
-            ResourceSettlement::Draining
+            ResourceSettlement::TransferredToObservation
         };
-        let mut settlement = self.authority.settle_operation(
-            self.slice.id,
-            SettlementFacts {
+        let mut settlement = Settlement {
+            operation: self.slice.id,
+            facts: SettlementFacts {
+                omissions: Default::default(),
+                capability: None,
                 enumeration: Some(enumeration),
                 projection: ProjectionSettlement::Pending,
                 resources,
                 live,
                 cost: self.account.cost(),
             },
-        );
+            remaining: None,
+        };
         // Keep monitor/payment obligations while projected values still live.
         let driver_remaining = remaining.or_else(|| {
             (live != LiveResources::default())
                 .then(|| Box::new(AccountOwner(self.account)) as Box<dyn RetainedOwnership>)
         });
-        settlement.remaining = match (settlement.remaining.take(), driver_remaining) {
-            (Some(authority), Some(driver)) => Some(Box::new(Owners(vec![authority, driver]))),
-            (authority, driver) => authority.or(driver),
-        };
+        settlement.remaining = driver_remaining;
         if settlement.remaining.is_some()
             && settlement.facts.resources == ResourceSettlement::Released
         {

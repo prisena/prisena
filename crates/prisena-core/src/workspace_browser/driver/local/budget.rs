@@ -83,7 +83,52 @@ impl Drop for Payment {
 
 pub(super) fn capacity() -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Limit,
         limiting_axis: Some(BrowserLimitReason::ResourceCapacity),
+    }
+}
+
+/// Original payment travels with the result; the settlement monitor does not
+/// hold it alive and reaches zero only when the last delivered owner drops.
+#[derive(Clone, Default)]
+pub(super) struct OutputMonitor(Arc<std::sync::atomic::AtomicU64>);
+impl RetainedOwnership for OutputMonitor {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources {
+            bytes: self.0.load(Ordering::Acquire),
+            ..LiveResources::default()
+        }
+    }
+}
+pub(super) struct OutputOwner {
+    payment: Arc<Payment>,
+    monitor: OutputMonitor,
+}
+impl OutputOwner {
+    pub fn new(payment: Arc<Payment>, monitor: OutputMonitor) -> Self {
+        monitor.0.fetch_add(payment.amount.bytes, Ordering::AcqRel);
+        Self { payment, monitor }
+    }
+}
+impl RetainedOwnership for OutputOwner {
+    fn live_resources(&self) -> LiveResources {
+        self.payment.amount
+    }
+}
+impl Drop for OutputOwner {
+    fn drop(&mut self) {
+        self.monitor
+            .0
+            .fetch_sub(self.payment.amount.bytes, Ordering::AcqRel);
+    }
+}
+pub(super) struct PaymentWatch(pub Weak<Payment>);
+impl RetainedOwnership for PaymentWatch {
+    fn live_resources(&self) -> LiveResources {
+        self.0
+            .upgrade()
+            .map_or(LiveResources::default(), |p| p.amount)
     }
 }

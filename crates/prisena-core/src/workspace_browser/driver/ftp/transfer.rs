@@ -8,6 +8,8 @@
 //! batch's entry or retained-byte capacity, the window byte quote, the
 //! Slice's entry or source-byte limit, or the stream's end.
 
+use super::network::{MeteredTcp, Network};
+
 use std::io;
 
 use tokio::io::AsyncWriteExt;
@@ -77,7 +79,8 @@ pub(crate) struct Window {
 }
 
 pub(crate) struct ListingTransfer {
-    data: Option<TlsStream<TcpStream>>,
+    data: Option<TlsStream<MeteredTcp>>,
+    network: Network,
     splitter: LineSplitter,
     incarnation: HandleIncarnation,
     carry: Option<NativeEntry>,
@@ -104,6 +107,7 @@ pub(crate) async fn open_listing(
     limits: &FtpProtocolLimits,
     guard: &Guard<'_>,
     facts: &mut TransferFacts,
+    data_network: &mut Option<Network>,
 ) -> Result<ListingTransfer, (FtpError, ControlPhase)> {
     let ListingCommand {
         verb,
@@ -160,9 +164,10 @@ pub(crate) async fn open_listing(
             };
             (error, phase)
         })?;
-    let handshake = control.data_handshake(tcp);
+    let (handshake, network) = control.data_handshake(tcp);
+    *data_network = Some(network);
     tokio::pin!(handshake);
-    let mut early: Option<io::Result<TlsStream<TcpStream>>> = None;
+    let mut early: Option<io::Result<TlsStream<MeteredTcp>>> = None;
     let preliminary = {
         let reply = control.read_reply(guard, FtpStep::Preliminary);
         tokio::pin!(reply);
@@ -206,6 +211,7 @@ pub(crate) async fn open_listing(
     })?;
     facts.data_tls = Some(TlsFacts::of(data.get_ref().1));
     Ok(ListingTransfer {
+        network: data.get_ref().0.network.clone(),
         data: Some(data),
         splitter: LineSplitter::new(limits),
         incarnation,
@@ -218,7 +224,7 @@ pub(crate) async fn open_listing(
 
 impl ListingTransfer {
     pub(crate) fn data_bytes(&self) -> u64 {
-        self.splitter.bytes_read
+        self.network.received()
     }
 
     /// Reads one bounded batch window. Stop and the Slice wall are errors,
@@ -232,6 +238,7 @@ impl ListingTransfer {
         guard: &Guard<'_>,
     ) -> Result<Window, FtpError> {
         guard.check(FtpStep::Data)?;
+        self.network.input_limit(caps.total_data_bytes);
         let started = self.splitter.bytes_read;
         let mut entries = Vec::with_capacity(caps.entries.min(limits.batch_entries));
         let mut retained = 0usize;
@@ -283,6 +290,13 @@ impl ListingTransfer {
                 // rustls returns Ok(0) only after close_notify.
                 Ok(0) => break self.ended(DataEnd::TlsCloseNotify),
                 Ok(_) => {}
+                Err(error)
+                    if error
+                        .get_ref()
+                        .is_some_and(|e| e.is::<super::network::NetworkLimit>()) =>
+                {
+                    break WindowEnd::Limit(BrowserLimitReason::Bytes);
+                }
                 Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
                     break self.ended(DataEnd::Incomplete(DataEndKind::UnauthenticatedEof));
                 }

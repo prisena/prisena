@@ -675,6 +675,9 @@
           "minLength": 1,
           "type": "string"
         },
+        "qualificationReason": {
+          "$ref": "#/definitions/BrowserQualificationReason"
+        },
         "recovery": {
           "$ref": "#/definitions/BrowserRecovery"
         }
@@ -807,7 +810,12 @@
       "additionalProperties": false,
       "properties": {
         "anchor": {
-          "$ref": "#/definitions/BrowserProjectionAnchor"
+          "allOf": [
+            {
+              "$ref": "#/definitions/BrowserProjectionAnchor"
+            }
+          ],
+          "description": "An earlier window reachable NOW (resident or retrievable), including retainedOnly. This is independent of relocation after its eviction."
         },
         "capabilityEpoch": {
           "format": "uint64",
@@ -828,7 +836,8 @@
           "$ref": "#/definitions/BrowserQualification"
         },
         "relocation": {
-          "$ref": "#/definitions/BrowserRelocation"
+          "$ref": "#/definitions/BrowserRelocation",
+          "description": "How to relocate AFTER an anchor is reclaimed. AtAnchor then returns AnchorEvicted { relocation }; it never silently substitutes a window."
         }
       },
       "required": [
@@ -995,6 +1004,9 @@
         "configuration": {
           "$ref": "#/definitions/BrowserQualificationState"
         },
+        "reason": {
+          "$ref": "#/definitions/BrowserQualificationReason"
+        },
         "server": {
           "$ref": "#/definitions/BrowserQualificationState"
         }
@@ -1006,6 +1018,17 @@
         "server"
       ],
       "type": "object"
+    },
+    "BrowserQualificationReason": {
+      "description": "Bounded user-facing causes. Protocol replies/details stay native; the UI renders only its storageBrowser i18n catalog for these values.",
+      "enum": [
+        "machineListingUnavailable",
+        "directoryBucketNotQualified",
+        "rsaHostKeyNotQualified",
+        "compatibleEndpointConsistencyUnknown",
+        "tlsListingNotQualified"
+      ],
+      "type": "string"
     },
     "BrowserQualificationState": {
       "enum": [
@@ -1362,7 +1385,7 @@
               "$ref": "#/definitions/BrowserViewStatus"
             },
             "totalEncodedBytes": {
-              "description": "Sum of UTF-8 encoded Chunk event envelopes, excluding Begin/End. The receiver checks the exact total alongside rows/chunk ordinals.",
+              "description": "Sum of compact serde_json UTF-8 Chunk event envelopes, excluding Begin/End. WP7 Channel delivery must use that same encoding. The receiver checks the exact total alongside rows/chunk ordinals.",
               "format": "uint64",
               "maximum": 67108864,
               "minimum": 0,
@@ -1402,6 +1425,7 @@
               "type": "string"
             },
             "ordinal": {
+              "description": "Continuous ordinals 0..chunks-1, each delivered exactly once.",
               "format": "uint32",
               "maximum": 4294967295,
               "minimum": 0,
@@ -1491,7 +1515,7 @@
     },
     "BrowserStatus": {
       "additionalProperties": false,
-      "description": "A standalone Status describes exactly the committed content named here. During a segmented snapshot it may update only the old retained view, even if a reset has begun a new event epoch. It cannot mutate staged snapshot status. None is allowed only before any view has committed. End atomically replaces content and status; later Status must name End (or a later Patch) and have a later event sequence. A delayed old-view Status is refused.",
+      "description": "A standalone Status describes exactly the committed content named here. During a segmented snapshot it may update only the old retained view, even if a reset has begun a new event epoch. It cannot mutate staged snapshot status. None is allowed only before any view has committed. End atomically replaces content and status; later Status must name End (or a later Patch) and have a later event sequence. A delayed old-view Status is refused. No committed view means no ACK boundary; first snapshot never waits for it.",
       "properties": {
         "committedView": {
           "$ref": "#/definitions/BrowserViewVersion"
@@ -1666,7 +1690,7 @@
       "type": "object"
     }
   },
-  "description": "Every event, including every snapshot segment, has this same envelope. Sequence is monotonic within the epoch, starts at 1, and never wraps. A reset starts a fresh epoch. No protocol checkpoints travel here.",
+  "description": "Every event, including every snapshot segment, has this same envelope. Sequence is monotonic within the epoch, starts at 1, and never wraps. A reset starts a fresh epoch with Complete/Begin, including observe updates. No protocol checkpoints travel here.",
   "properties": {
     "body": {
       "$ref": "#/definitions/BrowserEventBody"
@@ -1695,5 +1719,21 @@
   ],
   "title": "BrowserEvent",
   "type": "object",
+  "x-prisena-constants": {
+    "BROWSER_WIRE_VERSION": 2,
+    "MAX_BROWSER_CANDIDATES": 64,
+    "MAX_BROWSER_DISPLAY_NAME_BYTES": 16384,
+    "MAX_BROWSER_EVENT_BYTES": 8388608,
+    "MAX_BROWSER_EVENT_ROWS": 500,
+    "MAX_BROWSER_PIN_INTENTS": 500,
+    "MAX_BROWSER_RAW_NAME_BYTES": 4096,
+    "MAX_BROWSER_RAW_NAME_HEX_CHARS": 8192,
+    "MAX_BROWSER_REFERENCE_BYTES": 128,
+    "MAX_BROWSER_SEQUENCE": 9007199254740991,
+    "MAX_BROWSER_SNAPSHOT_BYTES": 67108864,
+    "MAX_BROWSER_SNAPSHOT_ROWS": 20000,
+    "MAX_BROWSER_TEXT_BYTES": 4096,
+    "REFERENCE_PATTERN": "^[A-Za-z0-9_-]+$(?![\\s\\S])"
+  },
   "x-prisena-direction": "output"
 }

@@ -125,6 +125,17 @@
         }
       ]
     },
+    "BrowserQualificationReason": {
+      "description": "Bounded user-facing causes. Protocol replies/details stay native; the UI renders only its storageBrowser i18n catalog for these values.",
+      "enum": [
+        "machineListingUnavailable",
+        "directoryBucketNotQualified",
+        "rsaHostKeyNotQualified",
+        "compatibleEndpointConsistencyUnknown",
+        "tlsListingNotQualified"
+      ],
+      "type": "string"
+    },
     "BrowserRecovery": {
       "enum": [
         "boundedBackoff",
@@ -150,6 +161,9 @@
       "maxLength": 4096,
       "minLength": 1,
       "type": "string"
+    },
+    "qualificationReason": {
+      "$ref": "#/definitions/BrowserQualificationReason"
     },
     "recovery": {
       "$ref": "#/definitions/BrowserRecovery"

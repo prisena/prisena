@@ -239,16 +239,12 @@ impl RetainedOwnership for OperationRemainder {
     }
 }
 
-/// Two owners that must stay paid together (an authority's remainder and
-/// the Driver's own); neither is dropped to make room for the other.
-pub(super) struct JointOwnership(
-    pub Box<dyn RetainedOwnership>,
-    pub Box<dyn RetainedOwnership>,
-);
-
-impl RetainedOwnership for JointOwnership {
+impl RetainedOwnership for Arc<RetainedBytes> {
     fn live_resources(&self) -> LiveResources {
-        add_live(self.0.live_resources(), self.1.live_resources())
+        LiveResources {
+            bytes: self.get(),
+            ..LiveResources::default()
+        }
     }
 }
 

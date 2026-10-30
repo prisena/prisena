@@ -9,17 +9,27 @@ use super::wire::*;
 pub(crate) struct Account {
     pub owner: NativeOwner,
     pub root: BrowserRootId,
-    pub pass: PassId,
+    pub pass: Option<PassId>,
     pub connection: String,
     pub endpoint: String,
     pub binding: String,
 }
 
 impl Account {
+    pub fn observation(directory: &DirectoryBinding, binding: Option<&BindingRevision>) -> Self {
+        Self::new(directory, binding, None)
+    }
     pub fn directory(
         directory: &DirectoryBinding,
         binding: Option<&BindingRevision>,
         pass: PassId,
+    ) -> Self {
+        Self::new(directory, binding, Some(pass))
+    }
+    fn new(
+        directory: &DirectoryBinding,
+        binding: Option<&BindingRevision>,
+        pass: Option<PassId>,
     ) -> Self {
         Self {
             owner: directory.owner.clone(),
@@ -77,7 +87,12 @@ struct Rate {
     account: Account,
     class: BrowserInterest,
     requests: u32,
-    acquisitions: u32,
+}
+struct CredentialRate {
+    connection: String,
+    binding: String,
+    count: u32,
+    until: Tick,
 }
 struct Queued {
     id: OperationId,
@@ -90,6 +105,7 @@ struct State {
     held: Vec<Held>,
     queue: Vec<Queued>,
     rates: Vec<Rate>,
+    credentials: Vec<CredentialRate>,
     rate_end: Tick,
     retired: Vec<(Reservation, Box<dyn RetainedOwnership>)>,
 }
@@ -120,6 +136,37 @@ impl Drop for Payment {
     }
 }
 impl Reservation {
+    /// Grow before constructing additional lease state. Keeping the high-water
+    /// reservation also covers already-sent frames until their lease retires.
+    pub fn grow_bytes(&self, bytes: u64) -> Result<(), BrowserFailure> {
+        let scheduler = &self.0.scheduler;
+        let mut state = scheduler.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let index = state
+            .held
+            .iter()
+            .position(|h| h.id == self.0.id)
+            .ok_or_else(|| limited(BrowserLimitReason::ResourceCapacity))?;
+        if bytes <= state.held[index].resources.bytes {
+            return Ok(());
+        }
+        let account = state.held[index].account.clone();
+        let resources = LiveResources {
+            bytes,
+            ..state.held[index].resources
+        };
+        if !Scheduler::can_reserve(
+            &state,
+            &account,
+            resources,
+            false,
+            scheduler.0.policy,
+            Some(self.0.id),
+        ) {
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
+        }
+        state.held[index].resources = resources;
+        Ok(())
+    }
     /// A Driver exceeding its declared envelope is refused, but its real live
     /// work is still charged (and pauses the endpoint), never hidden by refusal.
     pub fn observe_live(&self, live: LiveResources) -> bool {
@@ -203,6 +250,7 @@ impl Scheduler {
                 held: Vec::new(),
                 queue: Vec::new(),
                 rates: Vec::new(),
+                credentials: Vec::new(),
                 rate_end: after(now, policy.scheduler.rate_interval),
                 retired: Vec::new(),
             }),
@@ -301,13 +349,16 @@ impl Scheduler {
         resources: LiveResources,
         work: bool,
         policy: Policy,
+        exclude: Option<u64>,
     ) -> bool {
-        if state.held.len()
-            >= policy
-                .projection
-                .directories
-                .count
-                .saturating_add(policy.scheduler.process.tasks as usize)
+        if exclude.is_none()
+            && state.held.len()
+                >= policy
+                    .projection
+                    .directories
+                    .count
+                    .saturating_mul(policy.scheduler.process.permits as usize)
+                    .saturating_add(policy.scheduler.process.tasks as usize)
         {
             return false;
         }
@@ -317,6 +368,9 @@ impl Scheduler {
         let mut pass = resources;
         let mut window = resources;
         for h in &state.held {
+            if exclude == Some(h.id) {
+                continue;
+            }
             process = add(process, h.resources);
             if h.account.connection == account.connection {
                 connection = add(connection, h.resources);
@@ -329,6 +383,7 @@ impl Scheduler {
             }
             if h.account.owner == account.owner
                 && h.account.root == account.root
+                && account.pass.is_some()
                 && h.account.pass == account.pass
             {
                 pass = add(pass, h.resources);
@@ -343,7 +398,7 @@ impl Scheduler {
         fits(process, process_cap)
             && fits(connection, limits.per_connection)
             && fits(root, limits.per_root)
-            && fits(pass, limits.per_pass)
+            && (account.pass.is_none() || fits(pass, limits.per_pass))
             && fits(window, limits.per_window)
     }
     pub fn reserve(
@@ -352,7 +407,7 @@ impl Scheduler {
         resources: LiveResources,
     ) -> Result<Reservation, BrowserFailure> {
         let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
-        if !Self::can_reserve(&state, &account, resources, false, self.0.policy) {
+        if !Self::can_reserve(&state, &account, resources, false, self.0.policy, None) {
             return Err(limited(BrowserLimitReason::ResourceCapacity));
         }
         self.hold(&mut state, account, resources)
@@ -431,7 +486,7 @@ impl Scheduler {
             .filter(|(_, q)| {
                 eligible(q.id)
                     && !Self::paused(&state, &q.account, p)
-                    && Self::can_reserve(&state, &q.account, q.resources, true, p)
+                    && Self::can_reserve(&state, &q.account, q.resources, true, p, None)
                     && self.protect_fairness(&state, q)
                     && self.rate_available(&state, &q.account, q.class)
             })
@@ -485,7 +540,14 @@ impl Scheduler {
                 || !state.queue.iter().any(|q| {
                     q.class == class
                         && !Self::paused(state, &q.account, self.0.policy)
-                        && Self::can_reserve(state, &q.account, q.resources, true, self.0.policy)
+                        && Self::can_reserve(
+                            state,
+                            &q.account,
+                            q.resources,
+                            true,
+                            self.0.policy,
+                            None,
+                        )
                         && self.rate_available(state, &q.account, q.class)
                 })
             {
@@ -556,11 +618,24 @@ impl Scheduler {
         let mut connection = 0u32;
         let mut root = 0u32;
         let mut pass = 0u32;
-        let mut acquisitions = 0u32;
+        state.credentials.retain(|r| now < r.until);
+        let credential = state
+            .credentials
+            .iter()
+            .position(|r| r.binding == account.binding && r.connection == account.connection);
+        let acquisitions = credential.map_or(0, |i| state.credentials[i].count);
+        let record_limit = self
+            .0
+            .policy
+            .projection
+            .directories
+            .count
+            .saturating_mul(self.0.policy.scheduler.process.permits as usize)
+            .saturating_add(self.0.policy.scheduler.process.tasks as usize);
+        if authentication && credential.is_none() && state.credentials.len() >= record_limit {
+            return Err(limited(BrowserLimitReason::Requests));
+        }
         for r in &state.rates {
-            if r.account.binding == account.binding && r.account.connection == account.connection {
-                acquisitions = acquisitions.saturating_add(r.acquisitions);
-            }
             if r.class == class {
                 if r.account.connection == account.connection {
                     connection = connection.saturating_add(r.requests);
@@ -588,19 +663,29 @@ impl Scheduler {
         {
             index
         } else {
-            if state.rates.len() >= self.0.policy.scheduler.process.tasks as usize {
+            if state.rates.len() >= record_limit {
                 return Err(limited(BrowserLimitReason::Requests));
             }
             state.rates.push(Rate {
                 account: account.clone(),
                 class,
                 requests: 0,
-                acquisitions: 0,
             });
             state.rates.len() - 1
         };
         state.rates[index].requests += 1;
-        state.rates[index].acquisitions += u32::from(authentication);
+        if authentication {
+            if let Some(i) = credential {
+                state.credentials[i].count += 1;
+            } else {
+                state.credentials.push(CredentialRate {
+                    connection: account.connection.clone(),
+                    binding: account.binding.clone(),
+                    count: 1,
+                    until: after(now, self.0.policy.scheduler.credential_interval),
+                });
+            }
+        }
         Ok(())
     }
 }

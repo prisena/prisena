@@ -3,7 +3,7 @@ use super::*;
 use crate::workspace_browser::{
     authority::Authority,
     core_tests::{directory, fixture_policy, slice},
-    policy::{Clock, Policy},
+    policy::Policy,
     scheduler::Scheduler,
 };
 use std::collections::VecDeque;
@@ -12,7 +12,7 @@ use transport::{BodySink, HttpResponse};
 
 #[derive(Default)]
 struct TestClock(AtomicU64);
-impl Clock for TestClock {
+impl BrowserClock for TestClock {
     fn now(&self) -> Tick {
         Tick(self.0.load(Ordering::Acquire))
     }
@@ -94,6 +94,7 @@ fn operation() -> (S3Operation<Script>, Arc<TestClock>, Arc<Authority>) {
     );
     let native_clock = clock.clone();
     let operation = S3Operation {
+        idle_deadline: None,
         stop: S3Stop(Arc::new(StopState {
             operation: slice.id,
             reason: AtomicU8::new(0),
@@ -124,7 +125,7 @@ fn operation() -> (S3Operation<Script>, Arc<TestClock>, Arc<Authority>) {
         interval: None,
         end: None,
         terminal: false,
-        diagnostics: S3Diagnostics::default(),
+        accounting: S3Accounting::default(),
         pass_omissions: OmissionCounts::default(),
         paid: Paid::new(Box::new(Bytes(policy.slice.retained_bytes))),
         reservations: Box::new(Bytes(0)),
@@ -135,7 +136,7 @@ fn demand() -> BatchDemand {
     BatchDemand {
         entries: 4,
         retained_bytes: 1_000_000,
-        backpressure_deadline: Tick(100),
+        backpressure_budget: std::time::Duration::from_millis(100),
     }
 }
 fn partial(reason: StopReason) -> FinishReason {

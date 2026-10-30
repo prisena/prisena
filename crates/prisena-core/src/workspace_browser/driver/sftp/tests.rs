@@ -88,6 +88,7 @@ impl DispatchFacts {
 
 #[derive(Default)]
 struct AuthorityState {
+    deny_deliveries: bool,
     dispatches: HashMap<u64, RegisteredTicket<DispatchFacts>>,
     cleanups: HashMap<u64, RegisteredTicket<CleanupAction>>,
     intents: Vec<AccessAction>,
@@ -118,7 +119,7 @@ fn sum_cost(total: &mut WorkCost, delta: &WorkCost) {
 /// returns Observed evidence; knobs refuse completions or cleanup, or narrow
 /// each cleanup ticket's allowance.
 pub(super) struct TestAuthority {
-    clock: Arc<dyn SftpClock>,
+    clock: Arc<dyn BrowserClock>,
     next_id: AtomicU64,
     sequence: AtomicU64,
     /// Refuse every completion after this many Observed ones.
@@ -130,13 +131,14 @@ pub(super) struct TestAuthority {
     /// Each cleanup ticket's deadline this long after its admission (None:
     /// `ticket_allowance.deadline`).
     pub ticket_wait: Option<Duration>,
+    reject_cleanup_completion: bool,
     state: Mutex<AuthorityState>,
 }
 
 const AUTHORITY: AuthorityId = AuthorityId(7);
 
 impl TestAuthority {
-    pub(super) fn new(clock: Arc<dyn SftpClock>) -> Self {
+    pub(super) fn new(clock: Arc<dyn BrowserClock>) -> Self {
         Self {
             clock,
             next_id: AtomicU64::new(1),
@@ -150,6 +152,7 @@ impl TestAuthority {
                 deadline: Tick(u64::MAX),
             },
             ticket_wait: None,
+            reject_cleanup_completion: false,
             state: Mutex::default(),
         }
     }
@@ -196,6 +199,33 @@ impl TestAuthority {
 }
 
 impl OperationAuthority for TestAuthority {
+    fn clock(&self) -> &dyn crate::workspace_browser::contract::BrowserClock {
+        &*self.clock
+    }
+    fn admit_delivery(&self, ticket: &DispatchTicket) -> Result<(), Box<RefusedResult>> {
+        if self.with(|state| {
+            validate_registered_ticket(
+                state.dispatches.get(&ticket.id.0),
+                &DispatchFacts::of(ticket),
+            )
+            .is_ok()
+                && !state.deny_deliveries
+                && !self
+                    .refuse_after
+                    .is_some_and(|after| state.observed >= after)
+        }) && self.clock().now() < ticket.deadline
+        {
+            Ok(())
+        } else {
+            Err(Box::new(RefusedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                failure: crate::workspace_browser::policy::failure(BrowserErrorCode::Revoked),
+                cost: WorkCost::default(),
+            }))
+        }
+    }
+
     fn admit_request(
         &self,
         operation: &OperationSlice,
@@ -255,6 +285,8 @@ impl OperationAuthority for TestAuthority {
                     operation: ticket.operation,
                     dispatch: ticket.id,
                     failure: BrowserFailure {
+                        qualification_reason: None,
+                        omissions: Default::default(),
                         code: BrowserErrorCode::Revoked,
                         limiting_axis: None,
                     },
@@ -295,6 +327,8 @@ impl OperationAuthority for TestAuthority {
         self.with(|state| {
             if allowance.is_some_and(|allowance| state.cleanup_admitted.len() >= allowance) {
                 return Err(BrowserFailure {
+                    qualification_reason: None,
+                    omissions: Default::default(),
                     code: BrowserErrorCode::Limit,
                     limiting_axis: Some(BrowserLimitReason::ResourceCapacity),
                 });
@@ -325,16 +359,27 @@ impl OperationAuthority for TestAuthority {
                 registered.consumed = true;
             }
             sum_cost(&mut state.cleanup_cost, &cost);
+            if self.reject_cleanup_completion
+                || cost.cleanup_bytes > ticket.allowance.bytes
+                || cost.cleanup_calls > ticket.allowance.calls
+            {
+                return Err(TicketRefusal::FrozenFactsMismatch);
+            }
             Ok(())
         })
     }
 
-    fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+    fn settle_operation(
+        &self,
+        operation: OperationId,
+        facts: SettlementFacts,
+        remaining: Option<Box<dyn RetainedOwnership>>,
+    ) -> Settlement {
         self.with(|state| state.settled.push(facts.clone()));
         Settlement {
             operation,
             facts,
-            remaining: None,
+            remaining,
         }
     }
 }
@@ -702,6 +747,8 @@ impl SftpTransport for SharedMem {
         if !decision.accepts() {
             return Err(ConnectFailure {
                 failure: BrowserFailure {
+                    qualification_reason: None,
+                    omissions: Default::default(),
                     code: BrowserErrorCode::TrustChanged,
                     limiting_axis: None,
                 },
@@ -714,6 +761,8 @@ impl SftpTransport for SharedMem {
         if transport.refuse_authentication {
             return Err(ConnectFailure {
                 failure: BrowserFailure {
+                    qualification_reason: None,
+                    omissions: Default::default(),
                     code: BrowserErrorCode::Unauthorized,
                     limiting_axis: None,
                 },
@@ -787,6 +836,8 @@ impl SftpConnection for MemConnection {
             .unwrap()
             .take()
             .ok_or(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::Protocol,
                 limiting_axis: None,
             })?;
@@ -832,6 +883,8 @@ impl SftpConnection for MemConnection {
             .exhausted
             .load(Ordering::SeqCst)
             .then_some(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::Protocol,
                 limiting_axis: Some(BrowserLimitReason::ProtocolInput),
             })
@@ -946,6 +999,7 @@ impl SftpBindingSource for Source {
 
 pub(super) fn directory(locator: &[u8]) -> DirectoryBinding {
     DirectoryBinding {
+        expected_identity: None,
         owner: NativeOwner {
             window: OwnerId(1),
             document: OwnerDocumentEpoch(1),
@@ -959,6 +1013,8 @@ pub(super) fn directory(locator: &[u8]) -> DirectoryBinding {
 
 pub(super) fn slice_limits() -> SliceLimits {
     SliceLimits {
+        connect: Duration::from_secs(5),
+        handshake_input_bytes: 8 * 1024 * 1024,
         logical_requests: 10_000,
         physical_attempts: 10_000,
         batches: 10_000,
@@ -1007,7 +1063,7 @@ pub(super) fn demand() -> BatchDemand {
     BatchDemand {
         entries: 100,
         retained_bytes: 1024 * 1024,
-        backpressure_deadline: Tick(u64::MAX / 4),
+        backpressure_budget: Duration::from_millis(u64::MAX / 4),
     }
 }
 
@@ -1035,7 +1091,7 @@ fn driver_with(
     protocol: ProtocolLimits,
     connections: u32,
 ) -> Fixture {
-    let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let shared = SharedMem::new(transport);
     let handle = Arc::clone(&shared.transport);
     let held = Arc::clone(&shared.held);
@@ -1163,7 +1219,11 @@ fn assert_exact_costs(
         ),
         "the authority debited the same requests"
     );
-    assert_eq!(cost.late_bytes, debited.late_bytes + cleanup.late_bytes);
+    assert_eq!(
+        cleanup.late_bytes, 0,
+        "cleanup does not re-charge dispatched reply bytes"
+    );
+    assert_eq!(cost.late_bytes, debited.late_bytes);
     assert_eq!(cost.cleanup_calls, cleanup.cleanup_calls);
     assert_eq!(cost.cleanup_bytes, cleanup.cleanup_bytes);
 }
@@ -1233,6 +1293,116 @@ async fn an_eof_overtaking_an_earlier_readdir_is_not_completion() {
         "every ticket completed once"
     );
     assert_eq!(authority.invalid(), 0);
+}
+
+#[tokio::test]
+async fn backpressure_failure_preserves_cumulative_omissions() {
+    let transport = MemTransport::new(readdir_script(vec![vec![b"bad/name", b"a"]]));
+    let pin = transport.pin();
+    let (driver, _, authority, _) = test_driver(
+        Source::password(Some(pin)),
+        transport,
+        ProtocolLimits::PROTOTYPE,
+    );
+    let mut op = begin_listing(&driver, &authority, b"/", slice_limits()).await;
+    let demand = BatchDemand {
+        backpressure_budget: Duration::from_millis(1),
+        ..demand()
+    };
+    let DriverStep::Batch(batch) = op.next(demand).await else {
+        panic!("batch")
+    };
+    assert_eq!(batch.omissions.unrepresentable, 1);
+    drop(batch);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let DriverStep::Failed(failure) = op.next(demand).await else {
+        panic!("backpressure")
+    };
+    assert_eq!(
+        failure.limiting_axis,
+        Some(BrowserLimitReason::Backpressure)
+    );
+    assert_eq!(failure.omissions.unrepresentable, 1);
+    assert_eq!(
+        op.finish(FinishReason::Failed(failure))
+            .await
+            .settlement
+            .facts
+            .omissions
+            .unrepresentable,
+        1
+    );
+}
+
+#[tokio::test]
+async fn proposed_v1_prepares_and_delivers_an_sftp_window() {
+    let resolved = crate::workspace_browser::policy::Policy::resolve(&BrowserPolicy::proposed_v1(
+        PolicyEpoch(1),
+    ))
+    .unwrap();
+    let transport = MemTransport::new(readdir_script(vec![vec![b"a"]]));
+    let pin = transport.pin();
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+    let config = SftpDriverConfig::from_policy(binding(), CapabilityEpoch(1), &resolved).unwrap();
+    assert!(config.protocol.max_packet as usize <= resolved.protocol.packet_bytes);
+    assert!(config.max_depth <= resolved.locators.depth);
+    let driver = SftpDriver::new(
+        config,
+        Source::password(Some(pin)),
+        SharedMem::new(transport),
+        clock.clone(),
+    )
+    .unwrap();
+    let (limits, cleanup) = resolved.source_limits(EndpointKind::Sftp);
+    let mut requested = request(1, b"/", NativeScope::Directory, limits);
+    requested.cleanup = cleanup;
+    let stop = driver.new_stop_handle(requested.id);
+    let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+    let mut op = driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop,
+            Arc::new(TestAuthority::new(clock)),
+        )
+        .ok()
+        .unwrap();
+    let DriverStep::Batch(batch) = op
+        .next(BatchDemand {
+            entries: resolved.projection.native_batch.count,
+            retained_bytes: resolved.projection.native_batch.bytes,
+            backpressure_budget: resolved.calibration.stream_backpressure,
+        })
+        .await
+    else {
+        panic!("SFTP window")
+    };
+    assert_eq!(batch.entries[0].key.name.bytes(), b"a");
+    op.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
+async fn filtered_name_pages_complete_their_original_tickets_before_end() {
+    let script = readdir_script(vec![vec![b"."], vec![b".."], vec![b"a"]]);
+    let transport = MemTransport::new(script);
+    let pin = transport.pin();
+    let (driver, _, authority, _) = test_driver(
+        Source::password(Some(pin)),
+        transport,
+        ProtocolLimits {
+            readahead: 1,
+            ..ProtocolLimits::PROTOTYPE
+        },
+    );
+    let mut operation = begin_listing(&driver, &authority, b"/", slice_limits()).await;
+    let (seen, terminal) = drain(&mut operation, demand()).await;
+    assert_eq!(seen, vec![b"a".to_vec()]);
+    let DriverStep::End(end) = terminal else {
+        panic!("expected End")
+    };
+    assert!(end.all_dispatched_results_processed);
+    assert_eq!(authority.outstanding_dispatches(), 0);
+    operation.finish(FinishReason::End).await;
 }
 
 #[tokio::test]
@@ -1346,7 +1516,10 @@ async fn stop_collects_every_reply_then_closes_and_awaits_status() {
         settlement.facts.cost.late_bytes > 0,
         "late replies stay charged"
     );
-    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+    assert_eq!(
+        settlement.facts.resources,
+        ResourceSettlement::TransferredToObservation
+    );
     assert_eq!(
         settlement.facts.enumeration, None,
         "a stopped pass has no end evidence"
@@ -1386,7 +1559,7 @@ async fn a_silent_server_bounds_close_and_retires_the_channel() {
     let mut transport = MemTransport::new(script);
     transport.silent_close = true;
     let pin = transport.pin();
-    let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let shared = SharedMem::new(transport);
     let transport = Arc::clone(&shared.transport);
     let mut config = SftpDriverConfig::prototype(binding(), CapabilityEpoch(1));
@@ -1446,7 +1619,7 @@ async fn exhausted_cleanup_sends_no_cleanup_traffic_and_keeps_costs() {
     let script = readdir_script(vec![vec![b"a"], vec![b"b"], vec![b"c"], vec![b"d"]]);
     let transport = MemTransport::new(script);
     let pin = transport.pin();
-    let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let shared = SharedMem::new(transport);
     let transport = Arc::clone(&shared.transport);
     let graceful = Arc::clone(&shared.graceful);
@@ -1560,7 +1733,7 @@ async fn a_refused_completion_publishes_nothing_from_that_reply() {
     let script = readdir_script(vec![vec![b"one"], vec![b"two"]]);
     let transport = MemTransport::new(script);
     let pin = transport.pin();
-    let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let shared = SharedMem::new(transport);
     let protocol = ProtocolLimits {
         readahead: 1,
@@ -1595,6 +1768,8 @@ async fn a_refused_completion_publishes_nothing_from_that_reply() {
     ));
     operation
         .finish(FinishReason::Failed(BrowserFailure {
+            qualification_reason: None,
+            omissions: Default::default(),
             code: BrowserErrorCode::Revoked,
             limiting_axis: None,
         }))
@@ -1637,6 +1812,8 @@ async fn host_keys_are_decided_before_authentication_and_reported() {
         assert!(transport.channel_log().is_empty(), "no channel was opened");
         let settlement = operation
             .finish(FinishReason::Failed(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::TrustChanged,
                 limiting_axis: None,
             }))
@@ -1751,7 +1928,7 @@ async fn path_resolvable_probes_never_prove_absence() {
     let mut findings = Vec::new();
     loop {
         match operation.next(demand()).await {
-            DriverStep::Probe(result) => findings.push(result),
+            DriverStep::Probe { result, .. } => findings.push(result),
             DriverStep::ProbesFinished { completed } => {
                 assert_eq!(completed, 3);
                 break;
@@ -1776,6 +1953,8 @@ async fn path_resolvable_probes_never_prove_absence() {
         findings[1].finding,
         ProbeFinding::Indeterminate {
             failure: Some(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::UnknownCause,
                 limiting_axis: None
             })
@@ -1814,9 +1993,8 @@ async fn a_consumer_past_its_backpressure_window_ends_the_pass() {
     };
     let (driver, _, authority, _) = test_driver(Source::password(Some(pin)), transport, protocol);
     let mut operation = begin_listing(&driver, &authority, b"/d", slice_limits()).await;
-    let now = driver.shared.clock.now();
     let short = BatchDemand {
-        backpressure_deadline: Tick(now.0 + 20),
+        backpressure_budget: Duration::from_millis(20),
         ..demand()
     };
     assert!(matches!(operation.next(short).await, DriverStep::Batch(_)));
@@ -1824,6 +2002,8 @@ async fn a_consumer_past_its_backpressure_window_ends_the_pass() {
     assert!(matches!(
         operation.next(demand()).await,
         DriverStep::Failed(BrowserFailure {
+            qualification_reason: _,
+            omissions: _,
             code: BrowserErrorCode::Limit,
             limiting_axis: Some(BrowserLimitReason::Backpressure)
         })
@@ -1871,6 +2051,8 @@ async fn slice_entry_and_demand_bounds_cut_batches() {
     assert!(matches!(
         operation.next(two).await,
         DriverStep::Failed(BrowserFailure {
+            qualification_reason: _,
+            omissions: _,
             code: BrowserErrorCode::Limit,
             limiting_axis: Some(BrowserLimitReason::Entries)
         })
@@ -1919,6 +2101,8 @@ async fn malformed_and_oversize_replies_fail_as_protocol_input() {
             matches!(
                 &terminal,
                 DriverStep::Failed(BrowserFailure {
+                    qualification_reason: _,
+                    omissions: _,
                     code: BrowserErrorCode::Protocol,
                     limiting_axis: Some(BrowserLimitReason::ProtocolInput)
                 })
@@ -1927,6 +2111,8 @@ async fn malformed_and_oversize_replies_fail_as_protocol_input() {
         );
         let settlement = operation
             .finish(FinishReason::Failed(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::Protocol,
                 limiting_axis: None,
             }))
@@ -2037,7 +2223,7 @@ async fn begin_refuses_continuations_foreign_work_and_releases_at_once() {
                     ..binding()
                 });
             }
-            7 => foreign.capability_epoch = CapabilityEpoch(9),
+            7 => foreign.capability_epoch = CapabilityEpoch(0),
             _ => {}
         }
         let stop = driver.new_stop_handle(foreign.id);
@@ -2049,7 +2235,7 @@ async fn begin_refuses_continuations_foreign_work_and_releases_at_once() {
 #[test]
 fn source_traits_declare_sftp_v3_facts() {
     let transport = MemTransport::new(readdir_script(Vec::new()));
-    let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let driver = SftpDriver::new(
         SftpDriverConfig::prototype(binding(), CapabilityEpoch(4)),
         Source::password(None),
@@ -2140,7 +2326,7 @@ fn tuned(
     configure: impl FnOnce(&mut SftpDriverConfig),
     tune: impl FnOnce(&mut TestAuthority),
 ) -> (Arc<TestDriver>, SharedHandles, Arc<TestAuthority>) {
-    let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let pin = transport.pin();
     let shared = SharedMem::new(transport);
     let handles = SharedHandles {
@@ -2354,6 +2540,8 @@ async fn input_past_the_granted_allowance_ends_the_connection() {
     assert!(matches!(
         terminal,
         DriverStep::Failed(BrowserFailure {
+            qualification_reason: _,
+            omissions: _,
             code: BrowserErrorCode::Protocol,
             limiting_axis: Some(BrowserLimitReason::ProtocolInput)
         })
@@ -2374,6 +2562,8 @@ async fn input_past_the_granted_allowance_ends_the_connection() {
     let sent = wire.bytes_out.load(Ordering::SeqCst);
     let settlement = operation
         .finish(FinishReason::Failed(BrowserFailure {
+            qualification_reason: None,
+            omissions: Default::default(),
             code: BrowserErrorCode::Protocol,
             limiting_axis: Some(BrowserLimitReason::ProtocolInput),
         }))
@@ -2417,6 +2607,8 @@ async fn work_left_by_an_interrupted_connect_stays_paid_until_every_exit() {
     // them actually exits, in whatever order.
     let mut transport = MemTransport::new(readdir_script(Vec::new()));
     transport.fail_with_pending = Some(BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Cancelled,
         limiting_axis: None,
     });
@@ -2439,6 +2631,8 @@ async fn work_left_by_an_interrupted_connect_stays_paid_until_every_exit() {
     ));
     let settlement = operation
         .finish(FinishReason::Failed(BrowserFailure {
+            qualification_reason: None,
+            omissions: Default::default(),
             code: BrowserErrorCode::Cancelled,
             limiting_axis: None,
         }))
@@ -2578,11 +2772,8 @@ async fn a_short_cleanup_allowance_retires_locally() {
         let log = handles.transport.channel_log();
         let stats = stats.lock().unwrap().clone();
         assert!(stats.stopped_with_inflight >= 1, "{case}");
-        assert!(
-            !kinds(&log).contains(&wire::FXP_CLOSE) && !stats.close_sent,
-            "{case}: no CLOSE"
-        );
         if case == "no calls" {
+            assert!(!kinds(&log).contains(&wire::FXP_CLOSE) && !stats.close_sent);
             assert_eq!(stats.late_replies, stats.stopped_with_inflight);
             assert!(!log.contains(&ChannelEvent::Eof) && !log.contains(&ChannelEvent::Close));
             assert!(!handles.graceful.load(Ordering::SeqCst), "no DISCONNECT");
@@ -2595,26 +2786,21 @@ async fn a_short_cleanup_allowance_retires_locally() {
             );
             assert_eq!(settlement.facts.cost.cleanup_calls, 0);
         } else {
-            assert_eq!(stats.late_replies, 0, "a 2.4 KiB reply exceeds 1 KiB");
-            let read = handles.wire().bytes_in.load(Ordering::SeqCst) - read_at_stop;
-            assert!(read <= 1024, "cleanup read {read} bytes");
-            assert!(handles.wire().exhausted.load(Ordering::SeqCst));
-            // Ended at the bound: no retirement message, no DISCONNECT, and
-            // no ticket is asked for a connection that can move nothing.
-            assert!(!log.contains(&ChannelEvent::Eof) && !log.contains(&ChannelEvent::Close));
-            assert!(
-                stats.retired.is_none() && !stats.disconnect_sent,
-                "nothing is sent past the bound"
-            );
             assert_eq!(
-                authority.cleanup_admitted(),
-                vec![CleanupAction::ConsumeFinalControlReply]
+                stats.late_replies, stats.stopped_with_inflight,
+                "already dispatched replies spend their original input credits"
             );
-            assert_eq!(settlement.facts.cost.cleanup_calls, 0);
+            let read = handles.wire().bytes_in.load(Ordering::SeqCst) - read_at_stop;
+            assert!(read > 1024, "reply bytes are not cleanup bytes");
+            assert!(stats.close_sent);
+            assert!(
+                settlement.facts.cost.cleanup_bytes
+                    <= authority.cleanup_admitted().len() as u64 * 1024
+            );
         }
         assert_eq!(
             settlement.facts.resources,
-            ResourceSettlement::Released,
+            ResourceSettlement::TransferredToObservation,
             "{case}"
         );
         assert_eq!(authority.outstanding_dispatches(), 0, "{case}");
@@ -2657,6 +2843,8 @@ async fn a_decoded_reply_must_fit_the_retained_bytes_before_allocation() {
     assert!(matches!(
         operation.next(demand()).await,
         DriverStep::Failed(BrowserFailure {
+            qualification_reason: _,
+            omissions: _,
             code: BrowserErrorCode::Limit,
             limiting_axis: Some(BrowserLimitReason::Bytes)
         })
@@ -2731,6 +2919,82 @@ async fn cleanup_never_sends_after_its_ticket_expires() {
         "no DISCONNECT after the deadline"
     );
     assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+}
+
+#[tokio::test]
+async fn an_incomplete_late_reply_spends_its_dispatch_not_cleanup_bytes() {
+    let mut readdirs = 0;
+    let script: Script = Box::new(move |request, _| match request.kind {
+        wire::FXP_OPENDIR => vec![handle(request.id, b"H")],
+        wire::FXP_READDIR => {
+            readdirs += 1;
+            if readdirs == 1 {
+                vec![names(request.id, &[b"a"])]
+            } else {
+                let mut reply = names(request.id, &[&[b'n'; 2000]]);
+                reply.truncate(1024);
+                vec![reply]
+            }
+        }
+        _ => Vec::new(),
+    });
+    let (driver, handles, authority) = tuned(
+        MemTransport::new(script),
+        ProtocolLimits {
+            readahead: 2,
+            ..ProtocolLimits::PROTOTYPE
+        },
+        |_| {},
+        |authority| {
+            authority.ticket_allowance.bytes = 64;
+            authority.cleanup_allowance = Some(1);
+        },
+    );
+    let mut operation = begin_listing(&driver, &authority, b"/d", slice_limits()).await;
+    let DriverStep::Batch(first) = operation.next(demand()).await else {
+        panic!("expected batch")
+    };
+    drop(first);
+    operation.stop_handle().request_stop(StopReason::Cancelled);
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    assert_eq!(authority.request_cost().late_bytes, 1024);
+    assert_eq!(authority.cleanup_cost().cleanup_bytes, 0);
+    assert_eq!(settlement.facts.cost.late_bytes, 1024);
+    assert_eq!(authority.outstanding_dispatches(), 0);
+    assert_eq!(
+        authority.request_cost().source_bytes,
+        handles.wire().bytes_in.load(Ordering::SeqCst)
+    );
+}
+
+#[tokio::test]
+async fn a_refused_cleanup_completion_stops_all_further_protocol_cleanup() {
+    let (driver, handles, authority) = tuned(
+        MemTransport::new(readdir_script(vec![vec![b"a"], vec![b"b"]])),
+        ProtocolLimits {
+            readahead: 2,
+            ..ProtocolLimits::PROTOTYPE
+        },
+        |_| {},
+        |authority| authority.reject_cleanup_completion = true,
+    );
+    let mut operation = begin_listing(&driver, &authority, b"/d", slice_limits()).await;
+    let DriverStep::Batch(first) = operation.next(demand()).await else {
+        panic!("expected batch")
+    };
+    drop(first);
+    operation.stop_handle().request_stop(StopReason::Cancelled);
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    assert!(!kinds(&handles.transport.channel_log()).contains(&wire::FXP_CLOSE));
+    assert!(!handles.graceful.load(Ordering::SeqCst));
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+    assert_eq!(authority.outstanding_dispatches(), 0);
 }
 
 #[tokio::test]
@@ -2833,5 +3097,49 @@ async fn a_full_out_of_order_frame_and_its_owner_fit_the_reservation() {
     assert!(
         peak <= 8200,
         "a full raw reply plus its retained owner exceeds the reservation"
+    );
+}
+
+#[tokio::test]
+async fn cr1_one_readdir_reply_keeps_one_ticket_and_revoke_refuses_its_next_cut() {
+    let transport = MemTransport::new(readdir_script(vec![vec![b"a", b"b", b"c"]]));
+    let pin = transport.pin();
+    let (driver, _, authority, _) = test_driver(
+        Source::password(Some(pin)),
+        transport,
+        ProtocolLimits {
+            readahead: 1,
+            ..ProtocolLimits::PROTOTYPE
+        },
+    );
+    let mut operation = begin_listing(&driver, &authority, b"/d", slice_limits()).await;
+    let cut = BatchDemand {
+        entries: 1,
+        ..demand()
+    };
+    let first = operation.next(cut).await;
+    assert!(matches!(&first, DriverStep::Batch(batch) if batch.entries.len() == 1));
+    assert_eq!(
+        authority.outstanding_dispatches(),
+        1,
+        "READDIR stays unconsumed across cuts"
+    );
+    let requests = authority.intents().len();
+    authority.with(|state| state.deny_deliveries = true);
+    let DriverStep::Failed(failure) = operation.next(cut).await else {
+        panic!("revoked buffered cut");
+    };
+    assert_eq!(failure.code, BrowserErrorCode::Revoked);
+    assert_eq!(
+        authority.intents().len(),
+        requests,
+        "a cut is not another request"
+    );
+    drop(first);
+    operation.finish(FinishReason::Failed(failure)).await;
+    assert_eq!(
+        authority.outstanding_dispatches(),
+        0,
+        "finish consumes the original request once"
     );
 }

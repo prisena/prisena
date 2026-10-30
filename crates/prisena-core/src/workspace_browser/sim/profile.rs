@@ -138,6 +138,7 @@ pub(crate) struct SimSourceProfile {
 
 fn simulated() -> BrowserQualification {
     BrowserQualification {
+        reason: None,
         client: BrowserQualificationState::Supported,
         server: BrowserQualificationState::Supported,
         configuration: BrowserQualificationState::Supported,

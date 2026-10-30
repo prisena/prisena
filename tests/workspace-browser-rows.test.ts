@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { failureFact, flattenStorageBrowser, rootSummaryFacts } from "../src/components/explorer/storageBrowserRows";
+import { failureFact, flattenStorageBrowser, rootSummaryFacts, pausedFact } from "../src/components/explorer/storageBrowserRows";
 import { STORAGE_BROWSER_ROOT, type StorageBrowserDirectory, type StorageBrowserSnapshot } from "../src/workbench/useStorageBrowser";
 import { applyBrowserEvent, createBrowserProjection, type BrowserProjection } from "../src/workbench/workspaceBrowserReducer";
 import type { BrowserCoverageScope, BrowserEvent, BrowserViewStatus } from "../src/generated/wire/types";
@@ -210,4 +210,15 @@ describe("earlier windows", () => {
     expect(evicted("unavailable")).toEqual({ tone: "info", message: "storageBrowser.earlierNotKept" });
     expect(evicted("sourceKeySeek")).toEqual({ tone: "error", message: "storageBrowser.failure.listingChanged" });
   });
+});
+
+test("CR-1 qualification causes select catalog copy without provider details", () => {
+  const reasons = ["machineListingUnavailable", "directoryBucketNotQualified", "rsaHostKeyNotQualified", "compatibleEndpointConsistencyUnknown", "tlsListingNotQualified"] as const;
+  for (const reason of reasons) {
+    const fact = pausedFact("unsupportedPath", "terminal", reason);
+    expect(fact.params?.reason).toEqual({ kind: "message", key: `storageBrowser.qualification.${reason}` });
+    expect(failureFact({ kind: "refused", refusal: { kind: "unavailable", issue: {
+      code: "unsupportedPath", recovery: "terminal", message: "untrusted protocol detail", qualificationReason: reason,
+    } } })).toEqual(fact);
+  }
 });

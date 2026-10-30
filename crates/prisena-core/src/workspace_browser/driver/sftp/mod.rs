@@ -70,6 +70,14 @@ mod harness;
 #[cfg(test)]
 mod tests;
 
+use crate::workspace_browser::contract::{
+    BoundedLocator, LocatorLimits, NativeEntry, path_child_locator,
+};
+
+use crate::workspace_browser::contract::BrowserClock;
+#[cfg(test)]
+use crate::workspace_browser::contract::MonotonicBrowserClock;
+
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -99,41 +107,18 @@ pub(crate) use wire::ProtocolLimits;
 
 /// SFTP v3 browse completion profile: no Generation clamp (vault-static
 /// material has no expiry); revoke/stop refuse late results; the operation
-/// deadline bounds every attempt. The value is this Driver's own tag
-/// (`"SFTPv3"` + revision 1) until the core registers profiles.
-pub(crate) const SFTP_COMPLETION_PROFILE: u64 = u64::from_be_bytes(*b"SFTPv3\0\x01");
+/// deadline bounds every attempt. CR-1 assigns its profile in the shared
+/// completion_profiles registry.
+pub(crate) const SFTP_COMPLETION_PROFILE: u64 =
+    crate::workspace_browser::contract::completion_profiles::SFTP_V3;
 
 pub(crate) const SFTP_COMPLETION_RULE: CompletionRule = CompletionRule::QualifiedSource {
     clamp_to_generation: false,
     profile: SFTP_COMPLETION_PROFILE,
 };
 
-/// Monotonic milliseconds for Slice/cleanup deadlines. The contract leaves
-/// the clock to WP1/WP2; this private seam converts frozen Ticks to timers.
-pub(crate) trait SftpClock: Send + Sync + 'static {
-    fn now(&self) -> Tick;
-}
-
-pub(crate) struct MonotonicClock {
-    origin: tokio::time::Instant,
-}
-
-impl MonotonicClock {
-    pub(crate) fn new() -> Self {
-        Self {
-            origin: tokio::time::Instant::now(),
-        }
-    }
-}
-
-impl SftpClock for MonotonicClock {
-    fn now(&self) -> Tick {
-        Tick(u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX))
-    }
-}
-
 /// The timer instant of a frozen Tick (saturating; far future if huge).
-pub(crate) fn instant_at(clock: &dyn SftpClock, tick: Tick) -> tokio::time::Instant {
+pub(crate) fn instant_at(clock: &dyn BrowserClock, tick: Tick) -> tokio::time::Instant {
     let now = tokio::time::Instant::now();
     let remaining = Duration::from_millis(tick.0.saturating_sub(clock.now().0));
     now.checked_add(remaining)
@@ -174,6 +159,7 @@ pub(crate) struct SftpDriverConfig {
     pub connections: u32,
     /// Raw child-name bytes this Driver represents (≤ the wire envelope).
     pub max_name_bytes: usize,
+    pub max_depth: usize,
 }
 
 impl SftpDriverConfig {
@@ -185,7 +171,30 @@ impl SftpDriverConfig {
             transport: TransportLimits::PROTOTYPE,
             connections: 2,
             max_name_bytes: 1024,
+            max_depth: ProtocolLimits::PROTOTYPE.max_path as usize,
         }
+    }
+
+    pub fn from_policy(
+        binding: BindingRevision,
+        capability_epoch: CapabilityEpoch,
+        policy: &crate::workspace_browser::policy::Policy,
+    ) -> Result<Self, BrowserFailure> {
+        let mut config = Self::prototype(binding, capability_epoch);
+        config.protocol = config.protocol.within(&policy.protocol)?;
+        config.protocol.max_path = config
+            .protocol
+            .max_path
+            .min(u32::try_from(policy.locators.locator_bytes).unwrap_or(u32::MAX));
+        config.max_name_bytes = config.max_name_bytes.min(policy.locators.raw_name_bytes);
+        config.max_depth = config.max_depth.min(policy.locators.depth);
+        config.connections = config
+            .connections
+            .min(policy.scheduler.per_connection.permits)
+            .min(policy.scheduler.per_connection.sockets);
+        config.transport.connect = config.transport.connect.min(policy.slice.connect);
+        config.validate()?;
+        Ok(config)
     }
 
     /// Internal coherence, including the R2/R3 rule: the reply bytes one
@@ -193,6 +202,7 @@ impl SftpDriverConfig {
     pub(crate) fn validate(&self) -> Result<(), BrowserFailure> {
         self.protocol.validate()?;
         let coherent = self.connections >= 1
+            && self.max_depth >= 1
             && self.max_name_bytes >= 1
             && self.max_name_bytes <= MAX_BROWSER_RAW_NAME_BYTES
             && self.max_name_bytes <= self.protocol.max_path as usize
@@ -207,6 +217,8 @@ impl SftpDriverConfig {
 
 pub(super) fn limit(reason: BrowserLimitReason) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Limit,
         limiting_axis: Some(reason),
     }
@@ -214,6 +226,8 @@ pub(super) fn limit(reason: BrowserLimitReason) -> BrowserFailure {
 
 pub(super) fn refusal(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code,
         limiting_axis: None,
     }
@@ -287,7 +301,7 @@ pub(super) struct DriverShared<S, T> {
     pub config: SftpDriverConfig,
     pub source: S,
     pub transport: T,
-    pub clock: Arc<dyn SftpClock>,
+    pub clock: Arc<dyn BrowserClock>,
 }
 
 pub(crate) struct SftpDriver<S, T = RusshTransport> {
@@ -300,7 +314,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpDriver<S, T> {
         config: SftpDriverConfig,
         source: S,
         transport: T,
-        clock: Arc<dyn SftpClock>,
+        clock: Arc<dyn BrowserClock>,
     ) -> Result<Self, BrowserFailure> {
         config.validate()?;
         let connections = Arc::new(Semaphore::new(config.connections as usize));
@@ -321,6 +335,11 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpDriver<S, T> {
         let max = self.shared.config.protocol.max_path as usize;
         let well_formed = locator.first() == Some(&b'/')
             && locator.len() <= max
+            && locator
+                .split(|byte| *byte == b'/')
+                .filter(|part| !part.is_empty())
+                .count()
+                <= self.shared.config.max_depth
             && !locator.contains(&0)
             && (locator == b"/"
                 || locator[1..]
@@ -336,13 +355,16 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpDriver<S, T> {
     /// Pure admission of a preparation request's shape, before any wait.
     fn admit_request(&self, request: &PreparationRequest) -> Result<(), BrowserFailure> {
         let config = &self.shared.config;
+        if request.directory.expected_identity.is_some() {
+            return Err(refusal(BrowserErrorCode::UnsupportedPath));
+        }
+        if request.capability_epoch.0 == 0 {
+            return Err(refusal(BrowserErrorCode::ContinuationInvalid));
+        }
         if request.binding.as_ref() != Some(&config.binding)
             || request.completion_rule != SFTP_COMPLETION_RULE
         {
             return Err(refusal(BrowserErrorCode::UnsupportedPath));
-        }
-        if request.capability_epoch != config.capability_epoch {
-            return Err(refusal(BrowserErrorCode::ContinuationInvalid));
         }
         match &request.scope {
             NativeScope::Directory | NativeScope::NameBinding { .. } => {}
@@ -373,6 +395,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpDriver<S, T> {
         failure: BrowserFailure,
     ) -> Box<PreparationFailure> {
         Box::new(PreparationFailure {
+            directory_observation: None,
             operation: request.id,
             binding: request.binding.clone(),
             failure,
@@ -385,6 +408,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpDriver<S, T> {
         Capability {
             value: Some(value),
             qualification: BrowserQualification {
+                reason: None,
                 client: BrowserQualificationState::Supported,
                 // Measured against OpenSSH 10.3p1 only; each endpoint is
                 // qualified separately.
@@ -405,6 +429,23 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceDriver for SftpDriver<S, T
 
     /// The same SFTP v3 facts for every directory of this Binding: protocol
     /// v3 has no inode, order, change feed or cross-connection cursor.
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: self.shared.config.max_name_bytes,
+                locator_bytes: self.shared.config.protocol.max_path as usize,
+                metadata_bytes: 0,
+                depth: self.shared.config.max_depth,
+            },
+        )
+    }
+
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         self.admit_locator(&directory.locator)?;
         let config = &self.shared.config;
@@ -513,11 +554,10 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceDriver for SftpDriver<S, T
         {
             return Err(prepared.reject(refusal(BrowserErrorCode::UnsupportedPath)));
         }
-        if slice.capability_epoch != config.capability_epoch {
-            return Err(prepared.reject(refusal(BrowserErrorCode::ContinuationInvalid)));
-        }
         if self.shared.clock.now() >= slice.deadline {
             return Err(prepared.reject(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::OperationExpired,
                 limiting_axis: Some(BrowserLimitReason::Deadline),
             }));

@@ -1,6 +1,13 @@
 //! One simulated source: a namespace whose native order matches the
 //! profile's declared comparator, and the fake Driver serving it.
 
+use super::driver::encode_locator;
+use super::namespace::Resolution;
+use crate::workspace_browser::contract::{
+    CrossOperationIdentity, MountAuthorityEpoch, NativeObjectIdentity, Tick,
+};
+use crate::workspace_browser::wire::BrowserRootId;
+
 use std::sync::Arc;
 
 use crate::workspace_browser::contract::{
@@ -66,9 +73,61 @@ impl SimSource {
 
     /// A fresh binding of `path` (empty: the Root) for the default owner.
     pub(crate) fn bind(&self, path: &[Vec<u8>]) -> DirectoryBinding {
-        self.driver.binding(self.owner(), "root", path)
+        self.binding(self.owner(), "root", path)
     }
 
+    /// A fresh binding of `path` (the Root when empty) under a new epoch.
+    pub(crate) fn binding(
+        &self,
+        owner: NativeOwner,
+        root: &str,
+        path: &[Vec<u8>],
+    ) -> DirectoryBinding {
+        DirectoryBinding {
+            expected_identity: match self.namespace.resolve(path) {
+                Resolution::Directory(object) => {
+                    let (device, born) = self
+                        .namespace
+                        .directory_facts(object)
+                        .unwrap_or((0, Tick(0)));
+                    match self.driver.profile().traits.identity.value {
+                        Some(CrossOperationIdentity::HdfsFileId) => {
+                            Some(NativeObjectIdentity::Hdfs { file_id: object.0 })
+                        }
+                        Some(CrossOperationIdentity::DevInoBirthtime) => {
+                            Some(NativeObjectIdentity::Local {
+                                device,
+                                inode: object.get(),
+                                birth_seconds: (born.0 / 1000) as i64,
+                                birth_nanos: ((born.0 % 1000) * 1_000_000) as u32,
+                            })
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            },
+            owner,
+            root: BrowserRootId(root.into()),
+            mount_epoch: MountAuthorityEpoch(1),
+            directory_epoch: self.env.next_directory_epoch(),
+            locator: encode_locator(path),
+        }
+    }
+
+    pub(crate) fn child_binding(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &crate::workspace_browser::contract::NativeEntry,
+    ) -> Option<DirectoryBinding> {
+        use crate::workspace_browser::contract::NamespaceDriver;
+        Some(DirectoryBinding {
+            locator: self.driver.child_locator(parent, entry).ok()?.into_bytes(),
+            directory_epoch: self.env.next_directory_epoch(),
+            expected_identity: entry.identity.clone(),
+            ..parent.clone()
+        })
+    }
     pub(crate) fn listing_request(&self, binding: &DirectoryBinding) -> PreparationRequest {
         self.driver.request(
             binding,

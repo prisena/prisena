@@ -2,7 +2,7 @@
 //! away or aborted; cancellation only signals the independent StopHandle.
 use super::authority::Authority;
 use super::contract::*;
-use super::policy::{Clock, Policy, after, failure};
+use super::policy::{Policy, after, failure};
 use super::scheduler::Reservation;
 use super::wire::{BrowserErrorCode, BrowserLimitReason};
 use std::sync::{Arc, Mutex};
@@ -21,7 +21,10 @@ pub(crate) enum Message<C> {
     Paused {
         reason: BrowserLimitReason,
     },
-    Finished(DriverSettlement<C>),
+    Finished {
+        result: DriverSettlement<C>,
+        reason: FinishReason,
+    },
     PreparationFailed(Box<PreparationFailure>),
 }
 #[derive(Clone)]
@@ -50,6 +53,7 @@ impl Reaper {
 
 pub(crate) struct Running<D: NamespaceDriver> {
     pub id: OperationId,
+    pub pass: PassId,
     pub purpose: OperationPurpose,
     pub stop: D::Stop,
     reason: Arc<Mutex<Option<StopReason>>>,
@@ -60,9 +64,27 @@ pub(crate) struct Running<D: NamespaceDriver> {
     pub cleanup_deadline: Tick,
     pub terminal_received: bool,
     pub observation_transferred: bool,
+    pub projection: Arc<Mutex<ProjectionSettlement>>,
+    /// A delivered batch/probe that the core did not commit poisons the
+    /// operation's continuation: its cursor may already be past those rows.
+    pub uncommitted_delivery: bool,
     pub state: OperationState,
 }
 impl<D: NamespaceDriver> Running<D> {
+    /// Close before draining: a later send goes to the runner's same reaper
+    /// path, while a queued finish is settled here instead of being dropped.
+    pub fn close_receiver(&mut self, authority: &Authority, reaper: &Reaper) {
+        self.messages.close();
+        while let Ok(message) = self.messages.try_recv() {
+            retain_message(
+                message,
+                self.payment.clone(),
+                reaper,
+                authority,
+                *self.projection.lock().unwrap_or_else(|p| p.into_inner()),
+            );
+        }
+    }
     pub fn stop(&mut self, reason: StopReason, authority: &Authority) {
         let reason = signal_stop(&self.stop, &self.reason, reason);
         authority.stop(
@@ -101,7 +123,7 @@ impl<D: NamespaceDriver> Running<D> {
 pub(crate) struct Launch<D: NamespaceDriver> {
     pub driver: Arc<D>,
     pub authority: Arc<Authority>,
-    pub clock: Arc<dyn Clock>,
+    pub clock: Arc<dyn BrowserClock>,
     pub policy: Policy,
     pub request: PreparationRequest,
     pub work: NamespaceWork<D::Continuation>,
@@ -120,14 +142,18 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         let running_reason = reason.clone();
         let payment = self.payment.clone();
         let id = self.request.id;
+        let pass = self.request.pass;
         let purpose = self.request.purpose;
         let deadline = self.request.reservation_deadline;
         let cleanup_deadline = after(deadline, self.policy.cleanup.grace);
+        let projection = Arc::new(Mutex::new(ProjectionSettlement::Refused));
+        let runner_projection = projection.clone();
         let join = tokio::spawn(async move {
-            self.run(stop, reason, sender).await;
+            self.run(stop, reason, sender, runner_projection).await;
         });
         Running {
             id,
+            pass,
             purpose,
             stop: running_stop,
             reason: running_reason,
@@ -138,6 +164,8 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             cleanup_deadline,
             terminal_received: false,
             observation_transferred: false,
+            projection,
+            uncommitted_delivery: false,
             state: OperationState::Authorizing,
         }
     }
@@ -146,6 +174,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         stop: D::Stop,
         reason: Arc<Mutex<Option<StopReason>>>,
         sender: mpsc::Sender<Message<D::Continuation>>,
+        projection: Arc<Mutex<ProjectionSettlement>>,
     ) {
         let prepared = self
             .driver
@@ -208,7 +237,13 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                     let _live = retained.live_resources();
                 }
                 if let Err(error) = sender.send(Message::PreparationFailed(error)).await {
-                    Self::retain_message(error.0, self.payment.clone(), &self.reaper);
+                    retain_message(
+                        error.0,
+                        self.payment.clone(),
+                        &self.reaper,
+                        &self.authority,
+                        ProjectionSettlement::Refused,
+                    );
                 }
                 return;
             }
@@ -233,11 +268,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             let demand = BatchDemand {
                 entries: self.policy.projection.native_batch.count,
                 retained_bytes: self.policy.projection.native_batch.bytes,
-                backpressure_deadline: after(
-                    self.clock.now(),
-                    self.policy.calibration.stream_backpressure,
-                )
-                .min(deadline),
+                backpressure_budget: self.policy.calibration.stream_backpressure,
             };
             let mut step = operation.next(demand).await;
             if matches!(
@@ -275,7 +306,10 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                     entries = entries.saturating_add(batch.entries.len() as u64);
                     None
                 }
-                DriverStep::Probe(_) => None,
+                DriverStep::Probe { .. } | DriverStep::Capability(_) => None,
+                DriverStep::Directory(observation) => (!observation
+                    .admits(&self.request.directory))
+                .then(|| FinishReason::Failed(failure(BrowserErrorCode::ContinuationInvalid))),
             };
             let terminal = terminal.map(|finish| {
                 finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()))
@@ -288,8 +322,45 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                 step = DriverStep::Stopped;
             }
             let (resume, wait) = oneshot::channel();
-            if sender.send(Message::Step { step, resume }).await.is_ok() {
-                if wait.await.is_err() {
+            // The clock is monotonic; Tokio's timer enforces the idle budget
+            // even when the core stops polling. Never cancel next/finish I/O.
+            let bounded_handoff = matches!(step, DriverStep::Batch(_) | DriverStep::Probe { .. });
+            let idle = tokio::time::Instant::now() + demand.backpressure_budget;
+            let permit = if bounded_handoff {
+                match tokio::time::timeout_at(idle, sender.reserve()).await {
+                    Ok(result) => result,
+                    Err(_) => {
+                        signal_stop(&stop, &reason, StopReason::Capacity);
+                        // Nothing was delivered: the cursor is already beyond
+                        // this result, so it cannot be transferred.
+                        break FinishReason::Partial {
+                            reason: BrowserLimitReason::Backpressure,
+                            restart_required: true,
+                        };
+                    }
+                }
+            } else {
+                sender.reserve().await
+            };
+            if let Ok(permit) = permit {
+                permit.send(Message::Step { step, resume });
+                let resumed = if bounded_handoff {
+                    match tokio::time::timeout_at(idle, wait).await {
+                        Ok(result) => result,
+                        Err(_) => {
+                            signal_stop(&stop, &reason, StopReason::Capacity);
+                            // The complete batch is in the core's handoff. Its
+                            // eventual refusal still vetoes transfer in Running.
+                            break FinishReason::Partial {
+                                reason: BrowserLimitReason::Backpressure,
+                                restart_required: false,
+                            };
+                        }
+                    }
+                } else {
+                    wait.await
+                };
+                if resumed.is_err() {
                     signal_stop(&stop, &reason, StopReason::OwnerReleased);
                 }
             } else {
@@ -323,9 +394,21 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         // A hard fence received while handing off the last result wins over
         // an earlier capacity/deadline pause.
         let finish = finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()));
-        let settlement = operation.finish(finish).await;
-        if let Err(error) = sender.send(Message::Finished(settlement)).await {
-            Self::retain_message(error.0, self.payment.clone(), &self.reaper);
+        let settlement = operation.finish(finish.clone()).await;
+        if let Err(error) = sender
+            .send(Message::Finished {
+                result: settlement,
+                reason: finish,
+            })
+            .await
+        {
+            retain_message(
+                error.0,
+                self.payment.clone(),
+                &self.reaper,
+                &self.authority,
+                *projection.lock().unwrap_or_else(|p| p.into_inner()),
+            );
         }
     }
     async fn preparation_failed(
@@ -334,22 +417,73 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         sender: mpsc::Sender<Message<D::Continuation>>,
     ) {
         if let Err(error) = sender.send(Message::PreparationFailed(error)).await {
-            Self::retain_message(error.0, self.payment, &self.reaper);
+            retain_message(
+                error.0,
+                self.payment,
+                &self.reaper,
+                &self.authority,
+                ProjectionSettlement::Refused,
+            );
         }
     }
-    fn retain_message(message: Message<D::Continuation>, payment: Reservation, reaper: &Reaper) {
-        match message {
-            Message::Finished(result) => {
-                drop(result.continuation);
-                reaper.settle(payment, result.settlement);
-            }
-            Message::PreparationFailed(error) => {
-                if let Some(retained) = error.retained {
-                    reaper.retain(payment, retained);
-                }
-            }
-            _ => {}
+}
+
+fn retain_message<C>(
+    message: Message<C>,
+    payment: Reservation,
+    reaper: &Reaper,
+    authority: &Authority,
+    projection: ProjectionSettlement,
+) {
+    match message {
+        Message::Finished { mut result, .. } => {
+            result.settlement.facts.projection = projection;
+            discard_continuation(&mut result);
+            result.settlement = authority.settle_operation(
+                result.settlement.operation,
+                result.settlement.facts,
+                result.settlement.remaining,
+            );
+            reaper.settle(payment, result.settlement);
         }
+        Message::PreparationFailed(mut error) => {
+            retain_preparation_failure(&mut error, payment, reaper, authority);
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn retain_preparation_failure(
+    error: &mut PreparationFailure,
+    payment: Reservation,
+    reaper: &Reaper,
+    authority: &Authority,
+) {
+    let remaining = error.retained.take();
+    if authority.cost(error.operation).is_some() {
+        // begin may reject after registration. No projection was published,
+        // but this registered operation still has exactly one settlement.
+        let facts = SettlementFacts {
+            enumeration: None,
+            projection: ProjectionSettlement::Refused,
+            resources: if remaining.is_some() {
+                ResourceSettlement::Quarantined
+            } else {
+                ResourceSettlement::Released
+            },
+            live: remaining
+                .as_ref()
+                .map_or(LiveResources::default(), |owner| owner.live_resources()),
+            cost: error.cost,
+            omissions: error.failure.omissions,
+            capability: None,
+        };
+        reaper.settle(
+            payment,
+            authority.settle_operation(error.operation, facts, remaining),
+        );
+    } else if let Some(remaining) = remaining {
+        reaper.retain(payment, remaining);
     }
 }
 
@@ -410,9 +544,34 @@ fn finish_reason(finish: FinishReason, stop: Option<StopReason>) -> FinishReason
                     _ if reason == StopReason::Deadline => BrowserLimitReason::Deadline,
                     _ => BrowserLimitReason::Entries,
                 },
-                restart_required: false,
+                restart_required: matches!(
+                    finish,
+                    FinishReason::Partial {
+                        restart_required: true,
+                        ..
+                    }
+                ),
             }
         }
         _ => finish,
+    }
+}
+
+/// Decide ownership before authority observes it. A rejected checkpoint must
+/// not be reported as transferred merely because finish proposed a transfer.
+pub(super) fn discard_continuation<C>(result: &mut DriverSettlement<C>) {
+    drop(result.continuation.take());
+    result.settlement.facts.live = result
+        .settlement
+        .remaining
+        .as_ref()
+        .map_or(LiveResources::default(), |owner| owner.live_resources());
+    if result.settlement.facts.resources == ResourceSettlement::TransferredToObservation {
+        result.settlement.facts.resources =
+            if result.settlement.facts.live == LiveResources::default() {
+                ResourceSettlement::Released
+            } else {
+                ResourceSettlement::Draining
+            };
     }
 }

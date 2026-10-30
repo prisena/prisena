@@ -1,14 +1,17 @@
 //! WP-H1: native browser adapter over the admitted NN listing, mock-qualified
 //! only. Stage E supplies the original Host acquisition/aggregate/transport
 //! caller; there is deliberately no production Runtime implementation.
+//! One Driver serves one Root. Each operation routes by the requested
+//! DirectoryBinding locator within that Root, keeping bounded paid scheduling
+//! state per directory and freezing that operation's binding/epochs/StopHandle.
 //!
-//! Interim scheduling contract (CR pending): explicit means ForegroundDirect.
+//! Scheduling contract (CR-1): explicit means ForegroundDirect.
 //! WP2/WP7 must derive it ONLY from an authorized native gesture command and
 //! rate-limit foreground acquisition separately. A renderer interest value or
 //! a retained ExpandedDirectory observation cannot grant that classification.
 //! A user expansion gesture is explicit; later maintenance of the expanded
-//! directory is automatic. The frozen BrowserInterest contract needs to name
-//! this distinction; this Driver does not infer gestures from interest alone.
+//! directory is automatic. This Driver does not infer native gesture
+//! provenance from a renderer's interest value.
 
 pub(crate) mod leaf_pages;
 pub(crate) mod listing;
@@ -118,10 +121,9 @@ pub(crate) struct AcquisitionFailure {
 /// LeafListing. The handle owns the task/credential payments and join handle.
 /// Stop wakes the same Control; retire closes and joins, or returns that real
 /// owner to quarantine. Do not leak owners, transmute lifetimes or detach tasks.
-pub(crate) trait Runtime: Send + Sync + 'static {
+pub(crate) trait Runtime: BrowserClock {
     type Account: DiscoveryAccount;
     type Nn: NameNode + 'static;
-    fn now(&self) -> Tick;
     fn reserve(
         &self,
         request: &PreparationRequest,
@@ -143,6 +145,7 @@ pub(crate) trait Runtime: Send + Sync + 'static {
 /// getFileInfo), list_first/continue_listing and LeafListing::from_batch.
 /// Failed one-use cursors are never cloned/replayed; a failure ends this Slice.
 pub(crate) trait NameNode: Send {
+    type Closing: RetiringNameNode;
     type Directory: Send;
     type Listing: Listing;
     fn open_directory(
@@ -157,9 +160,21 @@ pub(crate) trait NameNode: Send {
         attempt: Attempt,
         stop: &HdfsStop,
     ) -> impl Future<Output = Result<Self::Listing, NnError>> + Send;
-    /// Close/join actual owned work. Return its owner if still unjoined;
-    /// credentials and permits may not be released by a cleanup timer.
-    fn retire(self) -> impl Future<Output = Option<Box<dyn RetainedOwnership>>> + Send;
+    /// Synchronous local close/cancellation only; sends no protocol traffic
+    /// and waits for no task. Any work still alive returns its original owner.
+    fn close(self) -> Option<Self::Closing>;
+}
+
+/// The already closed connection's outstanding work. No credentials, new
+/// endpoint or user-data reads may be acquired during retirement.
+pub(crate) trait RetiringNameNode: RetainedOwnership + 'static {
+    fn retire(self, allowance: CleanupAllowance) -> impl Future<Output = Retirement> + Send;
+}
+
+pub(crate) struct Retirement {
+    pub cost: WorkCost,
+    pub waited_tasks: u32,
+    pub remaining: Option<Box<dyn RetainedOwnership>>,
 }
 
 pub(crate) struct Opened<D> {
@@ -210,20 +225,29 @@ impl PermissionPause {
     }
 }
 
-/// One directory binding. Bounded resident ownership belongs to the Browser;
-/// this Driver retains no child index, discovery reference or credential cache.
+/// One Root binding, routing operations by each validated directory locator.
+/// Bounded resident ownership belongs to the Browser. This Driver retains
+/// separate paid directory scheduling state, but no listing index,
+/// discovery reference or credential cache.
 pub(crate) struct HdfsDriver<R: Runtime> {
     runtime: Arc<R>,
     binding: Arc<BindingBudget>,
     directory: DirectoryBinding,
-    file_id: Option<NonZeroU64>,
     capability: CapabilityEpoch,
     policy: PolicyEpoch,
     state: Arc<Mutex<DirectoryState>>,
+    children: Mutex<Vec<DirectoryStateEntry>>,
+}
+
+struct DirectoryStateEntry {
+    directory: DirectoryBinding,
+    state: Arc<Mutex<DirectoryState>>,
+    _payment: Box<dyn RetainedOwnership>,
 }
 
 pub(crate) struct HdfsGrant<R: Runtime> {
     nn: R::Nn,
+    directory_state: Arc<Mutex<DirectoryState>>,
     account: Arc<R::Account>,
     request: PreparationRequest,
     generation: Generation,
@@ -237,7 +261,6 @@ impl<R: Runtime> HdfsDriver<R> {
         runtime: Arc<R>,
         binding: Arc<BindingBudget>,
         directory: DirectoryBinding,
-        file_id: Option<NonZeroU64>,
         capability: CapabilityEpoch,
         policy: PolicyEpoch,
     ) -> Self {
@@ -245,11 +268,87 @@ impl<R: Runtime> HdfsDriver<R> {
             runtime,
             binding,
             directory,
-            file_id,
             capability,
             policy,
             state: Arc::default(),
+            children: Mutex::default(),
         }
+    }
+
+    fn validate_directory(&self, directory: &DirectoryBinding) -> Result<(), BrowserFailure> {
+        if directory.owner != self.directory.owner
+            || directory.root != self.directory.root
+            || directory.mount_epoch != self.directory.mount_epoch
+            || directory.locator.len() > 4096
+            || !matches!(
+                directory.expected_identity,
+                None | Some(NativeObjectIdentity::Hdfs { .. })
+            )
+        {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        let path = |bytes: &[u8]| {
+            std::str::from_utf8(bytes)
+                .ok()
+                .and_then(|path| HdfsAbsolutePath::new(path).ok())
+                .ok_or_else(|| failure(BrowserErrorCode::UnsupportedPath))
+        };
+        if !path(&self.directory.locator)?.contains(&path(&directory.locator)?) {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        Ok(())
+    }
+
+    fn known_state(
+        &self,
+        directory: &DirectoryBinding,
+    ) -> Result<Option<Arc<Mutex<DirectoryState>>>, BrowserFailure> {
+        if directory == &self.directory {
+            return Ok(Some(Arc::clone(&self.state)));
+        }
+        Ok(self
+            .children
+            .lock()
+            .map_err(|_| failure(BrowserErrorCode::Protocol))?
+            .iter()
+            .find(|entry| entry.directory == *directory)
+            .map(|entry| Arc::clone(&entry.state)))
+    }
+
+    fn reserve_directory_state(
+        &self,
+        directory: &DirectoryBinding,
+        account: &R::Account,
+    ) -> Result<Arc<Mutex<DirectoryState>>, BrowserFailure> {
+        if let Some(state) = self.known_state(directory)? {
+            return Ok(state);
+        }
+        let mut children = self
+            .children
+            .lock()
+            .map_err(|_| failure(BrowserErrorCode::Protocol))?;
+        if let Some(entry) = children.iter().find(|entry| entry.directory == *directory) {
+            return Ok(Arc::clone(&entry.state));
+        }
+        if children.len() >= HDFS_DISCOVERY_CEILINGS.cached_directories_per_root - 1 {
+            return Err(limited(BrowserLimitReason::DirectoryCapacity));
+        }
+        // Covers the slot's Vec growth, the bounded binding copy and its state.
+        // Retained in the original aggregate until this Root Driver retires.
+        let payment = account.reserve_projection(
+            2 * std::mem::size_of::<DirectoryStateEntry>()
+                + std::mem::size_of::<Mutex<DirectoryState>>()
+                + directory.locator.len()
+                + directory.root.0.len()
+                + 128,
+        )?;
+        let state = Arc::new(Mutex::new(DirectoryState::default()));
+        children.push(DirectoryStateEntry {
+            directory: directory.clone(),
+            state: Arc::clone(&state),
+            _payment: payment,
+        });
+        Ok(state)
     }
 
     fn validate(
@@ -261,10 +360,9 @@ impl<R: Runtime> HdfsDriver<R> {
             &request.scope,
             &NamespaceWork::Enumerate(EnumerationStart::Beginning),
         )?;
-        if request.directory != self.directory
-            || request.owner != self.directory.owner
+        self.validate_directory(&request.directory)?;
+        if request.owner != self.directory.owner
             || request.binding.as_ref() != Some(&self.binding.binding)
-            || request.capability_epoch != self.capability
             || request.policy_epoch != self.policy
             || request.completion_rule != CompletionRule::HdfsGenerationClamped
             || request.acquisition != BrowserLeaseAcquisition::FreshPerOperation
@@ -295,8 +393,10 @@ impl<R: Runtime> HdfsDriver<R> {
         self.validate(request, stop)?;
         self.binding
             .preflight(self.runtime.now(), request.scheduling_class)?;
-        let state = self
-            .state
+        let Some(directory_state) = self.known_state(&request.directory)? else {
+            return Ok(());
+        };
+        let state = directory_state
             .lock()
             .map_err(|_| failure(BrowserErrorCode::Protocol))?;
         if let Some(pause) = &state.permission
@@ -320,8 +420,10 @@ impl<R: Runtime> HdfsDriver<R> {
         request: &PreparationRequest,
         now: Tick,
     ) -> Result<(), BrowserFailure> {
-        let mut state = self
-            .state
+        let Some(directory_state) = self.known_state(&request.directory)? else {
+            return Ok(());
+        };
+        let mut state = directory_state
             .lock()
             .map_err(|_| failure(BrowserErrorCode::Protocol))?;
         if let Some(pause) = &mut state.permission {
@@ -343,6 +445,7 @@ fn preparation_failure(
     retained: Option<Box<dyn RetainedOwnership>>,
 ) -> Box<PreparationFailure> {
     Box::new(PreparationFailure {
+        directory_observation: None,
         operation: request.id,
         binding: request.binding.clone(),
         failure: error,
@@ -374,14 +477,31 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
     type Continuation = std::convert::Infallible;
     type Operation = operation::HdfsOperation<R>;
 
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        self.source_traits(parent)?;
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: 255,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 128,
+            },
+        )
+    }
+
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
-        if directory != &self.directory {
-            return Err(failure(BrowserErrorCode::UnsupportedPath));
-        }
+        self.validate_directory(directory)?;
         fn capability<T>(value: T) -> Capability<T> {
             Capability {
                 value: Some(value),
                 qualification: BrowserQualification {
+                    reason: None,
                     client: BrowserQualificationState::Supported,
                     server: BrowserQualificationState::Unknown,
                     configuration: BrowserQualificationState::NotQualified,
@@ -403,6 +523,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
             probe: Capability {
                 value: Some(ProbeSupport::RangeRelisting),
                 qualification: BrowserQualification {
+                    reason: None,
                     client: BrowserQualificationState::NotQualified,
                     server: BrowserQualificationState::Unknown,
                     configuration: BrowserQualificationState::NotQualified,
@@ -465,6 +586,9 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
         }
         let reservation = self.runtime.reserve(&request, &stop).await?;
         let account = reservation.account;
+        let directory_state = self
+            .reserve_directory_state(&request.directory, &account)
+            .map_err(|error| preparation_failure(&request, error, account.cost(), None))?;
         let started_at = self.runtime.now();
         let checked = self.preflight(&request, &stop).and_then(|()| {
             if started_at >= request.reservation_deadline {
@@ -496,7 +620,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
             .acquire(
                 &request,
                 deadline,
-                HDFS_DISCOVERY_CEILINGS.connect,
+                request.limits.connect.min(HDFS_DISCOVERY_CEILINGS.connect),
                 &account,
                 &stop,
             )
@@ -545,9 +669,11 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
             None
         };
         if let Some(error) = refusal {
-            let retained = if let Some(owner) = acquired.nn.retire().await {
-                Some(Box::new(Owners(vec![owner, reservation.ownership]))
-                    as Box<dyn RetainedOwnership>)
+            let retained = if let Some(owner) = acquired.nn.close() {
+                Some(
+                    Box::new(Owners(vec![Box::new(owner), reservation.ownership]))
+                        as Box<dyn RetainedOwnership>,
+                )
             } else {
                 drop(reservation.ownership);
                 None
@@ -563,6 +689,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
         Ok(Prepared {
             grant: HdfsGrant {
                 nn: acquired.nn,
+                directory_state,
                 account: Arc::clone(&account),
                 request: request.clone(),
                 generation,

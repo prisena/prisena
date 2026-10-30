@@ -335,22 +335,35 @@ describe("what a reset reports and how a new epoch may open", () => {
     expect(lastAppliedSequence(state)).toBe(2);
   });
 
-  test("a new epoch may open with a Status about the retained old view (P2-2)", () => {
-    const base = apply(fresh(), event(LEASE, 1, 1, complete([entry("a")])));
+  test("a Status cannot open a new epoch or acknowledge the retained view", () => {
+    const base = noteAcknowledged(apply(fresh(), event(LEASE, 1, 1, complete([entry("a")]))), 1, 1);
     const opening = event(LEASE, 2, 1, statusEvent({ epoch: 1, sequence: 1 }, paused));
-    const opened = applyBrowserEvent(base, opening, encodedBytes(opening));
-    expect(opened.outcome).toEqual({ kind: "applied", effect: "status" });
-    expect(opened.state.epoch).toBe(2);
-    expect(opened.state.reset).toBeNull();
-    expect(opened.state.desynchronized).toBe(false);
-    expect(opened.state.status?.freshness.state.kind).toBe("paused");
-    expect(ids(opened.state)).toEqual(["a"]);
-    // The epoch's snapshot then follows contiguously and replaces the window.
-    const next = apply(opened.state, ...segmented(LEASE, 2, 2, "s", [[entry("b")]]));
+    const refused = applyBrowserEvent(base, opening, encodedBytes(opening));
+    expect(refused.outcome).toEqual({ kind: "ignored", reason: "unopenedEpoch" });
+    expect(refused.state.epoch).toBe(1);
+    expect(refused.state.applied).toBe(1);
+    expect(refused.state.status).toEqual(base.status);
+    expect(ids(refused.state)).toEqual(["a"]);
+    expect(pendingAcknowledgement(refused.state)).toBeNull();
+    expect(refused.state.reset).toMatchObject({ epoch: 1, reason: "sequenceGap", origin: "webview", phase: "pending" });
+    expect(refused.state.desynchronized).toBe(true);
+  });
+
+  test("an illegal epoch opening recovers through one reset and a Begin", () => {
+    const base = noteAcknowledged(apply(fresh(), event(LEASE, 1, 1, complete([entry("a")]))), 1, 1);
+    const illegal = event(LEASE, 2, 1, statusEvent({ epoch: 1, sequence: 1 }));
+    const refused = apply(base, illegal);
+    expect(refused.epoch).toBe(1);
+    expect(refused.reset?.reason).toBe("sequenceGap");
+    const sent = noteResetSent(refused);
+    const repeated = apply(sent, illegal);
+    expect(repeated.reset).toEqual(sent.reset);
+    expect(pendingAcknowledgement(repeated)).toBeNull();
+    const next = apply(repeated, ...segmented(LEASE, 2, 1, "s", [[entry("b")]]));
     expect(ids(next)).toEqual(["b"]);
-    expect(next.view?.version).toEqual({ epoch: 2, sequence: 4 });
-    // A Status in an epoch whose start was missed is still a gap.
-    const missed = event(LEASE, 3, 2, statusEvent({ epoch: 2, sequence: 4 }));
-    expect(applyBrowserEvent(next, missed, encodedBytes(missed)).outcome).toEqual({ kind: "ignored", reason: "unopenedEpoch" });
+    expect(next.view?.version).toEqual({ epoch: 2, sequence: 3 });
+    expect(next.reset).toBeNull();
+    expect(next.desynchronized).toBe(false);
+    expect(pendingAcknowledgement(next)).toBe(3);
   });
 });

@@ -148,6 +148,7 @@ fn b25_start_after_markers_resume_exactly_at_every_batch_boundary() {
 
 fn directory(epoch: u64) -> DirectoryBinding {
     DirectoryBinding {
+        expected_identity: None,
         owner: sim_owner(1, 1),
         root: BrowserRootId("root".into()),
         mount_epoch: MountAuthorityEpoch(1),
@@ -362,6 +363,8 @@ fn b22_indirect_or_ambiguous_probes_never_prove_name_absence() {
             let finding = match rng.below(4) {
                 0 => ProbeFinding::Indeterminate {
                     failure: Some(crate::workspace_browser::contract::BrowserFailure {
+                        qualification_reason: None,
+                        omissions: Default::default(),
                         code: BrowserErrorCode::UnknownCause,
                         limiting_axis: None,
                     }),

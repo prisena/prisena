@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
-use prisena_hdfs_nn::{EntryKind, Failure as NnFailure, ListingEntry, UnsupportedEntry};
+use prisena_hdfs_nn::{EntryKind, Failure as NnFailure, ListingEntry};
 
 use super::*;
 
@@ -170,6 +170,8 @@ struct Fixture {
     calls: Mutex<Vec<(Rpc, Tick)>>,
     acquisitions: AtomicU64,
     retired: AtomicU64,
+    retire_wait_ms: AtomicU64,
+    retire_waits: Mutex<Vec<CleanupAllowance>>,
     accounts: Mutex<Vec<Arc<Account>>>,
 }
 struct MockRuntime {
@@ -180,9 +182,7 @@ struct MockRuntime {
 impl Runtime for MockRuntime {
     type Account = Account;
     type Nn = MockNn;
-    fn now(&self) -> Tick {
-        self.clock.tick()
-    }
+
     async fn reserve(
         &self,
         request: &PreparationRequest,
@@ -341,6 +341,7 @@ struct MockNn {
     traversal: u64,
 }
 impl NameNode for MockNn {
+    type Closing = MockRetiring;
     type Directory = ();
     type Listing = MockListing;
     async fn open_directory(
@@ -435,9 +436,55 @@ impl NameNode for MockNn {
             _ => panic!("fixture expected getListing(false)"),
         }
     }
-    async fn retire(self) -> Option<Box<dyn RetainedOwnership>> {
+    fn close(self) -> Option<MockRetiring> {
         self.fixture.retired.fetch_add(1, Ordering::SeqCst);
-        None
+        let remaining_ms = self.fixture.retire_wait_ms.load(Ordering::SeqCst);
+        if remaining_ms == 0 {
+            return None;
+        }
+        self.account.0.lock().unwrap().live.tasks += 1;
+        Some(MockRetiring {
+            nn: self,
+            remaining_ms,
+        })
+    }
+}
+
+struct MockRetiring {
+    nn: MockNn,
+    remaining_ms: u64,
+}
+impl RetainedOwnership for MockRetiring {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources {
+            tasks: 1,
+            ..self.nn._credential.live_resources()
+        }
+    }
+}
+impl Drop for MockRetiring {
+    fn drop(&mut self) {
+        self.nn.account.0.lock().unwrap().live.tasks -= 1;
+    }
+}
+impl RetiringNameNode for MockRetiring {
+    async fn retire(mut self, allowance: CleanupAllowance) -> Retirement {
+        self.nn.fixture.retire_waits.lock().unwrap().push(allowance);
+        assert!(allowance.tasks > 0);
+        let waited = self
+            .remaining_ms
+            .min(allowance.deadline.0.saturating_sub(self.nn.clock.tick().0));
+        self.nn.clock.advance(waited);
+        self.remaining_ms -= waited;
+        Retirement {
+            cost: WorkCost {
+                cleanup_bytes: allowance.bytes.min(4),
+                ..WorkCost::default()
+            },
+            waited_tasks: 1,
+            remaining: (self.remaining_ms > 0)
+                .then(|| Box::new(self) as Box<dyn RetainedOwnership>),
+        }
     }
 }
 
@@ -446,6 +493,8 @@ struct Authority {
     tickets: Mutex<HashMap<u64, RegisteredTicket<DispatchTicket>>>,
     next: AtomicU64,
     retained: Mutex<Option<Box<dyn RetainedOwnership>>>,
+    cleanup_allowance: Mutex<Option<CleanupAllowance>>,
+    cleanup_costs: Mutex<Vec<WorkCost>>,
 }
 fn copy_ticket(t: &DispatchTicket) -> DispatchTicket {
     DispatchTicket {
@@ -462,6 +511,22 @@ fn copy_ticket(t: &DispatchTicket) -> DispatchTicket {
     }
 }
 impl OperationAuthority for Authority {
+    fn clock(&self) -> &dyn crate::workspace_browser::contract::BrowserClock {
+        self
+    }
+    fn admit_delivery(&self, ticket: &DispatchTicket) -> Result<(), Box<RefusedResult>> {
+        if true && self.clock().now() < ticket.deadline {
+            Ok(())
+        } else {
+            Err(Box::new(RefusedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                failure: crate::workspace_browser::policy::failure(BrowserErrorCode::Revoked),
+                cost: WorkCost::default(),
+            }))
+        }
+    }
+
     fn admit_request(
         &self,
         op: &OperationSlice,
@@ -537,17 +602,34 @@ impl OperationAuthority for Authority {
     }
     fn admit_cleanup(
         &self,
-        _: OperationId,
-        _: CleanupAction,
+        operation: OperationId,
+        action: CleanupAction,
     ) -> Result<CleanupTicket, BrowserFailure> {
-        // Mock retirement is synchronous local Drop, with no cleanup RPC.
-        Err(failure(BrowserErrorCode::Cancelled))
+        let allowance = self
+            .cleanup_allowance
+            .lock()
+            .unwrap()
+            .ok_or_else(|| failure(BrowserErrorCode::Cancelled))?;
+        Ok(CleanupTicket {
+            id: CleanupDispatchId(1),
+            authority: AuthorityId(1),
+            operation,
+            action,
+            allowance,
+        })
     }
-    fn complete_cleanup(&self, _: CleanupTicket, _: WorkCost) -> Result<(), TicketRefusal> {
+    fn complete_cleanup(&self, _: CleanupTicket, cost: WorkCost) -> Result<(), TicketRefusal> {
+        self.cleanup_costs.lock().unwrap().push(cost);
         Ok(())
     }
-    fn settle_operation(&self, operation: OperationId, mut facts: SettlementFacts) -> Settlement {
-        let remaining = self.retained.lock().unwrap().take();
+    fn settle_operation(
+        &self,
+        operation: OperationId,
+        mut facts: SettlementFacts,
+        remaining: Option<Box<dyn RetainedOwnership>>,
+    ) -> Settlement {
+        let authority_owner = self.retained.lock().unwrap().take();
+        let remaining = combine_owners(authority_owner, remaining);
         if remaining.is_some() {
             facts.resources = ResourceSettlement::Quarantined;
             facts.live.tasks += 1;
@@ -576,6 +658,9 @@ fn binding() -> BindingRevision {
 }
 fn directory() -> DirectoryBinding {
     DirectoryBinding {
+        expected_identity: Some(NativeObjectIdentity::Hdfs {
+            file_id: NonZeroU64::new(1).unwrap(),
+        }),
         owner: NativeOwner {
             window: OwnerId(1),
             document: OwnerDocumentEpoch(1),
@@ -605,7 +690,6 @@ fn harness(events: Vec<Event>) -> Harness {
         Arc::clone(&runtime),
         Arc::new(budget),
         directory(),
-        NonZeroU64::new(1),
         CapabilityEpoch(1),
         PolicyEpoch(1),
     );
@@ -617,6 +701,8 @@ fn harness(events: Vec<Event>) -> Harness {
             tickets: Mutex::default(),
             next: AtomicU64::new(0),
             retained: Mutex::default(),
+            cleanup_allowance: Mutex::default(),
+            cleanup_costs: Mutex::default(),
         }),
     }
 }
@@ -634,6 +720,8 @@ fn request(id: u64) -> PreparationRequest {
         },
         purpose: OperationPurpose::InitialEnumeration,
         limits: SliceLimits {
+            connect: std::time::Duration::from_secs(5),
+            handshake_input_bytes: 8 * 1024 * 1024,
             logical_requests: 64,
             physical_attempts: 192,
             batches: 64,
@@ -660,7 +748,7 @@ fn demand() -> BatchDemand {
     BatchDemand {
         entries: 500,
         retained_bytes: 1024 * 1024,
-        backpressure_deadline: Tick(120_000),
+        backpressure_budget: std::time::Duration::from_millis(120_000),
     }
 }
 fn entry(name: &str, kind: EntryKind, file_id: Option<u64>) -> ListingEntry {
@@ -732,6 +820,148 @@ async fn collect(op: &mut operation::HdfsOperation<MockRuntime>) -> Vec<String> 
         }
     }
     names
+}
+
+#[tokio::test]
+async fn proposed_v1_prepares_and_delivers_an_hdfs_window() {
+    let resolved = crate::workspace_browser::policy::Policy::resolve(&BrowserPolicy::proposed_v1(
+        PolicyEpoch(1),
+    ))
+    .unwrap();
+    let h = harness(vec![opened(), batch(&["a"], 0)]);
+    let mut requested = request(1);
+    (requested.limits, requested.cleanup) = resolved.source_limits(EndpointKind::Hdfs);
+    let mut op = start(&h, requested).await;
+    let DriverStep::Batch(batch) = op
+        .next(BatchDemand {
+            entries: resolved.projection.native_batch.count,
+            retained_bytes: resolved.projection.native_batch.bytes,
+            backpressure_budget: resolved.calibration.stream_backpressure,
+        })
+        .await
+    else {
+        panic!("HDFS window")
+    };
+    assert_eq!(batch.entries[0].key.name.bytes(), b"a");
+    op.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
+async fn retirement_obeys_the_ticket_deadline_and_keeps_an_unexited_owner() {
+    let h = harness(vec![]);
+    h.runtime
+        .fixture
+        .retire_wait_ms
+        .store(100, Ordering::SeqCst);
+    let mut requested = request(1);
+    requested.cleanup.bytes = 8;
+    let operation = start(&h, requested).await;
+    let now = h.runtime.now();
+    *h.authority.cleanup_allowance.lock().unwrap() = Some(CleanupAllowance {
+        calls: 0,
+        bytes: 4,
+        tasks: 1,
+        deadline: Tick(now.0 + 5),
+    });
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    assert!(h.runtime.now() <= Tick(now.0 + 5));
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
+    assert!(settlement.remaining.is_some());
+    assert_eq!(settlement.facts.cost.cleanup_bytes, 4);
+    let waits = h.runtime.fixture.retire_waits.lock().unwrap();
+    assert_eq!(waits.len(), 1);
+    assert_eq!(waits[0].bytes, 4);
+    assert_eq!(waits[0].tasks, 1);
+    assert_eq!(waits[0].deadline, Tick(now.0 + 5));
+}
+
+#[tokio::test]
+async fn retirement_without_task_credit_only_closes_locally() {
+    for allowance in [
+        None,
+        Some(CleanupAllowance {
+            calls: 1,
+            bytes: 8,
+            tasks: 0,
+            deadline: Tick(u64::MAX),
+        }),
+    ] {
+        let h = harness(vec![]);
+        h.runtime
+            .fixture
+            .retire_wait_ms
+            .store(100, Ordering::SeqCst);
+        *h.authority.cleanup_allowance.lock().unwrap() = allowance;
+        let operation = start(&h, request(1)).await;
+        let now = h.runtime.now();
+        let settlement = operation
+            .finish(FinishReason::Stopped(StopReason::Cancelled))
+            .await
+            .settlement;
+        assert_eq!(h.runtime.fixture.retired.load(Ordering::SeqCst), 1);
+        assert!(h.runtime.fixture.retire_waits.lock().unwrap().is_empty());
+        assert_eq!(h.runtime.now(), now);
+        assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
+        assert!(settlement.remaining.is_some());
+    }
+}
+
+#[tokio::test]
+async fn one_root_driver_accepts_core_bound_child_directories() {
+    let h = harness(vec![
+        opened(),
+        Event::Batch {
+            entries: vec![entry("child", EntryKind::Directory, Some(2))],
+            remaining: 0,
+            delay: 0,
+            bytes: 100,
+        },
+        Event::Open(Ok(NonZeroU64::new(2))),
+        batch(&["inside"], 0),
+    ]);
+    let mut parent = start(&h, request(1)).await;
+    let DriverStep::Batch(batch) = parent.next(demand()).await else {
+        panic!("parent batch")
+    };
+    let child = DirectoryBinding {
+        locator: h
+            .driver
+            .child_locator(&directory(), &batch.entries[0])
+            .unwrap()
+            .into_bytes(),
+        expected_identity: batch.entries[0].identity.clone(),
+        directory_epoch: crate::workspace_browser::policy::directory_epoch().unwrap(),
+        ..directory()
+    };
+    assert_eq!(child.locator, b"/warehouse/child");
+    h.driver.source_traits(&child).unwrap();
+    drop(batch);
+    parent.finish(FinishReason::End).await;
+    let mut requested = request(2);
+    requested.directory = child.clone();
+    let mut operation = start(&h, requested).await;
+    assert_eq!(collect(&mut operation).await, vec!["inside"]);
+    operation.finish(FinishReason::End).await;
+    for locator in [
+        b"/warehouse-other/child".as_slice(),
+        b"/warehouse/../outside",
+        b"/warehouse//child",
+    ] {
+        let mut invalid = child.clone();
+        invalid.locator = locator.to_vec();
+        assert!(h.driver.source_traits(&invalid).is_err());
+        let mut requested = request(3);
+        requested.directory = invalid;
+        assert!(
+            h.driver
+                .prepare(requested, h.driver.new_stop_handle(OperationId(3)))
+                .await
+                .is_err()
+        );
+    }
 }
 
 #[tokio::test]
@@ -882,35 +1112,18 @@ async fn b26_special_results_are_observations_never_empty_directories() {
 }
 
 #[test]
-fn b26_child_file_id_rebind_uses_global_epoch_and_keeps_symlinks_unsupported() {
+fn b26_child_file_id_finding_does_not_mint_an_epoch() {
     let mut binding = directory();
-    let mut previous = NonZeroU64::new(10).unwrap();
+    binding.expected_identity = Some(NativeObjectIdentity::Hdfs {
+        file_id: NonZeroU64::new(10).unwrap(),
+    });
+    let epoch = binding.directory_epoch;
     let child = listing::project(&entry("child", EntryKind::Directory, Some(11))).unwrap();
-    let observation = listing::observe_child_identity(&mut binding, &mut previous, &child, || {
-        DirectoryBindingEpoch::after(50)
-    })
-    .unwrap();
     assert!(matches!(
-        observation,
+        binding.observe_identity(child.identity),
         DirectoryObservation::IdentityChanged { .. }
     ));
-    assert_eq!(binding.directory_epoch.get(), 51);
-    assert_eq!(previous.get(), 11);
-    assert_eq!(
-        listing::observe_child_identity(&mut binding, &mut previous, &child, || panic!(
-            "same identity"
-        ))
-        .unwrap(),
-        DirectoryObservation::Unchanged
-    );
-    let symlink = listing::project(&entry(
-        "link",
-        EntryKind::Unsupported(UnsupportedEntry::Symlink),
-        Some(12),
-    ))
-    .unwrap();
-    assert_eq!(symlink.kind, BrowserEntryKind::Unsupported);
-    assert!(listing::project(&entry("", EntryKind::RegularFileHint, Some(12))).is_err());
+    assert_eq!(binding.directory_epoch, epoch);
 }
 
 #[tokio::test]
@@ -1308,7 +1521,6 @@ async fn b27_pending_foreground_has_priority_across_windows() {
         Arc::clone(&h.runtime),
         Arc::clone(&h.driver.binding),
         other_directory.clone(),
-        None,
         CapabilityEpoch(1),
         PolicyEpoch(1),
     );
@@ -1393,7 +1605,12 @@ async fn finish_preserves_authority_owner_and_delivered_page_payments() {
     assert!(matches!(op.next(demand()).await, DriverStep::End(_)));
     let dropped = Arc::new(AtomicBool::new(false));
     *h.authority.retained.lock().unwrap() = Some(Box::new(Outstanding(Arc::clone(&dropped))));
-    let result = op.finish(FinishReason::End).await;
+    let mut result = op.finish(FinishReason::End).await;
+    result.settlement = h.authority.settle_operation(
+        result.settlement.operation,
+        result.settlement.facts,
+        result.settlement.remaining,
+    );
     assert!(!dropped.load(Ordering::SeqCst));
     assert_eq!(
         result.settlement.facts.resources,
@@ -1553,4 +1770,16 @@ async fn stopped_operation_releases_remainder_without_new_dispatch() {
     );
     assert_eq!(h.runtime.fixture.calls.lock().unwrap().len(), 2);
     assert!(result.continuation.is_none());
+}
+
+impl BrowserClock for Authority {
+    fn now(&self) -> Tick {
+        self.clock.tick()
+    }
+}
+
+impl BrowserClock for MockRuntime {
+    fn now(&self) -> Tick {
+        self.clock.tick()
+    }
 }

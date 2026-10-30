@@ -75,6 +75,20 @@ fn view_bytes(entries: &[BrowserEntry]) -> usize {
             .sum::<usize>()
 }
 impl Delivery {
+    pub fn retained_bytes(&self) -> usize {
+        // Counting shared views again is conservative and avoids an auxiliary
+        // allocation just to account for the bounded set of four view roles.
+        self.retained_views()
+            .map(|v| {
+                view_bytes(&v.entries)
+                    + v.removals.capacity() * std::mem::size_of::<BrowserRemoval>()
+                    + v.removals
+                        .iter()
+                        .map(|r| r.display_id.0.capacity())
+                        .sum::<usize>()
+            })
+            .sum()
+    }
     /// Native window records already owned by delivery retain the meaning of
     /// a sent cursor while a newer target is being built. No history map and
     /// no provider continuation is reconstructed from the opaque reference.

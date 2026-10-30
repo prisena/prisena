@@ -9,6 +9,8 @@ const PENDING_D3_BACKOFF_MAX: Duration = Duration::from_secs(15);
 
 pub(super) fn failure(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code,
         limiting_axis: None,
     }
@@ -16,6 +18,8 @@ pub(super) fn failure(code: BrowserErrorCode) -> BrowserFailure {
 
 pub(super) fn limited(axis: BrowserLimitReason) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Limit,
         limiting_axis: Some(axis),
     }
@@ -359,6 +363,11 @@ pub(super) fn add(now: Tick, duration: Duration) -> Result<Tick, BrowserFailure>
 
 pub(super) fn clamp_limits(limits: &mut SliceLimits) {
     let caps = HDFS_DISCOVERY_CEILINGS;
+    limits.connect = limits.connect.min(HDFS_DISCOVERY_CEILINGS.connect);
+    limits.handshake_input_bytes = limits
+        .handshake_input_bytes
+        .min(HDFS_DISCOVERY_CEILINGS.socket_bytes)
+        .min(limits.source_bytes);
     limits.wall = limits.wall.min(caps.wall);
     limits.batches = limits.batches.min(u64::from(caps.batches));
     limits.logical_requests = limits.logical_requests.min(u64::from(caps.batches));

@@ -40,6 +40,7 @@ pub(crate) struct Script {
     pub pasv_ip: Ipv4Addr,
     pub listing: Vec<u8>,
     pub data_end: DataEndMode,
+    pub invalid_data_tls: bool,
     /// Empty: never send a completion reply.
     pub completion: Vec<u8>,
     pub abort_replies: &'static [u8],
@@ -70,6 +71,7 @@ impl Default for Script {
             listing: b"type=cdir; .\r\ntype=file;size=3;modify=20261029101112; a.txt\r\ntype=dir; sub\r\n"
                 .to_vec(),
             data_end: DataEndMode::CloseNotify,
+            invalid_data_tls: false,
             completion: b"226 Transfer complete\r\n".to_vec(),
             abort_replies: b"426 Transfer aborted\r\n226 Abort successful\r\n",
             slow: false,
@@ -315,7 +317,14 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
                     out.write_all(b"425 Use EPSV first\r\n").await?;
                     continue;
                 };
-                let (data, _) = listener.accept().await?;
+                let (mut data, _) = listener.accept().await?;
+                if script.invalid_data_tls {
+                    out.write_all(b"150 Opening data connection\r\n").await?;
+                    let mut record = vec![0u8; 4101];
+                    record[..5].copy_from_slice(&[22, 3, 3, 16, 0]);
+                    data.write_all(&record).await?;
+                    continue;
+                }
                 let data_tls = if script.tls_before_preliminary {
                     let tls = acceptor.accept(data).await?;
                     out.write_all(b"150 Opening data connection\r\n").await?;

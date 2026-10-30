@@ -33,6 +33,7 @@ fn policy() -> S3Policy {
 
 fn directory() -> DirectoryBinding {
     DirectoryBinding {
+        expected_identity: None,
         owner: NativeOwner {
             window: OwnerId(1),
             document: OwnerDocumentEpoch(1),
@@ -68,6 +69,8 @@ fn request(id: u64, acquisition: BrowserLeaseAcquisition) -> PreparationRequest 
         },
         purpose: OperationPurpose::InitialEnumeration,
         limits: SliceLimits {
+            connect: std::time::Duration::from_secs(5),
+            handshake_input_bytes: 8 * 1024 * 1024,
             logical_requests: 10,
             physical_attempts: 30,
             batches: 10,
@@ -95,7 +98,7 @@ fn demand() -> BatchDemand {
     BatchDemand {
         entries: 500,
         retained_bytes: 4 * 1024 * 1024,
-        backpressure_deadline: Tick(10_000),
+        backpressure_budget: std::time::Duration::from_millis(10_000),
     }
 }
 fn key(name: &[u8], facet: BrowserFacet) -> RawKey {
@@ -461,6 +464,25 @@ impl FakeAuthority {
 }
 
 impl OperationAuthority for FakeAuthority {
+    fn clock(&self) -> &dyn crate::workspace_browser::contract::BrowserClock {
+        self
+    }
+    fn admit_delivery(&self, ticket: &DispatchTicket) -> Result<(), Box<RefusedResult>> {
+        if validate_registered_ticket(self.registered.lock().unwrap().get(&ticket.id), ticket)
+            .is_ok()
+            && self.clock().now() < ticket.deadline
+        {
+            Ok(())
+        } else {
+            Err(Box::new(RefusedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                failure: crate::workspace_browser::policy::failure(BrowserErrorCode::Revoked),
+                cost: WorkCost::default(),
+            }))
+        }
+    }
+
     fn admit_request(
         &self,
         slice: &OperationSlice,
@@ -536,11 +558,19 @@ impl OperationAuthority for FakeAuthority {
     fn complete_cleanup(&self, _: CleanupTicket, _: WorkCost) -> Result<(), TicketRefusal> {
         panic!("no cleanup ticket")
     }
-    fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+    fn settle_operation(
+        &self,
+        operation: OperationId,
+        facts: SettlementFacts,
+        remaining: Option<Box<dyn RetainedOwnership>>,
+    ) -> Settlement {
         Settlement {
             operation,
             facts,
-            remaining: self.retained_on_settlement.lock().unwrap().take(),
+            remaining: combine_owners(
+                remaining,
+                self.retained_on_settlement.lock().unwrap().take(),
+            ),
         }
     }
 }
@@ -796,6 +826,67 @@ async fn continuation_is_one_use_and_bound_to_original_pass_and_query() {
 }
 
 #[tokio::test]
+async fn backpressure_failure_preserves_cumulative_omissions() {
+    let harness = Harness::new(
+        vec![Answer::xml(page(
+            &(object("tables/%GG") + &object("tables/a")),
+            Some("next"),
+        ))],
+        EndpointKind::S3GeneralBucket,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    let demand = BatchDemand {
+        backpressure_budget: Duration::from_millis(1),
+        ..demand()
+    };
+    let DriverStep::Batch(batch) = operation.next(demand).await else {
+        panic!("batch")
+    };
+    assert_eq!(batch.omissions.unrepresentable, 1);
+    harness.now.store(3, Ordering::Release);
+    let DriverStep::Failed(failure) = operation.next(demand).await else {
+        panic!("backpressure")
+    };
+    assert_eq!(
+        failure.limiting_axis,
+        Some(BrowserLimitReason::Backpressure)
+    );
+    assert_eq!(failure.omissions.unrepresentable, 1);
+    let settlement = operation
+        .finish(FinishReason::Failed(failure))
+        .await
+        .settlement;
+    assert_eq!(settlement.facts.omissions.unrepresentable, 1);
+}
+
+#[tokio::test]
+async fn a_compatible_prefix_entry_constructs_a_child_locator() {
+    let harness = Harness::new(
+        vec![Answer::xml(page(
+            "<CommonPrefixes><Prefix>tables/sub/</Prefix></CommonPrefixes>",
+            None,
+        ))],
+        EndpointKind::S3Compatible,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    let DriverStep::Batch(batch) = operation.next(demand()).await else {
+        panic!("batch")
+    };
+    assert_eq!(
+        batch.entries[0].key.comparator,
+        BrowserComparator::NoGlobalOrder
+    );
+    let child = harness
+        .driver
+        .child_locator(&directory(), &batch.entries[0])
+        .unwrap();
+    assert_eq!(child.into_bytes(), b"sub/");
+    operation.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
 async fn directory_buckets_are_not_qualified_and_compatible_order_is_unknown() {
     let harness = Harness::new(
         Vec::new(),
@@ -903,7 +994,7 @@ async fn revoked_late_page_is_refused_but_expiry_does_not_recall_dispatch() {
                     ..
                 })
             ));
-            assert!(operation.diagnostics().cost.late_bytes > 0);
+            assert!(operation.accounting.cost.late_bytes > 0);
         } else {
             assert!(matches!(step, DriverStep::Batch(_)));
             assert!(matches!(
@@ -979,7 +1070,7 @@ async fn every_retry_is_gated_and_stop_drains_the_already_dispatched_reply() {
             ..
         })
     ));
-    assert!(operation.diagnostics().cost.late_bytes > 0);
+    assert!(operation.accounting.cost.late_bytes > 0);
     assert_eq!(
         operation
             .finish(FinishReason::Stopped(StopReason::Cancelled))
@@ -1084,7 +1175,7 @@ async fn d8_fake_http_measures_native_batches_separately_from_ui_windows() {
         panic!("500-entry native batch")
     };
     let windows = batch.entries.chunks(50).count();
-    let measured = operation.diagnostics();
+    let measured = operation.accounting;
     assert_eq!(windows, 10);
     assert_eq!(measured.native_batches, 1);
     assert_eq!(measured.cost.logical_requests, 1);
@@ -1190,7 +1281,7 @@ async fn request_errors_oversized_bodies_and_continuation_failure_keep_honest_co
                 ..
             })
         ));
-        assert_eq!(operation.diagnostics().cost.physical_attempts, 1);
+        assert_eq!(operation.accounting.cost.physical_attempts, 1);
         assert_eq!(harness.authority.outcomes.lock().unwrap().len(), 1);
     }
     let harness = Harness::new(
@@ -1296,7 +1387,7 @@ async fn d8_one_ui_window_can_require_multiple_actual_requests() {
         ui_rows += batch.entries.len();
     }
     assert_eq!(ui_rows, 50);
-    let measured = operation.diagnostics();
+    let measured = operation.accounting;
     assert_eq!(measured.cost.physical_attempts, 2);
     assert_eq!(measured.native_batches, 2);
     println!(
@@ -1390,7 +1481,7 @@ async fn failed_attempt_entries_are_paid_and_reduce_the_next_attempt_limit() {
         operation.next(demand()).await,
         DriverStep::Batch(_)
     ));
-    assert_eq!(operation.diagnostics().cost.entries, 3);
+    assert_eq!(operation.accounting.cost.entries, 3);
     let requests = harness.http.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     assert!(requests[0].contains("max-keys=3"));
@@ -1415,7 +1506,7 @@ async fn sparse_pages_reserve_every_transferred_vec_capacity_before_acquisition(
     let mut too_many = request(1, harness.driver.lease_acquisition());
     too_many.limits.entries = 1;
     too_many.limits.batches = 1000;
-    too_many.limits.retained_bytes = 128 * 1024;
+    too_many.limits.retained_bytes = 1024; // Even one paid parser/page cannot fit.
     assert_eq!(
         harness
             .begin(
@@ -1490,10 +1581,10 @@ async fn settlement_keeps_both_authority_and_driver_owners_until_actual_release(
     let DriverStep::Batch(batch) = operation.next(demand()).await else {
         panic!("batch")
     };
-    let remaining = operation
-        .finish(FinishReason::End)
-        .await
-        .settlement
+    let raw = operation.finish(FinishReason::End).await.settlement;
+    let remaining = harness
+        .authority
+        .settle_operation(raw.operation, raw.facts, raw.remaining)
         .remaining
         .unwrap();
     assert!(!dropped.load(Ordering::Acquire));
@@ -1754,15 +1845,15 @@ async fn failed_retry_omissions_are_separate_from_published_omissions() {
         panic!("retry publishes one omission")
     };
     assert_eq!(batch.omissions.unrepresentable, 1);
-    assert_eq!(operation.diagnostics().omissions.unrepresentable, 1);
+    assert_eq!(operation.accounting.omissions.unrepresentable, 1);
     assert_eq!(
         operation
-            .diagnostics()
+            .accounting
             .failed_attempt_omissions
             .unrepresentable,
         1
     );
-    assert_eq!(operation.diagnostics().cost.entries, 2);
+    assert_eq!(operation.accounting.cost.entries, 2);
     let DriverStep::End(end) = operation.next(demand()).await else {
         panic!("end")
     };
@@ -1786,11 +1877,11 @@ async fn failed_attempt_keeps_omissions_detected_only_at_xml_eof() {
             ..
         })
     ));
-    assert_eq!(operation.diagnostics().native_batches, 0);
-    assert_eq!(operation.diagnostics().omissions.unrepresentable, 0);
+    assert_eq!(operation.accounting.native_batches, 0);
+    assert_eq!(operation.accounting.omissions.unrepresentable, 0);
     assert_eq!(
         operation
-            .diagnostics()
+            .accounting
             .failed_attempt_omissions
             .unrepresentable,
         1
@@ -1812,7 +1903,7 @@ async fn invalid_preparation_intent_is_not_reported_as_credential_revocation() {
                 BrowserErrorCode::UnsupportedPath
             }
             1 => {
-                req.capability_epoch = CapabilityEpoch(77);
+                req.capability_epoch = CapabilityEpoch(0);
                 BrowserErrorCode::ContinuationInvalid
             }
             2 => {
@@ -1860,7 +1951,7 @@ async fn compatible_response_without_encoding_echo_fails_closed() {
             ..
         })
     ));
-    assert_eq!(operation.diagnostics().native_batches, 0);
+    assert_eq!(operation.accounting.native_batches, 0);
 }
 
 #[test]
@@ -1870,5 +1961,11 @@ fn retry_jitter_is_bounded_by_the_original_attempt_policy() {
             let delay = retry_delay(attempt).unwrap().as_millis();
             assert!((75 * u128::from(attempt)..=150 * u128::from(attempt)).contains(&delay));
         }
+    }
+}
+
+impl BrowserClock for FakeAuthority {
+    fn now(&self) -> Tick {
+        Tick(self.now.load(Ordering::Acquire))
     }
 }

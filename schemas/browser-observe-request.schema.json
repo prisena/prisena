@@ -101,14 +101,24 @@
       "type": "string"
     },
     "BrowserInterest": {
-      "enum": [
-        "foregroundDirect",
-        "visibleDirectory",
-        "expandedDirectory",
-        "backgroundCalibration",
-        "backgroundRecognition"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "visibleDirectory",
+            "expandedDirectory",
+            "backgroundCalibration",
+            "backgroundRecognition"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The only explicit operation. WP7 derives it from a native gesture command, never from restored/rendered WebView interest, and rate-limits it.",
+          "enum": [
+            "foregroundDirect"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "BrowserLeaseId": {
       "maxLength": 128,

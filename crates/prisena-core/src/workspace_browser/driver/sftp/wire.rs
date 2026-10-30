@@ -53,7 +53,7 @@ pub(super) const MIN_NAME_ENTRY: u64 = 12;
 
 /// Per-channel protocol bounds. These are prototype measurements (WP10a-0,
 /// WP10a), not BrowserPolicy values: `within` narrows them to D8's protocol
-/// input limits once those exist, and never widens them.
+/// input limits, and never widens them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ProtocolLimits {
     /// Largest accepted reply: type byte plus payload, excluding the 4-byte
@@ -134,6 +134,8 @@ impl ProtocolLimits {
 
 fn limit(reason: BrowserLimitReason) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Limit,
         limiting_axis: Some(reason),
     }

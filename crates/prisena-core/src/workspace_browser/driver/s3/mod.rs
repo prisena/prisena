@@ -6,7 +6,7 @@ mod funding;
 pub(crate) mod transport;
 mod xml;
 
-use access::{BrowserClock, LeaseSource};
+use access::LeaseSource;
 pub(crate) use funding::Reserve;
 use transport::{HttpBody, HttpTransport, NativeHttp};
 
@@ -26,12 +26,16 @@ use transport::AttemptBody;
 
 fn failure(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code,
         limiting_axis: None,
     }
 }
 fn limited(axis: BrowserLimitReason) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Limit,
         limiting_axis: Some(axis),
     }
@@ -39,8 +43,8 @@ fn limited(axis: BrowserLimitReason) -> BrowserFailure {
 
 const AWS_COMPLETENESS_PROFILE: &str = "aws-s3-general-list-objects-v2";
 
-/// No runnable D8 defaults. The owner supplies decided input/locator/batch
-/// bounds and an original-account reservation before any credential work.
+/// Source ceilings narrow a resolved BrowserPolicy; original-account
+/// reservation still precedes all credential work.
 #[derive(Clone, Copy)]
 pub(crate) struct S3Policy {
     pub input: ProtocolInputLimits,
@@ -51,6 +55,35 @@ pub(crate) struct S3Policy {
 }
 
 impl S3Policy {
+    pub fn from_policy(
+        policy: &crate::workspace_browser::policy::Policy,
+        capability_epoch: CapabilityEpoch,
+    ) -> Result<Self, BrowserFailure> {
+        let mut input = policy.protocol;
+        input.body_bytes = input.body_bytes.min(MAX_RESPONSE_BYTES);
+        input.packet_bytes = input.packet_bytes.min(input.body_bytes);
+        input.line_bytes = input.line_bytes.min(input.body_bytes);
+        input.native_continuation_bytes = input.native_continuation_bytes.min(MAX_TOKEN_BYTES);
+        let mut locator = policy.locators;
+        locator.raw_name_bytes = locator.raw_name_bytes.min(MAX_KEY_BYTES);
+        locator.locator_bytes = locator.locator_bytes.min(MAX_KEY_BYTES);
+        locator.depth = locator.depth.min(32);
+        let result = Self {
+            input,
+            locator,
+            native_page_entries: policy
+                .projection
+                .native_batch
+                .count
+                .min(input.collection_items)
+                .min(1000),
+            capability_epoch,
+            policy_epoch: policy.epoch,
+        };
+        result.validate()?;
+        Ok(result)
+    }
+
     fn xml(self, items: usize, body: usize, retained: usize) -> xml::XmlLimits {
         xml::XmlLimits {
             body,
@@ -147,7 +180,7 @@ pub(crate) struct S3Driver<L, T = NativeHttp> {
     transport: Arc<T>,
     root: DirectoryBinding,
     policy: S3Policy,
-    clock: BrowserClock,
+    clock: Arc<dyn BrowserClock>,
     reserve: Reserve,
 }
 
@@ -231,7 +264,7 @@ pub(crate) struct S3Continuation {
 }
 
 #[derive(Clone, Copy, Default, Debug)]
-pub(crate) struct S3Diagnostics {
+pub(crate) struct S3Accounting {
     pub native_batches: u64,
     pub parser_peak_capacity: usize,
     pub omissions: OmissionCounts,
@@ -240,12 +273,13 @@ pub(crate) struct S3Diagnostics {
 }
 
 pub(crate) struct S3Operation<T> {
+    idle_deadline: Option<Tick>,
     slice: OperationSlice,
     client: Arc<S3DiscoveryClient>,
     transport: Arc<T>,
     endpoint: EndpointKind,
     policy: S3Policy,
-    clock: BrowserClock,
+    clock: Arc<dyn BrowserClock>,
     authority: Arc<dyn OperationAuthority>,
     stop: S3Stop,
     reserve: Reserve,
@@ -257,7 +291,7 @@ pub(crate) struct S3Operation<T> {
     interval: Option<ObservationInterval>,
     end: Option<EnumerationEndEvidence>,
     terminal: bool,
-    diagnostics: S3Diagnostics,
+    accounting: S3Accounting,
     pass_omissions: OmissionCounts,
     // Drop every owned buffer before returning its original reservation.
     paid: Paid,
@@ -270,7 +304,7 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
         transport: T,
         root: DirectoryBinding,
         policy: S3Policy,
-        clock: BrowserClock,
+        clock: Arc<dyn BrowserClock>,
         reserve: Reserve,
     ) -> Result<Self, BrowserFailure> {
         policy.validate()?;
@@ -313,6 +347,9 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
     }
 
     fn validate_directory(&self, directory: &DirectoryBinding) -> Result<(), BrowserFailure> {
+        if directory.expected_identity.is_some() {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
         if directory.owner != self.root.owner
             || directory.root != self.root.root
             || directory.mount_epoch != self.root.mount_epoch
@@ -328,6 +365,106 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
             return Err(failure(BrowserErrorCode::UnsupportedPath));
         }
         Ok(())
+    }
+
+    /// Prepare applies this source conversion before freezing the Slice.
+    /// Sparse pages still reserve full Vec capacity. Keep the largest
+    /// payable page/entry allowance, including both live checkpoints.
+    pub fn fit_request_limits(
+        &self,
+        request: &mut PreparationRequest,
+    ) -> Result<(), BrowserFailure> {
+        let original = request.limits;
+        let mut low = 1;
+        let mut high = original
+            .batches
+            .min(original.logical_requests)
+            .min(original.physical_attempts);
+        let mut best = None;
+        while low <= high {
+            let batches = low + (high - low) / 2;
+            request.limits.batches = batches;
+            request.limits.entries = original
+                .entries
+                .min(batches.saturating_mul(self.policy.native_page_entries as u64));
+            if self.reservation(request).is_ok() {
+                best = Some(request.limits);
+                let Some(next) = batches.checked_add(1) else {
+                    break;
+                };
+                low = next;
+            } else {
+                high = batches - 1;
+            }
+        }
+        request.limits = best.unwrap_or(original);
+        best.map(|_| ())
+            .ok_or_else(|| limited(BrowserLimitReason::Bytes))
+    }
+
+    fn reservation(&self, request: &PreparationRequest) -> Result<(usize, usize), BrowserFailure> {
+        let retained = usize::try_from(request.limits.retained_bytes)
+            .map_err(|_| limited(BrowserLimitReason::Bytes))?;
+        let entries = usize::try_from(request.limits.entries)
+            .map_err(|_| limited(BrowserLimitReason::Entries))?;
+        let batches = usize::try_from(request.limits.batches)
+            .map_err(|_| limited(BrowserLimitReason::Bytes))?;
+        // A sparse or even empty server page still owns the requested
+        // Vec capacity. Both scope and Qualified.scope each own two raw
+        // names. Pay every transferable batch, not just populated entries.
+        let batch_capacity = entries
+            .min(self.policy.native_page_entries)
+            .checked_mul(size_of::<NativeEntry>())
+            .and_then(|bytes| {
+                bytes.checked_add(4 * self.policy.locator.raw_name_bytes.min(MAX_KEY_BYTES))
+            })
+            .and_then(|bytes| bytes.checked_add(size_of::<NativeBatch>()))
+            .and_then(|bytes| {
+                bytes.checked_add(AWS_COMPLETENESS_PROFILE.len() + 2 * size_of::<Paid>())
+            })
+            .and_then(|bytes| bytes.checked_mul(batches))
+            .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
+        let request_bytes = correlation_bytes(
+            &request.directory,
+            request.binding.as_ref(),
+            &request.query,
+            &request.scope,
+        );
+        let checkpoint_bound = checkpoint_bytes(
+            request_bytes,
+            self.policy
+                .input
+                .native_continuation_bytes
+                .min(MAX_TOKEN_BYTES),
+            self.policy.locator.raw_name_bytes.min(MAX_KEY_BYTES),
+        );
+        // Prepared/request correlation, cursor comparison/replacement and
+        // working raw key/token copies coexist at their ownership cuts.
+        let bookkeeping = request_bytes * 4
+            + 4 * MAX_TOKEN_BYTES
+            + 8 * MAX_KEY_BYTES
+            + size_of::<S3Grant>()
+            + size_of::<S3Continuation>()
+            + size_of::<S3Operation<T>>();
+        // Reserve the whole Slice, including ALL transferred pages and
+        // its bounded checkpoint, before acquiring a credential.
+        let reservation = self
+            .policy
+            .xml(entries, self.policy.input.body_bytes, retained)
+            .reservation()
+            .and_then(|bytes| bytes.checked_add(batch_capacity))
+            .and_then(|bytes| bytes.checked_add(bookkeeping))
+            .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
+        // The old/new small checkpoints can coexist during replacement.
+        // Their original-account reservations are separate from the large
+        // parser/result owner and are obtained before copying each cursor.
+        if reservation
+            .checked_add(2 * checkpoint_bound)
+            .is_none_or(|total| total > retained)
+        {
+            return Err(limited(BrowserLimitReason::Bytes));
+        }
+        Ok((reservation, checkpoint_bound))
     }
 
     fn validate_request(
@@ -348,9 +485,7 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
         {
             return Err(limited(BrowserLimitReason::Bytes));
         }
-        if request.capability_epoch != self.policy.capability_epoch
-            || request.policy_epoch != self.policy.policy_epoch
-        {
+        if request.capability_epoch.0 == 0 || request.policy_epoch != self.policy.policy_epoch {
             return Err(failure(BrowserErrorCode::ContinuationInvalid));
         }
         if stop.0.operation != request.id
@@ -377,7 +512,7 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
             }
             _ => return Err(failure(BrowserErrorCode::UnsupportedPath)),
         }
-        if (self.clock)() >= request.reservation_deadline {
+        if self.clock.now() >= request.reservation_deadline {
             return Err(failure(BrowserErrorCode::OperationExpired));
         }
         if request.limits.wall.is_zero()
@@ -399,12 +534,48 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
     type Continuation = S3Continuation;
     type Operation = S3Operation<T>;
 
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        self.validate_directory(parent)?;
+        if entry.kind != BrowserEntryKind::Prefix
+            || entry.key.facet != BrowserFacet::Prefix
+            || !entry.key.name.bytes().ends_with(b"/")
+        {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        validate_key_structure(&entry.key, self.policy.locator.raw_name_bytes)?;
+        let comparator = if self.source.endpoint() == EndpointKind::S3GeneralBucket {
+            BrowserComparator::Utf8UnsignedBytes
+        } else {
+            BrowserComparator::NoGlobalOrder
+        };
+        if entry.key.comparator != comparator {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        BoundedLocator::joined(
+            &parent.locator,
+            b"",
+            entry.key.name.bytes(),
+            self.policy.locator,
+        )
+    }
+
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         self.validate_directory(directory)?;
         let endpoint = self.source.endpoint();
         let aws = endpoint == EndpointKind::S3GeneralBucket;
         let directory_bucket = endpoint == EndpointKind::S3DirectoryBucket;
         let qualification = BrowserQualification {
+            reason: if directory_bucket {
+                Some(BrowserQualificationReason::DirectoryBucketNotQualified)
+            } else if endpoint == EndpointKind::S3Compatible {
+                Some(BrowserQualificationReason::CompatibleEndpointConsistencyUnknown)
+            } else {
+                None
+            },
             client: if directory_bucket {
                 BrowserQualificationState::Unsupported
             } else {
@@ -491,75 +662,16 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
 
     async fn prepare(
         &self,
-        request: PreparationRequest,
+        mut request: PreparationRequest,
         stop: S3Stop,
     ) -> PreparationResult<Prepared<S3Grant>> {
         let mut cost = WorkCost::default();
         let result = async {
             self.validate_request(&request, &stop)?;
-            let retained = usize::try_from(request.limits.retained_bytes)
-                .map_err(|_| limited(BrowserLimitReason::Bytes))?;
-            let entries = usize::try_from(request.limits.entries)
-                .map_err(|_| limited(BrowserLimitReason::Entries))?;
-            let batches = usize::try_from(request.limits.batches)
-                .map_err(|_| limited(BrowserLimitReason::Bytes))?;
-            // A sparse or even empty server page still owns the requested
-            // Vec capacity. Both scope and Qualified.scope each own two raw
-            // names. Pay every transferable batch, not just populated entries.
-            let batch_capacity = entries
-                .min(self.policy.native_page_entries)
-                .checked_mul(size_of::<NativeEntry>())
-                .and_then(|bytes| {
-                    bytes.checked_add(4 * self.policy.locator.raw_name_bytes.min(MAX_KEY_BYTES))
-                })
-                .and_then(|bytes| bytes.checked_add(size_of::<NativeBatch>()))
-                .and_then(|bytes| {
-                    bytes.checked_add(AWS_COMPLETENESS_PROFILE.len() + 2 * size_of::<Paid>())
-                })
-                .and_then(|bytes| bytes.checked_mul(batches))
-                .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
-            let request_bytes = correlation_bytes(
-                &request.directory,
-                request.binding.as_ref(),
-                &request.query,
-                &request.scope,
-            );
-            let checkpoint_bound = checkpoint_bytes(
-                request_bytes,
-                self.policy
-                    .input
-                    .native_continuation_bytes
-                    .min(MAX_TOKEN_BYTES),
-                self.policy.locator.raw_name_bytes.min(MAX_KEY_BYTES),
-            );
-            // Prepared/request correlation, cursor comparison/replacement and
-            // working raw key/token copies coexist at their ownership cuts.
-            let bookkeeping = request_bytes * 4
-                + 4 * MAX_TOKEN_BYTES
-                + 8 * MAX_KEY_BYTES
-                + size_of::<S3Grant>()
-                + size_of::<S3Continuation>()
-                + size_of::<S3Operation<T>>();
-            // Reserve the whole Slice, including ALL transferred pages and
-            // its bounded checkpoint, before acquiring a credential.
-            let reservation = self
-                .policy
-                .xml(entries, self.policy.input.body_bytes, retained)
-                .reservation()
-                .and_then(|bytes| bytes.checked_add(batch_capacity))
-                .and_then(|bytes| bytes.checked_add(bookkeeping))
-                .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
-            // The old/new small checkpoints can coexist during replacement.
-            // Their original-account reservations are separate from the large
-            // parser/result owner and are obtained before copying each cursor.
-            if reservation
-                .checked_add(2 * checkpoint_bound)
-                .is_none_or(|total| total > retained)
-            {
-                return Err(limited(BrowserLimitReason::Bytes));
-            }
+            self.fit_request_limits(&mut request)?;
+            let (reservation, checkpoint_bound) = self.reservation(&request)?;
             let paid = Paid::new((self.reserve)(reservation as u64)?);
-            let started_at = (self.clock)();
+            let started_at = self.clock.now();
             if started_at >= request.reservation_deadline {
                 return Err(failure(BrowserErrorCode::OperationExpired));
             }
@@ -570,13 +682,16 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
             // Never discard this future on stop/deadline. Its caller must
             // retain funding until the credential resolution actually exits.
             let lease = self.source.acquire().await?;
+            if lease.client.connect_timeout() > request.limits.connect {
+                return Err(limited(BrowserLimitReason::Deadline));
+            }
             stop.check()?;
             let wall = u64::try_from(request.limits.wall.as_millis())
                 .map_err(|_| limited(BrowserLimitReason::Deadline))?;
             if started_at
                 .0
                 .checked_add(wall)
-                .is_none_or(|end| (self.clock)().0 >= end)
+                .is_none_or(|end| self.clock.now().0 >= end)
             {
                 return Err(failure(BrowserErrorCode::OperationExpired));
             }
@@ -605,6 +720,7 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
                 preparation_cost: cost,
             }),
             Err(error) => Err(Box::new(PreparationFailure {
+                directory_observation: None,
                 operation: request.id,
                 binding: request.binding,
                 failure: error,
@@ -631,7 +747,7 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
                 return Err(failure(BrowserErrorCode::UnsupportedPath));
             }
             stop.check()?;
-            if (self.clock)() >= slice.deadline {
+            if self.clock.now() >= slice.deadline {
                 return Err(failure(BrowserErrorCode::OperationExpired));
             }
             let expected_after = match &slice.scope {
@@ -695,6 +811,7 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
             endpoint: self.source.endpoint(),
             policy: self.policy,
             clock: Arc::clone(&self.clock),
+            idle_deadline: None,
             authority,
             stop,
             paid: grant.paid,
@@ -708,9 +825,9 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
             interval,
             end: None,
             terminal: false,
-            diagnostics: S3Diagnostics {
+            accounting: S3Accounting {
                 cost: preparation_cost,
-                ..S3Diagnostics::default()
+                ..S3Accounting::default()
             },
             pass_omissions: omissions,
         })
@@ -746,6 +863,13 @@ fn grant_matches(grant: &S3Grant, slice: &OperationSlice) -> bool {
 }
 
 fn validate_key(key: &RawKey, maximum: usize) -> Result<(), BrowserFailure> {
+    if key.comparator != BrowserComparator::Utf8UnsignedBytes {
+        return Err(failure(BrowserErrorCode::UnsupportedPath));
+    }
+    validate_key_structure(key, maximum)
+}
+
+fn validate_key_structure(key: &RawKey, maximum: usize) -> Result<(), BrowserFailure> {
     let component = if key.facet == BrowserFacet::Prefix {
         key.name
             .bytes()
@@ -754,8 +878,7 @@ fn validate_key(key: &RawKey, maximum: usize) -> Result<(), BrowserFailure> {
     } else {
         key.name.bytes()
     };
-    if key.comparator != BrowserComparator::Utf8UnsignedBytes
-        || key.name.bytes().len() > maximum.min(MAX_KEY_BYTES)
+    if key.name.bytes().len() > maximum.min(MAX_KEY_BYTES)
         || (key.facet != BrowserFacet::Prefix && component.is_empty())
         || component.contains(&b'/')
         || !matches!(key.facet, BrowserFacet::Object | BrowserFacet::Prefix)
@@ -773,13 +896,9 @@ fn absolute_key(prefix: &[u8], key: &RawKey) -> Vec<u8> {
 }
 
 impl<T: HttpTransport> S3Operation<T> {
-    pub fn diagnostics(&self) -> S3Diagnostics {
-        self.diagnostics
-    }
-
     fn live(&self) -> Result<(), BrowserFailure> {
         self.stop.check()?;
-        if (self.clock)() >= self.slice.deadline {
+        if self.clock.now() >= self.slice.deadline {
             return Err(failure(BrowserErrorCode::OperationExpired));
         }
         Ok(())
@@ -809,11 +928,8 @@ impl<T: HttpTransport> S3Operation<T> {
         demand: BatchDemand,
     ) -> Result<(xml::Page, ObservationEvidence), BrowserFailure> {
         self.live()?;
-        if (self.clock)() >= demand.backpressure_deadline {
-            return Err(limited(BrowserLimitReason::Backpressure));
-        }
-        if self.diagnostics.cost.logical_requests >= self.slice.limits.logical_requests
-            || self.diagnostics.native_batches >= self.slice.limits.batches
+        if self.accounting.cost.logical_requests >= self.slice.limits.logical_requests
+            || self.accounting.native_batches >= self.slice.limits.batches
         {
             return Err(limited(BrowserLimitReason::Requests));
         }
@@ -828,7 +944,7 @@ impl<T: HttpTransport> S3Operation<T> {
                 .slice
                 .limits
                 .entries
-                .saturating_sub(self.diagnostics.cost.entries);
+                .saturating_sub(self.accounting.cost.entries);
             let items = demand
                 .entries
                 .min(self.policy.native_page_entries)
@@ -839,14 +955,14 @@ impl<T: HttpTransport> S3Operation<T> {
             self.client
                 .authorize_browser_attempt()
                 .map_err(remote_failure)?;
-            if self.diagnostics.cost.physical_attempts >= self.slice.limits.physical_attempts {
+            if self.accounting.cost.physical_attempts >= self.slice.limits.physical_attempts {
                 return Err(limited(BrowserLimitReason::Requests));
             }
             let remaining_bytes = self
                 .slice
                 .limits
                 .source_bytes
-                .saturating_sub(self.diagnostics.cost.source_bytes);
+                .saturating_sub(self.accounting.cost.source_bytes);
             let maximum = remaining_bytes.min(self.policy.input.body_bytes as u64);
             if maximum == 0 {
                 return Err(limited(BrowserLimitReason::Bytes));
@@ -896,12 +1012,15 @@ impl<T: HttpTransport> S3Operation<T> {
                 Err(error)
             } else {
                 *request.timeout_mut() = Some(
-                    Duration::from_millis(ticket.deadline.0.saturating_sub((self.clock)().0))
+                    Duration::from_millis(ticket.deadline.0.saturating_sub(self.clock.now().0))
                         .min(REQUEST_TIMEOUT),
                 );
                 cost.physical_attempts = 1;
                 cost.logical_requests = u64::from(attempts == 1);
                 cost.retries = u64::from(attempts > 1);
+                // The selected reqwest transport owns its timeout/drain.
+                // TCP + TLS has its own connector budget. The whole LIST
+                // keeps the ticket/request timeout, including a slow response.
                 match self.transport.execute(&self.client, request).await {
                     Err(error) => Err(error),
                     Ok(mut response) => {
@@ -938,8 +1057,8 @@ impl<T: HttpTransport> S3Operation<T> {
             if let Some(parser) = &sink.parser {
                 cost.entries = parser.items_seen();
                 cost.decoded_bytes = parser.peak_capacity as u64;
-                self.diagnostics.parser_peak_capacity = self
-                    .diagnostics
+                self.accounting.parser_peak_capacity = self
+                    .accounting
                     .parser_peak_capacity
                     .max(parser.peak_capacity);
             }
@@ -959,8 +1078,8 @@ impl<T: HttpTransport> S3Operation<T> {
                     }
                 };
                 cost.decoded_bytes = peak as u64;
-                self.diagnostics.parser_peak_capacity =
-                    self.diagnostics.parser_peak_capacity.max(peak);
+                self.accounting.parser_peak_capacity =
+                    self.accounting.parser_peak_capacity.max(peak);
                 parsed.map_err(|page| page.failure)
             });
             if let Ok(page) = &mut result {
@@ -973,17 +1092,17 @@ impl<T: HttpTransport> S3Operation<T> {
                 result = Err(error);
             }
             let outcome = RequestOutcome {
-                completed_at: (self.clock)(),
+                completed_at: self.clock.now(),
                 result: result.as_ref().map(|_| ()).map_err(Clone::clone),
                 cost,
             };
-            self.diagnostics.cost.physical_attempts += cost.physical_attempts;
-            self.diagnostics.cost.logical_requests += cost.logical_requests;
-            self.diagnostics.cost.retries += cost.retries;
-            self.diagnostics.cost.source_bytes += cost.source_bytes;
-            self.diagnostics.cost.late_bytes += cost.late_bytes;
-            self.diagnostics.cost.decoded_bytes += cost.decoded_bytes;
-            self.diagnostics.cost.entries += cost.entries;
+            self.accounting.cost.physical_attempts += cost.physical_attempts;
+            self.accounting.cost.logical_requests += cost.logical_requests;
+            self.accounting.cost.retries += cost.retries;
+            self.accounting.cost.source_bytes += cost.source_bytes;
+            self.accounting.cost.late_bytes += cost.late_bytes;
+            self.accounting.cost.decoded_bytes += cost.decoded_bytes;
+            self.accounting.cost.entries += cost.entries;
             let decision = self.authority.complete_request(ticket, outcome);
             let evidence = match decision {
                 CompletionDecision::Observed(observed) => Some(observed.evidence),
@@ -992,7 +1111,7 @@ impl<T: HttpTransport> S3Operation<T> {
                     // original failure, not an authority fence, was refused.
                     if result.as_ref().err() != Some(&refused.failure) {
                         add_omissions(
-                            &mut self.diagnostics.failed_attempt_omissions,
+                            &mut self.accounting.failed_attempt_omissions,
                             attempt_omissions,
                         );
                         return Err(refused.failure);
@@ -1001,7 +1120,7 @@ impl<T: HttpTransport> S3Operation<T> {
                 }
                 CompletionDecision::InvalidTicket(_) => {
                     add_omissions(
-                        &mut self.diagnostics.failed_attempt_omissions,
+                        &mut self.accounting.failed_attempt_omissions,
                         attempt_omissions,
                     );
                     return Err(failure(BrowserErrorCode::Protocol));
@@ -1009,14 +1128,14 @@ impl<T: HttpTransport> S3Operation<T> {
             };
             if let Err(error) = self.completion() {
                 add_omissions(
-                    &mut self.diagnostics.failed_attempt_omissions,
+                    &mut self.accounting.failed_attempt_omissions,
                     attempt_omissions,
                 );
                 return Err(error);
             }
             if result.is_err() || evidence.is_none() {
                 add_omissions(
-                    &mut self.diagnostics.failed_attempt_omissions,
+                    &mut self.accounting.failed_attempt_omissions,
                     attempt_omissions,
                 );
             }
@@ -1086,13 +1205,7 @@ fn retry_delay(attempt: u32) -> Result<Duration, BrowserFailure> {
 }
 
 fn add_omissions(total: &mut OmissionCounts, next: OmissionCounts) {
-    total.unrepresentable = total.unrepresentable.saturating_add(next.unrepresentable);
-    total.client_skipped = total.client_skipped.saturating_add(next.client_skipped);
-    total.server_skipped = total
-        .server_skipped
-        .zip(next.server_skipped)
-        .map(|(left, right)| left.saturating_add(right));
-    total.known_truncated |= next.known_truncated;
+    total.add(next);
 }
 
 fn http_status(status: u16, continuation: bool) -> Result<(), BrowserFailure> {
@@ -1116,162 +1229,185 @@ impl<T: HttpTransport> NamespaceOperation for S3Operation<T> {
     }
 
     async fn next(&mut self, demand: BatchDemand) -> DriverStep {
-        if self.terminal {
-            return DriverStep::Stopped;
-        }
-        if let Err(error) = self.completion() {
-            self.terminal = true;
-            return DriverStep::Failed(error);
-        }
-        if let Some(end) = &self.end {
-            self.terminal = true;
-            return DriverStep::End(end.clone());
-        }
-        let (mut page, evidence) = match self.fetch(demand).await {
-            Ok(result) => result,
-            Err(error) => {
+        let mut step = async {
+            if self
+                .idle_deadline
+                .take()
+                .is_some_and(|deadline| self.authority.clock().now() > deadline)
+            {
+                return DriverStep::Failed(crate::workspace_browser::policy::limited(
+                    BrowserLimitReason::Backpressure,
+                ));
+            }
+            if self.terminal {
+                return DriverStep::Stopped;
+            }
+            if let Err(error) = self.completion() {
                 self.terminal = true;
-                if !matches!(
-                    error.code,
-                    BrowserErrorCode::Limit
-                        | BrowserErrorCode::Expired
-                        | BrowserErrorCode::OperationExpired
-                        | BrowserErrorCode::EndpointUnavailable
-                        | BrowserErrorCode::Throttled
-                ) {
-                    self.continuation = None;
+                return DriverStep::Failed(error);
+            }
+            if let Some(end) = &self.end {
+                self.terminal = true;
+                return DriverStep::End(end.clone());
+            }
+            let (mut page, evidence) = match self.fetch(demand).await {
+                Ok(result) => result,
+                Err(error) => {
+                    self.terminal = true;
+                    if !matches!(
+                        error.code,
+                        BrowserErrorCode::Limit
+                            | BrowserErrorCode::Expired
+                            | BrowserErrorCode::OperationExpired
+                            | BrowserErrorCode::EndpointUnavailable
+                            | BrowserErrorCode::Throttled
+                    ) {
+                        self.continuation = None;
+                    }
+                    return DriverStep::Failed(error);
                 }
-                return DriverStep::Failed(error);
-            }
-        };
-        self.diagnostics.parser_peak_capacity = self
-            .diagnostics
-            .parser_peak_capacity
-            .max(page.peak_capacity);
-        let interval = ObservationInterval {
-            start: self
-                .interval
-                .map_or(evidence.interval.start, |interval| interval.start),
-            end: evidence.interval.end,
-        };
-        let before = self.last_key.clone();
-        let through = match &self.slice.scope {
-            NativeScope::KeyRange { through, .. } => through.as_ref(),
-            _ => None,
-        };
-        let range_end = through.is_some_and(|through| {
-            page.entries
-                .last()
-                .is_some_and(|entry| key_cmp(&entry.key, through) != std::cmp::Ordering::Less)
-        });
-        if let Some(through) = through {
-            page.entries
-                .retain(|entry| key_cmp(&entry.key, through) != std::cmp::Ordering::Greater);
-        }
-        let last_key = page
-            .entries
-            .last()
-            .map(|entry| &entry.key)
-            .or(self.last_key.as_ref());
-        let mut pass_omissions = self.pass_omissions;
-        add_omissions(&mut pass_omissions, page.omissions);
-        let continuation = (|| {
-            let Some(token) = page.token.take().filter(|_| !range_end) else {
-                return Ok(None);
             };
-            let bytes = checkpoint_bytes(
-                correlation_bytes(
-                    &self.slice.directory,
-                    self.slice.binding.as_ref(),
-                    &self.slice.query,
-                    &self.slice.scope,
-                ),
-                token.capacity(),
-                last_key.map_or(0, |key| key.name.bytes().len()),
-            );
-            if bytes > self.checkpoint_bound {
-                return Err(limited(BrowserLimitReason::Bytes));
-            }
-            let paid = Paid::new((self.reserve)(bytes as u64)?);
-            Ok(Some(S3Continuation {
-                scope: ContinuationScope::of(&self.slice),
-                token,
-                last_key: last_key.cloned(),
-                interval,
-                omissions: pass_omissions,
-                _paid: paid,
-            }))
-        })()
-        .and_then(|cursor| {
-            self.completion()?;
-            Ok(cursor)
-        });
-        let continuation = match continuation {
-            Ok(cursor) => cursor,
-            Err(error) => {
-                add_omissions(
-                    &mut self.diagnostics.failed_attempt_omissions,
-                    page.omissions,
-                );
-                self.terminal = true;
-                return DriverStep::Failed(error);
-            }
-        };
-        self.last_key = last_key.cloned();
-        self.start_after = None;
-        self.continuation = continuation;
-        self.interval = Some(interval);
-        self.pass_omissions = pass_omissions;
-        self.diagnostics.native_batches += 1;
-        add_omissions(&mut self.diagnostics.omissions, page.omissions);
-        if !page.truncated || range_end {
-            self.end = Some(EnumerationEndEvidence {
-                pass: self.slice.pass,
-                directory_epoch: self.slice.directory.directory_epoch,
-                capability_epoch: self.slice.capability_epoch,
-                scope: self.slice.scope.clone(),
-                interval,
-                signal: if range_end && page.truncated {
-                    CompletionSignal::BoundedResponseEnd
-                } else {
-                    CompletionSignal::IsTruncatedFalse
-                },
-                legal_protocol_end: true,
-                all_dispatched_results_processed: true,
-                binding_and_query_still_applicable: true,
-                consistency: if self.endpoint == EndpointKind::S3GeneralBucket {
-                    PageConsistency::PerKey
-                } else {
-                    PageConsistency::Unknown
-                },
-                basis: self
-                    .basis(self.slice.scope.clone())
-                    .after_end(self.pass_omissions),
-                omissions: self.pass_omissions,
+            self.accounting.parser_peak_capacity =
+                self.accounting.parser_peak_capacity.max(page.peak_capacity);
+            let interval = ObservationInterval {
+                start: self
+                    .interval
+                    .map_or(evidence.interval.start, |interval| interval.start),
+                end: evidence.interval.end,
+            };
+            let before = self.last_key.clone();
+            let through = match &self.slice.scope {
+                NativeScope::KeyRange { through, .. } => through.as_ref(),
+                _ => None,
+            };
+            let range_end = through.is_some_and(|through| {
+                page.entries
+                    .last()
+                    .is_some_and(|entry| key_cmp(&entry.key, through) != std::cmp::Ordering::Less)
             });
-        }
-        let scope = if self.endpoint == EndpointKind::S3GeneralBucket {
-            NativeScope::KeyRange {
-                after: before,
-                through: self.last_key.clone(),
+            if let Some(through) = through {
+                page.entries
+                    .retain(|entry| key_cmp(&entry.key, through) != std::cmp::Ordering::Greater);
             }
-        } else {
-            self.slice.scope.clone()
-        };
-        let basis = if page.entries.is_empty() {
-            CompletenessBasis::Unknown
-        } else {
-            self.basis(scope.clone())
-        };
-        DriverStep::Batch(NativeBatch {
-            entries: page.entries,
-            scope,
-            evidence,
-            basis: basis.after_end(page.omissions),
-            omissions: page.omissions,
-            directory: DirectoryObservation::Unchanged,
-            ownership: Box::new(self.paid.clone()),
-        })
+            let last_key = page
+                .entries
+                .last()
+                .map(|entry| &entry.key)
+                .or(self.last_key.as_ref());
+            let mut pass_omissions = self.pass_omissions;
+            add_omissions(&mut pass_omissions, page.omissions);
+            let continuation = (|| {
+                let Some(token) = page.token.take().filter(|_| !range_end) else {
+                    return Ok(None);
+                };
+                let bytes = checkpoint_bytes(
+                    correlation_bytes(
+                        &self.slice.directory,
+                        self.slice.binding.as_ref(),
+                        &self.slice.query,
+                        &self.slice.scope,
+                    ),
+                    token.capacity(),
+                    last_key.map_or(0, |key| key.name.bytes().len()),
+                );
+                if bytes > self.checkpoint_bound {
+                    return Err(limited(BrowserLimitReason::Bytes));
+                }
+                let paid = Paid::new((self.reserve)(bytes as u64)?);
+                Ok(Some(S3Continuation {
+                    scope: ContinuationScope::of(&self.slice),
+                    token,
+                    last_key: last_key.cloned(),
+                    interval,
+                    omissions: pass_omissions,
+                    _paid: paid,
+                }))
+            })()
+            .and_then(|cursor| {
+                self.completion()?;
+                Ok(cursor)
+            });
+            let continuation = match continuation {
+                Ok(cursor) => cursor,
+                Err(error) => {
+                    add_omissions(
+                        &mut self.accounting.failed_attempt_omissions,
+                        page.omissions,
+                    );
+                    self.terminal = true;
+                    return DriverStep::Failed(error);
+                }
+            };
+            self.last_key = last_key.cloned();
+            self.start_after = None;
+            self.continuation = continuation;
+            self.interval = Some(interval);
+            self.pass_omissions = pass_omissions;
+            self.accounting.native_batches += 1;
+            add_omissions(&mut self.accounting.omissions, page.omissions);
+            if !page.truncated || range_end {
+                self.end = Some(EnumerationEndEvidence {
+                    pass: self.slice.pass,
+                    directory_epoch: self.slice.directory.directory_epoch,
+                    capability_epoch: self.slice.capability_epoch,
+                    scope: self.slice.scope.clone(),
+                    interval,
+                    signal: if range_end && page.truncated {
+                        CompletionSignal::BoundedResponseEnd
+                    } else {
+                        CompletionSignal::IsTruncatedFalse
+                    },
+                    legal_protocol_end: true,
+                    all_dispatched_results_processed: true,
+                    binding_and_query_still_applicable: true,
+                    consistency: if self.endpoint == EndpointKind::S3GeneralBucket {
+                        PageConsistency::PerKey
+                    } else {
+                        PageConsistency::Unknown
+                    },
+                    basis: self
+                        .basis(self.slice.scope.clone())
+                        .after_end(self.pass_omissions),
+                    omissions: self.pass_omissions,
+                });
+            }
+            let scope = if self.endpoint == EndpointKind::S3GeneralBucket {
+                NativeScope::KeyRange {
+                    after: before,
+                    through: self.last_key.clone(),
+                }
+            } else {
+                self.slice.scope.clone()
+            };
+            let basis = if page.entries.is_empty() {
+                CompletenessBasis::Unknown
+            } else {
+                self.basis(scope.clone())
+            };
+            DriverStep::Batch(NativeBatch {
+                entries: page.entries,
+                scope,
+                evidence,
+                basis: basis.after_end(page.omissions),
+                omissions: page.omissions,
+                directory: DirectoryObservation::NotObservable,
+                ownership: Box::new(self.paid.clone()),
+            })
+        }
+        .await;
+        if let DriverStep::Failed(failure) = &mut step {
+            failure.omissions = self.pass_omissions;
+            failure
+                .omissions
+                .add(self.accounting.failed_attempt_omissions);
+        }
+        if matches!(&step, DriverStep::Batch(_)) {
+            self.idle_deadline = Some(crate::workspace_browser::policy::after(
+                self.authority.clock().now(),
+                demand.backpressure_budget,
+            ));
+        }
+        step
     }
 
     async fn finish(mut self, reason: FinishReason) -> DriverSettlement<S3Continuation> {
@@ -1288,14 +1424,18 @@ impl<T: HttpTransport> NamespaceOperation for S3Operation<T> {
         if let Some(cursor) = &continuation {
             watch = funding::with_remaining(watch, Some(Box::new(cursor._paid.watch())));
         }
-        let authority = Arc::clone(&self.authority);
         let operation = self.slice.id;
-        let cost = self.diagnostics.cost;
+        let cost = self.accounting.cost;
+        let mut omissions = self.pass_omissions;
+        omissions.add(self.accounting.failed_attempt_omissions);
         let end = if matches!(reason, FinishReason::End) && self.completion().is_ok() {
             self.end.take()
         } else {
             None
         };
+        if let Some(end) = &end {
+            omissions = end.omissions;
+        }
         drop(self);
         let live = watch.live_resources();
         let resources = if live == LiveResources::default() {
@@ -1305,20 +1445,19 @@ impl<T: HttpTransport> NamespaceOperation for S3Operation<T> {
             // paid payloads/checkpoints remain with the observation.
             ResourceSettlement::TransferredToObservation
         };
-        let mut settlement = authority.settle_operation(
+        let settlement = Settlement {
             operation,
-            SettlementFacts {
+            facts: SettlementFacts {
+                omissions,
+                capability: None,
                 enumeration: end,
                 projection: ProjectionSettlement::Pending,
                 resources,
                 live,
                 cost,
             },
-        );
-        if live != LiveResources::default() {
-            settlement.remaining =
-                Some(funding::with_remaining(watch, settlement.remaining.take()));
-        }
+            remaining: (live != LiveResources::default()).then_some(watch),
+        };
         DriverSettlement {
             settlement,
             continuation,

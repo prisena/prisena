@@ -161,6 +161,8 @@ fn tls_json(facts: Option<TlsFacts>) -> Value {
 
 fn limits(wall: Duration) -> SliceLimits {
     SliceLimits {
+        connect: std::time::Duration::from_secs(5),
+        handshake_input_bytes: 8 * 1024 * 1024,
         logical_requests: 8,
         physical_attempts: 8,
         batches: 4_096,
@@ -200,8 +202,8 @@ impl Target {
         endpoint
     }
 
-    fn driver(&self, context: &Context) -> (FtpDriver<StaticCredentials>, Arc<dyn TickClock>) {
-        let clock: Arc<dyn TickClock> = Arc::new(InstantClock::new());
+    fn driver(&self, context: &Context) -> (FtpDriver<StaticCredentials>, Arc<dyn BrowserClock>) {
+        let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
         let driver = FtpDriver::new(
             FtpDriverConfig {
                 endpoint: self.endpoint(),
@@ -314,7 +316,10 @@ async fn listing(
                     FinishReason::Stopped(StopReason::Cancelled),
                 );
             }
-            DriverStep::Probe(_) | DriverStep::ProbesFinished { .. } => {
+            DriverStep::Directory(_)
+            | DriverStep::Capability(_)
+            | DriverStep::Probe { .. }
+            | DriverStep::ProbesFinished { .. } => {
                 break (
                     json!({ "kind": "unexpected probe step" }),
                     FinishReason::End,
@@ -408,7 +413,7 @@ async fn raw_transfer(
     path: &[u8],
     stop_after_bytes: Option<u64>,
 ) -> Value {
-    let clock = InstantClock::new();
+    let clock = MonotonicBrowserClock::new();
     let stop = FtpStop::new(OperationId(1));
     let deadline = Tick(clock.now().0 + 120_000);
     let guard = Guard::operation(&stop, &clock, deadline);
@@ -442,7 +447,15 @@ async fn raw_transfer(
         passive: target.passive,
         incarnation: HandleIncarnation(1),
     };
-    let mut transfer = match open_listing(&mut control, command, &limits, &guard, &mut facts).await
+    let mut transfer = match open_listing(
+        &mut control,
+        command,
+        &limits,
+        &guard,
+        &mut facts,
+        &mut None,
+    )
+    .await
     {
         Ok(transfer) => transfer,
         Err((error, phase)) => {

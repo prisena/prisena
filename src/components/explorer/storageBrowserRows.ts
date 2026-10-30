@@ -20,6 +20,7 @@ import type {
   BrowserErrorCode,
   BrowserLimitReason,
   BrowserRecovery,
+  BrowserQualificationReason,
   BrowserRemovalReason,
   BrowserViewStatus,
 } from "../../generated/wire/types";
@@ -305,7 +306,7 @@ function rootStateFacts(status: BrowserViewStatus): RootFact[] {
             offer("storageBrowser.reconnect")]
         : [stated("root", { tone: "info", message: "storageBrowser.root.rebinding" }, true)];
     case "paused":
-      return [stated("root", pausedFact(root.issue.code, root.issue.recovery))];
+      return [stated("root", pausedFact(root.issue.code, root.issue.recovery, root.issue.qualificationReason))];
     case "stopping":
       return [stated("root", { tone: "info", message: "storageBrowser.root.stopping" }, true)];
     case "released":
@@ -348,11 +349,17 @@ export function directoryFacts(directory: StorageBrowserDirectory, shown: number
   // The Root's own pause is stated once, above its rows.
   const rootPause = isRoot && status.root.kind === "paused" ? status.root.issue.code : null;
   if (freshness.kind === "paused") {
-    if (freshness.issue.code !== rootPause) add("paused", pausedFact(freshness.issue.code, freshness.issue.recovery));
+    if (freshness.issue.code !== rootPause) add("paused", pausedFact(freshness.issue.code, freshness.issue.recovery, freshness.issue.qualificationReason));
   } else if (freshness.kind === "catchingUp") {
     add("catchingUp", { tone: "info", message: "storageBrowser.catchingUp" }, true);
   } else if (freshness.kind === "stale" && staleness === null) {
     add("stale", { tone: "info", message: "storageBrowser.mayBeOutOfDate" });
+  }
+  const qualificationReason = status.navigation.qualification.reason;
+  const statedQualificationReason = freshness.kind === "paused" ? freshness.issue.qualificationReason
+    : isRoot && status.root.kind === "paused" ? status.root.issue.qualificationReason : undefined;
+  if (qualificationReason && qualificationReason !== statedQualificationReason) {
+    add("qualification", { tone: "warning", message: QUALIFICATION_MESSAGES[qualificationReason] });
   }
   const coverage = status.coverage;
   const progress = coverage.progress;
@@ -505,11 +512,11 @@ export function rootSummaryFacts(directory: StorageBrowserDirectory | undefined)
 }
 
 /** "Paused: <reason>" with the recovery native plans as its detail. */
-export function pausedFact(code: BrowserErrorCode, recovery: BrowserRecovery): StorageBrowserFact {
+export function pausedFact(code: BrowserErrorCode, recovery: BrowserRecovery, reason?: BrowserQualificationReason): StorageBrowserFact {
   return {
     tone: "warning",
     message: "storageBrowser.paused",
-    params: { reason: { kind: "message", key: ISSUE_MESSAGES[code] } },
+    params: { reason: { kind: "message", key: reason ? QUALIFICATION_MESSAGES[reason] : ISSUE_MESSAGES[code] } },
     detail: { tone: "info", message: RECOVERY_MESSAGES[recovery] },
   };
 }
@@ -524,7 +531,7 @@ export function failureFact(failure: StorageBrowserFailure): StorageBrowserFact 
   const refusal = failure.refusal;
   switch (refusal.kind) {
     case "unavailable":
-      return pausedFact(refusal.issue.code, refusal.issue.recovery);
+      return pausedFact(refusal.issue.code, refusal.issue.recovery, refusal.issue.qualificationReason);
     case "pinLimit":
       return { tone: "warning", message: "storageBrowser.pinLimit" };
     case "staleDirectoryBinding":
@@ -643,4 +650,12 @@ const REMOVAL_MESSAGES: Record<BrowserRemovalReason | "notListed" | "notNavigabl
   directoryRebound: "storageBrowser.removal.directoryRebound",
   notListed: "storageBrowser.removal.notListed",
   notNavigable: "storageBrowser.removal.notNavigable",
+};
+
+const QUALIFICATION_MESSAGES: Record<BrowserQualificationReason, MessageKey> = {
+  machineListingUnavailable: "storageBrowser.qualification.machineListingUnavailable",
+  directoryBucketNotQualified: "storageBrowser.qualification.directoryBucketNotQualified",
+  rsaHostKeyNotQualified: "storageBrowser.qualification.rsaHostKeyNotQualified",
+  compatibleEndpointConsistencyUnknown: "storageBrowser.qualification.compatibleEndpointConsistencyUnknown",
+  tlsListingNotQualified: "storageBrowser.qualification.tlsListingNotQualified",
 };

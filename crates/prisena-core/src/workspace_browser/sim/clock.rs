@@ -113,6 +113,12 @@ impl SimClock {
     }
 }
 
+impl crate::workspace_browser::contract::BrowserClock for SimClock {
+    fn now(&self) -> Tick {
+        SimClock::now(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

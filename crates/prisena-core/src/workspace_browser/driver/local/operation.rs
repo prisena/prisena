@@ -18,17 +18,21 @@ pub(crate) struct LocalContinuation {
     directory: Arc<BoundDirectory>,
     query: BrowserQuery,
     pass: PassId,
+    capability_epoch: CapabilityEpoch,
     scanned: usize,
     started: Tick,
     omissions: OmissionCounts,
 }
 
 pub(crate) struct LocalOperation {
+    idle_deadline: Option<Tick>,
     state: Option<State>,
     stop: LocalStop,
     _activity: Arc<Payment>,
     authority: Arc<dyn OperationAuthority>,
     last_cost: WorkCost,
+    last_omissions: OmissionCounts,
+    capability: Option<CapabilityFinding>,
 }
 
 struct State {
@@ -40,7 +44,7 @@ struct State {
     authority: Arc<dyn OperationAuthority>,
     budget: Arc<LocalBudget>,
     limits: LocalLimits,
-    clock: LocalClock,
+    clock: Arc<dyn BrowserClock>,
     stream: Option<PaidStream>,
     probes: Option<NameBindingProbeBatch>,
     findings: Vec<ProbeFinding>,
@@ -53,11 +57,15 @@ struct State {
     end: Option<EnumerationEndEvidence>,
     terminal: bool,
     transfer_ready: bool,
+    identity_checked: bool,
+    capability: Option<CapabilityFinding>,
     omissions: OmissionCounts,
+    outputs: budget::OutputMonitor,
 }
 
 struct Finished {
     facts: SettlementFacts,
+    remaining: Option<Box<dyn RetainedOwnership>>,
     continuation: Option<LocalContinuation>,
     reservations: Box<dyn RetainedOwnership>,
 }
@@ -70,7 +78,7 @@ impl LocalOperation {
         authority: Arc<dyn OperationAuthority>,
         budget: Arc<LocalBudget>,
         limits: LocalLimits,
-        clock: LocalClock,
+        clock: Arc<dyn BrowserClock>,
     ) -> PreparationResult<Self> {
         let grant = &prepared.grant;
         let slice = &prepared.slice;
@@ -82,7 +90,6 @@ impl LocalOperation {
             && stop.operation == slice.id
             && Arc::ptr_eq(&stop.reason, &grant.stop.reason)
             && slice.directory == grant.directory.binding
-            && slice.capability_epoch == grant.directory.traits.epoch
             && slice.generation.is_none()
             && slice.binding.is_none()
             && slice.completion_rule == CompletionRule::LocalOperationDeadline
@@ -93,6 +100,7 @@ impl LocalOperation {
             && slice.purpose == frozen.purpose
             && slice.limits == frozen.limits
             && slice.policy_epoch == frozen.policy_epoch
+            && slice.capability_epoch == frozen.capability_epoch
             && Some(slice.deadline.0) == expected_deadline
             && slice.cleanup.calls == frozen.cleanup.calls
             && slice.cleanup.bytes == frozen.cleanup.bytes
@@ -113,6 +121,7 @@ impl LocalOperation {
                     && Arc::ptr_eq(&c.directory, &grant.directory)
                     && c.query == slice.query
                     && c.pass == slice.pass
+                    && c.capability_epoch == slice.capability_epoch
             }
             NamespaceWork::Probes(batch) => {
                 batch.probes().len() <= limits.probes.per_operation.count
@@ -134,7 +143,7 @@ impl LocalOperation {
         if !valid || !work_valid {
             return Err(prepared.reject(fail(BrowserErrorCode::ContinuationInvalid)));
         }
-        if clock() >= slice.deadline {
+        if clock.now() >= slice.deadline {
             return Err(prepared.reject(fail(BrowserErrorCode::OperationExpired)));
         }
         if let Err(error) = stop.check() {
@@ -173,14 +182,17 @@ impl LocalOperation {
             NamespaceWork::Enumerate(EnumerationStart::Continuation(c)) => {
                 (Some(c.stream), None, c.scanned, c.started, c.omissions)
             }
-            NamespaceWork::Probes(p) => (None, Some(p), 0, clock(), OmissionCounts::default()),
-            _ => (None, None, 0, clock(), OmissionCounts::default()),
+            NamespaceWork::Probes(p) => (None, Some(p), 0, clock.now(), OmissionCounts::default()),
+            _ => (None, None, 0, clock.now(), OmissionCounts::default()),
         };
         Ok(Self {
             stop: stop.clone(),
             _activity: Arc::clone(&prepared.grant.activity),
             authority: Arc::clone(&authority),
             last_cost: prepared.preparation_cost,
+            last_omissions: omissions,
+            capability: prepared.grant.capability.clone(),
+            idle_deadline: None,
             state: Some(State {
                 slice: prepared.slice,
                 directory: prepared.grant.directory,
@@ -203,6 +215,9 @@ impl LocalOperation {
                 end: None,
                 terminal: false,
                 transfer_ready: false,
+                identity_checked: false,
+                capability: prepared.grant.capability,
+                outputs: budget::OutputMonitor::default(),
                 omissions,
             }),
         })
@@ -243,24 +258,53 @@ impl NamespaceOperation for LocalOperation {
     }
 
     async fn next(&mut self, demand: BatchDemand) -> DriverStep {
-        let Some(mut state) = self.state.take() else {
-            return DriverStep::Failed(fail(BrowserErrorCode::Protocol));
-        };
-        // The original paid state moves into the worker and remains there until
-        // actual join. Stop never aborts/detaches the blocking syscall.
-        match tokio::task::spawn_blocking(move || {
-            let step = state.step(demand);
-            (state, step)
-        })
-        .await
-        {
-            Ok((state, step)) => {
-                self.last_cost = state.cost;
-                self.state = Some(state);
-                step
+        let mut step = async {
+            if self
+                .idle_deadline
+                .take()
+                .is_some_and(|deadline| self.authority.clock().now() > deadline)
+            {
+                return DriverStep::Failed(crate::workspace_browser::policy::limited(
+                    BrowserLimitReason::Backpressure,
+                ));
             }
-            Err(_) => DriverStep::Failed(fail(BrowserErrorCode::UnknownCause)),
+            let Some(mut state) = self.state.take() else {
+                return DriverStep::Failed(fail(BrowserErrorCode::Protocol));
+            };
+            // The original paid state moves into the worker and remains there until
+            // actual join. Stop never aborts/detaches the blocking syscall.
+            match tokio::task::spawn_blocking(move || {
+                let step = state.step(demand);
+                (state, step)
+            })
+            .await
+            {
+                Ok((state, step)) => {
+                    self.last_cost = state.cost;
+                    self.last_omissions = state.omissions;
+                    self.state = Some(state);
+                    step
+                }
+                Err(_) => DriverStep::Failed(fail(BrowserErrorCode::UnknownCause)),
+            }
         }
+        .await;
+        if let DriverStep::Failed(failure) = &mut step {
+            failure.omissions = self.last_omissions;
+        }
+        if matches!(&step, DriverStep::Capability(_)) {
+            // The live directory supplied the complete traits at this handoff.
+            // Do not repeat it after finish drops that directory: the weak
+            // registry would then yield the unprepared conservative declaration.
+            self.capability = None;
+        }
+        if matches!(&step, DriverStep::Batch(_)) {
+            self.idle_deadline = Some(crate::workspace_browser::policy::after(
+                self.authority.clock().now(),
+                demand.backpressure_budget,
+            ));
+        }
+        step
     }
 
     async fn finish(mut self, reason: FinishReason) -> DriverSettlement<LocalContinuation> {
@@ -271,27 +315,35 @@ impl NamespaceOperation for LocalOperation {
         } else {
             None
         };
-        let (facts, continuation) = match finished {
+        let (mut facts, continuation, remaining) = match finished {
             Some(finished) => {
                 // Core probe accounting owns the delivered replies. This idle
                 // reservation ends after join; it is not quarantined work.
                 drop(finished.reservations);
-                (finished.facts, finished.continuation)
+                (finished.facts, finished.continuation, finished.remaining)
             }
             None => (
                 SettlementFacts {
+                    omissions: self.last_omissions,
+                    capability: None,
                     enumeration: None,
-                    projection: ProjectionSettlement::Refused,
+                    projection: ProjectionSettlement::Pending,
                     resources: ResourceSettlement::Released,
                     live: LiveResources::default(),
                     cost: self.last_cost,
                 },
                 None,
+                None,
             ),
         };
+        facts.capability = self.capability;
         drop(self._activity);
         DriverSettlement {
-            settlement: self.authority.settle_operation(self.stop.operation, facts),
+            settlement: Settlement {
+                operation: self.stop.operation,
+                facts,
+                remaining,
+            },
             continuation,
         }
     }
@@ -300,7 +352,7 @@ impl NamespaceOperation for LocalOperation {
 impl State {
     fn check(&self) -> Result<(), BrowserFailure> {
         self.stop.check()?;
-        if (self.clock)() >= self.slice.deadline {
+        if self.clock.now() >= self.slice.deadline {
             return Err(fail(BrowserErrorCode::OperationExpired));
         }
         Ok(())
@@ -318,6 +370,15 @@ impl State {
 
     fn request(&mut self, refill: bool) -> Result<ObservationEvidence, BrowserFailure> {
         self.check()?;
+        if !refill {
+            self.authority.admit_retained_delivery(&self.slice)?;
+            self.directory.validate()?;
+            return self
+                .stream
+                .as_ref()
+                .and_then(|s| s.evidence.clone())
+                .ok_or_else(|| fail(BrowserErrorCode::Protocol));
+        }
         if self.cost.physical_attempts >= self.slice.limits.physical_attempts
             || self.cost.logical_requests >= self.slice.limits.logical_requests
         {
@@ -346,7 +407,7 @@ impl State {
                 reserved_input_bytes: if refill { BULK_BUFFER_BYTES as u64 } else { 0 },
             },
         )?;
-        let start = (self.clock)();
+        let start = self.clock.now();
         let mut cost = WorkCost {
             logical_requests: 1,
             physical_attempts: 1,
@@ -386,7 +447,7 @@ impl State {
         self.cost.physical_attempts += cost.physical_attempts;
         self.cost.source_bytes += cost.source_bytes;
         self.cost.read_ahead += cost.read_ahead;
-        let completed_at = (self.clock)();
+        let completed_at = self.clock.now();
         match self.authority.complete_request(
             ticket,
             RequestOutcome {
@@ -434,11 +495,48 @@ impl State {
             self.terminal = true;
             return DriverStep::Stopped;
         }
+        if !self.identity_checked {
+            self.identity_checked = true;
+            let current = self
+                .directory
+                ._root
+                .handle
+                .open_directory(path_from_bytes(&self.slice.directory.locator));
+            let observation = match current {
+                Ok(handle) => match &self.slice.directory.expected_identity {
+                    Some(previous) if *previous != identity(handle.identity()) => {
+                        Some(DirectoryObservation::IdentityChanged {
+                            previous: previous.clone(),
+                            current: identity(handle.identity()),
+                        })
+                    }
+                    _ => None,
+                },
+                Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => {
+                    Some(DirectoryObservation::ReplacedByNonDirectory)
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    Some(DirectoryObservation::AbsentInAuthorizedView)
+                }
+                Err(error) => return DriverStep::Failed(io_failure(error)),
+            };
+            if let Some(observation) = observation {
+                self.terminal = true;
+                self.taint();
+                return DriverStep::Directory(observation);
+            }
+        }
+        if let Some(finding) = self.capability.take() {
+            return DriverStep::Capability(finding);
+        }
         self.transfer_ready = false;
         let step = match self.try_step(demand) {
             Ok(step) => step,
             Err(error) if error.code == BrowserErrorCode::Cancelled => DriverStep::Stopped,
-            Err(error) => DriverStep::Failed(error),
+            Err(mut error) => {
+                error.omissions = self.omissions;
+                DriverStep::Failed(error)
+            }
         };
         match &step {
             DriverStep::Batch(_) => self.transfer_ready = true,
@@ -471,9 +569,6 @@ impl State {
         }
         if demand.entries == 0 || self.batches >= self.slice.limits.batches {
             return Err(limit(BrowserLimitReason::Entries));
-        }
-        if (self.clock)() >= demand.backpressure_deadline {
-            return Err(limit(BrowserLimitReason::Backpressure));
         }
         let available = self.slice.limits.entries.saturating_sub(self.cost.entries) as usize;
         let row_bytes = std::mem::size_of::<NativeEntry>() + MAX_LOCAL_NAME_BYTES;
@@ -522,6 +617,7 @@ impl State {
                 BrowserLimitReason::Entries
             }));
         }
+        let before = self.omissions;
         let mut entries = Vec::with_capacity(count);
         self.cost.decoded_bytes += (entries.capacity() * std::mem::size_of::<NativeEntry>()) as u64;
         while entries.len() < count
@@ -541,9 +637,18 @@ impl State {
             scope: NativeScope::Directory,
             evidence,
             basis: CompletenessBasis::ServerReported,
-            omissions: self.omissions,
-            directory: DirectoryObservation::Unchanged,
-            ownership: Box::new(payment),
+            omissions: OmissionCounts {
+                unrepresentable: self.omissions.unrepresentable - before.unrepresentable,
+                client_skipped: self.omissions.client_skipped - before.client_skipped,
+                ..OmissionCounts::default()
+            },
+            directory: if self.directory.traits.identity.value == Some(CrossOperationIdentity::None)
+            {
+                DirectoryObservation::NotObservable
+            } else {
+                DirectoryObservation::Unchanged
+            },
+            ownership: Box::new(budget::OutputOwner::new(payment, self.outputs.clone())),
         }))
     }
 
@@ -608,7 +713,7 @@ impl State {
                 .probes()
                 .len();
             self.findings = vec![ProbeFinding::Indeterminate { failure: None }; count];
-            let start = (self.clock)();
+            let start = self.clock.now();
             let mut complete = false;
             let mut last = None;
             while self.scanned < self.limits.probe_entries
@@ -683,6 +788,7 @@ impl State {
             evidence.interval.start = start;
             self.probe_evidence = Some(evidence);
         }
+        self.authority.admit_retained_delivery(&self.slice)?;
         let probes = self
             .probes
             .as_ref()
@@ -693,6 +799,10 @@ impl State {
                 completed: probes.len(),
             });
         }
+        let ownership = self.budget.reserve(LiveResources {
+            bytes: self.limits.probes.per_operation.bytes as u64,
+            ..LiveResources::default()
+        })?;
         let probe = probes[self.probe_index].clone();
         let finding = std::mem::replace(
             &mut self.findings[self.probe_index],
@@ -704,11 +814,14 @@ impl State {
             .clone()
             .ok_or_else(|| fail(BrowserErrorCode::Protocol))?;
         evidence.entry_generation = Some(probe.expected_observation);
-        Ok(DriverStep::Probe(NameBindingProbeResult {
-            probe,
-            evidence,
-            finding,
-        }))
+        Ok(DriverStep::Probe {
+            result: NameBindingProbeResult {
+                probe,
+                evidence,
+                finding,
+            },
+            ownership: Box::new(budget::OutputOwner::new(ownership, self.outputs.clone())),
+        })
     }
 
     fn finish(mut self, reason: FinishReason) -> Finished {
@@ -734,6 +847,7 @@ impl State {
                 directory: Arc::clone(&self.directory),
                 query: self.slice.query.clone(),
                 pass: self.slice.pass,
+                capability_epoch: self.slice.capability_epoch,
                 scanned: self.scanned,
                 started: self.started,
                 omissions: self.omissions,
@@ -741,29 +855,24 @@ impl State {
         } else {
             None
         };
-        if self.stream.is_some() {
-            let ticket = self
-                .authority
-                .admit_cleanup(self.slice.id, CleanupAction::CloseOwnedHandle);
-            drop(self.stream.take());
-            self.cost.cleanup_calls += 1;
-            if let Ok(ticket) = ticket {
-                let cost = WorkCost {
-                    cleanup_calls: 1,
-                    ..WorkCost::default()
-                };
-                let _ = self.authority.complete_cleanup(ticket, cost);
-            }
-        }
-        let live = continuation
+        drop(self.stream.take());
+        let remaining = combine_owners(
+            continuation.as_ref().map(|c| {
+                Box::new(budget::PaymentWatch(Arc::downgrade(&c.stream._payment)))
+                    as Box<dyn RetainedOwnership>
+            }),
+            (self.outputs.live_resources().bytes > 0)
+                .then(|| Box::new(self.outputs.clone()) as Box<dyn RetainedOwnership>),
+        );
+        let live = remaining
             .as_ref()
-            .map_or_else(LiveResources::default, |c| {
-                c.stream._payment.live_resources()
-            });
+            .map_or(LiveResources::default(), |owner| owner.live_resources());
         let facts = SettlementFacts {
+            omissions: self.omissions,
+            capability: None,
             enumeration: self.end,
             projection: ProjectionSettlement::Pending,
-            resources: if continuation.is_some() {
+            resources: if remaining.is_some() {
                 ResourceSettlement::TransferredToObservation
             } else {
                 ResourceSettlement::Released
@@ -773,6 +882,7 @@ impl State {
         };
         Finished {
             facts,
+            remaining,
             continuation,
             reservations: self.reservations,
         }

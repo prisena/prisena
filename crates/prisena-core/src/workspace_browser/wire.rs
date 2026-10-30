@@ -14,7 +14,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub const BROWSER_WIRE_VERSION: u32 = 1;
+pub const BROWSER_WIRE_VERSION: u32 = 2;
 pub const MAX_BROWSER_SEQUENCE: u64 = (1 << 53) - 1;
 pub const MAX_BROWSER_REFERENCE_BYTES: usize = 128;
 pub const MAX_BROWSER_RAW_NAME_BYTES: usize = 4_096;
@@ -30,7 +30,7 @@ pub const MAX_BROWSER_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
 // JSON Schema uses ECMAScript regexes without multiline mode: $ already
 // anchors the input end. Keep the redundant assertion explicit; it is not a
 // workaround for trailing-newline matching in this mode.
-const REFERENCE_PATTERN: &str = r"^[A-Za-z0-9_-]+$(?![\s\S])";
+pub const REFERENCE_PATTERN: &str = r"^[A-Za-z0-9_-]+$(?![\s\S])";
 const HEX_PATTERN: &str = r"^(?:[0-9a-f]{2})+$(?![\s\S])";
 
 macro_rules! reference {
@@ -226,6 +226,18 @@ pub enum BrowserQualificationState {
     Disallowed,
 }
 
+/// Bounded user-facing causes. Protocol replies/details stay native; the UI
+/// renders only its storageBrowser i18n catalog for these values.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserQualificationReason {
+    MachineListingUnavailable,
+    DirectoryBucketNotQualified,
+    RsaHostKeyNotQualified,
+    CompatibleEndpointConsistencyUnknown,
+    TlsListingNotQualified,
+}
+
 /// Four independent observations; one success cannot fill the other axes.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -234,6 +246,8 @@ pub struct BrowserQualification {
     pub server: BrowserQualificationState,
     pub configuration: BrowserQualificationState,
     pub application: BrowserQualificationState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<BrowserQualificationReason>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -406,6 +420,8 @@ pub struct BrowserIssue {
     /// Sanitized explanation; never a raw provider error, path or credential.
     #[schemars(length(min = 1, max = "MAX_BROWSER_TEXT_BYTES"))]
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qualification_reason: Option<BrowserQualificationReason>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -499,6 +515,8 @@ pub enum BrowserRelocation {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserNavigation {
     pub mode: BrowserProjectionMode,
+    /// How to relocate AFTER an anchor is reclaimed. AtAnchor then returns
+    /// AnchorEvicted { relocation }; it never silently substitutes a window.
     pub relocation: BrowserRelocation,
     pub comparator: BrowserComparator,
     pub capability_epoch: u64,
@@ -506,6 +524,8 @@ pub struct BrowserNavigation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<BrowserViewCursor>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// An earlier window reachable NOW (resident or retrievable), including
+    /// retainedOnly. This is independent of relocation after its eviction.
     pub anchor: Option<BrowserProjectionAnchor>,
 }
 
@@ -534,6 +554,8 @@ pub enum BrowserDirectoryRef {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BrowserInterest {
+    /// The only explicit operation. WP7 derives it from a native gesture
+    /// command, never from restored/rendered WebView interest, and rate-limits it.
     ForegroundDirect,
     VisibleDirectory,
     ExpandedDirectory,
@@ -709,12 +731,15 @@ pub struct BrowserResetRequest {
     #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub request_sequence: u64,
     pub view: BrowserViewRef,
-    /// Zero means no view has yet been applied; all other sequences start at one.
+    /// Diagnostic only, checked <= last_sent; never an ACK or a patch base.
+    /// Last actually applied event/view in this epoch, otherwise zero.
     #[schemars(range(max = "MAX_BROWSER_SEQUENCE"))]
     pub last_applied_sequence: u64,
     pub reason: BrowserResetReason,
     /// Echo a native ResetRequired latch when one was delivered; a gap can
-    /// also initiate reset. Reset replaces a window, not the EnumerationPass.
+    /// also initiate reset. SnapshotAborted/SequenceGap without an id satisfy
+    /// the same lease/epoch latch. Reset replaces a window, not the Pass, and
+    /// starts a new epoch with Complete/Begin, never Status or Patch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reset_id: Option<BrowserResetId>,
 }
@@ -758,6 +783,8 @@ pub enum BrowserCommandRefusal {
 /// it through the invoking command's local promise/correlation, without moving
 /// its acknowledged sequence. Native rejects it before the replay ledger or
 /// high-water mark changes. Do not round, clamp or stringify the unsafe value.
+/// Delivered as the command return value, never on the event Channel. WP7
+/// must deliver it before the first event for that lease.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum BrowserCommandReceipt {
@@ -849,6 +876,7 @@ pub struct BrowserViewVersion {
 /// status. None is allowed only before any view has committed. End atomically
 /// replaces content and status; later Status must name End (or a later Patch)
 /// and have a later event sequence. A delayed old-view Status is refused.
+/// No committed view means no ACK boundary; first snapshot never waits for it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserStatus {
@@ -879,7 +907,8 @@ pub enum BrowserSnapshot {
         #[schemars(range(max = "MAX_BROWSER_SNAPSHOT_ROWS"))]
         total_rows: u32,
         #[schemars(range(max = "MAX_BROWSER_SNAPSHOT_BYTES"))]
-        /// Sum of UTF-8 encoded Chunk event envelopes, excluding Begin/End.
+        /// Sum of compact serde_json UTF-8 Chunk event envelopes, excluding Begin/End.
+        /// WP7 Channel delivery must use that same encoding.
         /// The receiver checks the exact total alongside rows/chunk ordinals.
         total_encoded_bytes: u64,
         #[schemars(range(min = 1, max = "MAX_BROWSER_SNAPSHOT_ROWS"))]
@@ -889,6 +918,7 @@ pub enum BrowserSnapshot {
     #[serde(rename_all = "camelCase")]
     Chunk {
         snapshot_id: BrowserSnapshotId,
+        /// Continuous ordinals 0..chunks-1, each delivered exactly once.
         ordinal: u32,
         #[schemars(length(max = "MAX_BROWSER_EVENT_ROWS"))]
         entries: Vec<BrowserEntry>,
@@ -938,7 +968,8 @@ pub enum BrowserEventBody {
 
 /// Every event, including every snapshot segment, has this same envelope.
 /// Sequence is monotonic within the epoch, starts at 1, and never wraps.
-/// A reset starts a fresh epoch. No protocol checkpoints travel here.
+/// A reset starts a fresh epoch with Complete/Begin, including observe updates.
+/// No protocol checkpoints travel here.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserEvent {

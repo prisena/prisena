@@ -148,6 +148,7 @@ impl ChangeHintSource for SimHintSource {
     ) -> PreparationResult<SimHintSubscription> {
         let failed = |failure| {
             Err(Box::new(PreparationFailure {
+                directory_observation: None,
                 operation: request.watch,
                 binding: None,
                 failure,
@@ -519,6 +520,8 @@ impl ChangeHintSubscription for SimHintSubscription {
         Settlement {
             operation: self.request.watch,
             facts: SettlementFacts {
+                omissions: Default::default(),
+                capability: None,
                 enumeration: None,
                 projection: ProjectionSettlement::Pending,
                 resources: ResourceSettlement::Released,

@@ -6,6 +6,22 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Adopt Storage Browser CR-1 v2: core-owned bindings, epochs and settlement,
+  shared physical-request delivery fences, clock/cleanup budgets, owned probes,
+  cumulative omissions, generated wire constants and qualification copy.
+  Refused deliveries restart their Pass; idle runners stop without polling;
+  identity, ManualOnly discovery and complete capability refresh are enforced.
+  Pay leases incrementally outside Pass accounts, preserving 256 directories
+  per Root, 500-row delivery and reachable resident baselines; align snapshot,
+  reset and quarantine limits with separate minute-level credential throttling.
+  Driver fixes bound FTPS batches, preserve SFTP tickets and late-byte charges,
+  qualify S3 connection-time accounting, route HDFS directories through one Root
+  Driver, learn Local cross-volume traits and run every Driver under its
+  proposed_v1 effective limits; the frontend refuses Status as a new epoch's
+  opening event. D8 values await owner review under ADR-0238, protocols retain
+  self-implemented Drivers, and application integration/native acceptance remain
+  separate.
+
 - Enable all nine current format plugins by default in the native development
   launcher (`bun run dev`, `npm run dev` and `./run-dev.sh`) through
   `all-formats-development.json`, with Query, Parquet Generate and development

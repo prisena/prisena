@@ -180,6 +180,12 @@ impl FtpError {
 
     pub(crate) fn browser_failure(&self) -> BrowserFailure {
         BrowserFailure {
+qualification_reason: match self.detail {
+    FtpDetail::MachineListingNotAdvertised | FtpDetail::Reply { step: FtpStep::Preliminary, code: 500 | 502 | 504 } => Some(crate::workspace_browser::wire::BrowserQualificationReason::MachineListingUnavailable),
+    FtpDetail::Reply { step: FtpStep::AuthTls | FtpStep::Pbsz | FtpStep::Prot, code: 500..=599 } => Some(crate::workspace_browser::wire::BrowserQualificationReason::TlsListingNotQualified),
+    _ => None,
+},
+omissions: Default::default(),
             code: self.code,
             limiting_axis: self.axis,
         }
@@ -220,6 +226,12 @@ impl FtpError {
 /// await explicit trust repair; other TLS failures are protocol errors; a
 /// transport failure is endpoint unavailability.
 pub(crate) fn tls_failure(step: FtpStep, error: &io::Error) -> FtpError {
+    if error
+        .get_ref()
+        .is_some_and(|e| e.is::<super::network::NetworkLimit>())
+    {
+        return FtpError::limit(BrowserLimitReason::ProtocolInput);
+    }
     match error
         .get_ref()
         .and_then(|inner| inner.downcast_ref::<rustls::Error>())

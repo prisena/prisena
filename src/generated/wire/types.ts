@@ -21,7 +21,7 @@ export type BrowserAdvanceIntent = ({
 });
 export type BrowserCalibrationMode = ("explicitAndManualOnly" | "budgetedWhileActivated");
 /**
- * All control commands use the same finite replay window and immediate receipt. Acceptance queues work; it does not claim that I/O has finished. SequenceExhausted has NO numeric echo: an unsafe request sequence cannot enter an output bounded to JavaScript's safe integers. The frontend resolves it through the invoking command's local promise/correlation, without moving its acknowledged sequence. Native rejects it before the replay ledger or high-water mark changes. Do not round, clamp or stringify the unsafe value.
+ * All control commands use the same finite replay window and immediate receipt. Acceptance queues work; it does not claim that I/O has finished. SequenceExhausted has NO numeric echo: an unsafe request sequence cannot enter an output bounded to JavaScript's safe integers. The frontend resolves it through the invoking command's local promise/correlation, without moving its acknowledged sequence. Native rejects it before the replay ledger or high-water mark changes. Do not round, clamp or stringify the unsafe value. Delivered as the command return value, never on the event Channel. WP7 must deliver it before the first event for that lease.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "BrowserCommandReceipt".
@@ -151,7 +151,7 @@ export type BrowserFreshnessState = ({
     readonly issue: BrowserIssue;
     readonly kind: "paused";
 });
-export type BrowserInterest = ("foregroundDirect" | "visibleDirectory" | "expandedDirectory" | "backgroundCalibration" | "backgroundRecognition");
+export type BrowserInterest = (("visibleDirectory" | "expandedDirectory" | "backgroundCalibration" | "backgroundRecognition") | "foregroundDirect");
 export type BrowserLeaseAcquisition = ("noCredential" | "mountedRootGeneration" | "freshPerOperation");
 export type BrowserLeaseId = string;
 export type BrowserLimitReason = ("entries" | "bytes" | "deadline" | "requests" | "residentCapacity" | "pinCapacity" | "directoryCapacity" | "protocolInput" | "unrepresentableEntries" | "serverTruncation" | "continuationLost" | "backpressure" | "authorization" | "resourceCapacity" | "quarantineCapacity" | "repeatedNoProgress" | "cancelled" | "sourceFailure");
@@ -185,6 +185,13 @@ export type BrowserProgress = ({
 });
 export type BrowserProjectionAnchor = string;
 export type BrowserProjectionMode = ("residentWindow" | "quotaIndex");
+/**
+ * Bounded user-facing causes. Protocol replies/details stay native; the UI renders only its storageBrowser i18n catalog for these values.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserQualificationReason".
+ */
+export type BrowserQualificationReason = ("machineListingUnavailable" | "directoryBucketNotQualified" | "rsaHostKeyNotQualified" | "compatibleEndpointConsistencyUnknown" | "tlsListingNotQualified");
 export type BrowserQualificationState = ("supported" | "unknown" | "unsupported" | "notQualified" | "disallowed");
 export type BrowserRangeSelection = ({
     readonly anchor: BrowserProjectionAnchor;
@@ -275,7 +282,7 @@ export type BrowserSnapshot = ({
     readonly snapshotId: BrowserSnapshotId;
     readonly status: BrowserViewStatus;
     /**
-     * Sum of UTF-8 encoded Chunk event envelopes, excluding Begin/End. The receiver checks the exact total alongside rows/chunk ordinals.
+     * Sum of compact serde_json UTF-8 Chunk event envelopes, excluding Begin/End. WP7 Channel delivery must use that same encoding. The receiver checks the exact total alongside rows/chunk ordinals.
      */
     readonly totalEncodedBytes: number;
     readonly totalRows: number;
@@ -285,6 +292,9 @@ export type BrowserSnapshot = ({
      */
     readonly entries: readonly BrowserEntry[];
     readonly kind: "chunk";
+    /**
+     * Continuous ordinals 0..chunks-1, each delivered exactly once.
+     */
     readonly ordinal: number;
     readonly snapshotId: BrowserSnapshotId;
 } | {
@@ -2339,7 +2349,7 @@ export interface BrowserEntry {
     readonly size?: number;
 }
 /**
- * Every event, including every snapshot segment, has this same envelope. Sequence is monotonic within the epoch, starts at 1, and never wraps. A reset starts a fresh epoch. No protocol checkpoints travel here.
+ * Every event, including every snapshot segment, has this same envelope. Sequence is monotonic within the epoch, starts at 1, and never wraps. A reset starts a fresh epoch with Complete/Begin, including observe updates. No protocol checkpoints travel here.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "BrowserEvent".
@@ -2369,6 +2379,7 @@ export interface BrowserIssue {
      * Sanitized explanation; never a raw provider error, path or credential.
      */
     readonly message: string;
+    readonly qualificationReason?: BrowserQualificationReason;
     readonly recovery: BrowserRecovery;
 }
 export interface BrowserKeyBoundary {
@@ -2424,12 +2435,18 @@ export interface BrowserName {
     readonly rawHex: string;
 }
 export interface BrowserNavigation {
+    /**
+     * An earlier window reachable NOW (resident or retrievable), including retainedOnly. This is independent of relocation after its eviction.
+     */
     readonly anchor?: BrowserProjectionAnchor;
     readonly capabilityEpoch: number;
     readonly comparator: BrowserComparator;
     readonly mode: BrowserProjectionMode;
     readonly next?: BrowserViewCursor;
     readonly qualification: BrowserQualification;
+    /**
+     * How to relocate AFTER an anchor is reclaimed. AtAnchor then returns AnchorEvicted { relocation }; it never silently substitutes a window.
+     */
     readonly relocation: BrowserRelocation;
 }
 export interface BrowserObserveRequest {
@@ -2497,6 +2514,7 @@ export interface BrowserQualification {
     readonly application: BrowserQualificationState;
     readonly client: BrowserQualificationState;
     readonly configuration: BrowserQualificationState;
+    readonly reason?: BrowserQualificationReason;
     readonly server: BrowserQualificationState;
 }
 export interface BrowserQuery {
@@ -2516,13 +2534,13 @@ export interface BrowserRemoval {
 }
 export interface BrowserResetRequest {
     /**
-     * Zero means no view has yet been applied; all other sequences start at one.
+     * Diagnostic only, checked <= last_sent; never an ACK or a patch base. Last actually applied event/view in this epoch, otherwise zero.
      */
     readonly lastAppliedSequence: number;
     readonly reason: BrowserResetReason;
     readonly requestSequence: number;
     /**
-     * Echo a native ResetRequired latch when one was delivered; a gap can also initiate reset. Reset replaces a window, not the EnumerationPass.
+     * Echo a native ResetRequired latch when one was delivered; a gap can also initiate reset. SnapshotAborted/SequenceGap without an id satisfy the same lease/epoch latch. Reset replaces a window, not the Pass, and starts a new epoch with Complete/Begin, never Status or Patch.
      */
     readonly resetId?: BrowserResetId;
     readonly view: BrowserViewRef;
@@ -2539,7 +2557,7 @@ export interface BrowserSnapshotWindow {
     readonly status: BrowserViewStatus;
 }
 /**
- * A standalone Status describes exactly the committed content named here. During a segmented snapshot it may update only the old retained view, even if a reset has begun a new event epoch. It cannot mutate staged snapshot status. None is allowed only before any view has committed. End atomically replaces content and status; later Status must name End (or a later Patch) and have a later event sequence. A delayed old-view Status is refused.
+ * A standalone Status describes exactly the committed content named here. During a segmented snapshot it may update only the old retained view, even if a reset has begun a new event epoch. It cannot mutate staged snapshot status. None is allowed only before any view has committed. End atomically replaces content and status; later Status must name End (or a later Patch) and have a later event sequence. A delayed old-view Status is refused. No committed view means no ACK boundary; first snapshot never waits for it.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "BrowserStatus".
