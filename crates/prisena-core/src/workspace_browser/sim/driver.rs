@@ -21,9 +21,10 @@
 //! is still running. Where a real adapter's mapping is still open (special
 //! HDFS returns, stream ticket granularity) the comments name the choice made.
 
+use crate::workspace_browser::contract::{BoundedLocator, LocatorLimits, Settlement};
+
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
-use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,19 +34,19 @@ use crate::workspace_browser::contract::{
     CleanupLimits, CleanupTicket, CompletenessBasis, CompletionDecision, CrossOperationIdentity,
     DirectoryBinding, DirectoryBindingEpoch, DirectoryObservation, DispatchTicket,
     DriverSettlement, DriverStep, EnumerationEndEvidence, EnumerationStart, FinishReason,
-    Generation, HandleIncarnation, LiveResources, MountAuthorityEpoch, NameBindingProbe,
-    NameBindingProbeBatch, NameBindingProbeResult, NamespaceDriver, NamespaceOperation,
-    NamespaceWork, NativeBatch, NativeEntry, NativeObjectIdentity, NativeOwner, NativeScope,
-    ObservationEvidence, ObservationInterval, OmissionCounts, OperationAuthority, OperationId,
-    OperationPurpose, OperationSlice, PageConsistency, PolicyEpoch, PreparationFailure,
-    PreparationRequest, PreparationResult, Prepared, PreparedOperation, ProbeFinding, ProbeKind,
-    ProjectionSettlement, RawKey, RawName, RequestIntent, RequestOutcome, ResourceSettlement,
-    RetainedOwnership, SettlementFacts, SliceLimits, SourceTraits, StopHandle, StopReason, Tick,
-    WorkCost, validate_hdfs_begin,
+    Generation, HandleIncarnation, LiveResources, NameBindingProbe, NameBindingProbeBatch,
+    NameBindingProbeResult, NamespaceDriver, NamespaceOperation, NamespaceWork, NativeBatch,
+    NativeEntry, NativeObjectIdentity, NativeOwner, NativeScope, ObservationEvidence,
+    ObservationInterval, OmissionCounts, OperationAuthority, OperationId, OperationPurpose,
+    OperationSlice, PageConsistency, PolicyEpoch, PreparationFailure, PreparationRequest,
+    PreparationResult, Prepared, PreparedOperation, ProbeFinding, ProbeKind, ProjectionSettlement,
+    RawKey, RawName, RequestIntent, RequestOutcome, ResourceSettlement, RetainedOwnership,
+    SettlementFacts, SliceLimits, SourceTraits, StopHandle, StopReason, Tick, WorkCost,
+    validate_hdfs_begin,
 };
 use crate::workspace_browser::wire::{
     BrowserEntryKind, BrowserErrorCode, BrowserInterest, BrowserLimitReason, BrowserModifiedTime,
-    BrowserQuery, BrowserRootId, BrowserSort, MAX_BROWSER_RAW_NAME_BYTES,
+    BrowserQuery, BrowserSort, MAX_BROWSER_RAW_NAME_BYTES,
 };
 
 use super::authority::{add_cost, limited, sim_failure};
@@ -57,36 +58,30 @@ use super::namespace::{ObjectId, OrderKey, Resolution, SimEntry, SimNamespace, S
 use super::profile::{ReplyOrder, SimMechanics, SimSourceProfile, StreamEnd};
 use super::rng::SimRng;
 
-/// Sim-private native locator: length-prefixed raw components. The contract
-/// has no Driver-owned child-locator rule yet; see `SimDriver::child_binding`.
+/// Native slash-separated bytes, using the same bounded child seam as Drivers.
 pub(crate) fn encode_locator(path: &[Vec<u8>]) -> Vec<u8> {
-    let mut locator = Vec::new();
-    for component in path {
-        locator.extend_from_slice(&(component.len() as u32).to_be_bytes());
-        locator.extend_from_slice(component);
-    }
-    locator
+    path.join(&b'/')
 }
-
 pub(crate) fn decode_locator(locator: &[u8]) -> Option<SimPath> {
-    let mut path = Vec::new();
-    let mut rest = locator;
-    while !rest.is_empty() {
-        let (length, tail) = rest.split_first_chunk::<4>()?;
-        let length = u32::from_be_bytes(*length) as usize;
-        if length == 0 || tail.len() < length {
-            return None;
-        }
-        path.push(tail[..length].to_vec());
-        rest = &tail[length..];
+    if locator.is_empty() {
+        return Some(vec![]);
     }
-    Some(path)
+    let parts = locator.split(|b| *b == b'/');
+    if parts
+        .clone()
+        .any(|p| p.is_empty() || matches!(p, b"." | b"..") || p.contains(&0))
+    {
+        return None;
+    }
+    Some(parts.map(<[u8]>::to_vec).collect())
 }
 
 /// Generous fixture limits, not D8 values: large enough that the source's
 /// own behavior, rather than the Slice, ends ordinary self-check runs.
 pub(crate) fn sim_slice_limits() -> SliceLimits {
     SliceLimits {
+        connect: std::time::Duration::from_secs(5),
+        handshake_input_bytes: 8 * 1024 * 1024,
         logical_requests: 1_000_000,
         physical_attempts: 1_000_000,
         batches: 1_000_000,
@@ -109,11 +104,11 @@ pub(crate) fn sim_cleanup_limits() -> CleanupLimits {
 
 /// Native batch demand for tests: `entries` rows, generous bytes, and a
 /// backpressure deadline `patience` after now.
-pub(crate) fn sim_demand(clock: &SimClock, entries: usize, patience: Duration) -> BatchDemand {
+pub(crate) fn sim_demand(_clock: &SimClock, entries: usize, patience: Duration) -> BatchDemand {
     BatchDemand {
         entries,
         retained_bytes: 1 << 30,
-        backpressure_deadline: clock.after(patience).unwrap_or_else(|| clock.now()),
+        backpressure_budget: patience,
     }
 }
 
@@ -141,7 +136,9 @@ fn observation_failure(observation: &DirectoryObservation) -> BrowserFailure {
         | DirectoryObservation::ReplacedByNonDirectory => BrowserErrorCode::NotFound,
         DirectoryObservation::RefusedPath => BrowserErrorCode::UnsupportedPath,
         DirectoryObservation::IdentityChanged { .. } => BrowserErrorCode::ContinuationInvalid,
-        DirectoryObservation::Unchanged => BrowserErrorCode::Protocol,
+        DirectoryObservation::Unchanged | DirectoryObservation::NotObservable => {
+            BrowserErrorCode::Protocol
+        }
     })
 }
 
@@ -184,6 +181,9 @@ impl SimStop {
 }
 
 impl StopHandle for SimStop {
+    fn reason(&self) -> Option<StopReason> {
+        self.requested()
+    }
     fn request_stop(&self, reason: StopReason) {
         lock(&self.inner.reason).get_or_insert(reason);
         self.inner.clock.pulse();
@@ -324,7 +324,6 @@ pub(crate) struct SimDriver {
     env: SimEnv,
     namespace: SimNamespace,
     profile: Arc<SimSourceProfile>,
-    identities: Arc<Mutex<HashMap<u64, ObjectId>>>,
     channels: Arc<Mutex<u32>>,
     handles: Arc<AtomicU64>,
     materials: AtomicU64,
@@ -337,7 +336,6 @@ impl SimDriver {
             env: env.clone(),
             namespace: namespace.clone(),
             profile: Arc::new(profile),
-            identities: Arc::new(Mutex::new(HashMap::new())),
             channels: Arc::new(Mutex::new(channels)),
             handles: Arc::new(AtomicU64::new(0)),
             materials: AtomicU64::new(0),
@@ -361,58 +359,6 @@ impl SimDriver {
         *lock(&self.channels)
     }
 
-    /// A fresh binding of `path` (the Root when empty) under a new epoch.
-    pub(crate) fn binding(
-        &self,
-        owner: NativeOwner,
-        root: &str,
-        path: &[Vec<u8>],
-    ) -> DirectoryBinding {
-        DirectoryBinding {
-            owner,
-            root: BrowserRootId(root.into()),
-            mount_epoch: MountAuthorityEpoch(1),
-            directory_epoch: self.env.next_directory_epoch(),
-            locator: encode_locator(path),
-        }
-    }
-
-    /// A child binding minted from a listed entry. The contract's
-    /// `DirectoryBinding` carries no expected identity, so this also records
-    /// the entry's native identity for the new epoch; a replacement before the
-    /// child's first listing is then still detected (Local/HDFS only). This
-    /// sim-only shape stands in for CR-1/CR-2; the epoch would come from the
-    /// core's process-wide registry, not from a Driver.
-    pub(crate) fn child_binding(
-        &self,
-        parent: &DirectoryBinding,
-        entry: &NativeEntry,
-    ) -> Option<DirectoryBinding> {
-        if !matches!(
-            entry.kind,
-            BrowserEntryKind::Directory | BrowserEntryKind::Prefix
-        ) {
-            return None;
-        }
-        let mut path = decode_locator(&parent.locator)?;
-        path.push(entry.key.name.bytes().to_vec());
-        let binding = DirectoryBinding {
-            directory_epoch: self.env.next_directory_epoch(),
-            locator: encode_locator(&path),
-            ..parent.clone()
-        };
-        let object = match &entry.identity {
-            Some(NativeObjectIdentity::Local { inode, .. }) => NonZeroU64::new(*inode),
-            Some(NativeObjectIdentity::Hdfs { file_id }) => Some(*file_id),
-            _ => None,
-        };
-        if let Some(object) = object {
-            lock(&self.identities).insert(binding.directory_epoch.get(), ObjectId(object));
-        }
-        Some(binding)
-    }
-
-    /// A preparation request with fixture limits for `binding`.
     pub(crate) fn request(
         &self,
         binding: &DirectoryBinding,
@@ -557,6 +503,7 @@ fn preparation_failure(
     retained: Option<Box<dyn RetainedOwnership>>,
 ) -> Box<PreparationFailure> {
     Box::new(PreparationFailure {
+        directory_observation: None,
         operation: request.id,
         binding: request.binding.clone(),
         failure,
@@ -671,6 +618,31 @@ impl NamespaceDriver for SimDriver {
     type Continuation = SimContinuation;
     type Operation = SimOperation;
 
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        if !matches!(
+            entry.kind,
+            BrowserEntryKind::Directory | BrowserEntryKind::Prefix
+        ) || entry.key.name.bytes().contains(&b'/')
+            || entry.key.name.bytes().contains(&0)
+        {
+            return Err(sim_failure(BrowserErrorCode::UnsupportedPath));
+        }
+        BoundedLocator::joined(
+            &parent.locator,
+            if parent.locator.is_empty() { b"" } else { b"/" },
+            entry.key.name.bytes(),
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         let path = decode_locator(&directory.locator)
             .ok_or_else(|| sim_failure(BrowserErrorCode::UnsupportedPath))?;
@@ -942,7 +914,6 @@ impl NamespaceDriver for SimDriver {
             env: self.env.clone(),
             namespace: self.namespace.clone(),
             profile: Arc::clone(&self.profile),
-            identities: Arc::clone(&self.identities),
             handles: Arc::clone(&self.handles),
             slice,
             grant: Some(grant),
@@ -956,7 +927,9 @@ impl NamespaceDriver for SimDriver {
             cost: WorkCost::default(),
             terminal: false,
             misuse: 0,
-            last_demand: None,
+            idle_deadline: None,
+            stream_ticket: None,
+            stream_cost: WorkCost::default(),
             omissions: OmissionCounts::default(),
             hidden: 0,
             first_dispatch: None,
@@ -1071,7 +1044,6 @@ pub(crate) struct SimOperation {
     env: SimEnv,
     namespace: SimNamespace,
     profile: Arc<SimSourceProfile>,
-    identities: Arc<Mutex<HashMap<u64, ObjectId>>>,
     handles: Arc<AtomicU64>,
     slice: OperationSlice,
     grant: Option<SimGrant>,
@@ -1085,7 +1057,9 @@ pub(crate) struct SimOperation {
     cost: WorkCost,
     terminal: bool,
     misuse: u32,
-    last_demand: Option<BatchDemand>,
+    idle_deadline: Option<Tick>,
+    stream_ticket: Option<DispatchTicket>,
+    stream_cost: WorkCost,
     omissions: OmissionCounts,
     hidden: u64,
     first_dispatch: Option<Tick>,
@@ -1192,7 +1166,11 @@ impl SimOperation {
             action,
             scope,
             attempt,
-            requested_deadline: tick_after(now, self.profile.attempt_timeout).unwrap_or(now),
+            requested_deadline: if self.profile.mechanics == SimMechanics::Stream {
+                self.slice.deadline
+            } else {
+                tick_after(now, self.profile.attempt_timeout).unwrap_or(now)
+            },
             reserved_input_bytes: self.profile.page_entries as u64 * 256,
         };
         match self.authority.admit_request(&self.slice, intent) {
@@ -1266,7 +1244,7 @@ impl SimOperation {
         let Some(queued) = self.pending.pop_front() else {
             return DriverStep::Failed(sim_failure(BrowserErrorCode::Protocol));
         };
-        if !matches!(queued.step, DriverStep::Batch(_) | DriverStep::Probe(_)) {
+        if !matches!(queued.step, DriverStep::Batch(_) | DriverStep::Probe { .. }) {
             return queued.step;
         }
         let outcome = self.point(PointKind::Deliver, None, true).await;
@@ -1276,6 +1254,11 @@ impl SimOperation {
         if self.stopped() {
             self.pending.push_front(queued);
             return DriverStep::Stopped;
+        }
+        if let Some(ticket) = &self.stream_ticket
+            && let Err(refused) = self.authority.admit_delivery(ticket)
+        {
+            return self.stopped_or(refused.failure);
         }
         if queued.cursor.is_some() {
             self.delivered = queued.cursor;
@@ -1326,17 +1309,15 @@ impl SimOperation {
         if self.directory_identity(directory).is_none() {
             return Ok(directory);
         }
-        let epoch = self.slice.directory.directory_epoch.get();
-        let recorded = *lock(&self.identities).entry(epoch).or_insert(directory);
-        if recorded == directory {
-            return Ok(directory);
-        }
         match (
-            self.directory_identity(recorded),
+            &self.slice.directory.expected_identity,
             self.directory_identity(directory),
         ) {
-            (Some(previous), Some(current)) => {
-                Err(DirectoryObservation::IdentityChanged { previous, current })
+            (Some(previous), Some(current)) if *previous != current => {
+                Err(DirectoryObservation::IdentityChanged {
+                    previous: previous.clone(),
+                    current,
+                })
             }
             _ => Ok(directory),
         }
@@ -1421,7 +1402,11 @@ impl SimOperation {
             scope,
             evidence,
             omissions,
-            directory: DirectoryObservation::Unchanged,
+            directory: if self.profile.traits.identity.value == Some(CrossOperationIdentity::None) {
+                DirectoryObservation::NotObservable
+            } else {
+                DirectoryObservation::Unchanged
+            },
             ownership: Box::new(self.env.ledger().own(
                 "batch",
                 Some(self.slice.id),
@@ -1495,8 +1480,8 @@ impl SimOperation {
             && self.connection.is_some()
             && !self.server_done
             && self
-                .last_demand
-                .is_some_and(|demand| self.now() > demand.backpressure_deadline)
+                .idle_deadline
+                .is_some_and(|deadline| self.now() > deadline)
     }
 
     async fn step(&mut self, demand: BatchDemand) -> DriverStep {
@@ -2019,9 +2004,31 @@ impl SimOperation {
             source_bytes: 64,
             ..WorkCost::default()
         };
-        let evidence = match self.complete(ticket, result, cost) {
-            Ok(evidence) => evidence,
-            Err(failure) => return Err(Box::new(self.stopped_or(failure))),
+        let evidence = if result.is_ok() && observed.is_ok() {
+            if let Err(refused) = self.authority.admit_delivery(&ticket) {
+                let _ = self.complete(ticket, Err(refused.failure.clone()), cost);
+                return Err(Box::new(self.stopped_or(refused.failure)));
+            }
+            let evidence = ObservationEvidence {
+                interval: ObservationInterval {
+                    start: ticket.dispatched_at,
+                    end: self.now(),
+                },
+                native_sequence: crate::workspace_browser::contract::NativeObservationSequence(
+                    ticket.id.0,
+                ),
+                entry_generation: None,
+                directory_epoch: ticket.directory_epoch,
+                capability_epoch: ticket.capability_epoch,
+            };
+            self.stream_ticket = Some(ticket);
+            self.stream_cost = cost;
+            evidence
+        } else {
+            match self.complete(ticket, result, cost) {
+                Ok(evidence) => evidence,
+                Err(failure) => return Err(Box::new(self.stopped_or(failure))),
+            }
         };
         let directory = match observed {
             Ok(directory) => directory,
@@ -2084,6 +2091,16 @@ impl SimOperation {
         } else {
             self.profile.stream_end
         };
+        if let Some(ticket) = self.stream_ticket.take() {
+            let result = match end {
+                StreamEnd::Clean => Ok(()),
+                _ => Err(sim_failure(BrowserErrorCode::EndpointUnavailable)),
+            };
+            let cost = std::mem::take(&mut self.stream_cost);
+            if let Err(failure) = self.complete(ticket, result, cost) {
+                return self.stopped_or(failure);
+            }
+        }
         match end {
             StreamEnd::Clean => {
                 let basis = self.profile.end_basis(&self.slice.scope);
@@ -2105,20 +2122,34 @@ impl SimOperation {
         if self.stream.data_eof {
             return self.finish_stream().await;
         }
-        // Each chunk read is one admitted attempt with its own completion
-        // fence (sim choice; CR-3 leaves stream ticket granularity open).
-        let ticket = match self
-            .dispatch(AccessAction::Enumerate, NativeScope::Directory, 0)
-            .await
-        {
-            Ok(ticket) => ticket,
-            Err(step) => return *step,
-        };
-        let result = match self.await_reply(ticket.deadline).await {
+        if self.stream_ticket.is_none() {
+            match self
+                .dispatch(AccessAction::Enumerate, NativeScope::Directory, 0)
+                .await
+            {
+                Ok(ticket) => {
+                    self.stream_ticket = Some(ticket);
+                    self.stream_cost = WorkCost {
+                        logical_requests: 1,
+                        physical_attempts: 1,
+                        ..WorkCost::default()
+                    };
+                }
+                Err(step) => return *step,
+            }
+        }
+        let deadline = self
+            .stream_ticket
+            .as_ref()
+            .expect("admitted stream")
+            .deadline;
+        let result = match self.await_reply(deadline).await {
             ReplyOutcome::Arrived => Ok(()),
             ReplyOutcome::Failed(failure) => Err(failure),
-            // Nothing was read yet: the stream position is unchanged.
-            ReplyOutcome::Unanswered(hold) => return self.leave_unanswered(ticket, hold),
+            ReplyOutcome::Unanswered(hold) => {
+                let ticket = self.stream_ticket.take().expect("admitted stream");
+                return self.leave_unanswered(ticket, hold);
+            }
         };
         // The chunk is read when its reply arrives, so a stopped attempt
         // never consumes stream entries the core will not receive.
@@ -2137,15 +2168,25 @@ impl SimOperation {
             entries: count,
             ..WorkCost::default()
         };
-        let evidence = match self.complete(ticket, result, cost) {
-            Ok(evidence) => evidence,
-            Err(failure) => {
-                if self.stopped() {
-                    return DriverStep::Stopped;
-                }
-                self.connection_lost = true;
-                return DriverStep::Failed(failure);
-            }
+        add_cost(&mut self.stream_cost, cost);
+        let ticket = self.stream_ticket.as_ref().expect("admitted stream");
+        if let Err(failure) =
+            result.and_then(|()| self.authority.admit_delivery(ticket).map_err(|r| r.failure))
+        {
+            self.connection_lost = true;
+            return self.stopped_or(failure);
+        }
+        let evidence = ObservationEvidence {
+            interval: ObservationInterval {
+                start: ticket.dispatched_at,
+                end: self.now(),
+            },
+            native_sequence: crate::workspace_browser::contract::NativeObservationSequence(
+                ticket.id.0,
+            ),
+            entry_generation: None,
+            directory_epoch: ticket.directory_epoch,
+            capability_epoch: ticket.capability_epoch,
         };
         self.stream.data_eof = chunk.eof;
         if chunk.entries.is_empty() && chunk.eof {
@@ -2257,7 +2298,15 @@ impl SimOperation {
                     evidence,
                     finding,
                 };
-                self.queue(DriverStep::Probe(result), None);
+                let ownership = Box::new(self.env.ledger().own(
+                    "probe result",
+                    Some(self.slice.id),
+                    LiveResources {
+                        bytes: 1024 + result.probe.key.name.capacity() as u64,
+                        ..LiveResources::default()
+                    },
+                ));
+                self.queue(DriverStep::Probe { result, ownership }, None);
                 self.next_queued().await
             }
             Err(failure) => self.stopped_or(failure),
@@ -2459,8 +2508,16 @@ impl NamespaceOperation for SimOperation {
             self.misuse += 1;
             return DriverStep::Failed(sim_failure(BrowserErrorCode::Protocol));
         }
-        let step = self.step(demand).await;
-        self.last_demand = Some(demand);
+        let mut step = self.step(demand).await;
+        if let DriverStep::Failed(failure) = &mut step {
+            failure.omissions = self.omissions;
+        }
+        if matches!(&step, DriverStep::Batch(_)) {
+            self.idle_deadline = Some(crate::workspace_browser::policy::after(
+                self.now(),
+                demand.backpressure_budget,
+            ));
+        }
         if let DriverStep::End(evidence) = &step {
             self.end = Some(evidence.clone());
         }
@@ -2478,10 +2535,22 @@ impl NamespaceOperation for SimOperation {
 
     async fn finish(mut self, reason: FinishReason) -> DriverSettlement<SimContinuation> {
         let operation = self.slice.id;
+        if let Some(ticket) = self.stream_ticket.take() {
+            let cost = std::mem::take(&mut self.stream_cost);
+            let _ = self.complete(ticket, Err(sim_failure(BrowserErrorCode::Cancelled)), cost);
+        }
         self.drain().await;
         // Only an ended (delivered End) or failed listing has nothing to resume.
-        let resumable =
-            !matches!(reason, FinishReason::End | FinishReason::Failed(_)) && self.end.is_none();
+        let resumable = matches!(
+            reason,
+            FinishReason::Partial {
+                restart_required: false,
+                ..
+            }
+        ) && matches!(
+            self.stop.requested(),
+            None | Some(StopReason::Capacity | StopReason::Deadline)
+        ) && self.end.is_none();
         let mut continuation = None;
         let mut transferred = false;
         // Stuck work is quarantined first: the stream never moves to a
@@ -2560,6 +2629,8 @@ impl NamespaceOperation for SimOperation {
         let mut cost = self.preparation_cost;
         add_cost(&mut cost, self.cost);
         let facts = SettlementFacts {
+            omissions: self.omissions,
+            capability: None,
             enumeration: self.end.clone(),
             // Projection is the core's decision; the Driver cannot know it (CR-4).
             projection: ProjectionSettlement::Pending,
@@ -2567,8 +2638,7 @@ impl NamespaceOperation for SimOperation {
             live,
             cost,
         };
-        let mut settlement = self.authority.settle_operation(operation, facts);
-        settlement.remaining = quarantined;
+        let settlement = Settlement::unsettled(operation, facts, quarantined);
         DriverSettlement {
             settlement,
             continuation,

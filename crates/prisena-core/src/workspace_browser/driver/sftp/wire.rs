@@ -134,6 +134,8 @@ impl ProtocolLimits {
 
 fn limit(reason: BrowserLimitReason) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Limit,
         limiting_axis: Some(reason),
     }

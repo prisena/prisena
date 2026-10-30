@@ -6,6 +6,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Storage Browser CR-1 adopts the v2 shared contract: core-owned bindings, epochs and settlement; physical-request delivery fences, shared clock and cleanup budgets; owned probe results and cumulative omissions; generated wire constants and qualification copy. BrowserPolicy v1 numbers are runnable proposals pending owner review (ADR-0238); application integration and native acceptance remain separate.
+
+
 - Implement the unwired Storage Browser observation core (WP2): bounded resident
   identities/pins and evidence reconciliation, finite source-specific authority,
   independent owner/document receipts and ACK/reset delivery, shared budget

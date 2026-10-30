@@ -26,8 +26,8 @@ function rustConstant(name: string): number {
   return match[1].split("*").reduce((product, factor) => product * Number(factor.trim().replaceAll("_", "")), 1);
 }
 
-describe("the WebView's copies of the wire bounds (P2-8)", () => {
-  test("match the Rust constants they mirror", () => {
+describe("generated Storage Browser v2 wire bounds (CR-1)", () => {
+  test("match the Rust constants they are generated from", () => {
     expect(MAX_BROWSER_EVENT_BYTES).toBe(rustConstant("MAX_BROWSER_EVENT_BYTES"));
     expect(MAX_BROWSER_EVENT_ROWS).toBe(rustConstant("MAX_BROWSER_EVENT_ROWS"));
     expect(MAX_BROWSER_DISPLAY_NAME_BYTES).toBe(rustConstant("MAX_BROWSER_DISPLAY_NAME_BYTES"));
@@ -57,4 +57,13 @@ describe("the WebView's copies of the wire bounds (P2-8)", () => {
     expect(BROWSER_REFERENCE.test("a".repeat(MAX_BROWSER_REFERENCE_BYTES + 1))).toBe(false);
     for (const bad of ["", "a/b", "中", "a\n"]) expect(BROWSER_REFERENCE.test(bad)).toBe(false);
   });
+});
+
+test("CR-1 constants are exported through Rust schema metadata", () => {
+  const constants = schema("browser-event")["x-prisena-constants"] as Record<string, unknown>;
+  expect(constants.BROWSER_WIRE_VERSION).toBe(2);
+  expect(constants.MAX_BROWSER_EVENT_BYTES).toBe(MAX_BROWSER_EVENT_BYTES);
+  expect(constants.MAX_BROWSER_DISPLAY_NAME_BYTES).toBe(MAX_BROWSER_DISPLAY_NAME_BYTES);
+  expect(constants.REFERENCE_PATTERN).toBe(schema("browser-event").definitions.BrowserLeaseId.pattern);
+  expect(JSON.stringify(schema("browser-event"))).not.toContain('"expectedIdentity"');
 });

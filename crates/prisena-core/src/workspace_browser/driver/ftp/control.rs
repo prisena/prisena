@@ -8,6 +8,8 @@
 //! refused `AUTH TLS`. The data address always uses the authenticated control
 //! peer's IP: a PASV host is recorded, never dialled.
 
+use super::network::{MeteredTcp, Network};
+
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
@@ -27,8 +29,8 @@ use super::tls::TlsFacts;
 use super::{FtpCredentials, FtpsEndpoint, FtpsMode, PassivePolicy};
 use crate::workspace_browser::wire::{BrowserErrorCode, BrowserLimitReason};
 
-/// What one cleanup ticket may still spend: commands to send and reply bytes
-/// to read (the lesser of the Slice's remaining cleanup allowance and the
+/// What one cleanup ticket may still spend: protocol messages and bidirectional
+/// socket bytes (TLS records and automatic traffic included) (the lesser of the Slice's remaining cleanup allowance and the
 /// ticket's own).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct CleanupBudget {
@@ -93,7 +95,7 @@ pub(crate) struct PassiveFacts {
 }
 
 pub(crate) struct ControlSession {
-    io: TlsStream<TcpStream>,
+    io: TlsStream<MeteredTcp>,
     reader: ReplyReader,
     peer: SocketAddr,
     connector: TlsConnector,
@@ -101,6 +103,10 @@ pub(crate) struct ControlSession {
     limits: FtpProtocolLimits,
     pub(crate) facts: ControlFacts,
     reported_bytes: u64,
+    reported_traffic: u64,
+    network: Network,
+    cleanup: bool,
+    handshake_limit: u64,
     /// Bytes later reads may still take: the Slice's remaining source bytes
     /// while the operation runs, then the cleanup allowance.
     read_budget: u64,
@@ -181,6 +187,34 @@ impl ControlSession {
                 FtpDetail::CredentialNotRepresentable,
             ));
         }
+        let network = Network::new(read_budget);
+        let result = Self::establish_inner(
+            endpoint,
+            addresses,
+            config,
+            credentials,
+            limits,
+            read_budget,
+            guard,
+            record,
+            network.clone(),
+        )
+        .await;
+        record.source_bytes = network.received();
+        result
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn establish_inner(
+        endpoint: &FtpsEndpoint,
+        addresses: &[SocketAddr],
+        config: Arc<ClientConfig>,
+        credentials: FtpCredentials,
+        limits: &FtpProtocolLimits,
+        read_budget: u64,
+        guard: &Guard<'_>,
+        record: &mut EstablishRecord,
+        network: Network,
+    ) -> Result<Self, FtpError> {
         let mut budget = read_budget;
         let tcp = guard
             .run(
@@ -195,6 +229,7 @@ impl ControlSession {
         let peer = tcp
             .peer_addr()
             .map_err(|error| FtpError::io(FtpStep::Connect, &error))?;
+        let tcp = MeteredTcp::new(tcp, network.clone());
         let connector = TlsConnector::from(config);
         let mut facts = ControlFacts::default();
         let (io, reader) = match endpoint.mode {
@@ -278,7 +313,7 @@ impl ControlSession {
         };
         record.tls_established = true;
         facts.control_tls = TlsFacts::of(io.get_ref().1);
-        let reported_bytes = reader.bytes_read;
+        let reported_bytes = network.received();
         let mut session = Self {
             io,
             reader,
@@ -288,10 +323,15 @@ impl ControlSession {
             limits: limits.clone(),
             facts,
             reported_bytes,
+            reported_traffic: network.total(),
+            network,
+            cleanup: false,
+            handshake_limit: read_budget,
             read_budget: budget,
         };
         let result = session.login(credentials, guard, record).await;
         record.source_bytes += session.take_source_bytes();
+        session.reported_bytes = session.network.received();
         result.map(|()| session)
     }
 
@@ -338,17 +378,40 @@ impl ControlSession {
 
     pub(crate) fn set_read_budget(&mut self, budget: u64) {
         self.read_budget = budget;
+        if self.cleanup {
+            self.network.cleanup_budget(budget);
+        } else {
+            self.network
+                .input_limit(self.network.received().saturating_add(budget));
+        }
+    }
+    pub(crate) fn begin_cleanup(&mut self) {
+        self.cleanup = true;
+        self.reported_traffic = self.network.total();
+        self.network.cleanup_budget(0);
     }
 
     pub(crate) fn read_budget(&self) -> u64 {
-        self.read_budget
+        if self.cleanup {
+            self.network.cleanup_left()
+        } else {
+            self.read_budget
+        }
     }
 
     /// Bytes read from the peer since the previous call.
     pub(crate) fn take_source_bytes(&mut self) -> u64 {
-        let delta = self.reader.bytes_read - self.reported_bytes;
-        self.reported_bytes = self.reader.bytes_read;
-        delta
+        if self.cleanup {
+            let total = self.network.total();
+            let delta = total.saturating_sub(self.reported_traffic);
+            self.reported_traffic = total;
+            delta
+        } else {
+            let received = self.network.received();
+            let delta = received.saturating_sub(self.reported_bytes);
+            self.reported_bytes = received;
+            delta
+        }
     }
 
     pub(crate) fn peer(&self) -> SocketAddr {
@@ -357,8 +420,14 @@ impl ControlSession {
 
     /// The data handshake: same configuration (session cache) and name as
     /// the control connection, so the server can require resumption.
-    pub(crate) fn data_handshake(&self, tcp: TcpStream) -> Connect<TcpStream> {
-        self.connector.connect(self.tls_name.clone(), tcp)
+    pub(crate) fn data_handshake(&self, tcp: TcpStream) -> Connect<MeteredTcp> {
+        self.connector.connect(
+            self.tls_name.clone(),
+            MeteredTcp::new(
+                tcp,
+                Network::new(self.handshake_limit.min(self.read_budget)),
+            ),
+        )
     }
 
     pub(crate) async fn send(
@@ -495,17 +564,16 @@ impl ControlSession {
         budget: &mut CleanupBudget,
     ) -> (Option<u16>, u64) {
         let code = if budget.spend_call() {
-            self.read_budget = budget.bytes;
+            self.set_read_budget(budget.bytes);
             let code = match self.command(b"QUIT", guard, FtpStep::Quit).await {
                 Ok(reply) => Some(reply.code),
                 Err(_) => None,
             };
-            budget.bytes = self.read_budget;
+            budget.bytes = self.read_budget();
             code
         } else {
             None
         };
-        let bytes = self.take_source_bytes();
         let _ = guard
             .run(
                 FtpStep::Quit,
@@ -513,7 +581,7 @@ impl ControlSession {
                 self.io.shutdown(),
             )
             .await;
-        (code, bytes)
+        (code, self.take_source_bytes())
     }
 }
 

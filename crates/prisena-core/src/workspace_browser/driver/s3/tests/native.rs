@@ -242,7 +242,7 @@ async fn actual_lease_driver_rejects_revocation_after_fake_http_dispatch() {
         })
     ));
     assert_eq!(http.requests.lock().unwrap().len(), 1);
-    assert!(operation.diagnostics().cost.late_bytes > 0);
+    assert!(operation.accounting.cost.late_bytes > 0);
     assert_eq!(
         operation
             .finish(FinishReason::Stopped(StopReason::Revoked))
@@ -395,7 +395,7 @@ async fn native_http_content_length_refuses_oversized_body_before_reading_it() {
             ..
         })
     ));
-    assert_eq!(operation.diagnostics().cost.source_bytes, 0);
+    assert_eq!(operation.accounting.cost.source_bytes, 0);
     close.notify_one();
     server.await.unwrap();
 }

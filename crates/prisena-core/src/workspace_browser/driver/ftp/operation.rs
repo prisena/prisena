@@ -2,15 +2,16 @@
 //!
 //! ```text
 //! Ready ──next──► resolve host, control: TCP, TLS, PBSZ/PROT, USER/PASS, FEAT   (Authenticate)
-//!       └───────► EPSV/PASV, data connect, MLSD, 150 ∥ data TLS          (first window ticket)
-//! Streaming ─next─► bounded window ──► Batch                            (one ticket per window)
+//!       └───────► EPSV/PASV, data connect, MLSD, 150 ∥ data TLS          (one MLSD ticket)
+//! Streaming ─next─► bounded window ──► Batch                            (non-consuming delivery fence)
 //!            └────► data end + completion reply ──► End | Failed
 //!            └────► Slice entry/byte limit ──► Batch (entries within it) ──► Failed(Limit)
 //! stop / Slice wall ──► close data ──► Stopped | OperationExpired (nothing more is published)
 //! finish: ABOR + NOOP sentinel | sentinel | QUIT | retire ──► join resolver ──► settle
 //! ```
 //!
-//! Each published window is admitted and completed as its own dispatch.
+//! One MLSD dispatch spans all windows; intermediate delivery fences do not
+//! consume its ticket. The terminal result completes it once.
 //! Stop and the Slice wall are checked before every new dispatch, before
 //! lines that already arrived are parsed and again before a window is
 //! published, so no batch follows a stop, expiry or revocation. A window cut
@@ -19,8 +20,8 @@
 //! unauthenticated end, a failure reply, a missing completion) publishes
 //! nothing: a conservative choice, since the failure says nothing about how
 //! far that window's lines can be trusted to describe the listing. Only the
-//! opening window reports the MLSD request and the data-connection attempt;
-//! continuation windows report the bytes and entries they actually read. The
+//! final request outcome reports the MLSD request, data-connection attempt and
+//! cumulative actual bytes/entries from every window. The
 //! control connection is never reused: every operation opens, settles and
 //! closes its own pair.
 
@@ -91,8 +92,34 @@ pub(crate) struct CleanupFacts {
 /// account wrapper; the entries themselves move with the batch.
 struct BatchRetention {
     bytes: u64,
+    monitor: BatchMonitor,
 }
 
+#[derive(Clone, Default)]
+struct BatchMonitor(Arc<std::sync::atomic::AtomicU64>);
+impl RetainedOwnership for BatchMonitor {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources {
+            bytes: self.0.load(std::sync::atomic::Ordering::Acquire),
+            ..LiveResources::default()
+        }
+    }
+}
+impl BatchRetention {
+    fn new(bytes: u64, monitor: BatchMonitor) -> Self {
+        monitor
+            .0
+            .fetch_add(bytes, std::sync::atomic::Ordering::AcqRel);
+        Self { bytes, monitor }
+    }
+}
+impl Drop for BatchRetention {
+    fn drop(&mut self) {
+        self.monitor
+            .0
+            .fetch_sub(self.bytes, std::sync::atomic::Ordering::AcqRel);
+    }
+}
 impl RetainedOwnership for BatchRetention {
     fn live_resources(&self) -> LiveResources {
         LiveResources {
@@ -197,19 +224,6 @@ impl RetainedOwnership for ResolverQuarantine {
     }
 }
 
-/// The authority's own remaining owner and this Driver's quarantine, kept
-/// together: live resources are their sum, and neither replaces the other.
-struct SettledOwners(Vec<Box<dyn RetainedOwnership>>);
-
-impl RetainedOwnership for SettledOwners {
-    fn live_resources(&self) -> LiveResources {
-        self.0
-            .iter()
-            .map(|owner| owner.live_resources())
-            .fold(LiveResources::default(), add_live)
-    }
-}
-
 #[derive(Clone)]
 enum TerminalStep {
     End(Box<EnumerationEndEvidence>),
@@ -280,6 +294,7 @@ pub(crate) struct FtpOperation {
     backpressure: Option<(u64, Tick)>,
     traversal_start: Option<Tick>,
     reported_omissions: OmissionCounts,
+    retained_batches: BatchMonitor,
     end: Option<EnumerationEndEvidence>,
     facts: Arc<Mutex<FtpOperationFacts>>,
 }
@@ -377,6 +392,7 @@ impl FtpOperation {
             backpressure: None,
             traversal_start: None,
             reported_omissions: OmissionCounts::default(),
+            retained_batches: BatchMonitor::default(),
             end: None,
             facts: Arc::new(Mutex::new(FtpOperationFacts::default())),
         }
@@ -428,8 +444,13 @@ impl FtpOperation {
         let intent = RequestIntent {
             action,
             scope: self.slice.scope.clone(),
-            attempt: 0,
-            requested_deadline: deadline,
+            attempt: 1,
+            requested_deadline: if action == AccessAction::Authenticate {
+                crate::workspace_browser::policy::after(self.now(), self.slice.limits.connect)
+                    .min(deadline)
+            } else {
+                deadline
+            },
             reserved_input_bytes,
         };
         self.authority
@@ -478,7 +499,18 @@ impl FtpOperation {
             TerminalStep::Stopped
         } else {
             self.record(|facts| facts.failure = Some(error));
-            TerminalStep::Failed(error.browser_failure())
+            {
+                let mut failure = error.browser_failure();
+                failure.omissions = omissions(
+                    &self
+                        .facts
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .counters,
+                    false,
+                );
+                TerminalStep::Failed(failure)
+            }
         };
         Box::new(Terminal {
             step,
@@ -544,14 +576,19 @@ impl FtpOperation {
         }
         let auth = match self.admit(
             AccessAction::Authenticate,
-            (limits.reply_total_bytes as u64).saturating_mul(8),
+            self.slice.limits.handshake_input_bytes,
         ) {
             Ok(ticket) => ticket,
             Err(error) => return Err(self.terminal(error, None, ControlPhase::Idle)),
         };
         let shared = Arc::clone(&self.shared);
         let stop = self.stop.clone();
-        let guard = Guard::operation(&stop, &*shared.clock, self.slice.deadline);
+        let guard = Guard::connection(
+            &stop,
+            &*shared.clock,
+            self.slice.deadline,
+            self.slice.limits.connect,
+        );
         let addresses = match self.resolve(&guard).await {
             Ok(addresses) => addresses,
             Err(error) => {
@@ -571,7 +608,8 @@ impl FtpOperation {
             config,
             grant.credentials,
             &limits,
-            self.source_left(),
+            self.source_left()
+                .min(self.slice.limits.handshake_input_bytes),
             &guard,
             &mut record,
         )
@@ -630,7 +668,7 @@ impl FtpOperation {
         if let Err(error) = self.gate(FtpStep::Epsv) {
             return Err(self.terminal(error, Some(control), ControlPhase::Idle));
         }
-        let ticket = match self.admit(AccessAction::Enumerate, limits.window_bytes) {
+        let ticket = match self.admit(AccessAction::Enumerate, self.source_left()) {
             Ok(ticket) => ticket,
             Err(error) => return Err(self.terminal(error, Some(control), ControlPhase::Idle)),
         };
@@ -726,10 +764,11 @@ impl FtpOperation {
             // What the server sent; a batch never claims more.
             basis: CompletenessBasis::ServerReported,
             omissions: delta,
-            directory: DirectoryObservation::Unchanged,
-            ownership: Box::new(BatchRetention {
-                bytes: retained as u64,
-            }),
+            directory: DirectoryObservation::NotObservable,
+            ownership: Box::new(BatchRetention::new(
+                retained as u64,
+                self.retained_batches.clone(),
+            )),
         }
     }
 
@@ -768,35 +807,11 @@ impl FtpOperation {
         let stop = self.stop.clone();
         let guard = Guard::operation(&stop, &*shared.clock, self.slice.deadline);
         if streaming.window.is_none() {
-            // No new window after a stop, the wall or the batch limit, even
-            // when complete lines are already buffered.
-            let refusal = match self.gate(FtpStep::Data) {
-                Err(error) => Some(error),
-                Ok(()) if self.batches >= self.slice.limits.batches => {
-                    Some(FtpError::limit(BrowserLimitReason::Requests))
-                }
-                Ok(()) => None,
-            };
-            let admitted = match refusal {
-                Some(error) => Err(error),
-                None => self.admit(AccessAction::Enumerate, shared.limits.window_bytes),
-            };
-            match admitted {
-                Ok(ticket) => {
-                    streaming.window = Some(OpenWindow {
-                        ticket,
-                        cost: WorkCost::default(),
-                    });
-                }
-                Err(error) => {
-                    self.abandon(&mut streaming, None);
-                    return StreamStep::Terminal(self.terminal(
-                        error,
-                        Some(streaming.control),
-                        ControlPhase::TransferOpen,
-                    ));
-                }
-            }
+            return StreamStep::Terminal(self.terminal(
+                FtpError::protocol(FtpDetail::InvalidDemand),
+                Some(streaming.control),
+                ControlPhase::TransferOpen,
+            ));
         }
         let caps = self.window_caps(&demand);
         let read = streaming
@@ -848,9 +863,23 @@ impl FtpOperation {
                         ControlPhase::TransferOpen,
                     ));
                 }
-                match self.complete(ticket, Ok(()), cost) {
-                    Ok(evidence) => {
+                match self.authority.admit_delivery(&ticket) {
+                    Ok(()) => {
+                        let evidence = ObservationEvidence {
+                            interval: ObservationInterval {
+                                start: ticket.dispatched_at,
+                                end: self.now(),
+                            },
+                            native_sequence:
+                                crate::workspace_browser::contract::NativeObservationSequence(
+                                    ticket.id.0,
+                                ),
+                            entry_generation: None,
+                            directory_epoch: ticket.directory_epoch,
+                            capability_epoch: ticket.capability_epoch,
+                        };
                         self.traversal_start.get_or_insert(evidence.interval.start);
+                        streaming.window = Some(OpenWindow { ticket, cost });
                         if window.entries.is_empty() {
                             return StreamStep::Continue(streaming);
                         }
@@ -858,8 +887,11 @@ impl FtpOperation {
                             self.batch(window.entries, window.retained, evidence, &counters);
                         StreamStep::Batch(Box::new(batch), Phase::Streaming(streaming))
                     }
-                    Err(error) => {
-                        self.abandon(&mut streaming, None);
+                    Err(refused) => {
+                        let error =
+                            FtpError::from_authority(refused.failure, AuthorityRefusal::Completion);
+                        self.abandon(&mut streaming, Some(&mut cost));
+                        let _ = self.complete(ticket, Err(error.browser_failure()), cost);
                         StreamStep::Terminal(self.terminal(
                             error,
                             Some(streaming.control),
@@ -1021,7 +1053,14 @@ impl FtpOperation {
     }
 
     fn cleanup_deadline(&self, ticket: &CleanupTicket) -> Tick {
-        self.slice.cleanup.deadline.min(ticket.allowance.deadline)
+        self.slice
+            .cleanup
+            .deadline
+            .min(ticket.allowance.deadline)
+            .min(crate::workspace_browser::policy::after(
+                self.now(),
+                self.shared.limits.reply_timeout,
+            ))
     }
 
     fn complete_cleanup(&mut self, ticket: CleanupTicket, calls: u64, bytes: u64) {
@@ -1120,7 +1159,7 @@ impl NamespaceOperation for FtpOperation {
             .is_some_and(|(budget, returned_at)| {
                 called_at.0.saturating_sub(returned_at.0) > budget
             });
-        let budget = demand.backpressure_deadline.0.saturating_sub(called_at.0);
+        let budget = u64::try_from(demand.backpressure_budget.as_millis()).unwrap_or(u64::MAX);
         // A demand that can hold no entry is refused before any sign-in.
         let invalid = demand.entries == 0 || demand.retained_bytes == 0;
         loop {
@@ -1203,6 +1242,7 @@ impl NamespaceOperation for FtpOperation {
         drop(self.grant.take());
         self.record(|facts| facts.cleanup.control_phase = Some(phase));
         if let Some(mut control) = control {
+            control.begin_cleanup();
             let synced = self.settle_control(&mut control, phase).await;
             // Never reused: even a synced connection only ends with QUIT.
             let quit = if synced {
@@ -1248,30 +1288,51 @@ impl NamespaceOperation for FtpOperation {
             // Already at zero: nothing is left to wait for.
             .filter(|(_, live)| *live != LiveResources::default());
         drop(self.reservations.take());
-        let (resources, live) = match &quarantine {
-            Some((_, live)) => (ResourceSettlement::Quarantined, *live),
-            None => (ResourceSettlement::Released, LiveResources::default()),
-        };
         let quarantined = quarantine.is_some();
+        let remaining = crate::workspace_browser::contract::combine_owners(
+            quarantine.map(|(owner, _)| Box::new(owner) as Box<dyn RetainedOwnership>),
+            (self.retained_batches.live_resources().bytes > 0)
+                .then(|| Box::new(self.retained_batches.clone()) as Box<dyn RetainedOwnership>),
+        );
+        let live = remaining
+            .as_ref()
+            .map_or(LiveResources::default(), |owner| owner.live_resources());
+        let resources = if quarantined {
+            ResourceSettlement::Quarantined
+        } else if remaining.is_some() {
+            ResourceSettlement::TransferredToObservation
+        } else {
+            ResourceSettlement::Released
+        };
         let mut total = self.preparation_cost;
         add_cost(&mut total, self.cost);
         add_cost(&mut total, self.cleanup_cost);
         let facts = SettlementFacts {
+            omissions: self.end.as_ref().map_or_else(
+                || {
+                    omissions(
+                        &self
+                            .facts
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .counters,
+                        false,
+                    )
+                },
+                |end| end.omissions,
+            ),
+            capability: Some(self.shared.finding()),
             enumeration: self.end.clone(),
             projection: ProjectionSettlement::Pending,
             resources,
             live,
             cost: total,
         };
-        let mut settlement = self.authority.settle_operation(self.slice.id, facts);
-        if let Some((owner, _)) = quarantine {
-            let owner: Box<dyn RetainedOwnership> = Box::new(owner);
-            // The authority's own remaining owner stays; the quarantine joins it.
-            settlement.remaining = Some(match settlement.remaining.take() {
-                Some(retained) => Box::new(SettledOwners(vec![retained, owner])),
-                None => owner,
-            });
-        }
+        let settlement = crate::workspace_browser::contract::Settlement {
+            operation: self.slice.id,
+            facts,
+            remaining,
+        };
         self.record(|facts| {
             facts.cleanup.resolver_quarantined = quarantined;
             facts.cleanup.settled = true;

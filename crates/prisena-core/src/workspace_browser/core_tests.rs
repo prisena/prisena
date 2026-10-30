@@ -3,7 +3,7 @@ use super::authority::Authority;
 use super::browser::{Command, RootRegistration, StorageBrowser};
 use super::contract::*;
 use super::delivery::{Delivery, Receipts};
-use super::policy::{Clock, Policy, directory_epoch};
+use super::policy::{Policy, directory_epoch};
 use super::projection::{Applied, Projection};
 use super::reconcile::Reconcile;
 use super::scheduler::{Account, Scheduler};
@@ -14,7 +14,7 @@ use std::time::Duration;
 
 #[derive(Default)]
 struct TestClock(AtomicU64);
-impl Clock for TestClock {
+impl BrowserClock for TestClock {
     fn now(&self) -> Tick {
         Tick(self.0.load(Ordering::SeqCst))
     }
@@ -49,6 +49,8 @@ pub(super) fn fixture_policy() -> BrowserPolicy {
         requests_per_interval: 1000,
     };
     let slice = SliceLimits {
+        connect: std::time::Duration::from_secs(5),
+        handshake_input_bytes: 8 * 1024 * 1024,
         logical_requests: 1000,
         physical_attempts: 1000,
         batches: 1000,
@@ -164,6 +166,7 @@ fn owner(n: u64) -> NativeOwner {
 }
 pub(super) fn directory() -> DirectoryBinding {
     DirectoryBinding {
+        expected_identity: None,
         owner: owner(1),
         root: BrowserRootId("root".into()),
         mount_epoch: MountAuthorityEpoch(1),
@@ -219,6 +222,7 @@ fn supported<T>(value: T) -> Capability<T> {
 }
 fn qualification() -> BrowserQualification {
     BrowserQualification {
+        reason: None,
         client: BrowserQualificationState::Supported,
         server: BrowserQualificationState::Supported,
         configuration: BrowserQualificationState::Supported,
@@ -728,6 +732,8 @@ impl StopHandle for Stop {
     }
 }
 struct Fake {
+    finishes: AtomicUsize,
+    finish_owner: std::sync::Mutex<Option<Box<dyn RetainedOwnership>>>,
     clock: Arc<TestClock>,
     prepares: AtomicUsize,
     blocked: AtomicBool,
@@ -758,6 +764,22 @@ impl NamespaceDriver for Arc<Fake> {
     type Stop = Stop;
     type Continuation = usize;
     type Operation = FakeOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, _: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         let mut traits = traits();
         traits.binding = self.binding.lock().unwrap().clone();
@@ -783,6 +805,7 @@ impl NamespaceDriver for Arc<Fake> {
         self.prepares.fetch_add(1, Ordering::SeqCst);
         if request.purpose == OperationPurpose::Probe && self.fail_probes.load(Ordering::SeqCst) {
             return Err(Box::new(PreparationFailure {
+                directory_observation: None,
                 operation: request.id,
                 binding: request.binding,
                 failure: super::policy::failure(BrowserErrorCode::EndpointUnavailable),
@@ -795,6 +818,7 @@ impl NamespaceDriver for Arc<Fake> {
                 stop.1.notified().await;
             }
             return Err(Box::new(PreparationFailure {
+                directory_observation: None,
                 operation: request.id,
                 binding: request.binding,
                 failure: super::policy::failure(BrowserErrorCode::Cancelled),
@@ -858,6 +882,7 @@ impl NamespaceOperation for FakeOperation {
                 self.slice.pass.0,
                 CompletenessBasis::ServerReported,
             );
+            end.capability_epoch = self.slice.capability_epoch;
             end.interval = ObservationInterval {
                 start: Tick(0),
                 end: self.driver.clock.now(),
@@ -925,23 +950,38 @@ impl NamespaceOperation for FakeOperation {
                 }
             ))
         .then_some(self.index);
+        self.driver.finishes.fetch_add(1, Ordering::SeqCst);
+        let remaining = self.driver.finish_owner.lock().unwrap().take();
+        let live = remaining
+            .as_ref()
+            .map_or(LiveResources::default(), |owner| owner.live_resources());
+        let resources = if remaining.is_some() {
+            ResourceSettlement::Quarantined
+        } else {
+            ResourceSettlement::Released
+        };
         DriverSettlement {
             continuation,
-            settlement: self.authority.settle_operation(
+            settlement: Settlement::unsettled(
                 self.slice.id,
                 SettlementFacts {
+                    omissions: Default::default(),
+                    capability: None,
                     enumeration: None,
                     projection: ProjectionSettlement::Pending,
-                    resources: ResourceSettlement::Released,
-                    live: LiveResources::default(),
+                    resources,
+                    live,
                     cost: WorkCost::default(),
                 },
+                remaining,
             ),
         }
     }
 }
 fn fake(blocked: bool) -> Arc<Fake> {
     Arc::new(Fake {
+        finishes: AtomicUsize::new(0),
+        finish_owner: std::sync::Mutex::new(None),
         clock: Arc::new(TestClock::default()),
         prepares: AtomicUsize::new(0),
         blocked: AtomicBool::new(blocked),
@@ -1484,19 +1524,6 @@ async fn child_navigation_rejects_cross_root_and_parent_replacement_retires_desc
     pump(&mut b, 30).await;
     let row = b.view(&owner(1), &parent).unwrap().0.rows[0].wire.clone();
     let epoch = row.directory_binding_epoch.unwrap();
-    b.bind_child(
-        &owner(1),
-        &parent,
-        row.display_id.clone(),
-        DirectoryBinding {
-            owner: owner(1),
-            root: BrowserRootId("root".into()),
-            mount_epoch: MountAuthorityEpoch(1),
-            directory_epoch: DirectoryBindingEpoch::after(epoch - 1).unwrap(),
-            locator: b"/root/child".to_vec(),
-        },
-    )
-    .unwrap();
     let Command::Observe(mut request) = observe(2) else {
         unreachable!()
     };
@@ -1808,7 +1835,7 @@ fn cleanup_allowance_is_separate_finite_and_cannot_zero_unreleased_work() {
         .unwrap();
     authority.stop(slice.id, BrowserErrorCode::Revoked);
     let cleanup = authority
-        .admit_cleanup(slice.id, CleanupAction::JoinOwnedTask)
+        .admit_cleanup(slice.id, CleanupAction::CloseOwnedChannel)
         .unwrap();
     authority
         .complete_cleanup(
@@ -1828,6 +1855,8 @@ fn cleanup_allowance_is_separate_finite_and_cannot_zero_unreleased_work() {
     let settlement = authority.settle_operation(
         slice.id,
         SettlementFacts {
+            omissions: Default::default(),
+            capability: None,
             enumeration: None,
             projection: ProjectionSettlement::Refused,
             resources: ResourceSettlement::Released,
@@ -1837,6 +1866,7 @@ fn cleanup_allowance_is_separate_finite_and_cannot_zero_unreleased_work() {
             },
             cost: WorkCost::default(),
         },
+        None,
     );
     assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
     assert_eq!(settlement.facts.live.tasks, 1);
@@ -1914,6 +1944,22 @@ impl NamespaceDriver for ReviewBasisDriver {
     type Stop = Stop;
     type Continuation = usize;
     type Operation = ReviewBasisOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         self.inner.source_traits(d)
     }
@@ -2042,13 +2088,28 @@ struct ReviewFailureOperation {
     driver: Arc<ReviewFailureDriver>,
     slice: OperationSlice,
     stop: Stop,
-    authority: Arc<dyn OperationAuthority>,
 }
 impl NamespaceDriver for Arc<ReviewFailureDriver> {
     type Grant = ();
     type Stop = Stop;
     type Continuation = usize;
     type Operation = ReviewFailureOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, _: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         Ok(traits())
     }
@@ -2066,6 +2127,7 @@ impl NamespaceDriver for Arc<ReviewFailureDriver> {
         self.prepares.fetch_add(1, Ordering::SeqCst);
         if self.prepare_failure && self.fail.load(Ordering::SeqCst) {
             return Err(Box::new(PreparationFailure {
+                directory_observation: None,
                 operation: request.id,
                 binding: request.binding,
                 failure: super::policy::failure(self.code),
@@ -2087,13 +2149,12 @@ impl NamespaceDriver for Arc<ReviewFailureDriver> {
         prepared: PreparedOperation<()>,
         _: NamespaceWork<usize>,
         stop: Stop,
-        authority: Arc<dyn OperationAuthority>,
+        _authority: Arc<dyn OperationAuthority>,
     ) -> PreparationResult<ReviewFailureOperation> {
         Ok(ReviewFailureOperation {
             driver: self.clone(),
             slice: prepared.slice,
             stop,
-            authority,
         })
     }
 }
@@ -2112,6 +2173,7 @@ impl NamespaceOperation for ReviewFailureOperation {
             self.slice.pass.0,
             CompletenessBasis::ServerReported,
         );
+        evidence.capability_epoch = self.slice.capability_epoch;
         evidence.interval = ObservationInterval {
             start: self.driver.clock.now(),
             end: self.driver.clock.now(),
@@ -2121,15 +2183,18 @@ impl NamespaceOperation for ReviewFailureOperation {
     async fn finish(self, _: FinishReason) -> DriverSettlement<usize> {
         DriverSettlement {
             continuation: None,
-            settlement: self.authority.settle_operation(
+            settlement: Settlement::unsettled(
                 self.slice.id,
                 SettlementFacts {
+                    omissions: Default::default(),
+                    capability: None,
                     enumeration: None,
                     projection: ProjectionSettlement::Pending,
                     resources: ResourceSettlement::Released,
                     live: LiveResources::default(),
                     cost: WorkCost::default(),
                 },
+                None,
             ),
         }
     }
@@ -2248,6 +2313,22 @@ impl NamespaceDriver for ReviewRangeDriver {
     type Stop = Stop;
     type Continuation = usize;
     type Operation = ReviewRangeOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         let mut t = self.inner.source_traits(d)?;
         t.consistency = supported(PageConsistency::NamespaceConsistentRange);
@@ -2381,6 +2462,22 @@ impl NamespaceDriver for ReviewBulkDriver {
     type Stop = Stop;
     type Continuation = usize;
     type Operation = ReviewBulkOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         let mut traits = self.inner.source_traits(d)?;
         if self.unordered {
@@ -2553,6 +2650,22 @@ impl NamespaceDriver for ReviewIdentityDriver {
     type Stop = Stop;
     type Continuation = usize;
     type Operation = ReviewIdentityOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         let mut t = self.inner.source_traits(d)?;
         t.identity = supported(CrossOperationIdentity::DevInoBirthtime);
@@ -2625,20 +2738,6 @@ async fn review_identity_core(unknown: bool) {
         .wire
         .clone();
     let epoch = row.directory_binding_epoch.unwrap();
-    browser
-        .bind_child(
-            &owner(1),
-            &parent,
-            row.display_id.clone(),
-            DirectoryBinding {
-                owner: owner(1),
-                root: BrowserRootId("root".into()),
-                mount_epoch: MountAuthorityEpoch(1),
-                directory_epoch: DirectoryBindingEpoch::after(epoch - 1).unwrap(),
-                locator: b"/root/child".to_vec(),
-            },
-        )
-        .unwrap();
     let Command::Observe(mut child_request) = observe(2) else {
         unreachable!()
     };
@@ -3324,6 +3423,22 @@ impl NamespaceDriver for RereviewStrictFinishDriver {
     type Stop = Stop;
     type Continuation = usize;
     type Operation = RereviewStrictFinishOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         self.inner.source_traits(d)
     }
@@ -3517,6 +3632,22 @@ impl NamespaceDriver for ReReviewKindDriver {
     type Stop = Stop;
     type Continuation = usize;
     type Operation = ReReviewKindOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         let mut traits = self.inner.source_traits(d)?;
         traits.identity = supported(CrossOperationIdentity::DevInoBirthtime);
@@ -3609,20 +3740,6 @@ async fn rereview_new_incarnation_identity_supplement_must_not_retire_its_child(
         .clone();
     assert_eq!(row.kind, BrowserEntryKind::Directory);
     let epoch = row.directory_binding_epoch.unwrap();
-    browser
-        .bind_child(
-            &owner(1),
-            &parent,
-            row.display_id.clone(),
-            DirectoryBinding {
-                owner: owner(1),
-                root: BrowserRootId("root".into()),
-                mount_epoch: MountAuthorityEpoch(1),
-                directory_epoch: DirectoryBindingEpoch::after(epoch - 1).unwrap(),
-                locator: b"/root/child".to_vec(),
-            },
-        )
-        .unwrap();
     let Command::Observe(mut child_request) = observe(3) else {
         unreachable!()
     };
@@ -3819,6 +3936,22 @@ impl NamespaceDriver for ReReviewDelayedRangeDriver {
     type Stop = Stop;
     type Continuation = usize;
     type Operation = ReReviewDelayedRangeOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         let mut traits = self.inner.source_traits(d)?;
         traits.consistency = supported(PageConsistency::NamespaceConsistentRange);
@@ -4486,6 +4619,22 @@ impl NamespaceDriver for Review3CursorDriver {
     type Stop = Stop;
     type Continuation = Review3TransferredCursor;
     type Operation = Review3CursorOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         self.inner.source_traits(d)
     }
@@ -4544,9 +4693,11 @@ impl NamespaceOperation for Review3CursorOperation {
         });
         // Exactly S3's input to authority: no unfinished task/socket; only the
         // observation's paid token remains. Preserve authority's returned facts.
-        let mut settlement = inner.authority.settle_operation(
+        let mut settlement = Settlement::unsettled(
             inner.slice.id,
             SettlementFacts {
+                omissions: Default::default(),
+                capability: None,
                 enumeration: None,
                 projection: ProjectionSettlement::Pending,
                 resources: if transfer {
@@ -4560,6 +4711,7 @@ impl NamespaceOperation for Review3CursorOperation {
                 },
                 cost: WorkCost::default(),
             },
+            None,
         );
         if transfer {
             settlement.remaining = Some(Box::new(Review3CursorWatch(live)));
@@ -4626,6 +4778,22 @@ impl NamespaceDriver for Review3DeadlineDriver {
     type Stop = Stop;
     type Continuation = usize;
     type Operation = Review3DeadlineOperation;
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 256,
+            },
+        )
+    }
     fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         self.inner.source_traits(d)
     }
@@ -4816,7 +4984,12 @@ async fn review3_revocation_of_a_queued_completed_batch_is_not_downgraded_to_cap
 
 #[test]
 fn observation_transfer_preserves_live_payment_but_pending_tickets_still_drain() {
-    for pending in [false, true] {
+    for (pending, now, unfinished) in [
+        (false, 0, ResourceSettlement::Draining),
+        (true, 0, ResourceSettlement::Draining),
+        (false, 111, ResourceSettlement::Quarantined),
+        (true, 111, ResourceSettlement::Quarantined),
+    ] {
         let clock = Arc::new(TestClock::default());
         let authority = Authority::new(
             Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0)),
@@ -4836,31 +5009,29 @@ fn observation_transfer_preserves_live_payment_but_pending_tickets_still_drain()
             bytes: 1,
             ..LiveResources::default()
         };
-        for (now, unfinished) in [
-            (0, ResourceSettlement::Draining),
-            (111, ResourceSettlement::Quarantined),
-        ] {
-            clock.set(now);
-            let settlement = authority.settle_operation(
-                slice.id,
-                SettlementFacts {
-                    enumeration: None,
-                    projection: ProjectionSettlement::Pending,
-                    resources: ResourceSettlement::TransferredToObservation,
-                    live,
-                    cost: WorkCost::default(),
-                },
-            );
-            assert_eq!(
-                settlement.facts.resources,
-                if pending {
-                    unfinished
-                } else {
-                    ResourceSettlement::TransferredToObservation
-                }
-            );
-            assert_eq!(settlement.facts.live, live);
-        }
+        clock.set(now);
+        let settlement = authority.settle_operation(
+            slice.id,
+            SettlementFacts {
+                omissions: Default::default(),
+                capability: None,
+                enumeration: None,
+                projection: ProjectionSettlement::Pending,
+                resources: ResourceSettlement::TransferredToObservation,
+                live,
+                cost: WorkCost::default(),
+            },
+            None,
+        );
+        assert_eq!(
+            settlement.facts.resources,
+            if pending {
+                unfinished
+            } else {
+                ResourceSettlement::TransferredToObservation
+            }
+        );
+        assert_eq!(settlement.facts.live, live);
         if let Some(ticket) = ticket {
             assert!(authority.retire(slice.id).is_err());
             let _ = authority.complete_request(
@@ -5059,4 +5230,354 @@ async fn request_budget_exhaustion_keeps_a_resumable_pass() {
         "{:?}",
         reconcile.coverage.traversal
     );
+}
+
+#[test]
+fn cr1_stream_delivery_fence_never_spends_another_request_and_revoke_rejects_a_cut() {
+    let clock = Arc::new(TestClock::default());
+    let authority = Authority::new(
+        Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0)),
+        clock.clone(),
+    )
+    .unwrap();
+    let mut operation = slice(&directory(), CompletionRule::S3DispatchedBeforeExpiry);
+    operation.limits.physical_attempts = 1;
+    authority
+        .register(
+            &operation,
+            BrowserInterest::ForegroundDirect,
+            WorkCost::default(),
+        )
+        .unwrap();
+    let ticket = authority.admit_request(&operation, intent()).unwrap();
+    for _ in 0..20 {
+        authority.admit_delivery(&ticket).unwrap();
+    }
+    assert_eq!(authority.cost(operation.id).unwrap().physical_attempts, 0);
+    assert!(authority.admit_request(&operation, intent()).is_err());
+    authority.stop(operation.id, BrowserErrorCode::Revoked);
+    assert_eq!(
+        authority.admit_delivery(&ticket).unwrap_err().failure.code,
+        BrowserErrorCode::Revoked
+    );
+    assert!(matches!(
+        authority.complete_request(
+            ticket,
+            RequestOutcome {
+                completed_at: clock.now(),
+                result: Ok(()),
+                cost: WorkCost {
+                    physical_attempts: 1,
+                    source_bytes: 17,
+                    ..WorkCost::default()
+                }
+            }
+        ),
+        CompletionDecision::Refused(_)
+    ));
+    assert_eq!(authority.cost(operation.id).unwrap().physical_attempts, 1);
+    assert_eq!(authority.cost(operation.id).unwrap().source_bytes, 17);
+}
+
+#[test]
+fn cr1_cleanup_task_waits_are_independent_of_protocol_messages() {
+    let clock = Arc::new(TestClock::default());
+    let authority = Authority::new(
+        Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0)),
+        clock,
+    )
+    .unwrap();
+    let mut operation = slice(&directory(), CompletionRule::LocalOperationDeadline);
+    operation.cleanup.calls = 1;
+    operation.cleanup.tasks = 1;
+    authority
+        .register(
+            &operation,
+            BrowserInterest::ForegroundDirect,
+            WorkCost::default(),
+        )
+        .unwrap();
+    let task = authority
+        .admit_cleanup(operation.id, CleanupAction::JoinOwnedTask)
+        .unwrap();
+    assert_eq!((task.allowance.calls, task.allowance.tasks), (0, 1));
+    authority
+        .complete_cleanup(task, WorkCost::default())
+        .unwrap();
+    assert!(
+        authority
+            .admit_cleanup(operation.id, CleanupAction::JoinOwnedTask)
+            .is_err()
+    );
+    let close = authority
+        .admit_cleanup(operation.id, CleanupAction::CloseOwnedChannel)
+        .unwrap();
+    assert_eq!((close.allowance.calls, close.allowance.tasks), (1, 0));
+    authority
+        .complete_cleanup(
+            close,
+            WorkCost {
+                cleanup_calls: 1,
+                ..WorkCost::default()
+            },
+        )
+        .unwrap();
+    assert!(
+        authority
+            .admit_cleanup(operation.id, CleanupAction::CloseOwnedChannel)
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn cr1_proposed_v1_runs_and_core_settles_once_after_projection() {
+    let proposal = BrowserPolicy::proposed_v1(PolicyEpoch(1));
+    let policy = Policy::resolve(&proposal).unwrap();
+    assert_eq!(policy.projection.ui_window.count, baseline::UI_MAX_ROWS);
+    assert!(policy.projection.resident.count >= baseline::ROOT_ENTRIES);
+    assert!(policy.slice.entries >= baseline::LOCAL_SCANNED_PER_DIRECTORY as u64);
+    let (hdfs, cleanup) = policy.source_limits(EndpointKind::Hdfs);
+    assert_eq!(hdfs.wall, HDFS_DISCOVERY_CEILINGS.wall);
+    assert_eq!(hdfs.connect, HDFS_DISCOVERY_CEILINGS.connect);
+    assert_eq!(
+        hdfs.handshake_input_bytes,
+        HDFS_DISCOVERY_CEILINGS.socket_bytes
+    );
+    assert_eq!(
+        hdfs.entries,
+        HDFS_DISCOVERY_CEILINGS.visible_per_directory as u64
+    );
+    assert_eq!(hdfs.batches, u64::from(HDFS_DISCOVERY_CEILINGS.batches));
+    assert_eq!(cleanup.grace, HDFS_DISCOVERY_CEILINGS.cleanup_grace);
+    let driver = fake(false);
+    let mut browser =
+        StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), proposal).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 80).await;
+    assert_eq!(browser.view(&owner(1), &view).unwrap().0.rows.len(), 3);
+    let facts = browser.authority.settled_facts.lock().unwrap();
+    assert_eq!(facts.len(), 1, "the Driver and core must not both settle");
+    assert!(matches!(
+        facts[0].projection,
+        ProjectionSettlement::Committed { .. }
+    ));
+}
+
+#[test]
+fn cr1_capacity_and_omission_totals_preserve_their_exact_meaning() {
+    let mut bytes = Vec::with_capacity(1024);
+    bytes.extend_from_slice(b"x");
+    let mut entry = entry("x");
+    entry.key.name = RawName::new(bytes, 4096).unwrap();
+    assert_eq!(entry.key.name.capacity(), 1024);
+    assert!(super::projection::native_bytes(&entry) >= 1024 + std::mem::size_of::<NativeEntry>());
+    let mut counts = OmissionCounts::default();
+    counts.add(OmissionCounts {
+        server_skipped: Some(2),
+        ..OmissionCounts::default()
+    });
+    counts.add(OmissionCounts::default());
+    counts.add(OmissionCounts {
+        server_skipped: Some(3),
+        ..OmissionCounts::default()
+    });
+    assert_eq!(counts.server_skipped, Some(5));
+    let limits = LocatorLimits {
+        raw_name_bytes: 4096,
+        locator_bytes: 4,
+        metadata_bytes: 0,
+        depth: 1,
+    };
+    assert!(BoundedLocator::joined(b"abcd", b"/", b"x", limits).is_err());
+    assert_eq!(
+        BoundedLocator::joined(b"", b"", b"x", limits)
+            .unwrap()
+            .into_bytes(),
+        b"x"
+    );
+    let profiles = [
+        completion_profiles::LOCAL,
+        completion_profiles::S3,
+        completion_profiles::HDFS,
+        completion_profiles::SFTP_V3,
+        completion_profiles::FTPS_MLSD,
+    ];
+    assert_eq!(profiles, [1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn cr1_local_visible_baseline_fits_with_full_raw_display_and_hex_capacity() {
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let d = directory();
+    let mut projection = Projection::new(d.clone(), policy);
+    for i in 0..baseline::LOCAL_VISIBLE_PER_DIRECTORY {
+        let mut name = vec![0xff; 765];
+        name[..8].copy_from_slice(&(i as u64).to_be_bytes());
+        let mut row = entry("fixture");
+        row.key.name = RawName::new(name, 4096).unwrap();
+        row.key.comparator = BrowserComparator::NoGlobalOrder;
+        projection
+            .apply(row, evidence(&d, i as u64, i as u64), None, Tick(i as u64))
+            .unwrap();
+    }
+    assert_eq!(projection.rows.len(), baseline::LOCAL_VISIBLE_PER_DIRECTORY);
+}
+
+struct Cr1FindingDriver(Arc<Fake>);
+struct Cr1FindingOperation(FakeOperation);
+impl NamespaceDriver for Cr1FindingDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = Cr1FindingOperation;
+    fn child_locator(
+        &self,
+        p: &DirectoryBinding,
+        e: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        self.0.child_locator(p, e)
+    }
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        self.0.source_traits(d)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.0.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.0.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<usize>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<Cr1FindingOperation> {
+        self.0.begin(p, w, s, a).map(Cr1FindingOperation)
+    }
+}
+impl NamespaceOperation for Cr1FindingOperation {
+    type Continuation = usize;
+    type Stop = Stop;
+    fn stop_handle(&self) -> Stop {
+        self.0.stop_handle()
+    }
+    async fn next(&mut self, demand: BatchDemand) -> DriverStep {
+        self.0.next(demand).await
+    }
+    async fn finish(self, reason: FinishReason) -> DriverSettlement<usize> {
+        let mut result = self.0.finish(reason).await;
+        let mut learned = qualification();
+        learned.server = BrowserQualificationState::NotQualified;
+        learned.reason = Some(BrowserQualificationReason::MachineListingUnavailable);
+        result.settlement.facts.capability = Some(CapabilityFinding {
+            enumeration: learned.clone(),
+            completion: learned,
+        });
+        result
+    }
+}
+#[tokio::test]
+async fn cr1_core_mints_capability_epoch_from_a_driver_finding_and_delivers_its_reason() {
+    fn status(event: BrowserEvent) -> BrowserViewStatus {
+        match event.body {
+            BrowserEventBody::Snapshot {
+                snapshot: BrowserSnapshot::Complete { window },
+            } => window.status,
+            BrowserEventBody::Snapshot {
+                snapshot: BrowserSnapshot::Begin { status, .. },
+            } => status,
+            BrowserEventBody::Patch { patch } => patch.status,
+            BrowserEventBody::Status { status } => status.state,
+            _ => panic!("expected a view boundary"),
+        }
+    }
+    let inner = fake(false);
+    let driver = Arc::new(Cr1FindingDriver(inner.clone()));
+    let mut browser =
+        StorageBrowser::new(driver.clone(), inner.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    let first = browser.next_event(&owner(1), &view).unwrap().unwrap();
+    let sequence = first.sequence;
+    let before = status(first).navigation.capability_epoch;
+    browser.command(
+        &owner(1),
+        Command::Ack(BrowserAckRequest {
+            request_sequence: 2,
+            view: view.clone(),
+            sequence,
+        }),
+    );
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let after = status(browser.next_event(&owner(1), &view).unwrap().unwrap());
+    assert!(after.navigation.capability_epoch > before);
+    assert_eq!(
+        after.navigation.qualification.reason,
+        Some(BrowserQualificationReason::MachineListingUnavailable)
+    );
+    assert_eq!(
+        driver.source_traits(&directory()).unwrap().epoch,
+        CapabilityEpoch(1),
+        "the Driver did not mint the new epoch"
+    );
+}
+
+#[tokio::test]
+async fn cr1_dropping_core_with_a_queued_finish_settles_once_and_keeps_live_ownership() {
+    struct PendingValue(Arc<AtomicBool>);
+    impl RetainedOwnership for PendingValue {
+        fn live_resources(&self) -> LiveResources {
+            LiveResources {
+                bytes: u64::from(self.0.load(Ordering::SeqCst)),
+                ..LiveResources::default()
+            }
+        }
+    }
+    let mut driver = fake(false);
+    Arc::get_mut(&mut driver).unwrap().total = 0;
+    let live = Arc::new(AtomicBool::new(true));
+    *driver.finish_owner.lock().unwrap() = Some(Box::new(PendingValue(live.clone())));
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let _view = observed(browser.command(&owner(1), observe(1)));
+    let authority = browser.authority.clone();
+    let scheduler = browser.scheduler.clone();
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+        if driver.finishes.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+    }
+    assert_eq!(driver.finishes.load(Ordering::SeqCst), 1);
+    assert!(
+        authority.settled_facts.lock().unwrap().is_empty(),
+        "finish is queued, not applied"
+    );
+    drop(browser);
+    let facts = authority.settled_facts.lock().unwrap();
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].projection, ProjectionSettlement::Refused);
+    assert_eq!(facts[0].resources, ResourceSettlement::Quarantined);
+    drop(facts);
+    assert!(
+        scheduler.usage().bytes > 0,
+        "the queued owner still pays after core destruction"
+    );
+    live.store(false, Ordering::SeqCst);
+    scheduler.collect_retired();
+    assert_eq!(scheduler.usage(), LiveResources::default());
 }

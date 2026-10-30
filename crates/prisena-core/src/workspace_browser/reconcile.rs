@@ -124,11 +124,19 @@ impl Reconcile {
             self.coverage.server_skipped_entries,
             omissions.server_skipped,
         ) {
-            (Some(a), Some(b)) => Some(a.saturating_add(b)),
-            (None, value) => value,
-            _ => None,
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(0).saturating_add(b.unwrap_or(0))),
         };
         self.note_applied(evidence, scope);
+    }
+    pub fn omission_totals(&mut self, totals: OmissionCounts) {
+        self.coverage.unrepresentable_entries = totals.unrepresentable;
+        self.coverage.client_skipped_entries = totals.client_skipped;
+        self.coverage.server_skipped_entries = totals.server_skipped;
+        self.saw_truncation |= totals.known_truncated
+            || totals.unrepresentable > 0
+            || totals.client_skipped > 0
+            || totals.server_skipped.is_some_and(|n| n > 0);
     }
     pub fn note_applied(&mut self, evidence: &ObservationEvidence, scope: &NativeScope) {
         if self
@@ -262,6 +270,11 @@ impl Reconcile {
         {
             return Err(failure(BrowserErrorCode::Protocol));
         }
+        self.omission_totals(end.omissions);
+        let pass = self
+            .pass
+            .as_ref()
+            .ok_or_else(|| failure(BrowserErrorCode::ContinuationInvalid))?;
         let Some(basis) = end.completed_basis() else {
             self.partial(BrowserLimitReason::SourceFailure, true, now);
             return Ok(());

@@ -1,19 +1,20 @@
 # Storage Browser observation core (WP2)
 
-This is native-only, unwired implementation under accepted ADR-0235. It does
+This is native-only, unwired implementation under ADR-0235 as amended by accepted ADR-0238 (CR-1). It does
 not install Tauri commands, change RootSource, acquire a source-read grant, or
-qualify a real Driver. `contract.rs` and `wire.rs` remain frozen. All APIs are
+qualify a real Driver. `contract.rs` and `wire.rs` are frozen at v2; further changes require a CR. All APIs are
 crate-visible so WP1's sibling test harness and WP7's native coordinator can
 use them without making the native contract public outside prisena-core.
 
 ## Driving the core from WP1
 
-1. Implement `policy::Clock::now() -> contract::Tick` on an adapter over the
+1. Implement `contract::BrowserClock::now() -> contract::Tick` on an adapter over the
    harness clock. No production clock, wall-clock timestamp or Tokio timer is
    read by the core. Supply a fully `Decided` `BrowserPolicy`; `pending_d8`
-   deliberately fails admission. The numbers in `core_tests::fixture_policy`
+   deliberately fails admission; `BrowserPolicy::proposed_v1` is a runnable
+   proposal pending owner review. The numbers in `core_tests::fixture_policy`
    are small test capacities, not D8 defaults or measured production limits.
-2. Construct `browser::StorageBrowser::new(Arc<D>, Arc<dyn Clock>, policy)` with
+2. Construct `browser::StorageBrowser::new(Arc<D>, Arc<dyn BrowserClock>, policy)` with
    a fake implementing the frozen `NamespaceDriver`. Native callers install
    `NativeOwner` using `register_owner`, then `RootRegistration` using
    `register_root`. Owner/window/document information never comes from a wire
@@ -79,13 +80,17 @@ still decline an unsafe or unsupported continuation. S3 now accepts the Partial
 handoff after Deadline/Capacity, but its independent hard stop and completion
 fences still reject transfer. The private fake obeys the same finish protocol.
 Access and cleanup ticket ledgers are separate and consume registered exact
-facts once. Work is charged even if publication is refused.
+facts once. Intermediate stream deliveries fence an existing physical ticket
+without consuming it; no window-sized pseudo request is minted. Driver finish
+returns facts/owners; the core fills projection and calls settle_operation once. Work is charged even if publication is refused. Closing the core closes and
+drains each receiver: a queued finish still settles once and transfers its
+remaining owner; later sends use the same reaper path. A begin rejection after
+authority registration also settles once with a refused projection.
 
 `projection.rs` holds full raw keys and opaque IDs only while resident/pinned.
 Implicit child interests and explicit focus/selection share the pin cap. Larger
-metadata rechecks pinned bytes without evicting focus. Names are copied into
-bounded allocations because the frozen RawName API exposes length, not backing
-capacity. Each row separately retains its last known kind and one identity
+metadata rechecks pinned bytes without evicting focus. RawName::capacity() exposes backing capacity, so accounting includes the
+actual retained buffer without a redundant copy. Each row separately retains its last known kind and one identity
 witness with evidence: Unknown/None updates current attributes without erasing
 that witness or proving directory replacement. Witnesses belong to one
 incarnation: a confirmed replacement discards the previous incarnation's
@@ -169,11 +174,9 @@ policy Slice; these are not additional HDFS credits or RPC admission.
 
 ## Native integration seams and evidence limits
 
-The frozen Driver has no generic child-locator resolver. WP7 must resolve a
-retained raw child using the source's native descriptor/locator rules, then
-call `bind_child` with the exact owner/Root/mount/child epoch. The core never
-concatenates a display path. Parent replacement stops bounded existing
-descendant interests, including already-running child operations.
+The Driver's pure `child_locator` constructs a bounded native locator from the
+retained raw parent entry. The core supplies its process-global epoch and the
+parent-observed expected_identity; no native bind_child injection is needed.
 
 WP7 must deliver the command receipt before the lease's first Channel event,
 use one port per document epoch, resolve native refusals as receipts, and derive

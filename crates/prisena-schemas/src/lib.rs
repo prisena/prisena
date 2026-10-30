@@ -211,6 +211,28 @@ fn root_document(
         "x-prisena-direction".into(),
         Value::from(root.direction.name()),
     );
+    if root.name == "BrowserEvent" {
+        use prisena_core::workspace_browser::wire::*;
+        document.insert(
+            "x-prisena-constants".into(),
+            serde_json::json!({
+                "BROWSER_WIRE_VERSION": BROWSER_WIRE_VERSION,
+                "MAX_BROWSER_SEQUENCE": MAX_BROWSER_SEQUENCE,
+                "MAX_BROWSER_REFERENCE_BYTES": MAX_BROWSER_REFERENCE_BYTES,
+                "MAX_BROWSER_RAW_NAME_BYTES": MAX_BROWSER_RAW_NAME_BYTES,
+                "MAX_BROWSER_RAW_NAME_HEX_CHARS": MAX_BROWSER_RAW_NAME_HEX_CHARS,
+                "MAX_BROWSER_DISPLAY_NAME_BYTES": MAX_BROWSER_DISPLAY_NAME_BYTES,
+                "MAX_BROWSER_TEXT_BYTES": MAX_BROWSER_TEXT_BYTES,
+                "MAX_BROWSER_EVENT_ROWS": MAX_BROWSER_EVENT_ROWS,
+                "MAX_BROWSER_SNAPSHOT_ROWS": MAX_BROWSER_SNAPSHOT_ROWS,
+                "MAX_BROWSER_PIN_INTENTS": MAX_BROWSER_PIN_INTENTS,
+                "MAX_BROWSER_CANDIDATES": MAX_BROWSER_CANDIDATES,
+                "MAX_BROWSER_EVENT_BYTES": MAX_BROWSER_EVENT_BYTES,
+                "MAX_BROWSER_SNAPSHOT_BYTES": MAX_BROWSER_SNAPSHOT_BYTES,
+                "REFERENCE_PATTERN": REFERENCE_PATTERN,
+            }),
+        );
+    }
     for (key, value) in own {
         if key != "title" {
             document.insert(key, value);

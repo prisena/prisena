@@ -1307,10 +1307,45 @@ WP0 freezes definitions under `prisena-core/src/workspace_browser/{contract,wire
 and their schema roots for downstream development; modifications after merge
 require a CR. Module lists in `workspace_browser/mod.rs` and `driver/mod.rs`
 are outside that freeze; each source WP adds its declaration. [ADR-0235](decisions/0235-freeze-storage-browser-observation-contract.md)
-is accepted (owner D1, 2026-10-29), and the
-[complete design](research/storage-browser-complete-design-20261029.md) owns
-the planned behavior. Only types, traits and pure validation rules exist here;
-the application still uses `workspace_root.rs`'s existing `RootSource` path.
+is accepted (owner D1, 2026-10-29) and is amended by
+[ADR-0238](decisions/0238-revise-storage-browser-contract-v2.md), the coordinator's
+CR-1 v2 contract and synchronized migration. The observation core, five Drivers
+and sim use that contract; S3's network-byte obligations are a qualified v1
+exception described below. The application still uses `workspace_root.rs`'s
+existing `RootSource` path until WP7 and the source-specific integration gates.
+
+Child locators come from the Driver's pure, synchronous, allocation-bounded
+`child_locator`; the core retains the parent raw entry, mints the binding epoch
+and carries its native-only `expected_identity`. Local dev/inode/birthtime and
+HDFS fileId are checked before every operation, including probes. A replacement
+found before local descriptor preparation is preserved on PreparationFailure;
+there is no empty-directory substitution. Sources without object identity report
+NotObservable. CapabilityFinding reports learned qualification; only the core's
+process registry advances capability epochs. RawName exposes backing capacity.
+
+One physical request owns one ticket. Intermediate stream cuts use
+`admit_delivery` without spending another request; the final completion consumes
+it. Completed local syscall read-ahead uses `admit_retained_delivery` in its new
+Slice without inventing a dispatch. Stop/revoke/deadline fence both paths.
+BrowserClock is shared with the core; native instances use one process origin.
+Backpressure is an idle Duration starting when a Batch returns, checked on the
+next next(). A core that stops polling signals StopHandle.
+
+Driver finish returns unsettled facts and original live owners. After its
+projection decision the core calls authority settlement exactly once and moves
+remaining owners to the common paid reaper. Probe replies carry owners just like
+batches; retained result/continuation payment survives finish until final Drop.
+Batch omissions are deltas, End is the authoritative Pass total, and failure and
+settlement expose cumulative counts. Cleanup calls are protocol messages, tasks
+are owned-task exit waits, and bytes are bidirectional network bytes including
+library traffic. Late replies use their original RequestOutcome; only extra
+traffic uses cleanup credit. Local non-network close needs no ticket.
+
+`BrowserPolicy::proposed_v1` is runnable but its values remain **proposals pending
+owner review**, based on the recorded Local/S3/SFTP/FTPS measurements and existing
+Root/Local baselines. ADR-0238 records every group and distinguishes measured
+facts from proposed headroom/cadences. UI demand remains default 50 / maximum
+500. HDFS's original aggregate ceilings and separate D3 gate remain in force.
 
 ### Local
 
@@ -1341,7 +1376,7 @@ complete successful Batch can transfer it. A Capacity/Deadline stop at that
 batch boundary is a pause; Cancelled/OwnerReleased/Revoked/Rebinding stops,
 failed completion admission, or any interrupted unpublished batch poison the
 stream and prevent transfer. `finish(Stopped(..))` always closes it. These pause
-rules are the coordinator's 2026-10-30 ruling pending its contract CR.
+rules are the coordinator's 2026-10-30 ruling adopted by ADR-0238.
 Each refill and each later publication revalidates authority and the directory
 binding. Local scan policy must allow at least the existing 10,000 scanned
 entries; the core must retain the existing 5,000-visible-entry reach
@@ -1382,14 +1417,12 @@ periodic calibration, recursive discovery or persisted checkpoint is enabled.
 the caller shares it across Drivers. It pays retained bindings, streams,
 buffers, callback queues and blocking work; original owners survive actual
 join and continuation transfer. CoreServices internal allocations/threads are
-opaque and are not a proven RSS bound. WP0 probe replies lack an ownership
-field: under the coordinator's 2026-10-30 ruling, the core pays returned probe
-memory from its own probe budget. The Driver releases its preparation reservation
-at finish and reports Released; it does not put probe payment in
-`Settlement.remaining`. A result-owned reply wrapper remains a contract change
-request. All operation exit paths settle through the authority after blocking
-join and activity-alias release. The tests separate Driver correctness,
-real OS fixtures and native application acceptance; the latter remains WP7/8.
+opaque and are not a proven RSS bound. Probe results now retain their original
+LocalBudget payment in DriverStep::Probe. Finish reports result/stream payment
+monitors to the core; after blocking join and activity-alias release the core
+fills the projection decision and settles through authority. The tests separate
+Driver correctness, real OS fixtures and native application acceptance; the
+latter remains WP7/8.
 
 The ignored `apfs_volume_matrix` test creates both APFS modes under this
 worktree, detaches and removes its disposable images. Run both Driver and Host
@@ -1419,7 +1452,7 @@ decoded bytes instead of substituting UTF-8 replacement characters.
 
 `S3Driver` accepts decided protocol/locator/page limits, the original directory
 and Binding, a monotonic clock, and an original-account reservation callback.
-There are no runnable D8 policy defaults. Preparation reserves the entire Slice,
+The shared v1 policy is a runnable proposal pending owner review. Preparation reserves the entire Slice,
 including sparse batches' unused Vec capacity, both copies of range evidence,
 parser working space and correlation copies. A checkpoint separately reserves
 its actual token capacity, last key and scope before copying them; the Slice
@@ -1467,13 +1500,12 @@ ETag supplies no object identity. Invalid key encoding or names beyond the
 accepted bound increment unrepresentable counts and degrade completeness.
 Malformed XML, including invalid XML characters in a key, rejects the entire
 200 response as `Protocol`, without publishing an empty directory.
-`S3Diagnostics.omissions` counts only batches published by the Driver;
-`failed_attempt_omissions` separately counts rejected/failed attempts, so a
-retried page cannot inflate published coverage omissions. Actual work costs
-still include all attempts. The frozen generic failure/settlement types have
-no failed-attempt omission field: WP7 must capture the private
-`S3Operation::diagnostics()` before consuming `finish`, or request that field
-from the contract owner. DTDs, extension entities, non-UTF-8 XML
+NativeBatch reports published deltas and End reports the whole Pass total.
+BrowserFailure and SettlementFacts carry cumulative omissions, including the
+rejected final attempt on failure. Successful End remains authoritative, so a
+retried rejected page cannot inflate published coverage. The old private
+`diagnostics()` handoff is removed. Actual work still charges every attempt.
+DTDs, extension entities, non-UTF-8 XML
 documents and timestamps outside the frozen time representation are refused.
 
 **WP7 parity limit:** this Driver requires an explicit `EncodingType=url`
@@ -1523,6 +1555,14 @@ stack, entry Vec, raw names and ETags at lexical-unit boundaries. It excludes
 short-lived allocation overlap, allocator overhead and HTTP/TLS buffers; it is
 not a measured allocation/RSS peak. Source-byte accounting counts delivered body
 chunks, including late chunks, rather than socket/TLS/header read volume.
+CR-1 applies the Slice connection budget conservatively to the whole HTTP
+attempt. The handshake-input ceiling and network-layer reservation are a
+qualified v1 exception for S3
+([ADR-0238](decisions/0238-revise-storage-browser-contract-v2.md#s3-transport-bytes-qualified-v1-exception)):
+the reqwest seam does not expose socket/TLS/header bytes, which stay bounded
+only by time and finite library limits, and S3 cleanup is a local close with
+zero metered calls or bytes. No hard network-byte bound or application
+qualification is claimed.
 Local fake HTTP servers additionally exercise NativeHttp chunk delivery,
 Content-Length refusal, header/body timeout mapping and keep-alive across fresh
 Generations with changed signing material. A test combining real AccessLeaseSource,
@@ -1602,8 +1642,9 @@ retained quote. Original counters at an actual known ceiling, and the private
 otherwise the browser reports `ProtocolInput`, without a sticky coverage limit.
 Precise internal leaf limit reasons remain a leaf change request.
 
-Child entries retain nonzero fileId; `observe_child_identity` advances a bound
-child directory's epoch using the process-wide allocator. Replacement by a
+Child entries retain nonzero fileId; the core copies it into
+DirectoryBinding.expected_identity and owns every child epoch. The Driver's
+pure identity finding never mutates an epoch. Replacement by a
 file returns `ReplacedByNonDirectory`; unsupported/unknown targets return
 `RefusedPath`. WP2/WP-H2 must retire that binding and its descendants/cursors
 under the sole committer, not retain a directory identity for the replacement.
@@ -1623,14 +1664,12 @@ No lifetime extension, leaked owner or detached task is required or admitted.
 
 A shared `BindingBudget` preflights pause/backoff/rate without spending before
 channel reservation, then checks and debits automatic acquisition after the
-wait. The interim Driver rule is **explicit = ForegroundDirect**, pending a
-BrowserInterest contract change. WP2/WP7 must derive that class only from an
+wait. CR-1 fixes **explicit = ForegroundDirect** in the BrowserInterest contract. WP2/WP7 must derive that class only from an
 authorized native gesture command and enforce a separate foreground rate limit;
 a renderer-supplied interest label is insufficient. A user's expansion gesture
 should be explicit because it requests fresh access. `ExpandedDirectory` also
 denotes retained interest and automatic maintenance, so the Driver treats that
-class as automatic and refuses it while D3 is pending. The CR must distinguish
-gesture origin from observation interest; it must not make every expanded
+class as automatic and refuses it while D3 is pending. The native gesture provenance requirement does not make every expanded
 directory an exemption from D3. Explicit requests spend no automatic quota.
 Pending D3 values disable automatic acquisition only. Automatic requests are
 spaced by ceil(interval/count), a constant-space
@@ -1708,10 +1747,12 @@ a reply is decoded only after its decoded size is measured and fits. An EOF ends
 a pass only after every
 earlier reply (B06) and is ServerReported, never Qualified (B21). LSTAT probes
 are PathResolvable; NO_SUCH_FILE is an ambiguous Indeterminate, never absence
-(B22). The SSH stream never reads past its input allowance (handshake 64 KiB,
+(B22). The SSH stream never reads past its input allowance (the Slice's handshake input limit during its connection budget,
 then outstanding reply reservations plus 64 KiB of control traffic within the
-Slice's source bytes); more ends the connection as ProtocolInput. A request's
-fixed cost is charged when it is sent. `finish` collects every reply, CLOSEs and
+Slice's source bytes); more ends the connection as ProtocolInput. A request's fixed cost is charged when it is sent. A READDIR reply split into
+several batches keeps its original ticket: every cut passes the non-consuming
+delivery fence and the final cut consumes completion. Probe results retain
+paid owners; a finish with retained values reports TransferredToObservation. `finish` collects every reply, CLOSEs and
 awaits STATUS, retires the channel EOF-first, disconnects and joins the
 operation's tasks, each step under its cleanup ticket's deadline (no message
 after it), calls and bytes within the Slice's cleanup allowance; the stream holds
@@ -1742,8 +1783,9 @@ records, Browser wiring and native acceptance are WP11b.
   TLS control connection, sends `PBSZ 0`/`PROT P` before `USER`/`PASS`, and is
   never reused: the permit returns only after both sockets close.
 - **Listing.** A FEAT reply without MLST, or MLSD answered with
-  500/502/504, makes the endpoint NotQualified with a bounded reason code
-  (user-facing copy awaits WP11b's i18n) and a new capability epoch; LIST is
+  500/502/504, makes the endpoint NotQualified with a bounded wire reason code and a
+  CapabilityFinding; the core mints the new epoch. The storageBrowser i18n
+  catalog supplies user-facing copy; LIST is
   never parsed. A configured host name resolves on a blocking task the
   operation owns. EPSV comes first, PASV only
   when EPSV is not implemented, and the data connection always dials the
@@ -1751,9 +1793,9 @@ records, Browser wiring and native acceptance are WP11b.
   cache, runs concurrently with the wait for 150, and streams MLSD through
   one fixed buffer into raw-byte entries with `NoGlobalOrder` keys,
   connection-scoped `unique` identity and file-only sizes.
-- **Evidence.** Each published batch is its own dispatch window, admitted
-  and completed with the authority before more of the stream is read; only
-  the opening window reports the MLSD request and data-connection attempt.
+- **Evidence.** One MLSD stream owns one physical dispatch ticket. Intermediate
+  windows pass the non-consuming delivery fence; only the final result consumes
+  completion. UI/native window counts never debit extra physical requests.
   Stop and the Slice wall are checked before each dispatch, before buffered
   lines are parsed and before publication. A window cut by the Slice's
   entry or byte limit publishes the entries read within it and then fails
@@ -1768,12 +1810,16 @@ records, Browser wiring and native acceptance are WP11b.
 - **Cleanup.** A stop closes the data connection, returns Stopped, and
   `finish` sends ABOR, reads replies to a 2xx/5xx and requires the NOOP
   sentinel; each step spends no more commands or reply bytes than its
-  cleanup ticket and the Slice's remaining allowance permit. Only an in-step
+  cleanup ticket and the Slice's remaining allowance permit. Socket-layer
+  accounting includes TLS records, handshake input and bidirectional cleanup
+  traffic, including close_notify; cleanup waits are additionally clamped to
+  the configured timeout. Only an in-step
   connection gets QUIT, others are retired. A resolver task still running
   is joined within the allowance or settled as Quarantined: it takes over
   the connection permit and releases it itself as it exits, so the
-  quarantine's live resources reach zero on their own; an owner the
-  authority returns at settlement is kept beside it. Otherwise the permit
+  quarantine's live resources reach zero on their own. Finish returns that
+  owner to authority; Driver-private post-settlement owner merging is removed.
+  Delivered batches also retain monitored payment until the core releases them. Otherwise the permit
   returns once both sockets close. Protocol input limits are the
   prototype's structural ceilings until D8, and the application
   qualification axis stays NotQualified until WP11b's native acceptance. The
@@ -1787,7 +1833,9 @@ native observation core in `prisena-core/src/workspace_browser/`; its
 [core guide](../crates/prisena-core/src/workspace_browser/README.md) describes
 WP1's injected-clock/fake-Driver API and WP7's integration seams. No Tauri
 command or new source-read authority is installed. WP0's frozen generated
-observe/advance/release/ack/reset inputs and events remain unchanged.
+observe/advance/release/ack/reset roots are now wire v2. Rust schema metadata
+also generates `src/generated/wire/constants.ts`; the frontend imports its
+limits/reference pattern and renders bounded qualification reasons through i18n.
 
 Native supplies owner/document identity. A document epoch owns a bounded
 complete-payload receipt window and a constant-space request high-water mark;
@@ -1831,7 +1879,7 @@ sends commands through an injected port, `useStorageBrowser.ts` reconciles
 the Explorer's intent into them, and
 `src/components/explorer/StorageBrowserTree.tsx` presents the projection.
 Older epochs and consumed sequences are ignored. A new epoch opens with a
-snapshot, or with a Status about the retained old view. A Patch needs its
+Complete/Begin snapshot, as required by the native v2 delivery contract. A Patch needs its
 exact, contiguous base; a gap, base mismatch or incoherent content keeps the
 view, marks it stale and latches one reset. The latch ends when a snapshot
 commits in a later epoch, or when a fresh same-epoch snapshot supersedes a
@@ -1873,6 +1921,8 @@ projection writer. Direct foreground, visible, expanded, calibration and
 recognition work have priority/age fairness, scoped concurrency/rate limits and
 reserved foreground-read capacity. There is no cross-owner network merging.
 All policy sections must be explicitly Decided; PendingD8 is not runnable.
+CR-1 supplies BrowserPolicy::proposed_v1 as a runnable proposal pending owner
+review, with numeric provenance in ADR-0238; it grants no new source capability.
 HDFS uses the existing ceilings and still requires its original aggregate
 subaccount and native qualification; the core grants no additional RPC scope.
 

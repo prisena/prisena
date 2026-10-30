@@ -159,6 +159,8 @@ pub(super) fn client_config(limits: &TransportLimits) -> client::Config {
 
 fn failure(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code,
         limiting_axis: None,
     }
@@ -167,6 +169,8 @@ fn failure(code: BrowserErrorCode) -> BrowserFailure {
 /// The peer sent more than its input allowance (hostile or broken input).
 pub(super) fn protocol_input() -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Protocol,
         limiting_axis: Some(BrowserLimitReason::ProtocolInput),
     }
@@ -860,6 +864,19 @@ impl RusshTransport {
             return failure(BrowserErrorCode::TrustChanged);
         }
         match error {
+            russh::Error::NoCommonAlgo {
+                kind: russh::AlgorithmKind::Key,
+                theirs,
+                ..
+            } if !theirs.is_empty()
+                && theirs.iter().all(|name| {
+                    matches!(name.as_str(), "ssh-rsa" | "rsa-sha2-256" | "rsa-sha2-512")
+                }) =>
+            {
+                let mut failure = failure(BrowserErrorCode::UnsupportedPath);
+                failure.qualification_reason = Some(crate::workspace_browser::wire::BrowserQualificationReason::RsaHostKeyNotQualified);
+                failure
+            }
             russh::Error::NoCommonAlgo { .. } | russh::Error::UnknownAlgo => {
                 failure(BrowserErrorCode::UnsupportedPath)
             }
@@ -944,6 +961,8 @@ impl SftpTransport for RusshTransport {
             (
                 deadline,
                 BrowserFailure {
+                    qualification_reason: None,
+                    omissions: Default::default(),
                     code: BrowserErrorCode::OperationExpired,
                     limiting_axis: Some(BrowserLimitReason::Deadline),
                 },
@@ -1132,6 +1151,8 @@ impl SftpConnection for RusshConnection {
 
     async fn open_sftp(&mut self, deadline: Instant) -> Result<RusshPipe, BrowserFailure> {
         let expired = || BrowserFailure {
+            qualification_reason: None,
+            omissions: Default::default(),
             code: BrowserErrorCode::OperationExpired,
             limiting_axis: Some(BrowserLimitReason::Deadline),
         };
@@ -1463,7 +1484,7 @@ mod review_regressions {
     use super::super::trust::HostKeyPin;
     use super::super::wire::{self, ProtocolLimits};
     use super::super::{
-        MonotonicClock, SftpBindingSource, SftpClock, SftpDriver, SftpDriverConfig,
+        BrowserClock, MonotonicBrowserClock, SftpBindingSource, SftpDriver, SftpDriverConfig,
     };
     use super::*;
     use crate::workspace_browser::contract::{
@@ -1796,7 +1817,7 @@ mod review_regressions {
         // tickets and Slice both allowing 16,384 cleanup bytes. Everything the
         // cleanup read and wrote, automatic replies included, stays within it.
         let (address, pin, server) = serve(Pinging::default()).await;
-        let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+        let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
         let driver = SftpDriver::new(
             SftpDriverConfig::prototype(binding(), CapabilityEpoch(1)),
             Loopback { address, pin },
@@ -1871,6 +1892,16 @@ mod review_regressions {
     }
 
     impl OperationAuthority for SlowChannelTicket {
+        fn clock(&self) -> &dyn crate::workspace_browser::contract::BrowserClock {
+            self.inner.clock()
+        }
+        fn admit_delivery(
+            &self,
+            ticket: &crate::workspace_browser::contract::DispatchTicket,
+        ) -> Result<(), Box<crate::workspace_browser::contract::RefusedResult>> {
+            self.inner.admit_delivery(ticket)
+        }
+
         fn admit_request(
             &self,
             operation: &OperationSlice,
@@ -1900,6 +1931,8 @@ mod review_regressions {
                     .store(stream.traffic() - before, Ordering::SeqCst);
                 if self.refuse {
                     return Err(BrowserFailure {
+                        qualification_reason: None,
+                        omissions: Default::default(),
                         code: BrowserErrorCode::Limit,
                         limiting_axis: Some(BrowserLimitReason::ResourceCapacity),
                     });
@@ -1916,8 +1949,13 @@ mod review_regressions {
             self.inner.complete_cleanup(ticket, cost)
         }
 
-        fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
-            self.inner.settle_operation(operation, facts)
+        fn settle_operation(
+            &self,
+            operation: OperationId,
+            facts: SettlementFacts,
+            remaining: Option<Box<dyn RetainedOwnership>>,
+        ) -> Settlement {
+            self.inner.settle_operation(operation, facts, remaining)
         }
     }
 
@@ -1931,7 +1969,7 @@ mod review_regressions {
         // traffic unaccounted), and every cleanup byte is charged to a ticket.
         for refuse in [true, false] {
             let (address, pin, server) = serve(Pinging::default()).await;
-            let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+            let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
             let stream = Arc::new(Mutex::new(None));
             let driver = SftpDriver::new(
                 SftpDriverConfig::prototype(binding(), CapabilityEpoch(1)),
@@ -2015,6 +2053,16 @@ mod review_regressions {
     }
 
     impl OperationAuthority for PhaseProbeAuthority {
+        fn clock(&self) -> &dyn crate::workspace_browser::contract::BrowserClock {
+            self.inner.clock()
+        }
+        fn admit_delivery(
+            &self,
+            ticket: &crate::workspace_browser::contract::DispatchTicket,
+        ) -> Result<(), Box<crate::workspace_browser::contract::RefusedResult>> {
+            self.inner.admit_delivery(ticket)
+        }
+
         fn admit_request(
             &self,
             operation: &phase_contract::OperationSlice,
@@ -2045,6 +2093,8 @@ mod review_regressions {
                 self.gap_traffic
                     .store(stream.traffic() - before, Ordering::SeqCst);
                 return Err(BrowserFailure {
+                    qualification_reason: None,
+                    omissions: Default::default(),
                     code: crate::workspace_browser::wire::BrowserErrorCode::Limit,
                     limiting_axis: Some(
                         crate::workspace_browser::wire::BrowserLimitReason::ResourceCapacity,
@@ -2067,15 +2117,16 @@ mod review_regressions {
             &self,
             operation: OperationId,
             facts: phase_contract::SettlementFacts,
+            remaining: Option<Box<dyn phase_contract::RetainedOwnership>>,
         ) -> phase_contract::Settlement {
-            self.inner.settle_operation(operation, facts)
+            self.inner.settle_operation(operation, facts, remaining)
         }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
     async fn traffic_pauses_between_a_consumed_and_a_refused_cleanup_ticket() {
         let (address, pin, server) = serve(Pinging::default()).await;
-        let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+        let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
         let stream = Arc::new(Mutex::new(None));
         let driver = SftpDriver::new(
             SftpDriverConfig::prototype(binding(), CapabilityEpoch(1)),
@@ -2195,6 +2246,16 @@ mod review_regressions {
         expired: Arc<AtomicBool>,
     }
     impl OperationAuthority for TicketExpiresBeforeReturn {
+        fn clock(&self) -> &dyn crate::workspace_browser::contract::BrowserClock {
+            self.inner.clock()
+        }
+        fn admit_delivery(
+            &self,
+            ticket: &crate::workspace_browser::contract::DispatchTicket,
+        ) -> Result<(), Box<crate::workspace_browser::contract::RefusedResult>> {
+            self.inner.admit_delivery(ticket)
+        }
+
         fn admit_request(
             &self,
             operation: &OperationSlice,
@@ -2230,15 +2291,20 @@ mod review_regressions {
         ) -> Result<(), TicketRefusal> {
             self.inner.complete_cleanup(ticket, cost)
         }
-        fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
-            self.inner.settle_operation(operation, facts)
+        fn settle_operation(
+            &self,
+            operation: OperationId,
+            facts: SettlementFacts,
+            remaining: Option<Box<dyn RetainedOwnership>>,
+        ) -> Settlement {
+            self.inner.settle_operation(operation, facts, remaining)
         }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
     async fn an_expired_cleanup_ticket_never_reopens_automatic_traffic() {
         let (address, pin, server) = serve(Pinging::default()).await;
-        let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+        let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
         let expired = Arc::new(AtomicBool::new(false));
         let moved = Arc::new(AtomicU64::new(0));
         let driver = SftpDriver::new(

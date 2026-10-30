@@ -565,7 +565,7 @@ impl ChangeHintSource for LocalDriver {
             {
                 return Err(limit(BrowserLimitReason::ResourceCapacity));
             }
-            if (self.clock)() >= request.startup_deadline {
+            if self.clock.now() >= request.startup_deadline {
                 return Err(fail(BrowserErrorCode::OperationExpired));
             }
             let payment = self.budget.reserve(LiveResources {
@@ -666,7 +666,7 @@ impl ChangeHintSource for LocalDriver {
             }
         };
         if let Err(error) = control.shared.stop.check().and_then(|()| {
-            if (self.clock)() >= request.startup_deadline {
+            if self.clock.now() >= request.startup_deadline {
                 Err(fail(BrowserErrorCode::OperationExpired))
             } else {
                 Ok(())
@@ -866,6 +866,8 @@ impl ChangeHintSubscription for LocalHintSubscription {
         Settlement {
             operation,
             facts: SettlementFacts {
+                omissions: Default::default(),
+                capability: None,
                 enumeration: None,
                 projection: ProjectionSettlement::Pending,
                 resources: ResourceSettlement::Released,

@@ -2,7 +2,7 @@
 //! away or aborted; cancellation only signals the independent StopHandle.
 use super::authority::Authority;
 use super::contract::*;
-use super::policy::{Clock, Policy, after, failure};
+use super::policy::{Policy, after, failure};
 use super::scheduler::Reservation;
 use super::wire::{BrowserErrorCode, BrowserLimitReason};
 use std::sync::{Arc, Mutex};
@@ -60,9 +60,18 @@ pub(crate) struct Running<D: NamespaceDriver> {
     pub cleanup_deadline: Tick,
     pub terminal_received: bool,
     pub observation_transferred: bool,
+    pub projection: ProjectionSettlement,
     pub state: OperationState,
 }
 impl<D: NamespaceDriver> Running<D> {
+    /// Close before draining: a later send goes to the runner's same reaper
+    /// path, while a queued finish is settled here instead of being dropped.
+    pub fn close_receiver(&mut self, authority: &Authority, reaper: &Reaper) {
+        self.messages.close();
+        while let Ok(message) = self.messages.try_recv() {
+            retain_message(message, self.payment.clone(), reaper, authority);
+        }
+    }
     pub fn stop(&mut self, reason: StopReason, authority: &Authority) {
         let reason = signal_stop(&self.stop, &self.reason, reason);
         authority.stop(
@@ -101,7 +110,7 @@ impl<D: NamespaceDriver> Running<D> {
 pub(crate) struct Launch<D: NamespaceDriver> {
     pub driver: Arc<D>,
     pub authority: Arc<Authority>,
-    pub clock: Arc<dyn Clock>,
+    pub clock: Arc<dyn BrowserClock>,
     pub policy: Policy,
     pub request: PreparationRequest,
     pub work: NamespaceWork<D::Continuation>,
@@ -138,6 +147,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             cleanup_deadline,
             terminal_received: false,
             observation_transferred: false,
+            projection: ProjectionSettlement::Refused,
             state: OperationState::Authorizing,
         }
     }
@@ -208,7 +218,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                     let _live = retained.live_resources();
                 }
                 if let Err(error) = sender.send(Message::PreparationFailed(error)).await {
-                    Self::retain_message(error.0, self.payment.clone(), &self.reaper);
+                    retain_message(error.0, self.payment.clone(), &self.reaper, &self.authority);
                 }
                 return;
             }
@@ -233,11 +243,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             let demand = BatchDemand {
                 entries: self.policy.projection.native_batch.count,
                 retained_bytes: self.policy.projection.native_batch.bytes,
-                backpressure_deadline: after(
-                    self.clock.now(),
-                    self.policy.calibration.stream_backpressure,
-                )
-                .min(deadline),
+                backpressure_budget: self.policy.calibration.stream_backpressure,
             };
             let mut step = operation.next(demand).await;
             if matches!(
@@ -275,7 +281,10 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                     entries = entries.saturating_add(batch.entries.len() as u64);
                     None
                 }
-                DriverStep::Probe(_) => None,
+                DriverStep::Probe { .. } | DriverStep::Capability(_) => None,
+                DriverStep::Directory(_) => Some(FinishReason::Failed(failure(
+                    BrowserErrorCode::ContinuationInvalid,
+                ))),
             };
             let terminal = terminal.map(|finish| {
                 finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()))
@@ -325,7 +334,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         let finish = finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()));
         let settlement = operation.finish(finish).await;
         if let Err(error) = sender.send(Message::Finished(settlement)).await {
-            Self::retain_message(error.0, self.payment.clone(), &self.reaper);
+            retain_message(error.0, self.payment.clone(), &self.reaper, &self.authority);
         }
     }
     async fn preparation_failed(
@@ -334,22 +343,66 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         sender: mpsc::Sender<Message<D::Continuation>>,
     ) {
         if let Err(error) = sender.send(Message::PreparationFailed(error)).await {
-            Self::retain_message(error.0, self.payment, &self.reaper);
+            retain_message(error.0, self.payment, &self.reaper, &self.authority);
         }
     }
-    fn retain_message(message: Message<D::Continuation>, payment: Reservation, reaper: &Reaper) {
-        match message {
-            Message::Finished(result) => {
-                drop(result.continuation);
-                reaper.settle(payment, result.settlement);
-            }
-            Message::PreparationFailed(error) => {
-                if let Some(retained) = error.retained {
-                    reaper.retain(payment, retained);
-                }
-            }
-            _ => {}
+}
+
+fn retain_message<C>(
+    message: Message<C>,
+    payment: Reservation,
+    reaper: &Reaper,
+    authority: &Authority,
+) {
+    match message {
+        Message::Finished(mut result) => {
+            result.settlement.facts.projection = ProjectionSettlement::Refused;
+            result.settlement = authority.settle_operation(
+                result.settlement.operation,
+                result.settlement.facts,
+                result.settlement.remaining,
+            );
+            drop(result.continuation);
+            reaper.settle(payment, result.settlement);
         }
+        Message::PreparationFailed(mut error) => {
+            retain_preparation_failure(&mut error, payment, reaper, authority);
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn retain_preparation_failure(
+    error: &mut PreparationFailure,
+    payment: Reservation,
+    reaper: &Reaper,
+    authority: &Authority,
+) {
+    let remaining = error.retained.take();
+    if authority.cost(error.operation).is_some() {
+        // begin may reject after registration. No projection was published,
+        // but this registered operation still has exactly one settlement.
+        let facts = SettlementFacts {
+            enumeration: None,
+            projection: ProjectionSettlement::Refused,
+            resources: if remaining.is_some() {
+                ResourceSettlement::Quarantined
+            } else {
+                ResourceSettlement::Released
+            },
+            live: remaining
+                .as_ref()
+                .map_or(LiveResources::default(), |owner| owner.live_resources()),
+            cost: error.cost,
+            omissions: error.failure.omissions,
+            capability: None,
+        };
+        reaper.settle(
+            payment,
+            authority.settle_operation(error.operation, facts, remaining),
+        );
+    } else if let Some(remaining) = remaining {
+        reaper.retain(payment, remaining);
     }
 }
 

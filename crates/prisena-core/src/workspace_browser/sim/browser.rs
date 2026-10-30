@@ -771,7 +771,6 @@ impl ReferenceBrowser {
         let id = BrowserLeaseId(format!("lease-{}", self.next_lease));
         let binding = self.roots[root]
             .source
-            .driver
             .binding(owner.clone(), &request.root.0, &[]);
         self.leases.push(ReferenceLease {
             owner: owner.clone(),

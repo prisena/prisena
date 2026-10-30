@@ -455,6 +455,9 @@
           "minLength": 1,
           "type": "string"
         },
+        "qualificationReason": {
+          "$ref": "#/definitions/BrowserQualificationReason"
+        },
         "recovery": {
           "$ref": "#/definitions/BrowserRecovery"
         }
@@ -470,6 +473,17 @@
       "maxLength": 128,
       "minLength": 1,
       "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserQualificationReason": {
+      "description": "Bounded user-facing causes. Protocol replies/details stay native; the UI renders only its storageBrowser i18n catalog for these values.",
+      "enum": [
+        "machineListingUnavailable",
+        "directoryBucketNotQualified",
+        "rsaHostKeyNotQualified",
+        "compatibleEndpointConsistencyUnknown",
+        "tlsListingNotQualified"
+      ],
       "type": "string"
     },
     "BrowserReceiptOutcome": {
@@ -639,7 +653,7 @@
       "type": "object"
     }
   },
-  "description": "All control commands use the same finite replay window and immediate receipt. Acceptance queues work; it does not claim that I/O has finished. SequenceExhausted has NO numeric echo: an unsafe request sequence cannot enter an output bounded to JavaScript's safe integers. The frontend resolves it through the invoking command's local promise/correlation, without moving its acknowledged sequence. Native rejects it before the replay ledger or high-water mark changes. Do not round, clamp or stringify the unsafe value.",
+  "description": "All control commands use the same finite replay window and immediate receipt. Acceptance queues work; it does not claim that I/O has finished. SequenceExhausted has NO numeric echo: an unsafe request sequence cannot enter an output bounded to JavaScript's safe integers. The frontend resolves it through the invoking command's local promise/correlation, without moving its acknowledged sequence. Native rejects it before the replay ledger or high-water mark changes. Do not round, clamp or stringify the unsafe value. Delivered as the command return value, never on the event Channel. WP7 must deliver it before the first event for that lease.",
   "oneOf": [
     {
       "additionalProperties": false,

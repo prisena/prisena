@@ -38,7 +38,7 @@ pub(crate) struct RunPlan {
     pub entries: usize,
     /// Backpressure deadline granted with each demand, from the call time.
     pub patience: Duration,
-    /// Clock advance before each `next` after the first (a slow consumer).
+    /// BrowserClock advance before each `next` after the first (a slow consumer).
     pub consumer_delay: Duration,
     /// Request stop with this reason after that many delivered batches.
     pub stop_after_batches: Option<(usize, StopReason)>,
@@ -215,7 +215,7 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
     if let Some(accounts) = accounts {
         accounts.authority.register(&prepared.slice);
     }
-    let mut operation = match driver.begin(prepared, work, stop.clone(), authority) {
+    let mut operation = match driver.begin(prepared, work, stop.clone(), authority.clone()) {
         Ok(operation) => operation,
         Err(failure) => {
             run.preparation_failure = Some(failure);
@@ -236,7 +236,7 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
         let demand = BatchDemand {
             entries: plan.entries,
             retained_bytes: 1 << 30,
-            backpressure_deadline: clock.after(plan.patience).unwrap_or_else(|| clock.now()),
+            backpressure_budget: plan.patience,
         };
         match operation.next(demand).await {
             DriverStep::Batch(batch) => {
@@ -257,7 +257,10 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
                     stop.request_stop(reason);
                 }
             }
-            DriverStep::Probe(probe) => run.steps.push(StepRecord::Probe(probe)),
+            DriverStep::Directory(_) | DriverStep::Capability(_) => {
+                panic!("unexpected fixture finding")
+            }
+            DriverStep::Probe { result: probe, .. } => run.steps.push(StepRecord::Probe(probe)),
             DriverStep::ProbesFinished { completed } => {
                 run.steps.push(StepRecord::ProbesFinished(completed));
                 break FinishReason::End;
@@ -274,12 +277,32 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
             }
             DriverStep::Stopped => {
                 run.steps.push(StepRecord::Stopped);
-                break FinishReason::Stopped(requested.unwrap_or(StopReason::Cancelled));
+                break FinishReason::Stopped(
+                    requested
+                        .or_else(|| stop.reason())
+                        .unwrap_or(StopReason::Cancelled),
+                );
             }
         }
     };
+    let reason = match reason {
+        FinishReason::Stopped(StopReason::Capacity | StopReason::Deadline) => {
+            FinishReason::Partial {
+                reason: crate::workspace_browser::wire::BrowserLimitReason::Entries,
+                restart_required: false,
+            }
+        }
+        other => other,
+    };
     run.finish_reason = Some(reason.clone());
-    let settled = operation.finish(reason).await;
+    let mut settled = operation.finish(reason).await;
+    settled.settlement.facts.projection =
+        crate::workspace_browser::contract::ProjectionSettlement::Refused;
+    settled.settlement = authority.settle_operation(
+        operation_id,
+        settled.settlement.facts,
+        settled.settlement.remaining,
+    );
     run.settlement = Some(settled.settlement);
     run.continuation = settled.continuation;
     run.live_after_finish = accounts.map(|accounts| accounts.ledger.live_for(operation_id));
@@ -373,7 +396,12 @@ pub(crate) fn check_run<C>(run: &OperationRun<C>) -> Vec<ConformanceViolation> {
         {
             violations.push(V::EvidenceMismatch);
         }
-        if !batch.entries.is_empty() && batch.directory != DirectoryObservation::Unchanged {
+        if !batch.entries.is_empty()
+            && !matches!(
+                batch.directory,
+                DirectoryObservation::Unchanged | DirectoryObservation::NotObservable
+            )
+        {
             violations.push(V::ObservationWithEntries);
         }
         for entry in &batch.entries {

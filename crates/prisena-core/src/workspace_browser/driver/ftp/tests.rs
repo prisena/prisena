@@ -47,6 +47,7 @@ pub(super) fn binding() -> BindingRevision {
 
 pub(super) fn directory_binding(locator: &[u8]) -> DirectoryBinding {
     DirectoryBinding {
+        expected_identity: None,
         owner: NativeOwner {
             window: OwnerId(1),
             document: OwnerDocumentEpoch(1),
@@ -60,6 +61,8 @@ pub(super) fn directory_binding(locator: &[u8]) -> DirectoryBinding {
 
 pub(super) fn slice_limits() -> SliceLimits {
     SliceLimits {
+        connect: Duration::from_secs(5),
+        handshake_input_bytes: 8 * 1024 * 1024,
         logical_requests: 8,
         physical_attempts: 8,
         batches: 4_096,
@@ -126,6 +129,8 @@ impl FtpCredentialSource for StaticCredentials {
     async fn acquire(&self, binding: &BindingRevision) -> Result<FtpCredentials, BrowserFailure> {
         if !self.available || binding != &super::tests::binding() {
             return Err(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::CredentialUnavailable,
                 limiting_axis: None,
             });
@@ -154,6 +159,7 @@ fn duplicate(ticket: &DispatchTicket) -> DispatchTicket {
 
 #[derive(Default)]
 pub(super) struct AuthorityState {
+    deliveries: usize,
     dispatches: HashMap<u64, RegisteredTicket<DispatchTicket>>,
     cleanups: HashMap<u64, RegisteredTicket<CleanupTicket>>,
     pub actions: Vec<AccessAction>,
@@ -188,13 +194,13 @@ impl Drop for AuthorityRetained {
 /// A registry-backed authority: unique ids, exact frozen facts and single
 /// consumption, as the contract requires of the real one.
 pub(super) struct TestAuthority {
-    clock: Arc<dyn TickClock>,
+    clock: Arc<dyn BrowserClock>,
     next: AtomicU64,
     pub state: Mutex<AuthorityState>,
 }
 
 impl TestAuthority {
-    pub(super) fn new(clock: Arc<dyn TickClock>) -> Arc<Self> {
+    pub(super) fn new(clock: Arc<dyn BrowserClock>) -> Arc<Self> {
         Arc::new(Self {
             clock,
             next: AtomicU64::new(1),
@@ -216,6 +222,32 @@ impl TestAuthority {
 }
 
 impl OperationAuthority for TestAuthority {
+    fn clock(&self) -> &dyn crate::workspace_browser::contract::BrowserClock {
+        &*self.clock
+    }
+    fn admit_delivery(&self, ticket: &DispatchTicket) -> Result<(), Box<RefusedResult>> {
+        if {
+            let mut state = self.state();
+            let valid = validate_registered_ticket(state.dispatches.get(&ticket.id.0), ticket)
+                .is_ok()
+                && !state
+                    .refuse_completions_after
+                    .is_some_and(|after| state.outcomes.len() + state.deliveries >= after);
+            state.deliveries += usize::from(valid);
+            valid
+        } && self.clock().now() < ticket.deadline
+        {
+            Ok(())
+        } else {
+            Err(Box::new(RefusedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                failure: crate::workspace_browser::policy::failure(BrowserErrorCode::Revoked),
+                cost: WorkCost::default(),
+            }))
+        }
+    }
+
     fn admit_request(
         &self,
         operation: &crate::workspace_browser::contract::OperationSlice,
@@ -269,6 +301,8 @@ impl OperationAuthority for TestAuthority {
                 operation: ticket.operation,
                 dispatch: ticket.id,
                 failure: BrowserFailure {
+                    qualification_reason: None,
+                    omissions: Default::default(),
                     code: BrowserErrorCode::Revoked,
                     limiting_axis: None,
                 },
@@ -308,6 +342,8 @@ impl OperationAuthority for TestAuthority {
         let mut state = self.state();
         if state.refuse_cleanup {
             return Err(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code: BrowserErrorCode::Limit,
                 limiting_axis: Some(BrowserLimitReason::QuarantineCapacity),
             });
@@ -347,13 +383,20 @@ impl OperationAuthority for TestAuthority {
         Ok(())
     }
 
-    fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+    fn settle_operation(
+        &self,
+        operation: OperationId,
+        facts: SettlementFacts,
+        remaining: Option<Box<dyn RetainedOwnership>>,
+    ) -> Settlement {
         let mut state = self.state();
         state.settled.push(facts.clone());
-        let remaining = state
+        let authority_owner = state
             .retain_on_settle
             .take()
             .map(|owner| Box::new(owner) as Box<dyn RetainedOwnership>);
+        let remaining =
+            crate::workspace_browser::contract::combine_owners(authority_owner, remaining);
         Settlement {
             operation,
             facts,
@@ -367,7 +410,7 @@ pub(super) struct Fixture {
     pub server: FakeServer,
     pub driver: FtpDriver<StaticCredentials>,
     pub authority: Arc<TestAuthority>,
-    pub clock: Arc<dyn TickClock>,
+    pub clock: Arc<dyn BrowserClock>,
 }
 
 pub(super) struct Config {
@@ -406,7 +449,7 @@ pub(super) async fn setup(script: Script, config: Config) -> Fixture {
     endpoint.tls_name = ServerName::try_from(config.tls_name.unwrap_or("localhost"))
         .unwrap()
         .to_owned();
-    let clock: Arc<dyn TickClock> = Arc::new(InstantClock::new());
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let trust = config
         .trust
         .unwrap_or_else(|| FtpsTrust::Roots(vec![server.pki.ca.clone()]));
@@ -462,7 +505,7 @@ pub(super) fn demand(entries: usize) -> BatchDemand {
     BatchDemand {
         entries,
         retained_bytes: 4 * 1024 * 1024,
-        backpressure_deadline: Tick(u64::MAX),
+        backpressure_budget: Duration::from_millis(u64::MAX),
     }
 }
 
@@ -501,7 +544,10 @@ pub(super) async fn drive(
             DriverStep::End(end) => break Terminal::End(Box::new(end)),
             DriverStep::Failed(failure) => break Terminal::Failed(failure),
             DriverStep::Stopped => break Terminal::Stopped,
-            DriverStep::Probe(_) | DriverStep::ProbesFinished { .. } => unreachable!(),
+            DriverStep::Directory(_)
+            | DriverStep::Capability(_)
+            | DriverStep::Probe { .. }
+            | DriverStep::ProbesFinished { .. } => unreachable!(),
         }
     };
     let reason = match &terminal {
@@ -509,7 +555,10 @@ pub(super) async fn drive(
         Terminal::Failed(failure) => FinishReason::Failed(failure.clone()),
         Terminal::Stopped => FinishReason::Stopped(StopReason::Cancelled),
     };
-    let settlement = operation.finish(reason).await.settlement;
+    let raw = operation.finish(reason).await.settlement;
+    let settlement = fixture
+        .authority
+        .settle_operation(raw.operation, raw.facts, raw.remaining);
     let facts = diagnostics.lock().unwrap().clone();
     Run {
         entries,
@@ -677,7 +726,11 @@ async fn a_refused_auth_tls_never_sends_credentials_or_falls_back() {
         fixture.driver.qualification_finding(),
         Some(FtpQualificationFinding::TlsRefused)
     );
-    assert_ne!(fixture.driver.capability_epoch(), epoch);
+    assert_eq!(
+        fixture.driver.capability_epoch(),
+        epoch,
+        "only the core mints capability epochs"
+    );
     assert_released(&fixture, &run).await;
 }
 
@@ -766,7 +819,7 @@ async fn untrusted_certificates_fail_before_credentials_and_await_repair() {
     let fixture_pinned = {
         let server = fake_server::start(Script::default()).await;
         let pin = sha256(server.pki.leaf.as_ref());
-        let clock: Arc<dyn TickClock> = Arc::new(InstantClock::new());
+        let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
         let mut endpoint =
             FtpsEndpoint::new("127.0.0.1", server.addr.port(), FtpsMode::Explicit).unwrap();
         endpoint.tls_name = ServerName::try_from("pinned.invalid").unwrap().to_owned();
@@ -1340,12 +1393,9 @@ async fn reads_never_overrun_the_window_quote_or_the_slice_bytes() {
     assert!(run.settlement.facts.cost.source_bytes <= 10_000);
     assert!(run.facts.transfer.data_bytes <= 10_000);
     let state = fixture.authority.state();
-    // Continuation windows read at most the window quote; the opening one
-    // also carries the EPSV and 150 replies.
-    assert!(state.outcomes[1].cost.source_bytes <= 4_096 + 256);
-    for outcome in &state.outcomes[2..] {
-        assert!(outcome.cost.source_bytes <= 4_096, "{:?}", outcome.cost);
-    }
+    // One MLSD request owns all windows, including TLS framing/handshake.
+    assert_eq!(state.outcomes.len(), 2);
+    assert!(state.outcomes[1].cost.source_bytes <= 10_000);
     // Discarded read-ahead is charged once, not per window.
     assert!(run.settlement.facts.cost.read_ahead <= 4_096);
 }
@@ -1408,7 +1458,24 @@ async fn a_stop_publishes_nothing_already_buffered_and_mints_no_ticket() {
         .finish(FinishReason::Stopped(StopReason::Cancelled))
         .await
         .settlement;
-    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+    assert_eq!(
+        settlement.facts.resources,
+        ResourceSettlement::TransferredToObservation
+    );
+    assert!(
+        settlement
+            .remaining
+            .as_ref()
+            .unwrap()
+            .live_resources()
+            .bytes
+            > 0
+    );
+    drop(first);
+    assert_eq!(
+        settlement.remaining.as_ref().unwrap().live_resources(),
+        LiveResources::default()
+    );
     assert!(settlement.facts.enumeration.is_none());
 }
 
@@ -1441,6 +1508,8 @@ async fn an_expired_slice_publishes_nothing_already_buffered_and_mints_no_ticket
     assert_eq!(enumerations(&fixture), tickets);
     let settlement = operation
         .finish(FinishReason::Failed(BrowserFailure {
+            qualification_reason: None,
+            omissions: Default::default(),
             code: BrowserErrorCode::OperationExpired,
             limiting_axis: Some(BrowserLimitReason::Deadline),
         }))
@@ -1485,7 +1554,7 @@ fn slow_resolver(host: &str, port: u16) -> std::io::Result<Vec<std::net::SocketA
 }
 
 fn named_fixture(server: FakeServer, resolve: ResolveFn) -> Fixture {
-    let clock: Arc<dyn TickClock> = Arc::new(InstantClock::new());
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let mut endpoint =
         FtpsEndpoint::new("ftps.resolver.test", server.addr.port(), FtpsMode::Explicit).unwrap();
     endpoint.tls_name = ServerName::try_from("localhost").unwrap().to_owned();
@@ -1560,6 +1629,11 @@ async fn settle_during_resolution(
         .finish(FinishReason::Stopped(StopReason::Cancelled))
         .await
         .settlement;
+    let settlement = fixture.authority.settle_operation(
+        settlement.operation,
+        settlement.facts,
+        settlement.remaining,
+    );
     (settlement, diagnostics)
 }
 
@@ -1666,7 +1740,7 @@ async fn cleanup_spends_no_more_calls_or_bytes_than_its_allowance() {
         let cost = run.settlement.facts.cost;
         assert!(cost.cleanup_calls <= calls, "{cost:?}");
         assert!(cost.cleanup_bytes <= bytes, "{cost:?}");
-        assert!(run.facts.cleanup.abort.abort_sent);
+        assert_eq!(run.facts.cleanup.abort.abort_sent, bytes >= 64 * 1024);
         assert!(!run.facts.cleanup.abort.synced);
         assert!(run.facts.cleanup.retired_without_quit);
         let log = fixture.server.commands();
@@ -1725,10 +1799,10 @@ async fn a_paused_stream_beyond_its_backpressure_budget_ends() {
             fixture.authority.clone(),
         )
         .unwrap();
-    let budgeted = |clock: &Arc<dyn TickClock>| BatchDemand {
+    let budgeted = |_clock: &Arc<dyn BrowserClock>| BatchDemand {
         entries: 512,
         retained_bytes: 1 << 20,
-        backpressure_deadline: Tick(clock.now().0 + 100),
+        backpressure_budget: Duration::from_millis(100),
     };
     assert!(matches!(
         operation.next(budgeted(&fixture.clock)).await,
@@ -1866,7 +1940,14 @@ async fn a_server_without_mlsd_is_not_qualified_with_a_stated_reason() {
     let finding = fixture.driver.qualification_finding().unwrap();
     assert_eq!(finding, FtpQualificationFinding::MachineListingUnavailable);
     let after = fixture.driver.source_traits(&directory).unwrap();
-    assert_ne!(after.epoch, before.epoch);
+    assert_eq!(
+        after.epoch, before.epoch,
+        "Driver reports a finding; the core mints the next epoch"
+    );
+    assert_eq!(
+        after.enumeration.qualification.reason,
+        Some(crate::workspace_browser::wire::BrowserQualificationReason::MachineListingUnavailable)
+    );
     assert_eq!(
         after.enumeration.qualification.server,
         BrowserQualificationState::Unsupported
@@ -1878,7 +1959,7 @@ async fn a_server_without_mlsd_is_not_qualified_with_a_stated_reason() {
     // A stale-epoch or ordinary new pass is refused without network work.
     let connections = fixture.server.connections.load(AtomicOrdering::SeqCst);
     for (epoch, code) in [
-        (before.epoch, BrowserErrorCode::ContinuationInvalid),
+        (CapabilityEpoch(0), BrowserErrorCode::ContinuationInvalid),
         (after.epoch, BrowserErrorCode::UnsupportedPath),
     ] {
         let request = preparation(2, b"/dir", epoch, slice_limits());

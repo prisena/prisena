@@ -362,7 +362,7 @@ fn setup(
     protocol: ProtocolLimits,
     tune: impl FnOnce(&mut TestAuthority),
 ) -> Setup {
-    let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let mut config = SftpDriverConfig::prototype(binding(), CapabilityEpoch(1));
     config.protocol = protocol;
     let source = HarnessSource {
@@ -395,6 +395,8 @@ fn setup(
 
 fn slice(entries: u64, wall: Duration) -> SliceLimits {
     SliceLimits {
+        connect: std::time::Duration::from_secs(5),
+        handshake_input_bytes: 8 * 1024 * 1024,
         logical_requests: 200_000,
         physical_attempts: 200_000,
         batches: 200_000,
@@ -426,7 +428,7 @@ fn demand() -> BatchDemand {
     BatchDemand {
         entries: 500,
         retained_bytes: 4 * 1024 * 1024,
-        backpressure_deadline: Tick(u64::MAX / 4),
+        backpressure_budget: std::time::Duration::from_millis(u64::MAX / 4),
     }
 }
 
@@ -850,7 +852,7 @@ async fn probes(
     let mut results = Vec::new();
     let terminal = loop {
         match operation.next(demand()).await {
-            DriverStep::Probe(result) => results.push(result),
+            DriverStep::Probe { result, .. } => results.push(result),
             DriverStep::ProbesFinished { completed } => {
                 break json!({ "probesFinished": completed });
             }

@@ -10,6 +10,8 @@
 //! admits is one physical attempt, including each read of a forward stream.
 //! It is not a scheduler, does not decide projection and is not WP2's design.
 
+use crate::workspace_browser::contract::{BrowserClock, RetainedOwnership};
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -31,6 +33,8 @@ use super::ledger::lock;
 
 pub(crate) fn sim_failure(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code,
         limiting_axis: None,
     }
@@ -38,6 +42,8 @@ pub(crate) fn sim_failure(code: BrowserErrorCode) -> BrowserFailure {
 
 pub(crate) fn limited(code: BrowserErrorCode, axis: BrowserLimitReason) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code,
         limiting_axis: Some(axis),
     }
@@ -390,6 +396,33 @@ impl SimAuthority {
 }
 
 impl OperationAuthority for SimAuthority {
+    fn clock(&self) -> &dyn BrowserClock {
+        &self.clock
+    }
+    fn admit_delivery(&self, ticket: &DispatchTicket) -> Result<(), Box<RefusedResult>> {
+        let mut state = lock(&self.state);
+        let registered = state.dispatches.get(&ticket.id.0);
+        let failure = if validate_registered_ticket(registered.map(|(r, _)| r), ticket).is_err() {
+            Some(sim_failure(BrowserErrorCode::Protocol))
+        } else if registered.is_some_and(|(_, c)| self.credentials.is_revoked(c.binding.as_ref())) {
+            Some(sim_failure(BrowserErrorCode::Revoked))
+        } else if self.clock.now() > ticket.deadline {
+            Some(sim_failure(BrowserErrorCode::OperationExpired))
+        } else if state.account(ticket.operation).fenced.is_some() {
+            Some(sim_failure(BrowserErrorCode::Cancelled))
+        } else {
+            None
+        };
+        match failure {
+            None => Ok(()),
+            Some(failure) => Err(Box::new(RefusedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                failure,
+                cost: WorkCost::default(),
+            })),
+        }
+    }
     fn admit_request(
         &self,
         operation: &OperationSlice,
@@ -624,14 +657,19 @@ impl OperationAuthority for SimAuthority {
         Ok(())
     }
 
-    fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+    fn settle_operation(
+        &self,
+        operation: OperationId,
+        facts: SettlementFacts,
+        remaining: Option<Box<dyn RetainedOwnership>>,
+    ) -> Settlement {
         let mut state = lock(&self.state);
         state.account(operation).settlements.push(facts.clone());
         state.events.push(AuthorityEvent::Settled { operation });
         Settlement {
             operation,
             facts,
-            remaining: None,
+            remaining,
         }
     }
 }

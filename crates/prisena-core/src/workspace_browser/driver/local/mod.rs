@@ -35,6 +35,18 @@ pub(crate) struct LocalLimits {
 }
 
 impl LocalLimits {
+    /// CR-1 proposal pending owner review: #923 measured the watcher with
+    /// 50 ms configured latency. Existing Local reach stays 10k scanned/5k visible.
+    pub fn proposed_v1(policy: &crate::workspace_browser::policy::Policy) -> Self {
+        Self {
+            directories: policy.projection.directories.count,
+            scan_entries: baseline::LOCAL_SCANNED_PER_DIRECTORY,
+            probe_entries: baseline::LOCAL_SCANNED_PER_DIRECTORY,
+            probes: policy.probes,
+            locator: policy.locators,
+            watch_latency: std::time::Duration::from_millis(50),
+        }
+    }
     fn binding_bytes(self) -> Result<usize, BrowserFailure> {
         self.locator
             .locator_bytes
@@ -74,7 +86,6 @@ impl LocalLimits {
 /// WP2 supplies its process-global allocator and monotonic clock domain.
 pub(crate) type EpochIssuer =
     Arc<dyn Fn() -> Result<DirectoryBindingEpoch, BrowserFailure> + Send + Sync>;
-pub(crate) type LocalClock = Arc<dyn Fn() -> Tick + Send + Sync>;
 
 pub(crate) struct LocalDriver {
     root: Arc<PaidRoot>,
@@ -84,12 +95,13 @@ pub(crate) struct LocalDriver {
     limits: LocalLimits,
     budget: Arc<LocalBudget>,
     epochs: EpochIssuer,
-    clock: LocalClock,
+    clock: Arc<dyn BrowserClock>,
     directories: Mutex<Vec<Weak<BoundDirectory>>>,
     watch_active: Arc<AtomicBool>,
 }
 
 struct PaidRoot {
+    volume: VolumeFacts,
     handle: Arc<RootHandle>,
     _payment: Arc<Payment>,
 }
@@ -194,6 +206,32 @@ pub(crate) struct LocalGrant {
     started: Tick,
 }
 
+struct LocalBindingFailure {
+    failure: BrowserFailure,
+    observation: Option<Box<DirectoryObservation>>,
+}
+impl From<BrowserFailure> for LocalBindingFailure {
+    fn from(failure: BrowserFailure) -> Self {
+        Self {
+            failure,
+            observation: None,
+        }
+    }
+}
+impl LocalBindingFailure {
+    fn io(error: std::io::Error) -> Self {
+        let observation = match error.kind() {
+            std::io::ErrorKind::NotADirectory => Some(DirectoryObservation::ReplacedByNonDirectory),
+            std::io::ErrorKind::NotFound => Some(DirectoryObservation::AbsentInAuthorizedView),
+            _ => None,
+        };
+        Self {
+            failure: io_failure(error),
+            observation: observation.map(Box::new),
+        }
+    }
+}
+
 impl LocalDriver {
     #[allow(clippy::too_many_arguments)]
     pub async fn open(
@@ -204,7 +242,7 @@ impl LocalDriver {
         limits: LocalLimits,
         budget: Arc<LocalBudget>,
         epochs: EpochIssuer,
-        clock: LocalClock,
+        clock: Arc<dyn BrowserClock>,
     ) -> Result<Self, BrowserFailure> {
         if limits.scan_entries < BASELINE_SCAN_ENTRIES
             || limits.directories == 0
@@ -236,11 +274,13 @@ impl LocalDriver {
         let path = path.to_owned();
         let root = tokio::task::spawn_blocking(move || {
             let _transient = transient;
-            RootHandle::open_owned(&path, payment.clone()).map(|handle| {
-                Arc::new(PaidRoot {
+            RootHandle::open_owned(&path, payment.clone()).and_then(|handle| {
+                let volume = handle.open_directory(Path::new(""))?.volume();
+                Ok(Arc::new(PaidRoot {
+                    volume,
                     handle,
                     _payment: payment,
-                })
+                }))
             })
         })
         .await
@@ -268,18 +308,27 @@ impl LocalDriver {
     /// A native, retained-interest binding. Releasing it and all operations
     /// releases the descriptor; the registry stores only bounded weak refs.
     pub async fn bind_directory(&self, relative: &[u8]) -> Result<LocalDirectory, BrowserFailure> {
+        self.bind_directory_for(relative, None)
+            .await
+            .map_err(|error| error.failure)
+    }
+    async fn bind_directory_for(
+        &self,
+        relative: &[u8],
+        requested: Option<&DirectoryBinding>,
+    ) -> Result<LocalDirectory, LocalBindingFailure> {
         use std::os::unix::ffi::OsStrExt;
         let path = Path::new(std::ffi::OsStr::from_bytes(relative));
         if relative.len() > self.limits.locator.locator_bytes
             || path.components().count() > self.limits.locator.depth
         {
-            return Err(limit(BrowserLimitReason::Bytes));
+            return Err(limit(BrowserLimitReason::Bytes).into());
         }
         if path
             .components()
             .any(|c| !matches!(c, std::path::Component::Normal(_)))
         {
-            return Err(fail(BrowserErrorCode::UnsupportedPath));
+            return Err(fail(BrowserErrorCode::UnsupportedPath).into());
         }
         // Keep pending binds inside the same finite FD/byte budget. Publication
         // under the short registry lock resolves concurrent duplicate binds.
@@ -302,16 +351,22 @@ impl LocalDriver {
         })
         .await
         .map_err(|_| fail(BrowserErrorCode::UnknownCause))?
-        .map_err(io_failure)?;
+        .map_err(LocalBindingFailure::io)?;
         // The process registry allocator may have its own lock. Never call it
         // while holding this Driver's registry; unused epochs are not reused.
-        let epoch = (self.epochs)()?;
+        let epoch = match requested {
+            Some(binding) => binding.directory_epoch,
+            None => (self.epochs)()?,
+        };
         let mut directories = self.directories.lock().unwrap_or_else(|p| p.into_inner());
         directories.retain(|d| d.strong_count() != 0);
         for old in directories.iter().filter_map(Weak::upgrade) {
             if old.binding.locator == relative {
                 if !old.invalid.load(Ordering::Acquire) && old.handle.same_binding(&handle) {
-                    return Ok(LocalDirectory(old));
+                    if requested.is_none_or(|binding| *binding == old.binding) {
+                        return Ok(LocalDirectory(old));
+                    }
+                    continue;
                 }
                 old.invalid.store(true, Ordering::Release);
                 // Invalidate currently retained descendants; never scan the source.
@@ -325,9 +380,10 @@ impl LocalDriver {
             }
         }
         if directories.len() >= self.limits.directories {
-            return Err(budget::capacity());
+            return Err(budget::capacity().into());
         }
         let binding = DirectoryBinding {
+            expected_identity: requested.and_then(|b| b.expected_identity.clone()),
             owner: self.owner.clone(),
             root: self.root_id.clone(),
             mount_epoch: self.mount,
@@ -335,7 +391,8 @@ impl LocalDriver {
             locator: relative.to_vec(),
         };
         let bound = Arc::new(BoundDirectory {
-            traits: traits_for(&handle, CapabilityEpoch(epoch.get())),
+            // Declaration facts have no Driver-minted capability epoch; the core stamps them.
+            traits: traits_for(&handle, CapabilityEpoch(0)),
             handle,
             binding,
             invalid: AtomicBool::new(false),
@@ -368,8 +425,36 @@ impl NamespaceDriver for LocalDriver {
     type Continuation = LocalContinuation;
     type Operation = LocalOperation;
 
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        path_child_locator(parent, entry, self.limits.locator)
+    }
+
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
-        Ok(self.lookup(directory)?.traits.clone())
+        if directory.owner != self.owner
+            || directory.root != self.root_id
+            || directory.mount_epoch != self.mount
+            || directory.locator.len() > self.limits.locator.locator_bytes
+        {
+            return Err(fail(BrowserErrorCode::UnsupportedPath));
+        }
+        if self
+            .directories
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .filter_map(Weak::upgrade)
+            .any(|bound| bound.binding == *directory && bound.invalid.load(Ordering::Acquire))
+        {
+            return Err(fail(BrowserErrorCode::ContinuationInvalid));
+        }
+        Ok(self
+            .lookup(directory)
+            .map(|bound| bound.traits.clone())
+            .unwrap_or_else(|_| traits_for_volume(self.root.volume, CapabilityEpoch(0))))
     }
     fn new_stop_handle(&self, operation: OperationId) -> LocalStop {
         LocalStop {
@@ -382,14 +467,26 @@ impl NamespaceDriver for LocalDriver {
         request: PreparationRequest,
         stop: LocalStop,
     ) -> PreparationResult<Prepared<LocalGrant>> {
+        let directory = match self.lookup(&request.directory) {
+            Ok(directory) => directory,
+            Err(_) => {
+                self.bind_directory_for(&request.directory.locator, Some(&request.directory))
+                    .await
+                    .map_err(|error| {
+                        let mut failure = preparation_failure(request.id, error.failure);
+                        failure.directory_observation =
+                            error.observation.map(|observation| *observation);
+                        failure
+                    })?
+                    .0
+            }
+        };
         let result = (|| {
             stop.check()?;
-            let directory = self.lookup(&request.directory)?;
             if request.owner != request.directory.owner
                 || request.binding.is_some()
                 || request.id != stop.operation
                 || request.acquisition != BrowserLeaseAcquisition::NoCredential
-                || request.capability_epoch != directory.traits.epoch
                 || request.completion_rule != CompletionRule::LocalOperationDeadline
                 || !matches!(
                     request.scope,
@@ -398,7 +495,7 @@ impl NamespaceDriver for LocalDriver {
             {
                 return Err(fail(BrowserErrorCode::UnsupportedPath));
             }
-            if (self.clock)() >= request.reservation_deadline {
+            if self.clock.now() >= request.reservation_deadline {
                 return Err(fail(BrowserErrorCode::OperationExpired));
             }
             if let NativeScope::NameBindings { keys } = &request.scope {
@@ -438,7 +535,7 @@ impl NamespaceDriver for LocalDriver {
         })();
         let (directory, reservations, activity) =
             result.map_err(|failure| preparation_failure(request.id, failure))?;
-        let started = (self.clock)();
+        let started = self.clock.now();
         Ok(Prepared {
             started_at: started,
             generation: None,
@@ -486,6 +583,7 @@ fn traits_for_volume(volume: VolumeFacts, epoch: CapabilityEpoch) -> SourceTrait
         Capability {
             value: Some(value),
             qualification: BrowserQualification {
+                reason: None,
                 client: BrowserQualificationState::Supported,
                 server: BrowserQualificationState::Supported,
                 configuration: BrowserQualificationState::Supported,
@@ -568,12 +666,16 @@ fn valid_name(bytes: &[u8], max: usize) -> bool {
 }
 fn fail(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code,
         limiting_axis: None,
     }
 }
 fn limit(axis: BrowserLimitReason) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Limit,
         limiting_axis: Some(axis),
     }
@@ -594,6 +696,7 @@ fn io_failure(error: std::io::Error) -> BrowserFailure {
 }
 fn preparation_failure(operation: OperationId, failure: BrowserFailure) -> Box<PreparationFailure> {
     Box::new(PreparationFailure {
+        directory_observation: None,
         operation,
         binding: None,
         failure,

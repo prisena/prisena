@@ -47,7 +47,7 @@
   },
   "properties": {
     "lastAppliedSequence": {
-      "description": "Zero means no view has yet been applied; all other sequences start at one.",
+      "description": "Diagnostic only, checked <= last_sent; never an ACK or a patch base. Last actually applied event/view in this epoch, otherwise zero.",
       "format": "uint64",
       "maximum": 9007199254740991,
       "minimum": 0,
@@ -68,7 +68,7 @@
           "$ref": "#/definitions/BrowserResetId"
         }
       ],
-      "description": "Echo a native ResetRequired latch when one was delivered; a gap can also initiate reset. Reset replaces a window, not the EnumerationPass."
+      "description": "Echo a native ResetRequired latch when one was delivered; a gap can also initiate reset. SnapshotAborted/SequenceGap without an id satisfy the same lease/epoch latch. Reset replaces a window, not the Pass, and starts a new epoch with Complete/Begin, never Status or Patch."
     },
     "view": {
       "$ref": "#/definitions/BrowserViewRef"

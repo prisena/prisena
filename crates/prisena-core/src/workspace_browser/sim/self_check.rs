@@ -1572,10 +1572,7 @@ fn exact_name_probes_never_follow_a_replaced_directory_binding() {
     let listed = local.bind(&sim_path(&[b"d"]));
     let first = block_on(local.list(&listed, &plan), env.clock());
     assert_eq!(first.names(), vec![b"x".to_vec()]);
-    let from_entry = local
-        .driver
-        .child_binding(&root, &entry)
-        .expect("d is navigable");
+    let from_entry = local.child_binding(&root, &entry).expect("d is navigable");
     local
         .namespace
         .apply(&Mutation::Replace {

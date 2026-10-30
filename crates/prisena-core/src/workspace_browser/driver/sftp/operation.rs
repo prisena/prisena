@@ -52,7 +52,7 @@ use super::super::super::wire::{
     BrowserModifiedTime, BrowserTimePrecision, MAX_BROWSER_RAW_NAME_BYTES,
 };
 use super::account::{
-    BatchPayment, ExitWatch, JointOwnership, OperationRemainder, RetainedBytes, park_until_all_exit,
+    BatchPayment, ExitWatch, OperationRemainder, RetainedBytes, park_until_all_exit,
 };
 use super::credential::SftpGrant;
 use super::engine::{Engine, EngineError, EngineStats, HandleRef, Op, Reply, Retired};
@@ -60,7 +60,7 @@ use super::transport::{ConnectRequest, REKEY_SAFE_BYTES, SftpConnection, SftpTra
 use super::trust::HostKeyDecision;
 use super::wire::{self, Attrs, ProtocolLimits};
 use super::{
-    DriverShared, SftpBindingSource, SftpClock, SftpNoContinuation, SftpStop, instant_at, limit,
+    BrowserClock, DriverShared, SftpBindingSource, SftpNoContinuation, SftpStop, instant_at, limit,
     refusal,
 };
 
@@ -176,6 +176,8 @@ fn status_failure(code: u32) -> BrowserFailure {
 
 fn protocol_input() -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::Protocol,
         limiting_axis: Some(BrowserLimitReason::ProtocolInput),
     }
@@ -183,6 +185,8 @@ fn protocol_input() -> BrowserFailure {
 
 fn expired() -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::OperationExpired,
         limiting_axis: Some(BrowserLimitReason::Deadline),
     }
@@ -357,7 +361,7 @@ struct CleanupBudget {
 }
 
 impl CleanupLedger {
-    fn new(allowance: &CleanupAllowance, clock: &dyn SftpClock) -> Self {
+    fn new(allowance: &CleanupAllowance, clock: &dyn BrowserClock) -> Self {
         Self {
             calls: allowance.calls,
             bytes: allowance.bytes,
@@ -369,7 +373,7 @@ impl CleanupLedger {
     fn budget(
         &self,
         ticket: &CleanupTicket,
-        clock: &dyn SftpClock,
+        clock: &dyn BrowserClock,
         wait: Duration,
     ) -> CleanupBudget {
         let allowance = &ticket.allowance;
@@ -412,6 +416,8 @@ pub(crate) struct SftpOperation<S, T: SftpTransport> {
     deliver_seq: u64,
     ready: VecDeque<ReadyReply>,
     ready_probes: VecDeque<NameBindingProbeResult>,
+    deliveries: BTreeMap<u64, (DispatchTicket, RequestOutcome)>,
+    network_accounted: u64,
     next_probe: usize,
     probes_delivered: usize,
     eof_seen: bool,
@@ -465,6 +471,8 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             deliver_seq: 0,
             ready: VecDeque::new(),
             ready_probes: VecDeque::new(),
+            deliveries: BTreeMap::new(),
+            network_accounted: 0,
             next_probe: 0,
             probes_delivered: 0,
             eof_seen: false,
@@ -501,7 +509,8 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         step
     }
 
-    fn fail(&mut self, failure: BrowserFailure) -> DriverStep {
+    fn fail(&mut self, mut failure: BrowserFailure) -> DriverStep {
+        failure.omissions.unrepresentable = lock(&self.stats).unrepresentable;
         self.terminate(Terminal::Failed(failure))
     }
 
@@ -661,9 +670,13 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         let intent = RequestIntent {
             action: AccessAction::Authenticate,
             scope: self.slice.scope.clone(),
-            attempt: 0,
-            requested_deadline: self.slice.deadline,
-            reserved_input_bytes: HANDSHAKE_INPUT_BYTES,
+            attempt: 1,
+            requested_deadline: crate::workspace_browser::policy::after(
+                self.now(),
+                self.slice.limits.connect,
+            )
+            .min(self.slice.deadline),
+            reserved_input_bytes: self.slice.limits.handshake_input_bytes,
         };
         let ticket = self.authority.admit_request(&self.slice, intent)?;
         let fixed = WorkCost {
@@ -672,8 +685,14 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             ..WorkCost::default()
         };
         add_cost(&mut self.cost, &fixed);
-        let deadline = self.deadline();
-        let input_limit = HANDSHAKE_INPUT_BYTES.min(self.input_cap());
+        let deadline = self
+            .deadline()
+            .min(Instant::now() + self.slice.limits.connect);
+        let input_limit = self
+            .slice
+            .limits
+            .handshake_input_bytes
+            .min(self.input_cap());
         let shared = Arc::clone(&self.shared);
         let result = match self.grant.as_ref() {
             Some(grant) => {
@@ -727,6 +746,10 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                 Err(failure.failure)
             }
         };
+        self.network_accounted = self
+            .connection
+            .as_ref()
+            .map_or(self.network_accounted, |c| c.source_bytes());
         add_cost(&mut self.cost, &response);
         let mut cost = fixed;
         add_cost(&mut cost, &response);
@@ -800,7 +823,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         let intent = RequestIntent {
             action,
             scope,
-            attempt: 0,
+            attempt: 1,
             requested_deadline: self.slice.deadline,
             reserved_input_bytes: credit,
         };
@@ -901,22 +924,55 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             _ => Ok(()),
         };
         // The fixed part was charged at dispatch; the reply adds its bytes.
+        let received = self
+            .connection
+            .as_ref()
+            .map_or(self.network_accounted, |c| c.source_bytes());
         let response = WorkCost {
-            source_bytes: reply.frame_bytes,
+            source_bytes: received.saturating_sub(self.network_accounted),
             decoded_bytes: reply.payload.len() as u64,
             ..WorkCost::default()
         };
+        self.network_accounted = received;
         add_cost(&mut self.cost, &response);
         let mut cost = inflight.fixed;
         add_cost(&mut cost, &response);
-        let decision = self.decide(
-            inflight.ticket,
-            RequestOutcome {
-                completed_at: self.now(),
-                result,
-                cost,
-            },
-        );
+        let outcome = RequestOutcome {
+            completed_at: self.now(),
+            result,
+            cost,
+        };
+        let decision = if (matches!(inflight.kind, InFlightKind::ReadDir { .. })
+            && reply.kind == wire::FXP_NAME)
+            || matches!(inflight.kind, InFlightKind::Probe(_))
+        {
+            match self.authority.admit_delivery(&inflight.ticket) {
+                Ok(()) => {
+                    let evidence = ObservationEvidence {
+                        interval: ObservationInterval {
+                            start: inflight.ticket.dispatched_at,
+                            end: outcome.completed_at,
+                        },
+                        native_sequence:
+                            crate::workspace_browser::contract::NativeObservationSequence(
+                                inflight.ticket.id.0,
+                            ),
+                        entry_generation: None,
+                        directory_epoch: inflight.ticket.directory_epoch,
+                        capability_epoch: inflight.ticket.capability_epoch,
+                    };
+                    self.deliveries
+                        .insert(inflight.ticket.id.0, (inflight.ticket, outcome));
+                    Decision::Observed(evidence)
+                }
+                Err(refused) => {
+                    let _ = self.decide(inflight.ticket, outcome);
+                    Decision::Refused(refused.failure)
+                }
+            }
+        } else {
+            self.decide(inflight.ticket, outcome)
+        };
         // This reply's reservation is spent.
         self.grant_input(0);
         if inflight.kind == InFlightKind::OpenDir {
@@ -1146,6 +1202,15 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
     /// Cut the next batch from the oldest decoded reply under the demand's
     /// entry/byte bounds and the Slice's entry, batch and retained limits.
     fn take_batch(&mut self, demand: BatchDemand) -> Option<Result<NativeBatch, BrowserFailure>> {
+        if let Some(front) = self.ready.front() {
+            if let Some((ticket, _)) = self.deliveries.get(&front.evidence.native_sequence.0) {
+                if let Err(refused) = self.authority.admit_delivery(ticket) {
+                    return Some(Err(refused.failure));
+                }
+            } else {
+                return Some(Err(refusal(BrowserErrorCode::Protocol)));
+            }
+        }
         while self
             .ready
             .front()
@@ -1197,6 +1262,11 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         let omissions = std::mem::take(&mut front.omissions);
         if front.entries.is_empty() {
             self.ready.pop_front();
+            if let Some((ticket, outcome)) = self.deliveries.remove(&evidence.native_sequence.0)
+                && let Decision::Refused(failure) = self.decide(ticket, outcome)
+            {
+                return Some(Err(failure));
+            }
         }
         {
             let mut stats = lock(&self.stats);
@@ -1211,7 +1281,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             omissions,
             // SFTP v3 has no object identity: a same-name directory
             // replacement is undetectable. OPENDIR resolved it as a directory.
-            directory: DirectoryObservation::Unchanged,
+            directory: DirectoryObservation::NotObservable,
             ownership: Box::new(BatchPayment::new(
                 allocation + names,
                 Arc::clone(&self.retained),
@@ -1354,7 +1424,26 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             }
             if let Some(result) = self.ready_probes.pop_front() {
                 self.probes_delivered += 1;
-                return DriverStep::Probe(result);
+                let Some((ticket, outcome)) =
+                    self.deliveries.remove(&result.evidence.native_sequence.0)
+                else {
+                    return self.fail(refusal(BrowserErrorCode::Protocol));
+                };
+                if let Err(refused) = self.authority.admit_delivery(&ticket) {
+                    let _ = self.decide(ticket, outcome);
+                    return self.fail(refused.failure);
+                }
+                if let Decision::Refused(failure) = self.decide(ticket, outcome) {
+                    return self.fail(failure);
+                }
+                let bytes = (size_of::<NameBindingProbeResult>()
+                    + result.probe.directory.locator.capacity()
+                    + result.probe.directory.root.0.capacity()
+                    + result.probe.key.name.capacity() * 3) as u64;
+                return DriverStep::Probe {
+                    result,
+                    ownership: Box::new(BatchPayment::new(bytes, Arc::clone(&self.retained))),
+                };
             }
             if let Some(failure) = self.failure.clone() {
                 return self.fail(failure);
@@ -1461,12 +1550,15 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             {
                 Ok(ticket) => {
                     let budget = ledger.budget(&ticket, &*clock, settle_wait);
-                    let mut frames = 0u64;
+                    let mut charged_reply_bytes = 0u64;
+                    let late_budget = self
+                        .outstanding_credit()
+                        .min(self.input_cap().saturating_sub(mark.received));
                     while !self.inflight.is_empty() && Instant::now() < budget.deadline {
                         // Only replies already reserved may arrive, and only
                         // within this ticket's bytes; past them the
                         // connection ends and the channel retires locally.
-                        self.bound_cleanup(*mark, budget.bytes, true);
+                        self.bound_cleanup(*mark, budget.bytes.saturating_add(late_budget), true);
                         let Some(engine) = self.engine.as_mut() else {
                             break;
                         };
@@ -1482,10 +1574,17 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                             break;
                         };
                         let inflight = self.inflight.swap_remove(position);
-                        frames += reply.frame_bytes;
-                        // Charged to the dispatch it answers, once.
+                        let received = self
+                            .connection
+                            .as_ref()
+                            .map_or(self.network_accounted, |c| c.source_bytes());
+                        let received = received.saturating_sub(self.network_accounted);
+                        self.network_accounted = self.network_accounted.saturating_add(received);
+                        charged_reply_bytes = charged_reply_bytes.saturating_add(received);
+                        // Actual network bytes, including framing, belong to this dispatched reply.
                         let late = WorkCost {
-                            late_bytes: reply.frame_bytes,
+                            source_bytes: received,
+                            late_bytes: received,
                             ..WorkCost::default()
                         };
                         add_cost(&mut self.cost, &late);
@@ -1517,12 +1616,11 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                     // The ticket carries what the drain moved beyond the late
                     // replies already charged to their dispatches.
                     let ticket_cost = WorkCost {
-                        cleanup_bytes: used.sent,
-                        late_bytes: used.received.saturating_sub(frames),
+                        cleanup_bytes: used.total().saturating_sub(charged_reply_bytes),
                         ..WorkCost::default()
                     };
                     let _ = self.authority.complete_cleanup(ticket, ticket_cost);
-                    ledger.spend(0, used.total(), 0);
+                    ledger.spend(0, ticket_cost.cleanup_bytes, 0);
                     add_cost(cleanup, &ticket_cost);
                 }
                 // Refused: the connection stays paused.
@@ -1578,8 +1676,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                 let now = self.pause_traffic();
                 let used = now.since(*mark);
                 *mark = now;
-                close.cleanup_bytes = used.sent;
-                close.late_bytes = used.received;
+                close.cleanup_bytes = used.total();
                 let _ = self.authority.complete_cleanup(ticket, close);
                 ledger.spend(close.cleanup_calls, used.total(), 0);
                 add_cost(cleanup, &close);
@@ -1697,8 +1794,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         if let Some((ticket, calls)) = charged {
             let channel = WorkCost {
                 cleanup_calls: calls,
-                cleanup_bytes: used.sent,
-                late_bytes: used.received,
+                cleanup_bytes: used.total(),
                 ..WorkCost::default()
             };
             let _ = self.authority.complete_cleanup(ticket, channel);
@@ -1709,8 +1805,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             // should have moved; whatever did is still cleanup cost, settled
             // with the operation rather than dropped.
             let unticketed = WorkCost {
-                cleanup_bytes: used.sent,
-                late_bytes: used.received,
+                cleanup_bytes: used.total(),
                 ..WorkCost::default()
             };
             ledger.spend(0, used.total(), 0);
@@ -1773,9 +1868,7 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceOperation for SftpOperatio
             return terminal.step();
         }
         let now = self.now();
-        let previous = self
-            .backpressure_deadline
-            .replace(demand.backpressure_deadline);
+        let previous = self.backpressure_deadline.take();
         if previous.is_some_and(|previous| now > previous) && self.connection.is_some() {
             // The consumer came back after the backpressure window: an SFTP
             // handle is not held open for scrolling (design §6.2).
@@ -1784,14 +1877,39 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceOperation for SftpOperatio
         if demand.entries == 0 || demand.retained_bytes == 0 {
             return self.fail(limit(BrowserLimitReason::Entries));
         }
-        if matches!(self.work, Work::Listing) {
+        let step = if matches!(self.work, Work::Listing) {
             self.next_listing(demand).await
         } else {
             self.next_probe().await
+        };
+        if matches!(&step, DriverStep::Batch(_)) {
+            self.backpressure_deadline = Some(crate::workspace_browser::policy::after(
+                self.now(),
+                demand.backpressure_budget,
+            ));
         }
+        step
     }
 
     async fn finish(mut self, reason: FinishReason) -> DriverSettlement<SftpNoContinuation> {
+        let capability = match &reason {
+            FinishReason::Failed(failure) => failure.qualification_reason.map(|reason| {
+                let qualification = crate::workspace_browser::wire::BrowserQualification {
+                    client: crate::workspace_browser::wire::BrowserQualificationState::Supported,
+                    server: crate::workspace_browser::wire::BrowserQualificationState::NotQualified,
+                    configuration:
+                        crate::workspace_browser::wire::BrowserQualificationState::Supported,
+                    application:
+                        crate::workspace_browser::wire::BrowserQualificationState::NotQualified,
+                    reason: Some(reason),
+                };
+                crate::workspace_browser::contract::CapabilityFinding {
+                    enumeration: qualification.clone(),
+                    completion: qualification,
+                }
+            }),
+            _ => None,
+        };
         let clock = Arc::clone(&self.shared.clock);
         let mut ledger = CleanupLedger::new(&self.slice.cleanup, &*clock);
         let mut cleanup = WorkCost::default();
@@ -1799,6 +1917,11 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceOperation for SftpOperatio
         // and counts against its ticket and the Slice's cleanup allowance:
         // the connection is paused until the first ticket is admitted.
         let mut mark = self.pause_traffic();
+        self.cost.source_bytes = self
+            .cost
+            .source_bytes
+            .saturating_add(mark.received.saturating_sub(self.network_accounted));
+        self.network_accounted = mark.received;
         self.settle_protocol(&mut ledger, &mut cleanup, &mut mark)
             .await;
 
@@ -1810,6 +1933,10 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceOperation for SftpOperatio
             FinishReason::Partial { reason, .. } => limit(*reason),
             FinishReason::End => refusal(BrowserErrorCode::Cancelled),
         };
+        for (_, (ticket, mut outcome)) in std::mem::take(&mut self.deliveries) {
+            outcome.result = Err(abandon.clone());
+            let _ = self.authority.complete_request(ticket, outcome);
+        }
         let abandoned: Vec<InFlight> = std::mem::take(&mut self.inflight);
         lock(&self.stats).abandoned_requests += abandoned.len() as u64;
         for inflight in abandoned {
@@ -1851,28 +1978,39 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceOperation for SftpOperatio
         let mut total = self.preparation_cost;
         add_cost(&mut total, &self.cost);
         add_cost(&mut total, &cleanup);
-        // Settlement counts network bytes (SSH framing included); dispatch
-        // outcomes counted the SFTP frames they carried.
-        total.source_bytes = total.source_bytes.max(network_bytes);
+        // Source outcomes and cleanup now use disjoint socket-layer counts;
+        // network_bytes is a diagnostic total, never an extra source debit.
+        let has_unfinished = remainder.is_some();
+        let remainder = crate::workspace_browser::contract::combine_owners(
+            remainder,
+            (self.retained.get() > 0)
+                .then(|| Box::new(Arc::clone(&self.retained)) as Box<dyn RetainedOwnership>),
+        );
         let live = remainder
             .as_ref()
             .map_or(LiveResources::default(), |owner| owner.live_resources());
         let facts = SettlementFacts {
+            omissions: OmissionCounts {
+                unrepresentable: lock(&self.stats).unrepresentable,
+                ..OmissionCounts::default()
+            },
+            capability,
             enumeration: self.end.clone(),
             projection: ProjectionSettlement::Pending,
-            resources: if remainder.is_some() {
+            resources: if has_unfinished {
                 ResourceSettlement::Quarantined
+            } else if remainder.is_some() {
+                ResourceSettlement::TransferredToObservation
             } else {
                 ResourceSettlement::Released
             },
             live,
             cost: total,
         };
-        let mut settlement = self.authority.settle_operation(self.slice.id, facts);
-        settlement.remaining = match (settlement.remaining.take(), remainder) {
-            (None, ours) => ours,
-            (theirs, None) => theirs,
-            (Some(theirs), Some(ours)) => Some(Box::new(JointOwnership(theirs, ours))),
+        let settlement = crate::workspace_browser::contract::Settlement {
+            operation: self.slice.id,
+            facts,
+            remaining: remainder,
         };
         DriverSettlement {
             settlement,

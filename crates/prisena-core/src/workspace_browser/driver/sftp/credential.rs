@@ -75,6 +75,8 @@ pub(crate) struct SftpGrant {
 
 fn refuse(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code,
         limiting_axis: None,
     }

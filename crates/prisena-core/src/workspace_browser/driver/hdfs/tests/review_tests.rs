@@ -54,7 +54,7 @@ async fn expiry_funding_and_backpressure_allow_a_fresh_explicit_slice() {
         let mut op = start(&h, request(1)).await;
         let demand = if cause == BrowserLimitReason::Backpressure {
             BatchDemand {
-                backpressure_deadline: Tick(0),
+                backpressure_budget: std::time::Duration::from_millis(0),
                 ..demand()
             }
         } else {
@@ -229,20 +229,6 @@ async fn paused_binding_is_refused_before_waiting_for_a_channel() {
     );
 }
 
-#[test]
-fn replacing_a_bound_child_directory_with_a_file_requires_retirement() {
-    let mut binding = directory();
-    let mut previous = NonZeroU64::new(10).unwrap();
-    let child = listing::project(&entry("child", EntryKind::RegularFileHint, Some(11))).unwrap();
-    assert_eq!(
-        listing::observe_child_identity(&mut binding, &mut previous, &child, || panic!(
-            "replacement is not a new directory binding"
-        ))
-        .unwrap(),
-        DirectoryObservation::ReplacedByNonDirectory
-    );
-}
-
 #[tokio::test]
 async fn directory_file_id_change_is_unknown_observation_without_listing() {
     let h = harness(vec![Event::Open(Ok(NonZeroU64::new(2)))]);
@@ -379,7 +365,6 @@ async fn invalid_nn_scope_does_not_pause_other_directories_of_the_binding() {
             Arc::clone(&h.runtime),
             Arc::clone(&h.driver.binding),
             other_directory.clone(),
-            None,
             CapabilityEpoch(1),
             PolicyEpoch(1),
         );

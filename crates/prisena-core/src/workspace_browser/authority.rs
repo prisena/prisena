@@ -1,7 +1,7 @@
 //! Three-phase dispatch authority; all locks are short and contain no I/O.
 use super::contract::*;
 use super::evidence::scope_contains;
-use super::policy::{Clock, failure, limited, next_id};
+use super::policy::{failure, limited, next_id};
 use super::scheduler::{Account, Scheduler};
 use super::wire::*;
 use std::sync::{Arc, Mutex};
@@ -17,6 +17,8 @@ struct Operation {
     reserved_input: u64,
     cleanup_calls: u64,
     cleanup_bytes: u64,
+    cleanup_tasks: u32,
+    settled: bool,
     cost: WorkCost,
 }
 struct AccessRecord {
@@ -31,9 +33,11 @@ struct State {
 }
 pub(crate) struct Authority {
     id: AuthorityId,
-    clock: Arc<dyn Clock>,
+    clock: Arc<dyn BrowserClock>,
     scheduler: Scheduler,
     state: Mutex<State>,
+    #[cfg(test)]
+    pub settled_facts: Mutex<Vec<SettlementFacts>>,
 }
 
 pub(crate) fn copy_slice(s: &OperationSlice) -> OperationSlice {
@@ -111,11 +115,13 @@ pub(crate) fn max_cost(a: &mut WorkCost, b: WorkCost) {
     );
 }
 impl Authority {
-    pub fn new(scheduler: Scheduler, clock: Arc<dyn Clock>) -> Result<Self, BrowserFailure> {
+    pub fn new(scheduler: Scheduler, clock: Arc<dyn BrowserClock>) -> Result<Self, BrowserFailure> {
         Ok(Self {
             id: AuthorityId(next_id()?),
             clock,
             scheduler,
+            #[cfg(test)]
+            settled_facts: Mutex::new(Vec::new()),
             state: Mutex::new(State {
                 vault_locked: false,
                 operations: Vec::new(),
@@ -176,6 +182,8 @@ impl Authority {
             reserved_input: 0,
             cleanup_calls: 0,
             cleanup_bytes: 0,
+            cleanup_tasks: 0,
+            settled: false,
             cost,
         });
         Ok(())
@@ -255,6 +263,50 @@ impl Authority {
     }
 }
 impl OperationAuthority for Authority {
+    fn clock(&self) -> &dyn BrowserClock {
+        &*self.clock
+    }
+    fn admit_retained_delivery(&self, operation: &OperationSlice) -> Result<(), BrowserFailure> {
+        self.with_commit(operation.id, || Ok(()))
+    }
+
+    fn admit_delivery(&self, ticket: &DispatchTicket) -> Result<(), Box<RefusedResult>> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let registered = state
+            .tickets
+            .iter()
+            .find(|t| t.registered.facts.id == ticket.id);
+        let error = validate_registered_ticket(registered.map(|t| &t.registered), ticket)
+            .err()
+            .map(|_| failure(BrowserErrorCode::Protocol))
+            .or_else(|| {
+                match state
+                    .operations
+                    .iter()
+                    .find(|o| o.slice.id == ticket.operation)
+                {
+                    None => Some(failure(BrowserErrorCode::Cancelled)),
+                    Some(o) => o.fence.map(failure).or_else(|| {
+                        (self.clock.now() >= ticket.deadline).then(|| {
+                            failure(if ticket.deadline == o.slice.deadline {
+                                BrowserErrorCode::OperationExpired
+                            } else {
+                                BrowserErrorCode::EndpointUnavailable
+                            })
+                        })
+                    }),
+                }
+            });
+        match error {
+            None => Ok(()),
+            Some(failure) => Err(Box::new(RefusedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                failure,
+                cost: WorkCost::default(),
+            })),
+        }
+    }
     fn admit_request(
         &self,
         slice: &OperationSlice,
@@ -311,9 +363,19 @@ impl OperationAuthority for Authority {
         {
             return Err(failure(BrowserErrorCode::Expired));
         }
-        if intent.action == AccessAction::Authenticate {
+        // SFTP/FTPS authenticate a connection with the already issued Grant.
+        // This never permits credential acquisition or another source profile.
+        if intent.action == AccessAction::Authenticate
+            && !matches!(
+                s.completion_rule,
+                CompletionRule::QualifiedSource {
+                    profile: completion_profiles::SFTP_V3 | completion_profiles::FTPS_MLSD,
+                    ..
+                }
+            )
+        {
             return Err(failure(BrowserErrorCode::Unauthorized));
-        } // prepare owns acquisition
+        }
         if o.dispatched >= s.limits.physical_attempts
             || (intent.attempt == 1 && o.logical >= s.limits.logical_requests)
             || o.cost
@@ -321,7 +383,6 @@ impl OperationAuthority for Authority {
                 .saturating_add(o.reserved_input)
                 .saturating_add(intent.reserved_input_bytes)
                 > s.limits.source_bytes
-            || intent.reserved_input_bytes > s.limits.retained_bytes
         {
             return Err(limited(BrowserLimitReason::Requests));
         }
@@ -462,23 +523,29 @@ impl OperationAuthority for Authority {
             .iter_mut()
             .find(|o| o.slice.id == id)
             .ok_or_else(|| failure(BrowserErrorCode::Cancelled))?;
+        let tasks = u32::from(action == CleanupAction::JoinOwnedTask);
+        let calls = u64::from(!matches!(
+            action,
+            CleanupAction::JoinOwnedTask | CleanupAction::ReleaseLocalCredentialOwner
+        ));
         if self.clock.now() >= o.slice.cleanup.deadline
-            || o.cleanup_calls >= o.slice.cleanup.calls
+            || o.cleanup_calls.saturating_add(calls) > o.slice.cleanup.calls
             || pending > 0
-            || o.slice.cleanup.tasks == 0
+            || o.cleanup_tasks.saturating_add(tasks) > o.slice.cleanup.tasks
         {
             return Err(limited(BrowserLimitReason::ResourceCapacity));
         }
-        o.cleanup_calls += 1;
+        o.cleanup_calls += calls;
+        o.cleanup_tasks += tasks;
         let ticket = CleanupTicket {
             id: CleanupDispatchId(next_id()?),
             authority: self.id,
             operation: id,
             action,
             allowance: CleanupAllowance {
-                calls: 1,
+                calls,
                 bytes: o.slice.cleanup.bytes.saturating_sub(o.cleanup_bytes),
-                tasks: 1,
+                tasks,
                 deadline: o.slice.cleanup.deadline,
             },
         };
@@ -501,13 +568,25 @@ impl OperationAuthority for Authority {
             .find(|o| o.slice.id == ticket.operation)
             .ok_or(TicketRefusal::UnknownOrRetired)?;
         add_cost(&mut o.cost, cost);
+        o.cleanup_calls = o
+            .cleanup_calls
+            .saturating_sub(ticket.allowance.calls)
+            .saturating_add(cost.cleanup_calls);
         o.cleanup_bytes = o.cleanup_bytes.saturating_add(cost.cleanup_bytes);
-        if o.cleanup_bytes > o.slice.cleanup.bytes {
+        if cost.cleanup_bytes > ticket.allowance.bytes
+            || cost.cleanup_calls > ticket.allowance.calls
+            || o.cleanup_bytes > o.slice.cleanup.bytes
+        {
             o.state = OperationState::Quarantined;
         }
         Ok(())
     }
-    fn settle_operation(&self, operation: OperationId, mut facts: SettlementFacts) -> Settlement {
+    fn settle_operation(
+        &self,
+        operation: OperationId,
+        mut facts: SettlementFacts,
+        remaining: Option<Box<dyn RetainedOwnership>>,
+    ) -> Settlement {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         let pending = state
             .tickets
@@ -519,6 +598,19 @@ impl OperationAuthority for Authority {
             .iter_mut()
             .find(|o| o.slice.id == operation)
         {
+            if o.settled {
+                // A second caller cannot refund or overwrite the first settlement.
+                facts.resources = ResourceSettlement::Quarantined;
+                return Settlement {
+                    operation,
+                    facts,
+                    remaining,
+                };
+            }
+            o.settled = true;
+            if let Some(owner) = &remaining {
+                facts.live = owner.live_resources();
+            }
             max_cost(&mut o.cost, facts.cost);
             facts.cost = o.cost;
             // A settled operation may leave paid payloads or a checkpoint with
@@ -528,7 +620,9 @@ impl OperationAuthority for Authority {
                 || (facts.live != LiveResources::default()
                     && facts.resources != ResourceSettlement::TransferredToObservation)
             {
-                facts.resources = if self.clock.now() >= o.slice.cleanup.deadline {
+                facts.resources = if facts.resources == ResourceSettlement::Quarantined
+                    || self.clock.now() >= o.slice.cleanup.deadline
+                {
                     ResourceSettlement::Quarantined
                 } else {
                     ResourceSettlement::Draining
@@ -544,10 +638,12 @@ impl OperationAuthority for Authority {
         } else {
             facts.resources = ResourceSettlement::Quarantined;
         }
+        #[cfg(test)]
+        self.settled_facts.lock().unwrap().push(facts.clone());
         Settlement {
             operation,
             facts,
-            remaining: None,
+            remaining,
         }
     }
 }

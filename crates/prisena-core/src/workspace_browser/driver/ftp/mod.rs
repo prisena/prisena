@@ -28,6 +28,7 @@ mod evidence;
 mod failure;
 mod limits;
 mod mlsd;
+mod network;
 mod operation;
 mod reply;
 mod stop;
@@ -43,6 +44,10 @@ mod test_pki;
 #[cfg(test)]
 mod tests;
 
+use crate::workspace_browser::contract::{
+    BoundedLocator, LocatorLimits, NativeEntry, path_child_locator,
+};
+
 use std::fmt;
 use std::future::Future;
 use std::io;
@@ -56,14 +61,16 @@ use rustls::pki_types::{InvalidDnsNameError, ServerName};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use zeroize::Zeroizing;
 
+use crate::workspace_browser::contract::BrowserClock;
+#[cfg(test)]
+#[cfg(test)]
+use crate::workspace_browser::contract::MonotonicBrowserClock;
 use failure::FtpStep;
 pub(crate) use limits::FtpProtocolLimits;
 pub(crate) use operation::FtpOperation;
 #[cfg(test)]
 use operation::FtpOperationFacts;
-#[cfg(test)]
-use stop::InstantClock;
-pub(crate) use stop::{FtpStop, TickClock};
+pub(crate) use stop::FtpStop;
 pub(crate) use tls::{FtpsTrust, TlsProfile};
 
 use crate::workspace_browser::contract::{
@@ -83,7 +90,8 @@ use crate::workspace_browser::wire::{
 /// FTPS completion profile 1: vault-static material has no expiring
 /// Generation, so an attempt clamps only to the operation deadline; the
 /// authority refuses late results after revocation.
-pub(crate) const FTPS_COMPLETION_PROFILE: u64 = 0x4654_5053_0000_0001;
+pub(crate) const FTPS_COMPLETION_PROFILE: u64 =
+    crate::workspace_browser::contract::completion_profiles::FTPS_MLSD;
 pub(crate) const FTPS_COMPLETION_RULE: CompletionRule = CompletionRule::QualifiedSource {
     clamp_to_generation: false,
     profile: FTPS_COMPLETION_PROFILE,
@@ -236,7 +244,7 @@ pub(crate) struct FtpDriverConfig {
     pub endpoint: FtpsEndpoint,
     pub trust: FtpsTrust,
     pub binding: BindingRevision,
-    /// First capability epoch; each changed qualification finding advances it.
+    /// Initial registry epoch supplied by the core; the Driver never advances it.
     pub capability_epoch: CapabilityEpoch,
     pub limits: FtpProtocolLimits,
     pub passive: PassivePolicy,
@@ -259,7 +267,7 @@ pub(crate) struct Shared {
     tls_profile: TlsProfile,
     limits: FtpProtocolLimits,
     passive: PassivePolicy,
-    clock: Arc<dyn TickClock>,
+    clock: Arc<dyn BrowserClock>,
     permits: Arc<Semaphore>,
     capability: Mutex<CapabilityState>,
     incarnations: AtomicU64,
@@ -267,19 +275,36 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    fn finding(&self) -> crate::workspace_browser::contract::CapabilityFinding {
+        let finding = self.capability().finding;
+        let qualification = BrowserQualification {
+            client: BrowserQualificationState::Supported,
+            server: if finding.is_some() {
+                BrowserQualificationState::Unsupported
+            } else {
+                BrowserQualificationState::Unknown
+            },
+            configuration: BrowserQualificationState::Supported,
+            application: APPLICATION,
+            reason: finding.map(FtpQualificationFinding::reason),
+        };
+        crate::workspace_browser::contract::CapabilityFinding {
+            enumeration: qualification.clone(),
+            completion: qualification,
+        }
+    }
     fn capability(&self) -> std::sync::MutexGuard<'_, CapabilityState> {
         self.capability
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Records a finding learned by an operation, advancing the epoch when
-    /// the source traits change. `None` clears it after a legal listing.
+    /// Records a learned finding for finish to report. Only the core advances
+    /// an epoch; `None` clears the finding after a legal listing.
     fn observe(&self, finding: Option<FtpQualificationFinding>) {
         let mut state = self.capability();
         if state.finding != finding {
             state.finding = finding;
-            state.epoch = CapabilityEpoch(state.epoch.0.saturating_add(1));
         }
     }
 }
@@ -293,7 +318,7 @@ impl<C: FtpCredentialSource> FtpDriver<C> {
     pub(crate) fn new(
         config: FtpDriverConfig,
         credentials: C,
-        clock: Arc<dyn TickClock>,
+        clock: Arc<dyn BrowserClock>,
     ) -> Result<Self, FtpConfigError> {
         config.limits.validate().map_err(FtpConfigError::Limits)?;
         if config.max_operations == 0 {
@@ -342,6 +367,7 @@ impl<C: FtpCredentialSource> FtpDriver<C> {
         use BrowserQualificationState::{Supported, Unknown, Unsupported};
         let state = self.shared.capability();
         let qualification = |client, server| BrowserQualification {
+            reason: state.finding.map(FtpQualificationFinding::reason),
             client,
             server,
             configuration: Supported,
@@ -420,15 +446,18 @@ impl<C: FtpCredentialSource> FtpDriver<C> {
     ) -> Result<(), BrowserFailure> {
         let refuse = |code, limiting_axis| {
             Err(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
                 code,
                 limiting_axis,
             })
         };
-        let (epoch, finding) = {
+        let finding = {
             let state = self.shared.capability();
-            (state.epoch, state.finding)
+            state.finding
         };
-        if stop.operation() != request.id
+        if request.directory.expected_identity.is_some()
+            || stop.operation() != request.id
             || request.scope != NativeScope::Directory
             || request.completion_rule != FTPS_COMPLETION_RULE
             || request.acquisition != BrowserLeaseAcquisition::FreshPerOperation
@@ -437,8 +466,7 @@ impl<C: FtpCredentialSource> FtpDriver<C> {
         {
             return refuse(BrowserErrorCode::UnsupportedPath, None);
         }
-        if request.binding.as_ref() != Some(&self.shared.binding)
-            || request.capability_epoch != epoch
+        if request.capability_epoch.0 == 0 || request.binding.as_ref() != Some(&self.shared.binding)
         {
             return refuse(BrowserErrorCode::ContinuationInvalid, None);
         }
@@ -467,11 +495,15 @@ pub(crate) fn validate_locator(
     limits: &FtpProtocolLimits,
 ) -> Result<(), BrowserFailure> {
     let refuse = Err(BrowserFailure {
+        qualification_reason: None,
+        omissions: Default::default(),
         code: BrowserErrorCode::UnsupportedPath,
         limiting_axis: None,
     });
     if locator.len() > limits.locator_bytes {
         return Err(BrowserFailure {
+            qualification_reason: None,
+            omissions: Default::default(),
             code: BrowserErrorCode::Limit,
             limiting_axis: Some(BrowserLimitReason::ProtocolInput),
         });
@@ -500,6 +532,7 @@ fn preparation_failure(
     failure: BrowserFailure,
 ) -> Box<PreparationFailure> {
     Box::new(PreparationFailure {
+        directory_observation: None,
         operation: request.id,
         binding: request.binding.clone(),
         failure,
@@ -513,6 +546,35 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
     type Stop = FtpStop;
     type Continuation = FtpContinuation;
     type Operation = FtpOperation;
+
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        validate_locator(&parent.locator, &self.shared.limits)?;
+        if entry
+            .key
+            .name
+            .bytes()
+            .iter()
+            .any(|b| matches!(b, b'\r' | b'\n'))
+        {
+            return Err(crate::workspace_browser::policy::failure(
+                BrowserErrorCode::UnsupportedPath,
+            ));
+        }
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: self.shared.limits.name_bytes,
+                locator_bytes: self.shared.limits.locator_bytes,
+                metadata_bytes: self.shared.limits.unique_bytes,
+                depth: self.shared.limits.locator_bytes,
+            },
+        )
+    }
 
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         validate_locator(&directory.locator, &self.shared.limits)?;
@@ -545,6 +607,8 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
                     return Err(preparation_failure(
                         &request,
                         BrowserFailure {
+                            qualification_reason: None,
+                            omissions: Default::default(),
                             code: BrowserErrorCode::EndpointUnavailable,
                             limiting_axis: None,
                         },
@@ -555,6 +619,8 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
                         error.browser_failure()
                     } else {
                         BrowserFailure {
+                            qualification_reason: None,
+                            omissions: Default::default(),
                             code: BrowserErrorCode::Limit,
                             limiting_axis: Some(BrowserLimitReason::ResourceCapacity),
                         }
@@ -577,6 +643,8 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
                     match binding.as_ref() {
                         Some(binding) => self.credentials.acquire(binding).await,
                         None => Err(BrowserFailure {
+                            qualification_reason: None,
+                            omissions: Default::default(),
                             code: BrowserErrorCode::CredentialUnavailable,
                             limiting_axis: None,
                         }),
@@ -591,6 +659,8 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
                 return Err(preparation_failure(
                     &request,
                     BrowserFailure {
+                        qualification_reason: None,
+                        omissions: Default::default(),
                         code: BrowserErrorCode::Unauthorized,
                         limiting_axis: None,
                     },
@@ -627,6 +697,8 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
         authority: Arc<dyn OperationAuthority>,
     ) -> PreparationResult<Self::Operation> {
         let refuse = |code, limiting_axis| BrowserFailure {
+            qualification_reason: None,
+            omissions: Default::default(),
             code,
             limiting_axis,
         };
@@ -663,5 +735,15 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
             authority,
             incarnation,
         ))
+    }
+}
+
+impl FtpQualificationFinding {
+    fn reason(self) -> crate::workspace_browser::wire::BrowserQualificationReason {
+        use crate::workspace_browser::wire::BrowserQualificationReason as R;
+        match self {
+            Self::MachineListingUnavailable => R::MachineListingUnavailable,
+            Self::TlsRefused | Self::DataProtectionRefused => R::TlsListingNotQualified,
+        }
     }
 }

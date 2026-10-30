@@ -18,6 +18,32 @@ struct Authority {
 }
 
 impl OperationAuthority for Authority {
+    fn admit_retained_delivery(&self, slice: &OperationSlice) -> Result<(), BrowserFailure> {
+        if self.clock().now() >= slice.deadline {
+            Err(fail(BrowserErrorCode::OperationExpired))
+        } else {
+            Ok(())
+        }
+    }
+    fn clock(&self) -> &dyn crate::workspace_browser::contract::BrowserClock {
+        &MonotonicBrowserClock
+    }
+    fn admit_delivery(&self, ticket: &DispatchTicket) -> Result<(), Box<RefusedResult>> {
+        if self.tickets.lock().unwrap().contains_key(&ticket.id.0)
+            && ticket.id.0 != self.reject_completion.load(Ordering::Acquire)
+            && self.clock().now() < ticket.deadline
+        {
+            Ok(())
+        } else {
+            Err(Box::new(RefusedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                failure: crate::workspace_browser::policy::failure(BrowserErrorCode::Revoked),
+                cost: WorkCost::default(),
+            }))
+        }
+    }
+
     fn admit_request(
         &self,
         operation: &OperationSlice,
@@ -120,7 +146,12 @@ impl OperationAuthority for Authority {
     fn complete_cleanup(&self, _: CleanupTicket, _: WorkCost) -> Result<(), TicketRefusal> {
         Ok(())
     }
-    fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+    fn settle_operation(
+        &self,
+        operation: OperationId,
+        facts: SettlementFacts,
+        remaining: Option<Box<dyn RetainedOwnership>>,
+    ) -> Settlement {
         self.settled.lock().unwrap().push((
             facts.clone(),
             self.settlement_budget
@@ -130,7 +161,7 @@ impl OperationAuthority for Authority {
         Settlement {
             operation,
             facts,
-            remaining: None,
+            remaining,
         }
     }
 }
@@ -298,8 +329,6 @@ fn limits() -> LocalLimits {
 }
 
 async fn driver(path: &Path) -> LocalDriver {
-    let started = Instant::now();
-    static EPOCH: AtomicU64 = AtomicU64::new(0);
     LocalDriver::open(
         &path.canonicalize().unwrap(),
         NativeOwner {
@@ -315,11 +344,8 @@ async fn driver(path: &Path) -> LocalDriver {
             tasks: 16,
             ..LiveResources::default()
         }),
-        Arc::new(|| {
-            DirectoryBindingEpoch::after(EPOCH.fetch_add(1, Ordering::AcqRel))
-                .ok_or_else(|| fail(BrowserErrorCode::Limit))
-        }),
-        Arc::new(move || Tick(started.elapsed().as_millis() as u64)),
+        Arc::new(crate::workspace_browser::policy::directory_epoch),
+        Arc::new(MonotonicBrowserClock::new()),
     )
     .await
     .unwrap()
@@ -344,6 +370,8 @@ fn request(
         },
         purpose: OperationPurpose::InitialEnumeration,
         limits: SliceLimits {
+            connect: std::time::Duration::from_secs(5),
+            handshake_input_bytes: 8 * 1024 * 1024,
             logical_requests: 20_000,
             physical_attempts: 20_000,
             batches: 2000,
@@ -363,7 +391,7 @@ fn request(
         completion_rule: CompletionRule::LocalOperationDeadline,
         acquisition: BrowserLeaseAcquisition::NoCredential,
         scheduling_class: BrowserInterest::VisibleDirectory,
-        reservation_deadline: Tick((driver.clock)().0 + 30_000),
+        reservation_deadline: Tick(driver.clock.now().0 + 30_000),
     }
 }
 
@@ -390,11 +418,11 @@ async fn operation(
         .unwrap()
 }
 
-fn demand(driver: &LocalDriver, entries: usize) -> BatchDemand {
+fn demand(_driver: &LocalDriver, entries: usize) -> BatchDemand {
     BatchDemand {
         entries,
         retained_bytes: 1024 * 1024,
-        backpressure_deadline: Tick((driver.clock)().0 + 30_000),
+        backpressure_budget: std::time::Duration::from_millis(30_000),
     }
 }
 
@@ -547,7 +575,7 @@ async fn exact_names(
     let mut results = Vec::new();
     loop {
         match op.next(demand(driver, 100)).await {
-            DriverStep::Probe(result) => results.push(result.finding),
+            DriverStep::Probe { result, .. } => results.push(result.finding),
             DriverStep::ProbesFinished { completed } => {
                 assert_eq!(completed, names.len());
                 break;
@@ -658,7 +686,7 @@ fn watch_request(driver: &LocalDriver, directory: &LocalDirectory, id: u64) -> C
             },
             pending_flushes: 2,
         },
-        startup_deadline: Tick((driver.clock)().0 + 10_000),
+        startup_deadline: Tick(driver.clock.now().0 + 10_000),
     }
 }
 
@@ -996,7 +1024,7 @@ async fn buffered_entries_keep_source_interval_across_slices() {
         panic!("batch");
     };
     assert_eq!(first.evidence, second.evidence);
-    assert!((driver.clock)() > second.evidence.interval.end);
+    assert!(driver.clock.now() > second.evidence.interval.end);
     op.finish(FinishReason::End).await;
 }
 
@@ -1061,6 +1089,7 @@ fn invalid_capacity_math_is_refused_before_reserving() {
 #[test]
 fn probe_repacking_checks_all_repeated_locator_bytes_before_cloning() {
     let binding = DirectoryBinding {
+        expected_identity: None,
         owner: NativeOwner {
             window: OwnerId(1),
             document: OwnerDocumentEpoch(1),
@@ -1281,7 +1310,7 @@ async fn a_stop_inside_an_unpublished_batch_poisoned_the_stream() {
 }
 
 #[tokio::test]
-async fn settlement_always_uses_authority_after_activity_is_released() {
+async fn core_settles_returned_facts_after_activity_is_released() {
     for (panic_completion, panic_cleanup) in [(false, false), (true, false), (false, true)] {
         let temp = temp();
         std::fs::write(temp.path().join("a"), []).unwrap();
@@ -1320,6 +1349,12 @@ async fn settlement_always_uses_authority_after_activity_is_released() {
             finished.settlement.facts.resources,
             ResourceSettlement::Released
         );
+        assert!(
+            authority.settled.lock().unwrap().is_empty(),
+            "Driver finish must not settle"
+        );
+        let raw = finished.settlement;
+        let _ = authority.settle_operation(raw.operation, raw.facts, raw.remaining);
         let settled = authority.settled.lock().unwrap();
         assert_eq!(settled.len(), 1);
         assert_eq!(
@@ -1378,11 +1413,17 @@ async fn probe_partial_failure_preserves_positive_and_finish_returns_payment() {
             Arc::new(Authority::default()),
         )
         .unwrap();
-    let DriverStep::Probe(positive) = op.next(demand(&driver, 1)).await else {
+    let DriverStep::Probe {
+        result: positive, ..
+    } = op.next(demand(&driver, 1)).await
+    else {
         panic!("positive");
     };
     assert!(matches!(positive.finding, ProbeFinding::PresentAt { .. }));
-    let DriverStep::Probe(unknown) = op.next(demand(&driver, 1)).await else {
+    let DriverStep::Probe {
+        result: unknown, ..
+    } = op.next(demand(&driver, 1)).await
+    else {
         panic!("indeterminate");
     };
     assert!(matches!(
@@ -1477,7 +1518,7 @@ async fn capacity_refusals_are_limits_before_filesystem_or_watcher_startup() {
 }
 
 #[tokio::test]
-async fn rejected_cleanup_ticket_does_not_erase_actual_close_cost() {
+async fn local_close_needs_no_network_cleanup_ticket() {
     let temp = temp();
     std::fs::write(temp.path().join("a"), []).unwrap();
     let driver = driver(temp.path()).await;
@@ -1509,6 +1550,137 @@ async fn rejected_cleanup_ticket_does_not_erase_actual_close_cost() {
         DriverStep::Batch(_)
     ));
     let settled = op.finish(FinishReason::End).await.settlement;
-    assert_eq!(settled.facts.cost.cleanup_calls, 1);
+    assert_eq!(settled.facts.cost.cleanup_calls, 0);
+    assert_eq!(driver.budget.snapshot().0, baseline);
+}
+
+#[tokio::test]
+async fn cr1_child_locator_carries_parent_identity_into_listing_and_probe() {
+    let temp = temp();
+    std::fs::create_dir(temp.path().join("child")).unwrap();
+    let driver = driver(temp.path()).await;
+    let root = driver.bind_directory(b"").await.unwrap();
+    let mut parent = operation(
+        &driver,
+        &root,
+        800,
+        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+    )
+    .await;
+    let DriverStep::Batch(batch) = parent.next(demand(&driver, 50)).await else {
+        panic!("parent listing");
+    };
+    let entry = batch
+        .entries
+        .iter()
+        .find(|e| e.key.name.bytes() == b"child")
+        .unwrap();
+    let expected = entry.identity.clone().expect("qualified local identity");
+    let child = DirectoryBinding {
+        locator: driver
+            .child_locator(root.binding(), entry)
+            .unwrap()
+            .into_bytes(),
+        expected_identity: Some(expected.clone()),
+        directory_epoch: crate::workspace_browser::policy::directory_epoch().unwrap(),
+        ..root.binding().clone()
+    };
+    assert_eq!(child.locator, b"child");
+    drop(batch);
+    parent.finish(FinishReason::End).await;
+    std::fs::rename(temp.path().join("child"), temp.path().join("old-child")).unwrap();
+    std::fs::create_dir(temp.path().join("child")).unwrap();
+    for probes in [false, true] {
+        let work = if probes {
+            NamespaceWork::Probes(
+                NameBindingProbeBatch::new(
+                    vec![NameBindingProbe {
+                        directory: child.clone(),
+                        key: RawKey {
+                            name: RawName::new(b"absent".to_vec(), 765).unwrap(),
+                            comparator: BrowserComparator::NoGlobalOrder,
+                            facet: BrowserFacet::Name,
+                        },
+                        kind: ProbeKind::ExactName,
+                        expected_observation: ObservationGeneration(1),
+                    }],
+                    limits().probes,
+                )
+                .unwrap(),
+            )
+        } else {
+            NamespaceWork::Enumerate(EnumerationStart::Beginning)
+        };
+        let scope = match &work {
+            NamespaceWork::Probes(batch) => batch.scope(),
+            _ => NativeScope::Directory,
+        };
+        let mut req = request(&driver, &root, 801 + u64::from(probes), scope);
+        req.directory = child.clone();
+        let stop = driver.new_stop_handle(req.id);
+        let prepared = driver
+            .prepare(req, stop.clone())
+            .await
+            .unwrap()
+            .into_operation()
+            .unwrap();
+        let mut op = driver
+            .begin(prepared, work, stop, Arc::new(Authority::default()))
+            .unwrap();
+        assert!(
+            matches!(op.next(demand(&driver, 1)).await, DriverStep::Directory(DirectoryObservation::IdentityChanged { previous, .. }) if previous == expected)
+        );
+        assert!(op.finish(FinishReason::End).await.continuation.is_none());
+    }
+    std::fs::remove_dir(temp.path().join("child")).unwrap();
+    std::fs::write(temp.path().join("child"), b"file").unwrap();
+    let mut req = request(&driver, &root, 803, NativeScope::Directory);
+    req.directory = child;
+    let error = driver
+        .prepare(req, driver.new_stop_handle(OperationId(803)))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.directory_observation,
+        Some(DirectoryObservation::ReplacedByNonDirectory)
+    );
+}
+
+#[tokio::test]
+async fn cr1_probe_result_keeps_its_original_payment_after_finish() {
+    let temp = temp();
+    std::fs::write(temp.path().join("name"), b"value").unwrap();
+    let driver = driver(temp.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let baseline = driver.budget.snapshot().0;
+    let batch = NameBindingProbeBatch::new(
+        vec![NameBindingProbe {
+            directory: directory.binding().clone(),
+            key: RawKey {
+                name: RawName::new(b"name".to_vec(), 765).unwrap(),
+                comparator: BrowserComparator::NoGlobalOrder,
+                facet: BrowserFacet::Name,
+            },
+            kind: ProbeKind::ExactName,
+            expected_observation: ObservationGeneration(1),
+        }],
+        limits().probes,
+    )
+    .unwrap();
+    let mut op = operation(&driver, &directory, 804, NamespaceWork::Probes(batch)).await;
+    let probe = op.next(demand(&driver, 1)).await;
+    assert!(
+        matches!(&probe, DriverStep::Probe { ownership, result } if ownership.live_resources().bytes > 0 && matches!(result.finding, ProbeFinding::PresentAt { .. }))
+    );
+    let finished = op.finish(FinishReason::End).await.settlement;
+    assert_eq!(
+        finished.facts.resources,
+        ResourceSettlement::TransferredToObservation
+    );
+    assert!(driver.budget.snapshot().0.bytes > baseline.bytes);
+    let monitor = finished.remaining.unwrap();
+    drop(probe);
+    assert_eq!(monitor.live_resources(), LiveResources::default());
     assert_eq!(driver.budget.snapshot().0, baseline);
 }

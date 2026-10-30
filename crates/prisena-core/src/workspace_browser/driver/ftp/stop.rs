@@ -5,41 +5,19 @@
 //! cleanup, the cleanup deadline). A stop is a local request; the operation
 //! still settles its connections in `finish`.
 
+use crate::workspace_browser::contract::BrowserClock;
+#[cfg(test)]
+use crate::workspace_browser::contract::MonotonicBrowserClock;
+
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::sync::Notify;
 
 use super::failure::{FtpError, FtpStep};
 use crate::workspace_browser::contract::{OperationId, StopHandle, StopReason, Tick};
-
-/// The core's monotonic millisecond clock domain. WP1/WP2 inject the real
-/// one; Slice deadlines and evidence intervals are read through it, and a
-/// remaining duration is converted to a Tokio timer only at the wait site.
-pub(crate) trait TickClock: Send + Sync {
-    fn now(&self) -> Tick;
-}
-
-/// Milliseconds since a fixed origin, for the harness and tests.
-pub(crate) struct InstantClock {
-    origin: Instant,
-}
-
-impl InstantClock {
-    pub(crate) fn new() -> Self {
-        Self {
-            origin: Instant::now(),
-        }
-    }
-}
-
-impl TickClock for InstantClock {
-    fn now(&self) -> Tick {
-        Tick(u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX))
-    }
-}
 
 /// Cloneable stop request for one operation; the first reason wins.
 #[derive(Clone)]
@@ -106,7 +84,7 @@ fn decode(value: u8) -> Option<StopReason> {
 /// step's timeout and a Tick deadline.
 pub(crate) struct Guard<'a> {
     stop: Option<&'a FtpStop>,
-    clock: &'a dyn TickClock,
+    clock: &'a dyn BrowserClock,
     deadline: Tick,
     /// The operation's own wall deadline is `OperationExpired`; a cleanup
     /// deadline only ends the cleanup step.
@@ -114,7 +92,11 @@ pub(crate) struct Guard<'a> {
 }
 
 impl<'a> Guard<'a> {
-    pub(crate) fn operation(stop: &'a FtpStop, clock: &'a dyn TickClock, deadline: Tick) -> Self {
+    pub(crate) fn operation(
+        stop: &'a FtpStop,
+        clock: &'a dyn BrowserClock,
+        deadline: Tick,
+    ) -> Self {
         Self {
             stop: Some(stop),
             clock,
@@ -123,7 +105,22 @@ impl<'a> Guard<'a> {
         }
     }
 
-    pub(crate) fn cleanup(clock: &'a dyn TickClock, deadline: Tick) -> Self {
+    pub(crate) fn connection(
+        stop: &'a FtpStop,
+        clock: &'a dyn BrowserClock,
+        operation: Tick,
+        budget: Duration,
+    ) -> Self {
+        let deadline = crate::workspace_browser::policy::after(clock.now(), budget).min(operation);
+        Self {
+            stop: Some(stop),
+            clock,
+            deadline,
+            wall: deadline == operation,
+        }
+    }
+
+    pub(crate) fn cleanup(clock: &'a dyn BrowserClock, deadline: Tick) -> Self {
         Self {
             stop: None,
             clock,
@@ -197,7 +194,7 @@ mod tests {
     #[tokio::test]
     async fn a_stop_wakes_a_registered_wait_and_the_first_reason_wins() {
         let stop = FtpStop::new(OperationId(1));
-        let clock = InstantClock::new();
+        let clock = MonotonicBrowserClock::new();
         let trigger = stop.clone();
         let waiter = async {
             let guard = Guard::operation(&stop, &clock, Tick(u64::MAX));
@@ -224,7 +221,7 @@ mod tests {
     #[tokio::test]
     async fn step_timeouts_and_the_slice_wall_are_distinct() {
         let stop = FtpStop::new(OperationId(1));
-        let clock = InstantClock::new();
+        let clock = MonotonicBrowserClock::new();
         let far = Tick(clock.now().0 + 60_000);
         let step = Guard::operation(&stop, &clock, far)
             .run(

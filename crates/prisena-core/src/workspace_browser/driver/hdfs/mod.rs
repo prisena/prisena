@@ -118,10 +118,9 @@ pub(crate) struct AcquisitionFailure {
 /// LeafListing. The handle owns the task/credential payments and join handle.
 /// Stop wakes the same Control; retire closes and joins, or returns that real
 /// owner to quarantine. Do not leak owners, transmute lifetimes or detach tasks.
-pub(crate) trait Runtime: Send + Sync + 'static {
+pub(crate) trait Runtime: BrowserClock {
     type Account: DiscoveryAccount;
     type Nn: NameNode + 'static;
-    fn now(&self) -> Tick;
     fn reserve(
         &self,
         request: &PreparationRequest,
@@ -216,7 +215,6 @@ pub(crate) struct HdfsDriver<R: Runtime> {
     runtime: Arc<R>,
     binding: Arc<BindingBudget>,
     directory: DirectoryBinding,
-    file_id: Option<NonZeroU64>,
     capability: CapabilityEpoch,
     policy: PolicyEpoch,
     state: Arc<Mutex<DirectoryState>>,
@@ -237,7 +235,6 @@ impl<R: Runtime> HdfsDriver<R> {
         runtime: Arc<R>,
         binding: Arc<BindingBudget>,
         directory: DirectoryBinding,
-        file_id: Option<NonZeroU64>,
         capability: CapabilityEpoch,
         policy: PolicyEpoch,
     ) -> Self {
@@ -245,7 +242,6 @@ impl<R: Runtime> HdfsDriver<R> {
             runtime,
             binding,
             directory,
-            file_id,
             capability,
             policy,
             state: Arc::default(),
@@ -264,7 +260,6 @@ impl<R: Runtime> HdfsDriver<R> {
         if request.directory != self.directory
             || request.owner != self.directory.owner
             || request.binding.as_ref() != Some(&self.binding.binding)
-            || request.capability_epoch != self.capability
             || request.policy_epoch != self.policy
             || request.completion_rule != CompletionRule::HdfsGenerationClamped
             || request.acquisition != BrowserLeaseAcquisition::FreshPerOperation
@@ -343,6 +338,7 @@ fn preparation_failure(
     retained: Option<Box<dyn RetainedOwnership>>,
 ) -> Box<PreparationFailure> {
     Box::new(PreparationFailure {
+        directory_observation: None,
         operation: request.id,
         binding: request.binding.clone(),
         failure: error,
@@ -374,6 +370,24 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
     type Continuation = std::convert::Infallible;
     type Operation = operation::HdfsOperation<R>;
 
+    fn child_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        self.source_traits(parent)?;
+        path_child_locator(
+            parent,
+            entry,
+            LocatorLimits {
+                raw_name_bytes: 255,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 128,
+            },
+        )
+    }
+
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         if directory != &self.directory {
             return Err(failure(BrowserErrorCode::UnsupportedPath));
@@ -382,6 +396,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
             Capability {
                 value: Some(value),
                 qualification: BrowserQualification {
+                    reason: None,
                     client: BrowserQualificationState::Supported,
                     server: BrowserQualificationState::Unknown,
                     configuration: BrowserQualificationState::NotQualified,
@@ -403,6 +418,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
             probe: Capability {
                 value: Some(ProbeSupport::RangeRelisting),
                 qualification: BrowserQualification {
+                    reason: None,
                     client: BrowserQualificationState::NotQualified,
                     server: BrowserQualificationState::Unknown,
                     configuration: BrowserQualificationState::NotQualified,
@@ -496,7 +512,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
             .acquire(
                 &request,
                 deadline,
-                HDFS_DISCOVERY_CEILINGS.connect,
+                request.limits.connect.min(HDFS_DISCOVERY_CEILINGS.connect),
                 &account,
                 &stop,
             )

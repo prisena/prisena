@@ -9,7 +9,6 @@ use std::{future::Future, pin::Pin, sync::atomic::AtomicU64, time::SystemTime};
 pub(crate) type LeaseFuture =
     Pin<Box<dyn Future<Output = Result<AccessLease, BrowserFailure>> + Send>>;
 pub(crate) type ReacquireLease = Arc<dyn Fn(SessionAccessIntent) -> LeaseFuture + Send + Sync>;
-pub(crate) type BrowserClock = Arc<dyn Fn() -> Tick + Send + Sync>;
 
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
@@ -42,7 +41,7 @@ pub(crate) struct AccessLeaseSource {
     binding: BindingRevision,
     acquisition: BrowserLeaseAcquisition,
     reacquire: ReacquireLease,
-    clock: BrowserClock,
+    clock: Arc<dyn BrowserClock>,
 }
 
 impl AccessLeaseSource {
@@ -51,7 +50,7 @@ impl AccessLeaseSource {
     pub fn new(
         root: Arc<AccessLease>,
         binding: BindingRevision,
-        clock: BrowserClock,
+        clock: Arc<dyn BrowserClock>,
         reacquire: ReacquireLease,
         acquisition: Option<BrowserLeaseAcquisition>,
     ) -> Result<Self, BrowserFailure> {
@@ -66,7 +65,7 @@ impl AccessLeaseSource {
         {
             return Err(failure(BrowserErrorCode::UnsupportedPath));
         }
-        let generation = freeze_generation(material.credential_expires_at, clock())?;
+        let generation = freeze_generation(material.credential_expires_at, clock.now())?;
         let client = Arc::new(
             S3DiscoveryClient::from_access_lease(Arc::clone(&root)).map_err(remote_failure)?,
         );
@@ -146,7 +145,7 @@ impl LeaseSource for AccessLeaseSource {
         {
             return Err(failure(BrowserErrorCode::UnsupportedPath));
         }
-        let generation = freeze_generation(fresh.credential_expires_at, (self.clock)())?;
+        let generation = freeze_generation(fresh.credential_expires_at, self.clock.now())?;
         let client = Arc::new(
             self.client
                 .with_access_lease(Arc::new(lease))

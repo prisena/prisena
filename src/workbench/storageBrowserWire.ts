@@ -21,19 +21,14 @@ import type {
 import { validateBrowserCommandReceipt, validateBrowserEvent } from "../generated/wire/validators";
 import { freezeWire, parseWire, utf8ByteLength, validateWire, WireValidationError } from "../api/wire";
 
-/** `wire.rs` MAX_BROWSER_EVENT_BYTES: one encoded event envelope. */
-export const MAX_BROWSER_EVENT_BYTES = 8 * 1024 * 1024;
-/** `wire.rs` MAX_BROWSER_EVENT_ROWS: the most entries one event carries. */
-export const MAX_BROWSER_EVENT_ROWS = 500;
-/** `wire.rs` MAX_BROWSER_DISPLAY_NAME_BYTES. */
-export const MAX_BROWSER_DISPLAY_NAME_BYTES = 16_384;
-/** `wire.rs` MAX_BROWSER_TEXT_BYTES. */
-export const MAX_BROWSER_TEXT_BYTES = 4_096;
-/** `wire.rs` MAX_BROWSER_PIN_INTENTS: explicit selections or expansions one update names. */
-export const MAX_BROWSER_PIN_INTENTS = 500;
-/** `wire.rs` MAX_BROWSER_REFERENCE_BYTES, with the references' alphabet. */
-export const MAX_BROWSER_REFERENCE_BYTES = 128;
-export const BROWSER_REFERENCE = /^[A-Za-z0-9_-]{1,128}$/;
+import {
+  MAX_BROWSER_EVENT_BYTES, MAX_BROWSER_EVENT_ROWS, MAX_BROWSER_DISPLAY_NAME_BYTES,
+  MAX_BROWSER_TEXT_BYTES, MAX_BROWSER_PIN_INTENTS, MAX_BROWSER_REFERENCE_BYTES, BROWSER_REFERENCE,
+} from "../generated/wire/constants";
+export {
+  MAX_BROWSER_EVENT_BYTES, MAX_BROWSER_EVENT_ROWS, MAX_BROWSER_DISPLAY_NAME_BYTES,
+  MAX_BROWSER_TEXT_BYTES, MAX_BROWSER_PIN_INTENTS, MAX_BROWSER_REFERENCE_BYTES, BROWSER_REFERENCE,
+} from "../generated/wire/constants";
 
 export interface DecodedBrowserEvent {
   readonly event: BrowserEvent;

@@ -6,7 +6,7 @@ use super::delivery::{Delivery, Receipts};
 use super::evidence::scope_contains;
 use super::navigation::NavigationTargets;
 use super::policy::{
-    Clock, Policy, after, directory_epoch, encoded_size, failure, issue, limited, next_id, refusal,
+    Policy, after, directory_epoch, encoded_size, failure, issue, limited, next_id, refusal,
 };
 use super::projection::{Applied, Projection, native_bytes};
 use super::reconcile::Reconcile;
@@ -47,10 +47,6 @@ struct Continuation<C> {
     value: C,
     _payment: Reservation,
 }
-struct Child {
-    display: BrowserDisplayId,
-    directory: DirectoryBinding,
-}
 struct Lease<D: NamespaceDriver> {
     owner: NativeOwner,
     root: BrowserRootId,
@@ -69,7 +65,6 @@ struct Lease<D: NamespaceDriver> {
     continuation: Option<Continuation<D::Continuation>>,
     window_anchor: Option<BrowserDisplayId>,
     window_after: Option<BrowserDisplayId>,
-    children: Vec<Child>,
     parent: Option<(BrowserLeaseId, BrowserDisplayId)>,
     released: bool,
     rebound: bool,
@@ -112,7 +107,7 @@ impl Command {
 
 pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     driver: Arc<D>,
-    clock: Arc<dyn Clock>,
+    clock: Arc<dyn BrowserClock>,
     policy: Policy,
     pub authority: Arc<Authority>,
     pub scheduler: Scheduler,
@@ -126,7 +121,7 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     pub fn new(
         driver: Arc<D>,
-        clock: Arc<dyn Clock>,
+        clock: Arc<dyn BrowserClock>,
         policy: BrowserPolicy,
     ) -> Result<Self, BrowserFailure> {
         let policy = Policy::resolve(&policy)?;
@@ -135,7 +130,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     }
     pub fn with_scheduler(
         driver: Arc<D>,
-        clock: Arc<dyn Clock>,
+        clock: Arc<dyn BrowserClock>,
         scheduler: Scheduler,
     ) -> Result<Self, BrowserFailure> {
         let policy = scheduler.policy();
@@ -449,6 +444,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             let root = &self.roots[root_index].registration;
             let directory = match &request.directory {
                 BrowserDirectoryRef::Root => DirectoryBinding {
+                    expected_identity: None,
                     owner: owner.clone(),
                     root: root.root.clone(),
                     mount_epoch: root.mount_epoch,
@@ -461,16 +457,44 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     directory_binding_epoch,
                 } => {
                     let parent = self.lease_index(owner, view)?;
-                    self.leases[parent]
-                        .children
-                        .iter()
-                        .find(|c| {
-                            c.display == *display_id
-                                && Some(c.directory.directory_epoch.get())
-                                    == *directory_binding_epoch
-                        })
-                        .map(|c| c.directory.clone())
-                        .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?
+                    let parent = &self.leases[parent];
+                    if parent.root != root.root
+                        || parent.projection.directory.mount_epoch != root.mount_epoch
+                    {
+                        return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+                    }
+                    let row = parent
+                        .projection
+                        .by_id(display_id)
+                        .filter(|row| row.wire.directory_binding_epoch == *directory_binding_epoch)
+                        .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?;
+                    let locator = self
+                        .driver
+                        .child_locator(&parent.projection.directory, &row.native)
+                        .map_err(refusal)?
+                        .into_bytes();
+                    if locator.len() > self.policy.locators.locator_bytes {
+                        return Err(refusal(limited(BrowserLimitReason::Bytes)));
+                    }
+                    DirectoryBinding {
+                        owner: owner.clone(),
+                        root: root.root.clone(),
+                        mount_epoch: root.mount_epoch,
+                        directory_epoch: DirectoryBindingEpoch::after(
+                            directory_binding_epoch
+                                .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?
+                                - 1,
+                        )
+                        .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?,
+                        locator,
+                        expected_identity: match row.expected_directory_identity() {
+                            Some(
+                                identity @ (NativeObjectIdentity::Local { .. }
+                                | NativeObjectIdentity::Hdfs { .. }),
+                            ) => Some(identity),
+                            _ => None,
+                        },
+                    }
                 }
                 BrowserDirectoryRef::ExistingObservation => {
                     return Err(BrowserCommandRefusal::InvalidRequest);
@@ -482,7 +506,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             {
                 return Err(BrowserCommandRefusal::StaleDirectoryBinding);
             }
-            let traits = self.driver.source_traits(&directory).map_err(refusal)?;
+            let mut traits = self.driver.source_traits(&directory).map_err(refusal)?;
+            traits.epoch = CapabilityEpoch(next_id().map_err(refusal)?);
             if traits.binding != root.binding {
                 return Err(BrowserCommandRefusal::StaleDirectoryBinding);
             }
@@ -528,7 +553,6 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 continuation: None,
                 window_anchor: None,
                 window_after: None,
-                children: Vec::new(),
                 parent: match &request.directory {
                     BrowserDirectoryRef::Entry {
                         view, display_id, ..
@@ -885,52 +909,6 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let i = self.lease_index(owner, view)?;
         self.leases[i].delivery.next_event().map_err(refusal)
     }
-    /// A native adapter resolves the retained raw child with its own locator /
-    /// descriptor rules. Core never concatenates display paths into authority.
-    pub fn bind_child(
-        &mut self,
-        owner: &NativeOwner,
-        view: &BrowserViewRef,
-        display: BrowserDisplayId,
-        mut directory: DirectoryBinding,
-    ) -> Result<(), BrowserCommandRefusal> {
-        let i = self.lease_index(owner, view)?;
-        let lease = &mut self.leases[i];
-        let row = lease
-            .projection
-            .by_id(&display)
-            .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?;
-        if row.wire.directory_binding_epoch != Some(directory.directory_epoch.get())
-            || directory.owner != *owner
-            || directory.root != lease.root
-            || directory.mount_epoch != lease.projection.directory.mount_epoch
-            || directory.locator.len() > self.policy.locators.locator_bytes
-            || lease.children.len() >= self.policy.projection.directories.count
-            || lease
-                .children
-                .iter()
-                .map(|c| {
-                    std::mem::size_of::<Child>()
-                        + c.directory.locator.capacity()
-                        + c.directory.root.0.capacity()
-                        + c.display.0.capacity()
-                })
-                .sum::<usize>()
-                .saturating_add(
-                    std::mem::size_of::<Child>()
-                        + directory.locator.len()
-                        + directory.root.0.len()
-                        + display.0.len(),
-                )
-                > self.policy.projection.directories.bytes
-        {
-            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
-        }
-        directory.locator = directory.locator.as_slice().to_vec();
-        lease.children.retain(|child| child.display != display);
-        lease.children.push(Child { display, directory });
-        Ok(())
-    }
     fn stop_work(&mut self, i: usize, reason: StopReason) {
         let lease = &mut self.leases[i];
         if let Some(pending) = lease.pending.take() {
@@ -1106,14 +1084,23 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                         let _ = resume.send(());
                     }
                     Message::Paused { .. } => {}
-                    Message::PreparationFailed(error) => {
+                    Message::PreparationFailed(mut error) => {
                         add_cost(&mut self.total_cost, error.cost);
-                        if let Some(retained) = error.retained {
-                            self.reaper.retain(running.payment.clone(), retained);
-                        }
+                        super::settle::retain_preparation_failure(
+                            &mut error,
+                            running.payment.clone(),
+                            &self.reaper,
+                            &self.authority,
+                        );
                         running.terminal_received = true;
                     }
-                    Message::Finished(result) => {
+                    Message::Finished(mut result) => {
+                        result.settlement.facts.projection = ProjectionSettlement::Refused;
+                        result.settlement = self.authority.settle_operation(
+                            running.id,
+                            result.settlement.facts,
+                            result.settlement.remaining,
+                        );
                         running.observation_transferred = result.settlement.facts.resources
                             == ResourceSettlement::TransferredToObservation;
                         running.payment.observe_live(result.settlement.facts.live);
@@ -1182,6 +1169,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 DriverStep::Batch(batch) => running
                                     .payment
                                     .observe_live(batch.ownership.live_resources()),
+                                DriverStep::Probe { ownership, .. } => {
+                                    running.payment.observe_live(ownership.live_resources())
+                                }
                                 _ => true,
                             };
                             if !resources_fit {
@@ -1204,6 +1194,17 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 self.leases[i].pause = Some(error);
                                 running.stop(reason, &self.authority);
                             }
+                            running.projection = if running.reason().is_some_and(|reason| {
+                                !matches!(reason, StopReason::Capacity | StopReason::Deadline)
+                            }) {
+                                ProjectionSettlement::Refused
+                            } else if let Some(applied) = &self.leases[i].reconcile.applied {
+                                ProjectionSettlement::Committed {
+                                    native_sequence: applied.sequence,
+                                }
+                            } else {
+                                ProjectionSettlement::Refused
+                            };
                             if stopped && running.purpose != OperationPurpose::Probe {
                                 let reason = self.leases[i]
                                     .pause
@@ -1240,11 +1241,27 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 running.state = OperationState::Completing;
                             }
                         }
-                        Message::PreparationFailed(error) => {
-                            add_cost(&mut self.total_cost, error.cost);
-                            if let Some(retained) = error.retained {
-                                self.reaper.retain(running.payment.clone(), retained);
+                        Message::PreparationFailed(mut error) => {
+                            if error
+                                .directory_observation
+                                .as_ref()
+                                .is_some_and(|observation| {
+                                    !matches!(
+                                        observation,
+                                        DirectoryObservation::Unchanged
+                                            | DirectoryObservation::NotObservable
+                                    )
+                                })
+                            {
+                                self.leases[i].rebound = true;
                             }
+                            add_cost(&mut self.total_cost, error.cost);
+                            super::settle::retain_preparation_failure(
+                                &mut error,
+                                running.payment.clone(),
+                                &self.reaper,
+                                &self.authority,
+                            );
                             if running.purpose != OperationPurpose::Probe {
                                 self.leases[i].reconcile.partial(
                                     error
@@ -1260,6 +1277,24 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             running.terminal_received = true;
                         }
                         Message::Finished(mut result) => {
+                            result.settlement.facts.projection =
+                                if self.leases[i].released || self.leases[i].rebound {
+                                    ProjectionSettlement::Refused
+                                } else {
+                                    running.projection
+                                };
+                            if let Some(finding) = result.settlement.facts.capability.clone() {
+                                let _ = self.apply_step(i, DriverStep::Capability(finding));
+                            }
+                            self.leases[i]
+                                .reconcile
+                                .omission_totals(result.settlement.facts.omissions);
+                            result.settlement = self.authority.settle_operation(
+                                running.id,
+                                result.settlement.facts,
+                                result.settlement.remaining,
+                            );
+
                             running.observation_transferred = result.settlement.facts.resources
                                 == ResourceSettlement::TransferredToObservation;
                             if !running.payment.observe_live(result.settlement.facts.live) {
@@ -1580,7 +1615,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 {
                     return Err(failure(BrowserErrorCode::Protocol));
                 }
-                if batch.directory != DirectoryObservation::Unchanged {
+                if !matches!(
+                    batch.directory,
+                    DirectoryObservation::Unchanged | DirectoryObservation::NotObservable
+                ) {
                     lease.rebound = true;
                     return Err(failure(BrowserErrorCode::ContinuationInvalid));
                 }
@@ -1622,14 +1660,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     &lease.traits,
                     self.clock.now(),
                 )?;
-                lease.children.retain(|child| {
-                    lease.projection.by_id(&child.display).is_some_and(|row| {
-                        row.wire.directory_binding_epoch
-                            == Some(child.directory.directory_epoch.get())
-                    })
-                });
             }
-            DriverStep::Probe(result) => {
+            DriverStep::Probe { result, ownership } => {
+                let _ownership = ownership;
                 if result.probe.directory != lease.projection.directory {
                     return Err(failure(BrowserErrorCode::Protocol));
                 }
@@ -1681,6 +1714,26 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 lease
                     .reconcile
                     .partial(BrowserLimitReason::Cancelled, false, self.clock.now())
+            }
+            DriverStep::Directory(observation) => {
+                if !matches!(
+                    observation,
+                    DirectoryObservation::Unchanged | DirectoryObservation::NotObservable
+                ) {
+                    lease.rebound = true;
+                    return Err(failure(BrowserErrorCode::ContinuationInvalid));
+                }
+            }
+            DriverStep::Capability(finding) => {
+                if lease.traits.enumeration.qualification != finding.enumeration
+                    || lease.traits.completion.qualification != finding.completion
+                {
+                    lease.traits.epoch = CapabilityEpoch(next_id()?);
+                    lease.traits.enumeration.qualification = finding.enumeration;
+                    lease.traits.completion.qualification = finding.completion;
+                    lease.continuation = None;
+                    lease.reconcile.pass = None;
+                }
             }
             DriverStep::ProbesFinished { .. } => {}
         }
@@ -1736,6 +1789,7 @@ impl<D: NamespaceDriver> Drop for StorageBrowser<D> {
     fn drop(&mut self) {
         for running in &mut self.retired {
             running.stop(StopReason::OwnerReleased, &self.authority);
+            running.close_receiver(&self.authority, &self.reaper);
         }
         for lease in &mut self.leases {
             if let Some(pending) = lease.pending.take() {
@@ -1743,6 +1797,7 @@ impl<D: NamespaceDriver> Drop for StorageBrowser<D> {
             }
             if let Some(running) = &mut lease.running {
                 running.stop(StopReason::OwnerReleased, &self.authority);
+                running.close_receiver(&self.authority, &self.reaper);
             }
         }
         // JoinHandles detach, never abort. Each task still owns its payment,

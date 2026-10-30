@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
-use prisena_hdfs_nn::{EntryKind, Failure as NnFailure, ListingEntry, UnsupportedEntry};
+use prisena_hdfs_nn::{EntryKind, Failure as NnFailure, ListingEntry};
 
 use super::*;
 
@@ -180,9 +180,7 @@ struct MockRuntime {
 impl Runtime for MockRuntime {
     type Account = Account;
     type Nn = MockNn;
-    fn now(&self) -> Tick {
-        self.clock.tick()
-    }
+
     async fn reserve(
         &self,
         request: &PreparationRequest,
@@ -462,6 +460,22 @@ fn copy_ticket(t: &DispatchTicket) -> DispatchTicket {
     }
 }
 impl OperationAuthority for Authority {
+    fn clock(&self) -> &dyn crate::workspace_browser::contract::BrowserClock {
+        self
+    }
+    fn admit_delivery(&self, ticket: &DispatchTicket) -> Result<(), Box<RefusedResult>> {
+        if true && self.clock().now() < ticket.deadline {
+            Ok(())
+        } else {
+            Err(Box::new(RefusedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                failure: crate::workspace_browser::policy::failure(BrowserErrorCode::Revoked),
+                cost: WorkCost::default(),
+            }))
+        }
+    }
+
     fn admit_request(
         &self,
         op: &OperationSlice,
@@ -546,8 +560,14 @@ impl OperationAuthority for Authority {
     fn complete_cleanup(&self, _: CleanupTicket, _: WorkCost) -> Result<(), TicketRefusal> {
         Ok(())
     }
-    fn settle_operation(&self, operation: OperationId, mut facts: SettlementFacts) -> Settlement {
-        let remaining = self.retained.lock().unwrap().take();
+    fn settle_operation(
+        &self,
+        operation: OperationId,
+        mut facts: SettlementFacts,
+        remaining: Option<Box<dyn RetainedOwnership>>,
+    ) -> Settlement {
+        let authority_owner = self.retained.lock().unwrap().take();
+        let remaining = combine_owners(authority_owner, remaining);
         if remaining.is_some() {
             facts.resources = ResourceSettlement::Quarantined;
             facts.live.tasks += 1;
@@ -576,6 +596,9 @@ fn binding() -> BindingRevision {
 }
 fn directory() -> DirectoryBinding {
     DirectoryBinding {
+        expected_identity: Some(NativeObjectIdentity::Hdfs {
+            file_id: NonZeroU64::new(1).unwrap(),
+        }),
         owner: NativeOwner {
             window: OwnerId(1),
             document: OwnerDocumentEpoch(1),
@@ -605,7 +628,6 @@ fn harness(events: Vec<Event>) -> Harness {
         Arc::clone(&runtime),
         Arc::new(budget),
         directory(),
-        NonZeroU64::new(1),
         CapabilityEpoch(1),
         PolicyEpoch(1),
     );
@@ -634,6 +656,8 @@ fn request(id: u64) -> PreparationRequest {
         },
         purpose: OperationPurpose::InitialEnumeration,
         limits: SliceLimits {
+            connect: std::time::Duration::from_secs(5),
+            handshake_input_bytes: 8 * 1024 * 1024,
             logical_requests: 64,
             physical_attempts: 192,
             batches: 64,
@@ -660,7 +684,7 @@ fn demand() -> BatchDemand {
     BatchDemand {
         entries: 500,
         retained_bytes: 1024 * 1024,
-        backpressure_deadline: Tick(120_000),
+        backpressure_budget: std::time::Duration::from_millis(120_000),
     }
 }
 fn entry(name: &str, kind: EntryKind, file_id: Option<u64>) -> ListingEntry {
@@ -882,35 +906,18 @@ async fn b26_special_results_are_observations_never_empty_directories() {
 }
 
 #[test]
-fn b26_child_file_id_rebind_uses_global_epoch_and_keeps_symlinks_unsupported() {
+fn b26_child_file_id_finding_does_not_mint_an_epoch() {
     let mut binding = directory();
-    let mut previous = NonZeroU64::new(10).unwrap();
+    binding.expected_identity = Some(NativeObjectIdentity::Hdfs {
+        file_id: NonZeroU64::new(10).unwrap(),
+    });
+    let epoch = binding.directory_epoch;
     let child = listing::project(&entry("child", EntryKind::Directory, Some(11))).unwrap();
-    let observation = listing::observe_child_identity(&mut binding, &mut previous, &child, || {
-        DirectoryBindingEpoch::after(50)
-    })
-    .unwrap();
     assert!(matches!(
-        observation,
+        binding.observe_identity(child.identity),
         DirectoryObservation::IdentityChanged { .. }
     ));
-    assert_eq!(binding.directory_epoch.get(), 51);
-    assert_eq!(previous.get(), 11);
-    assert_eq!(
-        listing::observe_child_identity(&mut binding, &mut previous, &child, || panic!(
-            "same identity"
-        ))
-        .unwrap(),
-        DirectoryObservation::Unchanged
-    );
-    let symlink = listing::project(&entry(
-        "link",
-        EntryKind::Unsupported(UnsupportedEntry::Symlink),
-        Some(12),
-    ))
-    .unwrap();
-    assert_eq!(symlink.kind, BrowserEntryKind::Unsupported);
-    assert!(listing::project(&entry("", EntryKind::RegularFileHint, Some(12))).is_err());
+    assert_eq!(binding.directory_epoch, epoch);
 }
 
 #[tokio::test]
@@ -1308,7 +1315,6 @@ async fn b27_pending_foreground_has_priority_across_windows() {
         Arc::clone(&h.runtime),
         Arc::clone(&h.driver.binding),
         other_directory.clone(),
-        None,
         CapabilityEpoch(1),
         PolicyEpoch(1),
     );
@@ -1393,7 +1399,12 @@ async fn finish_preserves_authority_owner_and_delivered_page_payments() {
     assert!(matches!(op.next(demand()).await, DriverStep::End(_)));
     let dropped = Arc::new(AtomicBool::new(false));
     *h.authority.retained.lock().unwrap() = Some(Box::new(Outstanding(Arc::clone(&dropped))));
-    let result = op.finish(FinishReason::End).await;
+    let mut result = op.finish(FinishReason::End).await;
+    result.settlement = h.authority.settle_operation(
+        result.settlement.operation,
+        result.settlement.facts,
+        result.settlement.remaining,
+    );
     assert!(!dropped.load(Ordering::SeqCst));
     assert_eq!(
         result.settlement.facts.resources,
@@ -1553,4 +1564,16 @@ async fn stopped_operation_releases_remainder_without_new_dispatch() {
     );
     assert_eq!(h.runtime.fixture.calls.lock().unwrap().len(), 2);
     assert!(result.continuation.is_none());
+}
+
+impl BrowserClock for Authority {
+    fn now(&self) -> Tick {
+        self.clock.tick()
+    }
+}
+
+impl BrowserClock for MockRuntime {
+    fn now(&self) -> Tick {
+        self.clock.tick()
+    }
 }

@@ -27,6 +27,15 @@ pub(crate) struct Resident {
     identity_witness: Option<IdentityWitness>,
     known_kind: BrowserEntryKind,
 }
+impl Resident {
+    /// Missing metadata does not erase the last identity of this incarnation.
+    pub fn expected_directory_identity(&self) -> Option<NativeObjectIdentity> {
+        self.identity_witness
+            .as_ref()
+            .map(|witness| witness.identity.clone())
+    }
+}
+
 struct Negative {
     key: ResidentKey,
     evidence: ObservationEvidence,
@@ -61,7 +70,7 @@ fn identity_bytes(identity: &Option<NativeObjectIdentity>) -> usize {
 }
 pub(crate) fn native_bytes(entry: &NativeEntry) -> usize {
     size_of::<NativeEntry>()
-        .saturating_add(entry.key.name.bytes().len())
+        .saturating_add(entry.key.name.capacity())
         .saturating_add(identity_bytes(&entry.identity))
         .saturating_add(entry.etag.as_ref().map_or(0, String::capacity))
 }
@@ -189,7 +198,7 @@ impl Projection {
     /// current window are not silently replaced by the tail of a later batch.
     pub fn apply_reclaiming(
         &mut self,
-        mut entry: NativeEntry,
+        entry: NativeEntry,
         mut evidence: ObservationEvidence,
         pass: Option<PassId>,
         now: Tick,
@@ -211,13 +220,6 @@ impl Projection {
         {
             return Err(failure(BrowserErrorCode::Protocol));
         }
-        // RawName exposes length, not capacity. Copy its bounded bytes into
-        // an exactly sized owner before the Driver's batch payment is released.
-        entry.key.name = RawName::new(
-            entry.key.name.bytes().to_vec(),
-            self.policy.locators.raw_name_bytes,
-        )
-        .map_err(failure)?;
         let key = ResidentKey::of(self.directory.directory_epoch, &entry);
         let index = self
             .rows
