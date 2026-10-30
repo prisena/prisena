@@ -13,6 +13,12 @@ their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, 
 through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
+The native development launcher (`bun run dev`, `npm run dev` or `./run-dev.sh`)
+selects all nine current plugins through
+[`all-formats-development.json`](build-configs/all-formats-development.json).
+An explicit `PRISENA_BUILD_CONFIG` selects a different profile. Each plugin's
+supported sources, limits and recorded native acceptance still apply.
+
 The local read-only Paimon development plugin follows [its execution plan](docs/PAIMON_PLUGIN_PLAN.md)
 under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md).
 `paimon-development.json` adds retained inspection of the selected Snapshot,
@@ -164,7 +170,7 @@ profiles and explicit refusals are owned by the [adapter guide](plugins/formats/
 Its [current Rust and ordinary-child results](docs/research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
 are paired with [finite native acceptance](docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
 of the512 MiB local development profile at `4719ae70`. Parquet remains the only default product.
-Start its development selection with
+To select only Parquet and Paimon, start with
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
 choose **Paimon table**, then its local table root.
 
@@ -176,7 +182,8 @@ Inspection Document each Worker returns. See the
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 for why the other formats left the tree.
 
-To open both returning formats beside Parquet in the native development app:
+The native development launcher includes all nine plugins by default. To narrow
+the selection to Parquet, ORC and Avro:
 
 ```sh
 PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run dev
@@ -184,12 +191,12 @@ PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run dev
 
 Choose the format on Start. Their local development acceptance and current
 limits are recorded in the [execution ledger](docs/FORMAT_REINTRODUCTION_PLAN.md).
-For the Delta development plugin, use
+To select only Parquet and the Delta development plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run dev` and
 choose **Delta Lake table** on Start. The
 [table migration ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates delivered
 earlier metadata acceptance from the scoped f985 ordinary local read-only verification and the passing feature-matrix composition; final review/publication remains pending; it records native checkpoint verification separately.
-For the Iceberg development plugin, use
+To select only Parquet and the Iceberg development plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`,
 choose **Iceberg table**, then select the table root and exact metadata JSON
 member. It never discovers a latest file. The normal factory source selects
@@ -251,7 +258,9 @@ bun run dev
 `./run-dev.sh` directly; no separate frontend dependency install is needed.
 The launcher checks the native prerequisites, selects Bun 1.4.2, prepares the
 pinned Rust toolchain, synchronizes frontend dependencies with `bun.lock`,
-and builds the Worker for the default configuration. The Tauri hook then
+and builds the Worker with all nine current format plugins, Query, Parquet
+Generate and development test controls. Set `PRISENA_BUILD_CONFIG=<path>` to
+choose another profile. The Tauri hook uses that same selection, then
 generates the app icon and starts the frontend dev server and native Host. See
 [Building Prisena](docs/BUILD.md) for what each command does and where the
 Worker binary ends up.
@@ -287,17 +296,21 @@ Worker binary ends up.
 ## Build and package
 
 ```bash
-bun run dev         # native development app (Worker + Vite dev server + Tauri)
+bun run dev         # native development app with all current format plugins
 bun run dev:browser # preview the interface with labelled mock data; no native reads
 bun run app:build   # release Worker sidecar + frontend + Prisena.app (unsigned)
 ```
 
-The default configuration in [`build-configs/default.json`](build-configs/default.json)
-selects only the full `parquet` plugin, with Query and Generate enabled.
-Native builds and the browser preview use that same configuration; selecting
-another one is a development concern (`PRISENA_BUILD_CONFIG=<path>`) — see
-[Building Prisena](docs/BUILD.md). The browser preview does not read real
-files or execute DataFusion.
+The product configuration in [`build-configs/default.json`](build-configs/default.json)
+selects only the full `parquet` plugin, with Query and Generate enabled. It
+remains the fallback for direct Worker, frontend, browser-preview and app-bundle
+builds. The native development launcher selects
+[`all-formats-development.json`](build-configs/all-formats-development.json)
+when `PRISENA_BUILD_CONFIG` is unset and passes that selection to the Worker,
+Tauri and Vite. Set `PRISENA_BUILD_CONFIG=<path>` to override either fallback —
+see [Building Prisena](docs/BUILD.md). The browser preview does not read real
+files or execute DataFusion. Combining the plugins does not add native
+acceptance beyond their recorded profiles.
 
 Format contributions are declared under `plugins/formats/`; a declaration plus
 one Rust adapter and, optionally, a frontend module is what a new format
