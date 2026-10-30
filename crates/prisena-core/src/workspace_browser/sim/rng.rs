@@ -100,6 +100,10 @@ impl SimRng {
     }
 
     /// An independent stream, so one consumer's draws cannot shift another's.
+    #[allow(
+        dead_code,
+        reason = "Independent consumer streams in other harness cohorts"
+    )]
     pub(crate) fn fork(&mut self) -> Self {
         Self::seeded(self.next_u64())
     }

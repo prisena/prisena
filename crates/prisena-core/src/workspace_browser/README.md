@@ -8,6 +8,15 @@ use them without making the native contract public outside prisena-core.
 
 ## Driving the core from WP1
 
+WP1's `sim::properties` now runs B01/B02/B04/B05/B07–B13/B21/B22/B25/B30
+against the real `StorageBrowser`, using five fake source classes (plus Local
+stream behavior), namespace-journal witnesses and independent ownership/ticket
+accounts; this is design-correctness evidence only.
+Run `cargo test -p prisena-core --locked workspace_browser::sim::properties`,
+set `PRISENA_SIM_SEEDS=<count>` for longer exploration, or replay the failing
+test with its printed `PRISENA_SIM_SEED=<seed>` command (ordinary runs use 1–4
+seeds per property, including 100k/1M bounded-prefix fixtures).
+
 1. Implement `contract::BrowserClock::now() -> contract::Tick` on an adapter over the
    harness clock. Evidence/deadlines use that clock; the runner additionally
    uses a Tokio monotonic idle timer so backpressure stops work without poll.

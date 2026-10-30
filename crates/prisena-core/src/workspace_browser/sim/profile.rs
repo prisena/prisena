@@ -19,8 +19,10 @@ use crate::workspace_browser::wire::{
 };
 
 /// Completion profile ids the SFTP/FTP fakes name in `QualifiedSource`.
-pub(crate) const SIM_SFTP_COMPLETION_PROFILE: u64 = 0x5F7;
-pub(crate) const SIM_FTP_COMPLETION_PROFILE: u64 = 0xF7;
+pub(crate) const SIM_SFTP_COMPLETION_PROFILE: u64 =
+    crate::workspace_browser::contract::completion_profiles::SFTP_V3;
+pub(crate) const SIM_FTP_COMPLETION_PROFILE: u64 =
+    crate::workspace_browser::contract::completion_profiles::FTPS_MLSD;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SimSourceClass {
@@ -99,6 +101,10 @@ pub(crate) enum ReplyOrder {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum EndBasis {
     ServerReported,
+    #[allow(
+        dead_code,
+        reason = "Unknown-completeness fixture profile for Driver harnesses"
+    )]
     Unknown,
     /// A test-only qualified profile; real qualification needs a cohort.
     Qualified(String),

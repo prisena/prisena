@@ -6,8 +6,8 @@
 //! one-use tickets (`validate_registered_ticket`), the Slice's frozen
 //! `CompletionRule::attempt_deadline`, the Generation/operation deadlines,
 //! revocation and an explicit stop fence. It enforces the attempt budget
-//! only; other budgets are recorded as cost, not policed. Each dispatch it
-//! admits is one physical attempt, including each read of a forward stream.
+//! only; other budgets are recorded as cost, not policed. Each dispatch is one
+//! physical attempt; intermediate stream cuts use the original delivery fence.
 //! It is not a scheduler, does not decide projection and is not WP2's design.
 
 use crate::workspace_browser::contract::{BrowserClock, RetainedOwnership};
@@ -318,6 +318,7 @@ impl SimAuthority {
         }
     }
 
+    #[allow(dead_code, reason = "Diagnostic API for other Driver harness cohorts")]
     pub(crate) fn id(&self) -> AuthorityId {
         self.id
     }
@@ -356,6 +357,7 @@ impl SimAuthority {
             .collect()
     }
 
+    #[allow(dead_code, reason = "Diagnostic API for other Driver harness cohorts")]
     pub(crate) fn events(&self) -> Vec<AuthorityEvent> {
         lock(&self.state).events.clone()
     }
@@ -439,7 +441,7 @@ impl OperationAuthority for SimAuthority {
         // Atomically check every frozen fact against the registered Slice;
         // a caller cannot substitute a deadline, Generation, Binding or budget.
         let registered = account.slice.get_or_insert_with(|| presented.clone());
-        let refusal = if *registered != presented {
+        let refusal = if *registered != presented || intent.attempt == 0 {
             Some(sim_failure(BrowserErrorCode::Protocol))
         } else if account.fenced.is_some() {
             Some(sim_failure(BrowserErrorCode::Cancelled))
@@ -453,7 +455,7 @@ impl OperationAuthority for SimAuthority {
         } else if expiry.is_some_and(|expiry| now >= expiry) {
             Some(sim_failure(BrowserErrorCode::Expired))
         } else if account.admitted >= operation.limits.physical_attempts
-            || (intent.attempt == 0 && account.logical >= operation.limits.logical_requests)
+            || (intent.attempt == 1 && account.logical >= operation.limits.logical_requests)
         {
             Some(limited(
                 BrowserErrorCode::Limit,
@@ -472,7 +474,7 @@ impl OperationAuthority for SimAuthority {
             return Err(failure);
         }
         account.admitted += 1;
-        if intent.attempt == 0 {
+        if intent.attempt == 1 {
             account.logical += 1;
         }
         let deadline = operation.completion_rule.attempt_deadline(
@@ -715,7 +717,7 @@ mod tests {
         RequestIntent {
             action: AccessAction::Enumerate,
             scope: NativeScope::Directory,
-            attempt: 0,
+            attempt: 1,
             requested_deadline: deadline,
             reserved_input_bytes: 0,
         }

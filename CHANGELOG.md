@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Run Storage Browser WP1's seeded property suite on the real observation core
+  for B01/B02/B04/B05/B07–B13/B21/B22/B25/B30: journal-backed mutation/old-reply
+  oracles, bounded 100k/1M fixtures, ACK/reset/replay, credential fences and paid
+  cancellation/quarantine. Expose outstanding dirty observations as
+  CatchingUp/Stale, align the fake attempt/cleanup and reference-consumer ACK
+  behavior with contract v2, and narrow harness dead-code allowances to unused
+  diagnostic APIs. This is design correctness, not source qualification,
+  protocol-library proof, native acceptance or performance evidence.
+
 - Adopt Storage Browser CR-1 v2: core-owned bindings, epochs and settlement,
   shared physical-request delivery fences, clock/cleanup budgets, owned probes,
   cumulative omissions, generated wire constants and qualification copy.

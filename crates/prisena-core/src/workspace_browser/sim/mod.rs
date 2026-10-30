@@ -1,8 +1,9 @@
-//! Deterministic observation simulator (WP1 stage one, test builds only).
+//! Deterministic observation simulator (WP1, test builds only).
 //!
 //! Complete design §15 ("确定性观察模拟器") and the execution plan's WP1 card.
-//! The harness replaces network, filesystem and wall time, so every property
-//! is reproducible from one seed:
+//! The harness replaces source I/O and the contract's clock. Core handoff
+//! timers still use Tokio; these tests pump them without waiting for wall time.
+//! Every property is reproducible from one seed:
 //!
 //! - `clock`: one virtual monotonic `SimClock` in the contract's `Tick`
 //!   domain, moved only by the harness; every move or harness action pulses
@@ -25,24 +26,31 @@
 //!   it judges by the authority's tickets and the ledger, not by what the
 //!   Driver reports; `missing_names` judges a whole traversal from
 //!   Beginning by the journal (a resumed run is not judged alone).
-//! - `browser`: the stage-two `BrowserUnderTest` seam WP2 implements (its
+//! - `browser`: the `BrowserUnderTest` seam (its
 //!   `drive` returns Ready once work waits on the harness and owns no Driver
 //!   future), registry-event announcements, the `SimWebView` reference
 //!   consumer, the count- and byte-bounded `ReceiptWindow`, and a minimal
 //!   `ReferenceBrowser` oracle that only proves the seam is drivable.
+//! - `core`: a wire-command adapter to the real StorageBrowser, with a
+//!   current-thread executor pump; `core_audit` passively records real-authority
+//!   calls and fake results, and can inject paid copies of old replies.
+//! - `properties`: core-level B01/B02/B04/B05/B07–B13/B21/B22/B25/B30. Each
+//!   property states its §16 row, positive claims and exclusions. The journal
+//!   and audit history belong to the oracle, not the bounded browser state.
 //! - `self_check` and `rules`: the harness self-check and the rule-level
 //!   properties (B25, B21, B30, B22, B09, B10) over contract functions only.
 //!
 //! Evidence class: design correctness only. Nothing here is protocol-library,
 //! native-application or performance evidence, and no fake qualifies a source.
 
-// Downstream work packages (WP2, WP-H1, WP10a, WP11a) consume parts of this
-// API that the stage-one tests do not; keep the allowance inside `sim`.
-#![allow(dead_code)]
+// Unused reusable diagnostics have item-local dead_code allowances. New core
+// adapter and property code is checked normally; no module-wide exemption.
 
 pub(crate) mod authority;
 pub(crate) mod browser;
 pub(crate) mod clock;
+mod core;
+mod core_audit;
 pub(crate) mod driver;
 pub(crate) mod env;
 pub(crate) mod exec;
@@ -51,6 +59,7 @@ pub(crate) mod inject;
 pub(crate) mod ledger;
 pub(crate) mod namespace;
 pub(crate) mod profile;
+mod properties;
 pub(crate) mod rng;
 mod rules;
 pub(crate) mod run;
