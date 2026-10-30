@@ -1,8 +1,8 @@
 //! Protocol input ceilings and step timeouts of the FTPS Driver.
 //!
 //! These are structural ceilings measured by the WP11a-0 prototype, NOT
-//! BrowserPolicy values: `BrowserPolicy.protocol` is still PendingD8. WP11b
-//! supplies the Driver's limits from the decided policy; `validate` keeps
+//! BrowserPolicy values: `from_policy` narrows the resolved policy to them.
+//! WP7/WP11b supply the Driver's configuration; `validate` keeps
 //! any supplied set inside the wire envelopes before allocation depends on it.
 //! Slice budgets (entries, bytes, requests, wall) come from the frozen
 //! `OperationSlice`, never from here.
@@ -30,10 +30,11 @@ pub(crate) struct FtpProtocolLimits {
     pub unique_bytes: usize,
     /// Complete directory locator (absolute server path) bytes.
     pub locator_bytes: usize,
+    pub locator_depth: usize,
     /// The one fixed data-channel read buffer.
     pub data_buffer_bytes: usize,
-    /// Data bytes one batch window may read before its dispatch is settled
-    /// and another is admitted (`RequestIntent.reserved_input_bytes`).
+    /// Data bytes one batch window may read. All windows share the MLSD
+    /// request's original dispatch ticket and input reservation.
     pub window_bytes: u64,
     /// Entries in one native batch, independent of the UI window.
     pub batch_entries: usize,
@@ -60,6 +61,7 @@ impl FtpProtocolLimits {
             name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
             unique_bytes: 128,
             locator_bytes: 4_096,
+            locator_depth: 4_096,
             data_buffer_bytes: 64 * 1024,
             window_bytes: 8 * 1024 * 1024,
             batch_entries: 1_024,
@@ -69,6 +71,38 @@ impl FtpProtocolLimits {
             data_idle_timeout: Duration::from_secs(15),
             data_close_timeout: Duration::from_secs(1),
         }
+    }
+
+    /// Narrow the measured source profile to the resolved Browser policy.
+    pub(crate) fn from_policy(
+        policy: &crate::workspace_browser::policy::Policy,
+    ) -> Result<Self, &'static str> {
+        let mut limits = Self::prototype();
+        limits.reply_line_bytes = limits.reply_line_bytes.min(policy.protocol.line_bytes);
+        limits.reply_total_bytes = limits.reply_total_bytes.min(policy.protocol.body_bytes);
+        limits.reply_lines = limits.reply_lines.min(policy.protocol.collection_items);
+        limits.mlsd_line_bytes = limits.mlsd_line_bytes.min(policy.protocol.line_bytes);
+        limits.mlsd_facts = limits.mlsd_facts.min(policy.protocol.collection_items);
+        limits.name_bytes = limits.name_bytes.min(policy.locators.raw_name_bytes);
+        limits.unique_bytes = limits.unique_bytes.min(policy.locators.metadata_bytes);
+        limits.locator_bytes = limits.locator_bytes.min(policy.locators.locator_bytes);
+        limits.locator_depth = limits.locator_depth.min(policy.locators.depth);
+        limits.data_buffer_bytes = limits
+            .data_buffer_bytes
+            .min(policy.protocol.packet_bytes)
+            .min(policy.protocol.decoded_bytes);
+        limits.window_bytes = limits
+            .window_bytes
+            .min(policy.protocol.body_bytes as u64)
+            .min(policy.slice.source_bytes);
+        limits.batch_entries = limits
+            .batch_entries
+            .min(policy.projection.native_batch.count)
+            .min(policy.protocol.collection_items);
+        limits.connect_timeout = limits.connect_timeout.min(policy.slice.connect);
+        limits.tls_timeout = limits.tls_timeout.min(policy.slice.connect);
+        limits.validate()?;
+        Ok(limits)
     }
 
     /// Refuses a set that could not hold one maximal line or name, whose
@@ -83,6 +117,7 @@ impl FtpProtocolLimits {
             self.mlsd_facts,
             self.name_bytes,
             self.locator_bytes,
+            self.locator_depth,
             self.data_buffer_bytes,
             self.batch_entries,
         ];

@@ -133,6 +133,14 @@ impl AccessFixture {
     }
 
     pub fn source(&self, acquisition: BrowserLeaseAcquisition) -> access::AccessLeaseSource {
+        self.source_with_connect(acquisition, Duration::from_secs(5))
+    }
+
+    fn source_with_connect(
+        &self,
+        acquisition: BrowserLeaseAcquisition,
+        connect_timeout: Duration,
+    ) -> access::AccessLeaseSource {
         let registry = Arc::clone(&self.registry);
         access::AccessLeaseSource::new(
             Arc::clone(&self.lease),
@@ -151,13 +159,22 @@ impl AccessFixture {
                 })
             }),
             (acquisition != BrowserLeaseAcquisition::FreshPerOperation).then_some(acquisition),
+            connect_timeout,
         )
         .unwrap()
     }
 
     fn driver<T: HttpTransport>(&self, http: T) -> S3Driver<access::AccessLeaseSource, T> {
+        self.driver_with_connect(http, Duration::from_secs(5))
+    }
+
+    fn driver_with_connect<T: HttpTransport>(
+        &self,
+        http: T,
+        connect_timeout: Duration,
+    ) -> S3Driver<access::AccessLeaseSource, T> {
         S3Driver::new(
-            self.source(BrowserLeaseAcquisition::FreshPerOperation),
+            self.source_with_connect(BrowserLeaseAcquisition::FreshPerOperation, connect_timeout),
             http,
             directory(),
             policy(),
@@ -275,6 +292,169 @@ async fn read_request(socket: &mut TcpStream) -> Option<String> {
         bytes.push(byte[0]);
     }
     Some(String::from_utf8(bytes).unwrap())
+}
+
+#[tokio::test]
+async fn proposed_v1_prepares_and_delivers_a_native_http_window() {
+    let resolved = crate::workspace_browser::policy::Policy::resolve(&BrowserPolicy::proposed_v1(
+        PolicyEpoch(1),
+    ))
+    .unwrap();
+    let (url, listener) = listener().await;
+    let config = S3Policy::from_policy(&resolved, CapabilityEpoch(1)).unwrap();
+    let source = FakeSource {
+        client: Arc::new(S3DiscoveryClient::for_browser_test(
+            url,
+            Some("warehouse"),
+            "tables/",
+            resolved.slice.connect,
+        )),
+        gates: Arc::new(Gates::default()),
+        acquisition: BrowserLeaseAcquisition::FreshPerOperation,
+        binding: binding(),
+        endpoint: EndpointKind::S3Compatible,
+    };
+    let driver = S3Driver::new(
+        source,
+        NativeHttp,
+        directory(),
+        config,
+        Arc::new(|| Tick(1)),
+        Arc::new(|bytes| Ok(Box::new(Reserved(bytes)))),
+    )
+    .unwrap();
+    let mut requested = request(1, driver.lease_acquisition());
+    (requested.limits, requested.cleanup) = resolved.source_limits(EndpointKind::S3Compatible);
+    let stop = driver.new_stop_handle(requested.id);
+    let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+    assert!(prepared.request.limits.entries <= resolved.slice.entries);
+    assert!(prepared.request.limits.batches <= resolved.slice.batches);
+
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        read_request(&mut socket).await.unwrap();
+        let body = page(&object("tables/a"), None);
+        socket
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+    });
+    let mut operation = driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop,
+            Arc::new(FakeAuthority::new(Arc::new(AtomicU64::new(1)))),
+        )
+        .unwrap();
+    let DriverStep::Batch(batch) = operation
+        .next(BatchDemand {
+            entries: resolved.projection.native_batch.count,
+            retained_bytes: resolved.projection.native_batch.bytes,
+            backpressure_budget: resolved.calibration.stream_backpressure,
+        })
+        .await
+    else {
+        panic!("native window")
+    };
+    assert_eq!(batch.entries[0].key.name.bytes(), b"a");
+    operation.finish(FinishReason::End).await;
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_list_response_may_take_longer_than_the_connect_budget() {
+    let (url, listener) = listener().await;
+    let fixture = AccessFixture::new(Some(url), "warehouse").await;
+    let driver = fixture.driver_with_connect(NativeHttp, Duration::from_millis(40));
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        read_request(&mut socket).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let body = page(&object("tables/a"), None);
+        let _ = socket
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await;
+    });
+    let stop = driver.new_stop_handle(OperationId(1));
+    let mut requested = request(1, driver.lease_acquisition());
+    requested.limits.connect = Duration::from_millis(40);
+    requested.limits.wall = Duration::from_secs(2);
+    requested.limits.physical_attempts = 1;
+    let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+    let mut operation = driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop,
+            Arc::new(FakeAuthority::new(Arc::new(AtomicU64::new(1)))),
+        )
+        .unwrap();
+    let step = operation.next(demand()).await;
+    assert!(matches!(step, DriverStep::Batch(_)));
+    operation.finish(FinishReason::End).await;
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn native_http_tls_establishment_uses_the_connector_timeout() {
+    let (mut url, listener) = listener().await;
+    url.set_scheme("https").unwrap();
+    let release = Arc::new(Notify::new());
+    let server_release = Arc::clone(&release);
+    let server = tokio::spawn(async move {
+        let (_socket, _) = listener.accept().await.unwrap();
+        server_release.notified().await;
+    });
+    let client = S3DiscoveryClient::for_browser_test(
+        url,
+        Some("warehouse"),
+        "tables/",
+        Duration::from_millis(40),
+    );
+    let mut requested = client.browser_list_request(b"", 1, None, None).unwrap();
+    *requested.timeout_mut() = Some(Duration::from_secs(1));
+    let start = std::time::Instant::now();
+    let error = NativeHttp.execute(&client, requested).await.err().unwrap();
+    release.notify_one();
+    server.await.unwrap();
+    assert_eq!(error.code, BrowserErrorCode::EndpointUnavailable);
+    assert!(
+        start.elapsed() < Duration::from_millis(500),
+        "connector deadline, not the 1 s request timeout"
+    );
+}
+
+#[tokio::test]
+async fn prepare_refuses_a_client_with_a_larger_connect_timeout() {
+    let fixture = AccessFixture::new(None, "warehouse").await;
+    let driver = fixture.driver_with_connect(NativeHttp, Duration::from_millis(100));
+    let mut requested = request(1, driver.lease_acquisition());
+    requested.limits.connect = Duration::from_millis(40);
+    let error = driver
+        .prepare(requested, driver.new_stop_handle(OperationId(1)))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.operation, OperationId(1));
+    assert_eq!(error.binding, Some(binding()));
+    assert_eq!(error.failure.code, BrowserErrorCode::Limit);
+    assert_eq!(
+        error.failure.limiting_axis,
+        Some(BrowserLimitReason::Deadline)
+    );
 }
 
 #[tokio::test]

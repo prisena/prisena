@@ -131,6 +131,7 @@ pub(super) struct TestAuthority {
     /// Each cleanup ticket's deadline this long after its admission (None:
     /// `ticket_allowance.deadline`).
     pub ticket_wait: Option<Duration>,
+    reject_cleanup_completion: bool,
     state: Mutex<AuthorityState>,
 }
 
@@ -151,6 +152,7 @@ impl TestAuthority {
                 deadline: Tick(u64::MAX),
             },
             ticket_wait: None,
+            reject_cleanup_completion: false,
             state: Mutex::default(),
         }
     }
@@ -357,6 +359,12 @@ impl OperationAuthority for TestAuthority {
                 registered.consumed = true;
             }
             sum_cost(&mut state.cleanup_cost, &cost);
+            if self.reject_cleanup_completion
+                || cost.cleanup_bytes > ticket.allowance.bytes
+                || cost.cleanup_calls > ticket.allowance.calls
+            {
+                return Err(TicketRefusal::FrozenFactsMismatch);
+            }
             Ok(())
         })
     }
@@ -1285,6 +1293,116 @@ async fn an_eof_overtaking_an_earlier_readdir_is_not_completion() {
         "every ticket completed once"
     );
     assert_eq!(authority.invalid(), 0);
+}
+
+#[tokio::test]
+async fn backpressure_failure_preserves_cumulative_omissions() {
+    let transport = MemTransport::new(readdir_script(vec![vec![b"bad/name", b"a"]]));
+    let pin = transport.pin();
+    let (driver, _, authority, _) = test_driver(
+        Source::password(Some(pin)),
+        transport,
+        ProtocolLimits::PROTOTYPE,
+    );
+    let mut op = begin_listing(&driver, &authority, b"/", slice_limits()).await;
+    let demand = BatchDemand {
+        backpressure_budget: Duration::from_millis(1),
+        ..demand()
+    };
+    let DriverStep::Batch(batch) = op.next(demand).await else {
+        panic!("batch")
+    };
+    assert_eq!(batch.omissions.unrepresentable, 1);
+    drop(batch);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let DriverStep::Failed(failure) = op.next(demand).await else {
+        panic!("backpressure")
+    };
+    assert_eq!(
+        failure.limiting_axis,
+        Some(BrowserLimitReason::Backpressure)
+    );
+    assert_eq!(failure.omissions.unrepresentable, 1);
+    assert_eq!(
+        op.finish(FinishReason::Failed(failure))
+            .await
+            .settlement
+            .facts
+            .omissions
+            .unrepresentable,
+        1
+    );
+}
+
+#[tokio::test]
+async fn proposed_v1_prepares_and_delivers_an_sftp_window() {
+    let resolved = crate::workspace_browser::policy::Policy::resolve(&BrowserPolicy::proposed_v1(
+        PolicyEpoch(1),
+    ))
+    .unwrap();
+    let transport = MemTransport::new(readdir_script(vec![vec![b"a"]]));
+    let pin = transport.pin();
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+    let config = SftpDriverConfig::from_policy(binding(), CapabilityEpoch(1), &resolved).unwrap();
+    assert!(config.protocol.max_packet as usize <= resolved.protocol.packet_bytes);
+    assert!(config.max_depth <= resolved.locators.depth);
+    let driver = SftpDriver::new(
+        config,
+        Source::password(Some(pin)),
+        SharedMem::new(transport),
+        clock.clone(),
+    )
+    .unwrap();
+    let (limits, cleanup) = resolved.source_limits(EndpointKind::Sftp);
+    let mut requested = request(1, b"/", NativeScope::Directory, limits);
+    requested.cleanup = cleanup;
+    let stop = driver.new_stop_handle(requested.id);
+    let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+    let mut op = driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop,
+            Arc::new(TestAuthority::new(clock)),
+        )
+        .ok()
+        .unwrap();
+    let DriverStep::Batch(batch) = op
+        .next(BatchDemand {
+            entries: resolved.projection.native_batch.count,
+            retained_bytes: resolved.projection.native_batch.bytes,
+            backpressure_budget: resolved.calibration.stream_backpressure,
+        })
+        .await
+    else {
+        panic!("SFTP window")
+    };
+    assert_eq!(batch.entries[0].key.name.bytes(), b"a");
+    op.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
+async fn filtered_name_pages_complete_their_original_tickets_before_end() {
+    let script = readdir_script(vec![vec![b"."], vec![b".."], vec![b"a"]]);
+    let transport = MemTransport::new(script);
+    let pin = transport.pin();
+    let (driver, _, authority, _) = test_driver(
+        Source::password(Some(pin)),
+        transport,
+        ProtocolLimits {
+            readahead: 1,
+            ..ProtocolLimits::PROTOTYPE
+        },
+    );
+    let mut operation = begin_listing(&driver, &authority, b"/", slice_limits()).await;
+    let (seen, terminal) = drain(&mut operation, demand()).await;
+    assert_eq!(seen, vec![b"a".to_vec()]);
+    let DriverStep::End(end) = terminal else {
+        panic!("expected End")
+    };
+    assert!(end.all_dispatched_results_processed);
+    assert_eq!(authority.outstanding_dispatches(), 0);
+    operation.finish(FinishReason::End).await;
 }
 
 #[tokio::test]
@@ -2801,6 +2919,82 @@ async fn cleanup_never_sends_after_its_ticket_expires() {
         "no DISCONNECT after the deadline"
     );
     assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+}
+
+#[tokio::test]
+async fn an_incomplete_late_reply_spends_its_dispatch_not_cleanup_bytes() {
+    let mut readdirs = 0;
+    let script: Script = Box::new(move |request, _| match request.kind {
+        wire::FXP_OPENDIR => vec![handle(request.id, b"H")],
+        wire::FXP_READDIR => {
+            readdirs += 1;
+            if readdirs == 1 {
+                vec![names(request.id, &[b"a"])]
+            } else {
+                let mut reply = names(request.id, &[&[b'n'; 2000]]);
+                reply.truncate(1024);
+                vec![reply]
+            }
+        }
+        _ => Vec::new(),
+    });
+    let (driver, handles, authority) = tuned(
+        MemTransport::new(script),
+        ProtocolLimits {
+            readahead: 2,
+            ..ProtocolLimits::PROTOTYPE
+        },
+        |_| {},
+        |authority| {
+            authority.ticket_allowance.bytes = 64;
+            authority.cleanup_allowance = Some(1);
+        },
+    );
+    let mut operation = begin_listing(&driver, &authority, b"/d", slice_limits()).await;
+    let DriverStep::Batch(first) = operation.next(demand()).await else {
+        panic!("expected batch")
+    };
+    drop(first);
+    operation.stop_handle().request_stop(StopReason::Cancelled);
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    assert_eq!(authority.request_cost().late_bytes, 1024);
+    assert_eq!(authority.cleanup_cost().cleanup_bytes, 0);
+    assert_eq!(settlement.facts.cost.late_bytes, 1024);
+    assert_eq!(authority.outstanding_dispatches(), 0);
+    assert_eq!(
+        authority.request_cost().source_bytes,
+        handles.wire().bytes_in.load(Ordering::SeqCst)
+    );
+}
+
+#[tokio::test]
+async fn a_refused_cleanup_completion_stops_all_further_protocol_cleanup() {
+    let (driver, handles, authority) = tuned(
+        MemTransport::new(readdir_script(vec![vec![b"a"], vec![b"b"]])),
+        ProtocolLimits {
+            readahead: 2,
+            ..ProtocolLimits::PROTOTYPE
+        },
+        |_| {},
+        |authority| authority.reject_cleanup_completion = true,
+    );
+    let mut operation = begin_listing(&driver, &authority, b"/d", slice_limits()).await;
+    let DriverStep::Batch(first) = operation.next(demand()).await else {
+        panic!("expected batch")
+    };
+    drop(first);
+    operation.stop_handle().request_stop(StopReason::Cancelled);
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    assert!(!kinds(&handles.transport.channel_log()).contains(&wire::FXP_CLOSE));
+    assert!(!handles.graceful.load(Ordering::SeqCst));
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+    assert_eq!(authority.outstanding_dispatches(), 0);
 }
 
 #[tokio::test]

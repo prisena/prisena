@@ -680,15 +680,33 @@ impl FtpOperation {
             incarnation: self.incarnation,
         };
         control.set_read_budget(self.source_left());
-        let opened =
-            open_listing(&mut control, command, &limits, &guard, &mut transfer_facts).await;
+        let mut data_network = None;
+        let opened = open_listing(
+            &mut control,
+            command,
+            &limits,
+            &guard,
+            &mut transfer_facts,
+            &mut data_network,
+        )
+        .await;
         let open_bytes = control.take_source_bytes();
         self.control_bytes += open_bytes;
         self.record(|facts| facts.transfer = transfer_facts);
+        // The meter outlives a failed TLS future. A successful transfer keeps
+        // its own copy and reports these same bytes with its first window.
+        let failed_data_bytes = if opened.is_err() {
+            data_network
+                .as_ref()
+                .map_or(0, |network| network.received())
+        } else {
+            0
+        };
+        self.data_bytes_reported += failed_data_bytes;
         let window_cost = WorkCost {
             logical_requests: 1,
             physical_attempts: u64::from(transfer_facts.passive.data_address.is_some()),
-            source_bytes: open_bytes,
+            source_bytes: open_bytes + failed_data_bytes,
             ..WorkCost::default()
         };
         match opened {
@@ -803,6 +821,21 @@ impl FtpOperation {
 
     /// One window of a streaming listing.
     async fn stream(&mut self, mut streaming: Box<Streaming>, demand: BatchDemand) -> StreamStep {
+        if self.batches >= self.slice.limits.batches {
+            let error = FtpError::limit(BrowserLimitReason::Requests);
+            if let Some(OpenWindow { ticket, mut cost }) = streaming.window.take() {
+                let bytes = streaming.transfer.data_bytes() - self.data_bytes_reported;
+                self.data_bytes_reported += bytes;
+                cost.source_bytes += bytes;
+                self.abandon(&mut streaming, Some(&mut cost));
+                let _ = self.complete(ticket, Err(error.browser_failure()), cost);
+            }
+            return StreamStep::Terminal(self.terminal(
+                error,
+                Some(streaming.control),
+                ControlPhase::TransferOpen,
+            ));
+        }
         let shared = Arc::clone(&self.shared);
         let stop = self.stop.clone();
         let guard = Guard::operation(&stop, &*shared.clock, self.slice.deadline);
@@ -1170,9 +1203,14 @@ impl NamespaceOperation for FtpOperation {
                     return step;
                 }
                 Phase::Settling => {
-                    return DriverStep::Failed(
-                        FtpError::protocol(FtpDetail::InvalidDemand).browser_failure(),
-                    );
+                    return self
+                        .terminal(
+                            FtpError::protocol(FtpDetail::InvalidDemand),
+                            None,
+                            ControlPhase::Unknown,
+                        )
+                        .step
+                        .driver_step();
                 }
                 Phase::Ready if invalid => {
                     self.phase =

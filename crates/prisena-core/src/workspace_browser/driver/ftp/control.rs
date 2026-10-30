@@ -420,14 +420,12 @@ impl ControlSession {
 
     /// The data handshake: same configuration (session cache) and name as
     /// the control connection, so the server can require resumption.
-    pub(crate) fn data_handshake(&self, tcp: TcpStream) -> Connect<MeteredTcp> {
-        self.connector.connect(
-            self.tls_name.clone(),
-            MeteredTcp::new(
-                tcp,
-                Network::new(self.handshake_limit.min(self.read_budget)),
-            ),
-        )
+    pub(crate) fn data_handshake(&self, tcp: TcpStream) -> (Connect<MeteredTcp>, Network) {
+        let network = Network::new(self.handshake_limit.min(self.read_budget));
+        let handshake = self
+            .connector
+            .connect(self.tls_name.clone(), MeteredTcp::new(tcp, network.clone()));
+        (handshake, network)
     }
 
     pub(crate) async fn send(

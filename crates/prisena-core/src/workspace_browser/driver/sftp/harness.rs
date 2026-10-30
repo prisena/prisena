@@ -1729,6 +1729,7 @@ async fn harness_channels() {
     let limits = TransportLimits::PROTOTYPE;
     let Ok(mut connection) = transport
         .connect(ConnectRequest {
+            connect_deadline: Instant::now() + TransportLimits::PROTOTYPE.connect,
             grant: &grant,
             limits: &limits,
             deadline,

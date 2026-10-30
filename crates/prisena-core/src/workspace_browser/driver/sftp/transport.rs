@@ -659,6 +659,8 @@ pub(crate) struct ConnectRequest<'a> {
     pub limits: &'a TransportLimits,
     /// The operation's wall deadline (OperationExpired).
     pub deadline: Instant,
+    /// The admitted connection budget, separate from the original wall.
+    pub connect_deadline: Instant,
     pub stop: &'a SftpStop,
     /// Cumulative bytes the connection may read until its owner grants more:
     /// version exchange, key exchange, authentication, channel and subsystem
@@ -951,10 +953,11 @@ impl SftpTransport for RusshTransport {
             grant,
             limits,
             deadline,
+            connect_deadline,
             stop,
             input_limit,
         } = request;
-        let budget = Instant::now() + limits.connect;
+        let budget = (Instant::now() + limits.connect).min(connect_deadline);
         let (connect_by, expired) = if budget < deadline {
             (budget, failure(BrowserErrorCode::EndpointUnavailable))
         } else {
@@ -1406,6 +1409,7 @@ mod tests {
                 grant: &grant,
                 limits: &TransportLimits::PROTOTYPE,
                 deadline: started + Duration::from_secs(30),
+                connect_deadline: started + TransportLimits::PROTOTYPE.connect,
                 stop: &stop,
                 input_limit: 64 * 1024,
             })
@@ -1683,6 +1687,7 @@ mod review_regressions {
                     grant: &grant,
                     limits: &limits,
                     deadline: Instant::now() + Duration::from_secs(5),
+                    connect_deadline: Instant::now() + limits.connect,
                     stop: &stop,
                     input_limit: 64 * 1024,
                 })
@@ -1748,6 +1753,7 @@ mod review_regressions {
                 grant: &grant,
                 limits: &TransportLimits::PROTOTYPE,
                 deadline: Instant::now() + Duration::from_secs(5),
+                connect_deadline: Instant::now() + TransportLimits::PROTOTYPE.connect,
                 stop: &stop,
                 input_limit: 64 * 1024,
             })
@@ -1807,6 +1813,74 @@ mod review_regressions {
         }
 
         fn report_host_key(&self, _: &BindingRevision, _: &ObservedHostKey, _: HostKeyDecision) {}
+    }
+
+    struct SlowAuthentication;
+
+    impl russh::server::Handler for SlowAuthentication {
+        type Error = russh::Error;
+
+        async fn auth_password(
+            &mut self,
+            _: &str,
+            _: &str,
+        ) -> Result<russh::server::Auth, Self::Error> {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            Ok(russh::server::Auth::Accept)
+        }
+    }
+
+    #[tokio::test]
+    async fn driver_distinguishes_connect_timeout_from_wall_expiry() {
+        for (connect, wall, expected) in [
+            (
+                Duration::from_millis(50),
+                Duration::from_secs(30),
+                BrowserErrorCode::EndpointUnavailable,
+            ),
+            (
+                Duration::from_secs(30),
+                Duration::from_millis(50),
+                BrowserErrorCode::OperationExpired,
+            ),
+        ] {
+            let (address, pin, server) = serve(SlowAuthentication).await;
+            let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+            let driver = SftpDriver::new(
+                SftpDriverConfig::prototype(binding(), CapabilityEpoch(1)),
+                Loopback { address, pin },
+                RusshTransport,
+                Arc::clone(&clock),
+            )
+            .unwrap();
+            let authority = Arc::new(TestAuthority::new(clock));
+            let mut limits = fixtures::slice_limits();
+            limits.connect = connect;
+            limits.wall = wall;
+            let stop = driver.new_stop_handle(OperationId(1));
+            let prepared = driver
+                .prepare(
+                    fixtures::request(1, b"/", NativeScope::Directory, limits),
+                    stop.clone(),
+                )
+                .await
+                .unwrap();
+            let mut operation = driver
+                .begin(
+                    prepared.into_operation().unwrap(),
+                    NamespaceWork::Enumerate(EnumerationStart::Beginning),
+                    stop,
+                    authority.clone(),
+                )
+                .ok()
+                .unwrap();
+            let DriverStep::Failed(failure) = operation.next(fixtures::demand()).await else {
+                panic!("expected timeout")
+            };
+            assert_eq!(failure.code, expected);
+            operation.finish(FinishReason::Failed(failure)).await;
+            server.abort();
+        }
     }
 
     #[tokio::test]

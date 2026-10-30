@@ -1578,9 +1578,15 @@ stack, entry Vec, raw names and ETags at lexical-unit boundaries. It excludes
 short-lived allocation overlap, allocator overhead and HTTP/TLS buffers; it is
 not a measured allocation/RSS peak. Source-byte accounting counts delivered body
 chunks, including late chunks, rather than socket/TLS/header read volume.
-CR-1 applies the Slice connection budget conservatively to the whole HTTP
-attempt. The handshake-input ceiling and network-layer reservation are a
-qualified v1 exception for S3
+CR-1 applies the Slice connection budget to TCP plus TLS establishment through
+reqwest's connector timeout. The browsing client explicitly receives and records
+that timeout at construction; WP7 supplies the Slice `connect` policy, and
+prepare refuses a client configured with a larger timeout. Each attempt keeps
+its total timeout at min(ticket remaining time, `REQUEST_TIMEOUT`), so an
+established connection may wait longer than `connect` for a LIST response.
+Connector timeouts are EndpointUnavailable; only the Slice wall is
+OperationExpired. The handshake-input ceiling and network-layer reservation are
+a qualified v1 exception for S3
 ([ADR-0238](decisions/0238-revise-storage-browser-contract-v2.md#s3-transport-bytes-qualified-v1-exception)):
 the reqwest seam does not expose socket/TLS/header bytes, which stay bounded
 only by time and finite library limits, and S3 cleanup is a local close with

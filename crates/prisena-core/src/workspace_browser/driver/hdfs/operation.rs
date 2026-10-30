@@ -61,7 +61,7 @@ impl<R: Runtime> HdfsOperation<R> {
             idle_deadline: None,
             binding: Arc::clone(&driver.binding),
             binding_recovery: prepared.grant.recovery_epoch,
-            state: Arc::clone(&driver.state),
+            state: prepared.grant.directory_state,
 
             slice: prepared.slice,
             nn: prepared.grant.nn,
@@ -685,14 +685,56 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                 self.binding.succeeded(recovery.binding);
             }
         }
-        let enumeration = self.end_evidence(legal);
-        let ticket = self
-            .authority
-            .admit_cleanup(self.slice.id, CleanupAction::CloseOwnedChannel)
-            .ok();
+        let mut enumeration = self.end_evidence(legal);
         drop(self.listing);
         drop(self.input);
-        let retained = self.nn.retire().await;
+        let mut retained = None;
+        if let Some(owner) = self.nn.close() {
+            match self
+                .authority
+                .admit_cleanup(self.slice.id, CleanupAction::JoinOwnedTask)
+            {
+                Ok(ticket) => {
+                    let allowance = CleanupAllowance {
+                        calls: ticket.allowance.calls.min(self.slice.cleanup.calls),
+                        bytes: ticket.allowance.bytes.min(self.slice.cleanup.bytes),
+                        tasks: ticket.allowance.tasks.min(self.slice.cleanup.tasks),
+                        deadline: ticket
+                            .allowance
+                            .deadline
+                            .min(self.slice.cleanup.deadline)
+                            .min(
+                                add(self.runtime.now(), HDFS_DISCOVERY_CEILINGS.cleanup_grace)
+                                    .unwrap_or(Tick(u64::MAX)),
+                            ),
+                    };
+                    let retired = if allowance.tasks > 0 && self.runtime.now() < allowance.deadline
+                    {
+                        owner.retire(allowance).await
+                    } else {
+                        Retirement {
+                            cost: WorkCost::default(),
+                            waited_tasks: 0,
+                            remaining: Some(Box::new(owner)),
+                        }
+                    };
+                    self.account.record(retired.cost);
+                    let exceeded = retired.cost.cleanup_calls > allowance.calls
+                        || retired.cost.cleanup_bytes > allowance.bytes
+                        || retired.waited_tasks > allowance.tasks;
+                    if self
+                        .authority
+                        .complete_cleanup(ticket, retired.cost)
+                        .is_err()
+                        || exceeded
+                    {
+                        enumeration.legal_protocol_end = false;
+                    }
+                    retained = retired.remaining;
+                }
+                Err(_) => retained = Some(Box::new(owner) as Box<dyn RetainedOwnership>),
+            }
+        }
         drop(self.payment);
         let remaining: Option<Box<dyn RetainedOwnership>> = if let Some(owner) = retained {
             Some(Box::new(Owners(vec![owner, self.reservations])))
@@ -700,9 +742,6 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
             drop(self.reservations);
             None
         };
-        if let Some(ticket) = ticket {
-            let _ = self.authority.complete_cleanup(ticket, WorkCost::default());
-        }
         let live = self.account.live_resources();
         let resources = if remaining.is_some() {
             ResourceSettlement::Quarantined

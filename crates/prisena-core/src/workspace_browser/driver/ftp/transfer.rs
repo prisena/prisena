@@ -107,6 +107,7 @@ pub(crate) async fn open_listing(
     limits: &FtpProtocolLimits,
     guard: &Guard<'_>,
     facts: &mut TransferFacts,
+    data_network: &mut Option<Network>,
 ) -> Result<ListingTransfer, (FtpError, ControlPhase)> {
     let ListingCommand {
         verb,
@@ -163,7 +164,8 @@ pub(crate) async fn open_listing(
             };
             (error, phase)
         })?;
-    let handshake = control.data_handshake(tcp);
+    let (handshake, network) = control.data_handshake(tcp);
+    *data_network = Some(network);
     tokio::pin!(handshake);
     let mut early: Option<io::Result<TlsStream<MeteredTcp>>> = None;
     let preliminary = {

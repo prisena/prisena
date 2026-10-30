@@ -170,6 +170,8 @@ struct Fixture {
     calls: Mutex<Vec<(Rpc, Tick)>>,
     acquisitions: AtomicU64,
     retired: AtomicU64,
+    retire_wait_ms: AtomicU64,
+    retire_waits: Mutex<Vec<CleanupAllowance>>,
     accounts: Mutex<Vec<Arc<Account>>>,
 }
 struct MockRuntime {
@@ -339,6 +341,7 @@ struct MockNn {
     traversal: u64,
 }
 impl NameNode for MockNn {
+    type Closing = MockRetiring;
     type Directory = ();
     type Listing = MockListing;
     async fn open_directory(
@@ -433,9 +436,55 @@ impl NameNode for MockNn {
             _ => panic!("fixture expected getListing(false)"),
         }
     }
-    async fn retire(self) -> Option<Box<dyn RetainedOwnership>> {
+    fn close(self) -> Option<MockRetiring> {
         self.fixture.retired.fetch_add(1, Ordering::SeqCst);
-        None
+        let remaining_ms = self.fixture.retire_wait_ms.load(Ordering::SeqCst);
+        if remaining_ms == 0 {
+            return None;
+        }
+        self.account.0.lock().unwrap().live.tasks += 1;
+        Some(MockRetiring {
+            nn: self,
+            remaining_ms,
+        })
+    }
+}
+
+struct MockRetiring {
+    nn: MockNn,
+    remaining_ms: u64,
+}
+impl RetainedOwnership for MockRetiring {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources {
+            tasks: 1,
+            ..self.nn._credential.live_resources()
+        }
+    }
+}
+impl Drop for MockRetiring {
+    fn drop(&mut self) {
+        self.nn.account.0.lock().unwrap().live.tasks -= 1;
+    }
+}
+impl RetiringNameNode for MockRetiring {
+    async fn retire(mut self, allowance: CleanupAllowance) -> Retirement {
+        self.nn.fixture.retire_waits.lock().unwrap().push(allowance);
+        assert!(allowance.tasks > 0);
+        let waited = self
+            .remaining_ms
+            .min(allowance.deadline.0.saturating_sub(self.nn.clock.tick().0));
+        self.nn.clock.advance(waited);
+        self.remaining_ms -= waited;
+        Retirement {
+            cost: WorkCost {
+                cleanup_bytes: allowance.bytes.min(4),
+                ..WorkCost::default()
+            },
+            waited_tasks: 1,
+            remaining: (self.remaining_ms > 0)
+                .then(|| Box::new(self) as Box<dyn RetainedOwnership>),
+        }
     }
 }
 
@@ -444,6 +493,8 @@ struct Authority {
     tickets: Mutex<HashMap<u64, RegisteredTicket<DispatchTicket>>>,
     next: AtomicU64,
     retained: Mutex<Option<Box<dyn RetainedOwnership>>>,
+    cleanup_allowance: Mutex<Option<CleanupAllowance>>,
+    cleanup_costs: Mutex<Vec<WorkCost>>,
 }
 fn copy_ticket(t: &DispatchTicket) -> DispatchTicket {
     DispatchTicket {
@@ -551,13 +602,24 @@ impl OperationAuthority for Authority {
     }
     fn admit_cleanup(
         &self,
-        _: OperationId,
-        _: CleanupAction,
+        operation: OperationId,
+        action: CleanupAction,
     ) -> Result<CleanupTicket, BrowserFailure> {
-        // Mock retirement is synchronous local Drop, with no cleanup RPC.
-        Err(failure(BrowserErrorCode::Cancelled))
+        let allowance = self
+            .cleanup_allowance
+            .lock()
+            .unwrap()
+            .ok_or_else(|| failure(BrowserErrorCode::Cancelled))?;
+        Ok(CleanupTicket {
+            id: CleanupDispatchId(1),
+            authority: AuthorityId(1),
+            operation,
+            action,
+            allowance,
+        })
     }
-    fn complete_cleanup(&self, _: CleanupTicket, _: WorkCost) -> Result<(), TicketRefusal> {
+    fn complete_cleanup(&self, _: CleanupTicket, cost: WorkCost) -> Result<(), TicketRefusal> {
+        self.cleanup_costs.lock().unwrap().push(cost);
         Ok(())
     }
     fn settle_operation(
@@ -639,6 +701,8 @@ fn harness(events: Vec<Event>) -> Harness {
             tickets: Mutex::default(),
             next: AtomicU64::new(0),
             retained: Mutex::default(),
+            cleanup_allowance: Mutex::default(),
+            cleanup_costs: Mutex::default(),
         }),
     }
 }
@@ -756,6 +820,148 @@ async fn collect(op: &mut operation::HdfsOperation<MockRuntime>) -> Vec<String> 
         }
     }
     names
+}
+
+#[tokio::test]
+async fn proposed_v1_prepares_and_delivers_an_hdfs_window() {
+    let resolved = crate::workspace_browser::policy::Policy::resolve(&BrowserPolicy::proposed_v1(
+        PolicyEpoch(1),
+    ))
+    .unwrap();
+    let h = harness(vec![opened(), batch(&["a"], 0)]);
+    let mut requested = request(1);
+    (requested.limits, requested.cleanup) = resolved.source_limits(EndpointKind::Hdfs);
+    let mut op = start(&h, requested).await;
+    let DriverStep::Batch(batch) = op
+        .next(BatchDemand {
+            entries: resolved.projection.native_batch.count,
+            retained_bytes: resolved.projection.native_batch.bytes,
+            backpressure_budget: resolved.calibration.stream_backpressure,
+        })
+        .await
+    else {
+        panic!("HDFS window")
+    };
+    assert_eq!(batch.entries[0].key.name.bytes(), b"a");
+    op.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
+async fn retirement_obeys_the_ticket_deadline_and_keeps_an_unexited_owner() {
+    let h = harness(vec![]);
+    h.runtime
+        .fixture
+        .retire_wait_ms
+        .store(100, Ordering::SeqCst);
+    let mut requested = request(1);
+    requested.cleanup.bytes = 8;
+    let operation = start(&h, requested).await;
+    let now = h.runtime.now();
+    *h.authority.cleanup_allowance.lock().unwrap() = Some(CleanupAllowance {
+        calls: 0,
+        bytes: 4,
+        tasks: 1,
+        deadline: Tick(now.0 + 5),
+    });
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    assert!(h.runtime.now() <= Tick(now.0 + 5));
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
+    assert!(settlement.remaining.is_some());
+    assert_eq!(settlement.facts.cost.cleanup_bytes, 4);
+    let waits = h.runtime.fixture.retire_waits.lock().unwrap();
+    assert_eq!(waits.len(), 1);
+    assert_eq!(waits[0].bytes, 4);
+    assert_eq!(waits[0].tasks, 1);
+    assert_eq!(waits[0].deadline, Tick(now.0 + 5));
+}
+
+#[tokio::test]
+async fn retirement_without_task_credit_only_closes_locally() {
+    for allowance in [
+        None,
+        Some(CleanupAllowance {
+            calls: 1,
+            bytes: 8,
+            tasks: 0,
+            deadline: Tick(u64::MAX),
+        }),
+    ] {
+        let h = harness(vec![]);
+        h.runtime
+            .fixture
+            .retire_wait_ms
+            .store(100, Ordering::SeqCst);
+        *h.authority.cleanup_allowance.lock().unwrap() = allowance;
+        let operation = start(&h, request(1)).await;
+        let now = h.runtime.now();
+        let settlement = operation
+            .finish(FinishReason::Stopped(StopReason::Cancelled))
+            .await
+            .settlement;
+        assert_eq!(h.runtime.fixture.retired.load(Ordering::SeqCst), 1);
+        assert!(h.runtime.fixture.retire_waits.lock().unwrap().is_empty());
+        assert_eq!(h.runtime.now(), now);
+        assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
+        assert!(settlement.remaining.is_some());
+    }
+}
+
+#[tokio::test]
+async fn one_root_driver_accepts_core_bound_child_directories() {
+    let h = harness(vec![
+        opened(),
+        Event::Batch {
+            entries: vec![entry("child", EntryKind::Directory, Some(2))],
+            remaining: 0,
+            delay: 0,
+            bytes: 100,
+        },
+        Event::Open(Ok(NonZeroU64::new(2))),
+        batch(&["inside"], 0),
+    ]);
+    let mut parent = start(&h, request(1)).await;
+    let DriverStep::Batch(batch) = parent.next(demand()).await else {
+        panic!("parent batch")
+    };
+    let child = DirectoryBinding {
+        locator: h
+            .driver
+            .child_locator(&directory(), &batch.entries[0])
+            .unwrap()
+            .into_bytes(),
+        expected_identity: batch.entries[0].identity.clone(),
+        directory_epoch: crate::workspace_browser::policy::directory_epoch().unwrap(),
+        ..directory()
+    };
+    assert_eq!(child.locator, b"/warehouse/child");
+    h.driver.source_traits(&child).unwrap();
+    drop(batch);
+    parent.finish(FinishReason::End).await;
+    let mut requested = request(2);
+    requested.directory = child.clone();
+    let mut operation = start(&h, requested).await;
+    assert_eq!(collect(&mut operation).await, vec!["inside"]);
+    operation.finish(FinishReason::End).await;
+    for locator in [
+        b"/warehouse-other/child".as_slice(),
+        b"/warehouse/../outside",
+        b"/warehouse//child",
+    ] {
+        let mut invalid = child.clone();
+        invalid.locator = locator.to_vec();
+        assert!(h.driver.source_traits(&invalid).is_err());
+        let mut requested = request(3);
+        requested.directory = invalid;
+        assert!(
+            h.driver
+                .prepare(requested, h.driver.new_stop_handle(OperationId(3)))
+                .await
+                .is_err()
+        );
+    }
 }
 
 #[tokio::test]

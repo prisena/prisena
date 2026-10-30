@@ -826,6 +826,67 @@ async fn continuation_is_one_use_and_bound_to_original_pass_and_query() {
 }
 
 #[tokio::test]
+async fn backpressure_failure_preserves_cumulative_omissions() {
+    let harness = Harness::new(
+        vec![Answer::xml(page(
+            &(object("tables/%GG") + &object("tables/a")),
+            Some("next"),
+        ))],
+        EndpointKind::S3GeneralBucket,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    let demand = BatchDemand {
+        backpressure_budget: Duration::from_millis(1),
+        ..demand()
+    };
+    let DriverStep::Batch(batch) = operation.next(demand).await else {
+        panic!("batch")
+    };
+    assert_eq!(batch.omissions.unrepresentable, 1);
+    harness.now.store(3, Ordering::Release);
+    let DriverStep::Failed(failure) = operation.next(demand).await else {
+        panic!("backpressure")
+    };
+    assert_eq!(
+        failure.limiting_axis,
+        Some(BrowserLimitReason::Backpressure)
+    );
+    assert_eq!(failure.omissions.unrepresentable, 1);
+    let settlement = operation
+        .finish(FinishReason::Failed(failure))
+        .await
+        .settlement;
+    assert_eq!(settlement.facts.omissions.unrepresentable, 1);
+}
+
+#[tokio::test]
+async fn a_compatible_prefix_entry_constructs_a_child_locator() {
+    let harness = Harness::new(
+        vec![Answer::xml(page(
+            "<CommonPrefixes><Prefix>tables/sub/</Prefix></CommonPrefixes>",
+            None,
+        ))],
+        EndpointKind::S3Compatible,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    let DriverStep::Batch(batch) = operation.next(demand()).await else {
+        panic!("batch")
+    };
+    assert_eq!(
+        batch.entries[0].key.comparator,
+        BrowserComparator::NoGlobalOrder
+    );
+    let child = harness
+        .driver
+        .child_locator(&directory(), &batch.entries[0])
+        .unwrap();
+    assert_eq!(child.into_bytes(), b"sub/");
+    operation.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
 async fn directory_buckets_are_not_qualified_and_compatible_order_is_unknown() {
     let harness = Harness::new(
         Vec::new(),
@@ -1445,7 +1506,7 @@ async fn sparse_pages_reserve_every_transferred_vec_capacity_before_acquisition(
     let mut too_many = request(1, harness.driver.lease_acquisition());
     too_many.limits.entries = 1;
     too_many.limits.batches = 1000;
-    too_many.limits.retained_bytes = 128 * 1024;
+    too_many.limits.retained_bytes = 1024; // Even one paid parser/page cannot fit.
     assert_eq!(
         harness
             .begin(

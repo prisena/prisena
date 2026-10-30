@@ -217,6 +217,98 @@ async fn rejected_refill_never_transfers_unobserved_records() {
 }
 
 #[tokio::test]
+async fn proposed_v1_prepares_and_delivers_a_real_local_window() {
+    let resolved = crate::workspace_browser::policy::Policy::resolve(&BrowserPolicy::proposed_v1(
+        PolicyEpoch(1),
+    ))
+    .unwrap();
+    let local = LocalLimits::proposed_v1(&resolved);
+    assert!(
+        local.locator.raw_name_bytes
+            <= prisena_format_plugin_host::root_handle::MAX_LOCAL_NAME_BYTES
+    );
+    let temp = temp();
+    std::fs::write(temp.path().join("a"), []).unwrap();
+    let driver = LocalDriver::open(
+        temp.path(),
+        NativeOwner {
+            window: OwnerId(1),
+            document: OwnerDocumentEpoch(1),
+        },
+        BrowserRootId("local-test".into()),
+        MountAuthorityEpoch(1),
+        local,
+        LocalBudget::new(resolved.scheduler.per_root),
+        Arc::new(crate::workspace_browser::policy::directory_epoch),
+        Arc::new(MonotonicBrowserClock::new()),
+    )
+    .await
+    .unwrap();
+    let root = driver.bind_directory(b"").await.unwrap();
+    let mut requested = request(&driver, &root, 1, NativeScope::Directory);
+    (requested.limits, requested.cleanup) = resolved.source_limits(EndpointKind::LocalVolume);
+    let stop = driver.new_stop_handle(requested.id);
+    let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+    let mut op = driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop,
+            Arc::new(Authority::default()),
+        )
+        .unwrap();
+    let DriverStep::Batch(batch) = op
+        .next(BatchDemand {
+            entries: resolved.projection.ui_window.count,
+            retained_bytes: resolved.projection.ui_window.bytes,
+            backpressure_budget: resolved.calibration.stream_backpressure,
+        })
+        .await
+    else {
+        panic!("local window")
+    };
+    assert_eq!(batch.entries[0].key.name.bytes(), b"a");
+    op.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
+async fn backpressure_failure_preserves_cumulative_omissions() {
+    let temp = temp();
+    for name in ["a", "oversized"] {
+        std::fs::write(temp.path().join(name), []).unwrap();
+    }
+    let mut driver = driver(temp.path()).await;
+    driver.limits.locator.raw_name_bytes = 1;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let mut op = operation(
+        &driver,
+        &directory,
+        1,
+        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+    )
+    .await;
+    let demand = BatchDemand {
+        backpressure_budget: Duration::from_millis(1),
+        ..demand(&driver, 50)
+    };
+    let DriverStep::Batch(batch) = op.next(demand).await else {
+        panic!("batch")
+    };
+    assert_eq!(batch.omissions.unrepresentable, 1);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let DriverStep::Failed(failure) = op.next(demand).await else {
+        panic!("backpressure")
+    };
+    assert_eq!(
+        failure.limiting_axis,
+        Some(BrowserLimitReason::Backpressure)
+    );
+    assert_eq!(failure.omissions.unrepresentable, 1);
+    let settlement = op.finish(FinishReason::Failed(failure)).await.settlement;
+    assert_eq!(settlement.facts.omissions.unrepresentable, 1);
+}
+
+#[tokio::test]
 async fn oversized_entry_is_counted_without_losing_its_good_neighbors() {
     let temp = temp();
     for name in ["a", "b", "oversized", "c", "d", "e"] {
@@ -1552,6 +1644,78 @@ async fn local_close_needs_no_network_cleanup_ticket() {
     let settled = op.finish(FinishReason::End).await.settlement;
     assert_eq!(settled.facts.cost.cleanup_calls, 0);
     assert_eq!(driver.budget.snapshot().0, baseline);
+}
+
+#[tokio::test]
+async fn an_unprepared_cross_volume_child_has_conservative_traits_and_reports_discovery() {
+    let driver = driver(Path::new("/")).await;
+    let root = driver.bind_directory(b"").await.unwrap();
+    let mut parent = operation(
+        &driver,
+        &root,
+        700,
+        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+    )
+    .await;
+    let DriverStep::Batch(batch) = parent.next(demand(&driver, 500)).await else {
+        panic!("root listing")
+    };
+    let entry = batch
+        .entries
+        .iter()
+        .find(|entry| entry.key.name.bytes() == b"dev")
+        .unwrap();
+    let child = DirectoryBinding {
+        locator: driver
+            .child_locator(root.binding(), entry)
+            .unwrap()
+            .into_bytes(),
+        directory_epoch: crate::workspace_browser::policy::directory_epoch().unwrap(),
+        expected_identity: entry.identity.clone(),
+        ..root.binding().clone()
+    };
+    let before = driver.source_traits(&child).unwrap();
+    assert_eq!(before.identity.value, Some(CrossOperationIdentity::None));
+    assert_eq!(before.lookup.value, Some(NameLookup::Unknown));
+    drop(batch);
+    parent.finish(FinishReason::End).await;
+    let mut requested = request(&driver, &root, 701, NativeScope::Directory);
+    requested.directory = child.clone();
+    let stop = driver.new_stop_handle(requested.id);
+    let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+    let after = driver.source_traits(&child).unwrap();
+    assert_eq!(after.identity.value, Some(CrossOperationIdentity::None));
+    assert_eq!(after.lookup.value, Some(NameLookup::VolumeCaseSensitive));
+    let mut op = driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop,
+            Arc::new(Authority::default()),
+        )
+        .unwrap();
+    // getattrlistbulk may describe the mount point on its parent volume.
+    // The expected-identity fence still takes precedence over any rows; the
+    // learned capability is also returned by finish on that failure path.
+    let finding = CapabilityFinding {
+        enumeration: after.enumeration.qualification.clone(),
+        completion: after.completion.qualification.clone(),
+    };
+    match op.next(demand(&driver, 1)).await {
+        DriverStep::Capability(actual) => assert_eq!(actual, finding),
+        DriverStep::Directory(DirectoryObservation::IdentityChanged { previous, .. }) => {
+            assert_eq!(Some(previous), child.expected_identity);
+        }
+        _ => panic!("capability or identity finding must precede rows"),
+    }
+    assert_eq!(
+        op.finish(FinishReason::End)
+            .await
+            .settlement
+            .facts
+            .capability,
+        Some(finding)
+    );
 }
 
 #[tokio::test]
