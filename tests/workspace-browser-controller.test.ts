@@ -1,4 +1,3 @@
-import { flattenStorageBrowser } from "../src/components/explorer/storageBrowserRows";
 import { describe, expect, test } from "bun:test";
 import {
   childDirectoryKey,
