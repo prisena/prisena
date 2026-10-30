@@ -290,7 +290,7 @@ check) and an OSV query of every added or changed package.
 
 | Command | What it does |
 | --- | --- |
-| `bun run dev` / `npm run dev` / `./run-dev.sh` | One launcher: checks native prerequisites, selects the pinned Bun and Rust toolchain, synchronizes locked frontend dependencies, builds the Worker, then `tauri dev` (app icon, Vite dev server and debug Host) |
+| `bun run dev` / `npm run dev` / `./run-dev.sh` | One launcher: defaults to all nine current format plugins unless `PRISENA_BUILD_CONFIG` is set, checks native prerequisites, selects the pinned Bun and Rust toolchain, synchronizes locked frontend dependencies, builds the Worker, then `tauri dev` (app icon, Vite dev server and debug Host) |
 | `bun run dev:browser` | Vite only; the Browser Mock proves presentation, never native behavior, and replays the recordings under `test-data/mock/` that only this dev server serves |
 | `bun run build` | Frontend type check and Vite bundle into `dist/`, then `scripts/check-dist-assets.ts`: the bundle may hold no Browser Mock recording |
 | `bun run app:build` | `tauri build --config src-tauri/tauri.bundle.conf.json`: release Worker sidecar, frontend, release Host and `Prisena.app` |
@@ -548,7 +548,11 @@ before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --releas
 before `tauri build`. `run-dev.sh` builds the
 Worker before starting the CLI because `tauri dev` waits only about three
 minutes for its development server and a cold Worker compile can take longer;
-the hook's second build is then a Cargo no-op.
+the hook's second build is then a Cargo no-op. When `PRISENA_BUILD_CONFIG` is
+unset, the launcher exports `build-configs/all-formats-development.json` for
+the Worker build, Tauri hook and Vite. An explicitly set configuration is
+preserved. Direct Tauri, Worker, frontend and browser-preview commands retain
+the product fallback described below.
 
 The three native development entry points work without a prior `bun install`.
 `run-dev.sh` reads the exact Bun version from `package.json`. It uses a matching
@@ -586,9 +590,16 @@ declare the `generate` capability) and an optional boolean `testControls`
 `query-test-controls` feature, which makes the shared Query executor honor the
 `/* prisena-test:hold */` and `/* prisena-test:fail */` comment directives used
 for cancellation and failure checks; only the `*-development.json` configurations
-set it, and `tests/build-selection.test.ts` asserts the default never does. The
-default is `build-configs/default.json`:
-the full `parquet` plugin with Query and Generate. Choose another one with
+set it, and `tests/build-selection.test.ts` asserts the product default never
+does. The shared build tools fall back to `build-configs/default.json`:
+the full `parquet` plugin with Query and Generate. The native development
+launcher (`bun run dev`, `npm run dev` or `./run-dev.sh`) instead selects
+`build-configs/all-formats-development.json` when `PRISENA_BUILD_CONFIG` is
+unset: all nine current plugins, Query, Parquet Generate and `testControls`.
+This combines existing development profiles; each plugin retains its documented
+sources, limits and source-bound native acceptance. It does not qualify a new
+combined native profile or promote development formats into the product.
+Choose another configuration with
 `PRISENA_BUILD_CONFIG=<path>`, which both Vite and `scripts/build-worker.ts`
 read; the script also accepts `--config`. Both parse it with the one
 `scripts/build-selection.ts`, so the halves cannot disagree.
@@ -596,6 +607,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | Configuration | Selection |
 | --- | --- |
 | `default.json` | `parquet` with Query and Generate: the shipping product |
+| `all-formats-development.json` | Native development launcher's default: `parquet`, `csv`, `orc`, `avro`, `delta`, `iceberg`, `paimon`, `hudi` and `duckdb`, Query, Parquet Generate and `testControls`; existing per-plugin scope and acceptance apply |
 | `parquet-development.json` | The default selection plus `testControls` |
 | `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
@@ -628,6 +640,7 @@ The [source-bound record](research/iceberg-json-native-verification-20261024.md)
 keeps those identities and historical runs separate.
 
 ```sh
+bun run dev # all current format plugins
 PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev
 bun run worker:build --config build-configs/csv-development.json
 ```

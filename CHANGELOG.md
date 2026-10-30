@@ -22,6 +22,14 @@ interfaces are still experimental.
   self-implemented Drivers, and application integration/native acceptance remain
   separate.
 
+- Enable all nine current format plugins by default in the native development
+  launcher (`bun run dev`, `npm run dev` and `./run-dev.sh`) through
+  `all-formats-development.json`, with Query, Parquet Generate and development
+  test controls. Preserve explicit `PRISENA_BUILD_CONFIG` overrides and pass
+  the same selection to the Worker, Tauri and Vite. Product and direct-build
+  defaults remain Parquet; each plugin's scope and recorded native acceptance
+  remain separate.
+
 - Implement the unwired Storage Browser observation core (WP2): bounded resident
   identities/pins and evidence reconciliation, finite source-specific authority,
   independent owner/document receipts and ACK/reset delivery, shared budget

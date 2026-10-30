@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "prisena-build-selection-v2",
+  "plugins": [
+    "parquet",
+    "csv",
+    "orc",
+    "avro",
+    "delta",
+    "iceberg",
+    "hudi",
+    "paimon",
+    "duckdb"
+  ],
+  "formats": [],
+  "query": true,
+  "generate": ["parquet"],
+  "testControls": true
+}

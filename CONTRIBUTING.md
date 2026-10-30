@@ -112,7 +112,7 @@ credentials use the [vault contract](docs/CREDENTIAL_VAULT.md).
 ## Build and run
 
 ```bash
-bun run dev          # build the Worker, then tauri dev (native development app)
+bun run dev          # native development app with all current format plugins
 bun run dev:browser  # Vite only; Browser Mock, presentation only, never native proof
 bun run build        # frontend type-check, Vite bundle, no-recordings check of dist/
 bun run app:build    # tauri build with the release Worker sidecar -> Prisena.app
@@ -120,9 +120,20 @@ bun run worker:build # build the Worker binary alone (see docs/BUILD.md for flag
 ```
 
 `bun run dev` runs `run-dev.sh`, which prepares tools/dependencies and builds
-the Worker before starting the Tauri CLI. Its development hook generates the
-app icon before compiling the Host. `bun run app:build` uses the Tauri CLI's
-build hook; Cargo decides freshness. There is no staging tree, receipt, or
+the Worker before starting the Tauri CLI. When `PRISENA_BUILD_CONFIG` is unset,
+the launcher selects `build-configs/all-formats-development.json`: all nine
+current plugins, Query, Parquet Generate and development test controls. It
+exports the selection so the Worker, Tauri hook and Vite agree. An explicit
+`PRISENA_BUILD_CONFIG=<path>` is preserved; for example,
+`PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev`
+selects the Parquet development profile. Direct Worker, frontend,
+browser-preview and app-bundle commands still default to `build-configs/default.json`
+(Parquet only). Each plugin's supported scope and source-bound native acceptance
+remain separate.
+
+The development hook generates the app icon before compiling the Host.
+`bun run app:build` uses the Tauri CLI's build hook; Cargo decides freshness.
+There is no staging tree, receipt, or
 artifact hashing — see
 [Building Prisena](docs/BUILD.md) for the build identity that replaces them.
 
