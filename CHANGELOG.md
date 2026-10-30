@@ -16,8 +16,14 @@ interfaces are still experimental.
   watcher setting and bounded queue/map capacities. Rust tests preserve 5,000
   visible / 10,000 scanned reach. Counting-allocator measurements, real watcher
   test commands and pending owner smoke are recorded in Architecture and Local
-  Acceptance. Network-specific Status copy needs the separate CR-3 application;
-  real FSEvents latency and native application acceptance remain pending.
+  Acceptance. Implement coordinator-approved CR-3: bounded Local network-volume
+  and unavailable-watch reasons persist in Observed Status/snapshots, with
+  Unknown/NotQualified disclosure and user-language copy. Retry only on native
+  activation under paid preparation, joining the old watch before replacement;
+  successful startup clears the reason without claiming a source barrier.
+  Record the coordinator's real FSEvents WIP p95 of 58.116 ms (30 samples) and
+  passing RootChanged/spelling/flush library tests. These are test-environment
+  measurements; native application acceptance remains pending.
 
 - Enable WP9 S3 window calibration only on the opt-in path, with the review
   repairs: D2 fresh acquisition is background-only; explicit gestures retain

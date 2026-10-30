@@ -24,6 +24,8 @@ struct Feed {
     view: Option<BrowserViewRef>,
     event_sequence: u64,
     ends: usize,
+    complete_reason: Option<Option<BrowserQualificationReason>>,
+    standalone_reason: Option<Option<BrowserQualificationReason>>,
 }
 struct Harness {
     browser: Arc<ApplicationBrowser>,
@@ -88,6 +90,7 @@ impl Harness {
                 BrowserEventBody::Snapshot {
                     snapshot: BrowserSnapshot::Complete { window },
                 } => {
+                    feed.complete_reason = Some(window.status.navigation.qualification.reason);
                     feed.entries = window.entries;
                     feed.status = Some(window.status);
                     true
@@ -107,6 +110,7 @@ impl Harness {
                     true
                 }
                 BrowserEventBody::Status { status } => {
+                    feed.standalone_reason = Some(status.state.navigation.qualification.reason);
                     let acknowledgeable = status.committed_view.is_some();
                     feed.status = Some(status.state);
                     acknowledgeable
@@ -496,6 +500,111 @@ fn assert_watching(h: &Harness) {
         browser.driver().driver.sync().unwrap().watching(),
         "real FSEvents unavailable in this environment"
     );
+}
+
+fn local_sync(h: &Harness) -> Arc<super::super::driver::local::LocalSync> {
+    let state = h.browser.state.lock().unwrap();
+    let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
+        panic!("local")
+    };
+    browser.driver().driver.sync().unwrap().clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fake_cr3_polling_reasons_survive_observed_rounds_status_and_complete() {
+    for reason in [
+        BrowserQualificationReason::LocalNetworkVolumePolling,
+        BrowserQualificationReason::LocalWatchUnavailablePolling,
+    ] {
+        let directory = fixture();
+        std::fs::write(directory.path().join("item"), b"one").unwrap();
+        let h = Harness::new(directory.path()).await;
+        h.start(false);
+        h.wait(|f| {
+            f.status
+                .as_ref()
+                .is_some_and(|s| s.freshness.state == BrowserFreshnessState::Observed)
+                && !f.entries.is_empty()
+        })
+        .await;
+        // Synthetic volume/startup finding; the directory reader and delivery
+        // path are real. This is not a mounted-network-volume qualification.
+        local_sync(&h).test_polling(reason);
+        h.browser.wake.notify_one();
+        h.wait(|f| f.standalone_reason == Some(Some(reason))).await;
+        for round in 1..=3 {
+            std::fs::write(directory.path().join("item"), vec![b'x'; 3 + round]).unwrap();
+            h.inject(InvalidationReason::Changed, round as u64);
+            h.wait(|f| {
+                f.entries.iter().any(|e| e.size == Some((3 + round) as u64))
+                    && f.status.as_ref().is_some_and(|s| {
+                        s.freshness.state == BrowserFreshnessState::Observed
+                            && s.navigation.qualification.reason == Some(reason)
+                    })
+            })
+            .await;
+        }
+        let (view, sequence) = {
+            let feed = h.feed.lock().unwrap();
+            let qualification = &feed.status.as_ref().unwrap().navigation.qualification;
+            assert_eq!(qualification.server, BrowserQualificationState::Unknown);
+            assert_eq!(
+                qualification.application,
+                BrowserQualificationState::NotQualified
+            );
+            (feed.view.clone().unwrap(), feed.event_sequence)
+        };
+        assert!(matches!(
+            h.command(
+                BrowserCommandKind::Reset,
+                serde_json::json!({
+                    "view":view,"lastAppliedSequence":sequence,"reason":"deliveryReconnect"
+                })
+            ),
+            BrowserReceiptOutcome::ResetAccepted { .. }
+        ));
+        h.wait(|f| {
+            f.view.as_ref().is_some_and(|v| v.epoch > view.epoch)
+                && f.complete_reason == Some(Some(reason))
+        })
+        .await;
+        assert_eq!(local_sync(&h).polling_reason(), Some(reason));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real FSEvents recovery on the next native activation; library/adapter evidence only"]
+async fn native_wp8_activation_retries_tracking_and_clears_polling_reason() {
+    let directory = fixture();
+    std::fs::write(directory.path().join("item"), b"one").unwrap();
+    let h = Harness::new(directory.path()).await;
+    h.start(false);
+    h.wait(|f| !f.entries.is_empty()).await;
+    let sync = local_sync(&h);
+    sync.test_polling(BrowserQualificationReason::LocalWatchUnavailablePolling);
+    h.browser.wake.notify_one();
+    h.wait(|f| {
+        f.status.as_ref().is_some_and(|s| {
+            s.navigation.qualification.reason
+                == Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+        })
+    })
+    .await;
+    let view = h.feed.lock().unwrap().view.clone().unwrap();
+    let mut request = observe(1);
+    request["existing"] = serde_json::to_value(view).unwrap();
+    request["directory"] = serde_json::json!({"kind":"existingObservation"});
+    assert!(matches!(
+        h.command(BrowserCommandKind::Gesture, request),
+        BrowserReceiptOutcome::Observed { .. }
+    ));
+    h.wait(|f| {
+        f.status
+            .as_ref()
+            .is_some_and(|s| s.navigation.qualification.reason.is_none())
+    })
+    .await;
+    assert_watching(&h);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

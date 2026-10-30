@@ -954,6 +954,15 @@ impl ApplicationBrowser {
                         .map_err(refusal)?;
                 }
                 if let Command::Observe(request) = &mut command {
+                    if request.activation == BrowserActivationIntent::ActivateForBrowsing
+                        && let Some(Engine::Local(browser)) = &state.engine
+                        && browser.driver().driver.sync().is_some_and(|sync| sync.polling_reason().is_some())
+                        && request.freshness == BrowserFreshnessDemand::CachedAllowed
+                    {
+                        // A native activation retries Local tracking in paid
+                        // prepare, even when this view already has cached rows.
+                        request.freshness = BrowserFreshnessDemand::ExplicitRetry;
+                    }
                     if request.existing.is_none()
                         && state.subscriptions.len()
                             >= self.runtime.scheduler.policy().projection.directories.count
@@ -1013,6 +1022,12 @@ impl ApplicationBrowser {
                 if let BrowserReceiptOutcome::Observed { view } = &outcome {
                     if mounting { state.mount_activation = false; }
                     let (intent, payment) = retained.take().ok_or(BrowserCommandRefusal::InvalidRequest)?;
+                    if intent.activation == BrowserActivationIntent::ActivateForBrowsing
+                        && let Some(Engine::Local(browser)) = &state.engine
+                        && let Some(sync) = browser.driver().driver.sync()
+                    {
+                        sync.activate();
+                    }
                     if let Some(subscription) = state
                         .subscriptions
                         .iter_mut()
@@ -1137,6 +1152,7 @@ impl ApplicationBrowser {
                         if let Some(hint) = sync.fallback_hint() {
                             let _ = browser.local_hint(&hint, sync.bounds());
                         }
+                        browser.set_local_polling_reason(sync.polling_reason());
                     }
                     let _ = with_engine!(engine, browser, browser.poll());
                     if let Engine::Local(browser) = engine

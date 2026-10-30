@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { en } from "../src/i18n/en";
 import { failureFact, flattenStorageBrowser, rootSummaryFacts, pausedFact } from "../src/components/explorer/storageBrowserRows";
 import { STORAGE_BROWSER_ROOT, type StorageBrowserDirectory, type StorageBrowserSnapshot } from "../src/workbench/useStorageBrowser";
 import { applyBrowserEvent, createBrowserProjection, type BrowserProjection } from "../src/workbench/workspaceBrowserReducer";
@@ -223,12 +224,34 @@ describe("earlier windows", () => {
 });
 
 test("CR-1 qualification causes select catalog copy without provider details", () => {
-  const reasons = ["machineListingUnavailable", "directoryBucketNotQualified", "rsaHostKeyNotQualified", "compatibleEndpointConsistencyUnknown", "tlsListingNotQualified"] as const;
+  const reasons = ["machineListingUnavailable", "directoryBucketNotQualified", "rsaHostKeyNotQualified", "compatibleEndpointConsistencyUnknown", "tlsListingNotQualified", "localNetworkVolumePolling", "localWatchUnavailablePolling"] as const;
   for (const reason of reasons) {
     const fact = pausedFact("unsupportedPath", "terminal", reason);
     expect(fact.params?.reason).toEqual({ kind: "message", key: `storageBrowser.qualification.${reason}` });
     expect(failureFact({ kind: "refused", refusal: { kind: "unavailable", issue: {
       code: "unsupportedPath", recovery: "terminal", message: "untrusted protocol detail", qualificationReason: reason,
     } } })).toEqual(fact);
+  }
+});
+
+
+test("CR-3 polling explanations remain visible on observed snapshots and Status", () => {
+  const copy = {
+    localNetworkVolumePolling: "Network volume: checking for changes periodically. Live updates are unavailable.",
+    localWatchUnavailablePolling: "Live updates are unavailable. Checking for changes periodically.",
+  } as const;
+  for (const reason of ["localNetworkVolumePolling", "localWatchUnavailablePolling"] as const) {
+    const key = `storageBrowser.qualification.${reason}` as const;
+    const base = status();
+    const polling = withNavigation(base, { qualification: {
+      ...base.navigation.qualification, server: "unknown", reason,
+    } });
+    let projection = projectionOf(event("lease-1", 1, 1, complete([entry("a")], polling)));
+    expect(messages(projection)).toContain(key);
+    const update = event("lease-1", 1, 2, statusEvent({ epoch: 1, sequence: 1 }, polling));
+    projection = applyBrowserEvent(projection, update, encodedBytes(update)).state;
+    expect(messages(projection)).toContain(key);
+    expect(en[key]).toBe(copy[reason]);
+    expect(en[key]).not.toMatch(/FSEvents|event.?id|handle|\/private\//i);
   }
 });

@@ -16,8 +16,10 @@ impl RetainedOwnership for HandoffOwner {
 }
 
 pub(crate) struct LocalSync {
-    startup: tokio::sync::Mutex<bool>,
+    startup: tokio::sync::Mutex<()>,
+    status: Arc<Mutex<WatchStatus>>,
     control: Mutex<Option<watch::LocalHintControl>>,
+    runner: Mutex<Option<tokio::task::JoinHandle<()>>>,
     receiver: Mutex<mpsc::Receiver<ChangeHintBatch>>,
     sender: mpsc::Sender<ChangeHintBatch>,
     root: Mutex<Option<DirectoryBinding>>,
@@ -27,12 +29,50 @@ pub(crate) struct LocalSync {
     wake: Arc<Notify>,
 }
 
+#[derive(Default)]
+struct WatchStatus {
+    attempted: bool,
+    activation_retry: bool,
+    polling: Option<BrowserQualificationReason>,
+}
+impl WatchStatus {
+    fn may_start(&self) -> bool {
+        !self.attempted || self.activation_retry
+    }
+    fn activate(&mut self) {
+        if self.polling.is_some() {
+            self.activation_retry = true;
+        }
+    }
+    fn begin(&mut self, local: bool) -> bool {
+        if !self.may_start() {
+            return false;
+        }
+        self.attempted = true;
+        self.activation_retry = false;
+        if !local {
+            self.polling = Some(BrowserQualificationReason::LocalNetworkVolumePolling);
+        }
+        local
+    }
+    fn completed_start(&mut self, succeeded: bool) {
+        self.activation_retry = false;
+        self.polling =
+            (!succeeded).then_some(BrowserQualificationReason::LocalWatchUnavailablePolling);
+    }
+    fn failed(&mut self) {
+        self.polling = Some(BrowserQualificationReason::LocalWatchUnavailablePolling);
+    }
+}
+
 impl LocalSync {
     pub(super) fn new(scheduler: Scheduler, wake: Arc<Notify>) -> Self {
         let (sender, receiver) = mpsc::channel(1);
         Self {
-            startup: tokio::sync::Mutex::new(false),
+            startup: tokio::sync::Mutex::new(()),
+            status: Arc::new(Mutex::new(WatchStatus::default())),
             control: Mutex::new(None),
+            runner: Mutex::new(None),
             receiver: Mutex::new(receiver),
             sender,
             root: Mutex::new(None),
@@ -44,13 +84,17 @@ impl LocalSync {
     }
 
     pub(super) async fn start(&self, driver: &LocalDriver, request: &PreparationRequest) {
-        let mut started = self.startup.lock().await;
-        if *started {
+        let _starting = self.startup.lock().await;
+        if !self
+            .status
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .may_start()
+        {
             return;
         }
         // A failed watcher falls back to the same bounded core calibration;
         // it does not prevent the first screen, spin or silently restart a feed.
-        *started = true;
         let directory = if request.directory.locator.is_empty() {
             driver.lookup(&request.directory).map(LocalDirectory)
         } else {
@@ -62,11 +106,50 @@ impl LocalSync {
         let root = directory.binding().clone();
         *self.root.lock().unwrap_or_else(|p| p.into_inner()) = Some(root.clone());
         let policy = self.scheduler.policy();
-        if !directory.0.handle.volume().local {
+        let retrying = self
+            .status
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .attempted;
+        if !self
+            .status
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .begin(directory.0.handle.volume().local)
+        {
             *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) =
                 Some(InvalidationReason::WatchUnavailable);
             return;
         }
+        // A native activation permits one new attempt. Stop/unblock and join
+        // the old subscription under this paid prepare, never inside the pump.
+        // It retains its original resources until finish has really exited.
+        if let Some(control) = self
+            .control
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
+            control.request_stop(StopReason::Rebinding);
+        }
+        while self
+            .receiver
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .try_recv()
+            .is_ok()
+        {}
+        let runner = self.runner.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(runner) = runner {
+            let _ = runner.await;
+        }
+        while self
+            .receiver
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .try_recv()
+            .is_ok()
+        {}
         let result = async {
             // Proposed D8 headroom, pending owner review: three callback queue
             // copies, two paid handoff batches, one spare + bounded binding and
@@ -109,10 +192,19 @@ impl LocalSync {
                 .await
                 .map_err(|failure| failure.failure)?;
             *self.control.lock().unwrap_or_else(|p| p.into_inner()) = Some(control);
+            self.status
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .completed_start(true);
+            if retrying {
+                *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) =
+                    Some(InvalidationReason::CheckpointExpired);
+            }
             let sender = self.sender.clone();
             let wake = self.wake.clone();
             let fallback = self.fallback.clone();
-            tokio::spawn(async move {
+            let status = self.status.clone();
+            let runner = tokio::spawn(async move {
                 let payment_until_finish = payment;
                 let mut subscription = subscription;
                 loop {
@@ -134,8 +226,10 @@ impl LocalSync {
                             // Receipt only; never advance applied coverage.
                         }
                         ChangeHintStep::Failed(_) => {
+                            status.lock().unwrap_or_else(|p| p.into_inner()).failed();
                             *fallback.lock().unwrap_or_else(|p| p.into_inner()) =
                                 Some(InvalidationReason::WatchUnavailable);
+                            wake.notify_one();
                             break;
                         }
                         ChangeHintStep::Stopped => break,
@@ -144,14 +238,35 @@ impl LocalSync {
                 subscription.finish().await;
                 wake.notify_one();
             });
+            *self.runner.lock().unwrap_or_else(|p| p.into_inner()) = Some(runner);
             Ok::<_, BrowserFailure>(())
         }
         .await;
         if result.is_err() {
+            self.status
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .completed_start(false);
             *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) =
                 Some(InvalidationReason::WatchUnavailable);
         }
         self.wake.notify_one();
+    }
+
+    pub fn polling_reason(&self) -> Option<BrowserQualificationReason> {
+        self.status
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .polling
+    }
+
+    /// Native accepted activation only; passive observations and calibration
+    /// do not acquire this retry credit. The subsequent paid prepare consumes it.
+    pub fn activate(&self) {
+        self.status
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .activate();
     }
 
     pub fn bounds(&self) -> SubtreeHintBounds {
@@ -165,6 +280,19 @@ impl LocalSync {
 
     /// Memory-only, one bounded batch per application turn.
     pub fn drain(&self) -> Option<ChangeHintBatch> {
+        {
+            let runner = self.runner.lock().unwrap_or_else(|p| p.into_inner());
+            if runner.as_ref().is_some_and(|runner| runner.is_finished()) {
+                let mut status = self.status.lock().unwrap_or_else(|p| p.into_inner());
+                if status.polling.is_none() {
+                    // A stopped/panicked subscription is not a live feed.
+                    // Holding the runner lock excludes a replacement attempt.
+                    status.failed();
+                    *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) =
+                        Some(InvalidationReason::WatchUnavailable);
+                }
+            }
+        }
         if self
             .wake_detector
             .lock()
@@ -219,6 +347,21 @@ impl LocalSync {
             .unwrap_or_else(|p| p.into_inner())
             .as_ref()
             .is_some_and(watch::LocalHintControl::running)
+    }
+    #[cfg(test)]
+    pub fn test_polling(&self, reason: BrowserQualificationReason) {
+        let mut status = self.status.lock().unwrap_or_else(|p| p.into_inner());
+        *status = WatchStatus::default();
+        if reason == BrowserQualificationReason::LocalNetworkVolumePolling {
+            assert!(!status.begin(false));
+        } else {
+            assert_eq!(
+                reason,
+                BrowserQualificationReason::LocalWatchUnavailablePolling
+            );
+            assert!(status.begin(true));
+            status.completed_start(false);
+        }
     }
 }
 
@@ -302,6 +445,79 @@ impl WakeDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fake_cr3_network_volume_keeps_polling_without_starting_a_watch() {
+        let mut status = WatchStatus::default();
+        assert!(!status.begin(false));
+        for _ in 0..10 {
+            assert_eq!(
+                status.polling,
+                Some(BrowserQualificationReason::LocalNetworkVolumePolling)
+            );
+            assert!(!status.may_start());
+            status.activate();
+            assert!(!status.begin(false));
+        }
+    }
+
+    #[test]
+    fn fake_cr3_failure_retries_only_on_activation_and_clears_only_on_success() {
+        let mut status = WatchStatus::default();
+        assert!(status.begin(true));
+        status.completed_start(false);
+        for _ in 0..10 {
+            assert!(!status.begin(true), "calibration is not another activation");
+            assert_eq!(
+                status.polling,
+                Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+            );
+        }
+        status.activate();
+        assert!(status.begin(true));
+        status.completed_start(true);
+        assert_eq!(status.polling, None);
+        status.activate();
+        assert!(!status.begin(true), "do not restart a healthy watcher");
+        status.failed();
+        assert_eq!(
+            status.polling,
+            Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+        );
+        assert!(!status.begin(true), "runtime failure does not self-retry");
+        status.activate();
+        assert!(status.begin(true));
+        status.completed_start(false);
+        assert_eq!(
+            status.polling,
+            Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+        );
+    }
+
+    #[tokio::test]
+    async fn fake_cr3_ended_watch_runner_discloses_loss_without_automatic_restart() {
+        use crate::workspace_browser::policy::Policy;
+        let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+        let sync = LocalSync::new(Scheduler::new(policy, Tick(0)), Arc::new(Notify::new()));
+        {
+            let mut status = sync.status.lock().unwrap();
+            assert!(status.begin(true));
+            status.completed_start(true);
+        }
+        let runner = tokio::spawn(async {});
+        while !runner.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        *sync.runner.lock().unwrap() = Some(runner);
+        assert!(sync.drain().is_none());
+        assert_eq!(
+            sync.polling_reason(),
+            Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+        );
+        assert!(!sync.status.lock().unwrap().may_start());
+        sync.activate();
+        assert!(sync.status.lock().unwrap().may_start());
+    }
+
     #[test]
     fn fake_sleep_offset_ignores_timer_delay_and_coalesces_one_wake() {
         let mut detector = WakeDetector {

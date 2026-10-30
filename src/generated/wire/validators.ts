@@ -3299,7 +3299,7 @@ validate129.errors = vErrors;
 return errors === 0;
 }
 
-const schema46 = {"enum":["machineListingUnavailable","directoryBucketNotQualified","rsaHostKeyNotQualified","compatibleEndpointConsistencyUnknown","tlsListingNotQualified"],"type":"string"};
+const schema46 = {"enum":["machineListingUnavailable","directoryBucketNotQualified","rsaHostKeyNotQualified","compatibleEndpointConsistencyUnknown","tlsListingNotQualified","localNetworkVolumePolling","localWatchUnavailablePolling"],"type":"string"};
 
 function validate131(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -3308,7 +3308,7 @@ if(typeof data !== "string"){
 validate131.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!(((((data === "machineListingUnavailable") || (data === "directoryBucketNotQualified")) || (data === "rsaHostKeyNotQualified")) || (data === "compatibleEndpointConsistencyUnknown")) || (data === "tlsListingNotQualified"))){
+if(!(((((((data === "machineListingUnavailable") || (data === "directoryBucketNotQualified")) || (data === "rsaHostKeyNotQualified")) || (data === "compatibleEndpointConsistencyUnknown")) || (data === "tlsListingNotQualified")) || (data === "localNetworkVolumePolling")) || (data === "localWatchUnavailablePolling"))){
 validate131.errors = [wireIssue(instancePath,"enum",{allowedValues: schema46.enum})];
 return false;
 }

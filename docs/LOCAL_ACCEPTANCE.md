@@ -164,8 +164,17 @@ macOS/硬件、APFS 是否区分大小写、网络卷类型、build selection、
    Local Root（不在本步骤新增连接政策或凭证来源），在另一台机器改名/
    删除/重建文件并短暂断开再恢复卷。应采用预算化校准，保持陈旧范围和
    Unknown 资格，不声称 FSEvents 屏障；缺失/含混父路径错误不得作为叶
-   删除证明。**网络卷专用降级说明受 CR-3 申请阻挡，批准并实现前此项
-   Status 验收不得标为通过。** 不用未知卷的普通 EOF 升级源资格。
+   删除证明。CR-3 已批准并实现：应持续显示“Network volume: checking for
+   changes periodically. Live updates are unavailable.”，状态资格仍为
+   Unknown/NotQualified。等待至少三轮校准，在 Observed、独立 Status 和重连
+   后的 Complete 快照中都须保留说明，不用未知卷的普通 EOF 升级源资格。
+   对 SMB、AFP、NFS 各自记录实际测试的挂载/系统 cohort；未挂载、未执行的
+   类型保持未验收，不能用 fake locality 测试代替。
+   另外在可复现的 watcher 不可用环境中验证“Live updates are unavailable.
+   Checking for changes periodically.”：后台校准不重启 watcher；下一次
+   明确打开/激活 Root 才重试，成功启动后去掉原因。运行中失效也应退回同一
+   有界校准状态。注明真实故障与测试注入的区别；若没有实际故障触发条件，
+   此项保持待验收，不将注入结果当成真实故障证明。
 7. **vault 与退役（B11 Local）。** Local 观察期间锁定 vault；普通校准仍
    应运行，状态为 NoCredential，不触发凭证表单或新获取。Local 没有远程
    credential Generation，不能冒充验证其自然到期/撤销；有限 Local Slice
@@ -180,9 +189,11 @@ macOS/硬件、APFS 是否区分大小写、网络卷类型、build selection、
    system/light/dark、400×270 与较大窗口重复展开、键盘、焦点和滚动检查；
    root 身份失效时允许有说明地失效，不要求保留不可用引用。
 
-性能复现命令及当前沙箱限制见 Architecture 的 Local D8 子节。真实 FSEvents
-延迟测试测到核心 sink、在 Channel 前结束；即便 p95 <1 s，也没有测量完整
-UI 延迟。owner 应分别记录观察到的 UI 延迟及原生应用资源，不混合证据类别。
+性能复现命令和协调者于 2026-10-31 提供的沙箱外测试环境记录见 Architecture
+的 Local D8 子节：原有三项应用适配器测试和两项 Driver 测试通过，真实
+FSEvents 写入到核心 sink 的 p95 为 58.116 ms（n=30，Channel 前）。这不是
+native 应用验收，也没有测量完整 UI 延迟或批准真实网络卷 cohort。新增的
+CR-3 激活恢复测试仍需独立运行；owner 应分别记录 UI 延迟及原生应用资源。
 
 ## Storage Browser WP9 — S3 owner smoke pending
 

@@ -1216,7 +1216,14 @@ async fn cr2_recognition_waits_for_capacity_and_uses_activated_local_interest() 
     let document = local(&browser, directory.path()).await;
     first_window(&browser, &document).await.unwrap();
     tokio::time::timeout(browser.acquisition_timeout(), async {
-        while browser.runtime.scheduler.usage().tasks > 0 {
+        // The live Root watcher remains paid while namespace operations idle.
+        while {
+            let state = browser.state.lock().unwrap();
+            state
+                .engine
+                .as_ref()
+                .is_some_and(|engine| with_engine!(engine, core, core.stats().running > 0))
+        } {
             browser.pump();
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
@@ -1988,7 +1995,14 @@ async fn review_rebinding_failure_fences_old_open_authority() {
     let doc = local(&browser, directory.path()).await;
     first_window(&browser, &doc).await.unwrap();
     tokio::time::timeout(browser.acquisition_timeout(), async {
-        while browser.runtime.scheduler.usage().tasks > 0 {
+        // The live Root watcher remains paid while namespace operations idle.
+        while {
+            let state = browser.state.lock().unwrap();
+            state
+                .engine
+                .as_ref()
+                .is_some_and(|engine| with_engine!(engine, core, core.stats().running > 0))
+        } {
             browser.pump();
             tokio::time::sleep(Duration::from_millis(1)).await;
         }

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { decodeBrowserEvent } from "../src/workbench/storageBrowserWire";
+import { complete, event, status, withNavigation } from "./workspace-browser-fixtures";
 import {
   BROWSER_REFERENCE,
   MAX_BROWSER_DISPLAY_NAME_BYTES,
@@ -66,4 +68,26 @@ test("CR-1 constants are exported through Rust schema metadata", () => {
   expect(constants.MAX_BROWSER_DISPLAY_NAME_BYTES).toBe(MAX_BROWSER_DISPLAY_NAME_BYTES);
   expect(constants.REFERENCE_PATTERN).toBe(schema("browser-event").definitions.BrowserLeaseId.pattern);
   expect(JSON.stringify(schema("browser-event"))).not.toContain('"expectedIdentity"');
+});
+
+
+test("CR-3 Local polling causes stay a closed generated wire enum", () => {
+  const causes = schema("browser-event").definitions.BrowserQualificationReason.enum;
+  expect(causes).toEqual([
+    "machineListingUnavailable", "directoryBucketNotQualified", "rsaHostKeyNotQualified",
+    "compatibleEndpointConsistencyUnknown", "tlsListingNotQualified",
+    "localNetworkVolumePolling", "localWatchUnavailablePolling",
+  ]);
+  for (const reason of ["localNetworkVolumePolling", "localWatchUnavailablePolling"] as const) {
+    const base = status();
+    const qualified = withNavigation(base, { qualification: { ...base.navigation.qualification, reason } });
+    const valid = event("lease-1", 1, 1, complete([], qualified));
+    expect(decodeBrowserEvent(valid).event).toEqual(valid);
+    const invalid: unknown = { ...valid, body: { kind: "snapshot", snapshot: { kind: "complete", window: {
+      entries: [], status: { ...qualified, navigation: { ...qualified.navigation, qualification: {
+        ...qualified.navigation.qualification, reason: `${reason}/provider-handle`,
+      } } },
+    } } } };
+    expect(() => decodeBrowserEvent(invalid)).toThrow();
+  }
 });

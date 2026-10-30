@@ -36,6 +36,7 @@ struct Root {
     registration: RootRegistration,
     state: BrowserRootState,
     _payment: Reservation,
+    local_polling_reason: Option<BrowserQualificationReason>,
 }
 struct Owner {
     native: NativeOwner,
@@ -173,6 +174,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     }
     pub fn take_hint_flush(&mut self) -> bool {
         std::mem::take(&mut self.hint_flush_pending)
+    }
+    /// CR-3's current Local tracking mode is control state, not row evidence.
+    /// The installed Local adapter supplies it before each bounded pump turn.
+    pub fn set_local_polling_reason(&mut self, reason: Option<BrowserQualificationReason>) {
+        for root in &mut self.roots {
+            root.local_polling_reason = reason;
+        }
     }
 
     /// Application-local feed routing over current interests only. The caller
@@ -367,6 +375,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             registration,
             state,
             _payment: payment,
+            local_polling_reason: None,
         });
         Ok(())
     }
@@ -1107,13 +1116,24 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             earlier: page.previous.filter(|_| !lease.rebound),
         };
         let lease = &self.leases[i];
-        let root = self
-            .roots
-            .iter()
-            .find(|r| {
-                r.registration.window == lease.owner.window && r.registration.root == lease.root
-            })
-            .map_or(BrowserRootState::Released, |r| r.state.clone());
+        let registered_root = self.roots.iter().find(|r| {
+            r.registration.window == lease.owner.window && r.registration.root == lease.root
+        });
+        let root = registered_root.map_or(BrowserRootState::Released, |r| r.state.clone());
+        let mut qualification = lease.traits.enumeration.qualification.clone();
+        if lease.traits.endpoint == EndpointKind::LocalVolume {
+            // Keep an observed network volume's reason, including mount
+            // crossings. Otherwise disclose the installed Root watch's mode.
+            if qualification.reason != Some(BrowserQualificationReason::LocalNetworkVolumePolling) {
+                qualification.reason = registered_root
+                    .and_then(|r| r.local_polling_reason)
+                    .or(qualification.reason);
+            }
+            if qualification.reason.is_some() {
+                qualification.server = BrowserQualificationState::Unknown;
+                qualification.application = BrowserQualificationState::NotQualified;
+            }
+        }
         let freshness = if let Some(error) = &lease.pause {
             BrowserFreshnessState::Paused {
                 issue: issue(error.clone()),
@@ -1162,7 +1182,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     .value
                     .unwrap_or(BrowserComparator::NoGlobalOrder),
                 capability_epoch: lease.traits.epoch.0,
-                qualification: lease.traits.enumeration.qualification.clone(),
+                qualification,
                 next: None,
                 anchor: None,
             },
@@ -1376,6 +1396,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         self.roots[i] = Root {
             registration,
             _payment: payment,
+            local_polling_reason: None,
             state: if was_active {
                 BrowserRootState::Rebinding {
                     phase: BrowserRebindingPhase::AwaitingActivation,

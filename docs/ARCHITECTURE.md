@@ -1793,14 +1793,48 @@ calibration revalidates it. This detects wake on the existing application pump,
 not through a WebView timer or a new per-directory timer. Actual machine
 sleep/wake remains an owner smoke gate.
 
-SMB/AFP/NFS and other non-`MNT_LOCAL` volumes do not start FSEvents. Current
-Status states budgeted calibration and Unknown source qualification, with no
-source-event barrier claim. Watcher startup failure also falls back to that
-calibration instead of failing the first screen. **The current wire has no
-network-volume/watcher-unavailable reason suitable for this running state.**
-[CR-3 application](STORAGE_BROWSER_LOCAL_STATUS_CR3.md) requests a dedicated
-bounded qualification reason; network-specific Status disclosure remains
-pending that decision. No contract/wire or generated artifacts were changed.
+#### CR-3: approved Local polling disclosure (2026-10-31)
+
+The coordinator approved CR-3 under execution-plan §5.2 and CR-1 ruling 17.
+`BrowserQualificationReason` adds exactly `LocalNetworkVolumePolling` and
+`LocalWatchUnavailablePolling`, carried by the existing
+`BrowserNavigation.qualification.reason`. No new wire field, source authority,
+dependency or ADR is introduced; Rust schemas/types/validators are regenerated
+and the generated constants are checked with them.
+
+Non-`MNT_LOCAL` volumes (including SMB/AFP/NFS) do not start FSEvents and produce
+LocalNetworkVolumePolling. An unprepared child retains Unknown locality; it does not fabricate its own
+network-volume finding. The installed Root's tracking notice can still apply.
+Watcher startup failure or runtime loss produces LocalWatchUnavailablePolling
+and keeps budgeted calibration. An unexpectedly ended subscription task also
+counts as loss. Both modes retain Unknown/NotQualified in the navigation
+qualification. They neither claim complete coverage nor a source-event barrier.
+The reason is persistent tracking control state, separate from a consumed dirty
+hint and the row's observation evidence. The common status builder includes it
+in standalone Status, Complete/segmented snapshots and patches, even after
+multiple calibration rounds become Observed. The recorded network-volume
+reason takes precedence for a directory on that volume.
+
+There is no automatic watcher restart. The next accepted native activation
+credits one retry, consumed by the next admissible paid prepare; a cached
+activation uses the existing explicit-retry gate. Passive observations, paging
+and periodic calibration cannot mint this credit or bypass quota, identity,
+requalification or receipt-confirmation fences. Before a replacement stream
+starts, the old control is stopped, the bounded handoff is drained and its task
+is joined; original payment remains until actual exit and last retained batch
+release. Only successful FSEvents startup clears the unavailable reason. A
+replacement SinceNow stream dirties the observed subtree with CheckpointExpired
+for a fresh bounded baseline; removing the notice does not assert caught-up.
+A network volume remains polling when rechecked at activation. A new selection
+still has to pass its original RootHandle/identity admission.
+
+The current application registers only the `en` catalog. Its `storageBrowser.*`
+copy describes periodic checks and unavailable live updates in user language;
+the exhaustive reason mapping shows the explanation even for an Observed view.
+No protocol names, paths, event IDs or provider handles are added to UI copy.
+Real SMB/AFP/NFS behavior and native application recovery remain owner smoke
+in LOCAL_ACCEPTANCE; Rust synthetic locality/failure tests do not qualify those
+volumes.
 
 #### Local D8 proposals and test-environment measurements
 
@@ -1810,8 +1844,8 @@ The new source cadence is selected locally; S3/HDFS policy is unchanged.
 | Limit | Proposal and basis |
 | --- | --- |
 | Local scan/probe reach | 10,000 actual inspected entries per traversal/probe; at least 5,000 visible reach, preserving workspace_root's baseline. A retained forward directory stream and read-ahead keep their original FD/byte payment across Slices. |
-| FSEvents latency | Keep the existing 50 ms setting from WP4; the earlier flushed hint timing is not a natural application-event p95. |
-| Dirty follow-up | min(100 ms, the existing pump's foreground max wait), coalescing completed batches under background rate/permit limits. Basis: existing 100 ms pump and twice the 50 ms FSEvents setting; fresh real FSEvents p95 is still pending. |
+| FSEvents latency | Keep the existing 50 ms setting from WP4; the coordinator's real WIP adapter test below measured p95 58.116 ms. The earlier raw flushed-hint timing is a different measurement. |
+| Dirty follow-up | min(100 ms, the existing pump's foreground max wait), coalescing completed batches under background rate/permit limits. Basis: existing 100 ms pump and twice the 50 ms FSEvents setting; the coordinator's WIP adapter measurement below reached p95 58.116 ms. This is a fixture result, not a general SLA. |
 | Periodic fallback | Keep CR-1's proposed visible/expanded/background 5/15/60 s and existing bounded permission/capacity/restart recovery. These are conservative proposals, not measured safe network-volume cadences. |
 | Wake tolerance | 100 ms suspended-clock offset, above paired-read noise and below a normal human sleep cycle; proposed heuristic, with actual sleep/wake acceptance pending. |
 | Watcher/map reservation | `6 × hint_batch.bytes + binding_bytes + 16 KiB + directories.count × (2 × locator_bytes + 64 × depth + 1024)`; 8 FD / 2 tasks for startup, subscription, handoff and real cleanup. This funds fixed queue/copy/map headroom before allocation; it does not bound CoreServices internal allocations/threads. Existing process/Root limits and LocalBudget remain independently enforced. |
@@ -1834,7 +1868,8 @@ projection and the policy-limited 10,000-entry scan; it stores only the current
 including its baseline, excluding direct C/CF/libc allocations, allocator
 metadata, mappings and stacks. This is neither RSS nor a whole-native heap bound.
 
-One debug test-environment run on macOS 27.0.1 (26A434), arm64, produced:
+The pre-CR-3 WIP (`db167ede`) debug test-environment run on macOS 27.0.1
+(26A434), arm64, produced (this is not a new CR-3 heap measurement):
 
 | Directory entries | Rust heap peak (includes baseline) | Peak paid reservation | Entries consumed / bulk reads | FD reservations at scan ceiling |
 | --- | --- | --- | --- | --- |
@@ -1849,21 +1884,34 @@ reported `watching=false`: FSEvents startup was unavailable here, so the numbers
 cover the real Local adapter and budgeted fallback plus attempted watcher
 startup, not a successfully running CoreServices stream. The separate fake
 handoff test verifies that queued batches retain process FD payment after a
-watch task exits; real stream/platform evidence still requires the rerun below.
+watch task exits; successful real stream/platform evidence is recorded separately below.
 Paid reservation is a policy envelope, distinct from observed heap and actual
 OS descriptor counts. Logs are `target/wp8-checks/million-memory*.log`.
 
 The ignored application latency test uses 30 uniquely named writes after
 successful watcher startup and the receipt-confirmed initial view. It times
-write syscall through the sink's core event **before Channel delivery**, with no
-per-write flush; reports min/p95/max and asserts p95 < 1 s in that test environment.
-Channel/WebView rendering is excluded. In this sandbox the real Driver tests
-return EndpointUnavailable from watcher startup and the application tests refuse
-to measure without an active stream. **No real FSEvents p95 result is available
-here.** Rerun outside the sandbox with fseventsd access. The fake hint/suspended-
-clock tests are design evidence; real local filesystem/stream tests are platform
-library evidence. None is native application acceptance; the owner workflow is
-in [Local Acceptance](LOCAL_ACCEPTANCE.md#storage-browser-wp8-local-auto-calibration--owner-smoke-pending).
+write syscall through the sink's core event **before Channel delivery**, without
+a per-write test flush (the normal adapter End flush remains enabled).
+Channel/WebView rendering is excluded.
+
+On **2026-10-31 the coordinator supplied these outside-sandbox WIP test results**:
+
+| Command | Test-environment result |
+| --- | --- |
+| `cargo test -p prisena-core --locked native_wp8_ -- --ignored --nocapture --test-threads=1` | The three WIP tests passed: `native_wp8_fsevents_adapter_latency`, `native_wp8_root_changed_refuses_replacement`, `native_wp8_spelling_refresh`. Real FSEvents → application core event, n=30; **p95 58.116 ms**, min 48.437 ms, max 254.775 ms. This is write-to-event, includes the syscall, and uses no per-write flush. |
+| `cargo test -p prisena-core --locked workspace_browser::driver::local::tests::native_ -- --ignored --nocapture --test-threads=1` | Both Driver tests passed: `native_root_changed_is_explicit` and `native_watcher_starts_before_scan_and_flush_completes`; flush_ms=0.230. Flush completion is not coverage or a barrier. |
+
+These are **test-environment performance and platform/library evidence, not
+native application acceptance**. They replace the earlier sandbox-only absence
+of p95 data. This worktree's sandbox startup failures remain historical logs;
+they are not substituted for the coordinator's real-stream result. The record
+applies to the supplied WIP tests, not a claim that the new CR-3 activation
+recovery test or full UI latency was measured. The additional ignored
+`native_wp8_activation_retries_tracking_and_clears_polling_reason` exercises
+recovery with a synthetic initial failure and a real replacement stream, and
+needs its own outside-sandbox run. Native sleep/wake, network volumes and the
+owner workflow remain in
+[Local Acceptance](LOCAL_ACCEPTANCE.md#storage-browser-wp8-local-auto-calibration--owner-smoke-pending).
 
 ### S3
 

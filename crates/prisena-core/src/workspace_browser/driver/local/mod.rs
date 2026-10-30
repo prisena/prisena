@@ -713,6 +713,8 @@ fn unknown_volume_traits() -> SourceTraits {
     );
     traits.completion.qualification.server = BrowserQualificationState::Unknown;
     traits.hints.qualification.server = BrowserQualificationState::Unknown;
+    // An unprepared child has no observed volume locality yet.
+    traits.enumeration.qualification.reason = None;
     traits
 }
 
@@ -784,6 +786,10 @@ fn traits_for_volume(volume: VolumeFacts, epoch: CapabilityEpoch) -> SourceTrait
         if volume.local {
             traits.hints.qualification.server = BrowserQualificationState::Unknown;
         }
+    }
+    if !volume.local {
+        traits.enumeration.qualification.reason =
+            Some(BrowserQualificationReason::LocalNetworkVolumePolling);
     }
     if volume.case_sensitive.is_none() {
         traits.lookup.qualification.server = BrowserQualificationState::Unknown;
