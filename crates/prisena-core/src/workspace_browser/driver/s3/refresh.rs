@@ -51,6 +51,10 @@ struct Record {
 }
 
 impl EndpointHealth {
+    #[cfg(test)]
+    pub fn failures(&self) -> u32 {
+        self.state.lock().unwrap().failures
+    }
     pub fn unshared(maximum: Duration) -> Arc<Self> {
         struct Empty;
         impl RetainedOwnership for Empty {
@@ -85,8 +89,8 @@ impl EndpointHealth {
         if records.len() >= policy.health_capacity {
             return Err(limited(BrowserLimitReason::ResourceCapacity));
         }
-        // The first original account pays for shared pure health state until
-        // its last Driver drops. No network client, credential or owner is shared.
+        // The process account owns shared pure health state until its last
+        // Driver drops. No network client, credential or owner is shared.
         let payment = reserve(
             (std::mem::size_of::<Self>()
                 + 2 * std::mem::size_of::<Record>()

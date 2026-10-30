@@ -700,7 +700,7 @@ async fn b24_connection_edit_and_session_revoke_are_distinct() {
 }
 
 #[tokio::test]
-async fn wp9_lazy_pool_capacity_allows_four_fresh_observations_and_retires_with_the_root() {
+async fn wp9_lazy_pool_capacity_allows_four_mounted_observations_and_retires_with_the_root() {
     let server = FakeS3::new(1, false).await;
     let (_settings, authority, lease, _) = access(&server.endpoint).await;
     let authority = Arc::new(Mutex::new(authority));
@@ -781,7 +781,7 @@ async fn wp9_lazy_pool_capacity_allows_four_fresh_observations_and_retires_with_
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     }).await.unwrap();
-    assert_eq!(acquisitions.load(Ordering::Acquire), 4);
+    assert_eq!(acquisitions.load(Ordering::Acquire), 0);
     assert_eq!(server.requests.load(Ordering::Acquire), 4);
     browser.remove_root("root-test");
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -1082,7 +1082,7 @@ impl BrowserMountAccess for MountedRegistry {
 }
 
 #[tokio::test]
-async fn wp9_original_mount_lease_survives_lock_but_new_browser_acquisition_pauses() {
+async fn cr2_original_mount_lease_survives_vault_lock_and_preparation_is_deferred() {
     let server = FakeS3::new(1, false).await;
     let (_settings, authority, lease, facts) = access(&server.endpoint).await;
     let snapshot = authority.snapshot();
@@ -1133,7 +1133,7 @@ async fn wp9_original_mount_lease_survives_lock_but_new_browser_acquisition_paus
     let (sink, events) = collector();
     let BrowserReceiptOutcome::Observed { view } = outcome(browser.command_deferred(
         &document,
-        BrowserCommandKind::Observe,
+        BrowserCommandKind::Gesture,
         &request,
         Some(sink),
         Ok(()),
@@ -1149,7 +1149,7 @@ async fn wp9_original_mount_lease_survives_lock_but_new_browser_acquisition_paus
     let mut acknowledged = 0;
     let mut sequence = 2;
     tokio::time::timeout(browser.acquisition_timeout(), async {
-        while !events.lock().unwrap().iter().any(|event| paused(event) == Some(BrowserErrorCode::CredentialUnavailable)) {
+        while server.requests.load(Ordering::Acquire) == 0 && !events.lock().unwrap().iter().any(|event| paused(event).is_some()) {
             browser.pump();
             let sent = events.lock().unwrap()[acknowledged..].to_vec();
             acknowledged += sent.len();
@@ -1164,8 +1164,8 @@ async fn wp9_original_mount_lease_survives_lock_but_new_browser_acquisition_paus
     })
     .await
     .unwrap();
-    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 1);
-    assert_eq!(server.requests.load(Ordering::Acquire), 0);
+    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 0);
+    assert_eq!(server.requests.load(Ordering::Acquire), 1);
     assert!(!events.lock().unwrap().is_empty());
     browser.replace_document();
     let document = browser.document();
@@ -1174,7 +1174,7 @@ async fn wp9_original_mount_lease_survives_lock_but_new_browser_acquisition_paus
         .prepare_source(workbench, document, root.root_id, false, &registry, &permit)
         .await
         .unwrap();
-    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 1);
+    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 0);
     // A registry event can be delayed: every paid prepare still checks the
     // current native binding before reusing an already issued generation.
     *registry.revision_override.lock().unwrap() = Some("native-edited-revision".into());
@@ -1199,7 +1199,7 @@ async fn wp9_original_mount_lease_survives_lock_but_new_browser_acquisition_paus
     .await
     .unwrap();
     assert_eq!(server.requests.load(Ordering::Acquire), count);
-    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 1);
+    assert_eq!(registry.acquisitions.load(Ordering::Acquire), 0);
     assert!(
         lease.authorize_request().is_ok(),
         "browser editing does not revoke the original lease"

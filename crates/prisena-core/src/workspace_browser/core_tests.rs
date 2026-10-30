@@ -6993,3 +6993,76 @@ async fn review_recognition_bad_locator_does_not_block_later_rows() {
         BrowserRecognition::Unavailable { .. }
     ));
 }
+
+#[tokio::test]
+async fn wp9_non_s3_reservation_expiry_waits_for_recovery_and_uses_a_new_slice() {
+    let fake = fake(false);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.wall = Duration::from_millis(10);
+    }
+    if let PolicyValue::Decided(calibration) = &mut policy.calibration {
+        calibration.backoff_max = Duration::from_millis(20);
+    }
+    let resolved = Policy::resolve(&policy).unwrap();
+    let mut browser =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+    browser.register_root(root).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    assert_eq!(
+        browser.view_traits(&owner(1), &view).unwrap().endpoint,
+        EndpointKind::LocalVolume
+    );
+    let expired_at = u64::try_from(resolved.slice.wall.as_millis()).unwrap();
+    fake.clock.0.store(expired_at, Ordering::SeqCst);
+    pump(&mut browser, 5).await;
+    assert_eq!(
+        fake.prepares.load(Ordering::SeqCst),
+        0,
+        "an expired queued slice must not start or spin"
+    );
+    fake.clock.0.store(
+        expired_at + u64::try_from(resolved.calibration.backoff_max.as_millis()).unwrap() + 1,
+        Ordering::SeqCst,
+    );
+    pump(&mut browser, 50).await;
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 1);
+    assert!(!browser.view(&owner(1), &view).unwrap().0.rows.is_empty());
+}
+
+#[tokio::test]
+async fn wp9_non_s3_manual_only_deadline_does_not_authorize_automatic_retry() {
+    let fake = fake(false);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.wall = Duration::from_millis(10);
+    }
+    if let PolicyValue::Decided(calibration) = &mut policy.calibration {
+        calibration.backoff_max = Duration::from_millis(20);
+    }
+    let mut browser =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    fake.clock.set(10);
+    pump(&mut browser, 5).await;
+    fake.clock.set(40);
+    pump(&mut browser, 30).await;
+    assert_eq!(
+        fake.prepares.load(Ordering::SeqCst),
+        0,
+        "ManualOnly still needs another explicit gesture"
+    );
+    let Command::Observe(mut retry) = observe(2) else {
+        unreachable!()
+    };
+    retry.existing = Some(view.clone());
+    retry.directory = BrowserDirectoryRef::ExistingObservation;
+    browser.command(&owner(1), Command::Observe(retry));
+    pump(&mut browser, 50).await;
+    assert!(!browser.view(&owner(1), &view).unwrap().0.rows.is_empty());
+}

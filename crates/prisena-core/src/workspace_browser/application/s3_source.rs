@@ -26,10 +26,30 @@ impl ApplicationBrowser {
 }
 
 pub(super) type MountFactory = Arc<
-    dyn Fn() -> Pin<Box<dyn Future<Output = Result<Arc<AccessLease>, BrowserFailure>> + Send>>
+    dyn Fn() -> Pin<Box<dyn Future<Output = Result<Arc<AccessLease>, MountFailure>> + Send>>
         + Send
         + Sync,
 >;
+pub(super) struct MountFailure {
+    pub failure: BrowserFailure,
+    pub acquired: bool,
+}
+impl From<BrowserFailure> for MountFailure {
+    fn from(failure: BrowserFailure) -> Self {
+        Self {
+            failure,
+            acquired: false,
+        }
+    }
+}
+impl MountFailure {
+    pub fn acquired(failure: BrowserFailure) -> Self {
+        Self {
+            failure,
+            acquired: true,
+        }
+    }
+}
 
 pub(super) type MountCheck =
     Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<(), BrowserFailure>> + Send>> + Send + Sync>;
@@ -52,11 +72,11 @@ pub(super) struct MountedS3Source {
 }
 impl LeaseSource for MountedS3Source {
     fn acquisition(&self) -> BrowserLeaseAcquisition {
-        if self.reacquire.is_some() {
-            BrowserLeaseAcquisition::FreshPerOperation
-        } else {
-            BrowserLeaseAcquisition::MountedRootGeneration
-        }
+        BrowserLeaseAcquisition::MountedRootGeneration
+    }
+    fn accepts_acquisition(&self, mode: BrowserLeaseAcquisition) -> bool {
+        mode == BrowserLeaseAcquisition::MountedRootGeneration
+            || (mode == BrowserLeaseAcquisition::FreshPerOperation && self.reacquire.is_some())
     }
     fn binding(&self) -> &BindingRevision {
         &self.binding
@@ -68,6 +88,14 @@ impl LeaseSource for MountedS3Source {
         &self.prefix
     }
     async fn acquire(&self) -> Result<AcquiredLease, BrowserFailure> {
+        self.acquire_for(self.acquisition(), &mut WorkCost::default())
+            .await
+    }
+    async fn acquire_for(
+        &self,
+        mode: BrowserLeaseAcquisition,
+        cost: &mut WorkCost,
+    ) -> Result<AcquiredLease, BrowserFailure> {
         if let Some(check) = &self.check {
             check().await?;
         }
@@ -78,7 +106,13 @@ impl LeaseSource for MountedS3Source {
                 // Retain the idle HTTP pool's Root reservation separately
                 // from memory-only checkpoints and finite-operation permits.
                 let pool = (self.pool_reserve)()?;
-                let lease = (self.factory)().await?;
+                let lease = (self.factory)().await.map_err(|error| {
+                    cost.authentications = u64::from(error.acquired);
+                    error.failure
+                })?;
+                if self.initial_is_fresh {
+                    cost.authentications = 1;
+                }
                 let source = AccessLeaseSource::new(
                     lease,
                     self.binding.clone(),
@@ -103,7 +137,7 @@ impl LeaseSource for MountedS3Source {
         if let Some(initial) = initial {
             Ok(initial)
         } else {
-            source.acquire().await
+            source.acquire_for(mode, cost).await
         }
     }
 }

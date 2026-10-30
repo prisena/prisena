@@ -244,34 +244,61 @@ impl ApplicationBrowser {
                         browser
                             .source_current(&document, &root)
                             .map_err(command_failure)?;
-                        let lease = Arc::new(
-                            registry
-                                .acquire(AccessIntent {
-                                    connection_id: connection.connection_id.clone(),
-                                    connection_revision: connection.connection_revision.clone(),
-                                    target: RegistryDerivedTarget::MountedRoot {
-                                        mount_id: mount.mount_id.clone(),
-                                    },
-                                })
-                                .await
-                                .map_err(|error| command_failure(access_failure(error)))?,
-                        );
+                        let account = Account {
+                            owner: document.0.clone(),
+                            root: BrowserRootId(root.clone()),
+                            pass: None,
+                            connection: connection.connection_id.clone(),
+                            endpoint: mount.mount_id.clone(),
+                            binding: connection.credential_binding_id.clone(),
+                        };
+                        let admitted_at = browser.runtime.clock.now();
+                        browser.runtime.scheduler.admit_s3_acquisition(
+                            &account,
+                            BrowserInterest::ForegroundDirect,
+                            admitted_at,
+                        )?;
+                        let acquired = registry
+                            .acquire(AccessIntent {
+                                connection_id: connection.connection_id.clone(),
+                                connection_revision: connection.connection_revision.clone(),
+                                target: RegistryDerivedTarget::MountedRoot {
+                                    mount_id: mount.mount_id.clone(),
+                                },
+                            })
+                            .await;
+                        let lease = match acquired {
+                            Ok(lease) => Arc::new(lease),
+                            Err(error) => {
+                                browser.runtime.scheduler.refund_s3_acquisition(
+                                    &account,
+                                    BrowserInterest::ForegroundDirect,
+                                    admitted_at,
+                                );
+                                return Err(command_failure(access_failure(error)).into());
+                            }
+                        };
                         let (latest_mount, latest_connection) = registry
                             .configuration(&mount.mount_id)
                             .await
-                            .map_err(command_failure)?;
+                            .map_err(|error| MountFailure::acquired(command_failure(error)))?;
                         if latest_mount.root != mount.root
                             || latest_connection.connection_revision
                                 != connection.connection_revision
                         {
-                            return Err(failure(BrowserErrorCode::ContinuationInvalid));
+                            return Err(MountFailure::acquired(failure(
+                                BrowserErrorCode::ContinuationInvalid,
+                            )));
                         }
                         let mut state = browser.state.lock().unwrap_or_else(|p| p.into_inner());
-                        current(&state, &document).map_err(command_failure)?;
+                        current(&state, &document)
+                            .map_err(|error| MountFailure::acquired(command_failure(error)))?;
                         if state.preparation_version != version
                             || state.root.as_ref().is_none_or(|r| r.0 != root)
                         {
-                            return Err(failure(BrowserErrorCode::Cancelled));
+                            return Err(MountFailure::acquired(failure(
+                                BrowserErrorCode::Cancelled,
+                            )));
                         }
                         state.mounted_lease = Some(lease.clone());
                         Ok(lease)

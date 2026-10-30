@@ -1557,7 +1557,8 @@ source gates. No HDFS credential or RPC policy is changed here.
   current native registry binding/scope, so a delayed registry event cannot
   authorize another Slice under edited configuration. Initial mounting hands over its
   original AccessLease for scope/pool handoff. WP9 selects FreshPerOperation
-  for every new finite S3 operation, including after reload. Locking the vault
+  only for background calibration. Explicit gestures retain the valid mounted
+  Generation, including after reload. Locking the vault
   does not revoke issued material. Registry changes retain old projections until a useful
   new observation, and await a real in-Root gesture before a lazy factory can
   reauthorize. The original Binding's minute quota is unchanged. Sessions
@@ -1786,16 +1787,19 @@ already dispatched result. The finite operation deadline still applies.
 Retries use bounded equal jitter within the existing attempt policy; every
 retry still rechecks stop, lease, budget and the original deadline.
 
-`access::AccessLeaseSource` defaults to `FreshPerOperation` (D2), resolving from
-the original `SessionAccessIntent`, never mutable current Connection settings.
+`access::AccessLeaseSource` supports both acquisition modes. Native browsing
+uses MountedRootGeneration for explicit work and FreshPerOperation only for
+background calibration (D2), resolving from the original SessionAccessIntent,
+never mutable current Connection settings.
 The Host resolver must call `begin_reacquire_session` under its short registry
 lock and await resolution outside that lock. Fresh Generations reuse the Root's
 HTTP/TLS connection pool while installing new signing material and gates;
-original Binding/target and transport facts must still match. The explicit transitional
-`MountedRootGeneration` mode retains the mount's AccessLease. The Driver exposes
+original Binding/target and transport facts must still match.
+MountedRootGeneration retains the valid mount's AccessLease for gestures. The Driver exposes
 `lease_acquisition()` for the existing `BrowserFreshness.lease_acquisition`
-Status field. Native WP9 selects FreshPerOperation; explicit mounted-generation
-library fixtures still disclose mount-generation reuse. A vault lock blocks
+Status field. Native WP9 retains MountedRootGeneration for explicit browsing and selects
+FreshPerOperation for background calibration; Status names the selected finite
+operation mode. A vault lock blocks
 fresh acquisition; it does not revoke already issued material. Offline tests
 exercise the real AccessLease adapter with an in-memory credential store,
 including access edit separately from explicit revocation. The opt-in behavior
@@ -1902,7 +1906,8 @@ per directory and no whole-directory restart on every refresh. For AWS general
 buckets the core derives a native `(after, through]` range from the current
 window and its predecessor, then uses StartAfter. Raw object/prefix names share
 that source ordering while their resident identities remain distinct. New
-positives are sorted in the declared S3 source order.
+positives are inserted in the declared S3 source order. Already ordered
+projections do not sort again at every publish.
 
 Each calibration admits one logical LIST, at most three actual attempts and
 one native page of at most 500 entries, independently of the 50-row default UI
@@ -1917,7 +1922,14 @@ automatically re-list an arbitrary later window or claim a completed key range.
 An encoding echo is still required; no decoding fallback is added.
 
 The user's forward EnumerationPass and continuation are parked during a window
-calibration and restored afterwards. The new baseline/boundaries are prepaid
+calibration and restored afterwards. Published coverage continues to describe
+that parked forward traversal; temporary calibration counts never replace it.
+Revoke/stop/capability change restore the parked reconcile without its token,
+and late calibration outcomes cannot overwrite forward coverage. If a forward
+Pass has no checkpoint and requires restart (or never started), due S3 work
+queues a budgeted forward restart/requalification instead of another window
+refresh. Temporary endpoint failures therefore recover forward navigation
+without a manual refresh. The new baseline/boundaries are prepaid
 while the old baseline remains live. S3's idle token owns memory, not an I/O
 permit: only after actual runner join and successful authority retirement does
 the core narrow its transferred reservation to the reported memory-only owner.
@@ -1930,19 +1942,27 @@ continuations retain their existing reservation rules. This avoids all Root
 slots being occupied indefinitely by idle S3 checkpoints.
 
 `EndpointHealth` shares only paid, credential-free failure state for one native
-Connection Revision across its mounts/Windows. It never shares transport or
+Connection Revision across its mounts/Windows. Its pure metadata has a
+process-level reservation until the last Driver drops, independent of the
+first Root's retirement. It never shares transport or
 credentials. Three consecutive endpoint/throttle failures open the circuit;
 after the bounded delay one finite probe is admitted. Other Connections can
 continue, and successful HTTP/parser/completion admission clears the circuit.
 429/503 respect valid Retry-After delay seconds or HTTP dates up to the backoff
 cap, combined with existing equal jitter. If the wait cannot fit the frozen
-Slice, the operation ends and the endpoint not-before fence remains. Stop can
+Slice, the operation ends and the endpoint not-before fence remains. An
+oversized fixed/chunked 429/503 body is bounded/dropped without erasing its
+throttle classification or Retry-After. A refusal at the second dispatch gate
+consumes its unused ticket with zero network cost; it does not increment
+EndpointHealth, retry or double backoff. Stop can
 interrupt a retry timer, without dropping an unfinished HTTP/acquisition future.
 Every attempted request and delivered body chunk, including refused/late work,
 remains chargeable; the S3 transport-byte exception above is unchanged.
 
-Background preparation uses fresh original-Binding acquisition with no native
-prompt. Vault lock pauses later acquisition as CredentialUnavailable, while
+D2 covers background calibration only: it uses fresh original-Binding
+acquisition with no native prompt. Expansion, explicit paging/refresh and Open
+retain WP7's valid mounted Generation/existing source path until it is invalid;
+a new Root/rebind acquisition is separately admitted as foreground work. Vault lock pauses later acquisition as CredentialUnavailable, while
 issued operations retain the original S3 completion rule. A native vault-change
 hint rereads vault state and wakes credential-paused S3 interests after unlock,
 subject to the original shared quota. Without a hint, bounded retry remains
@@ -1959,9 +1979,15 @@ All following operational values are **proposals pending owner review**
 not shared BrowserPolicy fields. One LIST / three attempts / 500 native entries
 uses the existing WP5 page/attempt baseline; two handoffs permit Batch + End.
 The visible/expanded/background cadence floors are 30/60/120 seconds, derived
-from the existing four acquisitions per Binding per 60 seconds, leaving room
-for gestures rather than promising any per-window freshness deadline. The
-credential quota stays shared across interests, Roots and Windows. The circuit
+from the existing four acquisitions per Binding per 60 seconds. Cadence alone
+does not reserve credit: the scheduler enforces background use at most
+`credential_acquisitions_per_binding - 1` (three with the proposal), reserving
+one for foreground acquisition/rebinding. A healthy mounted gesture needs no
+new acquisition. Failed preparation with zero actual authentications refunds
+only its original minute/rate interval. Quota waiters wake on available credit
+and retain their queue age, so a repeated early window cannot starve later
+leases/classes. The quota remains shared across interests, Roots and Windows;
+these intervals are not per-window freshness guarantees. The circuit
 threshold reuses the three-attempt baseline; equal-jitter probe backoff starts
 at 2.5–5 seconds (the common 5-second calibration baseline) and grows to the
 existing 60-second cap. Retry-After shares that cap. Health records use the
@@ -1972,19 +1998,27 @@ uses WP5's single-connection keep-alive baseline; active operations retain their
 separate envelopes. The legacy client keeps its original pool configuration.
 No new dependency, handshake allowance or HDFS value changes.
 
-The following **test-environment measurements** (2026-10-31), on macOS arm64 with
-the Rust debug test profile and a loopback fake S3 HTTP service, count actual
-requests for one eligible refresh round after first-window setup. They exercise
-the real core/NativeHttp/streaming parser with a synthetic AWS-general capability
-declaration, 50 UI rows and a 500-row native page. Setup deliberately uses a
-one-request Slice to retain a forward checkpoint. The clock advances to an
-eligible quota interval; it is not a wall-clock polling/SLA measurement. No
-throttle/retry is scripted in this measurement.
+The following **test-environment measurements** (2026-10-31), on macOS arm64
+with the Rust debug profile and a loopback fake S3 service, use the real core,
+NativeHttp and parser with a synthetic AWS-general declaration. Setup retains
+one forward checkpoint per 50-row window; native pages are 500 entries. Each
+quota turn advances the injected clock by 120 seconds. After the first turn,
+ten UI advances cross the cached page boundary and require one explicit LIST,
+without a fresh acquisition. No throttle is scripted. A fair sweep means each
+interested lease completed at least one calibration; early windows may be
+revisited while later ones get their first turn.
 
-| Keys in fake directory | Windows | Actual refresh attempts | Round elapsed (ms) |
-| --- | --- | --- | --- |
-| 1,000 | 1 / 2 / 4 | 1 / 2 / 4 | 24.598 / 34.569 / 54.927 |
-| 50,000 | 1 / 2 / 4 | 1 / 2 / 4 | 24.100 / 32.443 / 54.837 |
+| Keys | Windows | First-turn background LISTs | Fair-sweep background LISTs | Quota turns | Explicit Next LISTs |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | 1 / 2 / 4 / 6 / 8 | 1 / 2 / 3 / 3 / 3 | 1 / 2 / 6 / 6 / 9 | 1 / 1 / 2 / 2 / 3 | 1 each |
+| 50,000 | 1 / 2 / 4 / 6 / 8 | 1 / 2 / 3 / 3 / 3 | 1 / 2 / 6 / 6 / 9 | 1 / 1 / 2 / 2 / 3 | 1 each |
+
+Measured whole-scenario durations (including cached paging and the explicit
+LIST) were 125.791/136.746/204.884/214.020/272.775 ms for 1,000 keys and
+125.634/139.802/206.221/211.591/273.213 ms for 50,000. The shared quota clamps a
+single turn to three background acquisitions; the complete sweep scales with
+windows and remains independent of directory size in this fixture. These are
+injected-quota-turn measurements, not a wall-clock polling or latency SLA.
 
 Reproduce with `cargo test -p prisena-core --locked wp9_measure_window_refresh -- --ignored --nocapture`.
 These are request-scaling measurements, not allocator/RSS peaks, real-provider
@@ -1992,6 +2026,20 @@ qualification or native application acceptance. Loopback tests separately cover
 B11/B15/B16/B24, four idle checkpoints, permission/authentication recovery,
 chunked oversized input, Retry-After and revocation during a retry wait. Owner
 native steps remain pending in [Local acceptance](LOCAL_ACCEPTANCE.md#storage-browser-wp9--s3-owner-smoke-pending).
+
+WP9 also repairs a WP7 application issue: a valid AWS-general End previously
+became Protocol when application qualification was NotQualified. The core now
+validates the original profile/scope/end first, then reports ServerReported
+membership until application acceptance; it does not promote Qualified.
+
+The shared pre-launch reservation-deadline branch affects every source: it
+returns any unstarted continuation rather than poisoning its Pass, reports
+OperationExpired and calls schedule_next. Budgeted sources retry a new Slice
+after the recovery delay; the expired Slice is never renewed. ManualOnly
+sources keep the checkpoint but still require a new explicit gesture. These
+non-S3 behaviors have separate Local-declaration core tests. An unstarted work
+owner remains retained through asynchronous preparation and is consumed only
+by begin; preparation refusal cannot silently drop it.
 
 ### HDFS
 

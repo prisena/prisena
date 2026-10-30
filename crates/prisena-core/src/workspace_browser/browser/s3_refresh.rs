@@ -8,13 +8,234 @@ pub(super) struct S3Refresh<C> {
     pub started_at: Option<i64>,
 }
 
+impl<D: NamespaceDriver> Lease<D> {
+    pub(super) fn resume_mounted_next(&mut self, now: Tick) {
+        if self.is_s3()
+            && self.acquisition == BrowserLeaseAcquisition::MountedRootGeneration
+            && self.window_after.is_some()
+            && self.continuation.is_some()
+            && self.pause.as_ref().is_some_and(|e| {
+                e.code == BrowserErrorCode::CredentialUnavailable
+                    || (e.code == BrowserErrorCode::Limit
+                        && e.limiting_axis == Some(BrowserLimitReason::Requests))
+            })
+        {
+            // A pending user Next uses already issued material; calibration's
+            // acquisition fence must not delay it after that work has drained.
+            self.acquisition_wait = None;
+            self.recovery_not_before = now;
+            self.deferred = Some((OperationPurpose::Advance, false));
+        }
+    }
+    pub(super) fn deferred_refresh(&self, explicit: bool) -> OperationPurpose {
+        if explicit && self.is_s3() {
+            OperationPurpose::InitialEnumeration
+        } else {
+            OperationPurpose::Reconcile
+        }
+    }
+    pub(super) fn is_s3(&self) -> bool {
+        matches!(
+            self.traits.endpoint,
+            EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+        )
+    }
+    pub(super) fn operation_class(&self, purpose: OperationPurpose) -> BrowserInterest {
+        if self.is_s3() && purpose == OperationPurpose::Advance {
+            BrowserInterest::ForegroundDirect
+        } else if (self.s3_refresh.is_some()
+            || (self.is_s3() && purpose == OperationPurpose::RequalifyLimitedScope))
+            && self.interest == BrowserInterest::ForegroundDirect
+        {
+            BrowserInterest::VisibleDirectory
+        } else {
+            self.interest
+        }
+    }
+    pub(super) fn calibration_interval(&self, policy: Policy) -> std::time::Duration {
+        if self.is_s3() {
+            super::super::driver::s3::refresh::interval(policy, self.interest)
+        } else {
+            policy.calibration_interval(self.interest)
+        }
+    }
+    pub(super) fn checkpoint_payment(&self, payment: &Reservation) -> Option<Reservation> {
+        (!self.is_s3()).then(|| payment.clone())
+    }
+    pub(super) fn operation_acquisition(
+        &self,
+        purpose: OperationPurpose,
+    ) -> BrowserLeaseAcquisition {
+        if matches!(
+            self.traits.endpoint,
+            EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+        ) && matches!(
+            purpose,
+            OperationPurpose::Reconcile | OperationPurpose::RequalifyLimitedScope
+        ) {
+            BrowserLeaseAcquisition::FreshPerOperation
+        } else {
+            self.acquisition
+        }
+    }
+    pub(super) fn displayed_reconcile(&self) -> &Reconcile {
+        self.s3_refresh
+            .as_ref()
+            .map_or(&self.reconcile, |parked| &parked.reconcile)
+    }
+    pub(super) fn retire_calibration(&mut self) {
+        if let Some(parked) = self.s3_refresh.take() {
+            self.reconcile = parked.reconcile;
+            self.continuation = None;
+        }
+    }
+    pub(super) fn retired_calibration(&self, pass: PassId) -> bool {
+        matches!(
+            self.traits.endpoint,
+            EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+        ) && self.reconcile.enumeration != Some(pass)
+    }
+}
+
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
+    pub(super) fn note_acquisition_wait(
+        &mut self,
+        i: usize,
+        pending: &Pending<D::Continuation>,
+        error: &BrowserFailure,
+    ) {
+        let request = &pending.request;
+        if self.s3_source(i)
+            && error.code == BrowserErrorCode::Limit
+            && error.limiting_axis == Some(BrowserLimitReason::Requests)
+        {
+            self.leases[i].queue_age = Some(pending.queued_at);
+            self.leases[i].acquisition_wait = Some((
+                Account::directory(&request.directory, request.binding.as_ref(), request.pass),
+                request.scheduling_class,
+            ));
+        }
+    }
+    pub(super) fn retry_acquisition_waiters(&mut self) {
+        for lease in &mut self.leases {
+            if !lease.released
+                && !lease.rebound
+                && lease
+                    .acquisition_wait
+                    .as_ref()
+                    .is_some_and(|(account, class)| {
+                        self.scheduler
+                            .s3_acquisition_ready(account, *class, self.clock.now())
+                    })
+            {
+                lease.acquisition_wait = None;
+                lease.next_due = self.clock.now();
+                lease.recovery_not_before = self.clock.now();
+            }
+        }
+    }
+    pub(super) fn restore_unstarted(
+        &mut self,
+        i: usize,
+        running: &Running<D>,
+        code: BrowserErrorCode,
+    ) -> bool {
+        let lease = &mut self.leases[i];
+        if lease.released
+            || lease.rebound
+            || lease.retired_calibration(running.pass)
+            || running
+                .reason()
+                .is_some_and(|r| !matches!(r, StopReason::Capacity | StopReason::Deadline))
+            || !matches!(
+                code,
+                BrowserErrorCode::Limit
+                    | BrowserErrorCode::CredentialUnavailable
+                    | BrowserErrorCode::OperationExpired
+                    | BrowserErrorCode::EndpointUnavailable
+                    | BrowserErrorCode::Throttled
+                    | BrowserErrorCode::PermissionDenied
+            )
+        {
+            return false;
+        }
+        let work = running
+            .unstarted
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        let Some(NamespaceWork::Enumerate(start)) = work else {
+            return false;
+        };
+        if let EnumerationStart::Continuation(value) = start {
+            lease.continuation = Some(Continuation {
+                value,
+                _payment: if matches!(
+                    lease.traits.endpoint,
+                    EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+                ) {
+                    None
+                } else {
+                    Some(running.payment.clone())
+                },
+            });
+        }
+        if lease.is_s3() || lease.calibration == BrowserCalibrationMode::BudgetedWhileActivated {
+            lease.deferred = Some((running.purpose, false));
+        }
+        true
+    }
+    pub(super) fn s3_source(&self, i: usize) -> bool {
+        self.leases[i].is_s3()
+    }
+    pub(super) fn restore_pending(&mut self, i: usize, pending: Pending<D::Continuation>) {
+        let purpose = pending.request.purpose;
+        if !self.leases[i].released
+            && !self.leases[i].rebound
+            && let NamespaceWork::Enumerate(EnumerationStart::Continuation(value)) = pending.work
+        {
+            self.leases[i].continuation = Some(Continuation {
+                value,
+                _payment: pending.previous_payment,
+            });
+        }
+        self.restore_s3_refresh(i);
+        if !self.leases[i].released
+            && !self.leases[i].rebound
+            && (self.leases[i].is_s3()
+                || self.leases[i].calibration == BrowserCalibrationMode::BudgetedWhileActivated)
+        {
+            self.leases[i].deferred = Some((purpose, false));
+        }
+        self.leases[i].resume_mounted_next(self.clock.now());
+    }
+    pub(super) fn queue_s3_calibration(&mut self, i: usize) -> Result<(), BrowserFailure> {
+        let lease = &self.leases[i];
+        let needs_forward = lease.continuation.is_none()
+            && matches!(
+                lease.reconcile.coverage.traversal,
+                BrowserTraversal::NotStarted | BrowserTraversal::Partial { .. }
+            )
+            || (lease.continuation.is_none() && lease.reconcile.applied.is_none());
+        if needs_forward {
+            let limited = !matches!(
+                lease.reconcile.coverage.progress,
+                BrowserProgress::Available
+            );
+            self.queue(i, OperationPurpose::RequalifyLimitedScope, limited)
+        } else {
+            self.queue_s3_refresh(i)
+        }
+    }
     pub(crate) fn credentials_locked(&mut self) {
         // A notification is a hint, not a permanently cached authority gate.
         // An out-of-order/missed unlock must still recover through a budgeted
         // fresh resolution. The native vault enforces lock at acquisition.
         for lease in &mut self.leases {
-            if lease.acquisition == BrowserLeaseAcquisition::FreshPerOperation
+            if matches!(
+                lease.traits.endpoint,
+                EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+            ) && lease.calibration == BrowserCalibrationMode::BudgetedWhileActivated
                 && !lease.released
                 && !lease.rebound
                 && lease

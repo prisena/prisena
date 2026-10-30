@@ -356,8 +356,11 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
         })
     }
 
-    pub fn share_endpoint_health(mut self) -> Result<Self, BrowserFailure> {
-        self.health = EndpointHealth::shared(self.source.binding(), self.policy, &self.reserve)?;
+    pub fn share_endpoint_health(
+        mut self,
+        process_reserve: Reserve,
+    ) -> Result<Self, BrowserFailure> {
+        self.health = EndpointHealth::shared(self.source.binding(), self.policy, &process_reserve)?;
         Ok(self)
     }
 
@@ -515,7 +518,7 @@ impl<L: LeaseSource, T: HttpTransport> S3Driver<L, T> {
             || request.owner != request.directory.owner
             || request.binding.as_ref() != Some(self.source.binding())
             || request.completion_rule != CompletionRule::S3DispatchedBeforeExpiry
-            || request.acquisition != self.source.acquisition()
+            || !self.source.accepts_acquisition(request.acquisition)
         {
             return Err(failure(BrowserErrorCode::UnsupportedPath));
         }
@@ -716,12 +719,12 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
             }
             stop.check()?;
             let health = self.health.admit(request.id, self.clock.now())?;
-            if self.source.acquisition() == BrowserLeaseAcquisition::FreshPerOperation {
-                cost.authentications = 1;
-            }
             // Never discard this future on stop/deadline. Its caller must
             // retain funding until the credential resolution actually exits.
-            let lease = self.source.acquire().await?;
+            let lease = self
+                .source
+                .acquire_for(request.acquisition, &mut cost)
+                .await?;
             if lease.client.connect_timeout() > request.limits.connect {
                 return Err(limited(BrowserLimitReason::Deadline));
             }
@@ -1077,7 +1080,9 @@ impl<T: HttpTransport> S3Operation<T> {
                         if response.status != 200 {
                             sink.parser = None;
                         }
-                        if response.length.is_some_and(|length| length > maximum) {
+                        let status = http_status(response.status, self.continuation.is_some());
+                        let throttled = matches!(response.status, 429 | 503);
+                        let body = if response.length.is_some_and(|length| length > maximum) {
                             Err(limited(BrowserLimitReason::ProtocolInput))
                         } else {
                             let mut result = Ok(());
@@ -1091,10 +1096,12 @@ impl<T: HttpTransport> S3Operation<T> {
                                     }
                                 }
                             }
-                            result.and_then(|()| {
-                                http_status(response.status, self.continuation.is_some())
-                            })
-                        }
+                            result
+                        };
+                        // An error body never erases an observed throttle or
+                        // its Retry-After. Read only up to the existing bound,
+                        // then drop the body under S3's local-close profile.
+                        if throttled { status } else { body.and(status) }
                     }
                 }
             };
@@ -1182,6 +1189,13 @@ impl<T: HttpTransport> S3Operation<T> {
                     attempt_omissions,
                 );
                 return Err(error);
+            }
+            // The registered ticket must be consumed, but a refusal at the
+            // final dispatch fence is not an HTTP attempt or endpoint failure.
+            if cost.physical_attempts == 0 {
+                return Err(result
+                    .err()
+                    .unwrap_or_else(|| failure(BrowserErrorCode::Protocol)));
             }
             if result.is_err() || evidence.is_none() {
                 add_omissions(

@@ -17,7 +17,7 @@ use super::scheduler::{Account, Reservation, Scheduler};
 use super::wire::*;
 use crate::connection_registry::AccessLease;
 mod s3_source;
-use s3_source::{MountCheck, MountFactory, MountedS3Source};
+use s3_source::{MountCheck, MountFactory, MountFailure, MountedS3Source};
 mod source;
 pub use source::BrowserMountAccess;
 mod wake;
@@ -709,6 +709,7 @@ impl ApplicationBrowser {
             ready: tokio::sync::OnceCell::new(),
         };
         let acquisition = source.acquisition();
+        let automatic = source.reacquire.is_some();
         let driver = S3Driver::new(
             source,
             NativeHttp,
@@ -728,7 +729,14 @@ impl ApplicationBrowser {
             }),
         )
         .map_err(refusal)?
-        .share_endpoint_health()
+        .share_endpoint_health({
+            let scheduler = self.runtime.scheduler.clone();
+            Arc::new(move |bytes| {
+                scheduler
+                    .reserve_shared_memory(bytes)
+                    .map(|payment| Box::new(payment) as Box<dyn RetainedOwnership>)
+            })
+        })
         .map_err(refusal)?;
         let mut browser = StorageBrowser::with_scheduler(
             Arc::new(WakeDriver {
@@ -745,7 +753,7 @@ impl ApplicationBrowser {
         let mut root_registration =
             registration(document, root.clone(), mount, Some(binding.clone()));
         root_registration.acquisition = acquisition;
-        if acquisition == BrowserLeaseAcquisition::FreshPerOperation {
+        if automatic {
             root_registration.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
         }
         browser.register_root(root_registration).map_err(refusal)?;

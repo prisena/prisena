@@ -44,6 +44,7 @@ struct Owner {
     _payment: Reservation,
 }
 struct Pending<C> {
+    queued_at: Tick,
     request: PreparationRequest,
     work: NamespaceWork<C>,
     previous_payment: Option<Reservation>,
@@ -59,6 +60,7 @@ struct Lease<D: NamespaceDriver> {
     query: BrowserQuery,
     interest: BrowserInterest,
     acquisition: BrowserLeaseAcquisition,
+    last_acquisition: BrowserLeaseAcquisition,
     calibration: BrowserCalibrationMode,
     rows: usize,
     projection: Projection,
@@ -82,6 +84,8 @@ struct Lease<D: NamespaceDriver> {
     next_due: Tick,
     recovery_not_before: Tick,
     recovery_failures: u32,
+    acquisition_wait: Option<(Account, BrowserInterest)>,
+    queue_age: Option<Tick>,
     pause: Option<BrowserFailure>,
     _payment: Reservation,
 }
@@ -577,6 +581,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 query: request.query.clone(),
                 interest: request.interest,
                 acquisition: root.acquisition,
+                last_acquisition: root.acquisition,
                 calibration: root.calibration,
                 rows: request.window_rows as usize,
                 projection: Projection::new(directory, self.policy),
@@ -605,6 +610,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 next_due: self.clock.now(),
                 recovery_not_before: self.clock.now(),
                 recovery_failures: 0,
+                acquisition_wait: None,
+                queue_age: None,
                 pause: None,
                 _payment: payment,
             });
@@ -625,7 +632,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 || request.freshness != BrowserFreshnessDemand::CachedAllowed
                 || self.leases[i].reconcile.applied.is_none());
         if active && wants_work && self.leases[i].running.is_some() {
-            self.leases[i].deferred = Some((OperationPurpose::Reconcile, requalify));
+            self.leases[i].deferred = Some((self.leases[i].deferred_refresh(explicit), requalify));
         }
         if active
             && wants_work
@@ -770,7 +777,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         {
             return Err(limited(BrowserLimitReason::RepeatedNoProgress));
         }
-        self.authority.acquisition_allowed(lease.acquisition)?;
+        let acquisition = lease.operation_acquisition(purpose);
+        self.authority.acquisition_allowed(acquisition)?;
         let id = OperationId(next_id()?);
         let pass_id = if probing {
             PassId(next_id()?)
@@ -808,12 +816,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             pass_id,
         );
         let (limits, cleanup) = self.policy.source_limits(lease.traits.endpoint);
-        let scheduling_class =
-            if lease.s3_refresh.is_some() && lease.interest == BrowserInterest::ForegroundDirect {
-                BrowserInterest::VisibleDirectory
-            } else {
-                lease.interest
-            };
+        let scheduling_class = lease.operation_class(purpose);
         let mut request = PreparationRequest {
             id,
             owner: lease.owner.clone(),
@@ -832,7 +835,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             capability_epoch: lease.traits.epoch,
             policy_epoch: self.policy.epoch,
             completion_rule: lease.traits.completion_rule,
-            acquisition: lease.acquisition,
+            acquisition,
             scheduling_class,
             reservation_deadline: after(self.clock.now(), limits.wall),
         };
@@ -852,8 +855,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 sockets: self.policy.scheduler.per_pass.sockets,
             }
         };
+        let queued_at = lease.queue_age.take().unwrap_or_else(|| self.clock.now());
         self.scheduler
-            .enqueue(id, account, scheduling_class, resources, self.clock.now())?;
+            .enqueue(id, account, scheduling_class, resources, queued_at)?;
         let mut previous_payment = None;
         let work = if probing {
             let probe_batch = lease
@@ -879,10 +883,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             })
         };
         lease.pending = Some(Pending {
+            queued_at,
             request,
             work,
             previous_payment,
         });
+        lease.acquisition_wait = None;
+        lease.last_acquisition = acquisition;
         lease.pause = None;
         if requalify {
             lease.reconcile.requalification_at = after(
@@ -1010,11 +1017,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             } else {
                 root
             },
-            coverage: lease.reconcile.coverage.clone(),
+            coverage: lease.displayed_reconcile().coverage.clone(),
             freshness: BrowserFreshness {
                 state: freshness,
                 last_calibration: lease.last_calibration.clone(),
-                lease_acquisition: lease.acquisition,
+                lease_acquisition: lease.last_acquisition,
                 calibration_mode: lease.calibration,
             },
             navigation: BrowserNavigation {
@@ -1117,6 +1124,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     }
     fn stop_work(&mut self, i: usize, reason: StopReason) {
         let lease = &mut self.leases[i];
+        lease.retire_calibration();
         if let Some(pending) = lease.pending.take() {
             self.scheduler.cancel(pending.request.id);
         }
@@ -1124,9 +1132,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             running.stop(reason, &self.authority);
         }
         lease.continuation = None;
-        lease.s3_refresh = None;
         lease.last_calibration = None;
         lease.deferred = None;
+        lease.acquisition_wait = None;
+        lease.queue_age = None;
     }
     fn release_at(&mut self, i: usize, reason: StopReason) {
         if !self.leases[i].released
@@ -1295,14 +1304,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 .recovery_interval(error, lease.recovery_failures, lease.interest)
         } else {
             lease.recovery_failures = 0;
-            if matches!(
-                lease.traits.endpoint,
-                EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
-            ) {
-                super::driver::s3::refresh::interval(self.policy, lease.interest)
-            } else {
-                self.policy.calibration_interval(lease.interest)
-            }
+            lease.calibration_interval(self.policy)
         };
         lease.next_due = after(self.clock.now(), delay);
         lease.recovery_not_before = if lease.pause.is_some() {
@@ -1310,6 +1312,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         } else {
             self.clock.now()
         };
+        lease.resume_mounted_next(self.clock.now());
     }
     fn poll_retired(&mut self) {
         let mut i = 0;
@@ -1444,6 +1447,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 match self.commit_step(
                                     i,
                                     running.id,
+                                    running.pass,
                                     running.purpose,
                                     step,
                                     &mut projection.lock().unwrap_or_else(|p| p.into_inner()),
@@ -1465,17 +1469,22 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             }
                             if delivery && !committed {
                                 running.uncommitted_delivery = true;
-                                self.leases[i].continuation = None;
-                                let axis = self.leases[i]
-                                    .pause
-                                    .as_ref()
-                                    .and_then(|e| e.limiting_axis)
-                                    .unwrap_or(BrowserLimitReason::Authorization);
-                                self.leases[i]
-                                    .reconcile
-                                    .partial(axis, true, self.clock.now());
+                                if !self.leases[i].retired_calibration(running.pass) {
+                                    self.leases[i].continuation = None;
+                                    let axis = self.leases[i]
+                                        .pause
+                                        .as_ref()
+                                        .and_then(|e| e.limiting_axis)
+                                        .unwrap_or(BrowserLimitReason::Authorization);
+                                    self.leases[i]
+                                        .reconcile
+                                        .partial(axis, true, self.clock.now());
+                                }
                             }
-                            if stopped && running.purpose != OperationPurpose::Probe {
+                            if stopped
+                                && running.purpose != OperationPurpose::Probe
+                                && !self.leases[i].retired_calibration(running.pass)
+                            {
                                 let reason = self.leases[i]
                                     .pause
                                     .as_ref()
@@ -1500,6 +1509,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                         }
                         Message::Paused { reason } => {
                             if running.purpose != OperationPurpose::Probe
+                                && !self.leases[i].retired_calibration(running.pass)
                                 && !running.uncommitted_delivery
                                 && !self.leases[i].released
                                 && !self.leases[i].rebound
@@ -1522,6 +1532,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             {
                                 self.leases[i].rebound = true;
                             }
+                            let restored = self.restore_unstarted(i, &running, error.failure.code);
                             add_cost(&mut self.total_cost, error.cost);
                             super::settle::retain_preparation_failure(
                                 &mut error,
@@ -1529,7 +1540,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 &self.reaper,
                                 &self.authority,
                             );
-                            if running.purpose != OperationPurpose::Probe {
+                            if !restored
+                                && running.purpose != OperationPurpose::Probe
+                                && !self.leases[i].retired_calibration(running.pass)
+                            {
                                 self.leases[i].reconcile.partial(
                                     error
                                         .failure
@@ -1584,7 +1598,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                         | CrossOperationContinuation::ObservationOwnedStream
                                 )
                             );
+                            let current_pass = !self.leases[i].retired_calibration(running.pass);
                             let continuation_allowed = running.purpose != OperationPurpose::Probe
+                                && current_pass
                                 && running.reason().is_none_or(|r| {
                                     matches!(r, StopReason::Capacity | StopReason::Deadline)
                                 })
@@ -1605,6 +1621,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 restart_required,
                             } = finish
                                 && running.purpose != OperationPurpose::Probe
+                                && current_pass
                                 && !running.uncommitted_delivery
                             {
                                 self.leases[i].reconcile.partial(
@@ -1614,6 +1631,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 );
                             }
                             let restart = running.purpose != OperationPurpose::Probe
+                                && current_pass
                                 && (!continuation_allowed || result.continuation.is_none())
                                 && !matches!(
                                     self.leases[i].reconcile.coverage.traversal,
@@ -1634,14 +1652,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                     // S3 tokens own separately paid memory, no
                                     // socket/task/dispatch permit. The next
                                     // Slice obtains its own full reservation.
-                                    _payment: if matches!(
-                                        self.leases[i].traits.endpoint,
-                                        EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
-                                    ) {
-                                        None
-                                    } else {
-                                        Some(running.payment.clone())
-                                    },
+                                    _payment: self.leases[i].checkpoint_payment(&running.payment),
                                 });
                             }
                             if result.continuation.is_some() {
@@ -1655,21 +1666,18 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
 
                             running.observation_transferred = result.settlement.facts.resources
                                 == ResourceSettlement::TransferredToObservation;
-                            if running.observation_transferred
-                                && matches!(
-                                    self.leases[i].traits.endpoint,
-                                    EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
-                                )
-                            {
+                            if running.observation_transferred && self.s3_source(i) {
                                 running.transferred_live = Some(result.settlement.facts.live);
                             }
                             if !running.payment.observe_live(result.settlement.facts.live) {
                                 self.leases[i].pause =
                                     Some(limited(BrowserLimitReason::ResourceCapacity));
                             }
-                            self.leases[i]
-                                .reconcile
-                                .finished_slice(result.settlement.facts.cost, restart);
+                            if current_pass {
+                                self.leases[i]
+                                    .reconcile
+                                    .finished_slice(result.settlement.facts.cost, restart);
+                            }
                             add_cost(&mut self.total_cost, result.settlement.facts.cost);
                             self.reaper
                                 .settle(running.payment.clone(), result.settlement);
@@ -1705,6 +1713,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             }
         }
         self.invalidate_descendants();
+        self.retry_acquisition_waiters();
         for i in 0..self.leases.len() {
             if self.leases[i].window_after.is_some()
                 && self.leases[i].continuation.is_some()
@@ -1718,10 +1727,23 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 && self.leases[i].pending.is_none()
                 && !self.leases[i].released
                 && !self.leases[i].rebound
+                && self.leases[i].acquisition_wait.is_none()
+                && self.clock.now() >= self.leases[i].recovery_not_before
                 && let Some((purpose, requalify)) = self.leases[i].deferred.take()
-                && let Err(error) = self.queue(i, purpose, requalify)
             {
-                self.leases[i].pause = Some(error);
+                let queued = if self.s3_source(i)
+                    && matches!(
+                        purpose,
+                        OperationPurpose::Reconcile | OperationPurpose::RequalifyLimitedScope
+                    ) {
+                    self.queue_s3_calibration(i)
+                } else {
+                    self.queue(i, purpose, requalify)
+                };
+                if let Err(error) = queued {
+                    self.leases[i].pause = Some(error);
+                    self.schedule_next(i);
+                }
             }
         }
         self.leases.retain(|l| !l.released || l.running.is_some());
@@ -1749,6 +1771,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 && !lease.rebound
                 && lease.running.is_none()
                 && lease.pending.is_none()
+                && lease.acquisition_wait.is_none()
                 && recovery
                 && self.clock.now() >= lease.next_due
                 && self.clock.now() >= lease.recovery_not_before
@@ -1758,11 +1781,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     lease.reconcile.coverage.progress,
                     BrowserProgress::Available
                 );
-                let queued = if matches!(
-                    lease.traits.endpoint,
-                    EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
-                ) {
-                    self.queue_s3_refresh(i)
+                let queued = if lease.is_s3() {
+                    self.queue_s3_calibration(i)
                 } else {
                     self.queue(
                         i,
@@ -1798,10 +1818,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 .ok_or_else(|| failure(BrowserErrorCode::Cancelled))?;
             if self.clock.now() >= pending.request.reservation_deadline {
                 self.leases[i].pause = Some(failure(BrowserErrorCode::OperationExpired));
-                self.restore_s3_refresh(i);
+                self.restore_pending(i, pending);
                 self.schedule_next(i);
                 continue;
             }
+            let admitted_at = self.clock.now();
             let admission = self
                 .authority
                 .acquisition_allowed(pending.request.acquisition)
@@ -1809,34 +1830,41 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     if pending.request.acquisition != BrowserLeaseAcquisition::FreshPerOperation {
                         return Ok(());
                     }
-                    self.scheduler.admit_rate(
-                        &Account::directory(
-                            &pending.request.directory,
-                            pending.request.binding.as_ref(),
-                            pending.request.pass,
-                        ),
-                        pending.request.scheduling_class,
-                        true,
-                        self.clock.now(),
-                    )
+                    let account = Account::directory(
+                        &pending.request.directory,
+                        pending.request.binding.as_ref(),
+                        pending.request.pass,
+                    );
+                    if self.s3_source(i) {
+                        self.scheduler.admit_s3_acquisition(
+                            &account,
+                            pending.request.scheduling_class,
+                            admitted_at,
+                        )
+                    } else {
+                        self.scheduler.admit_rate(
+                            &account,
+                            pending.request.scheduling_class,
+                            true,
+                            admitted_at,
+                        )
+                    }
                 });
             if let Err(error) = admission {
+                self.note_acquisition_wait(i, &pending, &error);
                 self.leases[i].pause = Some(error);
                 self.leases[i].next_due =
                     after(self.clock.now(), self.policy.scheduler.credential_interval);
-                if pending.request.purpose != OperationPurpose::Probe {
-                    self.leases[i].reconcile.partial(
-                        BrowserLimitReason::Requests,
-                        true,
-                        self.clock.now(),
-                    );
-                }
-                self.restore_s3_refresh(i);
+                self.leases[i].recovery_not_before = self.leases[i].next_due;
+                self.restore_pending(i, pending);
                 continue;
             }
             // A sequential continuation transfers the original Pass reservation;
             // no second full per-Pass envelope is acquired or prematurely freed.
             let payment = pending.previous_payment.take().unwrap_or(payment);
+            let credential_debit = (self.s3_source(i)
+                && pending.request.acquisition == BrowserLeaseAcquisition::FreshPerOperation)
+                .then_some(admitted_at);
             self.leases[i].running = Some(
                 Launch {
                     driver: self.driver.clone(),
@@ -1844,7 +1872,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     clock: self.clock.clone(),
                     policy: self.policy,
                     request: pending.request,
-                    work: pending.work,
+                    credential_debit,
+                    work: Arc::new(std::sync::Mutex::new(Some(pending.work))),
                     previous_payment: pending.previous_payment,
                     payment,
                     reaper: self.reaper.clone(),
@@ -1900,10 +1929,21 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         &mut self,
         i: usize,
         operation: OperationId,
+        pass: PassId,
         purpose: OperationPurpose,
         step: DriverStep,
         committed: &mut ProjectionSettlement,
     ) -> Result<(), BrowserFailure> {
+        if self.leases[i].retired_calibration(pass) {
+            return match step {
+                DriverStep::Failed(error) => {
+                    self.leases[i].pause = Some(error);
+                    Ok(())
+                }
+                DriverStep::Stopped => Ok(()),
+                _ => Err(failure(BrowserErrorCode::ContinuationInvalid)),
+            };
+        }
         if purpose == OperationPurpose::Probe {
             match step {
                 DriverStep::Failed(error) => {
@@ -2167,7 +2207,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     lease.projection.change_capability(traits.epoch);
                     lease.traits = traits;
                     lease.continuation = None;
-                    lease.s3_refresh = None;
+                    lease.retire_calibration();
                     lease.last_calibration = None;
                     lease.reconcile.capability_changed();
                 }

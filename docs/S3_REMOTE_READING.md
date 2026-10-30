@@ -276,12 +276,16 @@ presence of `PRISENA_STORAGE_BROWSER_LEGACY` overrides opt-in. Legacy discovery
 continues to retain its mounted AccessLease. No Session/Run source or default
 build selection changes.
 
-On the new path, **every finite S3 operation reacquires through the original
-Binding** (`FreshPerOperation`, owner D2), including background calibration and
-forward continuation. It never refreshes a running Slice's Generation or
-retargets it through mutable Connection settings. Only the HTTP/TLS pool is
-reused. Background acquisition does not call an unlock sheet: a locked/missing
-credential yields CredentialUnavailable and a paused Status retaining old rows.
+On the new path, D2 covers **background calibration only**: each such finite
+operation obtains a fresh lease through its original Binding
+(`FreshPerOperation`). Explicit expansion, paging and refresh keep the valid
+WP7 mounted lease (`MountedRootGeneration`); Open keeps its existing source
+admission path. Reload preserves that handoff. A genuinely new/rebound mount
+needs a separately admitted foreground acquisition. Neither path renews a
+running Slice or retargets mutable Connection settings. Background acquisition
+never opens an unlock sheet: a locked/missing credential pauses calibration as
+CredentialUnavailable with rows and forward coverage retained; the still-valid
+mount can continue explicit browsing during vault lock.
 Unlock notifications reread native vault state and wake paused interests under
 the existing shared acquisition quota. If that notification is absent, budgeted
 retry can still recover. Lock stops new acquisition only; issued material and
@@ -293,8 +297,14 @@ gesture, without revoking old Session bindings.
 AWS general-bucket refresh re-lists the current window's native key range with
 StartAfter, preserving the user's separate forward Pass/token. One refresh
 admits one logical LIST, up to the existing three attempts, and at most one
-500-entry native page, independently of UI demand. Visible work has priority;
-expanded/background interests retain scheduler fairness. Completed scope/time
+500-entry native page, independently of UI demand. Visible work has scheduling
+priority while retained queue age gives delayed expanded/background work a
+fair turn. The shared acquisition budget separately limits background to
+three of the proposed four slots per Binding minute and reserves one for
+foreground acquisition; mounted gestures consume none. Zero-authentication
+prepare failures refund the original interval. Pre-dispatch refusal retains
+the exact continuation and retry intent. Missing/failed forward Passes restart
+under can_restart budgets instead of permanently losing Next. Completed scope/time
 is disclosed through the existing `lastCalibration`; a partial response is not
 whole-directory or snapshot evidence. Unqualified compatible endpoints have
 Unknown ordering/consistency: only bounded prefix positives can refresh, with
@@ -304,7 +314,10 @@ still fails closed rather than changing object names.
 Connection-Revision-scoped EndpointHealth pauses new operations after consecutive
 endpoint/throttle failures and admits one bounded recovery probe after backoff.
 429/503 honor bounded Retry-After delay seconds or HTTP dates along with jitter;
-a delay cannot extend the frozen Slice. Authentication rejection pauses rather
+a delay cannot extend the frozen Slice. Oversized error bodies remain bounded
+and cannot erase a 429/503 classification. A final dispatch-gate refusal is not
+an endpoint failure. Shared health metadata is funded at process scope, not
+charged to the first Root after that Root retires. Authentication rejection pauses rather
 than automatically retrying. Permission recovery has a low-frequency budgeted
 recheck even without a notification. Where automatic probes are forbidden,
 Status retains the recovery action: Prisena cannot automatically know that

@@ -67,13 +67,13 @@ remain D8 proposals pending owner review.
    with Window close, while another Window remains interactive. Require no
    late rows and no new dispatch after stop. Repeat with explicit previous
    revision revocation; late completion must be refused (B23/B24).
-5. Mount S3, then lock the vault before expanding the Root. In legacy mode the
-   mounted generation still browses without another acquisition. With WP9 on
-   the opt-in path, the next finite Browser operation must pause new acquisition
-   and expose CredentialUnavailable, without a background unlock sheet.
-   Issued operations keep their original completion rule; follow the separate
-   WP9 checklist below for unlock and background calibration. Reload does not
-   bypass fresh acquisition on the new path.
+5. Mount S3, then lock the vault before expanding the Root. In both legacy
+   and the opt-in path, a valid WP7 mounted Generation must still support
+   explicit expansion/paging without another acquisition; reload preserves
+   that handoff. On the opt-in path only, subsequent background calibration
+   must pause fresh acquisition with CredentialUnavailable, without a sheet.
+   Follow the WP9 checklist below for unlock recovery. Issued operations keep
+   their original completion rule; a new/invalid mount cannot bypass acquisition.
    Separately edit Connection access and Mount scope. Keep the old projection
    marked “configuration changed”; wait without a gesture and require zero
    new HTTP/login work. The next gesture inside that Root activates only its
@@ -148,16 +148,20 @@ use a disposable general bucket in the selected AWS profile separately.
    Modify names/metadata inside the observed window. Verify bounded updates,
    stable focus/scroll/keyboard access, and honest partial/range coverage.
    Record server LIST counts with one and then multiple interested windows.
-   Expect window-scaled work, subject to the shared four-acquisitions/minute
-   quota; do not infer a freshness SLA from the proposed 30/60/120 s cadence.
+   Expect a fair window-scaled sweep: background uses at most three of the
+   four proposed Binding acquisition slots per minute, so more windows take
+   multiple quota turns. Delayed windows retain queue age; explicit mounted
+   Next remains usable after a full background turn. Repeat with 6–8 windows;
+   do not infer a freshness SLA from the proposed 30/60/120 s cadence.
    Browse forward, allow a background refresh, then advance past the cached
    native page; require the original forward traversal to continue rather than
    restarting the directory or substituting the refresh token (B16/B20).
 2. After a successful observation, lock the vault in Connections. The next
    operation requiring saved credentials must retain rows with paused
    CredentialUnavailable Status. Keep the view open through several intervals:
-   no repeated sheet and no new LIST may follow a denied acquisition. Unlock
-   explicitly through the native sheet; the unlock hint resumes eligible work
+   no repeated sheet or background LIST may follow a denied acquisition.
+   Explicit expansion/Next through the valid mounted lease remains available.
+   Unlock explicitly through the native sheet; the unlock hint resumes eligible work
    under quota without another browsing gesture. Repeat after deliberately
    suppressing a recovery notification: budgeted fallback may recover later.
    A lost hint is not proof that the service or permission has recovered (B11/B15).
