@@ -2778,3 +2778,60 @@ async fn no_cleanup_ticket_means_no_cleanup_traffic_at_all() {
 fn _exit_watch_is_send(watch: ExitWatch) -> impl Send {
     watch
 }
+
+#[tokio::test]
+async fn a_full_out_of_order_frame_and_its_owner_fit_the_reservation() {
+    let mut readdirs = 0;
+    let script: Script = Box::new(move |request, held| match request.kind {
+        wire::FXP_OPENDIR => vec![handle(request.id, b"H")],
+        wire::FXP_READDIR => {
+            readdirs += 1;
+            if readdirs == 1 {
+                held.push(request.clone());
+                Vec::new()
+            } else {
+                // A valid NAME frame of exactly 4,096 bytes plus its prefix:
+                // one short filename, ignored longname, empty attrs.
+                let mut body = 1u32.to_be_bytes().to_vec();
+                body.extend_from_slice(&1u32.to_be_bytes());
+                body.push(b'x');
+                body.extend_from_slice(&4074u32.to_be_bytes());
+                body.extend_from_slice(&vec![b'l'; 4074]);
+                body.extend_from_slice(&0u32.to_be_bytes());
+                let full = frame(wire::FXP_NAME, Some(request.id), &body);
+                assert_eq!(full.len(), 4100);
+                vec![full]
+            }
+        }
+        wire::FXP_CLOSE => vec![status(request.id, wire::FX_OK)],
+        _ => vec![status(request.id, wire::FX_FAILURE)],
+    });
+    let protocol = ProtocolLimits {
+        max_packet: 4096,
+        readahead: 2,
+        ..ProtocolLimits::PROTOTYPE
+    };
+    let (driver, _, authority) = tuned(MemTransport::new(script), protocol, |_| {}, |_| {});
+    let mut operation = begin_listing(
+        &driver,
+        &authority,
+        b"/d",
+        SliceLimits {
+            retained_bytes: 8200,
+            ..slice_limits()
+        },
+    )
+    .await;
+    let stats = operation.stats();
+    stop_after(operation.stop_handle(), Duration::from_millis(30));
+    let _ = operation.next(demand()).await;
+    let peak = stats.lock().unwrap().max_held_bytes;
+    operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await;
+    eprintln!("retained limit8200, full out-of-order frame held/reserved peak={peak}");
+    assert!(
+        peak <= 8200,
+        "a full raw reply plus its retained owner exceeds the reservation"
+    );
+}

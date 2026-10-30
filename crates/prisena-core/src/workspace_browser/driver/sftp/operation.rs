@@ -1634,11 +1634,17 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                 );
                 // Messages this allowance can pay for: each needs its call
                 // and its share of the bytes. The stream holds every byte,
-                // automatic replies included, to the ticket's allowance.
-                let messages = budget
-                    .calls
-                    .min(budget.bytes / CLEANUP_MESSAGE_BYTES)
-                    .min(3);
+                // automatic replies included, to the ticket's allowance. An
+                // allowance already past its deadline pays for nothing, so
+                // the stream stays paused rather than reopening late.
+                let messages = if Instant::now() >= budget.deadline {
+                    0
+                } else {
+                    budget
+                        .calls
+                        .min(budget.bytes / CLEANUP_MESSAGE_BYTES)
+                        .min(3)
+                };
                 if messages == 0 {
                     // Short: nothing is sent and the connection stays paused.
                     self.cleanup_short(CleanupAction::CloseOwnedChannel);

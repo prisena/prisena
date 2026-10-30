@@ -1989,4 +1989,297 @@ mod review_regressions {
             assert_eq!(authority.inner.outstanding_dispatches(), 0);
         }
     }
+    use crate::workspace_browser::contract as phase_contract;
+
+    struct PhaseProbeTransport {
+        stream: Arc<Mutex<Option<Arc<StreamShared>>>>,
+    }
+
+    impl SftpTransport for PhaseProbeTransport {
+        type Connection = RusshConnection;
+        async fn connect(
+            &self,
+            request: ConnectRequest<'_>,
+        ) -> Result<Self::Connection, ConnectFailure> {
+            let connection = RusshTransport.connect(request).await?;
+            *self.stream.lock().unwrap() = Some(Arc::clone(&connection.shared));
+            Ok(connection)
+        }
+    }
+
+    struct PhaseProbeAuthority {
+        inner: TestAuthority,
+        stream: Arc<Mutex<Option<Arc<StreamShared>>>>,
+        gap_traffic: AtomicU64,
+        handle_ticket_completed: AtomicBool,
+    }
+
+    impl OperationAuthority for PhaseProbeAuthority {
+        fn admit_request(
+            &self,
+            operation: &phase_contract::OperationSlice,
+            intent: phase_contract::RequestIntent,
+        ) -> Result<phase_contract::DispatchTicket, BrowserFailure> {
+            self.inner.admit_request(operation, intent)
+        }
+        fn complete_request(
+            &self,
+            ticket: phase_contract::DispatchTicket,
+            outcome: phase_contract::RequestOutcome,
+        ) -> phase_contract::CompletionDecision {
+            self.inner.complete_request(ticket, outcome)
+        }
+        fn admit_cleanup(
+            &self,
+            operation: OperationId,
+            action: phase_contract::CleanupAction,
+        ) -> Result<phase_contract::CleanupTicket, BrowserFailure> {
+            if action == phase_contract::CleanupAction::CloseOwnedChannel {
+                assert!(self.handle_ticket_completed.load(Ordering::SeqCst));
+                let stream = self.stream.lock().unwrap().as_ref().unwrap().clone();
+                let before = stream.traffic();
+                // Simulate the operation's thread being descheduled during
+                // the next short authority call. No new ticket exists and
+                // the preceding handle ticket was already completed.
+                std::thread::sleep(Duration::from_millis(150));
+                self.gap_traffic
+                    .store(stream.traffic() - before, Ordering::SeqCst);
+                return Err(BrowserFailure {
+                    code: crate::workspace_browser::wire::BrowserErrorCode::Limit,
+                    limiting_axis: Some(
+                        crate::workspace_browser::wire::BrowserLimitReason::ResourceCapacity,
+                    ),
+                });
+            }
+            self.inner.admit_cleanup(operation, action)
+        }
+        fn complete_cleanup(
+            &self,
+            ticket: phase_contract::CleanupTicket,
+            cost: phase_contract::WorkCost,
+        ) -> Result<(), phase_contract::TicketRefusal> {
+            if ticket.action == phase_contract::CleanupAction::CloseOwnedHandle {
+                self.handle_ticket_completed.store(true, Ordering::SeqCst);
+            }
+            self.inner.complete_cleanup(ticket, cost)
+        }
+        fn settle_operation(
+            &self,
+            operation: OperationId,
+            facts: phase_contract::SettlementFacts,
+        ) -> phase_contract::Settlement {
+            self.inner.settle_operation(operation, facts)
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn traffic_pauses_between_a_consumed_and_a_refused_cleanup_ticket() {
+        let (address, pin, server) = serve(Pinging::default()).await;
+        let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+        let stream = Arc::new(Mutex::new(None));
+        let driver = SftpDriver::new(
+            SftpDriverConfig::prototype(binding(), CapabilityEpoch(1)),
+            Loopback { address, pin },
+            PhaseProbeTransport {
+                stream: Arc::clone(&stream),
+            },
+            Arc::clone(&clock),
+        )
+        .unwrap();
+        let mut inner = TestAuthority::new(clock);
+        inner.ticket_allowance.bytes = 16_384;
+        let authority = Arc::new(PhaseProbeAuthority {
+            inner,
+            stream,
+            gap_traffic: AtomicU64::new(0),
+            handle_ticket_completed: AtomicBool::new(false),
+        });
+        let mut requested =
+            fixtures::request(1, b"/", NativeScope::Directory, fixtures::slice_limits());
+        requested.cleanup.bytes = 16_384;
+        let stop = driver.new_stop_handle(OperationId(1));
+        let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+        let mut operation = driver
+            .begin(
+                prepared.into_operation().unwrap(),
+                NamespaceWork::Enumerate(EnumerationStart::Beginning),
+                stop,
+                Arc::clone(&authority) as Arc<dyn OperationAuthority>,
+            )
+            .ok()
+            .unwrap();
+        assert!(matches!(
+            operation.next(fixtures::demand()).await,
+            DriverStep::End(_)
+        ));
+        let settlement = operation.finish(FinishReason::End).await.settlement;
+        server.await.unwrap();
+        assert_eq!(
+            authority.gap_traffic.load(Ordering::SeqCst),
+            0,
+            "traffic moved after the previous cleanup ticket was consumed, while the next ticket was not granted (and was then refused); cleanup charged={:?}; settlement cost={:?}",
+            authority.inner.cleanup_cost(),
+            settlement.facts.cost,
+        );
+    }
+
+    struct ExpiredResumeTransport {
+        expired: Arc<AtomicBool>,
+        moved: Arc<AtomicU64>,
+    }
+    struct ExpiredResumeConnection {
+        inner: RusshConnection,
+        expired: Arc<AtomicBool>,
+        moved: Arc<AtomicU64>,
+    }
+    impl SftpTransport for ExpiredResumeTransport {
+        type Connection = ExpiredResumeConnection;
+        async fn connect(
+            &self,
+            request: ConnectRequest<'_>,
+        ) -> Result<Self::Connection, ConnectFailure> {
+            Ok(ExpiredResumeConnection {
+                inner: RusshTransport.connect(request).await?,
+                expired: Arc::clone(&self.expired),
+                moved: Arc::clone(&self.moved),
+            })
+        }
+    }
+    impl SftpConnection for ExpiredResumeConnection {
+        type Pipe = RusshPipe;
+        fn observed_host_key(&self) -> Option<&ObservedHostKey> {
+            self.inner.observed_host_key()
+        }
+        async fn open_sftp(&mut self, deadline: Instant) -> Result<Self::Pipe, BrowserFailure> {
+            self.inner.open_sftp(deadline).await
+        }
+        fn source_bytes(&self) -> u64 {
+            self.inner.source_bytes()
+        }
+        fn sent_bytes(&self) -> u64 {
+            self.inner.sent_bytes()
+        }
+        fn set_input_limit(&self, limit: u64) {
+            self.inner.set_input_limit(limit);
+        }
+        fn set_traffic_limit(&self, limit: u64) {
+            self.inner.set_traffic_limit(limit);
+        }
+        fn pause(&self) -> Traffic {
+            self.inner.pause()
+        }
+        fn resume(&self) {
+            let before = self.inner.shared.traffic();
+            self.inner.resume();
+            if self.expired.load(Ordering::SeqCst) {
+                // The operation thread is descheduled immediately after
+                // opening the gate. All traffic still uses real russh/TCP.
+                std::thread::sleep(Duration::from_millis(100));
+                self.moved
+                    .store(self.inner.shared.traffic() - before, Ordering::SeqCst);
+            }
+        }
+        fn fault(&self) -> Option<BrowserFailure> {
+            self.inner.fault()
+        }
+        fn live(&self) -> LiveResources {
+            self.inner.live()
+        }
+        async fn close(self, disconnect: Option<Instant>) -> Closed {
+            self.inner.close(disconnect).await
+        }
+    }
+
+    struct TicketExpiresBeforeReturn {
+        inner: TestAuthority,
+        expired: Arc<AtomicBool>,
+    }
+    impl OperationAuthority for TicketExpiresBeforeReturn {
+        fn admit_request(
+            &self,
+            operation: &OperationSlice,
+            intent: RequestIntent,
+        ) -> Result<DispatchTicket, BrowserFailure> {
+            self.inner.admit_request(operation, intent)
+        }
+        fn complete_request(
+            &self,
+            ticket: DispatchTicket,
+            outcome: RequestOutcome,
+        ) -> CompletionDecision {
+            self.inner.complete_request(ticket, outcome)
+        }
+        fn admit_cleanup(
+            &self,
+            operation: OperationId,
+            action: CleanupAction,
+        ) -> Result<CleanupTicket, BrowserFailure> {
+            let ticket = self.inner.admit_cleanup(operation, action)?;
+            if action == CleanupAction::CloseOwnedChannel {
+                // It was valid when minted (50 ms), then the caller thread
+                // was descheduled before receiving it. The deadline is fixed.
+                std::thread::sleep(Duration::from_millis(150));
+                self.expired.store(true, Ordering::SeqCst);
+            }
+            Ok(ticket)
+        }
+        fn complete_cleanup(
+            &self,
+            ticket: CleanupTicket,
+            cost: WorkCost,
+        ) -> Result<(), TicketRefusal> {
+            self.inner.complete_cleanup(ticket, cost)
+        }
+        fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+            self.inner.settle_operation(operation, facts)
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn an_expired_cleanup_ticket_never_reopens_automatic_traffic() {
+        let (address, pin, server) = serve(Pinging::default()).await;
+        let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+        let expired = Arc::new(AtomicBool::new(false));
+        let moved = Arc::new(AtomicU64::new(0));
+        let driver = SftpDriver::new(
+            SftpDriverConfig::prototype(binding(), CapabilityEpoch(1)),
+            Loopback { address, pin },
+            ExpiredResumeTransport {
+                expired: Arc::clone(&expired),
+                moved: Arc::clone(&moved),
+            },
+            Arc::clone(&clock),
+        )
+        .unwrap();
+        let mut inner = TestAuthority::new(clock);
+        inner.ticket_allowance.bytes = 1 << 20;
+        inner.ticket_wait = Some(Duration::from_millis(50));
+        let authority = Arc::new(TicketExpiresBeforeReturn { inner, expired });
+        let mut requested =
+            fixtures::request(1, b"/", NativeScope::Directory, fixtures::slice_limits());
+        requested.cleanup.bytes = 1 << 20;
+        let stop = driver.new_stop_handle(OperationId(1));
+        let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+        let mut operation = driver
+            .begin(
+                prepared.into_operation().unwrap(),
+                NamespaceWork::Enumerate(EnumerationStart::Beginning),
+                stop,
+                Arc::clone(&authority) as Arc<dyn OperationAuthority>,
+            )
+            .ok()
+            .unwrap();
+        assert!(matches!(
+            operation.next(fixtures::demand()).await,
+            DriverStep::End(_)
+        ));
+        let settlement = operation.finish(FinishReason::End).await.settlement;
+        server.await.unwrap();
+        assert_eq!(
+            moved.load(Ordering::SeqCst),
+            0,
+            "an expired CloseOwnedChannel ticket reopened automatic SSH traffic: cost={:?}",
+            settlement.facts.cost
+        );
+    }
 }
