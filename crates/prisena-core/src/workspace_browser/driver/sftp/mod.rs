@@ -15,15 +15,20 @@
 //!   LSTAT probe batch. Replies are attributed by request id and handle
 //!   incarnation and delivered in request order; an EOF that overtakes an
 //!   earlier READDIR never ends the pass early (B06), and an overtaking reply
-//!   frees no read-ahead slot. A reply is decoded only after its decoded size
-//!   is measured and fits the retained bytes. A normal end is only
+//!   frees no read-ahead slot. Each request in flight reserves what its reply
+//!   holds once it has arrived (owner and largest payload), and a reply is
+//!   decoded only after its decoded size is measured and fits the retained
+//!   bytes. A normal end is only
 //!   `ServerReported` (OpenSSH skips entries whose lstat fails, B21).
 //! - `finish` settles, each step under its own cleanup ticket's allowance
 //!   (deadline; calls; bytes read and written together, the transport's own
 //!   automatic replies included): collect every outstanding reply, CLOSE the
 //!   handle and await its STATUS, retire the channel (EOF first), disconnect,
 //!   and join the operation's tasks. No message is sent after its deadline.
-//!   Work that has not exited stays paid (Quarantined) with the permit.
+//!   The connection is paused from the start of `finish` and between steps:
+//!   nothing moves while no ticket is live, and each ticket pays exactly for
+//!   what moved under it. Work that has not exited stays paid (Quarantined)
+//!   with the permit.
 //!
 //! One SSH connection hosts exactly this operation's browse channel and ends
 //! with it (no cross-operation reuse of authentication, design §5/SFTP §7);
@@ -353,8 +358,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpDriver<S, T> {
             // One connection may not outlive russh's one-hour rekey (R4).
             return Err(limit(BrowserLimitReason::Deadline));
         }
-        if limits.retained_bytes
-            < config.protocol.inflight_reply_bytes() / u64::from(config.protocol.readahead)
+        if limits.retained_bytes < operation::reply_reservation(&config.protocol)
             || limits.source_bytes < operation::minimum_source_bytes(&config.protocol)
         {
             // Not even one reply (or the establishment) would fit: refused

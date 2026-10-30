@@ -65,13 +65,16 @@ published on 2026-10-25. russh's defaults pull in `aws-lc-rs`, `flate2` and
 7. Input, memory and cleanup bounds: the SSH stream never reads past its
    allowance (handshake 64 KiB, then the outstanding replies' reservations
    plus a 64 KiB control allowance within the Slice's source bytes); more
-   input ends the connection as ProtocolInput. A reply is decoded only after
-   its decoded size is measured and fits the Slice's retained bytes. In
-   cleanup the stream holds every byte read and written together, the
-   transport's own automatic replies included, to each ticket's bytes within
-   the Slice's cleanup allowance; no cleanup message is sent after its
-   ticket's deadline; past a bound the connection ends at once and nothing
-   more is sent on it. Work that has not exited stays paid.
+   input ends the connection as ProtocolInput. Each request in flight
+   reserves, in the Slice's retained bytes, what its reply holds once it has
+   arrived, and a reply is decoded only after its decoded size is measured
+   and fits. In cleanup the stream holds every byte read and written
+   together, the transport's own automatic replies included, to each
+   ticket's bytes within the Slice's cleanup allowance, and is paused while
+   no ticket is live (from the start of cleanup and between tickets); no
+   cleanup message is sent after its ticket's deadline; past a bound the
+   connection ends at once and nothing more is sent on it. Work that has not
+   exited stays paid.
 8. russh R1–R7 are handled in the Driver (the
    [verification record](../research/storage-browser-sftp-driver-verification-20261029.md)
    keeps the source locations and upstream drafts):

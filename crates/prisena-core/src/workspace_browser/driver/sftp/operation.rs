@@ -56,7 +56,7 @@ use super::account::{
 };
 use super::credential::SftpGrant;
 use super::engine::{Engine, EngineError, EngineStats, HandleRef, Op, Reply, Retired};
-use super::transport::{ConnectRequest, REKEY_SAFE_BYTES, SftpConnection, SftpTransport};
+use super::transport::{ConnectRequest, REKEY_SAFE_BYTES, SftpConnection, SftpTransport, Traffic};
 use super::trust::HostKeyDecision;
 use super::wire::{self, Attrs, ProtocolLimits};
 use super::{
@@ -89,6 +89,15 @@ const CLEANUP_MESSAGE_BYTES: u64 = 512;
 pub(super) fn input_credit(protocol: &ProtocolLimits) -> u64 {
     let reply = u64::from(protocol.max_packet) + 4;
     reply + reply / 8
+}
+
+/// Retained bytes reserved for one request's reply: the most that reply can
+/// hold once it has arrived, measured as an arrived reply is held (its
+/// `Arrived` owner and a payload no larger than the largest accepted frame).
+/// Reservation and holding share this one measure, so a full reply arriving
+/// out of order never holds more than was reserved for it.
+pub(super) fn reply_reservation(protocol: &ProtocolLimits) -> u64 {
+    size_of::<Arrived>() as u64 + u64::from(protocol.max_packet) + 4
 }
 
 /// The least Slice source bytes one useful pass needs: the establishment,
@@ -283,6 +292,9 @@ struct Arrived {
 }
 
 impl Arrived {
+    /// What this reply holds: its owner and its payload's capacity. Never
+    /// more than [`reply_reservation`]: the engine refuses a frame longer
+    /// than the largest accepted packet, and the payload is a part of it.
     fn held(&self) -> u64 {
         (size_of::<Self>() + self.reply.payload.capacity()) as u64
     }
@@ -375,26 +387,6 @@ impl CleanupLedger {
         self.calls = self.calls.saturating_sub(calls);
         self.bytes = self.bytes.saturating_sub(bytes);
         self.tasks = self.tasks.saturating_sub(tasks);
-    }
-}
-
-/// Network bytes a connection moved, for measuring one cleanup action.
-#[derive(Clone, Copy, Debug, Default)]
-struct Traffic {
-    sent: u64,
-    received: u64,
-}
-
-impl Traffic {
-    fn since(self, start: Self) -> Self {
-        Self {
-            sent: self.sent.saturating_sub(start.sent),
-            received: self.received.saturating_sub(start.received),
-        }
-    }
-
-    fn total(self) -> u64 {
-        self.sent.saturating_add(self.received)
     }
 }
 
@@ -514,7 +506,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
     }
 
     fn reply_budget(&self) -> u64 {
-        u64::from(self.shared.config.protocol.max_packet) + 4
+        reply_reservation(&self.shared.config.protocol)
     }
 
     fn input_credit(&self) -> u64 {
@@ -582,11 +574,12 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         }
     }
 
-    /// One cleanup step's hard bound: from `mark` (where the previous step,
-    /// or cleanup itself, began) the connection may move at most `bytes`
-    /// read and written together, the transport's automatic replies
-    /// included; past it the connection ends at once. The drain may read
-    /// only what outstanding replies and control traffic need.
+    /// One cleanup step's hard bound, opened only once its ticket is
+    /// admitted: from `mark` (where the previous step, or cleanup itself,
+    /// ended) the connection may move at most `bytes` read and written
+    /// together, the transport's automatic replies included; past it the
+    /// connection ends at once. The drain may read only what outstanding
+    /// replies and control traffic need.
     fn bound_cleanup(&self, mark: Traffic, bytes: u64, drain: bool) {
         if let Some(connection) = &self.connection {
             connection.set_traffic_limit(mark.total().saturating_add(bytes));
@@ -599,15 +592,20 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                 u64::MAX
             };
             connection.set_input_limit(input);
+            // Only now, under this ticket's bounds, may traffic move again.
+            connection.resume();
         }
     }
 
-    /// No cleanup authority: nothing more may move; the connection ends at
-    /// the first byte either way.
-    fn freeze_traffic(&self, mark: Traffic) {
-        if let Some(connection) = &self.connection {
-            connection.set_traffic_limit(mark.total());
-        }
+    /// Stop the connection's traffic and return its exact count. Cleanup
+    /// pauses before its first ticket and at the end of every step, so
+    /// nothing moves while no ticket is live (between tickets, or after a
+    /// refusal or a short allowance) and each ticket pays exactly for what
+    /// moved under it.
+    fn pause_traffic(&self) -> Traffic {
+        self.connection
+            .as_ref()
+            .map_or(Traffic::default(), |connection| connection.pause())
     }
 
     /// The connection already ended at a bound (input or cleanup traffic)
@@ -617,15 +615,6 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         self.connection
             .as_ref()
             .is_some_and(|connection| connection.fault().is_some())
-    }
-
-    fn traffic(&self) -> Traffic {
-        self.connection
-            .as_ref()
-            .map_or(Traffic::default(), |connection| Traffic {
-                sent: connection.sent_bytes(),
-                received: connection.source_bytes(),
-            })
     }
 
     fn engine_failure(&self, error: &EngineError) -> BrowserFailure {
@@ -946,14 +935,16 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                 lock(&self.stats).eof_before_earlier_reply += 1;
             }
         }
-        self.arrived.insert(
-            inflight.seq,
-            Arrived {
-                reply,
-                decision,
-                kind: inflight.kind,
-            },
-        );
+        let arrived = Arrived {
+            reply,
+            decision,
+            kind: inflight.kind,
+        };
+        // It takes over its request's reservation and never holds more.
+        if arrived.held() > self.reply_budget() {
+            return Err(protocol_input());
+        }
+        self.arrived.insert(inflight.seq, arrived);
         // Memory peaks with the reply held; what stays out of order is what
         // remains after delivering every reply that is now in order.
         self.note_peak();
@@ -994,6 +985,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
     fn deliver_in_order(&mut self) {
         while let Some(arrived) = self.arrived.remove(&self.deliver_seq) {
             self.deliver_seq += 1;
+            let held = arrived.held();
             let evidence = match arrived.decision {
                 Decision::Observed(evidence) => evidence,
                 Decision::Refused(failure) => {
@@ -1004,12 +996,13 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             };
             match arrived.kind {
                 InFlightKind::Probe(index) => self.deliver_probe(index, &arrived.reply, evidence),
-                _ => self.deliver_listing(&arrived.reply, evidence),
+                _ => self.deliver_listing(&arrived.reply, held, evidence),
             }
         }
     }
 
-    fn deliver_listing(&mut self, reply: &Reply, evidence: ObservationEvidence) {
+    /// `held` is what the reply holds as it arrived ([`Arrived::held`]).
+    fn deliver_listing(&mut self, reply: &Reply, held: u64, evidence: ObservationEvidence) {
         if self.failure.is_some() {
             // The pass already ends: nothing more is decoded.
             return;
@@ -1040,14 +1033,12 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                     return;
                 }
                 // Everything held while it decodes: what the operation holds,
-                // this raw reply, its decoded entries and a full reply for
-                // every request still in flight. Refused before allocating.
+                // this raw reply (as it was held on arrival), its decoded
+                // entries and a reservation for every request still in
+                // flight. Refused before allocating.
                 let decoded = (size_of::<ReadyReply>() + count * size_of::<NativeEntry>()) as u64
                     + name_bytes;
-                let peak = self.held_bytes()
-                    + reply.payload.capacity() as u64
-                    + decoded
-                    + self.reserved_reply_bytes();
+                let peak = self.held_bytes() + held + decoded + self.reserved_reply_bytes();
                 if peak > self.slice.limits.retained_bytes {
                     self.failure.get_or_insert(limit(BrowserLimitReason::Bytes));
                     return;
@@ -1448,9 +1439,10 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
     /// Collect every dispatched reply (`ConsumeFinalControlReply`; each
     /// ticket completes with its fixed cost plus the late bytes), then CLOSE
     /// the handle and await its STATUS (`CloseOwnedHandle`), each within its
-    /// own ticket's allowance. `mark` is where this step's traffic begins
-    /// (the end of the previous one): bytes moved between steps count
-    /// against the next step's allowance.
+    /// own ticket's allowance. The connection is paused between steps:
+    /// `mark` is its exact count where the previous step (or cleanup itself)
+    /// ended, a step opens its bound only once its ticket is admitted, and
+    /// pauses again for its final count before the ticket completes.
     async fn settle_protocol(
         &mut self,
         ledger: &mut CleanupLedger,
@@ -1517,7 +1509,9 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                             self.handle = Some(handle);
                         }
                     }
-                    let now = self.traffic();
+                    // Paused before the ticket completes: nothing moves
+                    // until the next ticket is admitted.
+                    let now = self.pause_traffic();
                     let used = now.since(*mark);
                     *mark = now;
                     // The ticket carries what the drain moved beyond the late
@@ -1531,10 +1525,8 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                     ledger.spend(0, used.total(), 0);
                     add_cost(cleanup, &ticket_cost);
                 }
-                Err(_) => {
-                    self.cleanup_refused(CleanupAction::ConsumeFinalControlReply);
-                    self.freeze_traffic(*mark);
-                }
+                // Refused: the connection stays paused.
+                Err(_) => self.cleanup_refused(CleanupAction::ConsumeFinalControlReply),
             }
         }
         let Some(handle) = self.handle else {
@@ -1580,10 +1572,10 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                         }
                     }
                 } else {
+                    // Short: nothing is sent and the connection stays paused.
                     self.cleanup_short(CleanupAction::CloseOwnedHandle);
-                    self.freeze_traffic(*mark);
                 }
-                let now = self.traffic();
+                let now = self.pause_traffic();
                 let used = now.since(*mark);
                 *mark = now;
                 close.cleanup_bytes = used.sent;
@@ -1592,10 +1584,8 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                 ledger.spend(close.cleanup_calls, used.total(), 0);
                 add_cost(cleanup, &close);
             }
-            Err(_) => {
-                self.cleanup_refused(CleanupAction::CloseOwnedHandle);
-                self.freeze_traffic(*mark);
-            }
+            // Refused: the connection stays paused.
+            Err(_) => self.cleanup_refused(CleanupAction::CloseOwnedHandle),
         }
     }
 
@@ -1626,8 +1616,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         let mut charged = None;
         let admitted = if self.connection_ended() {
             // Nothing can be sent on it: no retirement message, no
-            // DISCONNECT, so no ticket either; nothing more may move.
-            self.freeze_traffic(*mark);
+            // DISCONNECT, so no ticket either; it stays paused until killed.
             None
         } else {
             Some(
@@ -1651,8 +1640,8 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                     .min(budget.bytes / CLEANUP_MESSAGE_BYTES)
                     .min(3);
                 if messages == 0 {
+                    // Short: nothing is sent and the connection stays paused.
                     self.cleanup_short(CleanupAction::CloseOwnedChannel);
-                    self.freeze_traffic(*mark);
                 } else {
                     self.bound_cleanup(*mark, budget.bytes, false);
                 }
@@ -1681,9 +1670,9 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                 }
                 charged = Some((ticket, used_messages));
             }
+            // Refused: the connection stays paused until killed.
             Some(Err(_)) => {
                 self.cleanup_refused(CleanupAction::CloseOwnedChannel);
-                self.freeze_traffic(*mark);
                 drop(engine);
             }
         }
@@ -1691,6 +1680,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         let Some(connection) = self.connection.take() else {
             return (None, 0);
         };
+        // `close` pauses before it kills the socket: these counts are final.
         let closed = connection.close(disconnect).await;
         let now = Traffic {
             sent: closed.bytes_out,
@@ -1708,6 +1698,17 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             let _ = self.authority.complete_cleanup(ticket, channel);
             ledger.spend(calls, used.total(), 0);
             add_cost(cleanup, &channel);
+        } else if used.total() > 0 {
+            // Without a live ticket the connection was paused, so nothing
+            // should have moved; whatever did is still cleanup cost, settled
+            // with the operation rather than dropped.
+            let unticketed = WorkCost {
+                cleanup_bytes: used.sent,
+                late_bytes: used.received,
+                ..WorkCost::default()
+            };
+            ledger.spend(0, used.total(), 0);
+            add_cost(cleanup, &unticketed);
         }
         (closed.unexited, closed.bytes_in)
     }
@@ -1789,8 +1790,9 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceOperation for SftpOperatio
         let mut ledger = CleanupLedger::new(&self.slice.cleanup, &*clock);
         let mut cleanup = WorkCost::default();
         // Every byte from here on, read or written, belongs to a cleanup step
-        // and counts against its ticket and the Slice's cleanup allowance.
-        let mut mark = self.traffic();
+        // and counts against its ticket and the Slice's cleanup allowance:
+        // the connection is paused until the first ticket is admitted.
+        let mut mark = self.pause_traffic();
         self.settle_protocol(&mut ledger, &mut cleanup, &mut mark)
             .await;
 

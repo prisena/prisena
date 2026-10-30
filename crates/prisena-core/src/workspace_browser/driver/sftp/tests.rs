@@ -20,7 +20,9 @@ use super::account::{ExitGuard, ExitWatch, exit_pair};
 use super::credential::tests::{binding, generated_key, synthetic_rsa_key};
 use super::credential::{SftpEndpoint, SftpSecret};
 use super::engine::{Pipe, PipeError, PipeEvent};
-use super::transport::{Closed, ConnectFailure, ConnectRequest, SftpConnection, SftpTransport};
+use super::transport::{
+    Closed, ConnectFailure, ConnectRequest, SftpConnection, SftpTransport, Traffic,
+};
 use super::trust::{self, HostKeyDecision, HostKeyPin, ObservedHostKey};
 use super::wire;
 use super::*;
@@ -416,6 +418,11 @@ pub(super) struct MemWire {
     pub traffic_limit: AtomicU64,
     pub exhausted: AtomicBool,
     pub killed: AtomicBool,
+    /// Paused by the Driver (cleanup between tickets).
+    pub paused: AtomicBool,
+    /// Bytes the Driver moved while it had paused the wire: a real paused
+    /// stream would not move them, so every test expects zero.
+    pub moved_while_paused: AtomicU64,
 }
 
 impl MemWire {
@@ -428,6 +435,8 @@ impl MemWire {
             traffic_limit: AtomicU64::new(u64::MAX),
             exhausted: AtomicBool::new(false),
             killed: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
+            moved_while_paused: AtomicU64::new(0),
         }
     }
 
@@ -449,6 +458,9 @@ impl MemWire {
     /// Whether `length` more bytes fit both bounds (`read` for input);
     /// otherwise the wire ends, as a killed stream does, moving nothing.
     fn admit(&self, length: u64, read: bool) -> bool {
+        if self.paused.load(Ordering::SeqCst) {
+            self.moved_while_paused.fetch_add(length, Ordering::SeqCst);
+        }
         let input = !read
             || self.bytes_in.load(Ordering::SeqCst) + length
                 <= self.input_limit.load(Ordering::SeqCst);
@@ -803,6 +815,18 @@ impl SftpConnection for MemConnection {
         self.wire.traffic_limit.store(limit, Ordering::SeqCst);
     }
 
+    fn pause(&self) -> Traffic {
+        self.wire.paused.store(true, Ordering::SeqCst);
+        Traffic {
+            sent: self.wire.bytes_out.load(Ordering::SeqCst),
+            received: self.wire.bytes_in.load(Ordering::SeqCst),
+        }
+    }
+
+    fn resume(&self) {
+        self.wire.paused.store(false, Ordering::SeqCst);
+    }
+
     fn fault(&self) -> Option<BrowserFailure> {
         self.wire
             .exhausted
@@ -818,6 +842,13 @@ impl SftpConnection for MemConnection {
     }
 
     async fn close(mut self, disconnect: Option<Instant>) -> Closed {
+        // Every in-memory test: nothing moved while no cleanup ticket was
+        // live (a real paused stream would not have moved it).
+        assert_eq!(
+            self.wire.moved_while_paused.load(Ordering::SeqCst),
+            0,
+            "the Driver moved traffic while the connection was paused"
+        );
         // As the russh connection: DISCONNECT only before its deadline, and
         // only within the wire's bounds.
         let sent = disconnect.is_some_and(|by| Instant::now() < by)
@@ -2158,8 +2189,8 @@ fn stop_after(stop: SftpStop, wait: Duration) {
 #[tokio::test]
 async fn overtaking_replies_never_widen_the_read_ahead_window() {
     // P0-1: the server holds the first READDIR and answers every later one
-    // at once. Read-ahead 2 under an 8,200-byte retained bound (two 4,100-byte
-    // reply budgets): an overtaking reply keeps its slot and its bytes count,
+    // at once. Read-ahead 2 under a retained bound of exactly two reply
+    // reservations: an overtaking reply keeps its slot and its bytes count,
     // so exactly two READDIRs are sent and the Driver waits for the first,
     // instead of accumulating dozens of out-of-order replies.
     let mut readdirs = 0;
@@ -2184,8 +2215,9 @@ async fn overtaking_replies_never_widen_the_read_ahead_window() {
         ..ProtocolLimits::PROTOTYPE
     };
     let (driver, handles, authority) = tuned(MemTransport::new(script), protocol, |_| {}, |_| {});
+    let retained = 2 * operation::reply_reservation(&protocol);
     let limits = SliceLimits {
-        retained_bytes: 8_200,
+        retained_bytes: retained,
         ..slice_limits()
     };
     let mut operation = begin_listing(&driver, &authority, b"/d", limits).await;
@@ -2205,8 +2237,8 @@ async fn overtaking_replies_never_widen_the_read_ahead_window() {
         assert_eq!(stats.max_window, 2);
         assert_eq!(stats.max_out_of_order, 1, "one overtaking reply, held");
         assert!(
-            stats.max_held_bytes <= 8_200,
-            "held and reserved bytes stay within the Slice: {}",
+            stats.max_held_bytes <= retained,
+            "held and reserved bytes stay within the Slice: {} > {retained}",
             stats.max_held_bytes
         );
         assert_eq!(
@@ -2228,6 +2260,84 @@ async fn overtaking_replies_never_widen_the_read_ahead_window() {
         &handles.transport.channel_log(),
         &stats,
     );
+}
+
+#[tokio::test]
+async fn a_full_reply_arriving_out_of_order_holds_no_more_than_its_reservation() {
+    // Re-review 3 (P1): the first READDIR is held; every later one is
+    // answered with a NAME frame of the largest accepted size (4,096-byte
+    // packet), which overtakes it. Its reservation is what it holds once it
+    // has arrived (owner and payload), so held plus reserved never passes
+    // the retained bound: under 8,200 bytes (two raw frames but less than two
+    // reservations) only one READDIR is in flight; under exactly two
+    // reservations the full frame overtakes and still fits.
+    let protocol = ProtocolLimits {
+        max_packet: 4096,
+        readahead: 2,
+        ..ProtocolLimits::PROTOTYPE
+    };
+    let reservation = operation::reply_reservation(&protocol);
+    for (retained, window) in [(8_200, 1), (2 * reservation, 2)] {
+        let mut readdirs = 0;
+        let script: Script = Box::new(move |request, held| match request.kind {
+            wire::FXP_OPENDIR => vec![handle(request.id, b"H")],
+            wire::FXP_READDIR => {
+                readdirs += 1;
+                if readdirs == 1 {
+                    held.push(request.clone());
+                    return Vec::new();
+                }
+                // One short name, a long name filling the packet, no attrs.
+                let mut body = 1u32.to_be_bytes().to_vec();
+                body.extend_from_slice(&1u32.to_be_bytes());
+                body.push(b'x');
+                body.extend_from_slice(&4074u32.to_be_bytes());
+                body.extend_from_slice(&[b'l'; 4074]);
+                body.extend_from_slice(&0u32.to_be_bytes());
+                let full = frame(wire::FXP_NAME, Some(request.id), &body);
+                assert_eq!(full.len(), 4100, "the largest accepted frame");
+                vec![full]
+            }
+            wire::FXP_CLOSE => vec![status(request.id, wire::FX_OK)],
+            _ => vec![status(request.id, wire::FX_FAILURE)],
+        });
+        let (driver, handles, authority) =
+            tuned(MemTransport::new(script), protocol, |_| {}, |_| {});
+        let limits = SliceLimits {
+            retained_bytes: retained,
+            ..slice_limits()
+        };
+        let mut operation = begin_listing(&driver, &authority, b"/d", limits).await;
+        let stats = operation.stats();
+        stop_after(operation.stop_handle(), Duration::from_millis(100));
+        assert!(matches!(
+            operation.next(demand()).await,
+            DriverStep::Stopped
+        ));
+        {
+            let stats = stats.lock().unwrap();
+            assert!(
+                stats.max_held_bytes <= retained,
+                "{retained}: held and reserved {} bytes",
+                stats.max_held_bytes
+            );
+            assert_eq!(stats.max_window, window, "{retained}");
+            assert_eq!(stats.max_out_of_order as u64, window - 1, "{retained}");
+        }
+        let settlement = operation
+            .finish(FinishReason::Stopped(StopReason::Cancelled))
+            .await
+            .settlement;
+        assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+        assert_eq!(authority.outstanding_dispatches(), 0);
+        let stats = stats.lock().unwrap().clone();
+        assert_exact_costs(
+            &settlement,
+            &authority,
+            &handles.transport.channel_log(),
+            &stats,
+        );
+    }
 }
 
 #[tokio::test]

@@ -1702,9 +1702,10 @@ decrypts a key on a task that stays paid until it ends, authenticates, and
 browses on one channel. Replies are attributed by request id and local handle
 incarnation and delivered in request order. Read-ahead is a window of request
 sequence numbers: an overtaking reply frees no slot, and out-of-order replies,
-decoded entries and delivered batches count against the Slice's retained bytes
-with a full reply budget per outstanding request; a reply is decoded only after
-its decoded size is measured and fits. An EOF ends a pass only after every
+decoded entries and delivered batches count against the Slice's retained bytes,
+and each outstanding request reserves what its reply holds once it has arrived;
+a reply is decoded only after its decoded size is measured and fits. An EOF ends
+a pass only after every
 earlier reply (B06) and is ServerReported, never Qualified (B21). LSTAT probes
 are PathResolvable; NO_SUCH_FILE is an ambiguous Indeterminate, never absence
 (B22). The SSH stream never reads past its input allowance (handshake 64 KiB,
@@ -1715,10 +1716,11 @@ awaits STATUS, retires the channel EOF-first, disconnects and joins the
 operation's tasks, each step under its cleanup ticket's deadline (no message
 after it), calls and bytes within the Slice's cleanup allowance; the stream holds
 cleanup's reads and writes together, russh's automatic replies included, to that
-allowance. Short of allowance, or once a bound has ended it, the connection ends
-locally with nothing more sent, and work that has not exited stays paid with the
-connection permit. No continuation crosses a Slice (RestartOnly). Limits are
-prototype values pending D8. Evidence, the russh
+allowance, and is paused while no ticket is live (from the start of `finish` and
+between tickets). Short of allowance, or once a bound has ended it, the
+connection ends locally with nothing more sent, and work that has not exited
+stays paid with the connection permit. No continuation crosses a Slice
+(RestartOnly). Limits are prototype values pending D8. Evidence, the russh
 issue list and the harness: [WP10a verification](research/storage-browser-sftp-driver-verification-20261029.md).
 
 ### FTP

@@ -178,10 +178,39 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Network bytes a connection moved (cumulative), for measuring one cleanup
+/// action.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Traffic {
+    pub(crate) sent: u64,
+    pub(crate) received: u64,
+}
+
+impl Traffic {
+    pub(crate) fn since(self, start: Self) -> Self {
+        Self {
+            sent: self.sent.saturating_sub(start.sent),
+            received: self.received.saturating_sub(start.received),
+        }
+    }
+
+    pub(crate) fn total(self) -> u64 {
+        self.sent.saturating_add(self.received)
+    }
+}
+
 /// Shared between a [`TrackedStream`] and its connection.
 pub(super) struct StreamShared {
     killed: AtomicBool,
     wakers: Mutex<[Option<Waker>; 2]>,
+    /// While set, nothing moves: reads and writes wait (Pending) for
+    /// `resume`. Cleanup pauses the stream between tickets, so no byte moves
+    /// while no ticket is live and each ticket pays for exactly what moved
+    /// under it.
+    paused: AtomicBool,
+    /// Held by every read and write while it checks the bounds, moves and
+    /// counts bytes, so `pause` returns only once none is in progress.
+    io: Mutex<()>,
     bytes_in: AtomicU64,
     bytes_out: AtomicU64,
     /// Cumulative bound on `bytes_in`, set by the owner before each phase
@@ -205,6 +234,8 @@ impl StreamShared {
         Self {
             killed: AtomicBool::new(false),
             wakers: Mutex::new([None, None]),
+            paused: AtomicBool::new(false),
+            io: Mutex::new(()),
             bytes_in: AtomicU64::new(0),
             bytes_out: AtomicU64::new(0),
             input_limit: AtomicU64::new(input_limit),
@@ -277,6 +308,30 @@ impl StreamShared {
         self.exhausted.load(Ordering::SeqCst)
     }
 
+    /// Stop all movement without ending the stream. Returns, once no read or
+    /// write is in progress, the bytes moved so far: they stay final until
+    /// `resume` (or the stream's end).
+    pub(super) fn pause(&self) -> Traffic {
+        self.paused.store(true, Ordering::SeqCst);
+        // A read or write that began before the flag finishes (and counts)
+        // first; every later one sees the flag and waits.
+        drop(lock(&self.io));
+        Traffic {
+            sent: self.bytes_out(),
+            received: self.bytes_in(),
+        }
+    }
+
+    /// Let reads and writes move again, under the bounds set before.
+    pub(super) fn resume(&self) {
+        self.paused.store(false, Ordering::SeqCst);
+        self.wake_all();
+    }
+
+    fn paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+
     /// Bytes a read may still take under both bounds.
     fn read_room(&self) -> u64 {
         let input = self
@@ -312,16 +367,20 @@ impl AsyncRead for TrackedStream {
     /// Reads at most what both bounds still allow. At a bound it only peeks:
     /// a waiting byte means the peer sent more than was granted, so the
     /// stream is killed (the session ends) and the owner reports it; nothing
-    /// past a bound is ever consumed.
+    /// past a bound is ever consumed. While paused it waits.
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
+        let _io = lock(&this.shared.io);
         this.shared.register(READ, cx.waker());
         if this.shared.killed() {
             return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
+        }
+        if this.shared.paused() {
+            return Poll::Pending;
         }
         let allowed = this.shared.read_room();
         if allowed == 0 {
@@ -366,15 +425,20 @@ impl AsyncWrite for TrackedStream {
     /// Writes only while the traffic bound has room for the whole buffer;
     /// otherwise the stream is killed instead (cleanup ends locally), so no
     /// write, the Driver's or russh's own, passes the cleanup allowance.
+    /// While paused it waits.
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         data: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
+        let _io = lock(&this.shared.io);
         this.shared.register(WRITE, cx.waker());
         if this.shared.killed() {
             return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
+        }
+        if this.shared.paused() {
+            return Poll::Pending;
         }
         if data.len() as u64 > this.shared.write_room() {
             this.shared.exhaust();
@@ -647,6 +711,12 @@ pub(crate) trait SftpConnection: Send + 'static {
     /// it covers the transport's own automatic traffic as well, and reaching
     /// it with more to move ends the connection at once.
     fn set_traffic_limit(&self, limit: u64);
+    /// Stop all traffic without ending the connection: reads and writes, the
+    /// Driver's and the transport's own, wait until `resume`. Returns, once
+    /// nothing is in progress, the bytes moved so far (final until then).
+    fn pause(&self) -> Traffic;
+    /// Let traffic move again under the bounds set before.
+    fn resume(&self);
     /// A transport-level cause for a channel end (input past its allowance,
     /// a refused rekey).
     fn fault(&self) -> Option<BrowserFailure>;
@@ -1103,6 +1173,14 @@ impl SftpConnection for RusshConnection {
         self.shared.set_traffic_limit(limit);
     }
 
+    fn pause(&self) -> Traffic {
+        self.shared.pause()
+    }
+
+    fn resume(&self) {
+        self.shared.resume();
+    }
+
     fn fault(&self) -> Option<BrowserFailure> {
         if self.shared.exhausted() {
             Some(protocol_input())
@@ -1128,11 +1206,13 @@ impl SftpConnection for RusshConnection {
                 let _ = timeout_at(by, &mut handle).await;
             }
         }
+        // Final counts: nothing moves once paused, then the socket is killed.
+        let moved = self.shared.pause();
         let unexited = abort_session(handle, &self.shared, &self.watch);
         Closed {
             unexited,
-            bytes_in: self.shared.bytes_in(),
-            bytes_out: self.shared.bytes_out(),
+            bytes_in: moved.received,
+            bytes_out: moved.sent,
         }
     }
 }
@@ -1211,6 +1291,53 @@ mod tests {
         );
         drop(stream);
         assert!(watch.exited());
+    }
+
+    #[tokio::test]
+    async fn a_paused_stream_moves_nothing_until_resumed() {
+        // Cleanup pauses the stream between tickets: waiting input is not
+        // read and nothing is written (no error, nothing killed) until it
+        // resumes, and the count `pause` returns stays final meanwhile.
+        let address = flood(Vec::new(), vec![7u8; 1024], Some(64 * 1024)).await;
+        let inner = TcpStream::connect(address).await.unwrap();
+        let shared = Arc::new(StreamShared::new(u64::MAX));
+        let (_watch, guard) = exit_pair(LiveResources::default());
+        let mut stream = TrackedStream {
+            inner,
+            shared: Arc::clone(&shared),
+            _exit: guard,
+        };
+        let mut buffer = vec![0u8; 4096];
+        let read = stream.read(&mut buffer).await.unwrap() as u64;
+        assert!(read > 0);
+        let paused = shared.pause();
+        assert_eq!(
+            paused,
+            Traffic {
+                sent: 0,
+                received: read
+            }
+        );
+        let wait = Duration::from_millis(100);
+        assert!(
+            tokio::time::timeout(wait, stream.read(&mut buffer))
+                .await
+                .is_err(),
+            "a read waits while paused"
+        );
+        assert!(
+            tokio::time::timeout(wait, stream.write(b"ping"))
+                .await
+                .is_err(),
+            "a write waits while paused"
+        );
+        assert_eq!(shared.pause(), paused, "nothing moved");
+        assert!(!shared.exhausted());
+        shared.resume();
+        assert!(stream.read(&mut buffer).await.unwrap() > 0);
+        assert_eq!(stream.write(b"ping").await.unwrap(), 4);
+        let resumed = shared.pause();
+        assert!(resumed.received > paused.received && resumed.sent == 4);
     }
 
     /// One unencrypted SSH packet (before NEWKEYS: no MAC, block size 8).
@@ -1317,8 +1444,10 @@ mod tests {
 }
 
 /// Review regressions over a real russh server on a local TCP port (no
-/// container): a queued key decryption cut off by its connect budget, and
-/// the cleanup traffic bound against russh's automatic replies.
+/// container): a queued key decryption cut off by its connect budget, the
+/// cleanup traffic bound against russh's automatic replies, and the pause
+/// between cleanup tickets. The server's traffic starts only once the SFTP
+/// channel is in use, so nothing depends on scheduling.
 #[cfg(test)]
 mod review_regressions {
     use std::net::Ipv4Addr;
@@ -1338,9 +1467,11 @@ mod review_regressions {
     };
     use super::*;
     use crate::workspace_browser::contract::{
-        BindingRevision, CapabilityEpoch, DriverStep, EnumerationStart, FinishReason,
-        NamespaceDriver, NamespaceOperation, NamespaceWork, NativeScope, OperationAuthority,
-        OperationId, RetainedOwnership,
+        BindingRevision, CapabilityEpoch, CleanupAction, CleanupTicket, CompletionDecision,
+        DispatchTicket, DriverStep, EnumerationStart, FinishReason, NamespaceDriver,
+        NamespaceOperation, NamespaceWork, NativeScope, OperationAuthority, OperationId,
+        OperationSlice, RequestIntent, RequestOutcome, RetainedOwnership, Settlement,
+        SettlementFacts, TicketRefusal, WorkCost,
     };
 
     /// Rejects every authentication and channel (russh's defaults).
@@ -1352,11 +1483,32 @@ mod review_regressions {
 
     /// Accepts a password and the `sftp` subsystem, answers OPENDIR with a
     /// handle, READDIR with EOF and CLOSE with OK, and never closes the
-    /// channel on EOF; its server config sends a keepalive every millisecond,
-    /// which russh's client answers on its own.
+    /// channel on EOF. From the SFTP CLOSE request or the client's EOF on
+    /// (cleanup only: never while the client authenticates, where russh's
+    /// client rejects any other message), it keeps opening session channels
+    /// towards the client, which russh's client refuses on its own
+    /// (CHANNEL_OPEN_FAILURE): automatic traffic both ways for as long as the
+    /// client reads.
     #[derive(Default)]
     struct Pinging {
         channels: Vec<russh::Channel<russh::server::Msg>>,
+        pinging: bool,
+    }
+
+    impl Pinging {
+        fn start_pinging(&mut self, session: &russh::server::Session) {
+            if std::mem::replace(&mut self.pinging, true) {
+                return;
+            }
+            let handle = session.handle();
+            tokio::spawn(async move {
+                // Each open waits for the client's refusal; the loop ends
+                // with the session.
+                while let Err(russh::Error::ChannelOpenFailure(_)) =
+                    handle.channel_open_session().await
+                {}
+            });
+        }
     }
 
     impl russh::server::Handler for Pinging {
@@ -1417,17 +1569,31 @@ mod review_regressions {
                         _ => fixtures::status(id, wire::FX_FAILURE),
                     };
                     session.data(channel, response)?;
+                    if kind == wire::FXP_CLOSE {
+                        self.start_pinging(session);
+                    }
                 }
                 offset += 4 + length;
             }
             Ok(())
         }
+
+        async fn channel_eof(
+            &mut self,
+            _: russh::ChannelId,
+            session: &mut russh::server::Session,
+        ) -> Result<(), Self::Error> {
+            self.start_pinging(session);
+            Ok(())
+        }
     }
 
     /// One russh server connection on 127.0.0.1 and the pin of its host key.
+    /// No keepalive: a server keepalive would race the client's
+    /// authentication (russh's client rejects it there), so test traffic
+    /// starts from the handler, after the SFTP channel is in use.
     async fn serve<H: russh::server::Handler + Send + 'static>(
         handler: H,
-        keepalive: Option<Duration>,
     ) -> (SocketAddr, HostKeyPin, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -1436,8 +1602,6 @@ mod review_regressions {
         let config = Arc::new(russh::server::Config {
             keys: vec![server_key],
             auth_rejection_time: Duration::ZERO,
-            keepalive_interval: keepalive,
-            keepalive_max: 0,
             ..Default::default()
         });
         let server = tokio::spawn(async move {
@@ -1462,7 +1626,7 @@ mod review_regressions {
     #[test]
     fn a_queued_key_decryption_cut_off_by_its_connect_budget_stays_paid() {
         // The only blocking thread is busy, so the key decryption is still
-        // queued when the 200 ms connect budget ends and its join handle is
+        // queued when the 1 s connect budget ends and its join handle is
         // dropped. It stays paid (task, secret copies and the connection
         // permit parked on it) until it has actually run and ended.
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -1472,7 +1636,7 @@ mod review_regressions {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let (address, pin, server) = serve(Refusing, None).await;
+            let (address, pin, server) = serve(Refusing).await;
             let key = with_kdf_rounds(&generated_key(Algorithm::Ed25519, Some("pass")), 32);
             let secret = SftpSecret::PrivateKey {
                 openssh: key,
@@ -1487,7 +1651,9 @@ mod review_regressions {
             });
             running.await.unwrap();
             let limits = TransportLimits {
-                connect: Duration::from_millis(200),
+                // Ample for the handshake under parallel load; the
+                // decryption cannot start before the budget ends.
+                connect: Duration::from_secs(1),
                 ..TransportLimits::PROTOTYPE
             };
             let stop = SftpStop::new();
@@ -1541,12 +1707,11 @@ mod review_regressions {
 
     #[tokio::test]
     async fn the_cleanup_traffic_bound_covers_automatic_replies() {
-        // The peer keeps the channel open and sends a keepalive every
-        // millisecond; russh answers each on its own. Under a 16 KiB both-way
-        // bound the retirement's wait ends at the bound, with every byte read
-        // and written counted.
-        let (address, pin, server) =
-            serve(Pinging::default(), Some(Duration::from_millis(1))).await;
+        // On the client's EOF the peer keeps the channel open and keeps
+        // opening channels towards the client, which russh refuses on its
+        // own. Under a 16 KiB both-way bound the retirement's wait ends at the
+        // bound, with every byte read and written counted.
+        let (address, pin, server) = serve(Pinging::default()).await;
         let grant = credential::admit(
             material_for(
                 address,
@@ -1626,11 +1791,11 @@ mod review_regressions {
     #[tokio::test]
     async fn driver_finish_keeps_all_cleanup_traffic_within_its_allowance() {
         // Re-review reproduction: the production prepare → begin → next →
-        // finish path against a real russh peer that pings every millisecond,
+        // finish path against a real russh peer that pings the client from
+        // its CLOSE on (refused channel opens, answered by russh on its own),
         // tickets and Slice both allowing 16,384 cleanup bytes. Everything the
         // cleanup read and wrote, automatic replies included, stays within it.
-        let (address, pin, server) =
-            serve(Pinging::default(), Some(Duration::from_millis(1))).await;
+        let (address, pin, server) = serve(Pinging::default()).await;
         let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
         let driver = SftpDriver::new(
             SftpDriverConfig::prototype(binding(), CapabilityEpoch(1)),
@@ -1674,5 +1839,154 @@ mod review_regressions {
             "settled as the tickets were charged"
         );
         assert_eq!(authority.outstanding_dispatches(), 0);
+    }
+
+    /// The real transport, keeping the connection's stream so a test can
+    /// watch its traffic.
+    struct Watched {
+        stream: Arc<Mutex<Option<Arc<StreamShared>>>>,
+    }
+
+    impl SftpTransport for Watched {
+        type Connection = RusshConnection;
+
+        async fn connect(
+            &self,
+            request: ConnectRequest<'_>,
+        ) -> Result<RusshConnection, ConnectFailure> {
+            let connection = RusshTransport.connect(request).await?;
+            *lock(&self.stream) = Some(Arc::clone(&connection.shared));
+            Ok(connection)
+        }
+    }
+
+    /// The test authority, except that admitting `CloseOwnedChannel` takes
+    /// 150 ms (a descheduled operation thread) and is then refused or
+    /// granted; it records what the stream moved meanwhile.
+    struct SlowChannelTicket {
+        inner: TestAuthority,
+        stream: Arc<Mutex<Option<Arc<StreamShared>>>>,
+        refuse: bool,
+        moved_while_admitting: AtomicU64,
+    }
+
+    impl OperationAuthority for SlowChannelTicket {
+        fn admit_request(
+            &self,
+            operation: &OperationSlice,
+            intent: RequestIntent,
+        ) -> Result<DispatchTicket, BrowserFailure> {
+            self.inner.admit_request(operation, intent)
+        }
+
+        fn complete_request(
+            &self,
+            ticket: DispatchTicket,
+            outcome: RequestOutcome,
+        ) -> CompletionDecision {
+            self.inner.complete_request(ticket, outcome)
+        }
+
+        fn admit_cleanup(
+            &self,
+            operation: OperationId,
+            action: CleanupAction,
+        ) -> Result<CleanupTicket, BrowserFailure> {
+            if action == CleanupAction::CloseOwnedChannel {
+                let stream = lock(&self.stream).clone().expect("connected");
+                let before = stream.traffic();
+                std::thread::sleep(Duration::from_millis(150));
+                self.moved_while_admitting
+                    .store(stream.traffic() - before, Ordering::SeqCst);
+                if self.refuse {
+                    return Err(BrowserFailure {
+                        code: BrowserErrorCode::Limit,
+                        limiting_axis: Some(BrowserLimitReason::ResourceCapacity),
+                    });
+                }
+            }
+            self.inner.admit_cleanup(operation, action)
+        }
+
+        fn complete_cleanup(
+            &self,
+            ticket: CleanupTicket,
+            cost: WorkCost,
+        ) -> Result<(), TicketRefusal> {
+            self.inner.complete_cleanup(ticket, cost)
+        }
+
+        fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+            self.inner.settle_operation(operation, facts)
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn nothing_moves_while_no_cleanup_ticket_is_live() {
+        // Re-review 3 (P1): the peer pings the client from its CLOSE on. The
+        // CloseOwnedHandle ticket completes, then admitting CloseOwnedChannel
+        // takes 150 ms and is refused or granted. The connection is paused
+        // between tickets: nothing moves until a ticket is admitted (before,
+        // the old ticket's allowance kept it open and a refusal left that
+        // traffic unaccounted), and every cleanup byte is charged to a ticket.
+        for refuse in [true, false] {
+            let (address, pin, server) = serve(Pinging::default()).await;
+            let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+            let stream = Arc::new(Mutex::new(None));
+            let driver = SftpDriver::new(
+                SftpDriverConfig::prototype(binding(), CapabilityEpoch(1)),
+                Loopback { address, pin },
+                Watched {
+                    stream: Arc::clone(&stream),
+                },
+                Arc::clone(&clock),
+            )
+            .unwrap();
+            let mut inner = TestAuthority::new(clock);
+            // Ample allowances: only the pause, never a bound, keeps the
+            // waiting traffic out.
+            inner.ticket_allowance.bytes = 1 << 20;
+            let authority = Arc::new(SlowChannelTicket {
+                inner,
+                stream,
+                refuse,
+                moved_while_admitting: AtomicU64::new(u64::MAX),
+            });
+            let mut requested =
+                fixtures::request(1, b"/", NativeScope::Directory, fixtures::slice_limits());
+            requested.cleanup.bytes = 1 << 20;
+            let stop = driver.new_stop_handle(OperationId(1));
+            let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+            let mut operation = driver
+                .begin(
+                    prepared.into_operation().unwrap(),
+                    NamespaceWork::Enumerate(EnumerationStart::Beginning),
+                    stop,
+                    Arc::clone(&authority) as Arc<dyn OperationAuthority>,
+                )
+                .ok()
+                .unwrap();
+            assert!(matches!(
+                operation.next(fixtures::demand()).await,
+                DriverStep::End(_)
+            ));
+            let settlement = operation.finish(FinishReason::End).await.settlement;
+            server.await.unwrap();
+            assert_eq!(
+                authority.moved_while_admitting.load(Ordering::SeqCst),
+                0,
+                "refuse={refuse}: traffic moved while no cleanup ticket was live"
+            );
+            let charged = authority.inner.cleanup_cost();
+            assert_eq!(
+                (
+                    settlement.facts.cost.cleanup_bytes,
+                    settlement.facts.cost.late_bytes
+                ),
+                (charged.cleanup_bytes, charged.late_bytes),
+                "refuse={refuse}: every cleanup byte is charged to a ticket"
+            );
+            assert_eq!(authority.inner.outstanding_dispatches(), 0);
+        }
     }
 }
