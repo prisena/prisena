@@ -574,6 +574,22 @@ export function useWorkspaceSources({
     t,
   ]);
 
+  const activateBrowserSelection = useCallback(async (selection: import("../generated/wire/types").BrowserOpenSelection) => {
+    const { placement } = resolveWorkspaceEntryPlacement(workspaceRef.current, workspaceRef.current.activePaneId, false);
+    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET }, placement);
+    if (!openRequestId) return;
+    try {
+      const overview = await inspectorApi.activateBrowserSelection(selection, openRequestId);
+      const route = overviewRoute(overview);
+      if (await publishOpened({ type: "session/opened", openRequestId, placement,
+        session: { overview, openedAt: new Date().toISOString(), route } })) {
+        void initializeSession(overview.sessionId, route);
+      }
+    } catch {
+      await finishTrackedOpenFailure(openRequestId, new Error(t("storageBrowser.openFailed")));
+    }
+  }, [finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, t, workspaceRef]);
+
   /** The same tracked picker/publication lifetime, with an optional explicit format target. */
   const openPickedSource = useCallback(async (
     targetKind: TargetKind | null,
@@ -911,6 +927,7 @@ export function useWorkspaceSources({
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateWorkspaceEntry,
+    activateBrowserSelection,
     openFormat,
     openFile,
     openGeneratedTarget,

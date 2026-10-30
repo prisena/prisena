@@ -563,6 +563,21 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
         )
     }
 
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        self.validate_directory(parent)?;
+        validate_key_structure(&entry.key, self.policy.locator.raw_name_bytes)?;
+        BoundedLocator::joined(
+            &parent.locator,
+            b"",
+            entry.key.name.bytes(),
+            self.policy.locator,
+        )
+    }
+
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         self.validate_directory(directory)?;
         let endpoint = self.source.endpoint();

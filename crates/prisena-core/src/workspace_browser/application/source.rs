@@ -6,7 +6,7 @@ use crate::connection_registry::{
     MountedRootProjection, RegistryDerivedTarget,
 };
 
-pub trait BrowserMountAccess: Send + Sync {
+pub trait BrowserMountAccess: Clone + Send + Sync + 'static {
     fn configuration(
         &self,
         mount: &str,
@@ -36,6 +36,46 @@ fn access_failure(error: ConnectionAuthorityError) -> BrowserCommandRefusal {
 }
 
 impl ApplicationBrowser {
+    fn mount_check(
+        self: &Arc<Self>,
+        registry: impl BrowserMountAccess,
+        document: BrowserDocument,
+        root: String,
+        mount: MountedRootProjection,
+        revision: String,
+        version: u64,
+    ) -> MountCheck {
+        let weak = Arc::downgrade(self);
+        Arc::new(move || {
+            let weak = weak.clone();
+            let registry = registry.clone();
+            let document = document.clone();
+            let root = root.clone();
+            let mount = mount.clone();
+            let revision = revision.clone();
+            Box::pin(async move {
+                let browser = weak
+                    .upgrade()
+                    .ok_or_else(|| failure(BrowserErrorCode::Cancelled))?;
+                let current_configuration = registry.configuration(&mount.mount_id).await;
+                let mut state = browser.state.lock().unwrap_or_else(|p| p.into_inner());
+                current(&state, &document).map_err(command_failure)?;
+                if state.preparation_version != version
+                    || state.root.as_ref().is_none_or(|id| id.0 != root)
+                {
+                    return Err(failure(BrowserErrorCode::Cancelled));
+                }
+                if !current_configuration.is_ok_and(|(now_mount, now_connection)| {
+                    now_mount.root == mount.root && now_connection.connection_revision == revision
+                }) {
+                    Self::configuration_changed_state(&mut state);
+                    return Err(failure(BrowserErrorCode::ContinuationInvalid));
+                }
+                Ok(())
+            })
+        })
+    }
+
     pub async fn prepare_source(
         self: &Arc<Self>,
         workbench: Arc<crate::Workbench>,
@@ -66,67 +106,175 @@ impl ApplicationBrowser {
         } else {
             None
         };
+        if gesture
+            && self
+                .mounted_lease(&document, &root_id)
+                .is_some_and(|lease| lease.authorize_request().is_err())
+        {
+            // Only a new native gesture can request another mounted generation.
+            // Vault locking alone never makes an issued lease fail this gate.
+            self.configuration_changed();
+        }
         if !self.needs_source(&document, &root_id, gesture) {
             return Ok(());
         }
         let version = self.preparation_version();
+        let selected_source = workbench
+            .workspace()
+            .browser_source(&root_id)
+            .map_err(|_| BrowserCommandRefusal::StaleDirectoryBinding)?;
         if let Some((mount, connection)) = configuration {
-            let lease = if let Some(lease) = self.mounted_lease(&document, &root_id) {
-                lease
+            let crate::workspace_root::BrowserRootSource::S3 {
+                lease: original,
+                recognition,
+            } = selected_source
+            else {
+                return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+            };
+            let check = self.mount_check(
+                registry.clone(),
+                document.clone(),
+                root_id.clone(),
+                mount.clone(),
+                connection.connection_revision.clone(),
+                version,
+            );
+            let original = self.mounted_lease(&document, &root_id).unwrap_or(original);
+            let original_scope = original.remote_material();
+            let scope = mount
+                .root
+                .s3()
+                .ok_or_else(|| unavailable(BrowserErrorCode::UnsupportedPath))?;
+            let unchanged = original.authorize_request().is_ok()
+                && original_scope.connection_revision == connection.connection_revision
+                && scope.bucket == original_scope.bucket
+                && scope.prefix == original_scope.prefix
+                && scope.region_binding == original_scope.region_binding;
+            if unchanged {
+                self.install_s3_checked(&document, &root_id, original, version, Some(check))?;
             } else {
-                // Until the original mounted lease/configuration can be handed
-                // over, rendering cannot authorize a login to a possibly edited
-                // Mount. A real native gesture is required for this acquisition.
                 if !gesture {
                     return Err(BrowserCommandRefusal::StaleDirectoryBinding);
                 }
-                permit.check()?;
-                self.source_current(&document, &root_id)?;
-                self.runtime
-                    .scheduler
-                    .admit_rate(
-                        &Account {
-                            owner: document.0.clone(),
-                            root: BrowserRootId(root_id.clone()),
-                            pass: None,
-                            connection: connection.connection_id.clone(),
-                            endpoint: mount.mount_id.clone(),
-                            binding: connection.credential_binding_id.clone(),
-                        },
-                        if gesture {
-                            BrowserInterest::ForegroundDirect
-                        } else {
-                            BrowserInterest::VisibleDirectory
-                        },
-                        true,
-                        self.runtime.clock.now(),
-                    )
-                    .map_err(refusal)?;
-                Arc::new(
-                    registry
-                        .acquire(AccessIntent {
-                            connection_id: connection.connection_id,
-                            connection_revision: connection.connection_revision.clone(),
-                            target: RegistryDerivedTarget::MountedRoot {
-                                mount_id: mount.mount_id.clone(),
+                let access = connection
+                    .access
+                    .s3()
+                    .ok_or_else(|| unavailable(BrowserErrorCode::UnsupportedPath))?;
+                let binding = BindingRevision {
+                    connection: connection.connection_id.clone(),
+                    revision: connection.connection_revision.clone(),
+                    binding: connection.credential_binding_id.clone(),
+                    endpoint: mount.mount_id.clone(),
+                    trust_epoch: 1,
+                };
+                let endpoint = if scope.bucket.ends_with("--x-s3") {
+                    EndpointKind::S3DirectoryBucket
+                } else if matches!(
+                    access.endpoint,
+                    crate::application_settings::ConnectionEndpoint::AwsRegional { .. }
+                ) {
+                    EndpointKind::S3GeneralBucket
+                } else {
+                    EndpointKind::S3Compatible
+                };
+                let prefix = if scope.prefix.is_empty() || scope.prefix.ends_with('/') {
+                    scope.prefix.clone()
+                } else {
+                    format!("{}/", scope.prefix)
+                };
+                let directory = DirectoryBinding {
+                    owner: document.0.clone(),
+                    root: BrowserRootId(root_id.clone()),
+                    mount_epoch: MountAuthorityEpoch(next_id().map_err(refusal)?),
+                    directory_epoch: directory_epoch().map_err(refusal)?,
+                    locator: Vec::new(),
+                    expected_identity: None,
+                };
+                let weak = Arc::downgrade(self);
+                let registry = registry.clone();
+                let factory_document = document.clone();
+                let factory_root = root_id.clone();
+                let factory_mount = mount.clone();
+                let factory_connection = connection.clone();
+                let factory_binding = binding.clone();
+                let factory: MountFactory = Arc::new(move || {
+                    let registry = registry.clone();
+                    let weak = weak.clone();
+                    let document = factory_document.clone();
+                    let root = factory_root.clone();
+                    let mount = factory_mount.clone();
+                    let connection = factory_connection.clone();
+                    let binding = factory_binding.clone();
+                    Box::pin(async move {
+                        let browser = weak
+                            .upgrade()
+                            .ok_or_else(|| failure(BrowserErrorCode::Cancelled))?;
+                        browser
+                            .source_current(&document, &root)
+                            .map_err(command_failure)?;
+                        browser.runtime.scheduler.admit_rate(
+                            &Account {
+                                owner: document.0.clone(),
+                                root: BrowserRootId(root.clone()),
+                                pass: None,
+                                connection: binding.connection,
+                                endpoint: binding.endpoint,
+                                binding: binding.binding,
                             },
-                        })
-                        .await
-                        .map_err(access_failure)?,
-                )
-            };
-            let (current_mount, current_connection) =
-                registry.configuration(&mount.mount_id).await?;
-            permit.check()?;
-            self.source_current(&document, &root_id)?;
-            if current_connection.connection_revision != lease_revision(&lease)
-                || current_mount.root != mount.root
-            {
-                self.configuration_changed();
-                return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+                            BrowserInterest::ForegroundDirect,
+                            true,
+                            browser.runtime.clock.now(),
+                        )?;
+                        let lease = Arc::new(
+                            registry
+                                .acquire(AccessIntent {
+                                    connection_id: connection.connection_id.clone(),
+                                    connection_revision: connection.connection_revision.clone(),
+                                    target: RegistryDerivedTarget::MountedRoot {
+                                        mount_id: mount.mount_id.clone(),
+                                    },
+                                })
+                                .await
+                                .map_err(|error| command_failure(access_failure(error)))?,
+                        );
+                        let (latest_mount, latest_connection) = registry
+                            .configuration(&mount.mount_id)
+                            .await
+                            .map_err(command_failure)?;
+                        if latest_mount.root != mount.root
+                            || latest_connection.connection_revision
+                                != connection.connection_revision
+                        {
+                            return Err(failure(BrowserErrorCode::Revoked));
+                        }
+                        let mut state = browser.state.lock().unwrap_or_else(|p| p.into_inner());
+                        current(&state, &document).map_err(command_failure)?;
+                        if state.preparation_version != version
+                            || state.root.as_ref().is_none_or(|r| r.0 != root)
+                        {
+                            return Err(failure(BrowserErrorCode::Cancelled));
+                        }
+                        state.mounted_lease = Some(lease.clone());
+                        Ok(lease)
+                    })
+                });
+                self.install_s3_factory(
+                    &document,
+                    directory,
+                    binding,
+                    endpoint,
+                    prefix.into_bytes(),
+                    factory,
+                    None,
+                    version,
+                    Some(check),
+                )?;
             }
-            let display_path = self.install_s3(&document, &root_id, lease, version)?;
-            let transport = current_connection
+            self.state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .recognizer = Some(super::recognition::Recognizer::S3(recognition));
+            let transport = connection
                 .access
                 .s3()
                 .ok_or_else(|| unavailable(BrowserErrorCode::UnsupportedPath))?
@@ -136,27 +284,30 @@ impl ApplicationBrowser {
                 .publish_browser_remote_presentation(
                     &root_id,
                     crate::workspace_root::RemoteRootFacts {
-                        mount_id: current_mount.mount_id,
-                        connection_id: current_connection.connection_id,
-                        connection_name: current_connection.display_name,
-                        connection_revision: current_connection.connection_revision,
+                        mount_id: mount.mount_id,
+                        connection_id: connection.connection_id,
+                        connection_name: connection.display_name,
+                        connection_revision: connection.connection_revision,
                         transport,
                     },
-                    current_mount.display_name,
-                    display_path,
+                    mount.display_name,
+                    format!("s3://{}/{}", scope.bucket, scope.prefix),
                 )
                 .map_err(|_| BrowserCommandRefusal::StaleDirectoryBinding)?;
         } else {
-            let path_root = root_id.clone();
-            let owner = workbench.clone();
-            let path = tokio::task::spawn_blocking(move || owner.browser_local_path(&path_root))
-                .await
-                .map_err(|_| unavailable(BrowserErrorCode::UnknownCause))?
-                .map_err(|_| BrowserCommandRefusal::StaleDirectoryBinding)?;
-            permit.check()?;
-            self.source_current(&document, &root_id)?;
-            self.install_local(&document, &root_id, path, version)
-                .await?;
+            let crate::workspace_root::BrowserRootSource::Local {
+                handle,
+                volume,
+                recognizer,
+            } = selected_source
+            else {
+                return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+            };
+            self.install_local_handle(&document, &root_id, handle, volume, version)?;
+            self.state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .recognizer = Some(super::recognition::Recognizer::Local(recognizer));
         }
         if workbench
             .workspace()
@@ -168,6 +319,23 @@ impl ApplicationBrowser {
             self.remove_root(&root_id);
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
+        if workbench
+            .workspace()
+            .take_browser_mount_activation(&root_id)
+        {
+            self.state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .mount_activation = true;
+        }
         Ok(())
     }
+}
+
+fn command_failure(refusal: BrowserCommandRefusal) -> BrowserFailure {
+    failure(match refusal {
+        BrowserCommandRefusal::Unavailable { issue } => issue.code,
+        BrowserCommandRefusal::StaleDirectoryBinding => BrowserErrorCode::ContinuationInvalid,
+        _ => BrowserErrorCode::Cancelled,
+    })
 }

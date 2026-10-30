@@ -187,7 +187,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                 return;
             }
         };
-        let wrong_request = prepared.request != self.request;
+        let admission = admit_preparation(&self.request, &prepared.request);
         let resources_fit = super::scheduler::fits(
             prepared.reservations.live_resources(),
             self.payment.resources(),
@@ -200,16 +200,23 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             }
         };
         let stopped = reason.lock().unwrap_or_else(|p| p.into_inner()).is_some();
-        if wrong_request || !resources_fit || stopped || self.clock.now() >= prepared.slice.deadline
-        {
-            let error = prepared.reject(failure(if stopped {
-                BrowserErrorCode::Cancelled
+        let rejection = admission.err().or_else(|| {
+            if !resources_fit {
+                Some(failure(BrowserErrorCode::Limit))
+            } else if stopped {
+                Some(failure(BrowserErrorCode::Cancelled))
+            } else if self.clock.now() >= prepared.slice.deadline {
+                Some(failure(BrowserErrorCode::OperationExpired))
             } else {
-                BrowserErrorCode::OperationExpired
-            }));
-            self.preparation_failed(error, sender).await;
+                None
+            }
+        });
+        if let Some(error) = rejection {
+            self.preparation_failed(prepared.reject(error), sender)
+                .await;
             return;
         }
+        let effective_limits = prepared.slice.limits;
         if let Err(error) = self.authority.register(
             &prepared.slice,
             self.request.scheduling_class,
@@ -369,7 +376,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             if let Some(finish) = terminal {
                 break finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()));
             }
-            if batches >= self.request.limits.batches || entries >= self.request.limits.entries {
+            if batches >= effective_limits.batches || entries >= effective_limits.entries {
                 latch_stop(
                     &mut reason.lock().unwrap_or_else(|p| p.into_inner()),
                     StopReason::Capacity,
@@ -574,4 +581,53 @@ pub(super) fn discard_continuation<C>(result: &mut DriverSettlement<C>) {
                 ResourceSettlement::Draining
             };
     }
+}
+
+/// Drivers may lower the effective envelope, never change the authorized work.
+/// Keep malformed intent, changed binding and exhausted wall time distinct.
+pub(crate) fn admit_preparation(
+    original: &PreparationRequest,
+    effective: &PreparationRequest,
+) -> Result<(), BrowserFailure> {
+    if original.owner != effective.owner
+        || original.binding != effective.binding
+        || original.directory != effective.directory
+        || original.capability_epoch != effective.capability_epoch
+    {
+        return Err(failure(BrowserErrorCode::ContinuationInvalid));
+    }
+    if original.id != effective.id
+        || original.pass != effective.pass
+        || original.scope != effective.scope
+        || original.query != effective.query
+        || original.purpose != effective.purpose
+        || original.policy_epoch != effective.policy_epoch
+        || original.completion_rule != effective.completion_rule
+        || original.acquisition != effective.acquisition
+        || original.scheduling_class != effective.scheduling_class
+    {
+        return Err(failure(BrowserErrorCode::Protocol));
+    }
+    let a = effective.limits;
+    let b = original.limits;
+    let c = effective.cleanup;
+    let d = original.cleanup;
+    if a.logical_requests > b.logical_requests
+        || a.physical_attempts > b.physical_attempts
+        || a.batches > b.batches
+        || a.entries > b.entries
+        || a.source_bytes > b.source_bytes
+        || a.retained_bytes > b.retained_bytes
+        || a.wall > b.wall
+        || a.connect > b.connect
+        || a.handshake_input_bytes > b.handshake_input_bytes
+        || c.calls > d.calls
+        || c.bytes > d.bytes
+        || c.tasks > d.tasks
+        || c.grace > d.grace
+        || effective.reservation_deadline > original.reservation_deadline
+    {
+        return Err(failure(BrowserErrorCode::Limit));
+    }
+    Ok(())
 }

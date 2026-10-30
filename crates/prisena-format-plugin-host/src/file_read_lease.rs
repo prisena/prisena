@@ -125,6 +125,10 @@ impl FileReadLeaseError {
         }
     }
 
+    pub(crate) fn source_changed() -> Self {
+        Self::kind(FileReadLeaseErrorKind::SourceChanged)
+    }
+
     fn io(error: io::Error) -> Self {
         Self {
             kind: FileReadLeaseErrorKind::Io,
@@ -219,6 +223,32 @@ impl FileReadLease {
     ) -> Result<Self, FileReadLeaseError> {
         check_deadline(deadline)?;
         let (parent, basename) = open_parent(path, deadline)?;
+        Self::open_parent_observing(path, parent, basename, policy, deadline, after_open)
+    }
+
+    pub(crate) fn open_relative(
+        path: &Path,
+        parent: File,
+        basename: CString,
+        policy: &FileReadLeasePolicy,
+        deadline: Instant,
+    ) -> Result<Self, FileReadLeaseError> {
+        Self::open_parent_observing(path, parent, basename, policy, deadline, || {})
+    }
+
+    pub(crate) fn held_file(&self) -> &File {
+        &self.source
+    }
+
+    fn open_parent_observing(
+        path: &Path,
+        parent: File,
+        basename: CString,
+        policy: &FileReadLeasePolicy,
+        deadline: Instant,
+        after_open: impl FnOnce(),
+    ) -> Result<Self, FileReadLeaseError> {
+        check_deadline(deadline)?;
         let absent_names = bounded_absent_names(&parent, &basename, &policy.absent_suffixes)?;
         check_deadline(deadline)?;
         let raw = unsafe {

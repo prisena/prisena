@@ -6844,3 +6844,95 @@ async fn settlement_finding_rejects_a_different_binding() {
     );
     stale_binding(browser.command(&owner(1), refresh_review(2, &view)));
 }
+
+#[test]
+fn cr2_prepared_limits_only_narrow_and_refusals_keep_their_causes() {
+    let policy = Policy::resolve(&fixture_policy()).unwrap();
+    let original = PreparationRequest {
+        id: OperationId(1),
+        owner: owner(1),
+        pass: PassId(1),
+        binding: None,
+        directory: directory(),
+        scope: NativeScope::Directory,
+        query: query(),
+        purpose: OperationPurpose::InitialEnumeration,
+        limits: policy.slice,
+        cleanup: policy.cleanup,
+        capability_epoch: CapabilityEpoch(1),
+        policy_epoch: policy.epoch,
+        completion_rule: CompletionRule::LocalOperationDeadline,
+        acquisition: BrowserLeaseAcquisition::NoCredential,
+        scheduling_class: BrowserInterest::ForegroundDirect,
+        reservation_deadline: Tick(100),
+    };
+    let mut narrowed = original.clone();
+    narrowed.limits.entries /= 2;
+    narrowed.limits.connect /= 2;
+    narrowed.cleanup.grace /= 2;
+    narrowed.reservation_deadline = Tick(90);
+    super::settle::admit_preparation(&original, &narrowed).unwrap();
+    let mut invalid = original.clone();
+    invalid.limits.retained_bytes += 1;
+    assert_eq!(
+        super::settle::admit_preparation(&original, &invalid)
+            .unwrap_err()
+            .code,
+        BrowserErrorCode::Limit
+    );
+    let mut invalid = original.clone();
+    invalid.directory.expected_identity = Some(NativeObjectIdentity::Local {
+        device: 1,
+        inode: 2,
+        birth_seconds: 3,
+        birth_nanos: 4,
+    });
+    assert_eq!(
+        super::settle::admit_preparation(&original, &invalid)
+            .unwrap_err()
+            .code,
+        BrowserErrorCode::ContinuationInvalid
+    );
+    let mut invalid = original.clone();
+    invalid.purpose = OperationPurpose::Recognition;
+    assert_eq!(
+        super::settle::admit_preparation(&original, &invalid)
+            .unwrap_err()
+            .code,
+        BrowserErrorCode::Protocol
+    );
+    let mut invalid = original.clone();
+    invalid.reservation_deadline = Tick(101);
+    assert_eq!(
+        super::settle::admit_preparation(&original, &invalid)
+            .unwrap_err()
+            .code,
+        BrowserErrorCode::Limit
+    );
+}
+
+#[test]
+fn cr2_new_observation_invalidates_recognition_even_at_the_same_display_path() {
+    let d = directory();
+    let mut projection = Projection::new(d.clone(), Policy::resolve(&fixture_policy()).unwrap());
+    let mut file = entry("same.parquet");
+    file.size = Some(8);
+    projection
+        .apply(file.clone(), evidence(&d, 1, 1), None, Tick(1))
+        .unwrap();
+    projection.rows[0].wire.recognition = BrowserRecognition::Candidates {
+        candidates: vec![BrowserFormatCandidate {
+            format_id: "parquet".into(),
+            callability: BrowserQualificationState::Unknown,
+        }],
+    };
+    file.size = Some(12);
+    projection
+        .apply(file, evidence(&d, 3, 3), None, Tick(3))
+        .unwrap();
+    assert_eq!(
+        projection.rows[0].wire.recognition,
+        BrowserRecognition::Unknown
+    );
+    assert_eq!(projection.rows[0].wire.size, Some(12));
+}

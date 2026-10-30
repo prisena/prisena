@@ -1,3 +1,4 @@
+import { flattenStorageBrowser } from "../src/components/explorer/storageBrowserRows";
 import { describe, expect, test } from "bun:test";
 import {
   childDirectoryKey,
@@ -214,6 +215,7 @@ describe("the Storage Browser controller's delivery (B09, WebView part)", () => 
     await settle();
     expect(rows(controller)).toEqual(["old"]);
     expect(controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.phase).toBe("failed");
+    expect(flattenStorageBrowser(controller.getSnapshot()).filter((row) => row.kind === "entry").map((row) => row.kind === "entry" && row.entry.displayId)).toEqual(["old"]);
     expect(controller.openSelection(STORAGE_BROWSER_ROOT, "old")).toBeNull();
     controller.refresh(STORAGE_BROWSER_ROOT);
     await settle();
@@ -221,6 +223,24 @@ describe("the Storage Browser controller's delivery (B09, WebView part)", () => 
     native.emit(event("lease-2", 1, 1, complete([entry("new")])));
     await settle();
     expect(rows(controller)).toEqual(["new"]);
+    controller.dispose();
+  });
+
+  test("deferred authorization failure keeps old rows and exposes the new translated recovery", async () => {
+    const native = scriptedPort(); const controller = start(native.port);
+    await settle();
+    native.emit(event(ROOT_LEASE, 1, 1, complete([entry("old")], status({ root: { kind: "rebinding", phase: "awaitingActivation" } }))));
+    await settle(); controller.refresh(STORAGE_BROWSER_ROOT); await settle();
+    const initial = status();
+    native.emit(event("lease-2", 1, 1, complete([], { ...initial, freshness: { ...initial.freshness, state: {
+      kind: "paused", issue: { code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "credentialUnavailable" },
+    } } })));
+    await settle();
+    expect(rows(controller)).toEqual(["old"]);
+    const shown = controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection;
+    expect(shown?.status?.root.kind).toBe("rebinding");
+    expect(shown?.status?.freshness.state).toMatchObject({ kind: "paused", issue: { code: "credentialUnavailable" } });
+    expect(controller.openSelection(STORAGE_BROWSER_ROOT, "old")).toBeNull();
     controller.dispose();
   });
 

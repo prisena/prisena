@@ -24,6 +24,7 @@ import type {
   BrowserObserveRequest,
   BrowserReleaseRequest,
   BrowserResetRequest,
+  BrowserViewRef,
 } from "../generated/wire/types";
 import { decodeBrowserReceipt, type CommandKind, type CommandResult } from "./storageBrowserWire";
 
@@ -48,6 +49,7 @@ export interface StorageBrowserPort {
    * re-thrown on its own turn, as an uncaught error the developer sees.
    */
   reportError?(error: unknown): void;
+  received?(view: BrowserViewRef): Promise<void>;
 }
 
 export type CommandRequest =
@@ -203,6 +205,11 @@ function createCommandChannel(port: StorageBrowserPort): CommandChannel {
 
   const settle = (command: QueuedCommand, result: CommandResult, sent: SentCommand | null) => {
     guarded(() => command.settle(result, sent), undefined);
+    if (result.kind === "receipt" && result.outcome.kind === "observed") {
+      // The controller has installed the lease before native can prepare a
+      // source or send its first event. Confirmation is idempotent.
+      void port.received?.(result.outcome.view).catch(report);
+    }
   };
 
   const sendOne = async (command: QueuedCommand) => {

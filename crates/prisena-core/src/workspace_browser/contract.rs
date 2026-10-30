@@ -187,6 +187,9 @@ impl BoundedLocator {
     pub fn depth(&self) -> usize {
         self.depth
     }
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
@@ -1574,6 +1577,25 @@ pub(crate) trait NamespaceDriver: Send + Sync {
         parent: &DirectoryBinding,
         entry: &NativeEntry,
     ) -> Result<BoundedLocator, BrowserFailure>;
+
+    /// Native-only locator for recognition/Open. Sources must opt in for
+    /// files; this default retains the directory-only contract.
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        self.child_locator(parent, entry)
+    }
+
+    /// Cached Local ancestry evidence for descriptor-relative recognition and
+    /// Open. The core prepays the bounded copy; this never performs source I/O.
+    fn local_directory_witness(
+        &self,
+        _directory: &DirectoryBinding,
+    ) -> Option<prisena_format_plugin_host::root_handle::DirectoryWitness> {
+        None
+    }
 
     /// Cached facts scoped to this directory/volume; unknown facts stay Unknown.
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure>;

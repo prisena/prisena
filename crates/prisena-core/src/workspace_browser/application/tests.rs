@@ -34,6 +34,7 @@ pub(super) fn observe(sequence: u64) -> serde_json::Value {
         "pins": { "selected": [], "expanded": [] } })
 }
 
+#[derive(Clone)]
 struct NoRemoteAccess;
 impl BrowserMountAccess for NoRemoteAccess {
     async fn configuration(

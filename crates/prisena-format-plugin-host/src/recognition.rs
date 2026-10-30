@@ -31,16 +31,36 @@ pub struct RecognitionRejection {
 /// One host-authorized discovery root retained as a no-follow descriptor.
 /// Candidate APIs accept only paths relative to this descriptor.
 pub struct RecognitionRoot {
-    directory: SecureDirectory,
+    handle: Arc<crate::root_handle::RootHandle>,
 }
 
 impl RecognitionRoot {
     pub fn open_authorized(path: &Path) -> Result<Self, RecognitionRejection> {
-        SecureDirectory::open_root(path)
-            .map(|directory| Self { directory })
-            .map_err(|error| RecognitionRejection {
-                code: rejection_code(error.kind),
+        // Legacy selection canonicalizes before adopting a handle. Browser
+        // callers use from_handle and never resolve the display path again.
+        let metadata = std::fs::symlink_metadata(path).map_err(|_| RecognitionRejection {
+            code: RecognitionRejectionCode::CandidateUnavailable,
+        })?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(RecognitionRejection {
+                code: RecognitionRejectionCode::CandidateTypeUnsupported,
+            });
+        }
+        let canonical = path.canonicalize().map_err(|_| RecognitionRejection {
+            code: RecognitionRejectionCode::CandidateUnavailable,
+        })?;
+        crate::root_handle::RootHandle::open(&canonical)
+            .map(Self::from_handle)
+            .map_err(|_| RecognitionRejection {
+                code: RecognitionRejectionCode::CandidateUnavailable,
             })
+    }
+
+    pub fn from_handle(handle: Arc<crate::root_handle::RootHandle>) -> Self {
+        Self { handle }
+    }
+    pub fn handle(&self) -> Arc<crate::root_handle::RootHandle> {
+        self.handle.clone()
     }
 }
 
@@ -60,13 +80,26 @@ pub enum RecognitionOutcome {
 #[derive(Clone)]
 pub struct RecognitionCatalog {
     recognitions: Arc<[CompiledFormatRecognition]>,
+    rule_version: [u8; 32],
 }
 
 impl RecognitionCatalog {
     pub(crate) fn new(recognitions: Vec<CompiledFormatRecognition>) -> Self {
         Self {
+            rule_version: {
+                use sha2::{Digest, Sha256};
+                let mut hash = Sha256::new();
+                for rule in &recognitions {
+                    hash.update(format!("{rule:?}"));
+                }
+                hash.finalize().into()
+            },
             recognitions: recognitions.into(),
         }
+    }
+
+    pub fn rule_version(&self) -> [u8; 32] {
+        self.rule_version
     }
 
     pub fn recognize_relative(
@@ -75,6 +108,24 @@ impl RecognitionCatalog {
         candidate_relative_path: &Path,
     ) -> RecognitionOutcome {
         recognize(&self.recognitions, root, candidate_relative_path)
+    }
+
+    pub fn recognize_held(&self, held: &crate::root_handle::HeldCandidate) -> RecognitionOutcome {
+        let candidate = match held.recognition_candidate() {
+            Ok(candidate) => candidate,
+            Err(error) => {
+                return RecognitionOutcome::Rejected(RecognitionRejection {
+                    code: rejection_code(error.kind),
+                });
+            }
+        };
+        let result = recognize_opened(&self.recognitions, candidate, &held.display_path());
+        if held.open().is_err() {
+            return RecognitionOutcome::Rejected(RecognitionRejection {
+                code: RecognitionRejectionCode::CandidateChanged,
+            });
+        }
+        result
     }
 
     /// The declared extensions of every format admitted for `mode`, by
@@ -211,10 +262,15 @@ pub(crate) fn recognize(
             code: RecognitionRejectionCode::InvalidCandidatePath,
         });
     }
-    let candidate = match root
-        .directory
-        .open_candidate_relative(candidate_relative_path)
-    {
+    let directory = match root.handle.recognition_directory() {
+        Ok(directory) => directory,
+        Err(_) => {
+            return RecognitionOutcome::Rejected(RecognitionRejection {
+                code: RecognitionRejectionCode::CandidateChanged,
+            });
+        }
+    };
+    let candidate = match directory.open_candidate_relative(candidate_relative_path) {
         Ok(candidate) => candidate,
         Err(error) => {
             return RecognitionOutcome::Rejected(RecognitionRejection {
@@ -222,6 +278,20 @@ pub(crate) fn recognize(
             });
         }
     };
+    let result = recognize_opened(recognitions, candidate, candidate_relative_path);
+    if root.handle.validate().is_err() {
+        return RecognitionOutcome::Rejected(RecognitionRejection {
+            code: RecognitionRejectionCode::CandidateChanged,
+        });
+    }
+    result
+}
+
+fn recognize_opened(
+    recognitions: &[CompiledFormatRecognition],
+    candidate: OpenedCandidate,
+    candidate_relative_path: &Path,
+) -> RecognitionOutcome {
     let candidate_name = candidate_relative_path
         .file_name()
         .and_then(|name| name.to_str())
@@ -385,6 +455,59 @@ mod tests {
             magic_end_hex: Some("50415231".into()),
             magic_extensionless: false,
         }
+    }
+
+    #[test]
+    fn cr2_shared_handle_recognition_is_bound_to_identity_and_rule_version() {
+        use crate::root_handle::{CandidateWitness, LocalRecord, RootHandle};
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp7-checks");
+        std::fs::create_dir_all(&base).unwrap();
+        let tree = tempfile::tempdir_in(base.canonicalize().unwrap()).unwrap();
+        std::fs::write(tree.path().join("data.parquet"), b"PAR1bodyPAR1").unwrap();
+        let handle = RootHandle::open(tree.path()).unwrap();
+        let root = RecognitionRoot::from_handle(handle.clone());
+        assert!(Arc::ptr_eq(&root.handle(), &handle));
+        let directory = handle.open_directory(Path::new("")).unwrap();
+        let mut stream = directory.stream().unwrap();
+        stream.refill().unwrap();
+        let LocalRecord::Entry(entry) = stream.pop().unwrap().unwrap() else {
+            panic!("entry");
+        };
+        let held = handle
+            .candidate(
+                Path::new("data.parquet"),
+                CandidateWitness {
+                    identity: entry.identity.unwrap(),
+                    directory: false,
+                    size: entry.size,
+                    modified: entry.modified,
+                },
+            )
+            .unwrap();
+        let rule = compile_plugin_recognition(
+            "parquet",
+            vec![SourceMode::LocalFd],
+            &declaration(),
+            InspectionTargetShapeV1::File,
+        )
+        .unwrap();
+        let catalog = RecognitionCatalog::new(vec![rule]);
+        assert!(matches!(
+            catalog.recognize_held(&held),
+            RecognitionOutcome::Recognized { .. }
+        ));
+        assert_ne!(
+            catalog.rule_version(),
+            RecognitionCatalog::new(vec![]).rule_version()
+        );
+        std::fs::rename(tree.path().join("data.parquet"), tree.path().join("old")).unwrap();
+        std::os::unix::fs::symlink(tree.path().join("old"), tree.path().join("data.parquet"))
+            .unwrap();
+        assert!(matches!(
+            catalog.recognize_held(&held),
+            RecognitionOutcome::Rejected(_)
+        ));
+        assert!(held.open().is_err());
     }
 
     #[test]

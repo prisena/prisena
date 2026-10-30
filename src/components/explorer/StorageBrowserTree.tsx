@@ -330,7 +330,7 @@ function StorageBrowserTree({
   };
 
   const openRow = (row: StorageBrowserTreeRow) => {
-    if (row.kind !== "entry" || row.childKey !== null || !onOpenSelection) return;
+    if (row.kind !== "entry" || row.entry.recognition.kind !== "candidates" || !onOpenSelection) return;
     const selection = browser.openSelection(row.directoryKey, row.entry.displayId);
     if (selection) onOpenSelection(selection);
   };
@@ -439,7 +439,7 @@ function StorageBrowserTree({
                 style={style}
                 tabIndex={tabIndex}
                 disabled={rootRemoving}
-                openable={Boolean(onOpenSelection) && row.childKey === null && row.entry.kind === "file"}
+                openable={Boolean(onOpenSelection) && row.entry.recognition.kind === "candidates"}
                 t={t}
                 formats={formats}
                 onFocus={() => setActiveRowKey(row.key)}

@@ -18,7 +18,7 @@ test("one native port keeps independent Tauri stream indices and resolves native
       async invoke(command: string, args: Record<string, unknown>) {
         if (failTransport) throw new Error("bridge failed");
         calls.push({ command, args });
-        return refusal;
+        return command === "storage_browser_receipt_received" ? true : refusal;
       },
     },
   } });
@@ -49,6 +49,8 @@ test("one native port keeps independent Tauri stream indices and resolves native
     callbacks.get(first.id)!({ index: 1, message: event("lease-a", 1, 2, complete([entry("c")])) });
     expect(received).toHaveLength(3);
     expect(await port.release({ requestSequence: 4, view: { lease: "lease-a", epoch: 1 } })).toEqual(refusal);
+    await port.received?.({ lease: "lease-a", epoch: 1 });
+    expect(calls.at(-1)?.command).toBe("storage_browser_receipt_received");
     failTransport = true;
     await expect(port.release({ requestSequence: 5, view: { lease: "lease-a", epoch: 1 } })).rejects.toThrow("bridge failed");
   } finally {

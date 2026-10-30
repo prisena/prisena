@@ -647,7 +647,11 @@ mod tests {
                     && !root.file_name.starts_with("browser-mock-")
             })
             .collect();
-        assert_eq!(browser.len(), 11, "register every frozen Browser root");
+        assert_eq!(
+            browser.len(),
+            13,
+            "register the frozen Browser and ADR-0239 Open roots"
+        );
         for root in browser {
             walk(&serde_json::from_str::<Value>(&root.contents).unwrap());
         }

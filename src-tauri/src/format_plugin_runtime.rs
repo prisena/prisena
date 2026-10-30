@@ -39,11 +39,20 @@ struct RuntimeInner {
 }
 
 struct BoundFormatRecognizer {
-    runtime: FormatPluginRuntime,
+    catalog: Option<prisena_format_plugin_host::RecognitionCatalog>,
     root: RecognitionRoot,
 }
 
 impl WorkspaceFormatRecognizer for FormatPluginRuntime {
+    fn bind_shared_root(
+        &self,
+        handle: Arc<prisena_format_plugin_host::root_handle::RootHandle>,
+    ) -> Result<Arc<dyn BoundWorkspaceFormatRecognizer>, String> {
+        Ok(Arc::new(BoundFormatRecognizer {
+            catalog: self.supervisor().map(|s| s.recognition_catalog()),
+            root: RecognitionRoot::from_handle(handle),
+        }))
+    }
     fn bind_local_root(
         &self,
         root: &std::path::Path,
@@ -51,48 +60,63 @@ impl WorkspaceFormatRecognizer for FormatPluginRuntime {
         let root = RecognitionRoot::open_authorized(root)
             .map_err(|_| "formatPluginRecognitionRootUnavailable".to_owned())?;
         Ok(Arc::new(BoundFormatRecognizer {
-            runtime: self.clone(),
+            catalog: self.supervisor().map(|s| s.recognition_catalog()),
             root,
         }))
     }
 }
 
 impl BoundWorkspaceFormatRecognizer for BoundFormatRecognizer {
+    fn recognize_held(
+        &self,
+        candidate: &prisena_format_plugin_host::root_handle::HeldCandidate,
+    ) -> WorkspaceFormatRecognition {
+        workspace_recognition(
+            self.catalog
+                .as_ref()
+                .map(|c| c.recognize_held(candidate))
+                .unwrap_or(RecognitionOutcome::NotRecognized),
+        )
+    }
+    fn rule_version(&self) -> [u8; 32] {
+        self.catalog
+            .as_ref()
+            .map(|c| c.rule_version())
+            .unwrap_or([0; 32])
+    }
     fn recognize(&self, candidate_relative_path: &std::path::Path) -> WorkspaceFormatRecognition {
-        let outcome = self
-            .runtime
-            .supervisor()
-            .map(|supervisor| {
-                supervisor
-                    .recognition_catalog()
-                    .recognize_relative(&self.root, candidate_relative_path)
-            })
-            .unwrap_or(RecognitionOutcome::NotRecognized);
-        match outcome {
-            RecognitionOutcome::NotRecognized => WorkspaceFormatRecognition::NotTarget,
-            RecognitionOutcome::Recognized { format_id, .. } => {
-                WorkspaceFormatRecognition::Candidate { format_id }
-            }
-            RecognitionOutcome::Ambiguous { .. } => WorkspaceFormatRecognition::Unavailable {
-                code: "ambiguousFormatRecognition".into(),
-                retryable: false,
-            },
-            RecognitionOutcome::Rejected(rejection) => {
-                let retryable = matches!(
-                    rejection.code,
-                    RecognitionRejectionCode::CandidateUnavailable
-                        | RecognitionRejectionCode::CandidateChanged
-                        | RecognitionRejectionCode::SourceIo
-                );
-                WorkspaceFormatRecognition::Unavailable {
-                    code: "localReadFailed".into(),
-                    retryable,
-                }
+        workspace_recognition(
+            self.catalog
+                .as_ref()
+                .map(|c| c.recognize_relative(&self.root, candidate_relative_path))
+                .unwrap_or(RecognitionOutcome::NotRecognized),
+        )
+    }
+}
+fn workspace_recognition(outcome: RecognitionOutcome) -> WorkspaceFormatRecognition {
+    match outcome {
+        RecognitionOutcome::NotRecognized => WorkspaceFormatRecognition::NotTarget,
+        RecognitionOutcome::Recognized { format_id, .. } => {
+            WorkspaceFormatRecognition::Candidate { format_id }
+        }
+        RecognitionOutcome::Ambiguous { .. } => WorkspaceFormatRecognition::Unavailable {
+            code: "ambiguousFormatRecognition".into(),
+            retryable: false,
+        },
+        RecognitionOutcome::Rejected(rejection) => {
+            let retryable = matches!(
+                rejection.code,
+                RecognitionRejectionCode::CandidateUnavailable
+                    | RecognitionRejectionCode::CandidateChanged
+                    | RecognitionRejectionCode::SourceIo
+            );
+            WorkspaceFormatRecognition::Unavailable {
+                code: "localReadFailed".into(),
+                retryable,
             }
         }
     }
 }
-
 impl FormatPluginRuntime {
     /// Describe the one Worker binary beside this executable once, then
     /// publish one lazy availability entry per described plugin (ADR-0155).

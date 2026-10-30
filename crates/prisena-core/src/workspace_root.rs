@@ -34,9 +34,28 @@ pub enum WorkspaceFormatRecognition {
 
 pub trait BoundWorkspaceFormatRecognizer: Send + Sync {
     fn recognize(&self, candidate_relative_path: &Path) -> WorkspaceFormatRecognition;
+    fn rule_version(&self) -> [u8; 32] {
+        [1; 32]
+    }
+    fn recognize_held(
+        &self,
+        _candidate: &prisena_format_plugin_host::root_handle::HeldCandidate,
+    ) -> WorkspaceFormatRecognition {
+        WorkspaceFormatRecognition::Unavailable {
+            code: "localReadFailed".into(),
+            retryable: false,
+        }
+    }
 }
 
 pub trait WorkspaceFormatRecognizer: Send + Sync {
+    fn bind_shared_root(
+        &self,
+        root: Arc<prisena_format_plugin_host::root_handle::RootHandle>,
+    ) -> Result<Arc<dyn BoundWorkspaceFormatRecognizer>, String> {
+        self.bind_local_root(root.path())
+    }
+
     fn bind_local_root(
         &self,
         root: &Path,
@@ -161,9 +180,23 @@ pub struct ResolvedRemoteEntry {
     pub structural_kind: WorkspaceStructuralKind,
 }
 
+pub(crate) enum BrowserRootSource {
+    Local {
+        handle: Arc<prisena_format_plugin_host::root_handle::RootHandle>,
+        volume: prisena_format_plugin_host::root_handle::VolumeFacts,
+        recognizer: Arc<dyn BoundWorkspaceFormatRecognizer>,
+    },
+    S3 {
+        lease: Arc<crate::connection_registry::AccessLease>,
+        recognition: RemoteRecognition,
+    },
+}
+
 enum RootSource {
     Local {
         path: PathBuf,
+        handle: Arc<prisena_format_plugin_host::root_handle::RootHandle>,
+        volume: prisena_format_plugin_host::root_handle::VolumeFacts,
         recognizer: Arc<dyn BoundWorkspaceFormatRecognizer>,
     },
     Remote {
@@ -211,6 +244,7 @@ struct RootRecord {
     summary: WorkspaceRootSummary,
     generation: u64,
     root_listed: bool,
+    browser_mount_activation: bool,
     entries: BTreeMap<String, EntryRecord>,
     cursors: BTreeMap<u64, CursorRecord>,
     listed_directories: BTreeSet<Option<String>>,
@@ -359,7 +393,17 @@ impl SelectedWorkspaceRegistry {
         recognizer: &dyn WorkspaceFormatRecognizer,
     ) -> Result<PreparedWorkspaceRoot, SelectedHostError> {
         let path = Self::canonical_local_path(&selected_path)?;
-        let bound = recognizer.bind_local_root(&path).map_err(|_| {
+        let handle =
+            prisena_format_plugin_host::root_handle::RootHandle::open(&path).map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-root")
+            })?;
+        let volume = handle
+            .open_directory(Path::new(""))
+            .map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-root")
+            })?
+            .volume();
+        let bound = recognizer.bind_shared_root(handle.clone()).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "recognizer")
         })?;
         let display_name = path
@@ -373,6 +417,8 @@ impl SelectedWorkspaceRegistry {
             display_path: path.to_string_lossy().into_owned(),
             source: RootSource::Local {
                 path,
+                handle,
+                volume,
                 recognizer: bound,
             },
         })
@@ -447,6 +493,7 @@ impl SelectedWorkspaceRegistry {
             summary: summary.clone(),
             generation: 1,
             root_listed: false,
+            browser_mount_activation: true,
             entries: BTreeMap::new(),
             cursors: BTreeMap::new(),
             listed_directories: BTreeSet::new(),
@@ -507,6 +554,55 @@ impl SelectedWorkspaceRegistry {
         root.summary.display_name = display_name;
         root.summary.display_path = display_path;
         Ok(())
+    }
+
+    pub(crate) fn take_browser_mount_activation(&self, root_id: &str) -> bool {
+        let Ok(mut state) = lock(&self.root) else {
+            return false;
+        };
+        state
+            .as_mut()
+            .filter(|r| r.summary.root_id == root_id)
+            .is_some_and(|r| std::mem::take(&mut r.browser_mount_activation))
+    }
+
+    /// In-memory handoff of the original native selection, never new I/O.
+    pub(crate) fn browser_source(
+        &self,
+        root_id: &str,
+    ) -> Result<BrowserRootSource, SelectedHostError> {
+        let state = lock(&self.root)?;
+        let root = state
+            .as_ref()
+            .filter(|r| r.summary.root_id == root_id)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+            })?;
+        Ok(match root.source.as_ref() {
+            RootSource::Local {
+                handle,
+                volume,
+                recognizer,
+                ..
+            } => BrowserRootSource::Local {
+                handle: handle.clone(),
+                volume: *volume,
+                recognizer: recognizer.clone(),
+            },
+            RootSource::Remote {
+                client,
+                recognition,
+                ..
+            } => BrowserRootSource::S3 {
+                lease: client.mounted_access_lease().ok_or_else(|| {
+                    SelectedHostError::new(
+                        SelectedHostErrorCode::InvalidAuthority,
+                        "workspace-lease",
+                    )
+                })?,
+                recognition: recognition.clone(),
+            },
+        })
     }
 
     pub(crate) fn authorized_local_root_path(
@@ -1165,6 +1261,21 @@ pub struct RemoteRecognition {
 }
 
 impl RemoteRecognition {
+    pub(crate) fn rule_version(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        for (format, extensions) in &self.extensions {
+            hash.update((format.len() as u64).to_le_bytes());
+            hash.update(format);
+            for extension in extensions {
+                hash.update((extension.len() as u64).to_le_bytes());
+                hash.update(extension);
+            }
+            hash.update([0]);
+        }
+        hash.finalize().into()
+    }
+
     pub fn new(extensions: BTreeMap<String, BTreeSet<String>>) -> Self {
         Self {
             extensions: extensions
@@ -1182,7 +1293,7 @@ impl RemoteRecognition {
         }
     }
 
-    fn recognize(
+    pub(crate) fn recognize(
         &self,
         relative_path: &str,
         structural_kind: WorkspaceStructuralKind,

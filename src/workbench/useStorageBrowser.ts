@@ -1004,7 +1004,7 @@ export function createStorageBrowserController(options: StorageBrowserController
     if (!before) return;
     const after = applyBrowserEvent(before, decoded.event, decoded.encodedBytes).state;
     record.projection = after;
-    if (after.view !== null && record.retainedProjection !== null) {
+    if (after.view !== null && (after.view.entries.size > 0 || after.status?.freshness.state.kind === "observed") && record.retainedProjection !== null) {
       record.retainedProjection = null;
       if (record.key === STORAGE_BROWSER_ROOT) rebindingProjection = null;
     }
@@ -1322,11 +1322,19 @@ export function createStorageBrowserController(options: StorageBrowserController
 }
 
 function directoryView(record: DirectoryRecord): StorageBrowserDirectory {
+  const retained = record.retainedProjection;
+  const latest = record.projection?.status;
+  // Presentation keeps old rows explicitly marked Rebinding, while reporting
+  // the new generation's failed authorization. ACK/Open still use the separate
+  // live projection in the controller, never this retained presentation.
+  const projection = retained?.status && latest?.freshness.state.kind === "paused"
+    ? { ...retained, status: { ...retained.status, freshness: latest.freshness } }
+    : retained ?? record.projection;
   return {
     key: record.key,
     parentKey: record.parentKey,
     phase: record.phase,
-    projection: record.projection?.view ? record.projection : record.retainedProjection ?? record.projection,
+    projection,
     failure: record.failure,
     advancing: record.advancing,
     navigationFailure: record.navigationFailure,

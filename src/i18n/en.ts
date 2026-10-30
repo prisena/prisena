@@ -1972,6 +1972,7 @@ export const en = {
   // shown, whether there is more, the last check, catching up or why it
   // paused. Removal reasons say why a row left the view, never that it was
   // deleted; protocol tokens, sequences and watermarks have no copy at all.
+  "storageBrowser.openFailed": "Could not open this observed entry. Refresh the directory and try again.",
   "storageBrowser.treeLabel": "Storage entries",
   "storageBrowser.keyboardHelp": "Shift with the arrow keys extends the selection. Space selects; Control+Space adds or removes an item.",
   "storageBrowser.unresolvedDirectory": "This folder cannot be opened yet.",

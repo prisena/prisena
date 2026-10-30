@@ -88,6 +88,17 @@ pub(crate) fn row_bytes(row: &Resident) -> usize {
                 .map_or(0, |a| a.0.capacity()),
         )
         .saturating_add(row.wire.etag.as_ref().map_or(0, String::capacity))
+        .saturating_add(match &row.wire.recognition {
+            BrowserRecognition::Candidates { candidates } => {
+                candidates.capacity() * size_of::<BrowserFormatCandidate>()
+                    + candidates
+                        .iter()
+                        .map(|c| c.format_id.capacity())
+                        .sum::<usize>()
+            }
+            BrowserRecognition::Unavailable { issue } => issue.message.capacity(),
+            _ => 0,
+        })
         .saturating_add(row.identity_witness.as_ref().map_or(
             0,
             |witness| match &witness.identity {
@@ -124,6 +135,7 @@ impl Projection {
         self.positive_floor = None;
         for row in &mut self.rows {
             row.uncertain = true;
+            row.wire.recognition = BrowserRecognition::Unknown;
         }
     }
     pub fn retained_bytes(&self) -> usize {

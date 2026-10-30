@@ -258,3 +258,19 @@ describe("an observation whose receipt was lost twice (P2-3)", () => {
     browser.dispose();
   });
 });
+
+test("native preparation confirmation follows controller receipt installation", async () => {
+  const native = scriptedPort();
+  let controller: StorageBrowserController;
+  const confirmed: string[] = [];
+  const port: StorageBrowserPort = { ...native.port, async received(view) {
+    expect(controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection?.lease).toBe(view.lease);
+    confirmed.push(view.lease);
+    native.emit(event(view.lease, view.epoch, 1, complete([entry("file", "a.parquet")])));
+  } };
+  controller = controllerOn(port, "root-a");
+  await drain();
+  expect(confirmed).toEqual(["lease-1"]);
+  expect(controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection?.view?.order).toEqual(["file"]);
+  controller.dispose();
+});

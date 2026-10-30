@@ -55,6 +55,7 @@ import {
   requiredNonNegativeInteger,
 } from "./decode";
 import {
+  validateBrowserOpenTarget,
   validateLocalOpenSourceResponse,
   validateLocalOpenSourceCancelResponse,
   validateNewPluginOperationSelection,
@@ -77,6 +78,8 @@ import type {
   SessionSourceReopenRequest,
   WorkspaceSourceRequest,
   WorkspaceSourceSelection,
+  BrowserOpenSelection,
+  BrowserSourceRequest,
 } from "../generated/wire/types";
 
 // One port and one ordered command stream per WebView document, including
@@ -118,6 +121,14 @@ export function nativeStorageBrowserPort(): StorageBrowserPort {
         queueMicrotask(() => { for (const listener of browserRootListeners) listener(); });
       }
       return receipt;
+    },
+    async received(view) {
+      let confirmed: unknown;
+      try { confirmed = await invoke("storage_browser_receipt_received", { view }); }
+      catch { confirmed = await invoke("storage_browser_receipt_received", { view }); }
+      if (typeof confirmed !== "boolean") throw new Error("Invalid Storage Browser confirmation");
+      // false means this native owner/view has already retired; it is a
+      // resolved refusal, not a transport failure or permission to resend I/O.
     },
     advance: (request) => invoke("storage_browser_advance", { request }),
     release: (request) => invoke("storage_browser_release", { request }),
@@ -1178,6 +1189,31 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (typeof raw !== "boolean") throw new Error("Native Workspace Root removal returned an invalid response");
       if (raw) workspaces.delete(rootId);
       return raw;
+    },
+
+    async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string): Promise<DocumentOverview> {
+      const target = validateWire(await host<unknown>("describe_browser_selection", { selection }), validateBrowserOpenTarget, "Browser Open target");
+      if (target.entry.recognition.kind !== "candidates" || target.entry.recognition.candidates.length !== 1) {
+        throw new Error("storageBrowserOpenUnavailable");
+      }
+      const formatId = builtFormat(target.entry.recognition.candidates[0].formatId, "Browser entry");
+      const root = decodeWorkspaceRoot(await host<unknown>("get_window_workspace_root"));
+      if (root.rootId !== target.root) throw new Error("storageBrowserEntryChanged");
+      const opening = trackOpening(openRequestId, target.entry.name.display);
+      try {
+        const chosen = await newImplementation(formatId, "open");
+        opening.implementation = chosen;
+        if (opening.cancelRequested) throw new FormatJobFailure("", "canceled", null);
+        const descriptor = dependencies.capabilities().forProvider(chosen).frontendModule(requiredTargetKind(formatId)).descriptor;
+        const manifest = selectedManifestForPlugin(descriptor.pluginId);
+        // Metadata-file pickers need an additional held-entry selection seam.
+        if (!manifest || manifest.open.picker === "tableWithMetadata") throw new Error("storageBrowserOpenUnavailable");
+        await acceptNativeSource(opening, () => host("accept_browser_entry_source", {
+          request: { workerGroupId: chosen.workerGroupId, operationKey: chosen.operationKey, openRequestId, selection } satisfies BrowserSourceRequest,
+        }));
+      } catch (error) { settleOpening(opening, error); }
+      const origin: SourceOrigin = root.remote === undefined ? { kind: "local" } : { kind: "remote", facts: root.remote };
+      return openTracked(opening, formatId, origin);
     },
 
     async activateWorkspaceEntry(

@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use super::browser::{Command, RootRegistration, StorageBrowser};
+use super::browser::{Command, EntryWitness, RootRegistration, StorageBrowser};
 use super::contract::*;
 use super::delivery::Receipts;
 use super::driver::local::{LocalBudget, LocalDriver, LocalLimits};
@@ -16,6 +16,8 @@ use super::policy::{Policy, directory_epoch, encoded_size, failure, issue, next_
 use super::scheduler::{Account, Reservation, Scheduler};
 use super::wire::*;
 use crate::connection_registry::AccessLease;
+mod s3_source;
+use s3_source::{MountCheck, MountFactory, MountedS3Source};
 mod source;
 pub use source::BrowserMountAccess;
 mod wake;
@@ -24,7 +26,10 @@ use wake::WakeDriver;
 /// Frozen at process startup. The renderer can read, never select, this path.
 pub fn enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("PRISENA_STORAGE_BROWSER_LEGACY").is_none())
+    *ENABLED.get_or_init(|| {
+        std::env::var_os("PRISENA_STORAGE_BROWSER_LEGACY").is_none()
+            && std::env::var_os("PRISENA_STORAGE_BROWSER").is_some_and(|v| v == "1")
+    })
 }
 
 pub fn unavailable(code: BrowserErrorCode) -> BrowserCommandRefusal {
@@ -105,7 +110,7 @@ impl Runtime {
 
 enum Engine {
     Local(StorageBrowser<WakeDriver<LocalDriver>>),
-    S3(StorageBrowser<WakeDriver<S3Driver<AccessLeaseSource>>>),
+    S3(StorageBrowser<WakeDriver<S3Driver<MountedS3Source>>>),
 }
 
 macro_rules! with_engine {
@@ -116,6 +121,10 @@ macro_rules! with_engine {
         }
     };
 }
+
+mod open;
+mod recognition;
+pub use open::BrowserOpenSource;
 
 struct Subscription {
     view: BrowserViewRef,
@@ -132,11 +141,13 @@ struct State {
     mount: MountAuthorityEpoch,
     binding: Option<BindingRevision>,
     rebinding: bool,
+    mount_activation: bool,
     inner_sequence: u64,
     preparation_version: u64,
     receipts: Receipts,
     subscriptions: Vec<Subscription>,
     local_handle: Option<Arc<prisena_format_plugin_host::root_handle::RootHandle>>,
+    recognizer: Option<recognition::Recognizer>,
     mounted_lease: Option<Arc<AccessLease>>,
     configuration: Option<(String, crate::application_settings::MountedRootScopeV1)>,
     _control: Reservation,
@@ -150,6 +161,7 @@ pub struct ApplicationBrowser {
     state: Mutex<State>,
     initializing: tokio::sync::Mutex<()>,
     started: std::sync::atomic::AtomicBool,
+    recognizing: std::sync::atomic::AtomicBool,
     wake: Arc<tokio::sync::Notify>,
 }
 
@@ -189,17 +201,20 @@ impl ApplicationBrowser {
                 mount: MountAuthorityEpoch(0),
                 binding: None,
                 rebinding: false,
+                mount_activation: false,
                 inner_sequence: 0,
                 receipts: Receipts::new(policy.ipc),
                 preparation_version: 0,
                 subscriptions: Vec::new(),
                 local_handle: None,
+                recognizer: None,
                 mounted_lease: None,
                 configuration: None,
                 _control: control,
             }),
             initializing: tokio::sync::Mutex::new(()),
             started: std::sync::atomic::AtomicBool::new(false),
+            recognizing: std::sync::atomic::AtomicBool::new(false),
             wake: Arc::new(tokio::sync::Notify::new()),
         }))
     }
@@ -230,6 +245,18 @@ impl ApplicationBrowser {
                     break;
                 }
                 browser.pump();
+                if !browser
+                    .recognizing
+                    .swap(true, std::sync::atomic::Ordering::AcqRel)
+                {
+                    let worker = browser.clone();
+                    tokio::spawn(async move {
+                        worker.recognize_next().await;
+                        worker
+                            .recognizing
+                            .store(false, std::sync::atomic::Ordering::Release);
+                    });
+                }
                 drop(browser);
                 tokio::select! { _ = wake.notified() => {}, _ = tokio::time::sleep(interval) => {} }
             }
@@ -289,6 +316,8 @@ impl ApplicationBrowser {
         state.engine = None;
         state.root = None;
         state.local_handle = None;
+        state.recognizer = None;
+        state.mount_activation = false;
         state.mounted_lease = None;
         state.subscriptions.clear();
         state.binding = None;
@@ -415,11 +444,31 @@ impl ApplicationBrowser {
 
     /// Only a root already authorized by the native workspace registry reaches
     /// here. A concurrent close/reload invalidates publication after the await.
+    #[cfg(test)]
     pub async fn install_local(
         &self,
         document: &BrowserDocument,
         root: &str,
         path: std::path::PathBuf,
+        version: u64,
+    ) -> Result<(), BrowserCommandRefusal> {
+        let (handle, volume) = tokio::task::spawn_blocking(move || {
+            let handle = prisena_format_plugin_host::root_handle::RootHandle::open(&path)?;
+            let volume = handle.open_directory(std::path::Path::new(""))?.volume();
+            Ok::<_, std::io::Error>((handle, volume))
+        })
+        .await
+        .map_err(|_| unavailable(BrowserErrorCode::UnknownCause))?
+        .map_err(|_| unavailable(BrowserErrorCode::UnsupportedPath))?;
+        self.install_local_handle(document, root, handle, volume, version)
+    }
+
+    fn install_local_handle(
+        &self,
+        document: &BrowserDocument,
+        root: &str,
+        handle: Arc<prisena_format_plugin_host::root_handle::RootHandle>,
+        volume: prisena_format_plugin_host::root_handle::VolumeFacts,
         version: u64,
     ) -> Result<(), BrowserCommandRefusal> {
         self.source_current(document, root)?;
@@ -445,33 +494,19 @@ impl ApplicationBrowser {
             file_descriptors: 1,
             ..LiveResources::default()
         };
-        let payment = self
-            .runtime
-            .scheduler
-            .reserve(account.clone(), resources)
-            .map_err(refusal)?;
-        // Only Root construction precedes a core Slice. Its temporary opens
-        // and join are paid until LocalDriver::open has actually returned.
-        let preparing = self
-            .runtime
-            .scheduler
-            .reserve(
-                account,
-                LiveResources {
-                    file_descriptors: policy
-                        .scheduler
-                        .per_pass
-                        .file_descriptors
-                        .saturating_sub(resources.file_descriptors),
-                    tasks: policy.scheduler.per_pass.tasks,
-                    ..LiveResources::default()
-                },
-            )
-            .map_err(refusal)?;
+        if !handle.has_owner() {
+            let payment = self
+                .runtime
+                .scheduler
+                .reserve(account, resources)
+                .map_err(refusal)?;
+            handle.retain_owner(Arc::new(payment));
+        }
         let budget = LocalBudget::new(policy.scheduler.per_root);
         let driver = Arc::new(
-            LocalDriver::open(
-                &path,
+            LocalDriver::from_handle(
+                handle,
+                volume,
                 document.0.clone(),
                 root_id.clone(),
                 mount,
@@ -480,23 +515,9 @@ impl ApplicationBrowser {
                 Arc::new(directory_epoch),
                 self.runtime.clock.clone(),
             )
-            .await
             .map_err(refusal)?,
         );
-        drop(preparing);
         let handle = driver.root_handle();
-        // Operation owners are already covered by the core's Slice payment.
-        // This separate payment follows only the shared Root descriptor and
-        // bounded Driver metadata through its last real alias.
-        let monitor = RootPaymentWatch {
-            root: Arc::downgrade(&handle),
-            resources,
-        };
-        self.runtime.scheduler.retain_until_released(
-            payment,
-            Box::new(monitor),
-            ResourceSettlement::TransferredToObservation,
-        );
         let mut browser = StorageBrowser::with_scheduler(
             Arc::new(WakeDriver {
                 driver,
@@ -548,6 +569,7 @@ impl ApplicationBrowser {
         .flatten()
     }
 
+    #[cfg(test)]
     pub fn install_s3(
         &self,
         document: &BrowserDocument,
@@ -555,7 +577,17 @@ impl ApplicationBrowser {
         lease: Arc<AccessLease>,
         version: u64,
     ) -> Result<String, BrowserCommandRefusal> {
-        let policy = self.runtime.scheduler.policy();
+        self.install_s3_checked(document, root, lease, version, None)
+    }
+
+    fn install_s3_checked(
+        &self,
+        document: &BrowserDocument,
+        root: &str,
+        lease: Arc<AccessLease>,
+        version: u64,
+        check: Option<MountCheck>,
+    ) -> Result<String, BrowserCommandRefusal> {
         let material = lease.remote_material();
         let binding = BindingRevision {
             connection: material.connection_id.clone(),
@@ -574,18 +606,69 @@ impl ApplicationBrowser {
             locator: Vec::new(),
             expected_identity: None,
         };
-        let source = browsing_s3_source(
-            lease.clone(),
-            binding.clone(),
-            self.runtime.clock.clone(),
-            policy,
+        let prefix = if material.prefix.is_empty() || material.prefix.ends_with('/') {
+            material.prefix.clone()
+        } else {
+            format!("{}/", material.prefix)
+        };
+        let display_path = format!("s3://{}/{}", material.bucket, prefix);
+        let endpoint = if material.bucket.ends_with("--x-s3") {
+            EndpointKind::S3DirectoryBucket
+        } else if matches!(
+            material.endpoint,
+            crate::application_settings::ConnectionEndpoint::AwsRegional { .. }
+        ) {
+            EndpointKind::S3GeneralBucket
+        } else {
+            EndpointKind::S3Compatible
+        };
+        let factory: MountFactory = Arc::new({
+            let lease = lease.clone();
+            move || {
+                let lease = lease.clone();
+                Box::pin(async move { Ok(lease) })
+            }
+        });
+        self.install_s3_factory(
+            document,
+            directory,
+            binding,
+            endpoint,
+            prefix.into_bytes(),
+            factory,
+            Some(lease),
+            version,
+            check,
         )?;
-        let display_path = format!(
-            "s3://{}/{}",
-            material.bucket,
-            std::str::from_utf8(source.prefix())
-                .map_err(|_| BrowserCommandRefusal::InvalidRequest)?
-        );
+        Ok(display_path)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn install_s3_factory(
+        &self,
+        document: &BrowserDocument,
+        directory: DirectoryBinding,
+        binding: BindingRevision,
+        endpoint: EndpointKind,
+        prefix: Vec<u8>,
+        factory: MountFactory,
+        lease: Option<Arc<AccessLease>>,
+        version: u64,
+        check: Option<MountCheck>,
+    ) -> Result<(), BrowserCommandRefusal> {
+        let policy = self.runtime.scheduler.policy();
+        let root = directory.root.clone();
+        let mount = directory.mount_epoch;
+        let source = MountedS3Source {
+            binding: binding.clone(),
+            endpoint,
+            prefix,
+            factory,
+            check,
+            clock: self.runtime.clock.clone(),
+            policy,
+            ready: tokio::sync::OnceCell::new(),
+        };
         let scheduler = self.runtime.scheduler.clone();
         let account = Account::observation(&directory, Some(&binding));
         let driver = S3Driver::new(
@@ -639,17 +722,21 @@ impl ApplicationBrowser {
         state.root = Some(root);
         state.mount = mount;
         state.binding = Some(binding);
-        state.mounted_lease = Some(lease);
+        state.mounted_lease = lease;
         state.rebinding = false;
         state.subscriptions.clear();
         state.inner_sequence = 0;
-        Ok(display_path)
+        Ok(())
     }
 
     /// Registry notification only fences browsing. No credential acquisition,
     /// Session revocation, or source I/O is performed by this transition.
     pub fn configuration_changed(&self) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        Self::configuration_changed_state(&mut state);
+    }
+
+    fn configuration_changed_state(state: &mut State) {
         if state.rebinding {
             return;
         }
@@ -697,6 +784,16 @@ impl ApplicationBrowser {
         }
     }
 
+    pub fn command_deferred(
+        &self,
+        document: &BrowserDocument,
+        kind: BrowserCommandKind,
+        payload: &serde_json::Value,
+        sink: Option<BrowserEventSink>,
+        preparation: Result<(), BrowserCommandRefusal>,
+    ) -> BrowserCommandReceipt {
+        self.command_inner(document, kind, payload, sink, preparation, true)
+    }
     pub fn command(
         &self,
         document: &BrowserDocument,
@@ -704,6 +801,38 @@ impl ApplicationBrowser {
         payload: &serde_json::Value,
         sink: Option<BrowserEventSink>,
         preparation: Result<(), BrowserCommandRefusal>,
+    ) -> BrowserCommandReceipt {
+        self.command_inner(document, kind, payload, sink, preparation, false)
+    }
+    pub fn confirm_receipt(
+        &self,
+        document: &BrowserDocument,
+        view: &BrowserViewRef,
+    ) -> Result<(), BrowserCommandRefusal> {
+        view.validate()?;
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        current(&state, document)?;
+        let engine = state
+            .engine
+            .as_mut()
+            .ok_or(BrowserCommandRefusal::UnknownLease)?;
+        with_engine!(
+            engine,
+            browser,
+            browser.receipt_delivered(&document.0, view)
+        )?;
+        self.wake.notify_one();
+        Ok(())
+    }
+
+    fn command_inner(
+        &self,
+        document: &BrowserDocument,
+        kind: BrowserCommandKind,
+        payload: &serde_json::Value,
+        sink: Option<BrowserEventSink>,
+        preparation: Result<(), BrowserCommandRefusal>,
+        defer: bool,
     ) -> BrowserCommandReceipt {
         self.wake.notify_one();
         let sequence = payload
@@ -729,10 +858,15 @@ impl ApplicationBrowser {
             let outcome = (|| {
                 let mut command = decode_command(kind, payload)?;
                 preparation?;
+                let mounting = state.mount_activation && matches!(&command, Command::Observe(r) if r.existing.is_none() && matches!(r.directory, BrowserDirectoryRef::Root));
+                if mounting && let Command::Observe(request) = &mut command {
+                    request.interest = BrowserInterest::ForegroundDirect;
+                    request.activation = BrowserActivationIntent::ActivateForBrowsing;
+                }
                 if matches!(
                     kind,
                     BrowserCommandKind::Gesture | BrowserCommandKind::Advance
-                ) {
+                ) || mounting {
                     self.runtime
                         .scheduler
                         .admit_rate(
@@ -798,6 +932,7 @@ impl ApplicationBrowser {
                     drop(payment);
                 }
                 if let BrowserReceiptOutcome::Observed { view } = &outcome {
+                    if mounting { state.mount_activation = false; }
                     let (intent, payment) = retained.take().ok_or(BrowserCommandRefusal::InvalidRequest)?;
                     if let Some(subscription) = state
                         .subscriptions
@@ -808,6 +943,9 @@ impl ApplicationBrowser {
                         subscription.intent = intent;
                         subscription._intent_payment = payment;
                     } else if let Some(sink) = sink {
+                        if defer && let Some(engine) = &mut state.engine {
+                            with_engine!(engine, browser, browser.defer_until_receipt(&document.0, view))?;
+                        }
                         state.subscriptions.push(Subscription {
                             view: view.clone(),
                             sink,
@@ -962,20 +1100,6 @@ fn run_core_command(
     }
 }
 
-struct RootPaymentWatch {
-    root: std::sync::Weak<prisena_format_plugin_host::root_handle::RootHandle>,
-    resources: LiveResources,
-}
-impl RetainedOwnership for RootPaymentWatch {
-    fn live_resources(&self) -> LiveResources {
-        if self.root.strong_count() == 0 {
-            LiveResources::default()
-        } else {
-            self.resources
-        }
-    }
-}
-
 fn control_account(owner: &NativeOwner) -> Account {
     Account {
         owner: owner.clone(),
@@ -1017,7 +1141,7 @@ fn browsing_s3_source(
     binding: BindingRevision,
     clock: Arc<dyn BrowserClock>,
     policy: Policy,
-) -> Result<AccessLeaseSource, BrowserCommandRefusal> {
+) -> Result<AccessLeaseSource, BrowserFailure> {
     AccessLeaseSource::new(
         lease,
         binding,
@@ -1026,7 +1150,6 @@ fn browsing_s3_source(
         Some(BrowserLeaseAcquisition::MountedRootGeneration),
         policy.slice.connect,
     )
-    .map_err(refusal)
 }
 
 fn decode_command(

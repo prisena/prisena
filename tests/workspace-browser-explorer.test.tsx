@@ -202,7 +202,7 @@ describe("the Explorer's Storage Browser projection", () => {
     let opened = 0;
     const view = await mount(() => { opened += 1; });
     try {
-      await view.emit(event(LEASE, 1, 1, complete([entry("f1", "a.parquet", { kind: "file" })],
+      await view.emit(event(LEASE, 1, 1, complete([entry("f1", "a.parquet", { kind: "file", recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] } })],
         withNavigation(status(), { next: "cursor-1" }))));
       const more = [...view.dom.container.querySelectorAll("button")].find((item) => item.textContent?.startsWith("Show more"))!;
       await act(async () => { more.click(); await settle(); });

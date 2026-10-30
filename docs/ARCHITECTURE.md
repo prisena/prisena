@@ -1311,10 +1311,10 @@ is accepted (owner D1, 2026-10-29) and is amended by
 [ADR-0238](decisions/0238-revise-storage-browser-contract-v2.md), the coordinator's
 CR-1 v2 contract and synchronized migration. The observation core, five Drivers
 and sim use that contract; S3's network-byte obligations are a qualified v1
-exception described below. WP7's application adapter selects the new path by
-default in this working-tree candidate; the incomplete integration gates below
-must be resolved before acceptance or publication. The old RootSource remains
-available through the native switch.
+exception described below. [ADR-0239](decisions/0239-complete-storage-browser-native-integration-seams.md)
+adds coordinator-approved CR-2 integration seams. WP7's Local/S3 application
+path is opt-in pending full UI/Open parity and native acceptance; the old
+RootSource remains the default through the native switch.
 
 WP1's deterministic `sim::properties` suite now drives the real observation
 core for B01/B02/B04/B05/B07–B13/B21/B22/B25/B30, judging fake-source observations
@@ -1398,15 +1398,14 @@ replacement document, a removed Root or a canceled preparation version.
 Root removal and Window destruction fence Browser work independently of
 Inspection Session/Run source ownership.
 
-The process reads `PRISENA_STORAGE_BROWSER_LEGACY` once. **Absent selects the
-new path; present selects the legacy path** (including a value of `0`). For a
-local development rollback, start a fresh process with
-`PRISENA_STORAGE_BROWSER_LEGACY=1 bun run dev`. Unset it and restart for the
-candidate path. `storage_browser_enabled` only reports the native decision;
-no renderer flag selects it. The old list/recognize Tauri commands refuse in
-new-path mode. Deleting the legacy implementation is a separate PR after
-owner acceptance. Browser Mock's `?storageBrowser=mock` remains presentation
-only and cannot select the native switch.
+Native freezes the switch once per process. **Legacy is the default** when
+`PRISENA_STORAGE_BROWSER` is unset. Start a fresh process with
+`PRISENA_STORAGE_BROWSER=1 bun run dev` to select the new path. The presence of
+`PRISENA_STORAGE_BROWSER_LEGACY`, even `0`, overrides that opt-in and selects
+legacy. `storage_browser_enabled` reports this native decision; a renderer
+flag cannot select it. The old list/recognize commands refuse in new-path mode.
+Deleting legacy remains a separate PR after owner acceptance. Browser Mock's
+`?storageBrowser=mock` is presentation-only and cannot choose the native switch.
 
 Observe, gesture-observe, advance, release, ack and reset use the existing
 wire roots and their validate methods. The facade receives Tauri's JSON value,
@@ -1418,8 +1417,11 @@ Receipts ledger across replacement of a Root's core, translating internal
 request sequences without replaying an accepted command. Its additional
 control/metadata reservation and Local/S3 Driver accounts use the shared
 BrowserPolicy scheduler. Local Root descriptor ownership is paid separately
-from the core's Slice; construction resources release only after the blocking
-open joins. `application/wake.rs` forwards Driver results unchanged and sends
+from the core's Slice and is attached once to the original shared handle, after
+its descriptor in Drop order; reloads do not duplicate that payment and a weak
+reference count never substitutes for actual descriptor closure. Native selection
+opens it outside the windows lock; the browser's memory-only factory adopts it.
+Directory preparation and remote client/acquisition work run in paid Slices. `application/wake.rs` forwards Driver results unchanged and sends
 a coalesced wake notification; the policy-derived timer is a progress fallback,
 not a source-calibration timer. A preparation task keeps its reservation until exit,
 including after its caller's timeout. The owner subscription count is bounded
@@ -1433,28 +1435,36 @@ transport index to each native Channel construction, so reusing one JS Channel
 across observe invocations would reset indices and lose messages. The port test
 uses the real Tauri JS Channel to cover this, including two leases and a passive
 update. Refused/replayed new observations drop their unused sender and send the
-normal terminal marker to release its callback. **Receipt/event
-ordering uses the permitted frontend buffering alternative**: the controller
-retains at most `MAX_BROWSER_SNAPSHOT_ROWS + 4` unknown-lease events and
-`MAX_BROWSER_SNAPSHOT_BYTES + 4 * MAX_BROWSER_EVENT_BYTES` encoded bytes,
-using generated structural envelopes. This admits a full maximally segmented
-snapshot plus control envelopes, including the 42-event regression. Events
-are applied only after the receipt names the lease. Native sends the original
+normal terminal marker to release its callback. **The receipt precedes source
+preparation and the first Channel event by construction:** after the controller
+installs an observe receipt, the port calls `storage_browser_receipt_received`
+with its existing BrowserViewRef. The core's idempotent receipt gate holds
+initial source work and events until this actual native owner confirms it.
+The port retries a transport failure once; lease caps and reload retirement
+bound abandoned confirmations. Native tests hold the confirmation and assert
+zero HTTP requests/events, then release it. A frontend test asserts the lease
+is already installed when confirmation runs.
+
+The existing bounded unknown-lease buffer remains defensive: at most
+`MAX_BROWSER_SNAPSHOT_ROWS + 4` events and
+`MAX_BROWSER_SNAPSHOT_BYTES + 4 * MAX_BROWSER_EVENT_BYTES` bytes, from generated
+envelopes, including the 42-event regression. Native sends the original
 BrowserEvent through Channel with compact serde_json encoding, with no event
 rewriting, JSON-text-in-JSON wrapper, extra application event queue or polling
 from the WebView. Core ACK/backpressure still bounds outstanding delivery;
 pending frontend releases retain their existing 64-item oldest-drop rule.
 
-Only the native gesture command derives ForegroundDirect and activation.
+The native gesture command and a one-use native mount-gesture credit derive
+ForegroundDirect and activation. The latter continues the original selection
+gesture without requiring a second click or credential acquisition.
 Ordinary observe rejects foreground/activation/explicit-refresh claims.
 Gestures and advances pass the scheduler's foreground_direct rate gate.
 Accepted query/pin intentions have their own measured reservation. Advance uses
 those intentions to promote the existing observation through the normal observe
 seam, after navigation has been validated or has met the ManualOnly authorization
 gate. Invalid cursors never initiate discovery; the external receipt still replays
-once, and deferred advancement keeps ForegroundDirect. Initial passive rendering
-only reads cached content or shows NotActivated; Connect/refresh/expansion is
-explicit. Credential acquisition is charged to the real native credential Binding,
+once, and deferred advancement keeps ForegroundDirect. After the mount credit is consumed, passive rendering only reads cached
+content or shows NotActivated; Connect/refresh/expansion is explicit. Credential acquisition is charged to the real native credential Binding,
 using the shared independent minute budget. Automatic calibration and watchers are not enabled: both installed sources use
 ExplicitAndManualOnly. HDFS/SFTP/FTPS have no new application entry point.
 The core's cursor, epoch and ACK rules remain owned by CR-1, without local
@@ -1476,79 +1486,76 @@ configuration edits do not revoke an existing Session's original AccessLease.
 The same lifecycle rule is intended for HDFS when WP-H2 enables its existing
 source gates. No HDFS credential or RPC policy is changed here.
 
-**Incomplete; not Local/S3 parity or native acceptance.** After rebase onto
-fc81cdec (CR-1 #930), with WP7 WIP bc518974 plus the working-tree changes:
+#### Implemented CR-2 seams (ADR-0239)
 
-- B13's independent leases, cross-owner refusal and reload recycling pass.
-  The application adapter also admits all 256 cached empty observations from
-  the unchanged proposed policy. A real Local 500-row test verifies segmented
-  totals/encoding, reset recovery and a passive-to-foreground advance.
-- The old S3 quote incompatibility is resolved in the Driver. The adapter now
-  uses S3Policy::from_policy and passes policy.slice.connect in its one client
-  helper; it owns no replacement limits. A different integration defect remains:
-  S3 prepare narrows request.limits via fit_request_limits, while settle.rs
-  rejects any Prepared.request unequal to the original request. Consequently
-  default S3 is refused as OperationExpired before HTTP dispatch, despite the
-  wall deadline not expiring. Both loopback sizes and B23/B24 reproduce it.
-  An adapter cannot rewrite either request/Slice without breaking the original
-  grant/authority correspondence; the frozen core needs the CR-2 change below.
-- The core always builds BrowserEntry.recognition as Unknown and exposes no
-  result-commit seam. Recognition caching by binding fingerprint/rule version
-  and Browser Open are **not implemented**. RootHandle exposes directory
-  enumeration, but no descriptor-relative candidate/file open handoff usable
-  by recognition/source_authority. No path-based fallback is used. The new
-  Explorer therefore has no activatable recognized file rows; explicit native
-  pickers retain their existing behavior.
-- Initial source construction still precedes the first observe receipt, under
-  a policy Slice-wall timeout; ready-source commands have no Root I/O. A
-  deferred native source factory is needed to accept observation immediately
-  while initialization remains in the core's paid operation lifecycle.
-- The S3 legacy mount client does not expose its original AccessLease to this
-  adapter. The candidate requires an additional browsing gesture for its first
-  S3 acquisition, then retains that lease across document reloads, disclosing
-  MountedRootGeneration. Rendering cannot log into a possibly edited Mount.
-  A vault lock between mounting and first Browser use can therefore pause
-  this candidate. The original mounted-lease handoff is still required for
-  exact parity; FreshPerOperation remains WP9 work.
+- `settle::admit_preparation` preserves all identity/intent/authority fields,
+  admits only componentwise narrowing of Slice/cleanup limits and reservation
+  deadline, and separates changed binding (ContinuationInvalid), malformed
+  intent (Protocol), increased limits/resources (Limit) and wall expiry
+  (OperationExpired). The runner uses effective batch/entry bounds. Compatible
+  S3 with unknown ordering admits NoGlobalOrder rows without inventing an
+  ordering capability. Real S3 B23/B24 in-flight tests now dispatch and pass.
+- `browser/recognition.rs` owns paid EntryWitness/RecognitionWork and
+  `commit_recognition`. Its exact cache key includes directory/mount/binding,
+  native row and observation evidence, capability epoch and declaration-rule
+  SHA-256 rule version. Owner/view release, changed rows/bindings/epochs or rules reject
+  late results. Observation space is prepaid before background work allocates
+  bounded results. BackgroundRecognition uses shared queue/rate/permit fairness;
+  it reads only current-window or pinned candidates under an explicit interest,
+  never the entire resident cache, and never enumerates/acquires credentials,
+  and HDFS recognition remains disabled. Results use ordinary core snapshots
+  or patches; row updates/capability/rule changes reset them to Unknown.
+- Native Local selection retains one RootHandle shared with recognition and
+  the Local factory. The Driver exports a bounded native DirectoryWitness
+  containing the observed ancestor identities; Open checks this proof when
+  opening the parent descriptor. HeldCandidate checks the original file
+  identity/metadata and opens relative to that descriptor with no-follow flags.
+  Accepted candidates retain the shared Root FD plus bounded ancestry, avoiding
+  one extra permanent parent FD per Session. Open preparation prepays temporary
+  descriptors/tasks; accepted source metadata keeps its original payment through
+  every Session alias. The existing Job/FileReadLease policy funds its grant.
+  Recognition reads that held candidate. `source_authority::local_held` obtains
+  either the exact descriptor or FileReadLease through the held parent; the
+  existing revision/size/sibling/OFD/deadline checks remain. Paths in Worker
+  source descriptors are labels/bound extensions, never a replacement source
+  lookup. Directory sandbox-extension issuance retains its existing identity
+  checks and separate policy.
+- `prepare_open` resolves owner/view/entry; `accept_open` rechecks it after
+  source preparation and immediately before installing the Opening. Final
+  in-memory acceptance follows Workbench → Browser lock order, shared with
+  fence/document retirement; descriptor I/O precedes both locks. Local
+  and S3 use the existing Session/Run machinery. S3 uses the native row locator
+  and current Binding with the existing SessionSourceAuthority path.
+  SameObservedObject refuses S3's unobservable cross-operation identity.
+  BrowserSourceRequest/BrowserOpenTarget contain only existing safe selections,
+  projections and Root references; Rust generates their schemas and TS. The
+  Open adapter reads the existing Root-summary API separately for presentation.
+- `application/s3_source.rs` defers HTTP-client construction and rebind-time
+  acquisition to the Driver's paid prepare. Every S3 prepare also compares the
+  current native registry binding/scope, so a delayed registry event cannot
+  authorize another Slice under edited configuration. Initial mounting hands over its
+  original AccessLease, and reload retains that generation. Locking the vault
+  does not revoke it. Registry changes retain old projections until a useful
+  new observation, and await a real in-Root gesture before a lazy factory can
+  reauthorize. The original Binding's minute quota is unchanged. Sessions
+  retain their independent original Binding/Revision. FreshPerOperation is WP9.
 
-These are **CR-2 requests**, not authority to modify the frozen files:
+#### Remaining parity and acceptance gates
 
-1. **Recognition publication.** Add a paid native result-commit seam in the
-   observation core, guarded by owner, Root/directory binding, observation
-   fingerprint/dependencies and declaration-rule version. `view()` returns an
-   immutable Projection; `projection.rs` constructs recognition as Unknown.
-   The adapter cannot publish candidates by rewriting Channel events: this
-   would invalidate the core's snapshot byte totals, baselines and payment.
-   Temporary behavior: Unknown recognition, without a fabricated candidate.
-2. **Shared descriptor handoff.** RootHandle/DirectoryHandle need bounded
-   candidate/file/held-directory handoffs for recognition and source_authority,
-   including the existing FileReadLease policy. Their current public APIs only
-   expose enumeration/validation and a display path. RecognitionRoot currently
-   opens a separate SecureDirectory by path; no safe adapter can get a file
-   descriptor from the shared handle. The Root selection/Driver factory also
-   needs to preserve that original handle. Native-only APIs are required;
-   no expected identity, file descriptor or provider handle belongs in wire.
-   Temporary behavior: Browser Open is unavailable, with no display-path
-   fallback. Existing explicit native pickers keep their original behavior.
-3. **Effective Slice admission.** Replace settle.rs's full request equality
-   check with a check that preserves every original identity/intent and allows
-   only componentwise narrowing of limits before the Slice freezes. Wrong
-   identity/intent, increased limits and expired deadlines remain distinct
-   refusals; a changed request must not be mislabeled as wall expiry. Current
-   S3 grants record their effective limits, so restoring the original limits
-   in this adapter would also fail grant_matches/authority checks. Temporary
-   behavior: preserve the core refusal; the real in-flight S3 gate stays red.
-4. **Preparation/initial Root handoff.** A deferred native source factory and
-   the original mounted AccessLease handoff are needed to accept observation
-   before initial Root I/O and preserve mount-time credential parity. Current
-   preparation is bounded/paid/cancelable but can precede the first receipt;
-   initial S3 acquisition requires an additional explicit gesture. The one
-   client helper already applies CR-1's connector timeout; Source policy and
-   the four-per-minute Binding limit are not overridden.
+The four approved CR-2 seams are implemented, but **full Explorer/Open parity
+is not claimed**, so legacy remains default. Browser Open currently creates a
+fresh Opening; ordinary focus-or-open matching, Open-to-side, replay of failed
+Browser Opens, explicit Open Latest after a Browser source changes, directory
+metadata-file pickers, drag/reveal and the legacy
+context-menu actions are not all connected to Browser selections. File Open
+and direct directory Open have native source-admission seams; a plugin needing
+an additional metadata-file picker is conservatively refused with translated
+UI text. Recognition is a hint, not source authority or native qualification.
 
-The request to extend WP7 for the first two native seams is pending coordinator
-approval. Until then the core, Drivers, sim, frozen contract and schema roots
-remain unchanged by WP7. The coordinator's CR-1 implementation is the baseline.
+D8 numbers remain proposed pending owner review. No automatic Local/S3 sync is
+enabled, and HDFS/SFTP/FTPS application scope is unchanged. Owner native B20
+and the Local/S3 smoke in LOCAL_ACCEPTANCE are pending. Browser Mock and Rust
+component tests cannot establish that acceptance.
 
 #### Reproducible migration comparison
 
@@ -1563,29 +1570,34 @@ HTTP ListObjectsV2 server for legacy/new S3, with 500 then 5,000 keys. It starts
 both clocks after Root/credential construction, ends at the first nonempty
 50-row window, and counts actual HTTP requests. The new path drives the real
 core/Driver with a 1 ms test pump; this is **test-environment performance**, not
-Tauri latency or native application acceptance. One debug-profile run on
+Tauri latency or native application acceptance. Legacy already constructed its
+HTTP client during mounting; the new lazy client's first construction is inside
+the observed interval. Thus this measures moved cold-start work as well as
+listing/delivery, not a pure HTTP throughput comparison. One debug-profile run on
 2026-10-30 produced:
 
 | Source | Legacy first window | New first window | HTTP requests, old/new | New peak paid reservation |
 | --- | --- | --- | --- | --- |
-| Local, 10,000 files | 0.86 ms / 50 rows | 7.63 ms / 50 rows | 0 / 0 | 37,070,603 B |
-| S3 loopback, 500 keys | 2.29 ms / 50 rows | refused: OperationExpired | 1 / 0 | 68,876,270 B |
-| S3 loopback, 5,000 keys | 1.47 ms / 50 rows | refused: OperationExpired | 1 / 0 | 68,876,270 B |
+| Local, 10,000 files | 0.77 ms / 50 rows | 10.41 ms / 50 rows | 0 / 0 | 37,070,778 B |
+| S3 loopback, 500 keys | 1.48 ms / 50 rows | 163.90 ms / 50 rows | 1 / 1 | 69,860,434 B |
+| S3 loopback, 5,000 keys | 1.23 ms / 50 rows | 164.93 ms / 50 rows | 1 / 2 | 69,862,308 B |
 
 The harness prints all three records and fails if a source cannot display its
-window; S3's null time is not a speedup. The old path has no paid-memory ledger,
+window. S3 is slower in this debug fixture and may start a second paid request
+before the first window is delivered; these results are not a performance-parity
+claim. The old path has no paid-memory ledger,
 so `legacy_paid_peak_bytes` is null. Its first-window encoding was 7,878 B in
 all three cases; this is not its live heap. New numbers are conservative shared
 scheduler reservations including projection/baseline/control/Driver envelopes,
 not measured RSS or allocated heap. Local syscall request counts and comparable
 legacy peak ownership remain uninstrumented. Therefore the requested complete
-memory/request parity comparison remains open, alongside the CR-2 gates.
+memory comparison remains limited to the reported ownership measures.
 
 ### Local
 
 WP4 implements the macOS `driver/local` adapter. WP7 now installs it through
-the application adapter above; recognition/Open and native acceptance remain
-incomplete. WP8 owns automatic calibration and the measured D8 policy. The
+the opt-in application adapter above; full UI/Open parity and native acceptance
+remain pending. WP8 owns automatic calibration and the measured D8 policy. The
 Driver adds no dependency or wire type. Capability records
 keep application qualification `NotQualified` until that native integration.
 

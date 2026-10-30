@@ -709,6 +709,11 @@ export const inspectorApi = {
     return native.recognizeWorkspaceEntries(rootId, generation);
   },
 
+  async activateBrowserSelection(selection: import("../generated/wire/types").BrowserOpenSelection, openRequestId: string): Promise<DocumentOverview> {
+    if (!isTauri()) throw new Error("Storage Browser Open requires the native Host");
+    return native.activateBrowserSelection(selection, openRequestId);
+  },
+
   async activateWorkspaceEntry(
     rootId: string,
     entryId: string,

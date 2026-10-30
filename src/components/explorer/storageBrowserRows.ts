@@ -108,7 +108,7 @@ export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 
       rows.push(note(directoryKey, rowDepth, "loading", { tone: "info", message: "storageBrowser.loading" }, true));
       return;
     }
-    if (directory.phase === "failed") {
+    if (directory.phase === "failed" && !directory.projection?.view) {
       rows.push(retryRow(directoryKey, rowDepth, directory.failure));
       return;
     }
@@ -119,7 +119,7 @@ export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 
     const projection = directory.projection;
     const status = projection.status;
     // A cursor or an anchor only means something beside content it belongs to.
-    const navigation = projection.view ? status?.navigation : undefined;
+    const navigation = projection.view && directory.phase !== "failed" ? status?.navigation : undefined;
     const isRoot = directoryKey === STORAGE_BROWSER_ROOT;
     if (isRoot && status) for (const fact of rootStateFacts(status)) rows.push(fact.row(directoryKey, rowDepth));
     // An anchor names an earlier window reachable now (still resident, or
@@ -166,6 +166,10 @@ export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 
       });
       if (expanded && childKey !== null) visit(childKey, rowDepth + 1);
     });
+    if (directory.phase === "failed") {
+      rows.push(retryRow(directoryKey, rowDepth, directory.failure));
+      return;
+    }
     for (const fact of directoryFacts(directory, entries.length, isRoot)) {
       rows.push(note(directoryKey, rowDepth, fact.id, fact.fact, fact.progress));
     }

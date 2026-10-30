@@ -25,6 +25,19 @@ impl<D: NamespaceDriver> NamespaceDriver for WakeDriver<D> {
     ) -> Result<BoundedLocator, BrowserFailure> {
         self.driver.child_locator(parent, entry)
     }
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        self.driver.entry_locator(parent, entry)
+    }
+    fn local_directory_witness(
+        &self,
+        directory: &DirectoryBinding,
+    ) -> Option<prisena_format_plugin_host::root_handle::DirectoryWitness> {
+        self.driver.local_directory_witness(directory)
+    }
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         self.driver.source_traits(directory)
     }

@@ -6,13 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Add the WP7 Storage Browser application adapter and document-scoped Tauri
-  Channel port, native owner retirement, manual browsing and registry rebinding,
-  with a native legacy switch and reproducible migration checks. This is an
-  incomplete integration candidate: CR-1 policy/connector wiring is aligned;
-  effective Slice admission, recognition/descriptor-relative Open seams and
-  owner native acceptance remain required. Each lease keeps its own Tauri
-  Channel, with one document port and no sender replacement on updates.
+- Add the opt-in WP7 Local/S3 Storage Browser adapter with native owner/document
+  retirement, per-lease Channels, receipt-confirmed deferred preparation,
+  registry rebinding, paid recognition and shared descriptor-relative Browser
+  Open (coordinator-approved ADR-0239 / CR-2). Admit narrowed effective Slices
+  and retain original mount handles/leases; S3 in-flight close/revoke and
+  loopback migration tests pass. Legacy remains the native default until full
+  Explorer/Open parity and owner native acceptance; opt in with
+  `PRISENA_STORAGE_BROWSER=1`. Automatic sync and HDFS/SFTP/FTPS application
+  activation remain outside WP7.
 
 - Run Storage Browser WP1's seeded property suite on the real observation core
   for B01/B02/B04/B05/B07–B13/B21/B22/B25/B30: journal-backed mutation/old-reply

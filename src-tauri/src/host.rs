@@ -1473,7 +1473,7 @@ async fn observe_browser<R: Runtime>(
         .is_none_or(serde_json::Value::is_null)
         && on_event.is_none()
     {
-        return browser.command(
+        return browser.command_deferred(
             &document,
             kind,
             payload,
@@ -1524,7 +1524,7 @@ async fn observe_browser<R: Runtime>(
     };
     let sink = on_event
         .map(|channel| Arc::new(move |event| channel.send(event).is_ok()) as BrowserEventSink);
-    let receipt = browser.command(&document, kind, payload, sink, preparation);
+    let receipt = browser.command_deferred(&document, kind, payload, sink, preparation);
     browser.start();
     receipt
 }
@@ -1588,6 +1588,21 @@ fn browser_control<R: Runtime>(
         Some(browser) => browser.command(&browser.document(), kind, payload, None, Ok(())),
         None => browser_refusal(payload, BrowserCommandRefusal::OwnerEpochGone),
     }
+}
+
+#[tauri::command]
+fn storage_browser_receipt_received<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    view: prisena_core::workspace_browser::wire::BrowserViewRef,
+) -> bool {
+    let Ok(workbench) = state.source_workbench(&window) else {
+        return false;
+    };
+    let Ok(browser) = workbench.storage_browser() else {
+        return false;
+    };
+    browser.confirm_receipt(&browser.document(), &view).is_ok()
 }
 
 #[tauri::command]
@@ -1691,6 +1706,73 @@ async fn remove_workspace_root<R: Runtime>(
                 "workspace-root",
             ))
         })?
+}
+
+#[tauri::command]
+fn describe_browser_selection<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    selection: prisena_core::workspace_browser::wire::BrowserOpenSelection,
+) -> Result<prisena_core::host_api::BrowserOpenTarget, String> {
+    let workbench = state.source_workbench(&window)?;
+    let browser = workbench
+        .storage_browser()
+        .map_err(|_| "storageBrowserUnavailable".to_owned())?;
+    let (root, entry) = browser
+        .selected_entry(&browser.document(), &selection)
+        .map_err(|_| "storageBrowserEntryChanged".to_owned())?;
+    Ok(prisena_core::host_api::BrowserOpenTarget { root, entry })
+}
+
+#[tauri::command]
+async fn accept_browser_entry_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
+    registry: State<'_, connection_runtime::ApplicationRegistryState>,
+    request: prisena_core::host_api::BrowserSourceRequest,
+) -> Result<String, String> {
+    request
+        .validate()
+        .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
+    let workbench = state.source_workbench(&window)?;
+    let guard =
+        crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
+    let selected = format_plugins
+        .select_operation(&request.operation_key, request.worker_group_id.as_deref())?;
+    let browser = workbench
+        .storage_browser()
+        .map_err(|_| "storageBrowserUnavailable".to_owned())?;
+    let source = browser
+        .prepare_open(&browser.document(), &request.selection)
+        .map_err(|_| "storageBrowserEntryChanged".to_owned())?;
+    let remote = if let Some(intent) = source.remote_intent() {
+        Some(registry.bind_worker_session_source(intent).await?)
+    } else {
+        format_plugins.validate_local_source_shape(
+            &selected,
+            if source.is_directory() {
+                prisena_format_plugin_host::contract::InspectionTargetShapeV1::Directory
+            } else {
+                prisena_format_plugin_host::contract::InspectionTargetShapeV1::File
+            },
+        )?;
+        None
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        guard.accept_source(|| {
+            workbench
+                .accept_browser_source_qualified(
+                    &selected,
+                    &request.open_request_id,
+                    source,
+                    remote,
+                )
+                .map_err(command_error)
+        })
+    })
+    .await
+    .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
 }
 
 #[tauri::command]
@@ -2107,6 +2189,8 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         project_retained_format_evidence,
         close_format_session,
         accept_workspace_entry_source,
+        accept_browser_entry_source,
+        describe_browser_selection,
         pick_local_open_source,
         cancel_local_open_source,
         resolve_new_plugin_operation,
@@ -2121,6 +2205,7 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         storage_browser_observe,
         storage_browser_gesture,
         storage_browser_advance,
+        storage_browser_receipt_received,
         storage_browser_release,
         storage_browser_ack,
         storage_browser_reset,

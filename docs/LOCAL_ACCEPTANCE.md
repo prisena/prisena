@@ -16,28 +16,28 @@ availability, native authority/lifetime and startup) and the
 
 ## Storage Browser WP7 — owner smoke pending
 
-This checklist is **not an acceptance record**. The working-tree integration
-candidate rebased onto fc81cdec is incomplete: the core rejects S3's narrowed
-preparation limits before HTTP dispatch, and recognition/RootHandle Open
-handoffs need CR-2. The 256-lease and real Local 500-row adapter tests pass. Resolve the gates recorded in
-[Architecture](ARCHITECTURE.md#application-integration-candidate-wp7-2026-10-30)
-before claiming Local/S3 parity or executing the complete Open workflow.
+This checklist is **not an acceptance record**. Coordinator-approved
+[ADR-0239](decisions/0239-complete-storage-browser-native-integration-seams.md)
+implements effective Slice admission, paid recognition, descriptor-relative
+Browser Open and deferred source preparation. Rust tests include Local/S3 Open,
+S3 in-flight close/revoke, receipt confirmation and original mount-lease handoff.
+Full UI/Open parity is still pending as listed in
+[Architecture](ARCHITECTURE.md#remaining-parity-and-acceptance-gates).
 No native application smoke was performed for this candidate.
 
-The internal switch is native and process-frozen. Start a fresh process with
-`PRISENA_STORAGE_BROWSER_LEGACY=1 bun run dev` for the retained old path; unset
-that variable and use `bun run dev` for the default new path. Presence of the
-variable, even `0`, selects legacy. A WebView flag cannot change it. Keep the
-legacy implementation until the owner finishes this comparison; deletion is
-an independent PR. Record the exact tested commit, build selection, App/Worker
-pair and macOS version. Current BrowserPolicy numbers are proposals pending
-owner review, not approved D8 values.
+The internal switch is native and process-frozen. `bun run dev` uses **legacy by
+default**. Use `PRISENA_STORAGE_BROWSER=1 bun run dev` for the new path. Presence
+of `PRISENA_STORAGE_BROWSER_LEGACY` (even `0`) forces legacy and overrides opt-in.
+A WebView flag cannot change this choice. Keep legacy until parity and owner
+native acceptance; deletion is an independent PR. Record the exact commit,
+build selection, App/Worker pair and macOS version. BrowserPolicy numbers
+remain D8 proposals pending owner review.
 
 1. In each mode, select the same disposable Local folder with 10,000 files,
    nested directories, long/non-ASCII names and a symlink. Expand, collapse,
    manually refresh, page forward/backward and hold keyboard focus while
    entries change. Verify the bounded retained window and honest coverage;
-   no automatic filesystem refresh is expected before WP8. After CR-2, verify
+   no automatic filesystem refresh is expected before WP8. Verify
    declared recognition, ambiguity, changed markers/rule invalidation and
    opening through the shared RootHandle; replace an intermediate directory
    with a symlink between listing and Open and require refusal (B03/B19/B31).
@@ -49,7 +49,9 @@ owner review, not approved D8 values.
    owner isolation is additionally a native-service unit scenario (B13).
 3. Reload/navigate the actual WebView with observations and an in-flight
    listing. Verify every old document lease is retired, late events cannot
-   populate the new document, and command sequence restarts safely. Repeated
+   populate the new document, and command sequence restarts safely. Delay the
+   receipt-confirmation command and require zero initial source work/events;
+   confirm it only after the controller has installed the receipt. Repeated
    lost observe receipts must meet the policy-derived per-owner lease cap;
    reload reclaims those leases. Use a paused Channel consumer to exercise a
    segmented first snapshot, late receipt, ACK/reset, spent cursor refusal,
@@ -59,7 +61,10 @@ owner review, not approved D8 values.
    with Window close, while another Window remains interactive. Require no
    late rows and no new dispatch after stop. Repeat with explicit previous
    revision revocation; late completion must be refused (B23/B24).
-5. Separately edit Connection access and Mount scope. Keep the old projection
+5. Mount S3, then lock the vault before expanding the Root: the original
+   mounted generation must still browse without another acquisition. Reload
+   retains that generation; a genuinely new acquisition remains locked.
+   Separately edit Connection access and Mount scope. Keep the old projection
    marked “configuration changed”; wait without a gesture and require zero
    new HTTP/login work. The next gesture inside that Root activates only its
    current configuration after native authorization. An old Session/Run keeps
@@ -94,7 +99,12 @@ Rebinding fixes) was checked again using
 `bun run dev:browser --port 1497`: Light/Dark and confirmed 400×270
 viewports passed the same presentation inspection. The dedicated QA window
 was closed after restoring System appearance and metadata columns. These
-observations are presentation evidence only, not native B20 acceptance.
+observations are presentation evidence only, not native B20 acceptance. The
+CR-2 working tree was checked again on 2026-10-30 with the same command: Data's
+10-row tree, keyboard expansion of the locked folder, Light/Dark and confirmed
+400×270 Responsive viewports. The existing Dock suppresses sidebars at that
+size. System appearance and metadata columns were restored, and both QA and
+DevTools windows were closed. This remains Browser Mock evidence only.
 
 ## Delta/Iceberg ordinary local read-only verification — f985
 
