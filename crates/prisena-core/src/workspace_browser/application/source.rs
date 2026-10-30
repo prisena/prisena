@@ -85,7 +85,14 @@ impl ApplicationBrowser {
                 self.runtime
                     .scheduler
                     .admit_rate(
-                        &control_account(&document.0),
+                        &Account {
+                            owner: document.0.clone(),
+                            root: BrowserRootId(root_id.clone()),
+                            pass: None,
+                            connection: connection.connection_id.clone(),
+                            endpoint: mount.mount_id.clone(),
+                            binding: connection.credential_binding_id.clone(),
+                        },
                         if gesture {
                             BrowserInterest::ForegroundDirect
                         } else {

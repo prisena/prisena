@@ -120,6 +120,8 @@ macro_rules! with_engine {
 struct Subscription {
     view: BrowserViewRef,
     sink: BrowserEventSink,
+    intent: BrowserObserveRequest,
+    _intent_payment: Reservation,
 }
 
 struct State {
@@ -427,7 +429,7 @@ impl ApplicationBrowser {
         let policy = self.runtime.scheduler.policy();
         let mount = MountAuthorityEpoch(next_id().map_err(refusal)?);
         let root_id = BrowserRootId(root.to_owned());
-        let account = Account::directory(
+        let account = Account::observation(
             &DirectoryBinding {
                 owner: document.0.clone(),
                 root: root_id.clone(),
@@ -437,9 +439,6 @@ impl ApplicationBrowser {
                 expected_identity: None,
             },
             None,
-            // Root construction/descriptor ownership is separate from the
-            // core's PassId(0) projection account, within the same Root cap.
-            PassId(next_id().map_err(refusal)?),
         );
         let resources = LiveResources {
             bytes: policy.projection.directories.bytes as u64,
@@ -588,23 +587,12 @@ impl ApplicationBrowser {
                 .map_err(|_| BrowserCommandRefusal::InvalidRequest)?
         );
         let scheduler = self.runtime.scheduler.clone();
-        let account = Account::directory(&directory, Some(&binding), PassId(0));
-        // CR-2: S3's XML parser currently uses LocatorLimits.depth as its XML
-        // nesting limit (maximum 32); this is a stricter parser limit, not a
-        // second namespace or request budget. Keep the adaptation here only.
-        let mut locator = policy.locators;
-        locator.depth = locator.depth.min(32);
+        let account = Account::observation(&directory, Some(&binding));
         let driver = S3Driver::new(
             source,
             NativeHttp,
             directory,
-            S3Policy {
-                input: policy.protocol,
-                locator,
-                native_page_entries: policy.projection.native_batch.count,
-                capability_epoch: CapabilityEpoch(0),
-                policy_epoch: policy.epoch,
-            },
+            S3Policy::from_policy(&policy, CapabilityEpoch(0)).map_err(refusal)?,
             self.runtime.clock.clone(),
             Arc::new(move |bytes| {
                 scheduler
@@ -766,39 +754,65 @@ impl ApplicationBrowser {
                             )),
                         });
                     }
-                    if sink.is_none() {
+                    if request.existing.is_none() && sink.is_none() {
                         return Err(BrowserCommandRefusal::InvalidRequest);
                     }
                 }
-                state.inner_sequence = state
-                    .inner_sequence
-                    .checked_add(1)
-                    .filter(|n| *n <= MAX_BROWSER_SEQUENCE)
-                    .ok_or(BrowserCommandRefusal::SequenceExhausted)?;
-                resequence(&mut command, state.inner_sequence);
-                let owner = state.owner.clone();
-                let engine = state
-                    .engine
-                    .as_mut()
-                    .ok_or_else(|| refusal(failure(BrowserErrorCode::UnsupportedPath)))?;
-                let receipt = with_engine!(engine, browser, browser.command(&owner, command));
-                let BrowserCommandReceipt::Sequenced { outcome, .. } = receipt else {
+                let mut retained = if let Command::Observe(request) = &command {
+                    Some(self.retain_intent(&state, request)?)
+                } else { None };
+                let advance = if let Command::Advance(request) = &command { Some(request.clone()) } else { None };
+                let promotion = if let Some(request) = &advance {
+                    state.subscriptions.iter().find(|s| s.view == request.view)
+                        .map(|subscription| self.retain_intent(&state, &subscription.intent)).transpose()?
+                } else { None };
+                if promotion.is_some() && state.inner_sequence.checked_add(3).is_none_or(|n| n > MAX_BROWSER_SEQUENCE) {
                     return Err(BrowserCommandRefusal::SequenceExhausted);
-                };
+                }
+                let mut outcome = run_core_command(&mut state, command)?;
+                if let (Some(request), Some((mut intent, payment))) = (advance, promotion) {
+                    let retry = matches!(&outcome, BrowserReceiptOutcome::Refused { refusal: BrowserCommandRefusal::Unavailable { issue } } if issue.code == BrowserErrorCode::Unauthorized);
+                    if retry || matches!(outcome, BrowserReceiptOutcome::Advanced { .. }) {
+                        // Validate/consume navigation in the core first. Cached
+                        // advances also promote interest for a deferred Slice.
+                        // An invalid cursor never initiates discovery here.
+                        intent.existing = Some(request.view.clone());
+                        intent.directory = BrowserDirectoryRef::ExistingObservation;
+                        intent.interest = BrowserInterest::ForegroundDirect;
+                        intent.activation = BrowserActivationIntent::PreserveActivation;
+                        intent.freshness = BrowserFreshnessDemand::CachedAllowed;
+                        let promoted = run_core_command(&mut state, Command::Observe(Box::new(intent)))?;
+                        if matches!(promoted, BrowserReceiptOutcome::Observed { .. })
+                            && let Some(subscription) = state.subscriptions.iter_mut().find(|s| s.view == request.view)
+                        {
+                            subscription.intent.interest = BrowserInterest::ForegroundDirect;
+                        }
+                        if retry {
+                            outcome = if matches!(promoted, BrowserReceiptOutcome::Observed { .. }) {
+                                run_core_command(&mut state, Command::Advance(request))?
+                            } else { promoted };
+                        }
+                        // An accepted advance stays accepted even if a pin
+                        // update is refused: its cursor was already consumed.
+                    }
+                    drop(payment);
+                }
                 if let BrowserReceiptOutcome::Observed { view } = &outcome {
+                    let (intent, payment) = retained.take().ok_or(BrowserCommandRefusal::InvalidRequest)?;
                     if let Some(subscription) = state
                         .subscriptions
                         .iter_mut()
                         .find(|s| s.view.lease == view.lease)
                     {
                         subscription.view = view.clone();
-                        if let Some(sink) = sink {
-                            subscription.sink = sink;
-                        }
+                        subscription.intent = intent;
+                        subscription._intent_payment = payment;
                     } else if let Some(sink) = sink {
                         state.subscriptions.push(Subscription {
                             view: view.clone(),
                             sink,
+                            intent,
+                            _intent_payment: payment,
                         });
                     }
                 }
@@ -827,6 +841,56 @@ impl ApplicationBrowser {
         result.unwrap_or_else(|refusal| {
             BrowserCommandReceipt::for_request(sequence, BrowserReceiptOutcome::Refused { refusal })
         })
+    }
+
+    fn retain_intent(
+        &self,
+        state: &State,
+        request: &BrowserObserveRequest,
+    ) -> Result<(BrowserObserveRequest, Reservation), BrowserCommandRefusal> {
+        // Encoding covers every cloned string; Vec element headers are separate.
+        let bytes = encoded_size(
+            request,
+            self.runtime.scheduler.policy().ipc.request_payload_bytes,
+        )
+        .map_err(refusal)?
+        .checked_add(std::mem::size_of::<BrowserObserveRequest>())
+        .and_then(|n| {
+            n.checked_add(
+                (request.pins.selected.len() + request.pins.expanded.len())
+                    * std::mem::size_of::<BrowserDisplayId>(),
+            )
+        })
+        .ok_or_else(|| refusal(super::policy::limited(BrowserLimitReason::Bytes)))?;
+        let account = Account {
+            owner: state.owner.clone(),
+            root: request.root.clone(),
+            pass: None,
+            connection: state
+                .binding
+                .as_ref()
+                .map_or_else(|| request.root.0.clone(), |b| b.connection.clone()),
+            endpoint: state
+                .binding
+                .as_ref()
+                .map_or_else(|| request.root.0.clone(), |b| b.endpoint.clone()),
+            binding: state
+                .binding
+                .as_ref()
+                .map_or_else(|| request.root.0.clone(), |b| b.binding.clone()),
+        };
+        let payment = self
+            .runtime
+            .scheduler
+            .reserve(
+                account,
+                LiveResources {
+                    bytes: bytes as u64,
+                    ..LiveResources::default()
+                },
+            )
+            .map_err(refusal)?;
+        Ok((request.clone(), payment))
     }
 
     /// A bounded native pump, never a WebView polling loop. Sending one event
@@ -876,6 +940,28 @@ fn current(state: &State, document: &BrowserDocument) -> Result<(), BrowserComma
     }
 }
 
+fn run_core_command(
+    state: &mut State,
+    mut command: Command,
+) -> Result<BrowserReceiptOutcome, BrowserCommandRefusal> {
+    let engine = state
+        .engine
+        .as_mut()
+        .ok_or_else(|| unavailable(BrowserErrorCode::UnsupportedPath))?;
+    state.inner_sequence = state
+        .inner_sequence
+        .checked_add(1)
+        .filter(|n| *n <= MAX_BROWSER_SEQUENCE)
+        .ok_or(BrowserCommandRefusal::SequenceExhausted)?;
+    resequence(&mut command, state.inner_sequence);
+    match with_engine!(engine, browser, browser.command(&state.owner, command)) {
+        BrowserCommandReceipt::Sequenced { outcome, .. } => Ok(outcome),
+        BrowserCommandReceipt::SequenceExhausted {} => {
+            Err(BrowserCommandRefusal::SequenceExhausted)
+        }
+    }
+}
+
 struct RootPaymentWatch {
     root: std::sync::Weak<prisena_format_plugin_host::root_handle::RootHandle>,
     resources: LiveResources,
@@ -894,7 +980,7 @@ fn control_account(owner: &NativeOwner) -> Account {
     Account {
         owner: owner.clone(),
         root: BrowserRootId("application-browser".into()),
-        pass: PassId(0),
+        pass: None,
         connection: "application-browser".into(),
         endpoint: "application-browser".into(),
         binding: "application-browser".into(),
@@ -924,13 +1010,13 @@ fn registration(
     }
 }
 
-/// The only browser S3 client construction site. CR-1's explicit connect-timeout
-/// parameter will be passed from policy.slice.connect here on rebase.
+/// The only browser S3 client construction site; the connector uses the
+/// original Slice connection allowance, without shortening the whole request.
 fn browsing_s3_source(
     lease: Arc<AccessLease>,
     binding: BindingRevision,
     clock: Arc<dyn BrowserClock>,
-    _policy: Policy,
+    policy: Policy,
 ) -> Result<AccessLeaseSource, BrowserCommandRefusal> {
     AccessLeaseSource::new(
         lease,
@@ -938,6 +1024,7 @@ fn browsing_s3_source(
         clock,
         Arc::new(|_| Box::pin(async { Err(failure(BrowserErrorCode::CredentialUnavailable)) })),
         Some(BrowserLeaseAcquisition::MountedRootGeneration),
+        policy.slice.connect,
     )
     .map_err(refusal)
 }

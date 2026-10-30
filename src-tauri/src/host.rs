@@ -1447,9 +1447,13 @@ async fn observe_browser<R: Runtime>(
     state: &SelectedHostState,
     registry: connection_runtime::ApplicationRegistryState,
     payload: serde_json::Value,
-    on_event: tauri::ipc::Channel<BrowserEvent>,
+    on_event: Option<tauri::ipc::JavaScriptChannelId>,
     kind: BrowserCommandKind,
 ) -> BrowserCommandReceipt {
+    // Instantiate before early refusals/replays so an unused JS callback gets
+    // Tauri's terminal marker. Only a newly created lease retains this sender.
+    let on_event: Option<tauri::ipc::Channel<BrowserEvent>> =
+        on_event.map(|id| id.channel_on(window.as_ref().clone()));
     let payload = &payload;
     let Ok(workbench) = state.source_workbench(&window) else {
         return browser_refusal(payload, BrowserCommandRefusal::OwnerEpochGone);
@@ -1463,6 +1467,19 @@ async fn observe_browser<R: Runtime>(
         Ok(Some(receipt)) => return receipt,
         Err(refusal) => return browser_refusal(payload, refusal),
         Ok(None) => {}
+    }
+    if payload
+        .get("existing")
+        .is_none_or(serde_json::Value::is_null)
+        && on_event.is_none()
+    {
+        return browser.command(
+            &document,
+            kind,
+            payload,
+            None,
+            Err(BrowserCommandRefusal::InvalidRequest),
+        );
     }
     let root = payload
         .get("root")
@@ -1505,8 +1522,9 @@ async fn observe_browser<R: Runtime>(
             }
         }
     };
-    let sink: BrowserEventSink = Arc::new(move |event| on_event.send(event).is_ok());
-    let receipt = browser.command(&document, kind, payload, Some(sink), preparation);
+    let sink = on_event
+        .map(|channel| Arc::new(move |event| channel.send(event).is_ok()) as BrowserEventSink);
+    let receipt = browser.command(&document, kind, payload, sink, preparation);
     browser.start();
     receipt
 }
@@ -1517,7 +1535,7 @@ async fn storage_browser_observe<R: Runtime>(
     state: State<'_, SelectedHostState>,
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
     request: serde_json::Value,
-    on_event: tauri::ipc::Channel<BrowserEvent>,
+    on_event: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<BrowserCommandReceipt, String> {
     Ok(observe_browser(
         window,
@@ -1536,7 +1554,7 @@ async fn storage_browser_gesture<R: Runtime>(
     state: State<'_, SelectedHostState>,
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
     request: serde_json::Value,
-    on_event: tauri::ipc::Channel<BrowserEvent>,
+    on_event: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<BrowserCommandReceipt, String> {
     Ok(observe_browser(
         window,

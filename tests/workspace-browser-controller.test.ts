@@ -224,6 +224,24 @@ describe("the Storage Browser controller's delivery (B09, WebView part)", () => 
     controller.dispose();
   });
 
+  test("a child's earlier rebinding status makes the next gesture reactivate the Root", async () => {
+    const native = scriptedPort();
+    const controller = start(native.port);
+    await settle();
+    native.emit(event(ROOT_LEASE, 1, 1, complete([directoryEntry("folder", "folder", 11)])));
+    await settle();
+    controller.toggleDirectory(STORAGE_BROWSER_ROOT, "folder");
+    await settle();
+    native.emit(event("lease-2", 1, 1, complete([], status({ root: { kind: "rebinding", phase: "awaitingActivation" } }))));
+    await settle();
+    controller.refresh(childDirectoryKey(STORAGE_BROWSER_ROOT, "folder"));
+    await settle();
+    expect(native.of("observe").at(-1)?.request).toMatchObject({ directory: { kind: "root" }, activation: "activateForBrowsing" });
+    expect(controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection?.status?.root)
+      .toEqual({ kind: "rebinding", phase: "awaitingActivation" });
+    controller.dispose();
+  });
+
   test("a released lease's late events are dropped, not buffered", async () => {
     const native = scriptedPort();
     const controller = start(native.port);

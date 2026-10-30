@@ -17,9 +17,9 @@ availability, native authority/lifetime and startup) and the
 ## Storage Browser WP7 — owner smoke pending
 
 This checklist is **not an acceptance record**. The working-tree integration
-candidate based on db14d318 is incomplete: S3 prepare refuses before HTTP
-dispatch, and
-recognition/RootHandle Open handoffs need CR-2. Resolve the gates recorded in
+candidate rebased onto fc81cdec is incomplete: the core rejects S3's narrowed
+preparation limits before HTTP dispatch, and recognition/RootHandle Open
+handoffs need CR-2. The 256-lease and real Local 500-row adapter tests pass. Resolve the gates recorded in
 [Architecture](ARCHITECTURE.md#application-integration-candidate-wp7-2026-10-30)
 before claiming Local/S3 parity or executing the complete Open workflow.
 No native application smoke was performed for this candidate.
@@ -89,7 +89,12 @@ its credential pause/recovery text. Chrome's Responsive controls confirmed
 400×270 in both Light and Dark. At that size the existing Dock temporarily
 suppressed the sidebars; the workbench and appearance controls remained
 accessible. Appearance was restored to System and the QA window closed.
-These observations are presentation evidence only, not native B20 acceptance.
+After the CR-1 rebase, the current working tree (including the per-lease Channel and child-first
+Rebinding fixes) was checked again using
+`bun run dev:browser --port 1497`: Light/Dark and confirmed 400×270
+viewports passed the same presentation inspection. The dedicated QA window
+was closed after restoring System appearance and metadata columns. These
+observations are presentation evidence only, not native B20 acceptance.
 
 ## Delta/Iceberg ordinary local read-only verification — f985
 

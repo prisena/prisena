@@ -1056,11 +1056,19 @@ export function createStorageBrowserController(options: StorageBrowserController
     notice = null;
     const rootRecord = records.get(STORAGE_BROWSER_ROOT);
     if (rootRecord?.phase === "observing" && rootRecord.retainedProjection !== null) return;
-    const root = (rootRecord?.projection ?? rootRecord?.retainedProjection)?.status?.root;
+    // Different lease Channels can deliver Root status in different orders.
+    // A child carries the same native Root state and can reveal rebinding first.
+    const root = [...records.values()].map((record) => (record.projection ?? record.retainedProjection)?.status?.root)
+      .find((state) => state?.kind === "rebinding" && state.phase === "awaitingActivation")
+      ?? (rootRecord?.projection ?? rootRecord?.retainedProjection)?.status?.root;
     if (!rootRecord?.lostObserve && root?.kind === "rebinding" && root.phase === "awaitingActivation") {
       // Old child references belong to the retired binding. The next gesture
       // activates only this Root, then new parent evidence can name children.
       rebindingProjection = rootRecord?.retainedProjection ?? rootRecord?.projection ?? null;
+      if (rebindingProjection?.status) {
+        // Presentation only: this shared Root fact never becomes an ACK base.
+        rebindingProjection = { ...rebindingProjection, status: { ...rebindingProjection.status, root } };
+      }
       for (const record of [...records.values()]) releaseRecord(record);
       expanded.clear();
       focus = null;

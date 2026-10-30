@@ -1426,7 +1426,14 @@ including after its caller's timeout. The owner subscription count is bounded
 by `policy.projection.directories.count`; a lost receipt cannot create an
 unbounded collection, and reload retires every old lease.
 
-The frontend port is one module-level singleton per document. **Receipt/event
+The frontend port is one module-level singleton per document. Each new
+observation receives its own Tauri Channel; existing-lease updates retain that
+sender and do not deserialize a replacement Channel. Tauri assigns an independent
+transport index to each native Channel construction, so reusing one JS Channel
+across observe invocations would reset indices and lose messages. The port test
+uses the real Tauri JS Channel to cover this, including two leases and a passive
+update. Refused/replayed new observations drop their unused sender and send the
+normal terminal marker to release its callback. **Receipt/event
 ordering uses the permitted frontend buffering alternative**: the controller
 retains at most `MAX_BROWSER_SNAPSHOT_ROWS + 4` unknown-lease events and
 `MAX_BROWSER_SNAPSHOT_BYTES + 4 * MAX_BROWSER_EVENT_BYTES` encoded bytes,
@@ -1441,7 +1448,14 @@ pending frontend releases retain their existing 64-item oldest-drop rule.
 Only the native gesture command derives ForegroundDirect and activation.
 Ordinary observe rejects foreground/activation/explicit-refresh claims.
 Gestures and advances pass the scheduler's foreground_direct rate gate.
-Automatic calibration and watchers are not enabled: both installed sources use
+Accepted query/pin intentions have their own measured reservation. Advance uses
+those intentions to promote the existing observation through the normal observe
+seam, after navigation has been validated or has met the ManualOnly authorization
+gate. Invalid cursors never initiate discovery; the external receipt still replays
+once, and deferred advancement keeps ForegroundDirect. Initial passive rendering
+only reads cached content or shows NotActivated; Connect/refresh/expansion is
+explicit. Credential acquisition is charged to the real native credential Binding,
+using the shared independent minute budget. Automatic calibration and watchers are not enabled: both installed sources use
 ExplicitAndManualOnly. HDFS/SFTP/FTPS have no new application entry point.
 The core's cursor, epoch and ACK rules remain owned by CR-1, without local
 copies or modifications of those rules in this adapter.
@@ -1462,18 +1476,22 @@ configuration edits do not revoke an existing Session's original AccessLease.
 The same lifecycle rule is intended for HDFS when WP-H2 enables its existing
 source gates. No HDFS credential or RPC policy is changed here.
 
-**Incomplete; not Local/S3 parity or native acceptance.** At baseline db14d318:
+**Incomplete; not Local/S3 parity or native acceptance.** After rebase onto
+fc81cdec (CR-1 #930), with WP7 WIP bc518974 plus the working-tree changes:
 
-- B13's two independent leases, cross-owner refusal and reload recycling now
-  pass the native-service unit tests. The proposal's full 256-directory target
-  still needs the coordinator's CR-1 policy revision and acceptance; this
-  adapter does not substitute private resource limits.
-- S3 prepare multiplies its retained batch/correlation quote by the generic
-  Slice's maximum batches/entries. With proposed_v1 it refuses with Limit
-  before HTTP dispatch, for both 500 and 5,000-key fixtures. B23/B24's actual
-  in-flight HTTP regression cannot reach dispatch until this compatibility
-  issue is resolved. The integration does not raise a ceiling or replace the
-  shared policy to conceal it.
+- B13's independent leases, cross-owner refusal and reload recycling pass.
+  The application adapter also admits all 256 cached empty observations from
+  the unchanged proposed policy. A real Local 500-row test verifies segmented
+  totals/encoding, reset recovery and a passive-to-foreground advance.
+- The old S3 quote incompatibility is resolved in the Driver. The adapter now
+  uses S3Policy::from_policy and passes policy.slice.connect in its one client
+  helper; it owns no replacement limits. A different integration defect remains:
+  S3 prepare narrows request.limits via fit_request_limits, while settle.rs
+  rejects any Prepared.request unequal to the original request. Consequently
+  default S3 is refused as OperationExpired before HTTP dispatch, despite the
+  wall deadline not expiring. Both loopback sizes and B23/B24 reproduce it.
+  An adapter cannot rewrite either request/Slice without breaking the original
+  grant/authority correspondence; the frozen core needs the CR-2 change below.
 - The core always builds BrowserEntry.recognition as Unknown and exposes no
   result-commit seam. Recognition caching by binding fingerprint/rule version
   and Browser Open are **not implemented**. RootHandle exposes directory
@@ -1494,19 +1512,43 @@ source gates. No HDFS credential or RPC policy is changed here.
   exact parity; FreshPerOperation remains WP9 work.
 
 These are **CR-2 requests**, not authority to modify the frozen files:
-(1) add a paid recognition-result commit seam keyed by binding fingerprint,
-observation dependencies and rule version; (2) supply shared RootHandle
-candidate/file/leased-file descriptor handoffs for recognition and Open;
-(3) reconcile S3's Slice reservation with BrowserPolicy and separate XML depth
-from namespace locator depth; (4) supply deferred source factory and original
-mount-lease handoff; (5) allow advance to promote its core scheduling interest
-as a native gesture without reconstructing observe/pin state. The present
-adapter rate-limits advances but the core still uses the lease's stored interest.
-S3's current XML depth constraint is temporarily narrowed to 32 in the one
-S3 construction helper; the upcoming CR-1 connect argument belongs in
-`browsing_s3_source`, from policy.slice.connect. The first two requests have
-no safe temporary authority adapter, so those features remain unavailable.
-No core, Driver, sim, frozen contract or schema root was edited by WP7.
+
+1. **Recognition publication.** Add a paid native result-commit seam in the
+   observation core, guarded by owner, Root/directory binding, observation
+   fingerprint/dependencies and declaration-rule version. `view()` returns an
+   immutable Projection; `projection.rs` constructs recognition as Unknown.
+   The adapter cannot publish candidates by rewriting Channel events: this
+   would invalidate the core's snapshot byte totals, baselines and payment.
+   Temporary behavior: Unknown recognition, without a fabricated candidate.
+2. **Shared descriptor handoff.** RootHandle/DirectoryHandle need bounded
+   candidate/file/held-directory handoffs for recognition and source_authority,
+   including the existing FileReadLease policy. Their current public APIs only
+   expose enumeration/validation and a display path. RecognitionRoot currently
+   opens a separate SecureDirectory by path; no safe adapter can get a file
+   descriptor from the shared handle. The Root selection/Driver factory also
+   needs to preserve that original handle. Native-only APIs are required;
+   no expected identity, file descriptor or provider handle belongs in wire.
+   Temporary behavior: Browser Open is unavailable, with no display-path
+   fallback. Existing explicit native pickers keep their original behavior.
+3. **Effective Slice admission.** Replace settle.rs's full request equality
+   check with a check that preserves every original identity/intent and allows
+   only componentwise narrowing of limits before the Slice freezes. Wrong
+   identity/intent, increased limits and expired deadlines remain distinct
+   refusals; a changed request must not be mislabeled as wall expiry. Current
+   S3 grants record their effective limits, so restoring the original limits
+   in this adapter would also fail grant_matches/authority checks. Temporary
+   behavior: preserve the core refusal; the real in-flight S3 gate stays red.
+4. **Preparation/initial Root handoff.** A deferred native source factory and
+   the original mounted AccessLease handoff are needed to accept observation
+   before initial Root I/O and preserve mount-time credential parity. Current
+   preparation is bounded/paid/cancelable but can precede the first receipt;
+   initial S3 acquisition requires an additional explicit gesture. The one
+   client helper already applies CR-1's connector timeout; Source policy and
+   the four-per-minute Binding limit are not overridden.
+
+The request to extend WP7 for the first two native seams is pending coordinator
+approval. Until then the core, Drivers, sim, frozen contract and schema roots
+remain unchanged by WP7. The coordinator's CR-1 implementation is the baseline.
 
 #### Reproducible migration comparison
 
@@ -1526,18 +1568,18 @@ Tauri latency or native application acceptance. One debug-profile run on
 
 | Source | Legacy first window | New first window | HTTP requests, old/new | New peak paid reservation |
 | --- | --- | --- | --- | --- |
-| Local, 10,000 files | 2.28 ms / 50 rows | 9.41 ms / 50 rows | 0 / 0 | 160,237,577 B |
-| S3 loopback, 500 keys | 2.13 ms / 50 rows | refused: Limit | 1 / 0 | 159,975,595 B |
-| S3 loopback, 5,000 keys | 1.22 ms / 50 rows | refused: Limit | 1 / 0 | 159,975,595 B |
+| Local, 10,000 files | 0.86 ms / 50 rows | 7.63 ms / 50 rows | 0 / 0 | 37,070,603 B |
+| S3 loopback, 500 keys | 2.29 ms / 50 rows | refused: OperationExpired | 1 / 0 | 68,876,270 B |
+| S3 loopback, 5,000 keys | 1.47 ms / 50 rows | refused: OperationExpired | 1 / 0 | 68,876,270 B |
 
 The harness prints all three records and fails if a source cannot display its
 window; S3's null time is not a speedup. The old path has no paid-memory ledger,
-so `legacy_paid_peak_bytes` is null. Its first-window encoding was 7,879 B in
+so `legacy_paid_peak_bytes` is null. Its first-window encoding was 7,878 B in
 all three cases; this is not its live heap. New numbers are conservative shared
 scheduler reservations including projection/baseline/control/Driver envelopes,
 not measured RSS or allocated heap. Local syscall request counts and comparable
 legacy peak ownership remain uninstrumented. Therefore the requested complete
-memory/request parity comparison remains open, alongside the CR-1/CR-2 gates.
+memory/request parity comparison remains open, alongside the CR-2 gates.
 
 ### Local
 

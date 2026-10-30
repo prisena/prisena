@@ -101,10 +101,13 @@ export function nativeStorageBrowserEnabled(): Promise<boolean> {
 export function nativeStorageBrowserPort(): StorageBrowserPort {
   if (browserPort) return browserPort;
   const listeners = new Set<(event: unknown) => void>();
-  const channel = new Channel<unknown>();
-  channel.onmessage = (event) => { for (const listener of listeners) listener(event); };
   browserPort = {
     async observe(request) {
+      // A Tauri Channel has its own transport index. Each new observation
+      // gets one; updates retain that native sender instead of resetting its
+      // index. The port and request sequence remain document singletons.
+      const channel = request.existing ? null : new Channel<unknown>();
+      if (channel) channel.onmessage = (event) => { for (const listener of listeners) listener(event); };
       const receipt = await invoke(
         request.activation === "activateForBrowsing" ? "storage_browser_gesture" : "storage_browser_observe",
         { request, onEvent: channel },

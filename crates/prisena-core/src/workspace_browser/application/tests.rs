@@ -100,7 +100,13 @@ async fn canceled_queued_preparation_remains_paid_until_it_exits() {
 fn preparation_queue_uses_the_shared_policy_task_cap() {
     let browser = service();
     let document = browser.document();
-    let cap = browser.runtime.scheduler.policy().scheduler.per_pass.tasks;
+    let policy = browser.runtime.scheduler.policy().scheduler;
+    let cap = policy
+        .per_root
+        .tasks
+        .min(policy.per_connection.tasks)
+        .min(policy.per_window.tasks)
+        .min(policy.process.tasks);
     let mut permits = Vec::new();
     for _ in 0..=cap {
         if let Ok(permit) = browser.reserve_preparation(&document) {
@@ -145,6 +151,35 @@ pub(super) async fn local(browser: &ApplicationBrowser, path: &std::path::Path) 
 
 fn sink() -> BrowserEventSink {
     Arc::new(|_| true)
+}
+
+#[tokio::test]
+async fn observation_updates_retain_the_original_channel_sender() {
+    let directory = fixture();
+    let browser = service();
+    let document = local(&browser, directory.path()).await;
+    let original = sink();
+    let view = observed(browser.command(
+        &document,
+        BrowserCommandKind::Observe,
+        &observe(1),
+        Some(original.clone()),
+        Ok(()),
+    ));
+    let mut update = observe(2);
+    update["existing"] = serde_json::to_value(view).unwrap();
+    update["directory"] = json!({"kind":"existingObservation"});
+    observed(browser.command(
+        &document,
+        BrowserCommandKind::Observe,
+        &update,
+        None,
+        Ok(()),
+    ));
+    assert!(Arc::ptr_eq(
+        &browser.state.lock().unwrap().subscriptions[0].sink,
+        &original
+    ));
 }
 
 #[tokio::test]
@@ -327,7 +362,10 @@ async fn owner_lease_count_never_exceeds_policy_when_receipts_are_lost() {
             accepted += 1;
         }
     }
-    assert!(accepted > 0 && accepted <= cap);
+    assert_eq!(
+        accepted, cap,
+        "the proposed directory count must be reachable for cached empty observations"
+    );
     assert_eq!(browser.state.lock().unwrap().subscriptions.len(), accepted);
     browser.replace_document();
     assert!(browser.state.lock().unwrap().subscriptions.is_empty());

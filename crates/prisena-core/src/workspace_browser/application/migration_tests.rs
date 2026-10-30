@@ -187,17 +187,39 @@ fn collector() -> (BrowserEventSink, Arc<Mutex<Vec<BrowserEvent>>>) {
     )
 }
 
+struct FirstWindow {
+    elapsed_ms: f64,
+    peak: u64,
+    rows: usize,
+    view: BrowserViewRef,
+    sequence: u64,
+    navigation: BrowserNavigation,
+}
+
 async fn first_window(
     browser: &Arc<ApplicationBrowser>,
     document: &BrowserDocument,
 ) -> Result<(f64, u64, usize), (BrowserErrorCode, u64)> {
+    first_window_rows(browser, document, baseline::UI_DEFAULT_ROWS, 1)
+        .await
+        .map(|window| (window.elapsed_ms, window.peak, window.rows))
+}
+
+async fn first_window_rows(
+    browser: &Arc<ApplicationBrowser>,
+    document: &BrowserDocument,
+    rows: usize,
+    minimum_rows: usize,
+) -> Result<FirstWindow, (BrowserErrorCode, u64)> {
     let (sink, events) = collector();
     let started = std::time::Instant::now();
+    let mut request = observe(1);
+    request["windowRows"] = serde_json::json!(rows);
     assert!(matches!(
         outcome(browser.command(
             document,
-            BrowserCommandKind::Observe,
-            &observe(1),
+            BrowserCommandKind::Gesture,
+            &request,
             Some(sink),
             Ok(())
         )),
@@ -206,20 +228,126 @@ async fn first_window(
     let mut sequence = 2;
     let mut peak = browser.runtime.scheduler.usage().bytes;
     let deadline = started + browser.acquisition_timeout();
+    let mut reset_epoch = None;
+    let mut staged: Option<(
+        BrowserSnapshotId,
+        u32,
+        u32,
+        usize,
+        u64,
+        u64,
+        BrowserNavigation,
+    )> = None;
     loop {
         browser.pump();
         peak = peak.max(browser.runtime.scheduler.usage().bytes);
         let received = std::mem::take(&mut *events.lock().unwrap());
         for event in received {
+            let reset = match &event.body {
+                BrowserEventBody::ResetRequired { reset } => {
+                    Some((reset.reason, Some(reset.reset_id.clone())))
+                }
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Aborted { .. },
+                } => Some((BrowserResetReason::SnapshotAborted, None)),
+                _ => None,
+            };
+            if let Some((reason, reset_id)) = reset
+                && reset_epoch != Some(event.epoch)
+            {
+                reset_epoch = Some(event.epoch);
+                staged = None;
+                browser.command(
+                    document,
+                    BrowserCommandKind::Reset,
+                    &serde_json::to_value(BrowserResetRequest {
+                        request_sequence: sequence,
+                        view: BrowserViewRef {
+                            lease: event.lease.clone(),
+                            epoch: event.epoch,
+                        },
+                        last_applied_sequence: event.sequence,
+                        reason,
+                        reset_id,
+                    })
+                    .unwrap(),
+                    None,
+                    Ok(()),
+                );
+                sequence += 1;
+                continue;
+            }
             let visible = match &event.body {
                 BrowserEventBody::Snapshot {
                     snapshot: BrowserSnapshot::Complete { window },
-                } => window.entries.len(),
-                BrowserEventBody::Patch { patch } => patch.upserts.len(),
-                _ => 0,
+                } => Some((window.entries.len(), window.status.navigation.clone())),
+                BrowserEventBody::Patch { patch } => {
+                    Some((patch.order.len(), patch.status.navigation.clone()))
+                }
+                BrowserEventBody::Snapshot {
+                    snapshot:
+                        BrowserSnapshot::Begin {
+                            snapshot_id,
+                            total_rows,
+                            total_encoded_bytes,
+                            status,
+                            ..
+                        },
+                } => {
+                    staged = Some((
+                        snapshot_id.clone(),
+                        *total_rows,
+                        0,
+                        0,
+                        *total_encoded_bytes,
+                        0,
+                        status.navigation.clone(),
+                    ));
+                    None
+                }
+                BrowserEventBody::Snapshot {
+                    snapshot:
+                        BrowserSnapshot::Chunk {
+                            snapshot_id,
+                            ordinal,
+                            entries,
+                        },
+                } => {
+                    let (id, _, next, count, _, bytes, _) =
+                        staged.as_mut().expect("Begin precedes Chunk");
+                    assert_eq!(id, snapshot_id);
+                    assert_eq!(*next, *ordinal);
+                    *next += 1;
+                    *count += entries.len();
+                    *bytes += serde_json::to_vec(&event).unwrap().len() as u64;
+                    None
+                }
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::End { snapshot_id },
+                } => {
+                    let (id, total, _, count, expected_bytes, bytes, navigation) =
+                        staged.take().expect("Begin precedes End");
+                    assert_eq!(&id, snapshot_id);
+                    assert_eq!(total as usize, count);
+                    assert_eq!(bytes, expected_bytes);
+                    Some((count, navigation))
+                }
+                _ => None,
             };
-            if visible > 0 {
-                return Ok((started.elapsed().as_secs_f64() * 1000.0, peak, visible));
+            if let Some((count, navigation)) = visible
+                && count >= minimum_rows
+            {
+                return Ok(FirstWindow {
+                    elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                    peak,
+                    rows: count,
+                    view: BrowserViewRef {
+                        lease: event.lease,
+                        epoch: event.epoch,
+                    },
+                    sequence: event.sequence,
+                    navigation,
+                });
             }
             if let Some(code) = paused(&event) {
                 return Err((code, peak));
@@ -239,6 +367,75 @@ async fn first_window(
         }
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
+}
+
+#[tokio::test]
+async fn native_maximum_window_preserves_segment_bytes_and_advance_gesture() {
+    let directory = fixture();
+    let browser = service();
+    let rows = browser
+        .runtime
+        .scheduler
+        .policy()
+        .projection
+        .ui_window
+        .count;
+    for item in 0..rows + 1 {
+        std::fs::write(directory.path().join(format!("item-{item:06}")), b"test").unwrap();
+    }
+    let document = local(&browser, directory.path()).await;
+    let first = first_window_rows(&browser, &document, rows, rows)
+        .await
+        .unwrap();
+    assert_eq!(first.rows, rows);
+    assert!(
+        first.sequence > 1,
+        "the maximum window uses the generated segmented protocol"
+    );
+    let next_sequence = || browser.state.lock().unwrap().receipts.high_water + 1;
+    browser.command(&document, BrowserCommandKind::Ack, &serde_json::json!({"requestSequence":next_sequence(), "view":first.view, "sequence":first.sequence}), None, Ok(()));
+    let mut passive = observe(next_sequence());
+    passive["existing"] = serde_json::to_value(&first.view).unwrap();
+    passive["directory"] = serde_json::json!({"kind":"existingObservation"});
+    passive["windowRows"] = serde_json::json!(rows);
+    assert!(matches!(
+        outcome(browser.command(
+            &document,
+            BrowserCommandKind::Observe,
+            &passive,
+            Some(Arc::new(|_| true)),
+            Ok(())
+        )),
+        BrowserReceiptOutcome::Observed { .. }
+    ));
+    let advance = serde_json::json!({"requestSequence":next_sequence(), "view":first.view, "intent":{"kind":"next", "cursor":first.navigation.next.unwrap()}});
+    let result = browser.command(
+        &document,
+        BrowserCommandKind::Advance,
+        &advance,
+        None,
+        Ok(()),
+    );
+    assert!(matches!(
+        outcome(result.clone()),
+        BrowserReceiptOutcome::Advanced { .. }
+    ));
+    assert_eq!(
+        browser.command(
+            &document,
+            BrowserCommandKind::Advance,
+            &advance,
+            None,
+            Ok(())
+        ),
+        result
+    );
+    assert_eq!(
+        browser.state.lock().unwrap().subscriptions[0]
+            .intent
+            .interest,
+        BrowserInterest::ForegroundDirect
+    );
 }
 
 fn paused(event: &BrowserEvent) -> Option<BrowserErrorCode> {
@@ -351,7 +548,7 @@ async fn b23_b24_inflight_s3_close_and_revoke_do_not_publish_late_rows() {
         let (sink, events) = collector();
         browser.command(
             &document,
-            BrowserCommandKind::Observe,
+            BrowserCommandKind::Gesture,
             &observe(1),
             Some(sink),
             Ok(()),
