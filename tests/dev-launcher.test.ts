@@ -9,6 +9,7 @@ const manifest = await Bun.file(new URL("../package.json", import.meta.url)).jso
 const bunVersion = manifest.packageManager.slice("bun@".length);
 
 interface LaunchOptions {
+  buildConfig?: string;
   existingDependencies?: boolean;
   activeBunVersion?: string | null;
   cachedBunVersion?: string;
@@ -28,6 +29,9 @@ if [ "$*" = "--version" ]; then
   exit 0
 fi
 printf 'bun %s\\n' "$*" >> "$PRISENA_TEST_COMMAND_LOG"
+if [ "$*" = "run scripts/build-worker.ts" ]; then
+  printf '%s\\n' "$PRISENA_BUILD_CONFIG" > worker-selection.log
+fi
 if [ "$*" = "install --frozen-lockfile" ]; then
   if [ "$PRISENA_TEST_INSTALL_FAILS" = "true" ]; then
     echo "fixture: dependency download failed" >&2
@@ -117,7 +121,7 @@ printf '%s\\n' "$PRISENA_BUILD_CONFIG" > selection.log
         ...process.env,
         PATH: `${bin}:/usr/bin:/bin`,
         PROTOC: options.customProtoc ? protoc : "protoc",
-        PRISENA_BUILD_CONFIG: "build-configs/csv-development.json",
+        PRISENA_BUILD_CONFIG: options.buildConfig,
         PRISENA_TEST_COMMAND_LOG: log,
         PRISENA_TEST_DOWNLOADED_BUN: downloadedBun,
         PRISENA_TEST_TAURI_SCRIPT: tauriScript,
@@ -138,6 +142,7 @@ printf '%s\\n' "$PRISENA_BUILD_CONFIG" > selection.log
       commands: lines(log),
       arguments: lines(join(root, "arguments.log")),
       selection: lines(join(root, "selection.log")),
+      workerSelection: lines(join(root, "worker-selection.log")),
       cachedVersion: existsSync(cachedBun)
         ? Bun.spawnSync([cachedBun, "--version"]).stdout.toString().trim()
         : null,
@@ -163,8 +168,16 @@ describe("native development launcher", () => {
     expect(result.exitCode, result.stderr).toBe(0);
     expect(result.commands).toEqual(successfulCommands);
     expect(result.arguments).toEqual(["dev", "--no-watch", "--config", "a config.json"]);
-    expect(result.selection).toEqual(["build-configs/csv-development.json"]);
+    expect(result.selection).toEqual(["build-configs/all-formats-development.json"]);
+    expect(result.workerSelection).toEqual(result.selection);
     expect(result.cachedVersion).toBeNull();
+  });
+
+  test("passes an explicit build selection to both the Worker and Tauri", () => {
+    const result = launch({ buildConfig: "custom configs/selection.json" });
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.selection).toEqual(["custom configs/selection.json"]);
+    expect(result.workerSelection).toEqual(result.selection);
   });
 
   test.each([null, "1.0.0"])("prepares a local pinned Bun when the active version is %s", (activeBunVersion) => {

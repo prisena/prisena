@@ -92,7 +92,11 @@ if ! bun install --frozen-lockfile; then
   exit 1
 fi
 
-# Build the Worker for PRISENA_BUILD_CONFIG (default build-configs/default.json)
+# Share the development selection with the Worker, Tauri hooks and Vite.
+# An explicit configuration still overrides the all-format development default.
+export PRISENA_BUILD_CONFIG="${PRISENA_BUILD_CONFIG-build-configs/all-formats-development.json}"
+
+# Build the Worker for PRISENA_BUILD_CONFIG
 # before the Tauri CLI starts: `tauri dev` waits only about three minutes for
 # its development server, and a cold Worker compile can take longer. The
 # `beforeDevCommand` repeats this build, which Cargo then finds fresh.
