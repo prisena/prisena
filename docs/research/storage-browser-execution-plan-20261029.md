@@ -66,6 +66,10 @@
 - D8：数值由 WP1、WP4、WP5 的原型测量后提出，随实现提交并交 owner 复核；HDFS 数值沿用 HDFS 契约。
 - 合并：owner 授权协调者在本地全部检查和一轮独立评审通过后，按依赖顺序 squash-merge（第 6.4 节）。
 
+**2026-10-30 补充**：
+- 协议层不采用 rclone。执行中途评估过以 rclone 替代协议 Driver；owner 决定继续自研 Local、S3、HDFS、SFTP、FTPS 的 Driver，理由是 Prisena 定位为存储工具，各协议的交互细节（SFTP 主机密钥、FTPS 证书与服务端截断、S3 兼容端点差异、HDFS Kerberos/保护）需要如实展示。WP10b/WP11b 的连接与信任 UI 展示各协议的具体事实，不做通用表单（[#912](https://github.com/prisena/prisena/issues/912)）。
+- D8 的首版提议值随 CR-1（[ADR-0238](../decisions/0238-revise-storage-browser-contract-v2.md#d8-proposed-runnable-browserpolicy-v1)）提交，状态仍为“提议值，待 owner 复核”；owner 授权评审修复轮通过全量检查后直接合并，不等数值预审。
+
 ## 3. 并行模型
 
 ### 3.1 波次
