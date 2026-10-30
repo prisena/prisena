@@ -42,7 +42,7 @@ fn resources() -> LiveResources {
         file_descriptors: 32,
     }
 }
-fn fixture_policy() -> BrowserPolicy {
+pub(super) fn fixture_policy() -> BrowserPolicy {
     let fairness = FairnessReservation {
         permits: 1,
         max_wait: Duration::from_millis(20),
@@ -162,7 +162,7 @@ fn owner(n: u64) -> NativeOwner {
         document: OwnerDocumentEpoch(1),
     }
 }
-fn directory() -> DirectoryBinding {
+pub(super) fn directory() -> DirectoryBinding {
     DirectoryBinding {
         owner: owner(1),
         root: BrowserRootId("root".into()),
@@ -318,7 +318,7 @@ fn wire_entries(n: usize) -> Vec<BrowserEntry> {
     }
     p.window(n, &query())
 }
-fn slice(directory: &DirectoryBinding, rule: CompletionRule) -> OperationSlice {
+pub(super) fn slice(directory: &DirectoryBinding, rule: CompletionRule) -> OperationSlice {
     OperationSlice {
         id: OperationId(1),
         owner: directory.owner.clone(),
@@ -1779,6 +1779,7 @@ fn retained_quarantine_owner_callbacks_run_outside_scheduler_lock_until_actual_z
             live: live.clone(),
             scheduler: scheduler.clone(),
         }),
+        ResourceSettlement::Quarantined,
     );
     scheduler.collect_retired();
     assert_eq!(scheduler.retired_count(), 1);
@@ -4453,5 +4454,559 @@ async fn a_drained_deadline_pause_requests_partial_transfer() {
         })
     );
     browser.destroy_window(OwnerId(1));
+    assert_eq!(browser.stats().resources.tasks, 0);
+}
+
+struct Review3TransferredCursor {
+    index: usize,
+    live: Arc<AtomicBool>,
+}
+impl Drop for Review3TransferredCursor {
+    fn drop(&mut self) {
+        self.live.store(false, Ordering::SeqCst);
+    }
+}
+struct Review3CursorWatch(Arc<AtomicBool>);
+impl RetainedOwnership for Review3CursorWatch {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources {
+            bytes: u64::from(self.0.load(Ordering::SeqCst)),
+            ..LiveResources::default()
+        }
+    }
+}
+struct Review3CursorDriver {
+    inner: Arc<Fake>,
+}
+struct Review3CursorOperation {
+    inner: FakeOperation,
+}
+impl NamespaceDriver for Review3CursorDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = Review3TransferredCursor;
+    type Operation = Review3CursorOperation;
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        self.inner.source_traits(d)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.inner.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.inner.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<Self::Continuation>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<Self::Operation> {
+        let w = match w {
+            NamespaceWork::Enumerate(EnumerationStart::Beginning) => {
+                NamespaceWork::Enumerate(EnumerationStart::Beginning)
+            }
+            NamespaceWork::Enumerate(EnumerationStart::StartAfter(key)) => {
+                NamespaceWork::Enumerate(EnumerationStart::StartAfter(key))
+            }
+            NamespaceWork::Enumerate(EnumerationStart::Continuation(cursor)) => {
+                NamespaceWork::Enumerate(EnumerationStart::Continuation(cursor.index))
+            }
+            NamespaceWork::Probes(batch) => NamespaceWork::Probes(batch),
+        };
+        Ok(Review3CursorOperation {
+            inner: self.inner.begin(p, w, s, a)?,
+        })
+    }
+}
+impl NamespaceOperation for Review3CursorOperation {
+    type Stop = Stop;
+    type Continuation = Review3TransferredCursor;
+    fn stop_handle(&self) -> Stop {
+        self.inner.stop_handle()
+    }
+    async fn next(&mut self, d: BatchDemand) -> DriverStep {
+        self.inner.next(d).await
+    }
+    async fn finish(self, reason: FinishReason) -> DriverSettlement<Self::Continuation> {
+        let inner = self.inner;
+        let transfer = matches!(
+            reason,
+            FinishReason::Partial {
+                restart_required: false,
+                ..
+            }
+        );
+        let live = Arc::new(AtomicBool::new(transfer));
+        let continuation = transfer.then(|| Review3TransferredCursor {
+            index: inner.index,
+            live: live.clone(),
+        });
+        // Exactly S3's input to authority: no unfinished task/socket; only the
+        // observation's paid token remains. Preserve authority's returned facts.
+        let mut settlement = inner.authority.settle_operation(
+            inner.slice.id,
+            SettlementFacts {
+                enumeration: None,
+                projection: ProjectionSettlement::Pending,
+                resources: if transfer {
+                    ResourceSettlement::TransferredToObservation
+                } else {
+                    ResourceSettlement::Released
+                },
+                live: LiveResources {
+                    bytes: u64::from(transfer),
+                    ..LiveResources::default()
+                },
+                cost: WorkCost::default(),
+            },
+        );
+        if transfer {
+            settlement.remaining = Some(Box::new(Review3CursorWatch(live)));
+        }
+        DriverSettlement {
+            settlement,
+            continuation,
+        }
+    }
+}
+#[tokio::test]
+async fn review3_legal_transferred_cursor_does_not_quarantine_its_endpoint() {
+    let inner = fake(false);
+    inner.resumable.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.batches = 1;
+    }
+    let driver = Arc::new(Review3CursorDriver {
+        inner: inner.clone(),
+    });
+    let mut browser = StorageBrowser::new(driver, inner.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+    browser.register_root(root).unwrap();
+    observed(browser.command(&owner(1), observe(1)));
+    for _ in 0..40 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(inner.prepares.load(Ordering::SeqCst), 1);
+    assert_eq!(browser.stats().running, 0);
+    assert_eq!(browser.stats().quarantined, 0);
+    assert!(browser.stats().resources.bytes > 0);
+    inner.clock.set(500);
+    for _ in 0..40 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        inner.prepares.load(Ordering::SeqCst) > 1,
+        "a transferred cursor, with no unfinished task/socket, permanently blocks its next Slice as quarantine: {:?}",
+        browser.stats()
+    );
+    assert_eq!(browser.stats().quarantined, 0);
+    browser.destroy_window(OwnerId(1));
+    for _ in 0..10 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(browser.stats().resources, LiveResources::default());
+}
+struct Review3DeadlineDriver {
+    inner: Arc<Fake>,
+    finishes: Arc<std::sync::Mutex<Vec<FinishReason>>>,
+}
+struct Review3DeadlineOperation {
+    inner: FakeOperation,
+    finishes: Arc<std::sync::Mutex<Vec<FinishReason>>>,
+}
+impl NamespaceDriver for Review3DeadlineDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = Review3DeadlineOperation;
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        self.inner.source_traits(d)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.inner.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.inner.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<usize>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<Self::Operation> {
+        Ok(Review3DeadlineOperation {
+            inner: self.inner.begin(p, w, s, a)?,
+            finishes: self.finishes.clone(),
+        })
+    }
+}
+impl NamespaceOperation for Review3DeadlineOperation {
+    type Stop = Stop;
+    type Continuation = usize;
+    fn stop_handle(&self) -> Stop {
+        self.inner.stop_handle()
+    }
+    async fn next(&mut self, d: BatchDemand) -> DriverStep {
+        if self.inner.index == 1 && !self.inner.stop.0.load(Ordering::SeqCst) {
+            self.inner.driver.blocked.store(true, Ordering::SeqCst);
+        }
+        match self.inner.next(d).await {
+            DriverStep::Stopped if self.inner.driver.clock.now() >= self.inner.slice.deadline => {
+                DriverStep::Failed(super::policy::failure(BrowserErrorCode::OperationExpired))
+            }
+            step => step,
+        }
+    }
+    async fn finish(self, r: FinishReason) -> DriverSettlement<usize> {
+        self.finishes.lock().unwrap().push(r.clone());
+        self.inner.finish(r).await
+    }
+}
+#[tokio::test]
+async fn review3_s3_shaped_deadline_failure_can_still_request_pause_transfer() {
+    let inner = fake(false);
+    inner.resumable.store(true, Ordering::SeqCst);
+    let finishes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let driver = Arc::new(Review3DeadlineDriver {
+        inner: inner.clone(),
+        finishes: finishes.clone(),
+    });
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(s) = &mut policy.slice {
+        s.wall = Duration::from_millis(10);
+    }
+    let mut b = StorageBrowser::new(driver, inner.clock.clone(), policy).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+    b.register_root(root).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    for _ in 0..10 {
+        b.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let pass = b
+        .view(&owner(1), &view)
+        .unwrap()
+        .1
+        .pass
+        .as_ref()
+        .unwrap()
+        .id;
+    inner.clock.set(11);
+    b.poll().unwrap();
+    inner.blocked.store(false, Ordering::SeqCst);
+    inner.gate.notify_one();
+    for _ in 0..30 {
+        b.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        finishes.lock().unwrap().first(),
+        Some(&FinishReason::Partial {
+            reason: BrowserLimitReason::Deadline,
+            restart_required: false
+        })
+    );
+    assert_eq!(
+        b.view(&owner(1), &view)
+            .unwrap()
+            .1
+            .pass
+            .as_ref()
+            .unwrap()
+            .id,
+        pass
+    );
+    assert!(matches!(
+        b.view(&owner(1), &view).unwrap().1.coverage.traversal,
+        BrowserTraversal::Partial {
+            reason: BrowserLimitReason::Deadline,
+            restart_required: false
+        }
+    ));
+    inner.clock.set(500);
+    for _ in 0..10 {
+        b.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        inner.prepares.load(Ordering::SeqCst),
+        2,
+        "the saved checkpoint can start a new Slice"
+    );
+    assert_eq!(
+        b.view(&owner(1), &view)
+            .unwrap()
+            .1
+            .pass
+            .as_ref()
+            .unwrap()
+            .id,
+        pass
+    );
+    b.destroy_window(OwnerId(1));
+    inner.blocked.store(false, Ordering::SeqCst);
+    inner.gate.notify_one();
+    for _ in 0..30 {
+        b.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(b.stats().resources, LiveResources::default());
+}
+#[tokio::test]
+async fn review3_revocation_of_a_queued_completed_batch_is_not_downgraded_to_capacity() {
+    let inner = fake(false);
+    inner.resumable.store(true, Ordering::SeqCst);
+    let binding = BindingRevision {
+        connection: "c".into(),
+        revision: "r".into(),
+        binding: "b".into(),
+        endpoint: "endpoint".into(),
+        trust_epoch: 1,
+    };
+    *inner.binding.lock().unwrap() = Some(binding.clone());
+    let finishes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let driver = Arc::new(RereviewStrictFinishDriver {
+        inner: inner.clone(),
+        finishes: finishes.clone(),
+    });
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(s) = &mut policy.slice {
+        s.batches = 1;
+    }
+    let mut b = StorageBrowser::new(driver, inner.clock.clone(), policy).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.binding = Some(binding.clone());
+    b.register_root(root).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    b.poll().unwrap();
+    // Run the producer only: Ready fills the handoff channel, then next() has
+    // completed its bounded batch before the core is allowed to consume it.
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(inner.entered.load(Ordering::SeqCst), 1);
+    assert_eq!(b.view(&owner(1), &view).unwrap().0.rows.len(), 0);
+    b.revoke(&binding);
+    for _ in 0..60 {
+        b.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        b.view(&owner(1), &view).unwrap().0.rows.len(),
+        0,
+        "late projection must remain refused"
+    );
+    assert_eq!(
+        finishes.lock().unwrap().first(),
+        Some(&FinishReason::Stopped(StopReason::Revoked)),
+        "late commit refusal must not replace the hard revoke fence with capacity pause"
+    );
+}
+
+#[test]
+fn observation_transfer_preserves_live_payment_but_pending_tickets_still_drain() {
+    for pending in [false, true] {
+        let clock = Arc::new(TestClock::default());
+        let authority = Authority::new(
+            Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0)),
+            clock.clone(),
+        )
+        .unwrap();
+        let slice = slice(&directory(), CompletionRule::S3DispatchedBeforeExpiry);
+        authority
+            .register(
+                &slice,
+                BrowserInterest::VisibleDirectory,
+                WorkCost::default(),
+            )
+            .unwrap();
+        let ticket = pending.then(|| authority.admit_request(&slice, intent()).unwrap());
+        let live = LiveResources {
+            bytes: 1,
+            ..LiveResources::default()
+        };
+        for (now, unfinished) in [
+            (0, ResourceSettlement::Draining),
+            (111, ResourceSettlement::Quarantined),
+        ] {
+            clock.set(now);
+            let settlement = authority.settle_operation(
+                slice.id,
+                SettlementFacts {
+                    enumeration: None,
+                    projection: ProjectionSettlement::Pending,
+                    resources: ResourceSettlement::TransferredToObservation,
+                    live,
+                    cost: WorkCost::default(),
+                },
+            );
+            assert_eq!(
+                settlement.facts.resources,
+                if pending {
+                    unfinished
+                } else {
+                    ResourceSettlement::TransferredToObservation
+                }
+            );
+            assert_eq!(settlement.facts.live, live);
+        }
+        if let Some(ticket) = ticket {
+            assert!(authority.retire(slice.id).is_err());
+            let _ = authority.complete_request(
+                ticket,
+                RequestOutcome {
+                    completed_at: clock.now(),
+                    result: Err(super::policy::failure(BrowserErrorCode::OperationExpired)),
+                    cost: WorkCost::default(),
+                },
+            );
+        }
+        authority.retire(slice.id).unwrap();
+    }
+}
+
+#[test]
+fn observation_watch_is_paid_without_quarantine_until_last_owner_release() {
+    let scheduler = Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0));
+    let account = Account::directory(&directory(), None, PassId(1));
+    let live = Arc::new(AtomicBool::new(true));
+    let paid = LiveResources {
+        bytes: 1,
+        ..LiveResources::default()
+    };
+    let payment = scheduler.reserve(account.clone(), paid).unwrap();
+    scheduler.retain_until_released(
+        payment,
+        Box::new(Review3CursorWatch(live.clone())),
+        ResourceSettlement::TransferredToObservation,
+    );
+    scheduler.collect_retired();
+    assert_eq!(scheduler.usage(), paid);
+    assert_eq!(scheduler.retired_count(), 0);
+    assert!(!scheduler.quarantined(&account));
+    live.store(false, Ordering::SeqCst);
+    scheduler.collect_retired();
+    assert_eq!(scheduler.usage(), LiveResources::default());
+}
+
+#[tokio::test]
+async fn completed_transfer_leaves_quarantine_only_after_the_runner_exits() {
+    let inner = fake(true);
+    inner.resumable.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.wall = Duration::from_millis(10);
+    }
+    let driver = Arc::new(Review3CursorDriver {
+        inner: inner.clone(),
+    });
+    let mut browser = StorageBrowser::new(driver, inner.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    observed(browser.command(&owner(1), observe(1)));
+    for _ in 0..10 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(inner.entered.load(Ordering::SeqCst), 1);
+    inner.clock.set(30);
+    browser.poll().unwrap();
+    assert_eq!(browser.stats().quarantined, 1);
+    assert_eq!(browser.stats().resources.tasks, 1);
+    inner.blocked.store(false, Ordering::SeqCst);
+    inner.gate.notify_one();
+    for _ in 0..40 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(browser.stats().running, 0);
+    assert_eq!(browser.stats().quarantined, 0);
+    assert_eq!(
+        browser.stats().resources.tasks,
+        1,
+        "continuation retains its original payment"
+    );
+    browser.destroy_window(OwnerId(1));
+    browser.poll().unwrap();
+    assert_eq!(browser.stats().resources, LiveResources::default());
+}
+
+#[test]
+fn transferred_ownership_cannot_clear_an_exceeded_resource_envelope() {
+    let scheduler = Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0));
+    let account = Account::directory(&directory(), None, PassId(1));
+    let live = Arc::new(AtomicBool::new(true));
+    let payment = scheduler
+        .reserve(account.clone(), LiveResources::default())
+        .unwrap();
+    scheduler.retain_until_released(
+        payment.clone(),
+        Box::new(Review3CursorWatch(live.clone())),
+        ResourceSettlement::TransferredToObservation,
+    );
+    payment.finish_transfer();
+    assert_eq!(scheduler.usage().bytes, 1);
+    assert_eq!(scheduler.retired_count(), 1);
+    drop(payment);
+    live.store(false, Ordering::SeqCst);
+    scheduler.collect_retired();
+    assert_eq!(scheduler.usage(), LiveResources::default());
+}
+
+#[tokio::test]
+async fn revocation_after_a_pending_deadline_remains_the_final_hard_stop() {
+    let inner = fake(true);
+    inner.resumable.store(true, Ordering::SeqCst);
+    let binding = BindingRevision {
+        connection: "c".into(),
+        revision: "r".into(),
+        binding: "b".into(),
+        endpoint: "endpoint".into(),
+        trust_epoch: 1,
+    };
+    *inner.binding.lock().unwrap() = Some(binding.clone());
+    let finishes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let driver = Arc::new(RereviewStrictFinishDriver {
+        inner: inner.clone(),
+        finishes: finishes.clone(),
+    });
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.wall = Duration::from_millis(10);
+    }
+    let mut browser = StorageBrowser::new(driver, inner.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.binding = Some(binding.clone());
+    browser.register_root(root).unwrap();
+    observed(browser.command(&owner(1), observe(1)));
+    for _ in 0..10 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    inner.clock.set(11);
+    browser.poll().unwrap();
+    browser.revoke(&binding);
+    inner.blocked.store(false, Ordering::SeqCst);
+    inner.gate.notify_one();
+    for _ in 0..30 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        finishes.lock().unwrap().first(),
+        Some(&FinishReason::Stopped(StopReason::Revoked))
+    );
     assert_eq!(browser.stats().resources.tasks, 0);
 }

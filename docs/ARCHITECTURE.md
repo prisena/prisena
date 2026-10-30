@@ -1865,13 +1865,23 @@ Driver prepare/next/finish run as owned tasks outside native commit locks. A
 StopHandle exists before prepare; pending futures are never aborted or dropped
 for cancellation. Fully consumed Slice pauses request Partial finish with
 restartRequired=false; drained Capacity/Deadline stops do likewise. Hard
-cancellation/revoke/rebinding never requests continuation transfer. Vault Lock gates new acquisition, expiry gates new dispatch
+cancellation/revoke/rebinding is latched and never requests continuation
+transfer; a late commit refusal cannot downgrade revoke to Capacity. A Driver's
+OperationExpired terminal result takes the soft-pause path and preserves the
+Pass until settlement decides whether a checkpoint can transfer. S3 permits
+this explicit Partial handoff after soft stops, with its hard-stop and original
+completion fences still enforced. Vault Lock gates new acquisition, expiry gates new dispatch
 with frozen source completion deadlines, and revoke/owner release independently
 fence late projection commits. Cleanup has separate registered tickets. Tasks
 and returned resource owners retain original payment through actual join/live
 zero, including after a drain deadline; quarantine first pauses the affected
 Connection/endpoint. Resource-owner queries and final payment release run
-outside scheduler locks. These are fake-driven design proofs; application
+outside scheduler locks. Normal TransferredToObservation resources, including
+S3 checkpoint payment watchers, remain paid but consume no quarantine allowance.
+Outstanding dispatch/cleanup tickets still prevent this transfer classification.
+Isolation caused by delayed draining clears only after actual runner exit and
+successful authority retirement; resource-envelope violations remain isolated.
+These are fake/scripted-HTTP design proofs; application
 integration, production policy measurements and native acceptance remain WP7,
 D8 and the source-specific work packages.
 

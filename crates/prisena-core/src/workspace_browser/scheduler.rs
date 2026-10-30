@@ -70,6 +70,7 @@ struct Held {
     account: Account,
     resources: LiveResources,
     quarantined: bool,
+    exceeded: bool,
     class: Option<BrowserInterest>,
 }
 struct Rate {
@@ -142,6 +143,7 @@ impl Reservation {
                 permits: held.resources.permits.max(live.permits),
             };
             held.quarantined = true;
+            held.exceeded = true;
         }
         admitted
     }
@@ -155,6 +157,21 @@ impl Reservation {
             .unwrap_or_else(|p| p.into_inner());
         if let Some(held) = state.held.iter_mut().find(|held| held.id == self.0.id) {
             held.quarantined = true;
+        }
+    }
+    /// Only after actual runner exit and authority settlement: the remaining
+    /// observation owns resources, not unfinished work. An envelope violation
+    /// remains isolated until that payment is released.
+    pub fn finish_transfer(&self) {
+        let mut state = self
+            .0
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(held) = state.held.iter_mut().find(|held| held.id == self.0.id) {
+            held.quarantined = held.exceeded;
         }
     }
     pub fn resources(&self) -> LiveResources {
@@ -191,10 +208,20 @@ impl Scheduler {
             }),
         }))
     }
-    pub fn retain_until_released(&self, payment: Reservation, owner: Box<dyn RetainedOwnership>) {
-        if owner.live_resources() != LiveResources::default() {
-            payment.observe_live(owner.live_resources());
-            payment.quarantine();
+    pub fn retain_until_released(
+        &self,
+        payment: Reservation,
+        owner: Box<dyn RetainedOwnership>,
+        resources: ResourceSettlement,
+    ) {
+        let live = owner.live_resources();
+        if live != LiveResources::default() {
+            payment.observe_live(live);
+            // Observation-owned resources retain the original payment without
+            // consuming the endpoint's allowance for unfinished work.
+            if resources != ResourceSettlement::TransferredToObservation {
+                payment.quarantine();
+            }
             self.0
                 .state
                 .lock()
@@ -224,12 +251,17 @@ impl Scheduler {
             .extend(live);
     }
     pub fn retired_count(&self) -> usize {
-        self.0
-            .state
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state
             .retired
-            .len()
+            .iter()
+            .filter(|(payment, _)| {
+                state
+                    .held
+                    .iter()
+                    .any(|h| h.id == payment.0.id && h.quarantined)
+            })
+            .count()
     }
     pub fn policy(&self) -> Policy {
         self.0.policy
@@ -337,6 +369,7 @@ impl Scheduler {
             account,
             resources,
             quarantined: false,
+            exceeded: false,
             class: None,
         });
         Ok(Reservation(Arc::new(Payment {

@@ -1114,13 +1114,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                         running.terminal_received = true;
                     }
                     Message::Finished(result) => {
+                        running.observation_transferred = result.settlement.facts.resources
+                            == ResourceSettlement::TransferredToObservation;
                         running.payment.observe_live(result.settlement.facts.live);
                         add_cost(&mut self.total_cost, result.settlement.facts.cost);
-                        if let Some(retained) = result.settlement.remaining {
-                            self.reaper.retain(running.payment.clone(), retained);
-                        }
                         // No observation can receive a continuation after retirement.
                         drop(result.continuation);
+                        self.reaper
+                            .settle(running.payment.clone(), result.settlement);
                         running.terminal_received = true;
                     }
                 }
@@ -1129,6 +1130,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 if self.authority.cost(running.id).is_none()
                     || self.authority.retire(running.id).is_ok()
                 {
+                    if running.observation_transferred {
+                        running.payment.finish_transfer();
+                    }
                     self.retired.remove(i);
                     continue;
                 }
@@ -1191,8 +1195,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 && let Err(error) =
                                     self.commit_step(i, running.id, running.purpose, step)
                             {
+                                let reason = match error.code {
+                                    BrowserErrorCode::Revoked => StopReason::Revoked,
+                                    BrowserErrorCode::OperationExpired => StopReason::Deadline,
+                                    BrowserErrorCode::Limit => StopReason::Capacity,
+                                    _ => StopReason::Cancelled,
+                                };
                                 self.leases[i].pause = Some(error);
-                                running.stop(StopReason::Capacity, &self.authority);
+                                running.stop(reason, &self.authority);
                             }
                             if stopped && running.purpose != OperationPurpose::Probe {
                                 let reason = self.leases[i]
@@ -1250,6 +1260,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             running.terminal_received = true;
                         }
                         Message::Finished(mut result) => {
+                            running.observation_transferred = result.settlement.facts.resources
+                                == ResourceSettlement::TransferredToObservation;
                             if !running.payment.observe_live(result.settlement.facts.live) {
                                 self.leases[i].pause =
                                     Some(limited(BrowserLimitReason::ResourceCapacity));
@@ -1296,9 +1308,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                     _payment: running.payment.clone(),
                                 });
                             }
-                            if let Some(retained) = result.settlement.remaining {
-                                self.reaper.retain(running.payment.clone(), retained);
-                            }
+                            drop(result.continuation);
+                            self.reaper
+                                .settle(running.payment.clone(), result.settlement);
                             running.terminal_received = true;
                             self.schedule_next(i);
                         }
@@ -1311,6 +1323,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                         running.payment.quarantine();
                         running.state = OperationState::Quarantined;
                         self.leases[i].running = Some(running);
+                    } else if running.observation_transferred {
+                        running.payment.finish_transfer();
                     }
                 } else {
                     self.leases[i].running = Some(running);

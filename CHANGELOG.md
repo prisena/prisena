@@ -18,7 +18,9 @@ interfaces are still experimental.
   admission, scope identity witnesses to incarnations, request Partial finish
   for transferable Slice pauses, consume bounded navigation tokens once, keep
   Unknown completeness distinct from truncation, and preserve recovery cooldowns
-  under change hints. No application command, dependency,
+  under change hints. Keep transferred checkpoint ownership paid without
+  quarantining it, align real S3 Deadline/Capacity Partial handoff, and latch
+  hard stops across late commit refusal and drain. No application command, dependency,
   frozen wire contract or production policy default changes; native acceptance
   and measured D8 values remain separate.
 

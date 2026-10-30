@@ -70,9 +70,14 @@ Generation expiry, ordinary attempt timeouts and the finite Slice deadline.
 A fully consumed batch at a Slice capacity boundary has no pending next future;
 the runner requests `finish(Partial { restart_required: false, .. })` directly.
 Deadline/Capacity stops that require draining use the same Partial finish once
-next has actually ended. Cancelled/OwnerReleased/Revoked/Rebinding override a
-pause and never request transfer. Drivers may still decline an unsafe or
-unsupported continuation. The private fake now obeys this finish protocol.
+next has actually ended. A Driver's OperationExpired failure is normalized to
+that drained pause without discarding the Pass before settlement; unrelated
+protocol/authentication failures stay failures. Cancelled/OwnerReleased/Revoked/
+Rebinding are latched and override a pause. A refused late commit or closed
+handoff cannot weaken revocation to Capacity or OwnerReleased. Drivers may
+still decline an unsafe or unsupported continuation. S3 now accepts the Partial
+handoff after Deadline/Capacity, but its independent hard stop and completion
+fences still reject transfer. The private fake obeys the same finish protocol.
 Access and cleanup ticket ledgers are separate and consume registered exact
 facts once. Work is charged even if publication is refused.
 
@@ -111,8 +116,7 @@ AtAnchor only moves backward, never to an arbitrary entry anchor. The
 coordinator's revised rule is that anchor means an earlier window is currently
 reachable: retained rows suffice even with RetainedOnly. Relocation describes
 what happens after reclamation, not whether retained navigation is allowed.
-Reclaimed anchors return AnchorEvicted with the applicable relocation. The
-WP6 button change remains with the coordinator; this core does not edit it.
+Reclaimed anchors return AnchorEvicted with the applicable relocation.
 Unordered sources also support bounded retained-row navigation.
 
 `navigation.rs` attaches registered one-use capabilities to bounded native
@@ -143,6 +147,13 @@ An unjoined task keeps its original payment even after document/root release.
 Retained owners live in the shared scheduler until `live_resources()` is zero;
 resource queries and payment Drop happen outside the scheduler lock. Endpoint
 quarantine blocks that Connection/endpoint before the process backstop.
+Normal TransferredToObservation ownership (including S3 checkpoint payment
+watchers) stays paid without consuming quarantine allowance. Outstanding access
+or cleanup tickets prevent that settlement classification. If a runner was
+quarantined while draining, a valid transfer clears that isolation only after
+its actual exit and authority retirement. A resource-envelope violation stays
+isolated until payment release. `stats().quarantined` excludes ordinary
+observation ownership; `stats().resources` continues to include its payment.
 
 CoverageLimited is not cleared by ordinary timers or network recovery. A
 completed traversal, verified narrowing, or explicit native scope/capability
@@ -192,3 +203,8 @@ remain their respective work packages. The private fixture tests here are
 **design-correctness evidence only**: B01/B02/B04/B05/B07, B09–B13 and related
 capacity, authority, query/reset and D4 regressions. They are not protocol
 library proof, native application acceptance or performance measurements.
+`s3_settlement_tests.rs` exercises the real S3 next/finish implementation and
+core authority with scripted HTTP: idle/in-flight soft stops, checkpoint
+position and payment lifetime, hard stops after soft stops, and transfer
+refusal without a checkpoint or completion fence. It adds design-correctness
+evidence for B11/B12, without qualifying a live S3 endpoint or native app.

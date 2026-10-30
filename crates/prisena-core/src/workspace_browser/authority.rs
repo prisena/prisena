@@ -189,7 +189,9 @@ impl Authority {
             .iter_mut()
             .find(|o| o.slice.id == id)
         {
-            o.fence = Some(code);
+            if o.fence != Some(BrowserErrorCode::Revoked) {
+                o.fence = Some(code);
+            }
             o.state = OperationState::Stopping;
         }
     }
@@ -519,7 +521,13 @@ impl OperationAuthority for Authority {
         {
             max_cost(&mut o.cost, facts.cost);
             facts.cost = o.cost;
-            if pending || facts.live != LiveResources::default() {
+            // A settled operation may leave paid payloads or a checkpoint with
+            // its observation. Live ownership alone is not unfinished work;
+            // outstanding dispatch/cleanup tickets still prevent that transfer.
+            if pending
+                || (facts.live != LiveResources::default()
+                    && facts.resources != ResourceSettlement::TransferredToObservation)
+            {
                 facts.resources = if self.clock.now() >= o.slice.cleanup.deadline {
                     ResourceSettlement::Quarantined
                 } else {

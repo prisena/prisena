@@ -31,7 +31,14 @@ impl Reaper {
         Self(scheduler)
     }
     pub fn retain(&self, payment: Reservation, retained: Box<dyn RetainedOwnership>) {
-        self.0.retain_until_released(payment, retained);
+        self.0
+            .retain_until_released(payment, retained, ResourceSettlement::Quarantined);
+    }
+    pub fn settle(&self, payment: Reservation, settlement: Settlement) {
+        if let Some(retained) = settlement.remaining {
+            self.0
+                .retain_until_released(payment, retained, settlement.facts.resources);
+        }
     }
     pub fn collect(&self) {
         self.0.collect_retired();
@@ -52,18 +59,19 @@ pub(crate) struct Running<D: NamespaceDriver> {
     pub deadline: Tick,
     pub cleanup_deadline: Tick,
     pub terminal_received: bool,
+    pub observation_transferred: bool,
     pub state: OperationState,
 }
 impl<D: NamespaceDriver> Running<D> {
     pub fn stop(&mut self, reason: StopReason, authority: &Authority) {
-        *self.reason.lock().unwrap_or_else(|p| p.into_inner()) = Some(reason);
-        self.stop.request_stop(reason);
+        let reason = signal_stop(&self.stop, &self.reason, reason);
         authority.stop(
             self.id,
-            if reason == StopReason::Revoked {
-                BrowserErrorCode::Revoked
-            } else {
-                BrowserErrorCode::Cancelled
+            match reason {
+                StopReason::Revoked => BrowserErrorCode::Revoked,
+                StopReason::Deadline => BrowserErrorCode::OperationExpired,
+                StopReason::Capacity => BrowserErrorCode::Limit,
+                _ => BrowserErrorCode::Cancelled,
             },
         );
         self.state = OperationState::Stopping;
@@ -129,6 +137,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             deadline,
             cleanup_deadline,
             terminal_received: false,
+            observation_transferred: false,
             state: OperationState::Authorizing,
         }
     }
@@ -212,19 +221,14 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             .await
             .is_err()
         {
-            *reason.lock().unwrap_or_else(|p| p.into_inner()) = Some(StopReason::OwnerReleased);
-            stop.request_stop(StopReason::OwnerReleased);
+            signal_stop(&stop, &reason, StopReason::OwnerReleased);
         }
         let _previous_payment = self.previous_payment;
         let mut batches = 0u64;
         let mut entries = 0u64;
         let finish = loop {
             if self.clock.now() >= deadline {
-                reason
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .get_or_insert(StopReason::Deadline);
-                stop.request_stop(StopReason::Deadline);
+                signal_stop(&stop, &reason, StopReason::Deadline);
             }
             let demand = BatchDemand {
                 entries: self.policy.projection.native_batch.count,
@@ -235,7 +239,13 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                 )
                 .min(deadline),
             };
-            let step = operation.next(demand).await;
+            let mut step = operation.next(demand).await;
+            if matches!(
+                &step,
+                DriverStep::Failed(error) if error.code == BrowserErrorCode::OperationExpired
+            ) {
+                signal_stop(&stop, &reason, StopReason::Deadline);
+            }
             let terminal = match &step {
                 DriverStep::End(_) | DriverStep::ProbesFinished { .. } => Some(FinishReason::End),
                 DriverStep::Failed(error) => Some(FinishReason::Failed(error.clone())),
@@ -252,25 +262,32 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                 }
                 DriverStep::Probe(_) => None,
             };
+            let terminal = terminal.map(|finish| {
+                finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()))
+            });
+            // A drained soft pause retains the Pass while finish decides
+            // whether its last committed checkpoint can actually transfer.
+            if matches!(terminal, Some(FinishReason::Partial { .. }))
+                && matches!(step, DriverStep::Failed(_))
+            {
+                step = DriverStep::Stopped;
+            }
             let (resume, wait) = oneshot::channel();
             if sender.send(Message::Step { step, resume }).await.is_ok() {
                 if wait.await.is_err() {
-                    *reason.lock().unwrap_or_else(|p| p.into_inner()) =
-                        Some(StopReason::OwnerReleased);
-                    stop.request_stop(StopReason::OwnerReleased);
+                    signal_stop(&stop, &reason, StopReason::OwnerReleased);
                 }
             } else {
-                *reason.lock().unwrap_or_else(|p| p.into_inner()) = Some(StopReason::OwnerReleased);
-                stop.request_stop(StopReason::OwnerReleased);
+                signal_stop(&stop, &reason, StopReason::OwnerReleased);
             }
             if let Some(finish) = terminal {
                 break finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()));
             }
             if batches >= self.request.limits.batches || entries >= self.request.limits.entries {
-                reason
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .get_or_insert(StopReason::Capacity);
+                latch_stop(
+                    &mut reason.lock().unwrap_or_else(|p| p.into_inner()),
+                    StopReason::Capacity,
+                );
                 // next has completed and its owned result was consumed. Finish
                 // at this finite boundary without cancelling an idle Driver;
                 // cancelling would invalidate otherwise transferable cursors.
@@ -308,9 +325,8 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
     fn retain_message(message: Message<D::Continuation>, payment: Reservation, reaper: &Reaper) {
         match message {
             Message::Finished(result) => {
-                if let Some(retained) = result.settlement.remaining {
-                    reaper.retain(payment, retained);
-                }
+                drop(result.continuation);
+                reaper.settle(payment, result.settlement);
             }
             Message::PreparationFailed(error) => {
                 if let Some(retained) = error.retained {
@@ -322,6 +338,33 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
     }
 }
 
+fn latch_stop(current: &mut Option<StopReason>, requested: StopReason) -> StopReason {
+    let reason = match (*current, requested) {
+        (Some(StopReason::Revoked), _) | (_, StopReason::Revoked) => StopReason::Revoked,
+        (
+            Some(
+                hard @ (StopReason::Cancelled | StopReason::OwnerReleased | StopReason::Rebinding),
+            ),
+            _,
+        ) => hard,
+        (Some(soft), StopReason::Capacity | StopReason::Deadline) => soft,
+        _ => requested,
+    };
+    *current = Some(reason);
+    reason
+}
+
+fn signal_stop(
+    stop: &impl StopHandle,
+    current: &Mutex<Option<StopReason>>,
+    requested: StopReason,
+) -> StopReason {
+    let mut current = current.lock().unwrap_or_else(|p| p.into_inner());
+    let reason = latch_stop(&mut current, requested);
+    stop.request_stop(reason);
+    reason
+}
+
 fn finish_reason(finish: FinishReason, stop: Option<StopReason>) -> FinishReason {
     match stop {
         Some(
@@ -331,10 +374,15 @@ fn finish_reason(finish: FinishReason, stop: Option<StopReason>) -> FinishReason
             | StopReason::Rebinding),
         ) => FinishReason::Stopped(reason),
         Some(reason @ (StopReason::Capacity | StopReason::Deadline))
-            if matches!(
-                finish,
-                FinishReason::Stopped(_) | FinishReason::Partial { .. }
-            ) =>
+            if match &finish {
+                FinishReason::Stopped(_) | FinishReason::Partial { .. } => true,
+                FinishReason::Failed(error) => matches!(
+                    (reason, error.code),
+                    (StopReason::Deadline, BrowserErrorCode::OperationExpired)
+                        | (StopReason::Capacity, BrowserErrorCode::Limit)
+                ),
+                FinishReason::End => false,
+            } =>
         {
             FinishReason::Partial {
                 reason: if reason == StopReason::Deadline {
