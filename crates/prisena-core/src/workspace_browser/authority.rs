@@ -403,9 +403,21 @@ impl OperationAuthority for Authority {
                     ..
                 }
             );
+        let ftps_login = intent.action == AccessAction::Authenticate
+            && matches!(
+                s.completion_rule,
+                CompletionRule::QualifiedSource {
+                    profile: completion_profiles::FTPS_MLSD,
+                    ..
+                }
+            );
         if sftp_login {
             // Background SFTP logins leave the foreground reserve (WP10b).
             self.scheduler.admit_sftp_login(&o.account, o.class, now)?;
+        } else if ftps_login {
+            // So do background FTPS connection attempts (WP11b).
+            self.scheduler
+                .admit_ftps_attempt(&o.account, o.class, now)?;
         } else {
             self.scheduler.admit_rate(
                 &o.account,

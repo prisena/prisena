@@ -1524,6 +1524,21 @@ export interface SftpMountFormDraft {
   mutation: Extract<import("./generated/wire/types").ConnectionMutationRequest,
     { kind: "createSftpMountedRoot" | "updateSftpMountedRoot" }>;
 }
+/** Non-secret FTPS form state (WP11b). The native sheet collects and admits the password. */
+type FtpsCreateConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "createFtpsConnection" }>;
+type FtpsReplaceConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "replaceFtpsConnectionAccess" }>;
+export type FtpsConnectionFormBasis = Omit<FtpsCreateConnectionMutation, "config" | "displayName">
+  | Omit<FtpsReplaceConnectionMutation, "config">;
+export interface FtpsConnectionFormDraft {
+  protocol: "ftps";
+  mutation: FtpsCreateConnectionMutation | FtpsReplaceConnectionMutation;
+}
+export type FtpsMountFormBasis = HdfsMountFormBasis;
+export interface FtpsMountFormDraft {
+  protocol: "ftps";
+  mutation: Extract<import("./generated/wire/types").ConnectionMutationRequest,
+    { kind: "createFtpsMountedRoot" | "updateFtpsMountedRoot" }>;
+}
 export interface HdfsEndpointFormRow {
   id: number;
   value: import("./generated/wire/types").HdfsConnectionSettingsV1["kdcEndpoints"][number];

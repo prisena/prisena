@@ -12,8 +12,8 @@ use prisena_core::connection_registry::{
     AccessIntent, ConnectionAuthorityError, ConnectionAvailability, RegistryDerivedTarget,
 };
 use prisena_core::host_api::{
-    BucketDiscoveryResponse, BucketRegionResolutionResponse, MountedRootCheckResponse,
-    OpenRootDisposition, PickWorkspaceRootResponse, RemoteCommandError,
+    BucketDiscoveryResponse, BucketRegionResolutionResponse, FtpsMountedRootCheckResponse,
+    MountedRootCheckResponse, OpenRootDisposition, PickWorkspaceRootResponse, RemoteCommandError,
     SftpMountedRootCheckResponse,
 };
 use prisena_core::remote_discovery::{
@@ -542,6 +542,18 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
         )
         .await;
     }
+    if connection.access.ftps().is_some() {
+        return open_ftps_mounted_root(
+            &window,
+            &state,
+            &registry,
+            &format_plugins,
+            disposition,
+            mounted,
+            connection,
+        )
+        .await;
+    }
     let access = connection
         .access
         .s3()
@@ -705,4 +717,157 @@ pub(crate) async fn check_sftp_mounted_root<R: Runtime>(
         trust_epoch: report.trust_epoch,
         outcome: report.outcome,
     })
+}
+
+/// Mount one FTPS Root (WP11b), on the opt-in Storage Browser path only. It
+/// is memory-only: no connection, no client and no secret is retained; the
+/// explicit gesture may unlock the vault, and every Browser operation then
+/// acquires its own password from the original Binding.
+async fn open_ftps_mounted_root<R: Runtime>(
+    window: &WebviewWindow<R>,
+    state: &SelectedHostState,
+    registry: &ApplicationRegistryState,
+    format_plugins: &FormatPluginRuntime,
+    disposition: OpenRootDisposition,
+    mounted: prisena_core::connection_registry::MountedRootProjection,
+    connection: prisena_core::connection_registry::ConnectionProjection,
+) -> Result<PickWorkspaceRootResponse, String> {
+    ftps_open_gate(prisena_core::workspace_browser::application::enabled())?;
+    let (Some(access), Some(root)) = (connection.access.ftps(), mounted.root.ftps()) else {
+        return Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned());
+    };
+    let host = if access.host().contains(':') {
+        format!("[{}]", access.host())
+    } else {
+        access.host().to_owned()
+    };
+    let display_path = format!(
+        "ftps://{}@{host}:{}{}",
+        access.username(),
+        access.port(),
+        root.absolute_path()
+    );
+    // A first contact reads no password (WP11b review P2-6): no unlock
+    // sheet before the certificate is trusted.
+    if ftps_needs_password(&connection) {
+        registry
+            .ensure_connection_credentials(window, &connection.connection_id)
+            .await?;
+    }
+    state.bind_browser_remote_workspace(
+        window.app_handle(),
+        window.label(),
+        disposition,
+        BrowserRemoteBinding {
+            facts: RemoteRootFacts {
+                mount_id: mounted.mount_id,
+                connection_id: connection.connection_id,
+                connection_name: connection.display_name,
+                connection_revision: connection.connection_revision,
+                transport: prisena_core::workspace_root::RemoteRootTransport::FtpsPinnedCertificate,
+            },
+            display_name: mounted.display_name,
+            display_path,
+            recognition: format_plugins.remote_recognition(),
+        },
+    )
+}
+
+/// Opening an FTPS Mount without the opt-in Storage Browser is refused like
+/// an SFTP or HDFS one: the legacy path has no FTPS Driver (WP11b). A pure
+/// function of the frozen process mode, so the refusal is testable.
+fn ftps_open_gate(browser_enabled: bool) -> Result<(), String> {
+    if browser_enabled {
+        Ok(())
+    } else {
+        Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned())
+    }
+}
+
+/// The FTPS Mounted Root Check (opt-in Storage Browser only): one budgeted
+/// Driver operation that lists the Mount path with MLSD, stops after its
+/// first batch and reads no file content. A certificate it observes awaits
+/// explicit native confirmation; a directory result is at most what the
+/// server reported, and 550 never proves absence.
+#[tauri::command]
+pub(crate) async fn check_ftps_mounted_root<R: Runtime>(
+    window: WebviewWindow<R>,
+    registry: State<'_, ApplicationRegistryState>,
+    mount_id: String,
+    connection_revision: String,
+    request_id: String,
+) -> Result<FtpsMountedRootCheckResponse, String> {
+    crate::connection_runtime::ftps_gate(
+        prisena_core::workspace_browser::application::enabled(),
+        true,
+    )?;
+    if !validate_request_id(&request_id) || mount_id.is_empty() || connection_revision.is_empty() {
+        return Err("invalidRequest".to_owned());
+    }
+    let (_, connection) = registry
+        .mounted_root_binding(&mount_id)
+        .await
+        .map_err(|_| "unknownMountedRoot".to_owned())?;
+    if connection.access.ftps().is_none() {
+        return Err("unsupportedConnectionProtocol".to_owned());
+    }
+    if connection.connection_revision != connection_revision {
+        return Err("staleConnectionRevision".to_owned());
+    }
+    // An explicit user operation may unlock the vault; the check's own
+    // acquisition never prompts. A first contact reads no password (WP11b
+    // review P2-6), so it never asks to unlock either.
+    if ftps_needs_password(&connection) {
+        registry
+            .ensure_connection_credentials(&window, &connection.connection_id)
+            .await?;
+    }
+    let report = prisena_core::workspace_browser::application::check_ftps_mounted_root(
+        registry.inner(),
+        &mount_id,
+        &connection_revision,
+    )
+    .await
+    .map_err(|refusal| match refusal {
+        prisena_core::workspace_browser::wire::BrowserCommandRefusal::StaleDirectoryBinding => {
+            "staleConnectionRevision".to_owned()
+        }
+        _ => "ftpsMountedRootCheckUnavailable".to_owned(),
+    })?;
+    Ok(FtpsMountedRootCheckResponse {
+        request_id,
+        mount_id,
+        absolute_path: report.absolute_path,
+        connection_revision,
+        trust_epoch: report.trust_epoch,
+        outcome: report.outcome,
+    })
+}
+
+/// Only a Connection with a trusted certificate signs in, so only then may
+/// an explicit FTPS operation ask to unlock the vault.
+fn ftps_needs_password(
+    connection: &prisena_core::connection_registry::ConnectionProjection,
+) -> bool {
+    connection.certificate_trust.is_some()
+}
+
+#[cfg(test)]
+mod ftps_gate_tests {
+    use super::*;
+
+    /// WP11b: without the opt-in Storage Browser, opening an FTPS Mount is
+    /// refused with the HDFS/SFTP code, and Check Path with the gate's code.
+    #[test]
+    fn ftps_mounts_neither_open_nor_check_without_the_storage_browser() {
+        assert_eq!(
+            ftps_open_gate(false),
+            Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned())
+        );
+        assert!(ftps_open_gate(true).is_ok());
+        assert_eq!(
+            crate::connection_runtime::ftps_gate(false, true),
+            Err("unsupportedConnectionProtocol".to_owned())
+        );
+    }
 }

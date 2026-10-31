@@ -19,17 +19,17 @@ use prisena_core::host_api::{
     FocusWorkspaceWindowRequest, FormatDispatchRequest, FormatDispatchResponse,
     FormatGenerationRequest, FormatJobEvent, FormatJobEvidenceChunkEnvelope, FormatJobIdRequest,
     FormatJobReceipt, FormatJobResultEnvelope, FormatJobResultRequest, FormatQueryRequest,
-    LocalOpenSourceCancelRequest, LocalOpenSourceCancelResponse, LocalOpenSourceRequest,
-    LocalOpenSourceResponse, LocalPluginDefaultView, MountedRootCheckResponse, NativeHoverRequest,
-    NativeMenuEventTarget, NewPluginOperationKind, NewPluginOperationSelection,
-    OpenRootDisposition, PickGenerationDirectoryResponse, PickWorkspaceRootResponse,
-    PluginPerformanceSnapshot, PortableSettingsExportResponse, PreferenceMutationRequest,
-    PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest, QueryMenuEvent,
-    QueryMenuStateRequest, RegistryReplacementResponse, RemoteCommandError,
-    RetainedProjectionEnvelope, RetainedProjectionRequest, RetryFormatCapabilityEntryRequest,
-    SessionPresentationResponse, SessionSourceReopenRequest, SftpHostKeyConfirmationOutcome,
-    SftpMountedRootCheckResponse, WorkspaceSourceRequest, WorkspaceWindowEvent,
-    WorkspaceWindowGeometry,
+    FtpsCertificateConfirmationOutcome, FtpsMountedRootCheckResponse, LocalOpenSourceCancelRequest,
+    LocalOpenSourceCancelResponse, LocalOpenSourceRequest, LocalOpenSourceResponse,
+    LocalPluginDefaultView, MountedRootCheckResponse, NativeHoverRequest, NativeMenuEventTarget,
+    NewPluginOperationKind, NewPluginOperationSelection, OpenRootDisposition,
+    PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceSnapshot,
+    PortableSettingsExportResponse, PreferenceMutationRequest, PublishedGenerationDirectoryRequest,
+    PublishedGenerationOutputRequest, QueryMenuEvent, QueryMenuStateRequest,
+    RegistryReplacementResponse, RemoteCommandError, RetainedProjectionEnvelope,
+    RetainedProjectionRequest, RetryFormatCapabilityEntryRequest, SessionPresentationResponse,
+    SessionSourceReopenRequest, SftpHostKeyConfirmationOutcome, SftpMountedRootCheckResponse,
+    WorkspaceSourceRequest, WorkspaceWindowEvent, WorkspaceWindowGeometry,
 };
 use prisena_core::workbench_state::{
     PresentationChoiceChanged, RememberPresentationChoiceRequest, RememberWorkbenchLayoutRequest,
@@ -160,6 +160,9 @@ pub fn roots() -> Vec<Root> {
         // SFTP (WP10b, opt-in Storage Browser only).
         Root::output::<SftpMountedRootCheckResponse>(),
         Root::output::<SftpHostKeyConfirmationOutcome>(),
+        // FTPS (WP11b, opt-in Storage Browser only).
+        Root::output::<FtpsMountedRootCheckResponse>(),
+        Root::output::<FtpsCertificateConfirmationOutcome>(),
         // The credential vault.
         Root::output::<CredentialVaultProjection>(),
         Root::input::<CredentialVaultAction>(),

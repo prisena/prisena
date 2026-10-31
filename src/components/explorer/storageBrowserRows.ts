@@ -60,8 +60,8 @@ export interface StorageBrowserFact {
 
 export type StorageBrowserAction = "showMore" | "showEarlier" | "retry" | "reconnect" | "openConnections";
 
-/** The Root's source protocol where its facts read differently (WP10b). */
-export type StorageBrowserProtocol = "sftp";
+/** The Root's source protocol where its facts read differently (WP10b, WP11b). */
+export type StorageBrowserProtocol = "sftp" | "ftps";
 
 export interface StorageBrowserRowOptions {
   readonly protocol?: StorageBrowserProtocol;
@@ -71,26 +71,32 @@ export interface StorageBrowserRowOptions {
 
 /**
  * The Root's protocol where the Explorer words it differently, read from its
- * transport and never from its kind: another protocol (WP11b's FTP) may
- * share `remoteDirectory` (WP10b review).
+ * transport and never from its kind: SFTP and FTPS both mount a
+ * `remoteDirectory` (WP10b review; WP11b).
  */
 export function storageBrowserProtocol(root: Pick<WorkspaceRoot, "remote">): StorageBrowserProtocol | undefined {
-  return root.remote?.transport === "sshPinnedHostKey" ? "sftp" : undefined;
+  switch (root.remote?.transport) {
+    case "sshPinnedHostKey": return "sftp";
+    case "ftpsPinnedCertificate": return "ftps";
+    default: return undefined;
+  }
 }
 
 /** The kind label beside a Root's name in the Explorer header. */
 export function rootKindLabel(root: Pick<WorkspaceRoot, "remote">): MessageKey {
-  if (storageBrowserProtocol(root) === "sftp") return "explorer.sftp";
+  const protocol = storageBrowserProtocol(root);
+  if (protocol === "sftp") return "explorer.sftp";
+  if (protocol === "ftps") return "explorer.ftps";
   return root.remote !== undefined ? "explorer.remote" : "explorer.local";
 }
 
 /**
  * Whether a Root's file rows may hand an Open intention on. Opening a file
- * from SFTP is later work (WP12): its rows offer no Open, and its summary
- * says so instead of letting an Open fail (WP10b review).
+ * from SFTP or FTPS is later work (WP12): its rows offer no Open, and its
+ * summary says so instead of letting an Open fail (WP10b review; WP11b).
  */
 export function storageBrowserOpensFiles(root: Pick<WorkspaceRoot, "remote">): boolean {
-  return storageBrowserProtocol(root) !== "sftp";
+  return storageBrowserProtocol(root) === undefined;
 }
 
 /**
@@ -153,7 +159,9 @@ export function flattenStorageBrowser(
   options: StorageBrowserRowOptions = {},
 ): StorageBrowserTreeRow[] {
   const rows = flattenRows(snapshot, depth);
-  const shown = options.protocol === "sftp" ? rows.map(sftpRow) : rows;
+  const shown = options.protocol === "sftp" ? rows.map(sftpRow)
+    : options.protocol === "ftps" ? rows.map(ftpsRow)
+    : rows;
   return options.canShowConnections ? withConnectionsOffers(shown) : shown;
 }
 
@@ -438,7 +446,16 @@ export function directoryFacts(directory: StorageBrowserDirectory, shown: number
   // A listing that stopped where its next page can continue is ordinary
   // paging: its Show more row says so, with the reason as its description.
   const more = Boolean(projection.view && status.navigation.next);
-  if (traversal.kind === "partial" && (traversal.restartRequired || !more)) {
+  if (traversal.kind === "partial" && traversal.reason === "unrepresentableEntries") {
+    // The listing ended; only names the client could not represent or read
+    // are missing (WP11b review F2: the core no longer calls this a server
+    // truncation). The counts follow as their own facts.
+    add("traversal", {
+      tone: "warning",
+      message: "storageBrowser.namesOmitted",
+      params: { count: count(shown) },
+    });
+  } else if (traversal.kind === "partial" && (traversal.restartRequired || !more)) {
     add("traversal", {
       tone: "warning",
       message: traversal.restartRequired ? "storageBrowser.partialRestart" : "storageBrowser.partial",
@@ -540,7 +557,7 @@ function completenessMessage(
  */
 export function rootSummaryFacts(
   directory: StorageBrowserDirectory | undefined,
-  protocol?: "sftp",
+  protocol?: StorageBrowserProtocol,
 ): StorageBrowserFact[] {
   const projection = directory?.projection;
   const status = projection?.status;
@@ -551,7 +568,11 @@ export function rootSummaryFacts(
   ];
   if (status.navigation.next) facts.push({ tone: "info", message: "storageBrowser.summary.more" });
   const traversal = status.coverage.traversal;
-  if (traversal.kind === "completedTraversal") facts.push({ tone: "info", message: completenessMessage(traversal.basis) });
+  if (traversal.kind === "completedTraversal") {
+    facts.push({ tone: "info", message: protocol === "ftps"
+      ? ftpsCompletenessMessage(traversal.basis)
+      : completenessMessage(traversal.basis) });
+  }
   // Disclosed while true: a Root that only updates when asked (HDFS until
   // D3's automatic calibration is accepted), and an S3 Root still on the
   // credentials its mount acquired (D2's transition).
@@ -570,6 +591,17 @@ export function rootSummaryFacts(
     }
     facts.push({ tone: "info", message: "storageBrowser.summary.sftpNoIdentity" });
     facts.push({ tone: "info", message: "storageBrowser.summary.sftpNoOpen" });
+  }
+  // FTPS (WP11b): every refresh opens a new TLS control connection and
+  // signs in again with the vault's password; FTP has no object identity
+  // across connections, so a same-name replacement between checks is not
+  // detected; and files do not open yet.
+  if (protocol === "ftps") {
+    if (status.freshness.leaseAcquisition === "freshPerOperation") {
+      facts.push({ tone: "info", message: "storageBrowser.summary.ftpsPerOperation" });
+    }
+    facts.push({ tone: "info", message: "storageBrowser.summary.ftpsNoIdentity" });
+    facts.push({ tone: "info", message: "storageBrowser.summary.ftpsNoOpen" });
   }
   const calibration = status.freshness.lastCalibration;
   if (calibration) {
@@ -640,6 +672,93 @@ const SFTP_DETAIL_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
   "storageBrowser.recovery.awaitTrustRepair": "storageBrowser.recovery.sftpHostKeyReview",
   "storageBrowser.recovery.awaitCapacityOrScopeChange": "storageBrowser.recovery.sftpAttempts",
 };
+
+/**
+ * How complete an FTPS listing is, in FTPS's words: an authenticated end
+ * (TLS close_notify, then 226/250) is only what the server reported, so the
+ * Explorer mirrors it. A truncation notice or an omitted name never ends a
+ * Pass as completed (the core reports it as Partial), so only the server
+ * report has FTPS words here.
+ */
+function ftpsCompletenessMessage(
+  basis: Extract<BrowserCoverage["traversal"], { kind: "completedTraversal" }>["basis"],
+): MessageKey {
+  return basis.kind === "serverReported" ? "storageBrowser.summary.ftpsServerReported" : completenessMessage(basis);
+}
+
+/**
+ * FTPS's own words for facts the generic tables word for every source
+ * (WP11b, the WP10b review rule and its review fixes): a certificate that
+ * could not be verified (true for a first contact, a change, a key that was
+ * not proven and an unusable certificate alike; never "changed"), an
+ * unknown cause that never claims a 550 happened, the per-Connection
+ * connection-attempt budget behind a limit, the v1 policy's NotQualified
+ * reasons (no MLSD; TLS, data-channel protection or a data certificate),
+ * and FTPS's truncation and omitted-name endings. Applied to every fact of
+ * an FTPS Root, details included.
+ */
+export function ftpsFact(fact: StorageBrowserFact): StorageBrowserFact {
+  const qualified = FTPS_QUALIFICATION_REASONS[fact.message];
+  if (qualified) {
+    return { ...fact, message: "storageBrowser.issue.ftpsNotQualified", params: { reason: { kind: "message", key: qualified } } };
+  }
+  const reason = fact.params?.reason;
+  const issue = reason?.kind === "message" ? reason.key : undefined;
+  // A server truncation notice ends a legal FTPS listing; it never "stopped early".
+  if (fact.message === "storageBrowser.partialRestart" && issue === "storageBrowser.limit.serverTruncation") {
+    return { ...fact, message: "storageBrowser.issue.ftpsServerTruncated", params: { count: fact.params?.count ?? { kind: "count", value: 0 } } };
+  }
+  const message = FTPS_FACT_MESSAGES[fact.message] ?? fact.message;
+  const reasonKey = issue ? FTPS_ISSUE_MESSAGES[issue] ?? FTPS_QUALIFICATION_REASONS[issue] : undefined;
+  // A limit names the attempt budget even where a refused gesture's
+  // recovery would only say to refresh.
+  const detailKey = issue === "storageBrowser.issue.limit" ? "storageBrowser.recovery.ftpsAttempts"
+    : fact.detail ? FTPS_DETAIL_MESSAGES[fact.detail.message] : undefined;
+  return {
+    ...fact,
+    message,
+    ...(reasonKey ? { params: { ...fact.params, reason: { kind: "message", key: reasonKey } } } : {}),
+    ...(fact.detail
+      ? { detail: detailKey ? { ...fact.detail, message: detailKey } : ftpsFact(fact.detail) }
+      : {}),
+  };
+}
+
+const FTPS_ISSUE_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
+  "storageBrowser.issue.trustChanged": "storageBrowser.issue.ftpsCertificateReview",
+  "storageBrowser.issue.unknownCause": "storageBrowser.issue.ftpsServerStatus",
+};
+
+/**
+ * The two v1 FTPS NotQualified reasons the contract carries, as phrases.
+ * The TLS one covers AUTH TLS, PBSZ/PROT P and a mismatched data
+ * certificate alike (separating them needs a contract change); Check Path
+ * tells which.
+ */
+const FTPS_QUALIFICATION_REASONS: Partial<Record<MessageKey, MessageKey>> = {
+  "storageBrowser.qualification.machineListingUnavailable": "storageBrowser.issue.ftpsNoMachineListing",
+  "storageBrowser.qualification.tlsListingNotQualified": "storageBrowser.issue.ftpsTlsRefused",
+};
+
+const FTPS_FACT_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
+  "storageBrowser.namesOmitted": "storageBrowser.issue.ftpsNamesOmitted",
+};
+
+const FTPS_DETAIL_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
+  "storageBrowser.recovery.awaitTrustRepair": "storageBrowser.recovery.ftpsCertificateReview",
+  "storageBrowser.recovery.awaitCapacityOrScopeChange": "storageBrowser.recovery.ftpsAttempts",
+};
+
+function ftpsRow(row: StorageBrowserTreeRow): StorageBrowserTreeRow {
+  switch (row.kind) {
+    case "note":
+      return { ...row, fact: ftpsFact(row.fact) };
+    case "action":
+      return { ...row, label: ftpsFact(row.label), failure: row.failure ? ftpsFact(row.failure) : null };
+    case "entry":
+      return row;
+  }
+}
 
 function sftpRow(row: StorageBrowserTreeRow): StorageBrowserTreeRow {
   switch (row.kind) {

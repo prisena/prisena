@@ -157,6 +157,39 @@ pub(crate) fn pki() -> TestPki {
     TestPki { ca, leaf, key }
 }
 
+/// A self-signed X.509 **v1** leaf (no version field and no extensions), as
+/// `openssl x509 -req` without an extension file still produces. Its DER is
+/// well formed; webpki only parses v3 certificates (WP11b review P2-1).
+pub(crate) fn v1_leaf() -> TestPki {
+    let key = ed25519_key();
+    let signer = signing_key(&key);
+    let algorithm = sequence(&[&oid(ED25519)]);
+    let validity = sequence(&[&der(0x17, b"200101000000Z"), &der(0x17, b"491231235959Z")]);
+    let public_key = signer.public_key().expect("Ed25519 SPKI");
+    let subject = name("legacy.example.test");
+    let tbs = sequence(&[
+        &der(0x02, &[3]),
+        &algorithm,
+        &subject,
+        &validity,
+        &subject,
+        public_key.as_ref(),
+    ]);
+    let signature = signer
+        .choose_scheme(&[SignatureScheme::ED25519])
+        .expect("Ed25519 signer")
+        .sign(&tbs)
+        .expect("signature");
+    let mut bits = vec![0];
+    bits.extend_from_slice(&signature);
+    let leaf = CertificateDer::from(sequence(&[&tbs, &algorithm, &der(0x03, &bits)]));
+    TestPki {
+        ca: leaf.clone(),
+        leaf,
+        key,
+    }
+}
+
 /// An unrelated CA that issued nothing the test server presents.
 pub(crate) fn unrelated_ca() -> CertificateDer<'static> {
     authority("Unrelated test CA").0

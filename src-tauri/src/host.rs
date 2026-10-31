@@ -1534,6 +1534,26 @@ impl prisena_core::workspace_browser::application::BrowserMountAccess
     ) -> Option<Arc<prisena_core::sftp_host_key::SftpHostKeyObservations>> {
         connection_runtime::ApplicationRegistryState::sftp_host_keys(self).await
     }
+    async fn acquire_ftps(
+        &self,
+        request: prisena_core::connection_registry::ftps_access::FtpsBindingRequest,
+    ) -> Result<
+        prisena_core::connection_registry::ftps_access::FtpsAcquiredMaterial,
+        prisena_core::connection_registry::ftps_access::FtpsAcquisitionError,
+    > {
+        self.acquire_ftps_material(request).await
+    }
+    async fn admit_ftps_first_contact(
+        &self,
+        request: prisena_core::connection_registry::ftps_access::FtpsBindingRequest,
+    ) -> Result<(), prisena_core::connection_registry::ftps_access::FtpsAcquisitionError> {
+        self.admit_ftps_first_contact(request).await
+    }
+    async fn ftps_certificates(
+        &self,
+    ) -> Option<Arc<prisena_core::ftps_certificate::FtpsCertificateObservations>> {
+        connection_runtime::ApplicationRegistryState::ftps_certificates(self).await
+    }
 }
 
 async fn observe_browser<R: Runtime>(
@@ -2342,6 +2362,9 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         connection_runtime::confirm_sftp_host_key,
         connection_runtime::clear_sftp_host_key_observation,
         remote_roots::check_sftp_mounted_root,
+        connection_runtime::confirm_ftps_certificate,
+        connection_runtime::clear_ftps_certificate_observation,
+        remote_roots::check_ftps_mounted_root,
         remote_roots::discover_buckets,
         remote_roots::resolve_aws_bucket_region,
         remote_roots::check_mounted_root,
@@ -2433,14 +2456,21 @@ pub fn run() {
                                 continue;
                             };
                             match registry.mounted_root_binding(&facts.mount_id).await {
-                                // An SFTP trust epoch is part of its Binding.
+                                // An SFTP or FTPS trust epoch is part of its
+                                // Binding (at most one exists per protocol).
                                 Ok((mount, connection)) => owner.browser_registry_configuration(
                                     connection.connection_revision,
                                     mount.root,
-                                    connection.host_key_trust.as_ref().map_or(
-                                        0,
-                                        prisena_core::sftp_settings::SftpHostKeyTrustV1::trust_epoch,
-                                    ),
+                                    connection
+                                        .host_key_trust
+                                        .as_ref()
+                                        .map(prisena_core::sftp_settings::SftpHostKeyTrustV1::trust_epoch)
+                                        .or_else(|| {
+                                            connection.certificate_trust.as_ref().map(
+                                                prisena_core::ftps_settings::FtpsCertificateTrustV1::trust_epoch,
+                                            )
+                                        })
+                                        .unwrap_or(0),
                                 ),
                                 Err(_) => owner.browser_registry_unavailable(&root.root_id),
                             }

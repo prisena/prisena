@@ -31,6 +31,7 @@ use crate::connection_registry::{
     ConnectionChangeIntent, ConnectionCheckOutcome, ConnectionRegistrySnapshot,
     CredentialChangeIntent, CredentialSourceIntent, PreferenceMutation, RevocationOutcome,
 };
+use crate::ftps_settings::{FtpsConnectionSettingsV1, FtpsMountedRootSettingsV1};
 use crate::hdfs_settings::{HdfsConnectionSettingsV1, HdfsMountedRootSettingsV1};
 use crate::remote_discovery::{BucketDiscoveryPage, RemoteDiscoveryErrorCode, RemoteReadSummary};
 use crate::sftp_settings::{SftpConnectionSettingsV1, SftpMountedRootSettingsV1};
@@ -1167,6 +1168,22 @@ pub enum ConnectionMutationRequest {
         expected_connection_revision: String,
         config: SftpConnectionSettingsV1,
     },
+    /// FTPS (WP11b, opt-in Storage Browser only): non-secret configuration;
+    /// the password is entered only in the native sheet.
+    #[serde(rename_all = "camelCase")]
+    CreateFtpsConnection {
+        expected_document_revision: u64,
+        display_name: String,
+        presentation_order: u32,
+        config: FtpsConnectionSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    ReplaceFtpsConnectionAccess {
+        expected_document_revision: u64,
+        connection_id: String,
+        expected_connection_revision: String,
+        config: FtpsConnectionSettingsV1,
+    },
     #[serde(rename_all = "camelCase")]
     CreateConnection {
         expected_document_revision: u64,
@@ -1227,6 +1244,20 @@ pub enum ConnectionMutationRequest {
         mount_id: String,
         display_name: String,
         root: SftpMountedRootSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    CreateFtpsMountedRoot {
+        expected_document_revision: u64,
+        connection_id: String,
+        display_name: String,
+        root: FtpsMountedRootSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateFtpsMountedRoot {
+        expected_document_revision: u64,
+        mount_id: String,
+        display_name: String,
+        root: FtpsMountedRootSettingsV1,
     },
     #[serde(rename_all = "camelCase")]
     CreateMountedRoot {
@@ -1292,7 +1323,14 @@ impl ConnectionMutationRequest {
             | Self::ReplaceSftpConnectionAccess { .. }
             | Self::CreateSftpMountedRoot { .. }
             | Self::UpdateSftpMountedRoot { .. } => true,
-            Self::CreateHdfsConnection { .. } | Self::CreateConnection { .. } => false,
+            Self::CreateHdfsConnection { .. }
+            | Self::CreateConnection { .. }
+            | Self::CreateFtpsConnection { .. } => false,
+            // An FTPS mutation naming an SFTP identity is refused natively
+            // by its own protocol check; it is classified by that identity.
+            Self::ReplaceFtpsConnectionAccess { connection_id, .. }
+            | Self::CreateFtpsMountedRoot { connection_id, .. } => connection(connection_id),
+            Self::UpdateFtpsMountedRoot { mount_id, .. } => mount(mount_id),
             Self::ReplaceHdfsConnectionAccess { connection_id, .. }
             | Self::UpdateConnectionPresentation { connection_id, .. }
             | Self::ReplaceConnectionAccess { connection_id, .. }
@@ -1305,6 +1343,48 @@ impl ConnectionMutationRequest {
         }
     }
 
+    /// Whether this mutation creates, edits, renames or removes an FTPS
+    /// Connection or Mount, resolving referenced identities in `registry`.
+    /// Only the opt-in Storage Browser may make such a change (WP11b, as for
+    /// SFTP); an unknown identity is not FTPS (the mutation refuses it).
+    pub fn touches_ftps(
+        &self,
+        registry: &crate::connection_registry::ConnectionRegistrySnapshot,
+    ) -> bool {
+        let connection = |id: &str| {
+            registry.connections.iter().any(|connection| {
+                connection.connection_id == id && connection.access.ftps().is_some()
+            })
+        };
+        let mount = |id: &str| {
+            registry
+                .mounted_roots
+                .iter()
+                .any(|mounted| mounted.mount_id == id && mounted.root.ftps().is_some())
+        };
+        match self {
+            Self::CreateFtpsConnection { .. }
+            | Self::ReplaceFtpsConnectionAccess { .. }
+            | Self::CreateFtpsMountedRoot { .. }
+            | Self::UpdateFtpsMountedRoot { .. } => true,
+            Self::CreateHdfsConnection { .. }
+            | Self::CreateConnection { .. }
+            | Self::CreateSftpConnection { .. } => false,
+            Self::ReplaceSftpConnectionAccess { connection_id, .. }
+            | Self::CreateSftpMountedRoot { connection_id, .. }
+            | Self::ReplaceHdfsConnectionAccess { connection_id, .. }
+            | Self::UpdateConnectionPresentation { connection_id, .. }
+            | Self::ReplaceConnectionAccess { connection_id, .. }
+            | Self::DeleteConnection { connection_id, .. }
+            | Self::CreateHdfsMountedRoot { connection_id, .. }
+            | Self::CreateMountedRoot { connection_id, .. } => connection(connection_id),
+            Self::UpdateSftpMountedRoot { mount_id, .. }
+            | Self::UpdateHdfsMountedRoot { mount_id, .. }
+            | Self::UpdateMountedRoot { mount_id, .. }
+            | Self::ForgetMountedRoot { mount_id, .. } => mount(mount_id),
+        }
+    }
+
     pub fn requires_native_static_handoff(&self) -> bool {
         matches!(
             self,
@@ -1312,6 +1392,8 @@ impl ConnectionMutationRequest {
                 | Self::ReplaceHdfsConnectionAccess { .. }
                 | Self::CreateSftpConnection { .. }
                 | Self::ReplaceSftpConnectionAccess { .. }
+                | Self::CreateFtpsConnection { .. }
+                | Self::ReplaceFtpsConnectionAccess { .. }
                 | Self::CreateConnection {
                     credential_source: CredentialSourceRequest::VaultStatic {},
                     ..
@@ -1617,6 +1699,50 @@ impl From<ConnectionMutationRequest> for ConnectionChangeIntent {
                 display_name,
                 root,
             },
+            ConnectionMutationRequest::CreateFtpsConnection {
+                expected_document_revision,
+                display_name,
+                presentation_order,
+                config,
+            } => Self::CreateFtpsConnection {
+                expected_document_revision,
+                display_name,
+                presentation_order,
+                config,
+            },
+            ConnectionMutationRequest::ReplaceFtpsConnectionAccess {
+                expected_document_revision,
+                connection_id,
+                expected_connection_revision,
+                config,
+            } => Self::ReplaceFtpsConnectionAccess {
+                expected_document_revision,
+                connection_id,
+                expected_connection_revision,
+                config,
+            },
+            ConnectionMutationRequest::CreateFtpsMountedRoot {
+                expected_document_revision,
+                connection_id,
+                display_name,
+                root,
+            } => Self::CreateFtpsMountedRoot {
+                expected_document_revision,
+                connection_id,
+                display_name,
+                root,
+            },
+            ConnectionMutationRequest::UpdateFtpsMountedRoot {
+                expected_document_revision,
+                mount_id,
+                display_name,
+                root,
+            } => Self::UpdateFtpsMountedRoot {
+                expected_document_revision,
+                mount_id,
+                display_name,
+                root,
+            },
             ConnectionMutationRequest::CreateConnection {
                 expected_document_revision,
                 display_name,
@@ -1915,6 +2041,172 @@ pub struct SftpMountedRootCheckResponse {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SftpHostKeyConfirmationOutcome {
+    Confirmed(crate::connection_registry::ConnectionMutationReceipt),
+    Canceled,
+}
+
+/// How much of the Mount's listing an FTPS Mounted Root Check saw. Never
+/// more than what the server reported (FTP has no qualified completeness).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FtpsRootListingCompleteness {
+    /// The listing ended legally within the first batch (TLS `close_notify`
+    /// on the data connection, then 226/250) and every name was kept: what
+    /// the server reported.
+    ServerReported,
+    /// It ended legally, but the server's reply said it truncated the
+    /// listing, or Prisena omitted names it cannot represent or lines it
+    /// cannot read (`serverTruncated`, `omittedNames` say which).
+    KnownTruncated,
+    /// Prisena stopped at its own first-batch limit while the listing was
+    /// still running normally: more names followed.
+    FirstBatchOnly,
+}
+
+/// Why an FTPS server is not browsable under the v1 policy (ADR-0236): the
+/// Driver's own finding, more precise than the Explorer's reason.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FtpsQualificationFinding {
+    /// FEAT lacks MLST or MLSD is not implemented; LIST is never parsed.
+    MachineListingUnavailable,
+    /// The server refused `AUTH TLS` (explicit mode); nothing else was sent.
+    TlsRefused,
+    /// The server refused `PBSZ 0`/`PROT P` before sign-in.
+    DataProtectionRefused,
+    /// A data connection presented another certificate than the trusted one
+    /// the control connection verified, or could not prove its key (WP11b
+    /// review P1-1). `USER`/`PASS` had gone over the verified control
+    /// connection; nothing received on the data connection was used.
+    DataCertificateMismatch,
+}
+
+/// Why an FTPS Mounted Root Check stopped before it listed the path: one
+/// closed reason per wording (WP11b review F4, F5, F9, P2-1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FtpsCheckRefusalCause {
+    /// The control connection's certificate (a first contact or a change)
+    /// was refused and recorded for review, before `USER`/`PASS`.
+    CertificateObserved,
+    /// A certificate already awaits review: no connection was made.
+    CertificateAwaitingReview,
+    /// The handshake signature did not verify with the presented
+    /// certificate's key: the server did not prove it holds the private key.
+    CertificateKeyNotProven,
+    /// The presented certificate cannot verify a handshake signature at all
+    /// (for example an X.509 v1 certificate), so it could never be trusted.
+    CertificateUnusable,
+    /// The vault holds no usable password for this Connection.
+    PasswordUnavailable,
+    /// The credential vault is locked.
+    VaultLocked,
+    /// The server refused the user name or password.
+    SignInRefused,
+    /// The server could not be reached, or answered with a transient
+    /// (4xx) reply.
+    EndpointUnavailable,
+    /// This Connection used its connection attempts for this minute.
+    AttemptBudget,
+    /// This Connection reached its request rate for this minute.
+    RequestRate,
+    /// Prisena's own capacity (concurrent work, memory, sockets) was full.
+    Capacity,
+    /// The server's replies exceeded Prisena's protocol input limits.
+    ProtocolLimit,
+    /// The certificate observation store is full of observations under
+    /// review, so no new one could be kept.
+    ObservationCapacity,
+    /// The check's time limit ran out.
+    TimedOut,
+    /// The Connection changed while the check ran.
+    ConnectionChanged,
+    /// The server refused a request the check needs (a passive data
+    /// connection, the listing command).
+    RequestRefused,
+    /// Any other failure (a protocol error).
+    Other,
+}
+
+/// What one FTPS Mounted Root Check observed: an MLST of the Mount path,
+/// then (for a directory) one bounded MLSD of its first batch; no file
+/// content. FTP answers 550 for a missing and a refused path alike, has no
+/// cross-connection object identity, and a string path cannot prove that
+/// an intermediate directory is not replaced later.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FtpsMountedRootCheckOutcome {
+    /// The server listed the path as a directory.
+    #[serde(rename_all = "camelCase")]
+    Directory {
+        completeness: FtpsRootListingCompleteness,
+        /// Names listed (not shown, only counted).
+        #[schemars(range(min = 0, max = 1000000))]
+        entries: u32,
+        /// Names Prisena cannot represent or lines it cannot read, omitted.
+        #[schemars(range(min = 0, max = 1000000))]
+        omitted_names: u32,
+        /// The server's completion reply said it truncated the listing.
+        server_truncated: bool,
+    },
+    /// MLST named the path as something other than a directory (the type
+    /// fact as the server states it); it was not listed.
+    #[serde(rename_all = "camelCase")]
+    NotDirectory {
+        entry_kind: crate::workspace_browser::wire::BrowserEntryKind,
+    },
+    /// The listing started but did not end legally (no authenticated end of
+    /// the data connection, or a failed transfer): what arrived may be
+    /// incomplete, so nothing about the directory's contents is claimed.
+    #[serde(rename_all = "camelCase")]
+    Interrupted {
+        /// Names received in completed batches before the failure.
+        #[schemars(range(min = 0, max = 1000000))]
+        entries: u32,
+        issue: crate::workspace_browser::wire::BrowserIssue,
+    },
+    /// The server refused to type or list the path: 550 covers a missing
+    /// path and a refused one alike, so nothing is proven.
+    #[serde(rename_all = "camelCase")]
+    Indeterminate {
+        issue: crate::workspace_browser::wire::BrowserIssue,
+    },
+    /// The server is not browsable under the v1 FTPS policy.
+    #[serde(rename_all = "camelCase")]
+    NotQualified {
+        finding: FtpsQualificationFinding,
+        issue: crate::workspace_browser::wire::BrowserIssue,
+    },
+    /// The check stopped before it reached the path.
+    #[serde(rename_all = "camelCase")]
+    Refused {
+        cause: FtpsCheckRefusalCause,
+        issue: crate::workspace_browser::wire::BrowserIssue,
+    },
+}
+
+/// The reply of `check_ftps_mounted_root` (opt-in Storage Browser only).
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FtpsMountedRootCheckResponse {
+    pub request_id: String,
+    pub mount_id: String,
+    /// The literal Mount path the check examined: a result describes only
+    /// this path, not one the Mount was edited to while it ran.
+    #[schemars(length(min = 1, max = 4096))]
+    pub absolute_path: String,
+    pub connection_revision: String,
+    /// The certificate trust epoch the check's Binding used (0: none trusted).
+    #[schemars(range(min = 0, max = 9007199254740991u64))]
+    pub trust_epoch: u64,
+    pub outcome: FtpsMountedRootCheckOutcome,
+}
+
+/// The reply of `confirm_ftps_certificate`: the native sheet trusted the
+/// observed certificate (a new trust epoch), or the user canceled it.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FtpsCertificateConfirmationOutcome {
     Confirmed(crate::connection_registry::ConnectionMutationReceipt),
     Canceled,
 }

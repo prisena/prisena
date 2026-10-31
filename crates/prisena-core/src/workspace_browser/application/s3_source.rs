@@ -24,6 +24,8 @@ impl ApplicationBrowser {
             Some(Engine::Sftp(browser)) => browser.credentials_available(),
             #[cfg(test)]
             Some(Engine::SftpScripted(browser)) => browser.credentials_available(),
+            // So does FTPS (WP11b).
+            Some(Engine::Ftps(browser)) => browser.credentials_available(),
             _ => {}
         }
         self.wake.notify_one();

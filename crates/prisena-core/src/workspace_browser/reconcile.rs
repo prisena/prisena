@@ -30,7 +30,12 @@ pub(crate) struct Reconcile {
     restart_cost: WorkCost,
     progress_peak: u64,
     pass_progress: u64,
-    saw_truncation: bool,
+    /// The server itself said this Pass's listing was cut short (a
+    /// truncation notice or server-reported skips). Names the client could
+    /// not represent or parse are counted in `coverage` and reported as
+    /// `UnrepresentableEntries`, never as a server truncation (WP11b review
+    /// F2).
+    saw_server_truncation: bool,
     policy: Policy,
 }
 impl Reconcile {
@@ -62,7 +67,7 @@ impl Reconcile {
             restart_cost: WorkCost::default(),
             progress_peak: 0,
             pass_progress: 0,
-            saw_truncation: false,
+            saw_server_truncation: false,
             policy,
         }
     }
@@ -148,7 +153,7 @@ impl Reconcile {
         self.enumeration = Some(pass.id);
         self.pass = Some(pass);
         self.pass_progress = 0;
-        self.saw_truncation = false;
+        self.saw_server_truncation = false;
         self.coverage.unrepresentable_entries = 0;
         self.coverage.client_skipped_entries = 0;
         self.coverage.server_skipped_entries = None;
@@ -162,10 +167,8 @@ impl Reconcile {
         entries: usize,
         omissions: OmissionCounts,
     ) {
-        self.saw_truncation |= omissions.known_truncated
-            || omissions.unrepresentable > 0
-            || omissions.client_skipped > 0
-            || omissions.server_skipped.is_some_and(|count| count > 0);
+        self.saw_server_truncation |=
+            omissions.known_truncated || omissions.server_skipped.is_some_and(|count| count > 0);
         self.pass_progress = self.pass_progress.saturating_add(entries as u64);
         self.coverage.observed_entries = self.pass_progress;
         self.coverage.unrepresentable_entries = self
@@ -189,10 +192,13 @@ impl Reconcile {
         self.coverage.unrepresentable_entries = totals.unrepresentable;
         self.coverage.client_skipped_entries = totals.client_skipped;
         self.coverage.server_skipped_entries = totals.server_skipped;
-        self.saw_truncation |= totals.known_truncated
-            || totals.unrepresentable > 0
-            || totals.client_skipped > 0
-            || totals.server_skipped.is_some_and(|n| n > 0);
+        self.saw_server_truncation |=
+            totals.known_truncated || totals.server_skipped.is_some_and(|n| n > 0);
+    }
+    /// A batch whose own basis (before client omissions) is KnownTruncated:
+    /// the source reported the truncation.
+    pub fn server_truncation(&mut self) {
+        self.saw_server_truncation = true;
     }
     pub fn note_applied(&mut self, evidence: &ObservationEvidence, scope: &NativeScope) {
         if self
@@ -240,7 +246,9 @@ impl Reconcile {
         traits: &SourceTraits,
         now: Tick,
     ) -> Result<(), BrowserFailure> {
-        self.saw_truncation |= matches!(basis, CompletenessBasis::KnownTruncated);
+        // A KnownTruncated basis here already folds in client omissions
+        // (`batch_basis`); the browser reports a source's own notice through
+        // `server_truncation`, and the counters keep client omissions.
         let CompletenessBasis::Qualified {
             profile,
             scope: qualified,
@@ -348,13 +356,17 @@ impl Reconcile {
         {
             basis = CompletenessBasis::ServerReported;
         }
-        if self.saw_truncation
-            || matches!(basis, CompletenessBasis::KnownTruncated)
-            || self.coverage.unrepresentable_entries > 0
-            || self.coverage.client_skipped_entries > 0
+        // Only the source's own notice is a server truncation; `basis`
+        // also folds in client omissions, `end.basis` does not.
+        if self.saw_server_truncation
+            || matches!(end.basis, CompletenessBasis::KnownTruncated)
             || self.coverage.server_skipped_entries.is_some_and(|n| n > 0)
         {
             self.partial(BrowserLimitReason::ServerTruncation, true, now);
+            return Ok(());
+        }
+        if self.coverage.unrepresentable_entries > 0 || self.coverage.client_skipped_entries > 0 {
+            self.partial(BrowserLimitReason::UnrepresentableEntries, true, now);
             return Ok(());
         }
         if basis == CompletenessBasis::Unknown {
@@ -458,6 +470,7 @@ impl Reconcile {
                     | BrowserLimitReason::ResidentCapacity
                     | BrowserLimitReason::Backpressure
                     | BrowserLimitReason::ServerTruncation
+                    | BrowserLimitReason::UnrepresentableEntries
             )
         {
             self.coverage.progress = BrowserProgress::CoverageLimited {

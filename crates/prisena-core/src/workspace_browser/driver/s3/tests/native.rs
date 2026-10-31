@@ -56,6 +56,7 @@ impl AccessFixture {
                             source: CredentialSource::VaultStatic {},
                         },
                         host_key_trust: None,
+                        certificate_trust: None,
                     },
                 },
             )

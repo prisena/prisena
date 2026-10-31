@@ -20,6 +20,8 @@ const S3_ID = "connection.mock";
 const S3_MOUNT = "mount.mock.warehouse";
 const SFTP_ID = "connection.tasks.sftp";
 const SFTP_MOUNT = "mount.tasks.sftp";
+const FTPS_ID = "connection.tasks.ftps";
+const FTPS_MOUNT = "mount.tasks.ftps";
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const sftpConnection: ConnectionProjection = {
@@ -46,13 +48,37 @@ const sftpMount: MountedRootProjection = {
   root: { protocol: "sftp", config: { absolutePath: "/srv/exports" } },
 };
 
+const ftpsConnection: ConnectionProjection = {
+  connectionId: FTPS_ID,
+  connectionRevision: "revision.tasks.ftps.1",
+  displayName: "Tasks FTPS",
+  presentationOrder: 10,
+  access: { protocol: "ftps", config: {
+    schemaVersion: 1, host: "ftp.example.test", port: 21, mode: "explicit", username: "partner",
+  } },
+  credentialBindingId: "binding.tasks.ftps.1",
+  credentialSource: { kind: "vaultStatic" },
+  availability: "unchecked",
+  certificateTrust: {
+    host: "ftp.example.test", port: 21, fingerprint: Array.from({ length: 32 }, () => "AA").join(":"),
+    facts: { subjectAlternativeNames: [], unshownAlternativeNames: 0 }, trustEpoch: 1, confirmedAtUnixMs: 1_789_000_000_000,
+  },
+};
+
+const ftpsMount: MountedRootProjection = {
+  mountId: FTPS_MOUNT,
+  connectionId: FTPS_ID,
+  displayName: "Outbox",
+  root: { protocol: "ftps", config: { absolutePath: "/pub/outbox" } },
+};
+
 /** The hook over the Browser Mock registry plus one trusted SFTP Connection. */
 async function withRegistry(run: (view: () => Registry) => Promise<void>) {
   const base = cloneBrowserConnectionRegistry();
   replaceBrowserConnectionRegistry({
     ...base,
-    connections: [...base.connections, sftpConnection],
-    mountedRoots: [...base.mountedRoots, sftpMount],
+    connections: [...base.connections, sftpConnection, ftpsConnection],
+    mountedRoots: [...base.mountedRoots, sftpMount, ftpsMount],
   });
   let latest: Registry | null = null;
   function Harness() {
@@ -101,6 +127,30 @@ describe("a task the user navigated away from", () => {
       expect(view().state.busy).toBeNull();
       // Its result belonged to the detail that was left.
       expect(view().state.sftpRootChecks[SFTP_MOUNT]).toBeUndefined();
+    });
+  });
+
+  test("an abandoned FTPS Check Path releases the sidebar (WP11b)", async () => {
+    await withRegistry(async (view) => {
+      const { connection, mount } = subjects(view, FTPS_ID, FTPS_MOUNT);
+      await abandon(view, FTPS_ID, `root-check:${FTPS_MOUNT}`,
+        () => view().actions.checkFtpsMountedRoot(mount, connection));
+      expect(view().state.busy).toBeNull();
+      expect(view().state.ftpsRootChecks[FTPS_MOUNT]).toBeUndefined();
+    });
+  });
+
+  test("a current FTPS Check Path records its result for its Mount (WP11b)", async () => {
+    await withRegistry(async (view) => {
+      const { connection, mount } = subjects(view, FTPS_ID, FTPS_MOUNT);
+      await act(async () => { view().actions.go({ kind: "detail", connectionId: FTPS_ID }); });
+      await act(async () => { await view().actions.checkFtpsMountedRoot(mount, connection); await sleep(20); });
+      expect(view().state.busy).toBeNull();
+      expect(view().state.ftpsRootChecks[FTPS_MOUNT]).toEqual({
+        connectionRevision: "revision.tasks.ftps.1", trustEpoch: 1, absolutePath: "/pub/outbox",
+        outcome: { kind: "directory", completeness: "serverReported", entries: 12, omittedNames: 0, serverTruncated: false },
+      });
+      expect(view().state.sftpRootChecks[FTPS_MOUNT]).toBeUndefined();
     });
   });
 

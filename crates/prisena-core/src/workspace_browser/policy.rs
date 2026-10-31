@@ -283,6 +283,50 @@ impl Policy {
         (slice, cleanup)
     }
 
+    /// FTPS calibration cadence (WP11b). See the FTPS section below.
+    pub fn ftps_calibration_interval(&self, interest: BrowserInterest) -> Duration {
+        self.calibration_interval(interest).max(match interest {
+            BrowserInterest::ForegroundDirect | BrowserInterest::VisibleDirectory => {
+                ftps::VISIBLE_CALIBRATION
+            }
+            BrowserInterest::ExpandedDirectory => ftps::EXPANDED_CALIBRATION,
+            _ => ftps::BACKGROUND_CALIBRATION,
+        })
+    }
+
+    /// FTPS recovery after `failures` consecutive failed operations (WP11b;
+    /// the owner accepted this rule for SFTP on 2026-10-31 and FTPS follows
+    /// it): exponential from the interest's calibration floor,
+    /// `min(floor × 2^(failures−1), max(floor, 30 min))`; one success resets
+    /// it. Every attempt is a new control connection, TLS handshake and
+    /// sign-in. The floors themselves are D8 proposals.
+    pub fn ftps_recovery_interval(&self, interest: BrowserInterest, failures: u32) -> Duration {
+        let floor = self.ftps_calibration_interval(interest);
+        let cap = floor.max(ftps::RECOVERY_CAP);
+        let doublings = failures.saturating_sub(1).min(31);
+        floor.saturating_mul(1u32 << doublings).min(cap)
+    }
+
+    /// The FTPS Mounted Root Check's finite operation: one control
+    /// connection, one MLST and one MLSD of the Mount path inside the
+    /// generic FTPS Slice, cut after one native batch of names plus one
+    /// look-ahead name. The second batch step reads past a full first batch
+    /// far enough to see how the listing goes on (WP11b review F1b): a legal
+    /// end, an unauthenticated end, or at least one more name (the
+    /// look-ahead), so a stop at the check's own limit is never confused
+    /// with a failed listing.
+    pub fn ftps_root_check_limits(&self) -> (SliceLimits, CleanupLimits) {
+        let (mut slice, cleanup) = self.source_limits(EndpointKind::Ftps);
+        slice.wall = slice.wall.min(ftps::ROOT_CHECK_WALL);
+        slice.batches = slice.batches.min(2);
+        slice.entries = slice.entries.min(
+            u64::try_from(self.projection.native_batch.count)
+                .unwrap_or(u64::MAX)
+                .saturating_add(1),
+        );
+        (slice, cleanup)
+    }
+
     /// Fixed lease/control state only. Dynamic rows, baselines and realized
     /// delivery windows grow their original reservation before allocation.
     /// Proposed 64 KiB floor (pending owner review): bounded root/query/locator
@@ -318,6 +362,36 @@ pub(crate) mod sftp {
     pub(crate) const BACKGROUND_CALIBRATION: Duration = Duration::from_secs(600);
     /// Logins of each credential interval a background launch leaves free.
     pub(crate) const FOREGROUND_LOGIN_RESERVE: u32 = 1;
+    /// Exponential recovery from the calibration floor stops growing here.
+    pub(crate) const RECOVERY_CAP: Duration = Duration::from_secs(30 * 60);
+    pub(crate) const ROOT_CHECK_WALL: Duration = Duration::from_secs(20);
+}
+
+/// FTPS (WP11b) — D8 proposals, pending owner review; not measurements.
+///
+/// FTP cannot continue a listing across connections (complete design §6.2;
+/// ADR-0236 retires every control connection): every calibration is a new
+/// finite operation with its own control connection, TLS handshake and
+/// sign-in, and a RestartOnly pass that relists the directory through MLSD.
+/// Each connection attempt debits the Binding's shared budget (four per
+/// minute, ADR-0238), which the owner accepted as a connection-attempt budget
+/// for SFTP on 2026-10-31 and FTPS follows. These floors copy the SFTP
+/// proposals (visible 60 s, expanded 300 s, other interests 600 s), a
+/// non-gesture launch keeps one attempt of the current interval for explicit
+/// work, recovery doubles from the floor up to 30 minutes (the accepted SFTP
+/// rule), and the Mounted Root Check is capped at 20 s and one native batch
+/// of names plus one look-ahead name (500 + 1 under the proposal). The
+/// Slice itself (45 s wall, entries, bytes) stays the generic D8 proposal,
+/// whose FTPS basis is #925.
+pub(crate) mod ftps {
+    use std::time::Duration;
+
+    pub(crate) const VISIBLE_CALIBRATION: Duration = Duration::from_secs(60);
+    pub(crate) const EXPANDED_CALIBRATION: Duration = Duration::from_secs(300);
+    pub(crate) const BACKGROUND_CALIBRATION: Duration = Duration::from_secs(600);
+    /// Connection attempts of each credential interval a background launch
+    /// leaves free.
+    pub(crate) const FOREGROUND_ATTEMPT_RESERVE: u32 = 1;
     /// Exponential recovery from the calibration floor stops growing here.
     pub(crate) const RECOVERY_CAP: Duration = Duration::from_secs(30 * 60);
     pub(crate) const ROOT_CHECK_WALL: Duration = Duration::from_secs(20);

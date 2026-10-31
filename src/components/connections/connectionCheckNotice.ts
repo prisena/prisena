@@ -16,11 +16,13 @@ const checkNotices = {
 /**
  * The notice for a completed Check. An SFTP Check is local only: it reads
  * the vault envelope and a key's header, and connects to no server (WP10b).
+ * So is an FTPS Check: it decodes the vault's password envelope (WP11b).
  */
 export function connectionCheckNoticeKey(
   availability: ConnectionAvailability,
   protocol?: ConnectionProjection["access"]["protocol"],
 ): MessageKey {
   if (protocol === "sftp" && availability === "ready") return "connections.sftp.checkLocalOnly";
+  if (protocol === "ftps" && availability === "ready") return "connections.ftp.checkLocalOnly";
   return checkNotices[availability];
 }

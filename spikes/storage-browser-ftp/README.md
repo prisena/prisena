@@ -81,6 +81,41 @@ control state counts as known; otherwise the connection is retired.
   [`results/20261029-formal-driver-macos-arm64.json`](results/20261029-formal-driver-macos-arm64.json);
   the Driver's own unit tests and scripted fake server live beside it in
   prisena-core.
+- WP11b re-ran `./run.sh` after adding the certificate seam
+  (`FtpsTrust::Unpinned` and the leaf reporter): the formal matrix's trust
+  cases now also run an unpinned first contact, a pin of another certificate
+  (what a rotation or renewal looks like to the Driver) and the exact pin
+  against Pure-FTPd, each recording the reported decision and the facts read
+  from the server's real leaf. The recorded run is
+  [`results/20261031-wp11b-formal-driver-macos-arm64.json`](results/20261031-wp11b-formal-driver-macos-arm64.json):
+  every earlier matrix case keeps its WP11a terminal, first contact and the
+  mismatched pin stop as TrustChanged before `USER`/`PASS`, and the exact pin
+  reports Matched and lists. This is protocol-library evidence for the Driver
+  seam, not application acceptance; certificate rotation at one address is
+  covered by the scripted application tests.
+- The WP11b review fixes re-ran `./run.sh` (2026-10-31) with three
+  additions. The formal matrix now also records the certificate seam on every
+  server and TLS mode (`certificate_seam`: first contact, the exact pin, and
+  the exact pin without resumption on TLS 1.3 and 1.2, so data connections
+  perform full handshakes) and the Mounted Root Check's MLST probe
+  (`mlst_root_probe`: a directory, a file, a symbolic link to a directory, a
+  missing path, a child of a directory the user cannot search, and that
+  unreadable directory itself, on Pure-FTPd and ProFTPD; vsftpd once).
+  `harness/seed.sh` adds the mode-000 `/locked` directory with one child for
+  them. ProFTPD now writes every command to `commands.log` /
+  `commands-implicit.log` (`PASS` as `PASS (hidden)`), which LOCAL_ACCEPTANCE
+  FTPS step 3 reads. The recorded run is
+  [`results/20261031-wp11b-review-fixes-macos-arm64.json`](results/20261031-wp11b-review-fixes-macos-arm64.json):
+  all 40 earlier matrix cases keep their terminals; every first contact stops
+  before `USER`/`PASS`; data connections never report (each case shows one
+  control `Matched`, where the earlier code reported data handshakes too);
+  ProFTPD refuses full-handshake data connections with 425, as before; MLST
+  types the directory, the file and the symbolic link (both servers report
+  the link as a link), answers 550 for the missing path and the unsearchable
+  child, types the unreadable directory and then MLSD answers 550; vsftpd
+  stays not qualified (no MLST/MLSD). No container or volume was left
+  behind. This is still protocol-library evidence, not application
+  acceptance.
 
 Evidence classes are kept apart in the research note: protocol text,
 client implementation (source reading), server negotiation (what the

@@ -51,6 +51,13 @@
             "sshPinnedHostKey"
           ],
           "type": "string"
+        },
+        {
+          "description": "FTPS (TLS only) with the Connection's natively confirmed, pinned end-entity certificate (WP11b).",
+          "enum": [
+            "ftpsPinnedCertificate"
+          ],
+          "type": "string"
         }
       ]
     },
@@ -64,7 +71,7 @@
           "type": "string"
         },
         {
-          "description": "A directory on a remote file server (SFTP, WP10b) that only the opt-in Storage Browser lists; no legacy listing, recognition or Open path.",
+          "description": "A directory on a remote file server (SFTP, WP10b; FTPS, WP11b) that only the opt-in Storage Browser lists; no legacy listing, recognition or Open path. Its transport names the protocol.",
           "enum": [
             "remoteDirectory"
           ],

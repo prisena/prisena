@@ -116,7 +116,9 @@ export function revisionInputRows(
         ? { kind: "status", label: t("source.httpCleartext"), tone: "warning" }
         : { kind: "text", value: t(remote.transport === "sshPinnedHostKey"
           ? "connections.sftp.transportPinned"
-          : "connections.httpsSystemTrust") },
+          : remote.transport === "ftpsPinnedCertificate"
+            ? "connections.ftp.transportPinned"
+            : "connections.httpsSystemTrust") },
     },
   ];
 }

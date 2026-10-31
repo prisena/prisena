@@ -25,16 +25,34 @@ import { HdfsConnectionForm, HdfsMountForm } from "./HdfsConnectionForm";
 import { SftpConnectionForm, SftpMountForm } from "./SftpConnectionForm";
 import { SftpRootCheckResult } from "./SftpRootCheckResult";
 import { SftpTrustPanel } from "./SftpTrustPanel";
+import { FtpsConnectionForm, FtpsMountForm } from "./FtpsConnectionForm";
+import { FtpsRootCheckResult } from "./FtpsRootCheckResult";
+import { FtpsTrustPanel } from "./FtpsTrustPanel";
 import { useSftpConnectionsAvailable } from "./sftpAvailability";
 import { sftpLocationLabel, sftpTrustBlocksConnections, sftpTrustState, SFTP_TRUST_MESSAGES } from "./sftpTrust";
+import {
+  ftpsLocationLabel,
+  ftpsModeKey,
+  ftpsTrustBlocksConnections,
+  ftpsTrustState,
+  FTPS_TRUST_MESSAGES,
+} from "./ftpsTrust";
 import type {
+  FtpsConnectionFormDraft,
+  FtpsMountFormDraft,
   HdfsConnectionFormDraft,
   HdfsMountFormDraft,
   SftpConnectionFormDraft,
   SftpMountFormDraft,
 } from "../../types";
 import { errorMessage } from "../../shared/errors";
-import { currentSftpRootCheck, type DiscoveryState, type SftpRootCheckRecord } from "./connectionsState";
+import {
+  currentFtpsRootCheck,
+  currentSftpRootCheck,
+  type DiscoveryState,
+  type FtpsRootCheckRecord,
+  type SftpRootCheckRecord,
+} from "./connectionsState";
 import { useConnectionsRegistry } from "./useConnectionsRegistry";
 import { CredentialVaultControls, credentialProtectionLabel } from "./CredentialVaultControls";
 import { useCredentialVault } from "./useCredentialVault";
@@ -69,7 +87,7 @@ export function ConnectionsSidebar({
     canBindRootHere,
     onOpenMountedRoot,
   });
-  const { route, busy, notice, failure, checks, rootChecks, sftpRootChecks, discovery } = state;
+  const { route, busy, notice, failure, checks, rootChecks, sftpRootChecks, ftpsRootChecks, discovery } = state;
   const {
     go,
     refresh,
@@ -83,6 +101,9 @@ export function ConnectionsSidebar({
     confirmSftpHostKey,
     clearSftpHostKeyObservation,
     checkSftpMountedRoot,
+    confirmFtpsCertificate,
+    clearFtpsCertificateObservation,
+    checkFtpsMountedRoot,
     exportSettings,
     importSettings,
     resetSettings,
@@ -90,6 +111,8 @@ export function ConnectionsSidebar({
   const runtime = state.runtime;
   const vault = useCredentialVault();
   const sftpAvailable = useSftpConnectionsAvailable();
+  // FTPS runs on the same opt-in Storage Browser (WP11b): one frozen flag.
+  const ftpsAvailable = sftpAvailable;
   // A failure is announced by moving focus to it, which is a view concern:
   // the state layer records that something failed, not where the eye goes.
   useEffect(() => {
@@ -203,7 +226,8 @@ export function ConnectionsSidebar({
             busy={busy !== null}
             onCancel={() => go({ kind: "list" })}
             sftpAvailable={sftpAvailable}
-            onSubmit={(draft) => void applyMutation(draft.protocol === "hdfs" || draft.protocol === "sftp" ? draft.mutation : {
+            ftpsAvailable={ftpsAvailable}
+            onSubmit={(draft) => void applyMutation(draft.protocol === "hdfs" || draft.protocol === "sftp" || draft.protocol === "ftps" ? draft.mutation : {
               kind: "createConnection",
               expectedDocumentRevision: registry.documentRevision,
               displayName: draft.displayName,
@@ -227,7 +251,9 @@ export function ConnectionsSidebar({
             vault={vault.vault}
             rootChecks={rootChecks}
             sftpRootChecks={sftpRootChecks}
+            ftpsRootChecks={ftpsRootChecks}
             sftpAvailable={sftpAvailable}
+            ftpsAvailable={ftpsAvailable}
             busy={busy}
             canBindRootHere={canBindRootHere}
             rootSelectionInFlight={rootSelectionInFlight}
@@ -250,10 +276,14 @@ export function ConnectionsSidebar({
             onRevoke={() => void revokePrevious(connection)}
             onCheckRoot={(mountedRoot) => void (connection.access.protocol === "sftp"
               ? checkSftpMountedRoot(mountedRoot, connection)
-              : checkMountedRoot(mountedRoot, connection))}
+              : connection.access.protocol === "ftps"
+                ? checkFtpsMountedRoot(mountedRoot, connection)
+                : checkMountedRoot(mountedRoot, connection))}
             onOpenRoot={(mountId) => void openMountedRoot(mountId)}
             onConfirmHostKey={() => void confirmSftpHostKey(connection)}
             onDismissHostKey={() => void clearSftpHostKeyObservation(connection)}
+            onConfirmCertificate={() => void confirmFtpsCertificate(connection)}
+            onDismissCertificate={() => void clearFtpsCertificateObservation(connection)}
           />
         )}
         {registry && connection && route.kind === "rename" && (
@@ -278,7 +308,8 @@ export function ConnectionsSidebar({
             busy={busy !== null}
             onCancel={() => go({ kind: "detail", connectionId: connection.connectionId })}
             sftpAvailable={sftpAvailable}
-            onSubmit={(draft) => void applyMutation(draft.protocol === "hdfs" || draft.protocol === "sftp" ? draft.mutation : {
+            ftpsAvailable={ftpsAvailable}
+            onSubmit={(draft) => void applyMutation(draft.protocol === "hdfs" || draft.protocol === "sftp" || draft.protocol === "ftps" ? draft.mutation : {
               kind: "replaceConnectionAccess",
               expectedDocumentRevision: registry.documentRevision,
               connectionId: connection.connectionId,
@@ -304,7 +335,8 @@ export function ConnectionsSidebar({
             onCancel={() => go({ kind: "detail", connectionId: connection.connectionId })}
             onDiscover={(cursor) => void discoverBuckets(connection, cursor)}
             sftpAvailable={sftpAvailable}
-            onSubmit={(draft, mountId) => void applyMutation(draft.protocol === "hdfs" || draft.protocol === "sftp" ? draft.mutation : mountId ? {
+            ftpsAvailable={ftpsAvailable}
+            onSubmit={(draft, mountId) => void applyMutation(draft.protocol === "hdfs" || draft.protocol === "sftp" || draft.protocol === "ftps" ? draft.mutation : mountId ? {
               kind: "updateMountedRoot",
               expectedDocumentRevision: registry.documentRevision,
               mountId,
@@ -480,11 +512,14 @@ function ConnectionList({
       {registry.connections.map((connection) => {
         const check = checks[connection.connectionId];
         const trust = sftpTrustState(connection);
+        const certificate = ftpsTrustState(connection);
         const availability = connection.access.protocol === "hdfs" ? "unchecked" : sftpTrustBlocksConnections(trust) && trust
           ? t(SFTP_TRUST_MESSAGES[trust.kind])
-          : check?.revision === connection.connectionRevision
-            ? check.availability
-            : connection.availability;
+          : ftpsTrustBlocksConnections(certificate) && certificate
+            ? t(FTPS_TRUST_MESSAGES[certificate.kind])
+            : check?.revision === connection.connectionRevision
+              ? check.availability
+              : connection.availability;
         const mountCount = registry.mountedRoots.filter(
           (root) => root.connectionId === connection.connectionId,
         ).length;
@@ -524,7 +559,9 @@ function ConnectionDetail({
   vault,
   rootChecks,
   sftpRootChecks,
+  ftpsRootChecks,
   sftpAvailable,
+  ftpsAvailable,
   busy,
   canBindRootHere,
   rootSelectionInFlight,
@@ -541,6 +578,8 @@ function ConnectionDetail({
   onOpenRoot,
   onConfirmHostKey,
   onDismissHostKey,
+  onConfirmCertificate,
+  onDismissCertificate,
 }: {
   registry: ConnectionRegistrySnapshot;
   connection: ConnectionProjection;
@@ -548,7 +587,9 @@ function ConnectionDetail({
   vault: CredentialVaultProjection | null;
   rootChecks: Record<string, string>;
   sftpRootChecks: Record<string, SftpRootCheckRecord>;
+  ftpsRootChecks: Record<string, FtpsRootCheckRecord>;
   sftpAvailable: boolean;
+  ftpsAvailable: boolean;
   busy: string | null;
   canBindRootHere: boolean;
   rootSelectionInFlight: boolean;
@@ -565,13 +606,17 @@ function ConnectionDetail({
   onOpenRoot(mountId: string): void;
   onConfirmHostKey(): void;
   onDismissHostKey(): void;
+  onConfirmCertificate(): void;
+  onDismissCertificate(): void;
 }) {
   const { t } = useI18n();
   const sftp = connection.access.protocol === "sftp";
-  // Only the opt-in Storage Browser has an SFTP Driver (WP10b). Without it a
-  // saved SFTP row is read-only: native refuses every change to it.
-  const readOnly = sftp && !sftpAvailable;
-  const remoteOperations = connection.access.protocol === "s3" || (sftp && sftpAvailable);
+  const ftps = connection.access.protocol === "ftps";
+  // Only the opt-in Storage Browser has SFTP and FTPS Drivers (WP10b,
+  // WP11b). Without it a saved SFTP or FTPS row is read-only: native refuses
+  // every change to it.
+  const readOnly = (sftp && !sftpAvailable) || (ftps && !ftpsAvailable);
+  const remoteOperations = connection.access.protocol === "s3" || (sftp && sftpAvailable) || (ftps && ftpsAvailable);
   const mountedRoots = registry.mountedRoots.filter(
     (root) => root.connectionId === connection.connectionId,
   );
@@ -602,12 +647,22 @@ function ConnectionDetail({
           <span>{t("connections.sftp.optInMessage")}</span>
         </div>
       )}
+      {ftps && !ftpsAvailable && (
+        <div className="connections-sidebar__notice" data-connection-protocol="ftps">
+          <strong>{t("connections.ftp.optInTitle")}</strong>
+          <span>{t("connections.ftp.optInMessage")}</span>
+        </div>
+      )}
       <dl className="connections-sidebar__definition">
         <div><dt>{t("connections.endpoint")}</dt><dd>{connectionEndpointLabel(connection)}</dd></div>
         {connection.access.protocol === "sftp" && (
           <div><dt>{t("connections.sftp.authentication")}</dt><dd>{t(connection.access.config.authentication === "password"
             ? "connections.sftp.methodPassword" : "connections.sftp.methodPrivateKey")}</dd></div>
         )}
+        {connection.access.protocol === "ftps" && <>
+          <div><dt>{t("connections.ftp.mode")}</dt><dd>{t(ftpsModeKey(connection.access.config.mode))}</dd></div>
+          <div><dt>{t("connections.ftp.username")}</dt><dd>{connection.access.config.username}</dd></div>
+        </>}
         <div><dt>{t("connections.credential")}</dt><dd>{connection.credentialSource.kind === "anonymous"
           ? t("connections.anonymous") : credentialProtectionLabel(vault, t)}</dd></div>
         <div><dt>{t("connections.availability")}</dt><dd>{availability}</dd></div>
@@ -619,6 +674,15 @@ function ConnectionDetail({
           busy={busy !== null || !sftpAvailable}
           onConfirm={onConfirmHostKey}
           onDismiss={onDismissHostKey}
+        />
+      )}
+      {ftps && <p className="connections-sidebar__empty-copy">{t("connections.ftp.perOperationCredential")}</p>}
+      {ftps && (
+        <FtpsTrustPanel
+          connection={connection}
+          busy={busy !== null || !ftpsAvailable}
+          onConfirm={onConfirmCertificate}
+          onDismiss={onDismissCertificate}
         />
       )}
       <div className="connections-sidebar__actions">
@@ -658,6 +722,10 @@ function ConnectionDetail({
             const record = currentSftpRootCheck(sftpRootChecks[root.mountId], connection, root);
             return record ? <SftpRootCheckResult record={record} /> : null;
           })()}
+          {ftps && root.root.protocol === "ftps" && (() => {
+            const record = currentFtpsRootCheck(ftpsRootChecks[root.mountId], connection, root);
+            return record ? <FtpsRootCheckResult record={record} /> : null;
+          })()}
           <div className="connections-sidebar__actions connections-sidebar__mount-actions">
             <button
               type="button"
@@ -690,14 +758,14 @@ interface S3ConnectionDraft {
   replaceCredential: boolean;
 }
 
-type ConnectionDraft = S3ConnectionDraft | HdfsConnectionFormDraft | SftpConnectionFormDraft;
+type ConnectionDraft = S3ConnectionDraft | HdfsConnectionFormDraft | SftpConnectionFormDraft | FtpsConnectionFormDraft;
 
 type S3AccessConfig = Extract<ConnectionProjection["access"], { protocol: "s3" }>["config"];
 type S3RootConfig = Extract<MountedRootProjection["root"], { protocol: "s3" }>["config"];
 
 export function ConnectionAccessForm(props: ConnectionAccessFormProps) {
   const { t } = useI18n();
-  const [newProtocol, setNewProtocol] = useState<"s3" | "hdfs" | "sftp">("s3");
+  const [newProtocol, setNewProtocol] = useState<"s3" | "hdfs" | "sftp" | "ftps">("s3");
   const access = props.connection?.access;
   const protocol = access?.protocol ?? newProtocol;
   if (protocol === "sftp" && !props.sftpAvailable) {
@@ -711,19 +779,45 @@ export function ConnectionAccessForm(props: ConnectionAccessFormProps) {
       </section>
     );
   }
+  if (protocol === "ftps" && !props.ftpsAvailable) {
+    return (
+      <section className="connections-sidebar__route">
+        <RouteHeader title={t("connections.editAccess")} onBack={props.onCancel} />
+        <div className="connections-sidebar__notice" data-connection-protocol="ftps">
+          <strong>{t("connections.ftp.optInTitle")}</strong>
+          <span>{t("connections.ftp.optInMessage")}</span>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="connections-sidebar__route">
       <RouteHeader title={props.mode === "create" ? t("connections.new") : t("connections.editAccess")} onBack={props.onCancel} />
       {props.mode === "create" && <Field label={t("connections.protocol")}>
         <select value={protocol} disabled={props.busy} onChange={(event) => setNewProtocol(
-          event.target.value === "hdfs" ? "hdfs" : event.target.value === "sftp" && props.sftpAvailable ? "sftp" : "s3",
+          event.target.value === "hdfs" ? "hdfs"
+            : event.target.value === "sftp" && props.sftpAvailable ? "sftp"
+              : event.target.value === "ftps" && props.ftpsAvailable ? "ftps"
+                : "s3",
         )}>
           <option value="s3">{t("connections.protocolS3")}</option>
           <option value="hdfs">{t("connections.protocolHdfs")}</option>
           {props.sftpAvailable && <option value="sftp">{t("connections.protocolSftp")}</option>}
+          {props.ftpsAvailable && <option value="ftps">{t("connections.protocolFtps")}</option>}
         </select>
       </Field>}
-      {protocol === "sftp"
+      {protocol === "ftps"
+        ? <FtpsConnectionForm mode={props.mode} displayName={props.connection?.displayName}
+            basis={props.connection ? {
+              kind: "replaceFtpsConnectionAccess", expectedDocumentRevision: props.documentRevision,
+              connectionId: props.connection.connectionId, expectedConnectionRevision: props.connection.connectionRevision,
+            } : {
+              kind: "createFtpsConnection", expectedDocumentRevision: props.documentRevision,
+              presentationOrder: props.presentationOrder ?? 0,
+            }}
+            config={access?.protocol === "ftps" ? access.config : undefined}
+            busy={props.busy} onCancel={props.onCancel} onSubmit={props.onSubmit} />
+        : protocol === "sftp"
         ? <SftpConnectionForm mode={props.mode} displayName={props.connection?.displayName}
             basis={props.connection ? {
               kind: "replaceSftpConnectionAccess", expectedDocumentRevision: props.documentRevision,
@@ -758,6 +852,8 @@ type ConnectionAccessFormProps = {
   busy: boolean;
   /** Whether the opt-in Storage Browser can create and edit SFTP (WP10b). */
   sftpAvailable?: boolean;
+  /** Whether the opt-in Storage Browser can create and edit FTPS (WP11b). */
+  ftpsAvailable?: boolean;
   onCancel(): void;
   onSubmit(draft: ConnectionDraft): void;
 };
@@ -958,7 +1054,7 @@ interface S3MountDraft {
   regionBinding: MountedRootRegionBinding;
 }
 
-export type MountDraft = S3MountDraft | HdfsMountFormDraft | SftpMountFormDraft;
+export type MountDraft = S3MountDraft | HdfsMountFormDraft | SftpMountFormDraft | FtpsMountFormDraft;
 
 type BucketRegionResolutionState =
   | { kind: "idle" }
@@ -982,8 +1078,16 @@ export function MountRootForm(props: MountRootFormProps) {
         expectedConnectionRevision: props.connection.connectionRevision, mountId: props.mountedRoot?.mountId }}
       onCancel={props.onCancel} onSubmit={props.onSubmit} />;
   }
+  if (access.protocol === "ftps") {
+    if (!props.ftpsAvailable) return <FtpsUnavailableForm onCancel={props.onCancel} />;
+    return <FtpsMountForm mountedRoot={props.mountedRoot} busy={props.busy}
+      basis={{ expectedDocumentRevision: props.documentRevision, connectionId: props.connection.connectionId,
+        expectedConnectionRevision: props.connection.connectionRevision, mountId: props.mountedRoot?.mountId }}
+      onCancel={props.onCancel} onSubmit={props.onSubmit} />;
+  }
   if (scope?.protocol === "hdfs") return <HdfsUnavailableForm onCancel={props.onCancel} />;
   if (scope?.protocol === "sftp") return <SftpUnavailableForm onCancel={props.onCancel} />;
+  if (scope?.protocol === "ftps") return <FtpsUnavailableForm onCancel={props.onCancel} />;
   return <S3MountRootForm {...props} access={access.config} mountedScope={scope?.config} />;
 }
 
@@ -994,6 +1098,7 @@ type MountRootFormProps = {
   discovery: DiscoveryState;
   busy: boolean;
   sftpAvailable?: boolean;
+  ftpsAvailable?: boolean;
   onCancel(): void;
   onDiscover(cursor?: string): void;
   onSubmit(draft: MountDraft, mountId?: string): void;
@@ -1297,12 +1402,15 @@ function HdfsUnavailableForm({ onCancel }: { onCancel(): void }) {
 function connectionEndpointLabel(connection: ConnectionProjection): string {
   if (connection.access.protocol === "s3") return endpointLabel(connection.access.config.endpoint);
   if (connection.access.protocol === "sftp") return sftpLocationLabel(connection, "");
+  if (connection.access.protocol === "ftps") return ftpsLocationLabel(connection, "");
   const { host, port } = connection.access.config.nameNode.endpoint;
   return `hdfs://${host.includes(":") ? `[${host}]` : host}:${port}`;
 }
 
 function mountedRootLabel(root: MountedRootProjection): string {
-  if (root.root.protocol === "hdfs" || root.root.protocol === "sftp") return root.root.config.absolutePath;
+  if (root.root.protocol === "hdfs" || root.root.protocol === "sftp" || root.root.protocol === "ftps") {
+    return root.root.config.absolutePath;
+  }
   const { bucket, prefix } = root.root.config;
   return `s3://${bucket}${prefix ? `/${prefix}` : ""}`;
 }
@@ -1314,6 +1422,18 @@ function SftpUnavailableForm({ onCancel }: { onCancel(): void }) {
       <RouteHeader title={t("connections.sftp.optInTitle")} onBack={onCancel} />
       <div className="connections-sidebar__notice" data-connection-protocol="sftp">
         <span>{t("connections.sftp.optInMessage")}</span>
+      </div>
+    </section>
+  );
+}
+
+function FtpsUnavailableForm({ onCancel }: { onCancel(): void }) {
+  const { t } = useI18n();
+  return (
+    <section className="connections-sidebar__route">
+      <RouteHeader title={t("connections.ftp.optInTitle")} onBack={onCancel} />
+      <div className="connections-sidebar__notice" data-connection-protocol="ftps">
+        <span>{t("connections.ftp.optInMessage")}</span>
       </div>
     </section>
   );

@@ -1731,7 +1731,10 @@ the generic layer performs no Unicode normalization. Enumeration completeness
 uses `ServerReported` mirror semantics, with an explicit directory-stream-end
 observation. Per-entry attribute/representation failures are skipped and counted
 as client-skipped/unrepresentable omissions. Pass totals survive continuations;
-nonzero omissions degrade completed coverage to `KnownTruncated`. They never
+nonzero omissions degrade completed coverage to `KnownTruncated`, which the
+shared core reports as `Partial { UnrepresentableEntries }` when only the
+client omitted names (WP11b review F2: never as a server truncation, which
+needs the source's own notice). They never
 invalidate the parent binding or permit an exact-name negative from an incomplete
 probe scan. APFS/HFS+ local volumes have recorded identity/containment support;
 other filesystem types and network volumes retain Unknown server qualification
@@ -2515,18 +2518,109 @@ issue list and the harness: [WP10a verification](research/storage-browser-sftp-d
 
 ### FTP
 
-The current RootSource still has no FTP/FTPS path. WP11a implements the
-read-only FTPS Driver in `workspace_browser/driver/ftp/` under
-[ADR-0236](decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md):
-a hand-written client on the Host's existing tokio, tokio-rustls and rustls
-(ring) identities, with no FTP library. It is not installed in the
-application; Connection variants, vault-static credentials, certificate-trust
-records, Browser wiring and native acceptance are WP11b.
+WP11b ([ADR-0241](decisions/0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md),
+[FTPS Connections](FTPS_CONNECTIONS.md)) wires the WP11a Driver on the opt-in
+path only (`PRISENA_STORAGE_BROWSER=1`); native acceptance is pending. The
+legacy path has no FTPS RootSource. Following the SFTP rule the owner accepted
+on 2026-10-31 (#912), its FTPS rows stay read-only: every mutation touching an
+FTPS Connection or Mount (`ConnectionMutationRequest::touches_ftps`) and every
+FTPS command refuse as `unsupportedConnectionProtocol` through the pure gate
+`connection_runtime::ftps_gate(enabled, targets_ftps)`, and opening an FTPS
+Mount refuses through `remote_roots::ftps_open_gate` as
+`{"code":"unsupportedProtocol","subject":"ftps"}`.
+
+- **Root.** `open_mounted_root` binds `RootSource::BrowserRemote` (summary kind
+  `remoteDirectory`, transport `ftpsPinnedCertificate`): registry facts only,
+  no client, lease or secret. `browser_source` returns
+  `BrowserRootSource::Ftps` for that transport; the legacy listing,
+  recognition and Open paths refuse it, and the core's per-operation Root
+  field (`remote_root`, shared with SFTP) keeps its locator through rebinding
+  and refuses Browser Open.
+- **Source.** `application/ftps_source.rs` installs one `StorageBrowser` over
+  `FtpDriver<ApplicationFtpsSource>` per Root (`FreshPerOperation`,
+  `BudgetedWhileActivated`, at most two concurrent operations per Binding, a
+  D8 proposal). The Driver is built per Binding with the pin of its trust
+  epoch (`FtpsTrust::PinnedLeafSha256`) or, before one exists,
+  `FtpsTrust::Unpinned`, which refuses every control certificate as
+  TrustChanged. A pinned operation calls `ApplicationFtpsSource::acquire`: the
+  MountCheck (live Revision, Mount scope, trust epoch and pin), then
+  `BrowserMountAccess::acquire_ftps`, which reserves under the registry lock
+  (`begin_ftps_acquisition`: exact Connection, Revision, Binding, epoch, no
+  current unresolved observation, store capacity) and reads the PFTP envelope
+  outside it, never prompting; the returned pin must equal the Driver's. An
+  unpinned operation calls `admit_first_contact` instead
+  (`BrowserMountAccess::admit_ftps_first_contact` →
+  `ConnectionAuthority::admit_ftps_first_contact`: the same checks, a pin
+  must not exist, no vault access), so a locked vault or a missing password
+  never hides a first contact. `ApplicationFtpsReporter` (a
+  `FtpsCertificateReporter`) records each control decision in
+  `ftps_certificate::FtpsCertificateObservations` with the SFTP store's rules
+  (one current-Binding observation per Connection, changed certificates stay
+  until resolved, stale reports change nothing, capacity evicts only first
+  contacts, throttled match hint emitted on the async runtime). Certificate
+  facts come from the Driver's bounded, display-only DER reader
+  (`driver/ftp/certificate.rs`), which emits one safe text form (printable
+  ASCII, single interior spaces, `\u{…}` and RFC 4514 escapes) that the trust
+  record's admission requires. The registry listener passes the certificate
+  trust epoch to `registry_configuration`; a new epoch is a configuration
+  change (D4).
+- **Budget.** `policy::ftps` holds calibration floors (visible 60 s, expanded
+  300 s, other 600 s; D8 proposals) and the SFTP recovery rule the owner
+  accepted on 2026-10-31, `ftps_recovery_interval`: min(floor × 2^(n−1),
+  max(floor, 30 min)). `Scheduler::admit_ftps_operation` debits only the
+  request rate at launch; `Authority::admit_request` debits each connection
+  attempt at the Driver's Authenticate admission (before DNS, TCP and TLS)
+  through `Scheduler::admit_ftps_attempt`, which leaves the one-attempt
+  foreground reserve (D8 proposal) to explicit work: 4 connection attempts per
+  Connection per minute, first contact, certificate change and failure
+  included. SFTP and FTPS share the scheduler's internal fresh-connection
+  admission with their own reserves.
+- **Check.** `check_ftps_mounted_root` runs one operation of its own Driver
+  (`mlst_root_probe`, reply lines bounded like MLSD lines) through the core's
+  `Launch`, `Authority`, reservation and `Reaper` outside any Window: `MLST`
+  of the Mount path (`RootProbe`), then for a directory one MLSD, cut after
+  one native batch plus a look-ahead name (`ftps_root_check_limits`: 20 s,
+  500 + 1 names, two batch steps; D8 proposals). `classify_root_check` reads
+  the steps plus the Driver's last sanitized failure (`FtpDriver::last_failure`)
+  and probe: an End is `directory` by `completed_basis()`, omissions included
+  (`serverReported`/`knownTruncated`, with `omittedNames` and
+  `serverTruncated`); the check's own `Limit(Entries|Requests|Bytes)` after a
+  batch is `firstBatchOnly`; a failure while listing is `interrupted`; MLST
+  naming another type is `notDirectory` with its entry kind; 550/530 are
+  `indeterminate`; a qualification reason is `notQualified` with the Driver's
+  `FtpQualificationFinding`; everything else is `refused` with a closed
+  `FtpsCheckRefusalCause` (the source's acquisition refusal, the Driver
+  detail, then the code; a `Requests` limit is the attempt budget only when
+  `Scheduler::fresh_connection_attempts_exhausted`).
+- **Commands.** `confirm_ftps_certificate` (native sheet: server, TLS mode and
+  fingerprints first, then the certificate's own fields, then the escaped
+  Connection name and user; wrapped values hang at column 17 through
+  `macos_trust_sheet`, shared with the SFTP host-key sheet, whose zero-size
+  Escape button clicks Cancel; frozen facts; OCC commit with epoch + 1),
+  `clear_ftps_certificate_observation` (no trust; fences the Connection's
+  Roots), `check_ftps_mounted_root` (its reply echoes the Mount's
+  `absolutePath`); FTPS mutations reuse `apply_connection_mutation` with the
+  native FTPS password sheet. The frontend reads FTPS from the
+  `ftpsPinnedCertificate` transport; FTPS rows offer no Open.
+
+Driver behavior, from WP11a ([ADR-0236](decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md)),
+with WP11b's trust seam: a hand-written client on the Host's existing tokio,
+tokio-rustls and rustls (ring) identities, with no FTP library.
 
 - **Connections.** One Driver serves one FTPS endpoint, trust decision
-  (explicit roots with the configured name, or a SHA-256 leaf pin) and
-  original Binding. `prepare` reserves a control-plus-data permit, starts the
-  Slice clock and takes vault-static material into a move-only Grant; `begin`
+  (explicit roots with the configured name, a SHA-256 leaf pin, or the
+  unpinned first-contact mode) and original Binding. In the leaf modes each
+  operation builds its own `LeafVerifier` (`tls::operation_config`): it
+  decides only in the TLS 1.2/1.3 signature callbacks, after the provider
+  verified the handshake signature; its first full handshake is the control
+  connection, whose Matched/FirstContact/Changed decision goes to the optional
+  reporter, and every later one is a data connection that must present the
+  matched pin and never reports (`DataCertificateMismatch`, a NotQualified
+  finding). A signature that does not verify or a certificate webpki cannot
+  use is `CertificateKeyNotProven`/`CertificateUnusable` with no report (WP11b
+  review, ADR-0241). `prepare` reserves a control-plus-data permit, starts the
+  Slice clock and takes vault-static material into a move-only Grant (an
+  unpinned operation calls `admit_first_contact` and takes none); `begin`
   admits only a whole-directory listing from the beginning (no marker,
   continuation or probe). Each operation opens its own explicit or implicit
   TLS control connection, sends `PBSZ 0`/`PROT P` before `USER`/`PASS`, and is
@@ -2554,7 +2648,10 @@ records, Browser wiring and native acceptance are WP11b.
   End requires the data connection's TLS `close_notify` plus a 226/250
   reply and is ServerReported (mirror semantics) or KnownTruncated (Pure-FTPd
   notice, client skips, unrepresentable names); a bare FIN or 426/451 after
-  the data end fails without End. A paused stream beyond its demand's
+  the data end fails without End. The shared core then reports a Pass whose
+  only omissions are the client's as `Partial { UnrepresentableEntries }` and
+  only the server's notice as `Partial { ServerTruncation }` (WP11b review F2,
+  every source). A paused stream beyond its demand's
   backpressure budget ends as a Backpressure limit.
 - **Cleanup.** A stop closes the data connection, returns Stopped, and
   `finish` sends ABOR, reads replies to a 2xx/5xx and requires the NOOP
@@ -2570,8 +2667,9 @@ records, Browser wiring and native acceptance are WP11b.
   owner to authority; Driver-private post-settlement owner merging is removed.
   Delivered batches also retain monitored payment until the core releases them. Otherwise the permit
   returns once both sockets close. Protocol input limits are the
-  prototype's structural ceilings until D8, and the application
-  qualification axis stays NotQualified until WP11b's native acceptance. The
+  prototype's structural ceilings narrowed by the resolved policy until D8,
+  and the application qualification axis stays NotQualified until WP11b's
+  native acceptance. The
   [container harness](../spikes/storage-browser-ftp/README.md) drives this
   Driver against vsftpd, Pure-FTPd and ProFTPD as protocol-library evidence.
 

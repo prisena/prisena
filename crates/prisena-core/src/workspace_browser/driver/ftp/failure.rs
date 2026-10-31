@@ -26,6 +26,8 @@ pub(crate) enum FtpStep {
     User,
     Pass,
     Feat,
+    /// The Mounted Root Check's MLST probe of the Mount path (WP11b).
+    Mlst,
     Epsv,
     Pasv,
     DataConnect,
@@ -84,8 +86,24 @@ pub(crate) enum FtpDetail {
     ControlClosed(FtpStep),
     /// Bytes followed the 234 reply before the TLS handshake (injection).
     PlaintextAfterAuthTls,
-    /// Certificate or pin verification refused the peer.
+    /// Certificate or pin verification refused the peer: a control
+    /// connection's first contact or changed certificate (always reported
+    /// for review), or a roots path-validation failure.
     Certificate(FtpStep),
+    /// The handshake signature did not verify with the presented
+    /// certificate's key (WP11b review P2-1); nothing was reported.
+    CertificateKeyNotProven(FtpStep),
+    /// The presented certificate cannot verify a handshake signature at all
+    /// (an X.509 v1 certificate, an unsupported key); nothing was reported.
+    CertificateUnusable(FtpStep),
+    /// A data connection did not present the certificate the verified
+    /// control connection did (WP11b review P1-1). `USER`/`PASS` had gone
+    /// over the verified control connection; nothing on the data connection
+    /// was used. The endpoint is not qualified, never a trust change.
+    DataCertificateMismatch,
+    /// The Mounted Root Check's MLST probe named something other than a
+    /// directory; the listing never started.
+    NotDirectory,
     /// Another TLS handshake or record failure.
     Tls(FtpStep),
     /// A user name or password contains CR, LF or NUL.
@@ -180,12 +198,24 @@ impl FtpError {
 
     pub(crate) fn browser_failure(&self) -> BrowserFailure {
         BrowserFailure {
-qualification_reason: match self.detail {
-    FtpDetail::MachineListingNotAdvertised | FtpDetail::Reply { step: FtpStep::Preliminary, code: 500 | 502 | 504 } => Some(crate::workspace_browser::wire::BrowserQualificationReason::MachineListingUnavailable),
-    FtpDetail::Reply { step: FtpStep::AuthTls | FtpStep::Pbsz | FtpStep::Prot, code: 500..=599 } => Some(crate::workspace_browser::wire::BrowserQualificationReason::TlsListingNotQualified),
-    _ => None,
-},
-omissions: Default::default(),
+            qualification_reason: match self.detail {
+                FtpDetail::MachineListingNotAdvertised
+                | FtpDetail::Reply {
+                    step: FtpStep::Preliminary,
+                    code: 500 | 502 | 504,
+                } => Some(
+                    crate::workspace_browser::wire::BrowserQualificationReason::MachineListingUnavailable,
+                ),
+                FtpDetail::Reply {
+                    step: FtpStep::AuthTls | FtpStep::Pbsz | FtpStep::Prot,
+                    code: 500..=599,
+                }
+                | FtpDetail::DataCertificateMismatch => Some(
+                    crate::workspace_browser::wire::BrowserQualificationReason::TlsListingNotQualified,
+                ),
+                _ => None,
+            },
+            omissions: Default::default(),
             code: self.code,
             limiting_axis: self.axis,
         }
@@ -222,20 +252,45 @@ omissions: Default::default(),
     }
 }
 
-/// Classifies a failed TLS handshake or record: certificate and pin refusals
-/// await explicit trust repair; other TLS failures are protocol errors; a
+/// Classifies a failed TLS handshake or record: a control certificate the
+/// leaf verifier refused (first contact, change, no proof of key, unusable)
+/// or a roots refusal awaits trust attention as TrustChanged; a data
+/// certificate that differs from the verified control certificate is a
+/// NotQualified endpoint; other TLS failures are protocol errors; a
 /// transport failure is endpoint unavailability.
 pub(crate) fn tls_failure(step: FtpStep, error: &io::Error) -> FtpError {
+    use super::tls::LeafRefusal;
     if error
         .get_ref()
         .is_some_and(|e| e.is::<super::network::NetworkLimit>())
     {
         return FtpError::limit(BrowserLimitReason::ProtocolInput);
     }
-    match error
+    let rustls = error
         .get_ref()
-        .and_then(|inner| inner.downcast_ref::<rustls::Error>())
-    {
+        .and_then(|inner| inner.downcast_ref::<rustls::Error>());
+    match rustls.and_then(LeafRefusal::of) {
+        Some(LeafRefusal::KeyNotProven) => {
+            return FtpError::new(
+                BrowserErrorCode::TrustChanged,
+                FtpDetail::CertificateKeyNotProven(step),
+            );
+        }
+        Some(LeafRefusal::Unusable) => {
+            return FtpError::new(
+                BrowserErrorCode::TrustChanged,
+                FtpDetail::CertificateUnusable(step),
+            );
+        }
+        Some(LeafRefusal::DataCertificateMismatch) => {
+            return FtpError::new(
+                BrowserErrorCode::UnsupportedPath,
+                FtpDetail::DataCertificateMismatch,
+            );
+        }
+        None => {}
+    }
+    match rustls {
         Some(
             rustls::Error::InvalidCertificate(_)
             | rustls::Error::NoCertificatesPresented

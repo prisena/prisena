@@ -35,6 +35,7 @@ import type {
   BrowserRootState,
   BrowserViewStatus,
 } from "../generated/wire/types";
+import { browserFtpsRootTrusted } from "../api/browserFixtures";
 import { BROWSER_MOCK_RECORDINGS_SERVED } from "../api/browserMockRecordings";
 import { isTauri } from "../api/realm";
 import { utf8ByteLength } from "../api/wire";
@@ -76,6 +77,11 @@ interface MockLease {
   freshness: BrowserFreshnessState;
   calibratedAt: number;
   liveAdded: number;
+  /**
+   * One of the preview's FTPS Roots (WP11b review): listed only once its
+   * certificate is trusted, and then at most what the server reported.
+   */
+  ftps: boolean;
 }
 
 /** The most rows one lease keeps; advancing past it evicts the earliest. */
@@ -245,12 +251,15 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
         return {
           ...base,
           // A filled window settles its operation as Partial; the next page
-          // continues it without a restart (complete design §6.1).
+          // continues it without a restart (complete design §6.1). An FTPS
+          // listing is never more than what the server reported.
           traversal: lease.end === 0 && total > 0
             ? { kind: "notStarted" }
             : lease.end < total
               ? { kind: "partial", reason: "entries", restartRequired: false }
-              : { kind: "completedTraversal", basis: { kind: "qualified", profile: "browser-mock", scope: { kind: "queriedDirectory" } } },
+              : lease.ftps
+                ? { kind: "completedTraversal", basis: { kind: "serverReported" } }
+                : { kind: "completedTraversal", basis: { kind: "qualified", profile: "browser-mock", scope: { kind: "queriedDirectory" } } },
           progress: { kind: "available" },
         };
     }
@@ -265,7 +274,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       freshness: {
         state: lease.freshness,
         lastCalibration: { scope: { kind: "queriedDirectory" }, startedAtUnixMs: lease.calibratedAt - 140, finishedAtUnixMs: lease.calibratedAt },
-        leaseAcquisition: "noCredential",
+        leaseAcquisition: lease.ftps ? "freshPerOperation" : "noCredential",
         calibrationMode: "budgetedWhileActivated",
       },
       navigation: {
@@ -369,7 +378,13 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     return { kind: "active" };
   };
 
-  const open = (item: MockNode): MockLease => {
+  /** The certificate review an untrusted FTPS Root pauses on, as natively. */
+  const certificateReview: BrowserFreshnessState = {
+    kind: "paused",
+    issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" },
+  };
+
+  const open = (item: MockNode, ftps = false, trusted = true): MockLease => {
     const lease: MockLease = {
       id: `lease-${nextLease++}`,
       node: item,
@@ -383,10 +398,18 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       freshness: { kind: "observed" },
       calibratedAt: now(),
       liveAdded: 0,
+      ftps,
     };
     leases.set(lease.id, lease);
     const first = item.behavior === "large" ? 50 : item.children.length;
     lease.end = Math.min(item.children.length, first);
+    if (ftps && !trusted) {
+      // Nothing is listed before the certificate is confirmed in Connections.
+      lease.freshness = certificateReview;
+      lease.end = 0;
+      emit(lease, { kind: "status", status: { state: statusOf(lease) } });
+      return lease;
+    }
     if (item === tree && scenario === "notActivated" && !rootActivated) {
       lease.freshness = { kind: "unobserved" };
       lease.end = 0;
@@ -479,13 +502,23 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       const lease = leaseFor(request.existing);
       if (!("id" in lease)) return lease;
       if (request.freshness === "explicitRetry") {
+        if (lease.ftps && browserFtpsRootTrusted(request.root) === false) {
+          lease.freshness = certificateReview;
+          statusEvent(lease, 120);
+          return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
+        }
+        if (lease.ftps && lease.end === 0) {
+          lease.freshness = { kind: "observed" };
+          lease.end = Math.min(lease.node.children.length, lease.node.behavior === "large" ? 50 : lease.node.children.length);
+        }
         lease.calibratedAt = now();
         commitSnapshot(lease, 160);
       }
       return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
     }
     if (request.directory.kind === "root") {
-      const lease = open(tree);
+      const trusted = browserFtpsRootTrusted(request.root);
+      const lease = open(tree, trusted !== null, trusted !== false);
       return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
     }
     if (request.directory.kind !== "entry") return refuse({ kind: "invalidRequest" });
@@ -495,7 +528,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     const child = parent.node.children.find((item) => item.id === id);
     if (!child || child.kind !== "directory") return refuse({ kind: "invalidRequest" });
     if (request.directory.directoryBindingEpoch !== bindingEpoch(child)) return refuse({ kind: "staleDirectoryBinding" });
-    const lease = open(child);
+    const lease = open(child, parent.ftps);
     return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
   };
 

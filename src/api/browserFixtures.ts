@@ -31,6 +31,11 @@ import type {
   ConnectionMutationOutcome,
   ConnectionMutationTarget,
   ConnectionRegistrySnapshot,
+  FtpsCertificateClearRequest,
+  FtpsCertificateConfirmationOutcome,
+  FtpsCertificateConfirmationRequest,
+  FtpsMountedRootCheckRequest,
+  FtpsMountedRootCheckResponse,
   SftpHostKeyClearRequest,
   SftpHostKeyConfirmationOutcome,
   SftpHostKeyConfirmationRequest,
@@ -103,7 +108,9 @@ export let browserConnectionRegistry: ConnectionRegistrySnapshot = {
 /**
  * The Storage Browser preview (`?storageBrowser=mock`) also shows one SFTP
  * Connection that has seen the server once and awaits fingerprint
- * confirmation. Presentation only: no native sheet, vault or SSH runs.
+ * confirmation, and one FTPS Connection whose server certificate awaits
+ * confirmation (WP11b). Presentation only: no native sheet, vault, SSH or
+ * TLS runs.
  */
 function storageBrowserPreview(): boolean {
   return typeof window !== "undefined"
@@ -142,6 +149,44 @@ if (storageBrowserPreview()) {
       root: { protocol: "sftp", config: { absolutePath: "/srv/exports" } },
     }],
   };
+  browserConnectionRegistry = {
+    ...browserConnectionRegistry,
+    connections: [...browserConnectionRegistry.connections, {
+      connectionId: "connection.mock.ftps",
+      displayName: "Partner FTPS",
+      presentationOrder: 2,
+      connectionRevision: "revision.mock.ftps.1",
+      access: { protocol: "ftps", config: {
+        schemaVersion: 1, host: "ftp.example.test", port: 21, mode: "explicit", username: "partner",
+      } },
+      credentialBindingId: "binding.mock.ftps.1",
+      credentialSource: { kind: "vaultStatic" },
+      availability: "unchecked",
+      certificateObservation: {
+        observationId: "ftps-certificate-observation-00000000000000000000000000000001",
+        kind: "firstContact",
+        host: "ftp.example.test",
+        port: 21,
+        fingerprint: "3A:7F:0C:91:5E:22:B8:4D:6A:10:EF:93:C7:58:2B:04:91:DE:66:A3:0F:7C:15:B2:E8:49:D0:3C:A6:71:5F:28",
+        facts: {
+          subject: "CN=ftp.example.test, O=Example Partner",
+          issuer: "CN=Example Issuing CA, O=Example Trust",
+          subjectAlternativeNames: ["DNS:ftp.example.test", "DNS:files.example.test", "IP:192.0.2.21"],
+          unshownAlternativeNames: 0,
+          notBefore: "2026-03-01T00:00:00Z",
+          notAfter: "2027-03-01T23:59:59Z",
+        },
+        trustEpoch: 0,
+        observedAtUnixMs: Date.UTC(2026, 9, 31, 9, 45),
+      },
+    }],
+    mountedRoots: [...browserConnectionRegistry.mountedRoots, {
+      mountId: "mount.mock.ftps.outbox",
+      connectionId: "connection.mock.ftps",
+      displayName: "Outbox",
+      root: { protocol: "ftps", config: { absolutePath: "/pub/outbox" } },
+    }],
+  };
 }
 
 /** Mock capability guard; stored HDFS records never enter an S3 stand-in. */
@@ -155,8 +200,8 @@ export function browserS3Access(connectionId: string, revision?: string) {
 }
 
 /** An S3-only command's refusal of another protocol, worded as natively. */
-function notS3(protocol: "hdfs" | "sftp"): string {
-  return protocol === "sftp" ? "unsupportedConnectionProtocol" : "HDFS operations are not implemented";
+function notS3(protocol: "hdfs" | "sftp" | "ftps"): string {
+  return protocol === "hdfs" ? "HDFS operations are not implemented" : "unsupportedConnectionProtocol";
 }
 
 export function browserS3MountedScope(mountId: string, revision?: string) {
@@ -347,7 +392,14 @@ export function browserConnectionMutation(
   if (mutation.expectedDocumentRevision !== browserConnectionRegistry.documentRevision) {
     throw new Error("Settings Document Revision is stale");
   }
-  if (mutation.kind === "createHdfsConnection" || mutation.kind === "createSftpConnection") {
+  if (mutation.kind === "createHdfsConnection" || mutation.kind === "createSftpConnection"
+    || mutation.kind === "createFtpsConnection") {
+    return { kind: "nativeStaticCredentialHandoffRequired" };
+  }
+  if (mutation.kind === "replaceFtpsConnectionAccess") {
+    const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === mutation.connectionId);
+    if (!connection || connection.connectionRevision !== mutation.expectedConnectionRevision) throw new Error("Connection Revision is stale");
+    if (connection.access.protocol !== "ftps") throw new Error("Connection protocol cannot change");
     return { kind: "nativeStaticCredentialHandoffRequired" };
   }
   if (mutation.kind === "replaceSftpConnectionAccess") {
@@ -503,6 +555,28 @@ export function browserConnectionMutation(
       if (!mounted || mounted.root.protocol !== "sftp" || connection?.access.protocol !== "sftp") throw new Error("SFTP Mounted Root is required");
       mounted.displayName = mutation.displayName;
       mounted.root = { protocol: "sftp", config: { ...mutation.root } };
+      target = { kind: "mountedRoot", mountId: mounted.mountId, connectionId: mounted.connectionId };
+      break;
+    }
+    case "createFtpsMountedRoot": {
+      const connection = next.connections.find((item) => item.connectionId === mutation.connectionId);
+      if (!connection || connection.access.protocol !== "ftps") throw new Error("FTPS Connection is required");
+      if (next.mountedRoots.length >= 1024 || next.mountedRoots.filter((item) => item.connectionId === mutation.connectionId).length >= 32) {
+        throw new Error("Mounted Root limit reached");
+      }
+      browserMountSequence += 1;
+      const mountId = `mount.browser.${browserMountSequence}`;
+      next.mountedRoots.push({ mountId, connectionId: mutation.connectionId, displayName: mutation.displayName,
+        root: { protocol: "ftps", config: { ...mutation.root } } });
+      target = { kind: "mountedRoot", mountId, connectionId: mutation.connectionId };
+      break;
+    }
+    case "updateFtpsMountedRoot": {
+      const mounted = next.mountedRoots.find((item) => item.mountId === mutation.mountId);
+      const connection = next.connections.find((item) => item.connectionId === mounted?.connectionId);
+      if (!mounted || mounted.root.protocol !== "ftps" || connection?.access.protocol !== "ftps") throw new Error("FTPS Mounted Root is required");
+      mounted.displayName = mutation.displayName;
+      mounted.root = { protocol: "ftps", config: { ...mutation.root } };
       target = { kind: "mountedRoot", mountId: mounted.mountId, connectionId: mounted.connectionId };
       break;
     }
@@ -685,6 +759,178 @@ export function browserSftpMountedRootCheck(request: SftpMountedRootCheckRequest
       ? { kind: "directory", proof: mounted.root.config.absolutePath === "/" ? "opendir" : "lstat" }
       : { kind: "refused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } },
   };
+}
+
+function browserFtpsConnection(connectionId: string) {
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === connectionId);
+  if (!connection || connection.access.protocol !== "ftps") throw new Error("FTPS Connection is unknown");
+  return connection;
+}
+
+/**
+ * The preview's stand-in for the native certificate sheet (WP11b): it
+ * accepts the observation it holds. Nothing here is a native confirmation.
+ */
+export function browserFtpsCertificateConfirmation(
+  request: FtpsCertificateConfirmationRequest,
+): FtpsCertificateConfirmationOutcome {
+  if (request.expectedDocumentRevision !== browserConnectionRegistry.documentRevision) {
+    throw new Error("Settings Document Revision is stale");
+  }
+  const connection = browserFtpsConnection(request.connectionId);
+  const observation = connection.certificateObservation;
+  if (!observation || observation.observationId !== request.observationId) {
+    throw new Error("ftpsCertificateObservationStale");
+  }
+  const next = cloneBrowserConnectionRegistry();
+  const target = next.connections.find((item) => item.connectionId === request.connectionId);
+  if (!target) throw new Error("FTPS Connection is unknown");
+  target.certificateTrust = {
+    host: observation.host,
+    port: observation.port,
+    fingerprint: observation.fingerprint,
+    facts: { ...observation.facts, subjectAlternativeNames: [...observation.facts.subjectAlternativeNames] },
+    trustEpoch: (connection.certificateTrust?.trustEpoch ?? 0) + 1,
+    confirmedAtUnixMs: Date.now(),
+  };
+  delete target.certificateObservation;
+  next.documentRevision += 1;
+  browserConnectionRegistry = next;
+  return {
+    kind: "confirmed",
+    documentRevision: next.documentRevision,
+    changed: true,
+    target: {
+      kind: "connection",
+      connectionId: target.connectionId,
+      connectionRevision: target.connectionRevision,
+      credentialBindingId: target.credentialBindingId,
+    },
+  };
+}
+
+export function browserFtpsCertificateClear(request: FtpsCertificateClearRequest): void {
+  const connection = browserFtpsConnection(request.connectionId);
+  if (connection.certificateObservation?.observationId !== request.observationId) {
+    throw new Error("ftpsCertificateObservationStale");
+  }
+  const next = cloneBrowserConnectionRegistry();
+  const target = next.connections.find((item) => item.connectionId === request.connectionId);
+  if (target) delete target.certificateObservation;
+  browserConnectionRegistry = next;
+}
+
+/**
+ * Whether a Connection Check is the preview's local-only FTPS check
+ * (WP11b): as natively, it reads nothing remote and is refused without the
+ * opt-in path. `false` for another protocol.
+ */
+export function browserFtpsConnectionCheck(connectionId: string): boolean {
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === connectionId);
+  if (!connection || connection.access.protocol !== "ftps") return false;
+  if (!storageBrowserPreview()) throw new Error("unsupportedConnectionProtocol");
+  return true;
+}
+
+/**
+ * An FTPS Mount opened in the Browser Mock: in the Storage Browser preview,
+ * a remote-directory Root with the pinned-certificate transport (files never
+ * open from it, as natively); elsewhere refused as natively without the
+ * opt-in path. `null` when the Mount is not FTPS.
+ */
+export function browserFtpsMountedRoot(mountId: string): WorkspaceRoot | null {
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === mountId);
+  if (!mounted || mounted.root.protocol !== "ftps") return null;
+  const connection = browserFtpsConnection(mounted.connectionId);
+  if (!storageBrowserPreview() || connection.access.protocol !== "ftps") {
+    // As the SFTP stand-in: a readable refusal (the Open button is disabled then).
+    throw new Error("unsupportedConnectionProtocol");
+  }
+  const { host, port, username } = connection.access.config;
+  return {
+    kind: "remoteDirectory",
+    rootId: `mock-ftps-root-${mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`,
+    displayName: mounted.displayName,
+    displayPath: `ftps://${username}@${host.includes(":") ? `[${host}]` : host}:${port}${mounted.root.config.absolutePath}`,
+    remote: {
+      mountId,
+      connectionId: connection.connectionId,
+      connectionName: connection.displayName,
+      connectionRevision: connection.connectionRevision,
+      transport: "ftpsPinnedCertificate",
+    },
+  };
+}
+
+/**
+ * The preview outcome a screenshot asks for with `&ftpsCheck=`, else none
+ * (presentation only; native decides every outcome).
+ */
+function previewFtpsCheckOutcome(): FtpsMountedRootCheckResponse["outcome"] | null {
+  if (typeof window === "undefined") return null;
+  const requested = new URLSearchParams(window.location?.search ?? "").get("ftpsCheck");
+  switch (requested) {
+    case "truncated":
+      return { kind: "directory", completeness: "knownTruncated", entries: 12, omittedNames: 1, serverTruncated: true };
+    case "firstBatch":
+      return { kind: "directory", completeness: "firstBatchOnly", entries: 501, omittedNames: 0, serverTruncated: false };
+    case "interrupted":
+      return { kind: "interrupted", entries: 0,
+        issue: { code: "protocol", recovery: "explicitRetry", message: "Protocol" } };
+    case "notDirectory":
+      return { kind: "notDirectory", entryKind: "file" };
+    case "dataCertificate":
+      return { kind: "notQualified", finding: "dataCertificateMismatch",
+        issue: { code: "unsupportedPath", recovery: "explicitRetry", message: "UnsupportedPath",
+          qualificationReason: "tlsListingNotQualified" } };
+    case "keyNotProven":
+      return { kind: "refused", cause: "certificateKeyNotProven",
+        issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } };
+    case "budget":
+      return { kind: "refused", cause: "attemptBudget",
+        issue: { code: "limit", recovery: "awaitCapacityOrScopeChange", message: "Limit" } };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The preview's FTPS Mounted Root Check: an unresolved certificate stops
+ * it at the control connection (or before it, while a review waits), and a
+ * trusted one lists the path as at most what the server reported, as
+ * natively.
+ */
+export function browserFtpsMountedRootCheck(request: FtpsMountedRootCheckRequest): FtpsMountedRootCheckResponse {
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === request.mountId);
+  if (!mounted || mounted.root.protocol !== "ftps") throw new Error("FTPS Mounted Root is unknown");
+  const connection = browserFtpsConnection(mounted.connectionId);
+  if (connection.connectionRevision !== request.connectionRevision) throw new Error("staleConnectionRevision");
+  const trusted = connection.certificateTrust !== undefined && connection.certificateObservation === undefined;
+  const issue = { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } as const;
+  return {
+    requestId: request.requestId,
+    mountId: request.mountId,
+    absolutePath: mounted.root.config.absolutePath,
+    connectionRevision: request.connectionRevision,
+    trustEpoch: connection.certificateTrust?.trustEpoch ?? 0,
+    outcome: !trusted
+      ? { kind: "refused", cause: connection.certificateObservation ? "certificateAwaitingReview" : "certificateObserved", issue }
+      : previewFtpsCheckOutcome()
+        ?? { kind: "directory", completeness: "serverReported", entries: 12, omittedNames: 0, serverTruncated: false },
+  };
+}
+
+/**
+ * The preview's trust state of an FTPS Root it lists (WP11b review):
+ * whether that Root's Connection trusts its certificate with nothing to
+ * review. `null` for a Root that is not one of the preview's FTPS Mounts.
+ */
+export function browserFtpsRootTrusted(rootId: string): boolean | null {
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) =>
+    item.root.protocol === "ftps" && rootId === `mock-ftps-root-${item.mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`);
+  if (!mounted) return null;
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === mounted.connectionId);
+  return connection?.certificateTrust !== undefined && connection.certificateObservation === undefined;
 }
 
 /** Bumps and returns `browserBucketCursorSequence`. */

@@ -43,6 +43,20 @@ const SFTP_ROOT: WorkspaceRootBinding = {
   entries: { status: "idle", items: [], truncated: false, error: null },
 };
 
+/** An FTPS Mount's Root (WP11b): the pinned-certificate transport names the protocol. */
+const FTPS_ROOT: WorkspaceRootBinding = {
+  kind: "remoteDirectory",
+  rootId: "root-1",
+  displayName: "Outbox",
+  displayPath: "ftps://partner@ftp.example.test:21/pub/outbox",
+  remote: {
+    mountId: "mount-1", connectionId: "connection-1", connectionName: "Partner",
+    connectionRevision: "revision-1", transport: "ftpsPinnedCertificate",
+  },
+  removing: false,
+  entries: { status: "idle", items: [], truncated: false, error: null },
+};
+
 const LEASE = "lease-1";
 
 interface HarnessOptions {
@@ -147,7 +161,7 @@ describe("the Explorer's Storage Browser projection", () => {
       const text = view.text();
       expect(text).toContain("Configuration changed. Reconnects when you next browse here.");
       expect(text).toContain("Reconnect");
-      expect(text).toContain("Paused: credentials are locked.");
+      expect(text).toContain("Paused: credentials are unavailable (the vault is locked or the credential is missing).");
       expect(text).toContain("This folder is too large to list completely (folder size limit).");
       expect(text).toContain("Showing 1 items; listing stopped early (time limit).");
       expect(text).toContain("Items the server skipped: 2");
@@ -273,7 +287,7 @@ describe("an SFTP Root in the Explorer (WP10b review)", () => {
       const text = view.text();
       expect(text).toContain("Paused: the server's host key needs review in Connections.");
       expect(text).not.toContain("identity changed");
-      expect(text).toContain("Paused: credentials are locked.");
+      expect(text).toContain("Paused: credentials are unavailable (the vault is locked or the credential is missing).");
       expect(text).not.toContain("Refresh to try again.");
       const open = [...view.dom.container.querySelectorAll("button")].filter((item) => item.textContent === "Open Connections");
       expect(open).toHaveLength(1);
@@ -288,8 +302,71 @@ describe("an SFTP Root in the Explorer (WP10b review)", () => {
       await view.emit(event(LEASE, 1, 1, complete([entry("f1", "a.parquet")], status({
         root: { kind: "paused", issue: { code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "vault" } },
       }))));
-      expect(view.text()).toContain("Paused: credentials are locked.");
+      expect(view.text()).toContain("Paused: credentials are unavailable (the vault is locked or the credential is missing).");
       expect([...view.dom.container.querySelectorAll("button")].some((item) => item.textContent === "Open Connections")).toBe(false);
+    } finally { await view.dom.dispose(); }
+  });
+});
+
+describe("an FTPS Root in the Explorer (WP11b)", () => {
+  const parquet = () => entry("f1", "a.parquet", { kind: "file", recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] } });
+
+  test("its file rows offer no Open, and its summary states FTPS's own limits", async () => {
+    let opened = 0;
+    const view = await mount(() => { opened += 1; }, { root: FTPS_ROOT });
+    try {
+      await view.emit(event(LEASE, 1, 1, complete([parquet()], status({
+        freshness: { state: { kind: "observed" }, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" },
+      }))));
+      expect(view.dom.container.querySelector(".workspace-explorer-root__kind")!.textContent).toBe("FTPS");
+      const summary = view.dom.container.querySelector(".storage-browser-summary")!.textContent;
+      expect(summary).toContain("mirrors what the server last reported");
+      expect(summary).toContain("each refresh opens a new TLS connection and signs in again");
+      expect(summary).toContain("same-name replacements are not detected");
+      expect(summary).toContain("opening files is not available yet");
+      expect(view.button("a.parquet").getAttribute("aria-keyshortcuts")).toBeNull();
+      await act(async () => { view.button("a.parquet").focus(); });
+      await view.press("Enter");
+      await view.press("F10", { shiftKey: true });
+      expect([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].some((item) => item.textContent === "Open")).toBe(false);
+      await act(async () => { view.button("a.parquet").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await settle(); });
+      expect(opened).toBe(0);
+    } finally { await view.dom.dispose(); }
+  });
+
+  test("a certificate to review reads neutrally, and a locked vault offers to show Connections", async () => {
+    let shown = 0;
+    const view = await mount(undefined, { root: FTPS_ROOT, onShowConnections: () => { shown += 1; } });
+    try {
+      await view.emit(event(LEASE, 1, 1, complete([entry("f1", "a.parquet")], status({
+        root: { kind: "paused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } },
+        freshness: {
+          state: { kind: "paused", issue: { code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "vault" } },
+          leaseAcquisition: "freshPerOperation",
+          calibrationMode: "budgetedWhileActivated",
+        },
+      }))));
+      const text = view.text();
+      expect(text).toContain("Paused: the server's certificate could not be verified; review it in Connections.");
+      expect(text).not.toContain("identity changed");
+      expect(text).not.toMatch(/certificate changed/i);
+      expect(text).toContain("Paused: credentials are unavailable (the vault is locked or the credential is missing).");
+      const open = [...view.dom.container.querySelectorAll("button")].filter((item) => item.textContent === "Open Connections");
+      expect(open).toHaveLength(1);
+      await act(async () => { open[0].click(); await settle(); });
+      expect(shown).toBe(1);
+    } finally { await view.dom.dispose(); }
+  });
+
+  test("a server without MLSD or that refused TLS says why in FTPS's words", async () => {
+    const view = await mount(undefined, { root: FTPS_ROOT });
+    try {
+      await view.emit(event(LEASE, 1, 1, complete([], status({
+        root: { kind: "paused", issue: {
+          code: "unsupportedPath", recovery: "terminal", message: "UnsupportedPath", qualificationReason: "tlsListingNotQualified",
+        } },
+      }))));
+      expect(view.text()).toContain("Paused: the server refused TLS (AUTH TLS) or data-channel protection (PBSZ/PROT P), or a data connection presented another certificate than the trusted one; Check Path in Connections tells which.");
     } finally { await view.dom.dispose(); }
   });
 });

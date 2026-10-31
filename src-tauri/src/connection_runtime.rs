@@ -21,8 +21,8 @@ use prisena_core::connection_registry::{
 use prisena_core::host_api::{
     ConnectionCheckResponse, ConnectionMutationRequest, ConnectionRegistryChanged,
     ConnectionRegistryRuntimeProjection, ConnectionRevocationResponse, EngineOptionView,
-    LocalPluginDefaultView, PortableSettingsExportResponse, PreferenceMutationRequest,
-    RegistryReplacementResponse, SftpHostKeyConfirmationOutcome,
+    FtpsCertificateConfirmationOutcome, LocalPluginDefaultView, PortableSettingsExportResponse,
+    PreferenceMutationRequest, RegistryReplacementResponse, SftpHostKeyConfirmationOutcome,
 };
 use prisena_format_plugin_host::FrozenHostJobPolicy;
 use prisena_format_plugin_host::contract::WorkerOpenReadPolicyV1;
@@ -170,6 +170,7 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
     }
     if let ApplicationRegistryRuntime::Ready(authority) = &runtime {
         install_sftp_observation_notifier(app.handle(), authority);
+        install_ftps_observation_notifier(app.handle(), authority);
     }
     let state = ApplicationRegistryState {
         runtime: Arc::new(Mutex::new(runtime)),
@@ -201,6 +202,20 @@ impl ApplicationRegistryState {
         sftp_gate(enabled, target.is_sftp(&registry))
     }
 
+    /// Refuse an FTPS target unless the opt-in Storage Browser runs (WP11b).
+    pub(crate) async fn refuse_ftps_without_browser(
+        &self,
+        target: FtpsTarget<'_>,
+    ) -> Result<(), String> {
+        let enabled = prisena_core::workspace_browser::application::enabled();
+        if enabled {
+            return Ok(());
+        }
+        let runtime = self.runtime.lock().await;
+        let registry = ready_authority_ref(&runtime)?.snapshot();
+        ftps_gate(enabled, target.is_ftps(&registry))
+    }
+
     /// Explicit user-operation preflight; never prompt from Worker polling.
     pub(crate) async fn ensure_connection_credentials<R: Runtime>(
         &self,
@@ -218,7 +233,10 @@ impl ApplicationRegistryState {
             // SFTP (opt-in Browser only) is always vault-static (D6).
             let sftp = connection.access.sftp().is_some()
                 && prisena_core::workspace_browser::application::enabled();
-            if connection.access.s3().is_none() && !sftp {
+            // So is FTPS (opt-in Browser only, D7).
+            let ftps = connection.access.ftps().is_some()
+                && prisena_core::workspace_browser::application::enabled();
+            if connection.access.s3().is_none() && !sftp && !ftps {
                 return Err("unsupportedConnectionProtocol".to_owned());
             }
             matches!(
@@ -528,6 +546,55 @@ impl ApplicationRegistryState {
             .map(ConnectionAuthority::sftp_host_keys)
     }
 
+    /// One FTPS Browser operation's vault password and pin for its exact
+    /// original Binding (WP11b): reserved under, and read outside, the
+    /// registry lock. It never opens an unlock sheet.
+    pub(crate) async fn acquire_ftps_material(
+        &self,
+        request: prisena_core::connection_registry::ftps_access::FtpsBindingRequest,
+    ) -> Result<
+        prisena_core::connection_registry::ftps_access::FtpsAcquiredMaterial,
+        prisena_core::connection_registry::ftps_access::FtpsAcquisitionError,
+    > {
+        use prisena_core::connection_registry::ftps_access::FtpsAcquisitionError;
+        let resolution = {
+            let runtime = self.runtime.lock().await;
+            let authority = ready_authority_ref(&runtime).map_err(|_| {
+                FtpsAcquisitionError::CredentialUnavailable(
+                    prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                )
+            })?;
+            authority.begin_ftps_acquisition(&request)?
+        };
+        resolution.resolve().await
+    }
+
+    /// First contact (no trusted certificate): the registry's Binding and
+    /// trust checks without any vault read (WP11b review P2-6).
+    pub(crate) async fn admit_ftps_first_contact(
+        &self,
+        request: prisena_core::connection_registry::ftps_access::FtpsBindingRequest,
+    ) -> Result<(), prisena_core::connection_registry::ftps_access::FtpsAcquisitionError> {
+        let runtime = self.runtime.lock().await;
+        ready_authority_ref(&runtime)
+            .map_err(|_| {
+                prisena_core::connection_registry::ftps_access::FtpsAcquisitionError::CredentialUnavailable(
+                    prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                )
+            })?
+            .admit_ftps_first_contact(&request)
+    }
+
+    /// The process-wide native FTPS certificate observation store.
+    pub(crate) async fn ftps_certificates(
+        &self,
+    ) -> Option<Arc<prisena_core::ftps_certificate::FtpsCertificateObservations>> {
+        let runtime = self.runtime.lock().await;
+        ready_authority_ref(&runtime)
+            .ok()
+            .map(ConnectionAuthority::ftps_certificates)
+    }
+
     pub(crate) async fn reconcile_credential_cleanup(
         &self,
     ) -> Result<Option<ConnectionRegistrySnapshot>, String> {
@@ -668,6 +735,7 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
     let mut authority = ConnectionAuthority::new(recovered);
     let _ = authority.reconcile_credential_cleanup().await;
     install_sftp_observation_notifier(owner_window.app_handle(), &authority);
+    install_ftps_observation_notifier(owner_window.app_handle(), &authority);
     let registry = authority.snapshot();
     *state.runtime.lock().await = ApplicationRegistryRuntime::Ready(authority);
     let (revision, worker_settings) = state.worker_job_policy().await?;
@@ -790,6 +858,10 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
     state
         .refuse_sftp_without_browser(SftpTarget::Mutation(&mutation))
         .await?;
+    // And an FTPS Connection or Mount (WP11b).
+    state
+        .refuse_ftps_without_browser(FtpsTarget::Mutation(&mutation))
+        .await?;
     let requires_native_static = mutation.requires_native_static_handoff();
     let intent = ConnectionChangeIntent::from(mutation);
     let (prepared, non_static_intent) = if requires_native_static {
@@ -817,19 +889,30 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
             .as_ref()
             .and_then(|value| value.sftp_prompt())
             .cloned();
-        let native_presenter = match (hdfs_client, sftp_prompt) {
-            (Some(client), _) => crate::macos_hdfs_keytab_picker::native_hdfs_keytab_presenter(
+        let ftps_prompt = prepared
+            .as_ref()
+            .and_then(|value| value.ftps_prompt())
+            .cloned();
+        let native_presenter = match (hdfs_client, sftp_prompt, ftps_prompt) {
+            (Some(client), _, _) => crate::macos_hdfs_keytab_picker::native_hdfs_keytab_presenter(
                 owner_window.clone(),
                 client,
             ),
             // The validated endpoint, user and method; never renderer input.
-            (None, Some(prompt)) => {
+            (None, Some(prompt), _) => {
                 crate::macos_sftp_credential_sheet::native_sftp_credential_presenter(
                     owner_window.clone(),
                     prompt,
                 )
             }
-            (None, None) => native_static_credential_presenter(owner_window.clone()),
+            // The validated endpoint, TLS mode and user; never renderer input.
+            (None, None, Some(prompt)) => {
+                crate::macos_ftps_credential_sheet::native_ftps_credential_presenter(
+                    owner_window.clone(),
+                    prompt,
+                )
+            }
+            (None, None, None) => native_static_credential_presenter(owner_window.clone()),
         };
         let outcome = native_presenter.present().await.map_err(|status| {
             safe_registry_mutation_error(ConnectionAuthorityError::NativeCredentialPresentation {
@@ -981,6 +1064,87 @@ pub(crate) async fn clear_sftp_host_key_observation(
     Ok(())
 }
 
+/// Trust the end-entity certificate of one native FTPS observation (WP11b;
+/// D7). The WebView names only the opaque reference; the native sheet shows
+/// the frozen facts, and the commit rechecks the Connection, Revision,
+/// endpoint and trust epoch. The new trust epoch rebinds Browser Roots (D4).
+#[tauri::command]
+pub(crate) async fn confirm_ftps_certificate<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
+    expected_document_revision: u64,
+    connection_id: String,
+    observation_id: String,
+) -> Result<FtpsCertificateConfirmationOutcome, String> {
+    ftps_gate(
+        prisena_core::workspace_browser::application::enabled(),
+        true,
+    )?;
+    let prepared = {
+        let runtime = state.runtime.lock().await;
+        ready_authority_ref(&runtime)?
+            .prepare_ftps_certificate_confirmation(
+                expected_document_revision,
+                &connection_id,
+                &observation_id,
+            )
+            .map_err(safe_registry_mutation_error)?
+    };
+    // The sheet runs without the registry lock.
+    #[cfg(target_os = "macos")]
+    let confirmed = crate::macos_ftps_certificate_sheet::confirm_certificate(
+        &owner_window,
+        prepared.facts().clone(),
+    )
+    .await
+    .map_err(str::to_owned)?;
+    #[cfg(not(target_os = "macos"))]
+    let confirmed = {
+        let _ = &prepared;
+        return Err("ftpsCertificateSheetUnavailable".to_owned());
+    };
+    if !confirmed {
+        return Ok(FtpsCertificateConfirmationOutcome::Canceled);
+    }
+    let outcome = {
+        let mut runtime = state.runtime.lock().await;
+        ready_authority(&mut runtime)?
+            .apply_ftps_certificate_confirmation(prepared)
+            .map_err(safe_registry_mutation_error)?
+    };
+    let ConnectionMutationOutcome::Applied(receipt) = outcome else {
+        return Err("connectionMutationFailed".to_owned());
+    };
+    publish_registry_change(&owner_window, &state, &host).await?;
+    Ok(FtpsCertificateConfirmationOutcome::Confirmed(receipt))
+}
+
+/// Dismiss one FTPS certificate observation without trusting it. Nothing is
+/// trusted or persisted; the Connection's Roots rebind, so the next gesture
+/// connects again and is checked against the same (or no) trusted pin.
+#[tauri::command]
+pub(crate) async fn clear_ftps_certificate_observation(
+    state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
+    connection_id: String,
+    observation_id: String,
+) -> Result<(), String> {
+    ftps_gate(
+        prisena_core::workspace_browser::application::enabled(),
+        true,
+    )?;
+    {
+        let mut runtime = state.runtime.lock().await;
+        ready_authority(&mut runtime)?
+            .clear_ftps_certificate_observation(&connection_id, &observation_id)
+            .map_err(safe_registry_mutation_error)?;
+    }
+    // The store's own change hint already asked every Window to reread.
+    host.browser_connection_trust_cleared(&connection_id);
+    Ok(())
+}
+
 /// The registry document changed outside `apply_connection_mutation`.
 async fn publish_registry_change<R: Runtime>(
     owner_window: &WebviewWindow<R>,
@@ -1059,6 +1223,60 @@ pub(crate) fn sftp_gate(browser_enabled: bool, targets_sftp: bool) -> Result<(),
     }
 }
 
+/// The FTPS certificate store's change hint, emitted like the SFTP one: the
+/// emit moves onto the async runtime, because the reporter runs inside a
+/// TLS handshake and must never wait on a listener.
+fn install_ftps_observation_notifier<R: Runtime>(
+    app: &AppHandle<R>,
+    authority: &ConnectionAuthority,
+) {
+    let handle = app.clone();
+    authority
+        .ftps_certificates()
+        .set_notifier(Arc::new(move || {
+            let handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = handle.emit(
+                    CONNECTION_REGISTRY_CHANGED_EVENT,
+                    ConnectionRegistryChanged {
+                        document_revision: 0,
+                    },
+                );
+            });
+        }));
+}
+
+/// What an FTPS-gated entry acts on (WP11b, the SFTP rule).
+pub(crate) enum FtpsTarget<'a> {
+    Mutation(&'a ConnectionMutationRequest),
+    Connection(&'a str),
+}
+
+impl FtpsTarget<'_> {
+    /// Whether the target is an FTPS Connection or Mount in `registry`.
+    pub(crate) fn is_ftps(&self, registry: &ConnectionRegistrySnapshot) -> bool {
+        match self {
+            Self::Mutation(mutation) => mutation.touches_ftps(registry),
+            Self::Connection(connection_id) => registry.connections.iter().any(|connection| {
+                connection.connection_id == *connection_id && connection.access.ftps().is_some()
+            }),
+        }
+    }
+}
+
+/// The opt-in gate for FTPS, a pure function of the frozen process mode:
+/// without the Storage Browser, saved FTPS rows stay read-only non-secret
+/// settings, and every change, credential, trust command or Check of one is
+/// refused with the one existing code (owner rule of 2026-10-31 for SFTP,
+/// applied to FTPS).
+pub(crate) fn ftps_gate(browser_enabled: bool, targets_ftps: bool) -> Result<(), String> {
+    if targets_ftps && !browser_enabled {
+        Err("unsupportedConnectionProtocol".to_owned())
+    } else {
+        Ok(())
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn check_connection<R: Runtime>(
     owner_window: WebviewWindow<R>,
@@ -1070,6 +1288,9 @@ pub(crate) async fn check_connection<R: Runtime>(
     validate_request_id(&request_id)?;
     state
         .refuse_sftp_without_browser(SftpTarget::Connection(&connection_id))
+        .await?;
+    state
+        .refuse_ftps_without_browser(FtpsTarget::Connection(&connection_id))
         .await?;
     state
         .ensure_connection_credentials(&owner_window, &connection_id)
@@ -1096,6 +1317,9 @@ pub(crate) async fn revoke_previous_connection_revisions(
     validate_request_id(&request_id)?;
     state
         .refuse_sftp_without_browser(SftpTarget::Connection(&connection_id))
+        .await?;
+    state
+        .refuse_ftps_without_browser(FtpsTarget::Connection(&connection_id))
         .await?;
     let mut runtime = state.runtime.lock().await;
     let authority = ready_authority(&mut runtime)?;
@@ -1431,6 +1655,12 @@ fn safe_registry_mutation_error(error: ConnectionAuthorityError) -> String {
         ConnectionAuthorityError::SftpHostKeyNotConfirmable => {
             "sftpHostKeyNotConfirmable".to_owned()
         }
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::FtpsPasswordUnrepresentable,
+        } => "ftpsPasswordUnrepresentable".to_owned(),
+        ConnectionAuthorityError::FtpsCertificateObservationStale => {
+            "ftpsCertificateObservationStale".to_owned()
+        }
         ConnectionAuthorityError::NativeCredentialPresentation { .. } => {
             "vaultSheetUnavailable".to_owned()
         }
@@ -1553,6 +1783,116 @@ mod tests {
             assert!(!refused(SftpTarget::Mutation(&request)), "{value}");
         }
         assert!(!refused(SftpTarget::Connection("connection.s3")));
+    }
+
+    /// WP11b (the WP10b review rule): without the opt-in Storage Browser,
+    /// every entry that changes, checks, trusts or uses an FTPS row is
+    /// refused with `unsupportedConnectionProtocol`; S3 and SFTP rows are
+    /// unaffected by the FTPS gate, and every entry passes with the Storage
+    /// Browser. Mounting and Check Path refuse in `remote_roots.rs` through
+    /// the same gate (or `unsupportedProtocol` for opening, as for HDFS).
+    #[test]
+    fn without_the_storage_browser_every_ftps_entry_is_refused() {
+        let directory = tempfile::tempdir().unwrap();
+        let document = serde_json::json!({
+            "format":"prisena.application-settings","schemaVersion":8,"documentRevision":3,
+            "connections":[{
+                "connectionId":"connection.s3","displayName":"Warehouse","presentationOrder":0,
+                "connectionRevision":"revision.s3",
+                "access":{"protocol":"s3","config":{
+                    "endpoint":{"kind":"custom","baseUrl":"https://storage.example","signingRegion":"us-east-1","defaultBucketRegion":"us-east-1"},
+                    "addressing":"pathStyle","transport":"httpsSystemTrust"}},
+                "credentialBinding":{"bindingId":"binding.s3","source":{"kind":"vaultStatic"}}
+            },{
+                "connectionId":"connection.sftp","displayName":"Files","presentationOrder":1,
+                "connectionRevision":"revision.sftp",
+                "access":{"protocol":"sftp","config":{"schemaVersion":1,"host":"sftp.example.com","port":22,"username":"browse","authentication":"password"}},
+                "credentialBinding":{"bindingId":"binding.sftp","source":{"kind":"vaultStatic"}}
+            },{
+                "connectionId":"connection.ftps","displayName":"Exports","presentationOrder":2,
+                "connectionRevision":"revision.ftps",
+                "access":{"protocol":"ftps","config":{"schemaVersion":1,"host":"ftp.example.com","port":21,"mode":"explicit","username":"browse"}},
+                "credentialBinding":{"bindingId":"binding.ftps","source":{"kind":"vaultStatic"}}
+            }],
+            "mountedRoots":[
+                {"mountId":"mount.s3","connectionId":"connection.s3","displayName":"Orders",
+                 "root":{"protocol":"s3","config":{"bucket":"warehouse","prefix":"orders","regionBinding":{"kind":"connectionDefault"}}}},
+                {"mountId":"mount.sftp","connectionId":"connection.sftp","displayName":"Raw",
+                 "root":{"protocol":"sftp","config":{"absolutePath":"/data/raw"}}},
+                {"mountId":"mount.ftps","connectionId":"connection.ftps","displayName":"Out",
+                 "root":{"protocol":"ftps","config":{"absolutePath":"/out"}}}
+            ],
+            "connectionDeletionTombstones":[],"credentialCleanupTombstones":[]
+        });
+        std::fs::write(
+            directory.path().join("application-settings.json"),
+            serde_json::to_vec(&document).unwrap(),
+        )
+        .unwrap();
+        let prisena_core::application_settings::SettingsStartup::Ready(settings) =
+            NativeSettings::open(directory.path()).unwrap()
+        else {
+            panic!("ready settings");
+        };
+        let registry = ConnectionAuthority::new(settings).snapshot();
+        let mutation = |value: serde_json::Value| -> ConnectionMutationRequest {
+            serde_json::from_value(value).unwrap()
+        };
+        let config = serde_json::json!({"schemaVersion":1,"host":"ftp.example.com","port":990,"mode":"implicit","username":"browse"});
+        let refused = |target: FtpsTarget<'_>| {
+            let ftps = target.is_ftps(&registry);
+            assert!(ftps_gate(true, ftps).is_ok());
+            ftps_gate(false, ftps) == Err("unsupportedConnectionProtocol".to_owned())
+        };
+        // apply_connection_mutation: create, edit, rename/reorder, delete, mounts.
+        for value in [
+            serde_json::json!({"kind":"createFtpsConnection","expectedDocumentRevision":3,"displayName":"New","presentationOrder":3,"config":config}),
+            serde_json::json!({"kind":"replaceFtpsConnectionAccess","expectedDocumentRevision":3,"connectionId":"connection.ftps","expectedConnectionRevision":"revision.ftps","config":config}),
+            serde_json::json!({"kind":"updateConnectionPresentation","expectedDocumentRevision":3,"connectionId":"connection.ftps","displayName":"Renamed","presentationOrder":0}),
+            serde_json::json!({"kind":"deleteConnection","expectedDocumentRevision":3,"connectionId":"connection.ftps","expectedConnectionRevision":"revision.ftps"}),
+            serde_json::json!({"kind":"createFtpsMountedRoot","expectedDocumentRevision":3,"connectionId":"connection.ftps","displayName":"More","root":{"absolutePath":"/more"}}),
+            serde_json::json!({"kind":"updateFtpsMountedRoot","expectedDocumentRevision":3,"mountId":"mount.ftps","displayName":"Out","root":{"absolutePath":"/other"}}),
+            serde_json::json!({"kind":"forgetMountedRoot","expectedDocumentRevision":3,"mountId":"mount.ftps"}),
+            // An FTPS mutation naming another protocol's row is still gated.
+            serde_json::json!({"kind":"replaceFtpsConnectionAccess","expectedDocumentRevision":3,"connectionId":"connection.sftp","expectedConnectionRevision":"revision.sftp","config":config}),
+        ] {
+            let request = mutation(value.clone());
+            assert!(refused(FtpsTarget::Mutation(&request)), "{value}");
+        }
+        // check_connection and revoke_previous_connection_revisions.
+        assert!(refused(FtpsTarget::Connection("connection.ftps")));
+        // The FTPS-only commands (credentials, confirm/clear trust, Check
+        // Path, mounting) always target FTPS.
+        assert_eq!(
+            ftps_gate(false, true),
+            Err("unsupportedConnectionProtocol".to_owned())
+        );
+        // S3 and SFTP rows are not FTPS targets (SFTP has its own gate).
+        for value in [
+            serde_json::json!({"kind":"updateConnectionPresentation","expectedDocumentRevision":3,"connectionId":"connection.s3","displayName":"Renamed","presentationOrder":0}),
+            serde_json::json!({"kind":"forgetMountedRoot","expectedDocumentRevision":3,"mountId":"mount.sftp"}),
+        ] {
+            let request = mutation(value.clone());
+            assert!(!refused(FtpsTarget::Mutation(&request)), "{value}");
+        }
+        assert!(!refused(FtpsTarget::Connection("connection.s3")));
+        assert!(!refused(FtpsTarget::Connection("connection.sftp")));
+        // The SFTP gate does not claim FTPS rows either.
+        assert!(!SftpTarget::Connection("connection.ftps").is_sftp(&registry));
+    }
+
+    #[test]
+    fn ftps_credential_and_trust_failures_use_fixed_safe_codes() {
+        assert_eq!(
+            safe_registry_mutation_error(ConnectionAuthorityError::NativeCredentialPresentation {
+                status: NativeCredentialPresentationError::FtpsPasswordUnrepresentable
+            }),
+            "ftpsPasswordUnrepresentable"
+        );
+        assert_eq!(
+            safe_registry_mutation_error(ConnectionAuthorityError::FtpsCertificateObservationStale),
+            "ftpsCertificateObservationStale"
+        );
     }
 
     #[test]

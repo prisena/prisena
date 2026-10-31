@@ -378,9 +378,12 @@ Expected results below are the sentences the app shows (English catalog).
    Previous Revisions** reports "Revoked {count} previous Connection
    Revisions." and open Roots rebind.
 9. **Vault lock.** While browsing, lock the vault: the next SFTP operation,
-   including an explicit gesture, pauses as "Paused: credentials are locked."
-   with rows kept, no sheet and no "Refresh to try again."; its description
-   says to unlock the credential vault in Connections, and **Open Connections**
+   including an explicit gesture, pauses as "Paused: credentials are
+   unavailable (the vault is locked or the credential is missing)." (the
+   shared wording since the WP11b review) with rows kept, no sheet and no
+   "Refresh to try again."; its description says "Unlock the credential vault
+   in Connections, or enter the credential again there if it is missing;
+   refreshing until then is refused.", and **Open Connections**
    shows the Connections view. Unlock there and confirm work resumes without a
    new gesture.
 10. **Disconnect recovery (owner-accepted backoff).** Stop the server or drop
@@ -397,6 +400,241 @@ Record failures and server limitations separately. The backoff, the
 connection-attempt budget and the read-only legacy rows are owner-accepted
 (2026-10-31, #912); the other D8 values remain “提议值，待 owner 复核”. Native
 SFTP acceptance remains pending until this workflow is actually executed.
+
+## FTPS Connections WP11b — owner smoke pending
+
+This is a checklist, **not native acceptance**. Rust tests cover the settings
+migrations, the PFTP envelope, certificate trust transitions, the verifier's
+control and data roles, the opt-in gates and application browsing over the
+WP11a scripted FTPS server on loopback with a fake vault; Bun tests cover the
+forms, certificate panel, check presentation and Explorer wording; the
+container harness covers the certificate seam and the MLST probe against real
+servers; the Browser Mock preview (`?storageBrowser=mock`) renders the UI
+without native sheets, vault or TLS. None of these qualifies the App/Worker
+pair, a real server through the app or the native sheets. Record the exact
+commit, macOS version, build selection and pair identity. Run a fresh process
+with `PRISENA_STORAGE_BROWSER=1 bun run dev` and no
+`PRISENA_STORAGE_BROWSER_LEGACY`.
+
+Servers: the WP11a container cohort. From `spikes/storage-browser-ftp/`, run
+`python3 -I harness/run.py up` (Docker required; it builds the images, seeds
+`/small`, `/skips`, `/locked`, `/n100k` and `/n1m`, generates a throwaway PKI
+and password and publishes every port on 127.0.0.1 only; about 15 s once the
+images exist, of which seeding is about 10 s) and `python3 -I harness/run.py
+down` afterwards (it deletes the password and PKI). The user is `spike`; the
+password is in `work/secrets/ftp_pass`, and every `up` generates a new one;
+the server certificate's SHA-256 is in `work/tls/leaf.sha256` (lowercase hex
+without colons, the same digest the app shows as uppercase pairs joined by
+`:`). Ports: ProFTPD explicit 2124 and implicit 2991, Pure-FTPd explicit 2122
+(listing limit 2000) and 2123 (raised limit), vsftpd explicit 2121 (no MLSD)
+and its TLS-disabled listener 2125. Use host `127.0.0.1` and an isolated
+master-password vault. Never publish the password or vault files in evidence.
+
+Server-side evidence: ProFTPD records every command it handled, one line
+each, in `/var/log/proftpd/commands.log` (explicit) and
+`/var/log/proftpd/commands-implicit.log` (implicit; created by its first
+session), with `PASS` logged as `PASS (hidden)`, and its TLS handshakes in
+`/var/log/proftpd/tls.log` and `/var/log/proftpd/tls-implicit.log`. Read them
+with, for example, `docker exec prisena-ftp-spike-proftpd cat
+/var/log/proftpd/commands.log`. A handshake that fails inside `AUTH TLS`
+logs no command line at all.
+
+Each Connection makes at most 4 connection attempts per minute, a first
+contact included; a Check Path that is refused before connecting (a
+certificate awaiting review, a missing password) makes none. The steps below
+say where to wait for the next minute.
+
+Expected results below are the sentences the app shows (English catalog).
+
+1. **Legacy path (read-only rows, the owner's SFTP rule).** Without the opt-in
+   variable, confirm Connections offers no FTPS protocol. A saved FTPS
+   Connection (from an opt-in run, or imported from a portable file) is shown
+   with **FTPS needs the Storage Browser** ("This build's FTPS support runs
+   only in the opt-in Storage Browser (PRISENA_STORAGE_BROWSER=1). …");
+   **Check Connection**, **Edit Access**, **Rename**, **Revoke Previous
+   Revisions**, **Delete Connection**, **Add Path**, **Edit**, **Forget
+   Path**, **Check Path**, **Open in This Window**, **Open in New Window** and
+   every certificate control are disabled. Export, import and reset still
+   work; an imported FTPS row stays read-only and has no trusted certificate.
+2. **Password entry.** With the opt-in, create an FTPS Connection to ProFTPD
+   (explicit, `127.0.0.1`, port 2124, user `spike`). Switching the TLS mode to
+   Implicit moves an untouched port from 21 to 990 and back. The user
+   `anonymous` is refused before any sheet ("Anonymous FTP is not supported:
+   the user names anonymous and ftp are refused. Use an account with its own
+   password."). A host `ftp.example.test:21` is refused with "Enter a host
+   name of letters, digits, '.', '-' or '_' (labels of 1–63 characters that
+   neither start nor end with '-', the last one not all digits), an IPv4
+   address, or an IPv6 address without brackets, up to 253 characters and
+   without a port; …". A name `Exports ` (trailing space) is refused with
+   "Enter a name of 1–256 UTF-8 bytes without leading or trailing spaces, and
+   without control characters, …". Save: the native sheet first names
+   `Server: 127.0.0.1:2124` and `TLS: Explicit FTPS (AUTH TLS on the control
+   port)`, then the user under "from this Connection's settings". A password
+   containing a line break cannot be typed into the secure field, so that
+   refusal ("This password contains a line break or NUL character, which FTP
+   cannot send. Nothing was saved.") is covered by unit tests. Enter the
+   password from `ftp_pass`. Confirm the WebView never shows the password, and
+   that Check Connection says "Checked on this Mac only: the vault's password
+   for this Connection decodes. Prisena did not connect to the server; use
+   Check Path to reach it."
+3. **First contact (B14).** Add a Mount `/skips` (**Add Path**) and choose
+   **Check Path** (attempt 1 of the minute). Expect "The check stopped at the
+   control connection's certificate, before the user name or password was
+   sent. Review the certificate above.", and the panel showing **Confirm the
+   server's certificate** with the server, TLS mode, the SHA-256 fingerprint
+   (compare it with `leaf.sha256`), subject, issuer, names and validity. On the
+   server, `commands.log` has no line for this connection (in particular no
+   `USER` or `PASS`), and `tls.log` ends with "TLS/TLS-C negotiation failed on
+   control channel". Choose **Verify certificate…**: the native sheet shows
+   the server, TLS mode and fingerprint first, the certificate's own fields
+   below them, and the Connection name and user last under "From this
+   Connection's settings (not verified)"; its guidance says "Before checking
+   this certificate, Prisena sent AUTH TLS and the TLS ClientHello, and with
+   TLS 1.3 possibly a compatibility ChangeCipherSpec; it then closed the
+   connection, without guaranteeing a TLS alert. No user name or password is
+   sent until you trust a certificate." Press Return (expect "Nothing was
+   trusted. Connections stay stopped."), open it again and press Escape
+   (the same sentence), then open it again and confirm with **Trust
+   Certificate** (expect "The certificate is trusted. Open folders reconnect
+   with it on your next action."). The earlier certificate result
+   disappears. **Check Path** again (attempt 2): "The server listed this path
+   as a directory." with "Its listing of {count} names ended with an
+   authenticated end (TLS close_notify on the data connection, then a 226 or
+   250 reply): this is what the server reported." ({count} is what ProFTPD
+   lists; it silently hides the `secret-` file, which is why the result says
+   server-reported) and the FTP limits sentence ("No file content was read.
+   FTP paths are strings the server resolves: …"). Now `commands.log` shows
+   `AUTH TLS 234`, `PBSZ 0 200`, `PROT P 200`, `USER spike 331`,
+   `PASS (hidden) 230`, `FEAT 211`, `MLST /skips 250`, `EPSV 229` and
+   `MLSD /skips 226`, so the log does record a sign-in when one happens.
+4. **Check Path outcomes.** **Edit** the Mount's path and check, in turn:
+   `/nope` (attempt 3: "The server refused to type or list this path (550).
+   FTP answers 550 for a missing path and a refused one alike, so nothing is
+   proven.") and `/skips/visible.parquet` (attempt 4: "MLST names this path as
+   a file, not a directory, so it was not listed."). Wait for the next
+   minute, then check `/small/link-to-subdir` ("MLST names this path as a
+   symbolic link: the server reports links its own way, and Prisena does not
+   verify where it points. It was not listed."), `/locked` (a directory the
+   user cannot read: the 550 sentence above) and `/n100k` ("Only the first 501
+   names were read; more names followed them."). For the fourth attempt of
+   that minute, run `docker pause prisena-ftp-spike-proftpd`, choose **Check
+   Path** and press Back while it runs (it waits up to 15 s for the paused
+   server): the sidebar's actions are enabled again once the check settles
+   ("The server could not be reached, or answered with a temporary (4xx)
+   reply. Try again later." when you return to the Connection); then `docker
+   unpause prisena-ftp-spike-proftpd`. Editing a Mount's path after a check
+   hides the old result. On new Connections: vsftpd explicit port 2121 ("This
+   server offers no MLSD machine listing. Prisena never parses LIST output, so
+   the server cannot be browsed in this version.", after its own first contact
+   and confirmation) and the vsftpd TLS-disabled port 2125 ("The server
+   refused AUTH TLS. Prisena sent only AUTH TLS and never falls back to
+   plaintext; no user name or password left this Mac."). A server that
+   refuses `PROT P`, an interrupted listing, a data connection with another
+   certificate, a certificate without proof of key and an unusable
+   certificate are not in the cohort; Rust tests cover them.
+5. **Browse.** In a new minute, open the ProFTPD `/skips` Mount (**Open in
+   This Window**); the Explorer shows **FTPS**, and the summary includes
+   "mirrors what the server last reported", "each refresh opens a new TLS
+   connection and signs in again", "same-name replacements are not detected"
+   and "opening files is not available yet". Add a name through the fixture
+   volume (`docker run --rm -v prisena-ftp-spike-fixtures:/srv/ftp alpine:3.24
+   touch /srv/ftp/skips/added.csv`) and watch it appear at a budgeted refresh,
+   no faster than the proposed 60 s visible cadence. File rows offer no Open
+   (no Enter, double-click or menu item). Open the Pure-FTPd port 2122
+   `/n100k` on a new Connection: after its first contact and confirmation the
+   listing ends with "Showing {count} items. The server said it truncated this
+   listing even though it ended normally (226); names beyond its limit are not
+   shown. Listing again starts over."
+6. **Connection-attempt budget (the owner's SFTP rule).** In one minute,
+   choose **Check Path** five times on the trusted ProFTPD Connection: the
+   fifth says "This Connection has used its 4 connection attempts for this
+   minute; first contacts, certificate changes and failed connections count
+   too. Try again after the minute." and `commands.log` shows no new
+   connection for it. Refresh its open folder in that minute: "Paused: a
+   limit was reached." with "Each Connection makes at most 4 connection
+   attempts per minute: refresh after that minute or wait for a later
+   automatic check. Other limits clear when capacity frees up." After the
+   minute a refresh continues. Background calibration never takes the last
+   attempt of a minute.
+7. **Changed certificate (B14).** With the trusted ProFTPD Connection's
+   `/skips` folder open, run `python3 -I harness/run.py down` and `up` again
+   (about 15 s: a new PKI and a new password at the same ports). The next
+   refresh or gesture stops before `USER`/`PASS` (no new `USER` line in
+   `commands.log`); the Explorer says "Paused: the server's certificate could
+   not be verified; review it in Connections." and never that the certificate
+   changed; the panel shows **Certificate changed** with the trusted and the
+   presented certificate side by side, and further gestures, refreshes and
+   time passing do not reconnect (Check Path: "A certificate awaits review,
+   so the server was not contacted. Review it above."). **Dismiss** once
+   (expect "Dismissed without trusting. The next connection checks the
+   server's certificate again."; the next gesture connects and stops again),
+   then **Compare and replace…**: the native sheet shows both fingerprints
+   first; Return and Escape cancel; **Replace Trusted Certificate** trusts the
+   new one, and the Root shows "Configuration changed. Reconnects when you
+   next browse here." Because `up` generated a new password, use **Edit
+   Access** with the same host and port to enter the new `ftp_pass` (the
+   trusted certificate stays); the next gesture then lists the folder.
+8. **Trust across edits, Windows and Macs.** Edit Access keeping host and
+   port: the trusted certificate and its **Confirmed** time stay (the trust
+   epoch is not shown). Edit Access to another port: the Connection starts
+   untrusted. Export portable settings and import them (or restore on another
+   Mac): every FTPS Connection has neither a trusted certificate nor a
+   password. **Check Path** shows the server's certificate without asking to
+   unlock the vault (a first contact reads no password); after **Trust
+   Certificate**, **Check Path** says "This Connection has no usable password.
+   Use Edit Access to enter it."; after **Edit Access** it lists the path.
+   With two Windows open, confirm or dismiss in one and watch the other's
+   Connections view follow. After an Edit Access, **Revoke Previous
+   Revisions** reports "Revoked {count} previous Connection Revisions." and
+   open Roots rebind.
+9. **Implicit FTPS.** Create a Connection to ProFTPD implicit (port 2991,
+   Implicit) and **Check Path**: `commands-implicit.log` gets no line,
+   `tls-implicit.log` ends with "implicit SSL/TLS negotiation failed on
+   control channel", and the native sheet's guidance says "Before checking
+   this certificate, Prisena sent the TLS ClientHello, and with TLS 1.3
+   possibly a compatibility ChangeCipherSpec; it then closed the connection,
+   without guaranteeing a TLS alert. No user name or password is sent until
+   you trust a certificate." After confirmation browsing works and
+   `commands-implicit.log` shows `USER spike 331` and `PASS (hidden) 230`.
+10. **Vault lock.** While browsing a trusted Connection, lock the vault: the
+    next FTPS operation, including an explicit gesture, pauses as "Paused:
+    credentials are unavailable (the vault is locked or the credential is
+    missing)." with rows kept, no sheet and no "Refresh to try again."; its
+    description says "Unlock the credential vault in Connections, or enter the
+    credential again there if it is missing; refreshing until then is
+    refused.", and **Open Connections** shows the Connections view. With the
+    vault still locked, **Check Path** on a Connection without a trusted
+    certificate (for example a new one to Pure-FTPd port 2123) opens no unlock
+    sheet and stops at the certificate. Unlock and confirm the paused work
+    resumes without a new gesture.
+11. **Disconnect recovery (the owner's SFTP backoff rule).** Stop the
+    ProFTPD container (`docker stop prisena-ftp-spike-proftpd`): expect
+    "Paused: the server is unavailable." with rows kept, and retries no sooner
+    than 60, 120, 240 s … (capped at 30 minutes) after consecutive failures;
+    `docker start` it and confirm recovery without a gesture, after which the
+    wait starts from the floor again.
+12. **Presentation.** Check the Connections form, certificate panel and check
+    result and the Explorer in system, light and dark appearance, in the
+    400×270 minimum window with the bottom panel closed (with it open the
+    sidebar is compressed to its footer, a general workbench behavior outside
+    this WP), and by keyboard only (visible focus, labels, VoiceOver names for
+    the certificate facts). In the FTPS certificate sheet and the SFTP
+    host-key sheet, Return and Escape each close the sheet without trusting,
+    and a long subject or name wraps with its continuation indented right of
+    the value column, never at a label's position.
+
+Record failures and server limitations separately. Backoff, the
+connection-attempt budget and the read-only legacy rows follow the SFTP rules
+the owner accepted on 2026-10-31 (#912). Coordinator recommended defaults
+pending owner review: leaf-pin-only trust, local-only trust records,
+per-operation acquisition, the local-only Connection Check and refusing the
+user names `anonymous` and `ftp`. D8 proposals, “提议值，待 owner 复核”: the
+calibration floors (60/300/600 s), the one-attempt reserve, the check's 20 s,
+two batch steps and 500 + 1 names, two operations per Binding, 256
+observations and the 60 s match-hint throttle, the certificate display bounds
+(64 KiB, 512 bytes, 16 names), the 4096-byte password, the 4096-byte and
+256-component Mount path and the trust epoch range. Native FTPS acceptance
+remains pending until this workflow is actually executed.
 
 ## Delta/Iceberg ordinary local read-only verification — f985
 

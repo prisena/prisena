@@ -169,19 +169,24 @@ impl ControlSession {
     /// TCP to the already resolved `addresses`, TLS (explicit `AUTH TLS` or
     /// implicit), `PBSZ 0`, `PROT P`, then `USER`/`PASS`; every reply read
     /// stays within `read_budget`. Credentials are consumed and zeroized on
-    /// return.
+    /// return. A first-contact operation has none: its verifier refuses
+    /// every control certificate, and should a handshake ever complete
+    /// without them nothing at all is sent on it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn establish(
         endpoint: &FtpsEndpoint,
         addresses: &[SocketAddr],
         config: Arc<ClientConfig>,
-        credentials: FtpCredentials,
+        credentials: Option<FtpCredentials>,
         limits: &FtpProtocolLimits,
         read_budget: u64,
         guard: &Guard<'_>,
         record: &mut EstablishRecord,
     ) -> Result<Self, FtpError> {
-        if !credentials.representable() {
+        if credentials
+            .as_ref()
+            .is_some_and(|credentials| !credentials.representable())
+        {
             return Err(FtpError::new(
                 BrowserErrorCode::Unauthorized,
                 FtpDetail::CredentialNotRepresentable,
@@ -208,7 +213,7 @@ impl ControlSession {
         endpoint: &FtpsEndpoint,
         addresses: &[SocketAddr],
         config: Arc<ClientConfig>,
-        credentials: FtpCredentials,
+        credentials: Option<FtpCredentials>,
         limits: &FtpProtocolLimits,
         read_budget: u64,
         guard: &Guard<'_>,
@@ -328,6 +333,13 @@ impl ControlSession {
             cleanup: false,
             handshake_limit: read_budget,
             read_budget: budget,
+        };
+        let Some(credentials) = credentials else {
+            // Unreachable: an unpinned verifier accepts no control certificate.
+            return Err(FtpError::new(
+                BrowserErrorCode::TrustChanged,
+                FtpDetail::Certificate(FtpStep::ControlTls),
+            ));
         };
         let result = session.login(credentials, guard, record).await;
         record.source_bytes += session.take_source_bytes();
@@ -505,6 +517,17 @@ impl ControlSession {
         };
         self.facts.feat = Some(feat);
         Ok(feat)
+    }
+
+    /// The Mounted Root Check's MLST probe of `path` (RFC 3659 §7.2). The one
+    /// fact line repeats the path; the check's Driver bounds its reply lines
+    /// like MLSD lines (`FtpProtocolLimits::for_mlst_probe`), so a Mount path
+    /// at its limit still fits.
+    pub(crate) async fn mlst(&mut self, path: &[u8], guard: &Guard<'_>) -> Result<Reply, FtpError> {
+        let mut line = Vec::with_capacity(5 + path.len());
+        line.extend_from_slice(b"MLST ");
+        line.extend_from_slice(path);
+        self.command(&line, guard, FtpStep::Mlst).await
     }
 
     /// EPSV first; PASV only when EPSV is not implemented and the peer is

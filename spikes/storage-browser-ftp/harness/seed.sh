@@ -6,7 +6,12 @@
 set -eu
 umask 022
 root=/srv/ftp
-mkdir -p "$root/small/subdir" "$root/skips/subdir" "$root/n100k" "$root/n1m"
+mkdir -p "$root/small/subdir" "$root/skips/subdir" "$root/n100k" "$root/n1m" "$root/locked"
+# WP11b MLST probe: a directory the FTP user cannot search or read, with a
+# child it therefore cannot stat (MLST answers 550 for the child; the
+# directory itself is typed, then MLSD answers 550).
+: > "$root/locked/child.txt"
+chmod 000 "$root/locked"
 
 cd "$root/small"
 head -c 1234 /dev/zero > regular.parquet

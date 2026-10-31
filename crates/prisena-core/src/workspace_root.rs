@@ -92,8 +92,9 @@ pub struct WorkspaceRootSummary {
 pub enum WorkspaceRootKind {
     LocalDirectory,
     ObjectStore,
-    /// A directory on a remote file server (SFTP, WP10b) that only the opt-in
-    /// Storage Browser lists; no legacy listing, recognition or Open path.
+    /// A directory on a remote file server (SFTP, WP10b; FTPS, WP11b) that
+    /// only the opt-in Storage Browser lists; no legacy listing, recognition
+    /// or Open path. Its transport names the protocol.
     RemoteDirectory,
 }
 
@@ -105,6 +106,9 @@ pub enum RemoteRootTransport {
     HttpCleartext,
     /// SSH with the Connection's natively confirmed, pinned host key.
     SshPinnedHostKey,
+    /// FTPS (TLS only) with the Connection's natively confirmed, pinned
+    /// end-entity certificate (WP11b).
+    FtpsPinnedCertificate,
 }
 
 impl From<TransportSecurity> for RemoteRootTransport {
@@ -223,6 +227,8 @@ pub(crate) enum BrowserRootSource {
     },
     /// No mounted credential exists: every SFTP operation acquires its own.
     Sftp { recognition: RemoteRecognition },
+    /// No mounted credential exists: every FTPS operation acquires its own.
+    Ftps { recognition: RemoteRecognition },
 }
 
 enum RootSource {
@@ -238,8 +244,8 @@ enum RootSource {
         facts: RemoteRootFacts,
         recognition: RemoteRecognition,
     },
-    /// An SFTP Mounted Root (WP10b): registry facts only, for the opt-in
-    /// Storage Browser. It holds no client, lease or secret.
+    /// An SFTP (WP10b) or FTPS (WP11b) Mounted Root: registry facts only,
+    /// for the opt-in Storage Browser. It holds no client, lease or secret.
     BrowserRemote {
         facts: RemoteRootFacts,
         recognition: RemoteRecognition,
@@ -670,6 +676,14 @@ impl SelectedWorkspaceRegistry {
                 })?,
                 recognition: recognition.clone(),
             },
+            // The transport the Root was mounted with names its protocol.
+            RootSource::BrowserRemote { facts, recognition }
+                if facts.transport == RemoteRootTransport::FtpsPinnedCertificate =>
+            {
+                BrowserRootSource::Ftps {
+                    recognition: recognition.clone(),
+                }
+            }
             RootSource::BrowserRemote { recognition, .. } => BrowserRootSource::Sftp {
                 recognition: recognition.clone(),
             },

@@ -181,6 +181,50 @@ struct Target {
     tls_name: String,
     passive: PassivePolicy,
     tls: TlsProfile,
+    /// WP11b: receives the leaf verifier's decisions.
+    reporter: Option<Arc<dyn FtpsCertificateReporter>>,
+    /// WP11b: the Mounted Root Check's Driver (MLST before MLSD).
+    mlst: bool,
+}
+
+/// Every leaf decision of one harness operation (WP11b certificate seam).
+#[derive(Default)]
+struct Recorder(std::sync::Mutex<Vec<(ObservedCertificate, CertificateDecision)>>);
+
+impl FtpsCertificateReporter for Recorder {
+    fn report_certificate(&self, observed: &ObservedCertificate, decision: CertificateDecision) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((observed.clone(), decision));
+    }
+}
+
+impl Recorder {
+    /// Decisions and the observed certificates' facts, never the DER.
+    fn json(&self, pin: &[u8; 32]) -> Value {
+        let reports = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Value::Array(
+            reports
+                .iter()
+                .map(|(observed, decision)| {
+                    json!({
+                        "decision": format!("{decision:?}"),
+                        "sha256_is_the_server_leaf": &observed.sha256 == pin,
+                        "subject": observed.facts.subject,
+                        "issuer": observed.facts.issuer,
+                        "alternative_names": observed.facts.alternative_names,
+                        "unshown_alternative_names": observed.facts.unshown_alternative_names,
+                        "not_before": observed.facts.not_before,
+                        "not_after": observed.facts.not_after,
+                    })
+                })
+                .collect(),
+        )
+    }
 }
 
 impl Target {
@@ -193,6 +237,8 @@ impl Target {
             tls_name: context.config.server_name.clone(),
             passive: PassivePolicy::EpsvThenPasv,
             tls: TlsProfile::default(),
+            reporter: None,
+            mlst: false,
         }
     }
 
@@ -206,11 +252,17 @@ impl Target {
         let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
         let driver = FtpDriver::new(
             FtpDriverConfig {
+                mlst_root_probe: self.mlst,
                 endpoint: self.endpoint(),
+                reporter: self.reporter.clone(),
                 trust: self.trust.clone(),
                 binding: binding(),
                 capability_epoch: CapabilityEpoch(1),
-                limits: FtpProtocolLimits::prototype(),
+                limits: if self.mlst {
+                    FtpProtocolLimits::prototype().for_mlst_probe()
+                } else {
+                    FtpProtocolLimits::prototype()
+                },
                 passive: self.passive,
                 max_operations: 1,
                 tls: self.tls,
@@ -392,6 +444,7 @@ async fn listing(
                 "cleanup_bytes": cost.cleanup_bytes,
             },
         },
+        "root_probe": driver.root_probe().map(|probe| format!("{probe:?}")),
         "qualification": {
             "finding": driver.qualification_finding().map(|finding| format!("{finding:?}")),
             "epoch_before": epoch_before.0,
@@ -418,10 +471,14 @@ async fn raw_transfer(
     let deadline = Tick(clock.now().0 + 120_000);
     let guard = Guard::operation(&stop, &clock, deadline);
     let limits = FtpProtocolLimits::prototype();
-    let base = tls::base_config(&target.trust, target.tls).expect("TLS configuration");
-    let config = tls::operation_config(&base, target.tls);
+    let (base, leaf) =
+        tls::base_config(&target.trust, target.tls, None).expect("TLS configuration");
+    let config = tls::operation_config(&base, target.tls, leaf.as_ref());
     let mut record = EstablishRecord::default();
-    let credentials = FtpCredentials::new(b"spike".to_vec(), context.password.clone());
+    let credentials = Some(FtpCredentials::new(
+        b"spike".to_vec(),
+        context.password.clone(),
+    ));
     // Harness targets are IP literals; the Driver resolves host names itself.
     let address = std::net::SocketAddr::new(target.host.parse().expect("IP literal"), target.port);
     let started = Instant::now();
@@ -658,6 +715,43 @@ async fn trust_matrix(context: &Context, server: &ServerEntry) -> Value {
             .await
             .0;
     }
+    // WP11b: the certificate seam against a real server. First contact
+    // (unpinned) and a pin of another certificate (what a rotation or
+    // renewal looks like to the Driver) stop before USER/PASS and report the
+    // server's actual leaf with its facts; the exact pin reports a match.
+    let reported = [
+        ("first_contact_unpinned", FtpsTrust::Unpinned),
+        (
+            "rotated_certificate_changed",
+            FtpsTrust::PinnedLeafSha256([0x5a; 32]),
+        ),
+        (
+            "pinned_leaf_matched",
+            FtpsTrust::PinnedLeafSha256(context.pin),
+        ),
+    ];
+    for (label, trust) in reported {
+        for (mode, port) in [
+            ("explicit", Some(server.explicit)),
+            ("implicit", server.implicit),
+        ] {
+            let Some(port) = port else { continue };
+            let recorder = Arc::new(Recorder::default());
+            let mode_value = if mode == "explicit" {
+                FtpsMode::Explicit
+            } else {
+                FtpsMode::Implicit
+            };
+            let mut target = Target::new(context, LOOPBACK, port, mode_value);
+            target.trust = trust.clone();
+            target.reporter = Some(recorder.clone());
+            let mut result = listing(context, &target, b"/small", None, WALL, false)
+                .await
+                .0;
+            result["reported"] = recorder.json(&context.pin);
+            out[format!("{label}_{mode}")] = result;
+        }
+    }
     out
 }
 
@@ -679,6 +773,13 @@ async fn container_matrix() {
         Some(server) => trust_matrix(&context, server).await,
         None => Value::Null,
     };
+    let mut seam = json!({});
+    let mut mlst = json!({});
+    for server in &context.config.servers {
+        eprintln!("certificate seam and MLST: {}", server.name);
+        seam_matrix(&context, server, &mut seam).await;
+        mlst[&server.name] = mlst_matrix(&context, server).await;
+    }
     let refused = match context
         .config
         .servers
@@ -698,6 +799,8 @@ async fn container_matrix() {
         "driver": "prisena-core workspace_browser::driver::ftp (formal)",
         "servers": servers,
         "trust": trust,
+        "certificate_seam": seam,
+        "mlst_root_probe": mlst,
         "auth_tls_refused_by_tls_disabled_listener": refused,
         "client_sockets": { "before": sockets_before, "after": open_sockets() },
         "wall_seconds": started.elapsed().as_secs_f64(),
@@ -744,6 +847,130 @@ async fn container_perf_pass() {
         "release"
     });
     std::fs::write(out, serde_json::to_vec_pretty(&run).expect("json")).expect("write result");
+}
+
+/// WP11b review fixes: the certificate seam against every server and TLS
+/// mode of the cohort (the reviewers' matrix, now part of the formal run):
+/// first contact, the exact pin, and the exact pin without resumption (every
+/// data connection then performs a full handshake that the data role of the
+/// verifier decides silently), on TLS 1.3 and 1.2. Only control connections
+/// may appear in `reported`.
+async fn seam_matrix(context: &Context, server: &ServerEntry, out: &mut Value) {
+    let mut modes = vec![("explicit", server.explicit, FtpsMode::Explicit)];
+    if let Some(port) = server.implicit {
+        modes.push(("implicit", port, FtpsMode::Implicit));
+    }
+    for (mode_label, port, mode) in modes {
+        let mut cases = json!({});
+        for (label, trust, tls) in [
+            (
+                "first_contact_unpinned",
+                FtpsTrust::Unpinned,
+                TlsProfile::default(),
+            ),
+            (
+                "pinned_leaf",
+                FtpsTrust::PinnedLeafSha256(context.pin),
+                TlsProfile::default(),
+            ),
+            (
+                "pinned_leaf_without_resumption",
+                FtpsTrust::PinnedLeafSha256(context.pin),
+                TlsProfile::for_test(false, false),
+            ),
+            (
+                "pinned_leaf_tls12_without_resumption",
+                FtpsTrust::PinnedLeafSha256(context.pin),
+                TlsProfile::for_test(true, false),
+            ),
+        ] {
+            let recorder = Arc::new(Recorder::default());
+            let mut target = Target::new(context, LOOPBACK, port, mode);
+            target.trust = trust;
+            target.tls = tls;
+            target.reporter = Some(recorder.clone());
+            let mut result = listing(context, &target, b"/small", None, WALL, false)
+                .await
+                .0;
+            result["reported"] = recorder.json(&context.pin);
+            cases[label] = result;
+        }
+        out[format!("{}_{mode_label}", server.name)] = cases;
+    }
+}
+
+/// WP11b review ruling on deviation 4: the Mounted Root Check's MLST probe
+/// against real servers — a directory, a file, a symbolic link to a
+/// directory, a missing path, a child of a directory the user cannot search
+/// (MLST 550) and a directory it cannot read (typed, then MLSD 550). A
+/// server without MLST/MLSD (vsftpd) stays not qualified.
+async fn mlst_matrix(context: &Context, server: &ServerEntry) -> Value {
+    let paths: &[(&str, &[u8])] = if server.mlsd {
+        &[
+            ("directory", b"/small/subdir"),
+            ("file", b"/small/regular.parquet"),
+            ("symlink_to_directory", b"/small/link-to-subdir"),
+            ("missing", b"/nope"),
+            ("no_permission", b"/locked/child.txt"),
+            ("unreadable_directory", b"/locked"),
+        ]
+    } else {
+        &[("directory", b"/small/subdir")]
+    };
+    let mut out = json!({});
+    for (label, path) in paths {
+        let mut target = Target::new(context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+        target.trust = FtpsTrust::PinnedLeafSha256(context.pin);
+        target.mlst = true;
+        let result = listing(context, &target, path, None, WALL, false).await.0;
+        out[*label] = json!({
+            "terminal": result["terminal"],
+            "failure_detail": result["failure_detail"],
+            "root_probe": result["root_probe"],
+            "entries": result["entries"],
+            "preliminary": result["transfer"]["preliminary"],
+            "finding": result["qualification"]["finding"],
+            "feat": result["control"]["feat"],
+        });
+    }
+    out
+}
+
+/// One operation against one server, for checking what the server's own
+/// logs record for it (LOCAL_ACCEPTANCE FTPS step 3, measured by the WP11b
+/// review). Env: PRISENA_FTP_HARNESS_SERVER, PRISENA_FTP_SINGLE_MODE
+/// (explicit|implicit), PRISENA_FTP_SINGLE_TRUST (unpinned|pinned).
+#[tokio::test]
+#[ignore = "needs the WP11a container cohort (harness/run.py up)"]
+async fn container_single_operation() {
+    let Some((context, out)) = load() else {
+        eprintln!("skipped: PRISENA_FTP_HARNESS_CONFIG/OUT not set");
+        return;
+    };
+    let server_name = std::env::var("PRISENA_FTP_HARNESS_SERVER").expect("server");
+    let server = context
+        .config
+        .servers
+        .iter()
+        .find(|server| server.name == server_name)
+        .expect("configured server")
+        .clone();
+    let (port, mode) = match std::env::var("PRISENA_FTP_SINGLE_MODE").as_deref() {
+        Ok("implicit") => (server.implicit.expect("implicit port"), FtpsMode::Implicit),
+        _ => (server.explicit, FtpsMode::Explicit),
+    };
+    let recorder = Arc::new(Recorder::default());
+    let mut target = Target::new(&context, LOOPBACK, port, mode);
+    target.trust = match std::env::var("PRISENA_FTP_SINGLE_TRUST").as_deref() {
+        Ok("pinned") => FtpsTrust::PinnedLeafSha256(context.pin),
+        _ => FtpsTrust::Unpinned,
+    };
+    target.reporter = Some(recorder.clone());
+    let mut result = listing(&context, &target, b"/skips", None, WALL, false)
+        .await
+        .0;
+    result["reported"] = recorder.json(&context.pin);
+    std::fs::write(out, serde_json::to_vec_pretty(&result).expect("json")).expect("write result");
 }
 
 #[test]

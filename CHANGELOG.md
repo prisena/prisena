@@ -6,6 +6,87 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add FTPS Connections on the opt-in Storage Browser path (WP11b, ADR-0241).
+  Owner decisions: D7 (credentials only over verified TLS, no downgrade, no
+  plaintext FTP, no anonymous profile), the 2026-10-30 rule that the UI shows
+  each protocol's own facts, and the three SFTP rules accepted on 2026-10-31
+  (#912) that FTPS follows: exponential recovery from the calibration floor
+  capped at 30 minutes, 4 connection attempts per Connection per minute
+  counted before DNS/TCP/TLS, and read-only FTPS rows on the legacy path
+  (every FTPS mutation or command refused as `unsupportedConnectionProtocol`,
+  opening an FTPS Mount as `{"code":"unsupportedProtocol","subject":"ftps"}`).
+  - Settings: local V8 / portable V7 with an `ftps` access (host, port,
+    explicit or implicit TLS mode, user) and Mount variant.
+  - Password: an owner-Window native sheet names server, TLS mode and user,
+    refuses a password holding CR, LF or NUL before the vault, and stores a
+    distinct PFTP v1 envelope.
+  - Trust: a local-only certificate trust record (SHA-256 leaf pin plus the
+    certificate's own display facts) with a trust epoch; trust-epoch
+    rebinding (D4) with a pin check at every acquisition.
+  - Verification: every operation has its own leaf verifier that decides only
+    after the TLS handshake signature verified, so an observation proves the
+    server holds the certificate's key. The control connection's first
+    contact or change stops before `USER`/`PASS` and becomes a native opaque
+    observation; a certificate that does not prove its key or cannot verify a
+    handshake (an X.509 v1 certificate) is refused with nothing to confirm; a
+    data connection that presents another certificate than the verified
+    control certificate makes the endpoint not qualified and is never
+    reported. Before the control certificate is checked, explicit FTPS has sent
+    `AUTH TLS` and the ClientHello, implicit FTPS the ClientHello, and with TLS
+    1.3 possibly a compatibility ChangeCipherSpec; the refusal closes the
+    connection without a guaranteed TLS alert. A first contact reads no
+    password and never asks to unlock the vault.
+  - Certificate text: a bounded display-only reader (no new dependency)
+    renders every server-chosen string as printable ASCII with single
+    interior spaces, `\u{…}` escapes and RFC 4514 escapes in distinguished
+    names; the trust record admits nothing else.
+  - Confirmation sheet: server, mode and fingerprints first, then the
+    certificate's own fields, then the escaped settings text; wrapped values
+    hang at column 17; Return and Escape cancel.
+  - Mounted Root Check: MLST of the path, then one MLSD of a directory (the
+    first batch plus a look-ahead name): directory (server-reported,
+    known-truncated with the server's notice and Prisena's omissions named, or
+    first batch only when the check's own limit stopped a running listing),
+    not a directory with the MLST entry kind, interrupted listing, 550
+    indeterminate, not qualified with the Driver's finding, or refused with
+    one closed cause per sentence.
+  - UI: the Connections form, certificate panel and check result; the
+    Explorer's FTPS label, summary disclosures and FTPS wording for an
+    unverifiable certificate, an unknown cause, the attempt budget, omitted
+    names and NotQualified reasons.
+  - Coordinator recommended defaults pending owner review: leaf pin only
+    (system roots and private CAs deferred to a dependency/policy decision),
+    local-only trust records, per-operation acquisition, the local-only
+    Connection Check, and refusing the user names `anonymous` and `ftp`.
+  - D8 proposals pending owner review: FTPS calibration floors 60/300/600 s,
+    the one-attempt reserve, the check's 20 s, two batch steps and 500 + 1
+    names, two operations per Binding, 256 observations and a 60 s match-hint
+    throttle, the certificate display bounds (64 KiB, 512 bytes, 16 names), a
+    4096-byte password, a 4096-byte and 256-component Mount path, and the
+    trust epoch range.
+  - FTPS Open/Preview/SQL (WP12) and native acceptance remain pending.
+
+- Fix shared Storage Browser and Connections behavior found by the WP11b
+  reviews (S3, HDFS, Local and SFTP benefit too):
+  - The core reports a Pass whose only omissions are the client's (names it
+    cannot represent, lines it cannot parse) as
+    `Partial { UnrepresentableEntries }`, not `ServerTruncation`, which now
+    needs the source's own notice. S3, Local and SFTP report client omissions;
+    HDFS reports none. Scheduling is unchanged.
+  - The shared Connections failure table words every native code these paths
+    return (a stale settings document, portable-settings errors, an
+    unavailable registry and more) and falls back to one generic sentence, so
+    no Connections action shows a raw code. `unsupportedConnectionProtocol` is
+    worded per protocol (SFTP and FTPS need the opt-in Storage Browser; HDFS:
+    the operation is not available for HDFS Connections).
+  - SFTP and FTPS Connection names are also refused when they hold a space
+    other than U+0020 or a default-ignorable code point, and native sheets
+    escape those and any leading, trailing or repeated space; the SFTP and
+    FTPS forms mirror the full native name rule.
+  - The SFTP host-key sheet shares the FTPS sheet's facts view: wrapped values
+    continue right of the value column, and Escape cancels again (it pressed
+    nothing once Cancel took Return).
+
 - Add SFTP Connections on the opt-in Storage Browser path (WP10b, ADR-0240,
   owner D6): local settings V7 / portable V6 with an `sftp` access and Mount
   variant; owner-Window native sheets for a password or an OpenSSH key

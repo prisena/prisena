@@ -342,6 +342,9 @@ export type ConnectionAccessV1 = ({
 } | {
     readonly config: SftpConnectionSettingsV1;
     readonly protocol: "sftp";
+} | {
+    readonly config: FtpsConnectionSettingsV1;
+    readonly protocol: "ftps";
 });
 /**
  * Sanitized current-source availability. Restored records begin unchecked.
@@ -413,6 +416,18 @@ export type ConnectionMutationRequest = ({
     readonly expectedDocumentRevision: number;
     readonly kind: "replaceSftpConnectionAccess";
 } | {
+    readonly config: FtpsConnectionSettingsV1;
+    readonly displayName: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "createFtpsConnection";
+    readonly presentationOrder: number;
+} | {
+    readonly config: FtpsConnectionSettingsV1;
+    readonly connectionId: string;
+    readonly expectedConnectionRevision: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "replaceFtpsConnectionAccess";
+} | {
     readonly addressing: Addressing;
     readonly credentialSource: CredentialSourceRequest;
     readonly displayName: string;
@@ -465,6 +480,18 @@ export type ConnectionMutationRequest = ({
     readonly kind: "updateSftpMountedRoot";
     readonly mountId: string;
     readonly root: SftpMountedRootSettingsV1;
+} | {
+    readonly connectionId: string;
+    readonly displayName: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "createFtpsMountedRoot";
+    readonly root: FtpsMountedRootSettingsV1;
+} | {
+    readonly displayName: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "updateFtpsMountedRoot";
+    readonly mountId: string;
+    readonly root: FtpsMountedRootSettingsV1;
 } | {
     readonly bucket: string;
     readonly connectionId: string;
@@ -1153,6 +1180,98 @@ export type FormatJobTarget = ({
  * via the `definition` "FormatPayloadKind".
  */
 export type FormatPayloadKind = ("json" | "binary");
+/**
+ * The reply of `confirm_ftps_certificate`: the native sheet trusted the observed certificate (a new trust epoch), or the user canceled it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsCertificateConfirmationOutcome".
+ */
+export type FtpsCertificateConfirmationOutcome = ({
+    readonly changed: boolean;
+    readonly documentRevision: number;
+    readonly kind: "confirmed";
+    readonly target: ConnectionMutationTarget;
+} | {
+    readonly kind: "canceled";
+});
+/**
+ * The leaf decisions that stop a connection before `USER`/`PASS`.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsCertificateObservationKind".
+ */
+export type FtpsCertificateObservationKind = ("firstContact" | "changed");
+/**
+ * Why an FTPS Mounted Root Check stopped before it listed the path: one closed reason per wording (WP11b review F4, F5, F9, P2-1).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsCheckRefusalCause".
+ */
+export type FtpsCheckRefusalCause = ("certificateObserved" | "certificateAwaitingReview" | "certificateKeyNotProven" | "certificateUnusable" | "passwordUnavailable" | "vaultLocked" | "signInRefused" | "endpointUnavailable" | "attemptBudget" | "requestRate" | "capacity" | "protocolLimit" | "observationCapacity" | "timedOut" | "connectionChanged" | "requestRefused" | "other");
+/**
+ * How the TLS session starts. Both protect credentials from the first byte that carries them; neither falls back to plaintext.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsModeV1".
+ */
+export type FtpsModeV1 = ("explicit" | "implicit");
+/**
+ * What one FTPS Mounted Root Check observed: an MLST of the Mount path, then (for a directory) one bounded MLSD of its first batch; no file content. FTP answers 550 for a missing and a refused path alike, has no cross-connection object identity, and a string path cannot prove that an intermediate directory is not replaced later.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsMountedRootCheckOutcome".
+ */
+export type FtpsMountedRootCheckOutcome = ({
+    readonly completeness: FtpsRootListingCompleteness;
+    /**
+     * Names listed (not shown, only counted).
+     */
+    readonly entries: number;
+    readonly kind: "directory";
+    /**
+     * Names Prisena cannot represent or lines it cannot read, omitted.
+     */
+    readonly omittedNames: number;
+    /**
+     * The server's completion reply said it truncated the listing.
+     */
+    readonly serverTruncated: boolean;
+} | {
+    readonly entryKind: BrowserEntryKind;
+    readonly kind: "notDirectory";
+} | {
+    /**
+     * Names received in completed batches before the failure.
+     */
+    readonly entries: number;
+    readonly issue: BrowserIssue;
+    readonly kind: "interrupted";
+} | {
+    readonly issue: BrowserIssue;
+    readonly kind: "indeterminate";
+} | {
+    readonly finding: FtpsQualificationFinding;
+    readonly issue: BrowserIssue;
+    readonly kind: "notQualified";
+} | {
+    readonly cause: FtpsCheckRefusalCause;
+    readonly issue: BrowserIssue;
+    readonly kind: "refused";
+});
+/**
+ * Why an FTPS server is not browsable under the v1 policy (ADR-0236): the Driver's own finding, more precise than the Explorer's reason.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsQualificationFinding".
+ */
+export type FtpsQualificationFinding = ("machineListingUnavailable" | "tlsRefused" | "dataProtectionRefused" | "dataCertificateMismatch");
+/**
+ * How much of the Mount's listing an FTPS Mounted Root Check saw. Never more than what the server reported (FTP has no qualified completeness).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsRootListingCompleteness".
+ */
+export type FtpsRootListingCompleteness = ("serverReported" | "knownTruncated" | "firstBatchOnly");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
 /**
  * The native application's latest status of the saved WebView frame policy. This is a runtime observation, never a stored preference or proof of a particular callback or display refresh rate.
@@ -1220,6 +1339,9 @@ export type MountedRootScopeV1 = ({
 } | {
     readonly config: SftpMountedRootSettingsV1;
     readonly protocol: "sftp";
+} | {
+    readonly config: FtpsMountedRootSettingsV1;
+    readonly protocol: "ftps";
 });
 export type NativeHoverAppearance = ("light" | "dark");
 /**
@@ -1838,7 +1960,7 @@ export type RemoteReadOutcome = ("succeeded" | "failed");
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RemoteRootTransport".
  */
-export type RemoteRootTransport = (("httpsSystemTrust" | "httpCleartext") | "sshPinnedHostKey");
+export type RemoteRootTransport = (("httpsSystemTrust" | "httpCleartext") | "sshPinnedHostKey" | "ftpsPinnedCertificate");
 /**
  * One line of the segment. Byte order in the segment: `head`, `planPhase` × 4, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.
  *
@@ -2249,6 +2371,8 @@ export interface WireRoots {
     readonly FormatJobResultEnvelope: FormatJobResultEnvelope;
     readonly FormatJobResultRequest: FormatJobResultRequest;
     readonly FormatQueryRequest: FormatQueryRequest;
+    readonly FtpsCertificateConfirmationOutcome: FtpsCertificateConfirmationOutcome;
+    readonly FtpsMountedRootCheckResponse: FtpsMountedRootCheckResponse;
     readonly LocalOpenSourceCancelRequest: LocalOpenSourceCancelRequest;
     readonly LocalOpenSourceCancelResponse: LocalOpenSourceCancelResponse;
     readonly LocalOpenSourceRequest: LocalOpenSourceRequest;
@@ -2797,6 +2921,18 @@ export interface ConnectionCheckResponse {
 export interface ConnectionProjection {
     readonly access: ConnectionAccessV1;
     readonly availability: ConnectionAvailability;
+    /**
+     * FTPS only: when this process last saw the trusted certificate match.
+     */
+    readonly certificateMatchedAtUnixMs?: number;
+    /**
+     * FTPS only: the latest certificate that stopped a connection before `USER`/`PASS`, awaiting explicit native confirmation or clearing.
+     */
+    readonly certificateObservation?: FtpsCertificateObservationProjection;
+    /**
+     * FTPS only: the natively confirmed end-entity certificate of the current endpoint.
+     */
+    readonly certificateTrust?: FtpsCertificateTrustV1;
     readonly connectionId: string;
     readonly connectionRevision: string;
     readonly credentialBindingId: string;
@@ -3816,6 +3952,74 @@ export interface FormatQueryRequest {
         readonly [k: string]: unknown;
     };
     readonly sessionHandle: string;
+}
+export interface FtpsCertificateFactsV1 {
+    readonly issuer?: string;
+    readonly notAfter?: string;
+    readonly notBefore?: string;
+    readonly subject?: string;
+    /**
+     * @maxItems 16
+     */
+    readonly subjectAlternativeNames: readonly string[];
+    readonly unshownAlternativeNames: number;
+}
+/**
+ * The facts the WebView may show; the reference is opaque and native-minted.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsCertificateObservationProjection".
+ */
+export interface FtpsCertificateObservationProjection {
+    readonly facts: FtpsCertificateFactsV1;
+    readonly fingerprint: string;
+    readonly host: string;
+    readonly kind: FtpsCertificateObservationKind;
+    readonly observationId: string;
+    readonly observedAtUnixMs: number;
+    readonly port: number;
+    /**
+     * The trust epoch of the Binding that observed it (0: nothing trusted).
+     */
+    readonly trustEpoch: number;
+}
+export interface FtpsCertificateTrustV1 {
+    readonly confirmedAtUnixMs: number;
+    readonly facts: FtpsCertificateFactsV1;
+    readonly fingerprint: string;
+    readonly host: string;
+    readonly port: number;
+    readonly trustEpoch: number;
+}
+export interface FtpsConnectionSettingsV1 {
+    readonly host: string;
+    readonly mode: FtpsModeV1;
+    readonly port: number;
+    readonly schemaVersion: number;
+    readonly username: string;
+}
+/**
+ * The reply of `check_ftps_mounted_root` (opt-in Storage Browser only).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsMountedRootCheckResponse".
+ */
+export interface FtpsMountedRootCheckResponse {
+    /**
+     * The literal Mount path the check examined: a result describes only this path, not one the Mount was edited to while it ran.
+     */
+    readonly absolutePath: string;
+    readonly connectionRevision: string;
+    readonly mountId: string;
+    readonly outcome: FtpsMountedRootCheckOutcome;
+    readonly requestId: string;
+    /**
+     * The certificate trust epoch the check's Binding used (0: none trusted).
+     */
+    readonly trustEpoch: number;
+}
+export interface FtpsMountedRootSettingsV1 {
+    readonly absolutePath: string;
 }
 export interface GeneratedOutputV1 {
     readonly byteCount: number;

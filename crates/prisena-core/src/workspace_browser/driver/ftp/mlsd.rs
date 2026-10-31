@@ -201,58 +201,27 @@ pub(crate) fn parse_line(
         counters.malformed_facts += 1;
         return Parsed::Skipped;
     }
-    let mut kind = None;
-    let mut size = None;
-    let mut modified = None;
-    let mut unique = None;
-    let mut bad_value = false;
-    let mut count = 0usize;
-    for fact in facts.split(|byte| *byte == b';') {
-        if fact.is_empty() {
-            continue;
-        }
-        count += 1;
-        if count > limits.mlsd_facts {
+    let facts = match parse_facts(facts, limits) {
+        Ok(facts) => facts,
+        Err(FactsRefusal::TooMany) => {
             counters.too_many_facts += 1;
             return Parsed::Skipped;
         }
-        let Some(equals) = fact.iter().position(|byte| *byte == b'=') else {
-            counters.malformed_facts += 1;
-            return Parsed::Skipped;
-        };
-        let (key, value) = (&fact[..equals], &fact[equals + 1..]);
-        if key.is_empty()
-            || !key
-                .iter()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
-        {
+        Err(FactsRefusal::Malformed) => {
             counters.malformed_facts += 1;
             return Parsed::Skipped;
         }
-        if key.eq_ignore_ascii_case(b"type") {
-            if value.eq_ignore_ascii_case(b"cdir") || value.eq_ignore_ascii_case(b"pdir") {
-                counters.self_references += 1;
-                return Parsed::SelfReference;
-            }
-            kind = Some(entry_kind(value));
-        } else if key.eq_ignore_ascii_case(b"size") {
-            match parse_u64(value) {
-                Some(parsed) => size = Some(parsed),
-                None => bad_value = true,
-            }
-        } else if key.eq_ignore_ascii_case(b"modify") {
-            match parse_modify(value) {
-                Some(parsed) => modified = Some(parsed),
-                None => bad_value = true,
-            }
-        } else if key.eq_ignore_ascii_case(b"unique") {
-            if value.len() <= limits.unique_bytes && !value.is_empty() {
-                unique = Some(value);
-            } else {
-                bad_value = true;
-            }
+    };
+    let kind = match facts.kind {
+        Some(FactKind::SelfReference) => {
+            counters.self_references += 1;
+            return Parsed::SelfReference;
         }
-    }
+        Some(FactKind::Entry(kind)) => Some(kind),
+        None => None,
+    };
+    let (size, modified, unique, bad_value) =
+        (facts.size, facts.modified, facts.unique, facts.bad_value);
     if name == b"." || name == b".." {
         counters.self_references += 1;
         return Parsed::SelfReference;
@@ -301,6 +270,119 @@ pub(crate) fn parse_line(
         modified,
         etag: None,
     })
+}
+
+/// A `type` fact: a listed object, or `cdir`/`pdir`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FactKind {
+    Entry(BrowserEntryKind),
+    SelfReference,
+}
+
+/// The facts of one MLSD or MLST fact line that this client models.
+struct Facts<'a> {
+    kind: Option<FactKind>,
+    size: Option<u64>,
+    modified: Option<BrowserModifiedTime>,
+    unique: Option<&'a [u8]>,
+    bad_value: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FactsRefusal {
+    TooMany,
+    Malformed,
+}
+
+/// Parses `fact=value;` pairs (RFC 3659 §7.1) within the fact bound. A
+/// `type=cdir`/`pdir` fact stops the scan: such a line is never a child.
+fn parse_facts<'a>(facts: &'a [u8], limits: &FtpProtocolLimits) -> Result<Facts<'a>, FactsRefusal> {
+    let mut parsed = Facts {
+        kind: None,
+        size: None,
+        modified: None,
+        unique: None,
+        bad_value: false,
+    };
+    if !facts.is_empty() && facts.last() != Some(&b';') {
+        return Err(FactsRefusal::Malformed);
+    }
+    let mut count = 0usize;
+    for fact in facts.split(|byte| *byte == b';') {
+        if fact.is_empty() {
+            continue;
+        }
+        count += 1;
+        if count > limits.mlsd_facts {
+            return Err(FactsRefusal::TooMany);
+        }
+        let Some(equals) = fact.iter().position(|byte| *byte == b'=') else {
+            return Err(FactsRefusal::Malformed);
+        };
+        let (key, value) = (&fact[..equals], &fact[equals + 1..]);
+        if key.is_empty()
+            || !key
+                .iter()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+        {
+            return Err(FactsRefusal::Malformed);
+        }
+        if key.eq_ignore_ascii_case(b"type") {
+            if value.eq_ignore_ascii_case(b"cdir") || value.eq_ignore_ascii_case(b"pdir") {
+                parsed.kind = Some(FactKind::SelfReference);
+                return Ok(parsed);
+            }
+            parsed.kind = Some(FactKind::Entry(entry_kind(value)));
+        } else if key.eq_ignore_ascii_case(b"size") {
+            match parse_u64(value) {
+                Some(value) => parsed.size = Some(value),
+                None => parsed.bad_value = true,
+            }
+        } else if key.eq_ignore_ascii_case(b"modify") {
+            match parse_modify(value) {
+                Some(value) => parsed.modified = Some(value),
+                None => parsed.bad_value = true,
+            }
+        } else if key.eq_ignore_ascii_case(b"unique") {
+            if value.len() <= limits.unique_bytes && !value.is_empty() {
+                parsed.unique = Some(value);
+            } else {
+                parsed.bad_value = true;
+            }
+        }
+    }
+    Ok(parsed)
+}
+
+/// What an MLST reply's one fact line (RFC 3659 §7.2: a single space, the
+/// facts, a space and the pathname) says the object is, parsed with the
+/// MLSD fact rules: `Some(None)` is a directory (`dir`, or `cdir`/`pdir`
+/// naming the path itself), `Some(Some(kind))` any other type, and `None`
+/// no usable fact line. The pathname is never used: the server may spell
+/// the path its own way, and a string path proves nothing more.
+pub(crate) fn mlst_kind(
+    reply_text: &[u8],
+    limits: &FtpProtocolLimits,
+) -> Option<Option<BrowserEntryKind>> {
+    let line = reply_text
+        .split(|byte| *byte == b'\n')
+        .skip(1)
+        .find(|line| {
+            line.first() == Some(&b' ') && line.get(1).is_some_and(|byte| *byte != b' ')
+        })?;
+    let line = &line[1..];
+    let separator = line.iter().position(|byte| *byte == b' ')?;
+    if separator + 1 >= line.len() {
+        return None;
+    }
+    let facts = parse_facts(&line[..separator], limits).ok()?;
+    match facts.kind {
+        Some(FactKind::SelfReference) | Some(FactKind::Entry(BrowserEntryKind::Directory)) => {
+            Some(None)
+        }
+        Some(FactKind::Entry(kind)) => Some(Some(kind)),
+        None => Some(Some(BrowserEntryKind::Unknown)),
+    }
 }
 
 /// Retained bytes of one entry as handed to the core.

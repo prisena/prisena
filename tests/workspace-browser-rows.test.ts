@@ -5,6 +5,7 @@ import {
   browserOpenFailureKey,
   failureFact,
   flattenStorageBrowser,
+  ftpsFact,
   pausedFact,
   rootKindLabel,
   rootSummaryFacts,
@@ -318,6 +319,113 @@ describe("an SFTP Root's own words (WP10b review F2)", () => {
   });
 });
 
+describe("an FTPS Root's own words (WP11b)", () => {
+  const reasonKey = (fact: ReturnType<typeof pausedFact>) => {
+    const reason = fact.params?.reason;
+    if (reason?.kind !== "message") throw new Error("missing reason");
+    return reason.key;
+  };
+  const rowsOf = (state: BrowserViewStatus, canShowConnections = false) =>
+    flattenStorageBrowser(snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], state)))), 1,
+      { protocol: "ftps", canShowConnections });
+
+  test("a first contact or a pending review reads as a certificate to review, never a changed identity", () => {
+    // Native reports a first contact, an unresolved observation, an unproven
+    // key and an unusable certificate alike as trustChanged (WP11b review
+    // P2-1): the words hold for all four.
+    const fact = ftpsFact(pausedFact("trustChanged", "awaitTrustRepair", undefined, "budgetedWhileActivated"));
+    expect(reasonKey(fact)).toBe("storageBrowser.issue.ftpsCertificateReview");
+    expect(catalog[reasonKey(fact)]).not.toMatch(/changed/);
+    expect(catalog[reasonKey(fact)]).toMatch(/could not be verified; review it in Connections/);
+    expect(fact.detail?.message).toBe("storageBrowser.recovery.ftpsCertificateReview");
+    const reviewing = status({
+      root: { kind: "paused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } },
+    });
+    const [rootFact] = rowsOf(reviewing);
+    expect(rootFact.kind === "note" ? reasonKey(rootFact.fact) : null).toBe("storageBrowser.issue.ftpsCertificateReview");
+    // An SFTP Root keeps its own host-key words.
+    const [sftpRoot] = flattenStorageBrowser(
+      snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], reviewing)))), 1, { protocol: "sftp" },
+    );
+    expect(sftpRoot.kind === "note" ? reasonKey(sftpRoot.fact) : null).toBe("storageBrowser.issue.sftpHostKeyReview");
+  });
+
+  test("an unknown cause names 550's ambiguity among its causes, and a limit names the connection-attempt budget", () => {
+    const unknown = ftpsFact(pausedFact("unknownCause", "budgetedPermissionRecheck", undefined, "budgetedWhileActivated"));
+    expect(reasonKey(unknown)).toBe("storageBrowser.issue.ftpsServerStatus");
+    expect(catalog["storageBrowser.issue.ftpsServerStatus"]).toMatch(/550/);
+    expect(catalog["storageBrowser.issue.ftpsServerStatus"]).toMatch(/the cause is not known/);
+    expect(ftpsFact(pausedFact("limit", "awaitCapacityOrScopeChange", undefined, "budgetedWhileActivated")).detail?.message)
+      .toBe("storageBrowser.recovery.ftpsAttempts");
+    expect(ftpsFact(failureFact({ kind: "refused", refusal: { kind: "unavailable", issue: {
+      code: "limit", recovery: "awaitCapacityOrScopeChange", message: "Limit",
+    } } })).detail?.message).toBe("storageBrowser.recovery.ftpsAttempts");
+    expect(catalog["storageBrowser.recovery.ftpsAttempts"]).toMatch(/4 connection attempts per minute/);
+  });
+
+  test("both v1 NotQualified reasons have FTPS words, paused or standing", () => {
+    for (const [reason, phrase] of [
+      ["machineListingUnavailable", "storageBrowser.issue.ftpsNoMachineListing"],
+      ["tlsListingNotQualified", "storageBrowser.issue.ftpsTlsRefused"],
+    ] as const) {
+      expect(reasonKey(ftpsFact(pausedFact("unsupportedPath", "terminal", reason)))).toBe(phrase);
+      const standing = status({ navigation: { ...status().navigation, qualification: {
+        ...status().navigation.qualification, reason,
+      } } });
+      const note = rowsOf(standing).find((row) => row.kind === "note" && row.fact.message === "storageBrowser.issue.ftpsNotQualified");
+      expect(note?.kind === "note" ? reasonKey(note.fact) : null).toBe(phrase);
+    }
+    expect(catalog["storageBrowser.issue.ftpsNoMachineListing"]).toMatch(/MLSD/);
+    expect(catalog["storageBrowser.issue.ftpsNoMachineListing"]).toMatch(/never parses LIST/);
+    expect(catalog["storageBrowser.issue.ftpsTlsRefused"]).toMatch(/AUTH TLS/);
+    expect(catalog["storageBrowser.issue.ftpsTlsRefused"]).toMatch(/PBSZ\/PROT P/);
+    expect(catalog["storageBrowser.issue.ftpsTlsRefused"]).toMatch(/a data connection presented another certificate/);
+    // Another source keeps the generic qualification sentences.
+    expect(pausedFact("unsupportedPath", "terminal", "tlsListingNotQualified").params?.reason)
+      .toEqual({ kind: "message", key: "storageBrowser.qualification.tlsListingNotQualified" });
+  });
+
+  test("a server truncation notice, an omitted name and a normal end each read as what happened (F2)", () => {
+    // The core ends a server notice as Partial{serverTruncation} and a client
+    // omission as Partial{unrepresentableEntries} (never completed).
+    const truncated = status({ coverage: { ...status().coverage, traversal: {
+      kind: "partial", reason: "serverTruncation", restartRequired: true,
+    } } });
+    expect(rowsOf(truncated).some((row) => row.kind === "note" && row.fact.message === "storageBrowser.issue.ftpsServerTruncated"))
+      .toBe(true);
+    const omitted = status({ coverage: { ...status().coverage, unrepresentableEntries: 1, traversal: {
+      kind: "partial", reason: "unrepresentableEntries", restartRequired: true,
+    } } });
+    const notes = rowsOf(omitted).filter((row) => row.kind === "note").map((row) => row.kind === "note" ? row.fact.message : null);
+    expect(notes).toContain("storageBrowser.issue.ftpsNamesOmitted");
+    expect(notes).toContain("storageBrowser.unrepresentable");
+    expect(notes).not.toContain("storageBrowser.issue.ftpsServerTruncated");
+    const projection = (state: BrowserViewStatus) => snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], state))))
+      .directories.get(STORAGE_BROWSER_ROOT);
+    const fresh = status({ freshness: { ...status().freshness, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" } });
+    expect(rootSummaryFacts(projection(fresh), "ftps").map((fact) => fact.message)).toEqual([
+      "storageBrowser.summary.shown",
+      "storageBrowser.summary.ftpsServerReported",
+      "storageBrowser.summary.ftpsPerOperation",
+      "storageBrowser.summary.ftpsNoIdentity",
+      "storageBrowser.summary.ftpsNoOpen",
+    ]);
+    // A Partial ending claims no completeness in the summary at all.
+    expect(rootSummaryFacts(projection({ ...fresh, coverage: truncated.coverage }), "ftps").map((fact) => fact.message))
+      .not.toContain("storageBrowser.summary.ftpsServerReported");
+    expect(catalog["storageBrowser.summary.ftpsServerReported"]).toMatch(/mirrors what the server last reported/);
+    expect(catalog["storageBrowser.summary.ftpsPerOperation"]).toMatch(/TLS connection/);
+    // An SFTP Root keeps its own summary.
+    expect(rootSummaryFacts(projection(fresh), "sftp").map((fact) => fact.message)).toContain("storageBrowser.summary.sftpPerOperation");
+  });
+
+  test("a locked vault on an FTPS Root offers to show Connections", () => {
+    const locked = status({ root: paused });
+    const actions = rowsOf(locked, true).filter((row) => row.kind === "action").map((row) => row.kind === "action" ? row.action : null);
+    expect(actions).toContain("openConnections");
+  });
+});
+
 describe("protocol and Open are read from the transport (WP10b review)", () => {
   const remote = (transport: RemoteRootFacts["transport"]): RemoteRootFacts => ({
     mountId: "mount-1", connectionId: "connection-1", connectionName: "Archive", connectionRevision: "revision-1", transport,
@@ -328,12 +436,15 @@ describe("protocol and Open are read from the transport (WP10b review)", () => {
     expect(rootKindLabel({ remote: remote("sshPinnedHostKey") })).toBe("explorer.sftp");
     // Another protocol may share remoteDirectory (WP11b's FTP): it is not SFTP.
     expect(storageBrowserProtocol({ remote: remote("httpsSystemTrust") })).toBeUndefined();
+    expect(storageBrowserProtocol({ remote: remote("ftpsPinnedCertificate") })).toBe("ftps");
+    expect(rootKindLabel({ remote: remote("ftpsPinnedCertificate") })).toBe("explorer.ftps");
     expect(rootKindLabel({ remote: remote("httpsSystemTrust") })).toBe("explorer.remote");
     expect(rootKindLabel({ remote: undefined })).toBe("explorer.local");
   });
 
   test("SFTP file rows offer no Open, and the summary says opening is not available yet", () => {
     expect(storageBrowserOpensFiles({ remote: remote("sshPinnedHostKey") })).toBe(false);
+    expect(storageBrowserOpensFiles({ remote: remote("ftpsPinnedCertificate") })).toBe(false);
     expect(storageBrowserOpensFiles({ remote: remote("httpsSystemTrust") })).toBe(true);
     expect(storageBrowserOpensFiles({ remote: undefined })).toBe(true);
     expect(en["storageBrowser.summary.sftpNoOpen"]).toMatch(/not available yet/);

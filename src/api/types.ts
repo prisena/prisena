@@ -44,6 +44,9 @@ export type {
   SftpHostKeyConfirmationOutcome,
   SftpMountedRootCheckOutcome,
   SftpMountedRootCheckResponse,
+  FtpsCertificateConfirmationOutcome,
+  FtpsMountedRootCheckOutcome,
+  FtpsMountedRootCheckResponse,
 } from "../generated/wire/types";
 
 export interface Page<T> {
@@ -134,6 +137,31 @@ export interface SftpHostKeyClearRequest {
 
 /** `check_sftp_mounted_root` arguments. */
 export interface SftpMountedRootCheckRequest {
+  mountId: string;
+  connectionRevision: string;
+  requestId: string;
+}
+
+/**
+ * `confirm_ftps_certificate` arguments (WP11b): only the opaque native
+ * observation reference and the revision it was read at. The certificate,
+ * fingerprint and endpoint come from the native observation, never from
+ * this request.
+ */
+export interface FtpsCertificateConfirmationRequest {
+  expectedDocumentRevision: number;
+  connectionId: string;
+  observationId: string;
+}
+
+/** `clear_ftps_certificate_observation` arguments. */
+export interface FtpsCertificateClearRequest {
+  connectionId: string;
+  observationId: string;
+}
+
+/** `check_ftps_mounted_root` arguments. */
+export interface FtpsMountedRootCheckRequest {
   mountId: string;
   connectionRevision: string;
   requestId: string;

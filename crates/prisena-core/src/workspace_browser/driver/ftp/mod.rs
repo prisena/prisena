@@ -18,11 +18,19 @@
 //! - Cancellation closes the data connection, then ABOR and the NOOP
 //!   sentinel; the control connection is retired, never reused.
 //!
-//! Nothing here is installed in the application. Connection configuration,
-//! vault-static credentials, certificate-trust records and UI are WP11b; the
-//! application qualification axis stays NotQualified until its native
-//! acceptance. Protocol limits are prototype structural ceilings until D8.
+//! WP11b installs it on the opt-in Storage Browser path
+//! (`workspace_browser::application::ftps_source`): Connection
+//! configuration, vault-static credentials, the certificate-trust record and
+//! its observations (`FtpsTrust::Unpinned` for first contact, a
+//! `FtpsCertificateReporter` for every control-connection decision) and UI.
+//! Under ADR-0241's exception for this WP11a Driver, WP11b also gave the
+//! leaf verifier its control and data roles, moved every decision behind
+//! the handshake signature, stopped first contact from acquiring a
+//! credential and added the Mounted Root Check's MLST probe. The application
+//! qualification axis stays NotQualified until its native acceptance.
+//! Protocol limits are prototype structural ceilings until D8.
 
+mod certificate;
 mod control;
 mod evidence;
 mod failure;
@@ -43,6 +51,16 @@ mod harness;
 mod test_pki;
 #[cfg(test)]
 mod tests;
+
+/// The scripted server and digest for the application-layer FTPS tests.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    pub(crate) use super::fake_server::{
+        DataEndMode, FakeServer, PASSWORD, Script, keyless_acceptor, start,
+    };
+    pub(crate) use super::test_pki::{pki, v1_leaf};
+    pub(crate) use super::tls::sha256;
+}
 
 use crate::workspace_browser::contract::{
     BoundedLocator, LocatorLimits, NativeEntry, path_child_locator,
@@ -65,13 +83,17 @@ use crate::workspace_browser::contract::BrowserClock;
 #[cfg(test)]
 #[cfg(test)]
 use crate::workspace_browser::contract::MonotonicBrowserClock;
-use failure::FtpStep;
+pub(crate) use certificate::{
+    CertificateFacts, MAX_ALTERNATIVE_NAME_BYTES, MAX_ALTERNATIVE_NAMES, MAX_NAME_TEXT_BYTES,
+    ObservedCertificate, TRUNCATED, is_safe_certificate_text,
+};
+pub(crate) use failure::{FtpDetail, FtpError, FtpStep};
 pub(crate) use limits::FtpProtocolLimits;
 pub(crate) use operation::FtpOperation;
 #[cfg(test)]
 use operation::FtpOperationFacts;
 pub(crate) use stop::FtpStop;
-pub(crate) use tls::{FtpsTrust, TlsProfile};
+pub(crate) use tls::{CertificateDecision, FtpsCertificateReporter, FtpsTrust, TlsProfile};
 
 use crate::workspace_browser::contract::{
     BindingRevision, BrowserFailure, Capability, CapabilityEpoch, ChangeHints, CompletionRule,
@@ -180,16 +202,28 @@ impl fmt::Debug for FtpCredentials {
 /// implements it over the credential vault; there is no ambient, environment,
 /// profile or anonymous source.
 pub(crate) trait FtpCredentialSource: Send + Sync {
+    /// The user name and password of a pinned (or rooted) operation, read
+    /// before any connection.
     fn acquire(
         &self,
         binding: &BindingRevision,
     ) -> impl Future<Output = Result<FtpCredentials, BrowserFailure>> + Send;
+
+    /// First contact (`FtpsTrust::Unpinned`, WP11b review P2-6): the same
+    /// Binding and trust admission as `acquire`, with no secret read. The
+    /// verifier refuses every control certificate in this mode, so such an
+    /// operation can never sign in; the Driver never calls `acquire` for it.
+    fn admit_first_contact(
+        &self,
+        binding: &BindingRevision,
+    ) -> impl Future<Output = Result<(), BrowserFailure>> + Send;
 }
 
 /// One Slice's vault-static material: move-only, no Clone, Debug or serde.
+/// A first-contact operation holds none.
 pub(crate) struct FtpGrant {
     binding: BindingRevision,
-    credentials: FtpCredentials,
+    credentials: Option<FtpCredentials>,
 }
 
 /// The pre-Slice reservation: one control-plus-data connection permit. It
@@ -221,6 +255,23 @@ pub(crate) enum FtpQualificationFinding {
     TlsRefused,
     /// The server refused `PBSZ 0`/`PROT P` before sign-in.
     DataProtectionRefused,
+    /// A data connection presented another certificate than the one the
+    /// control connection verified against the pin, or could not prove its
+    /// key (WP11b review P1-1). Not a trust change: nothing is reported.
+    DataCertificateMismatch,
+}
+
+/// What the Mounted Root Check's MLST probe found at the Mount path
+/// (WP11b): read from the one fact line with the MLSD fact parser.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RootProbe {
+    /// `type=dir` (or `cdir`/`pdir`): the listing follows.
+    Directory,
+    /// Another type; MLSD is never sent for it.
+    NotDirectory(crate::workspace_browser::wire::BrowserEntryKind),
+    /// The server offered no usable MLST answer (FEAT without MLST, a
+    /// refused or unreadable reply): the listing proceeds as without a probe.
+    Unavailable,
 }
 
 /// Resolves a configured host name off the async runtime. The system
@@ -243,6 +294,13 @@ pub(crate) enum FtpConfigError {
 pub(crate) struct FtpDriverConfig {
     pub endpoint: FtpsEndpoint,
     pub trust: FtpsTrust,
+    /// Receives the control connections' leaf decisions (pinned and
+    /// unpinned modes): WP11b's certificate observations. None reports
+    /// nothing.
+    pub reporter: Option<Arc<dyn FtpsCertificateReporter>>,
+    /// The Mounted Root Check's Driver probes the Mount path with MLST
+    /// before listing it; Browser Drivers never do.
+    pub mlst_root_probe: bool,
     pub binding: BindingRevision,
     /// Initial registry epoch supplied by the core; the Driver never advances it.
     pub capability_epoch: CapabilityEpoch,
@@ -264,6 +322,15 @@ pub(crate) struct Shared {
     endpoint: FtpsEndpoint,
     binding: BindingRevision,
     base_tls: ClientConfig,
+    /// The leaf-pin policy every operation's verifier applies (leaf modes).
+    leaf: Option<tls::LeafPolicy>,
+    /// First contact: operations admit without acquiring any credential.
+    unpinned: bool,
+    mlst_root_probe: bool,
+    /// The last operation's MLST probe result (the check's own Driver).
+    root_probe: Mutex<Option<RootProbe>>,
+    /// The last operation's sanitized failure (the check's own Driver).
+    last_failure: Mutex<Option<FtpError>>,
     tls_profile: TlsProfile,
     limits: FtpProtocolLimits,
     passive: PassivePolicy,
@@ -307,6 +374,20 @@ impl Shared {
             state.finding = finding;
         }
     }
+
+    fn record_failure(&self, error: FtpError) {
+        *self
+            .last_failure
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+    }
+
+    fn record_probe(&self, probe: RootProbe) {
+        *self
+            .root_probe
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(probe);
+    }
 }
 
 pub(crate) struct FtpDriver<C> {
@@ -324,12 +405,19 @@ impl<C: FtpCredentialSource> FtpDriver<C> {
         if config.max_operations == 0 {
             return Err(FtpConfigError::NoOperations);
         }
-        let base_tls = tls::base_config(&config.trust, config.tls).map_err(FtpConfigError::Tls)?;
+        let unpinned = matches!(config.trust, FtpsTrust::Unpinned);
+        let (base_tls, leaf) = tls::base_config(&config.trust, config.tls, config.reporter)
+            .map_err(FtpConfigError::Tls)?;
         Ok(Self {
             shared: Arc::new(Shared {
                 endpoint: config.endpoint,
                 binding: config.binding,
                 base_tls,
+                leaf,
+                unpinned,
+                mlst_root_probe: config.mlst_root_probe,
+                root_probe: Mutex::new(None),
+                last_failure: Mutex::new(None),
                 tls_profile: config.tls,
                 limits: config.limits,
                 passive: config.passive,
@@ -357,6 +445,25 @@ impl<C: FtpCredentialSource> FtpDriver<C> {
 
     pub(crate) fn qualification_finding(&self) -> Option<FtpQualificationFinding> {
         self.shared.capability().finding
+    }
+
+    /// The last operation's sanitized failure: codes, steps and reply codes
+    /// only. Read by the Mounted Root Check, whose Driver runs one operation.
+    pub(crate) fn last_failure(&self) -> Option<FtpError> {
+        *self
+            .shared
+            .last_failure
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The last operation's MLST probe result (`mlst_root_probe` only).
+    pub(crate) fn root_probe(&self) -> Option<RootProbe> {
+        *self
+            .shared
+            .root_probe
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub(crate) fn capability_epoch(&self) -> CapabilityEpoch {
@@ -412,8 +519,9 @@ impl<C: FtpCredentialSource> FtpDriver<C> {
                 CompletionSignal::AuthenticatedTlsCloseAndControlCompletion,
                 qualification(Supported, listing_server),
             ),
-            // MLST probes would be Ambiguous (550 is missing or denied); this
-            // client does not implement them.
+            // Name probes would be Ambiguous (550 is missing or denied); only
+            // the Mounted Root Check's own Driver sends one MLST, outside the
+            // contract's probe path.
             probe: capability(ProbeSupport::None, qualification(Unsupported, Unknown)),
             identity: capability(
                 CrossOperationIdentity::None,
@@ -641,13 +749,21 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
             .ok()
             .and_then(|wall| started_at.0.checked_add(wall))
             .map_or(Tick(u64::MAX), Tick);
+        // First contact reads no secret (WP11b review P2-6): its verifier
+        // refuses every control certificate, so it can never sign in.
         let acquired = {
             let guard = stop::Guard::operation(&stop, clock, deadline);
             let binding = request.binding.clone();
+            let unpinned = self.shared.unpinned;
             guard
                 .run(FtpStep::Credential, Duration::MAX, async {
                     match binding.as_ref() {
-                        Some(binding) => self.credentials.acquire(binding).await,
+                        Some(binding) if unpinned => self
+                            .credentials
+                            .admit_first_contact(binding)
+                            .await
+                            .map(|()| None),
+                        Some(binding) => self.credentials.acquire(binding).await.map(Some),
                         None => Err(BrowserFailure {
                             qualification_reason: None,
                             omissions: Default::default(),
@@ -659,8 +775,9 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
                 .await
         };
         let credentials = match acquired {
-            Ok(Ok(credentials)) if credentials.representable() => credentials,
-            Ok(Ok(_)) => {
+            Ok(Ok(None)) => None,
+            Ok(Ok(Some(credentials))) if credentials.representable() => Some(credentials),
+            Ok(Ok(Some(_))) => {
                 drop(permit);
                 return Err(preparation_failure(
                     &request,
@@ -749,7 +866,11 @@ impl FtpQualificationFinding {
         use crate::workspace_browser::wire::BrowserQualificationReason as R;
         match self {
             Self::MachineListingUnavailable => R::MachineListingUnavailable,
-            Self::TlsRefused | Self::DataProtectionRefused => R::TlsListingNotQualified,
+            // The contract has one TLS reason; the Mounted Root Check tells
+            // these three apart (a separate reason needs a contract change).
+            Self::TlsRefused | Self::DataProtectionRefused | Self::DataCertificateMismatch => {
+                R::TlsListingNotQualified
+            }
         }
     }
 }

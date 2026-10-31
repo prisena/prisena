@@ -6,6 +6,12 @@
 pub mod application_preferences;
 pub mod application_settings;
 pub mod connection_registry;
+/// Native FTPS certificate observations awaiting explicit confirmation (WP11b).
+pub mod ftps_certificate;
+/// Native-only FTPS password envelope; no WebView or acquisition (WP11b).
+pub mod ftps_credential;
+/// Validated, non-secret FTPS settings and certificate trust records (WP11b).
+pub mod ftps_settings;
 /// Original in-process HDFS resource and spending ownership; no IO authority.
 pub mod hdfs_account;
 /// Native-only HDFS keytab envelope; no WebView or credential acquisition.
@@ -41,6 +47,9 @@ pub mod model {
     pub use prisena_model::{CommandResult, FileStamp, OpenBudgetPolicy};
 }
 
+/// FTPS settings, envelope, certificate trust and acquisition scenarios (WP11b).
+#[cfg(test)]
+mod ftps_settings_migration_tests;
 /// Pure non-secret persistence/restore/portable migration scenarios.
 #[cfg(test)]
 mod hdfs_settings_migration_tests;
