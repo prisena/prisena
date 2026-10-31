@@ -426,7 +426,7 @@ impl S3DiscoveryClient {
         connect_timeout: Duration,
     ) -> Result<Self, RemoteDiscoveryError> {
         lease.authorize_request().map_err(map_lease_error)?;
-        // D8 proposal, pending owner review: keep the WP5 one-connection
+        // D8 value adopted 2026-10-31, revisable by measurement: keep the WP5 one-connection
         // keep-alive baseline as one idle socket, paid by the Browser Root.
         // Active requests keep their separate finite-operation reservations.
         let http = build_http_with_idle_limit(

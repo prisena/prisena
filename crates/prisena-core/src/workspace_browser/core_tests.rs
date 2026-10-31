@@ -5824,6 +5824,48 @@ impl NamespaceOperation for RejectedDeliveryOperation {
         self.inner.finish(r).await
     }
 }
+/// WP-P regression: the application pump polls on notification, with only
+/// a slow fallback timer. Every runner message must wake it after the message
+/// is enqueued, so a first observation completes on wakes alone; before, a
+/// Driver-side notification could precede the enqueue and the handoff then
+/// waited for the timer (S3 first windows of 125 ms or 225 ms).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runner_messages_wake_the_pump_only_after_enqueue() {
+    let driver = fake(false);
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.set_wake(wake.clone());
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    browser.poll().unwrap();
+    let mut wakes = 0;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let (projection, reconcile, _) = browser.view(&owner(1), &view).unwrap();
+            if projection.rows.len() == 3
+                && matches!(
+                    reconcile.coverage.traversal,
+                    BrowserTraversal::CompletedTraversal { .. }
+                )
+            {
+                break;
+            }
+            wake.notified().await;
+            wakes += 1;
+            browser.poll().unwrap();
+        }
+    })
+    .await
+    .expect("every runner handoff wakes the pump after its message is enqueued");
+    assert!(wakes > 0);
+}
+
 async fn pump_review<D: NamespaceDriver + 'static>(b: &mut StorageBrowser<D>, count: usize) {
     for _ in 0..count {
         b.poll().unwrap();

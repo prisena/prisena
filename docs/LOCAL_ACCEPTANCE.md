@@ -745,7 +745,7 @@ of `PRISENA_STORAGE_BROWSER_LEGACY` (even `0`) forces legacy and overrides opt-i
 A WebView flag cannot change this choice. Keep legacy until parity and owner
 native acceptance; deletion is an independent PR. Record the exact commit,
 build selection, App/Worker pair and macOS version. BrowserPolicy numbers
-remain D8 proposals pending owner review.
+are D8 values adopted under the owner's delegated authorization (2026-10-31), revisable by measurement.
 
 1. In each mode, select the same disposable Local folder with 10,000 files,
    nested directories, long/non-ASCII names and a symlink. For a recognized
@@ -768,9 +768,9 @@ remain D8 proposals pending owner review.
    listing. Verify every old document lease is retired, late events cannot
    populate the new document, and command sequence restarts safely. Delay the
    receipt-confirmation command and require zero initial source work/events.
-   Hold more than the proposed 32 unconfirmed leases in one Window; another
-   Window must still browse. After the proposed 30-second deadline, old
-   confirmations must fail and payments return (both values pending owner review).
+   Hold more than the adopted 32 unconfirmed leases in one Window; another
+   Window must still browse. After the adopted 30-second deadline, old
+   confirmations must fail and payments return (both D8 values, adopted 2026-10-31).
    Lose both confirmation replies: require a translated failure and Retry,
    followed by release/observe recovery, never permanent Loading. Repeated
    lost observe receipts must meet the policy-derived per-owner lease cap;
@@ -848,7 +848,7 @@ off the native UI thread. These are smoke instructions, not an acceptance record
 **未执行 native 应用验收。** 下列步骤由 owner 在真实 macOS App/Worker 上执行，
 不能以 Rust 测试、进程内 FSEvents 或 Browser Mock 代替。记录 Git commit、
 macOS/硬件、APFS 是否区分大小写、网络卷类型、build selection、App/Worker
-配对、外部修改方式和可见结果。D8 仍是提议值，待 owner 复核。
+配对、外部修改方式和可见结果。D8 数值已按 owner 授权委托采纳（2026-10-31），可由测量修正。
 
 1. **准备与开关（B20/B31）。** 在 `target/wp8-checks/` 建可丢弃的 Local
    fixture：至少 10,001 个普通文件、子目录、大小写名字、NFC/NFD 名字和
@@ -940,10 +940,10 @@ use a disposable general bucket in the selected AWS profile separately.
    stable focus/scroll/keyboard access, and honest partial/range coverage.
    Record server LIST counts with one and then multiple interested windows.
    Expect a fair window-scaled sweep: background uses at most three of the
-   four proposed Binding acquisition slots per minute, so more windows take
+   four adopted Binding acquisition slots per minute, so more windows take
    multiple quota turns. Delayed windows retain queue age; explicit mounted
    Next remains usable after a full background turn. Repeat with 6–8 windows;
-   do not infer a freshness SLA from the proposed 30/60/120 s cadence.
+   do not infer a freshness SLA from the adopted 30/60/120 s cadence.
    Browse forward, allow a background refresh, then advance past the cached
    native page; require the original forward traversal to continue rather than
    restarting the directory or substituting the refresh token (B16/B20).
@@ -975,7 +975,7 @@ use a disposable general bucket in the selected AWS profile separately.
    usable. Restore the endpoint without emitting a recovery notification and
    verify one eligible recovery probe followed by normal scheduling. Test
    `Retry-After: 1`, a valid future HTTP date, an invalid header and a value
-   exceeding the proposed 60 s cap. Server timestamps must show bounded waits;
+   exceeding the adopted 60 s cap. Server timestamps must show bounded waits;
    neither the header nor retries may extend the Slice. Revoke/close during a
    retry wait and require no further attempt. Return 403 then restore permission
    without notification: the independent low-frequency recheck can recover.
@@ -990,7 +990,7 @@ use a disposable general bucket in the selected AWS profile separately.
    or appear as an empty qualified directory (B16).
 
 Record failures and service/profile limitations separately from completed
-checks. D8 values remain “提议值，待 owner 复核”; owner native B20 and S3 service
+checks. D8 values are “已按 owner 授权委托采纳（2026-10-31），可由测量修正”; owner native B20 and S3 service
 qualification remain pending until this workflow is actually executed.
 
 ## SFTP Connections WP10b — owner smoke pending
@@ -1064,7 +1064,7 @@ Expected results below are the sentences the app shows (English catalog).
    says "each refresh signs in again · same-name replacements are not detected
    · opening files is not available yet". Expand folders, page a large
    directory, change names on the server and watch the budgeted refresh (no
-   faster than the proposed 60 s visible cadence). File rows offer no Open (no
+   faster than the adopted 60 s visible cadence). File rows offer no Open (no
    Enter, double-click or menu item).
 6. **Connection-attempt budget (owner-accepted).** Count connection attempts
    in the server log: at most 4 per Connection per minute, first contacts,
@@ -1116,7 +1116,7 @@ Expected results below are the sentences the app shows (English catalog).
 
 Record failures and server limitations separately. The backoff, the
 connection-attempt budget and the read-only legacy rows are owner-accepted
-(2026-10-31, #912); the other D8 values remain “提议值，待 owner 复核”. Native
+(2026-10-31, #912); the other D8 values are “已按 owner 授权委托采纳（2026-10-31），可由测量修正”. Native
 SFTP acceptance remains pending until this workflow is actually executed.
 
 ## FTPS Connections WP11b — owner smoke pending
@@ -1257,7 +1257,7 @@ Expected results below are the sentences the app shows (English catalog).
    and "opening files is not available yet". Add a name through the fixture
    volume (`docker run --rm -v prisena-ftp-spike-fixtures:/srv/ftp alpine:3.24
    touch /srv/ftp/skips/added.csv`) and watch it appear at a budgeted refresh,
-   no faster than the proposed 60 s visible cadence. File rows offer no Open
+   no faster than the adopted 60 s visible cadence. File rows offer no Open
    (no Enter, double-click or menu item). Open the Pure-FTPd port 2122
    `/n100k` on a new Connection: after its first contact and confirmation the
    listing ends with "Showing {count} items. The server said it truncated this
@@ -1343,10 +1343,10 @@ Expected results below are the sentences the app shows (English catalog).
 
 Record failures and server limitations separately. Backoff, the
 connection-attempt budget and the read-only legacy rows follow the SFTP rules
-the owner accepted on 2026-10-31 (#912). Coordinator recommended defaults
-pending owner review: leaf-pin-only trust, local-only trust records,
+the owner accepted on 2026-10-31 (#912). Coordinator recommended defaults,
+adopted under the owner's delegated authorization (2026-10-31), revisable by measurement: leaf-pin-only trust, local-only trust records,
 per-operation acquisition, the local-only Connection Check and refusing the
-user names `anonymous` and `ftp`. D8 proposals, “提议值，待 owner 复核”: the
+user names `anonymous` and `ftp`. D8 values, “已按 owner 授权委托采纳（2026-10-31），可由测量修正”: the
 calibration floors (60/300/600 s), the one-attempt reserve, the check's 20 s,
 two batch steps and 500 + 1 names, two operations per Binding, 256
 observations and the 60 s match-hint throttle, the certificate display bounds

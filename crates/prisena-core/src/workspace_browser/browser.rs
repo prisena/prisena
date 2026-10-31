@@ -138,6 +138,8 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     pub total_cost: WorkCost,
     recognition_rules: [u8; 32],
     hint_flush_pending: bool,
+    /// The installed pump's wake, notified by each runner after enqueueing.
+    wake: Option<Arc<tokio::sync::Notify>>,
 }
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     pub fn new(
@@ -170,7 +172,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             total_cost: WorkCost::default(),
             recognition_rules: [0; 32],
             hint_flush_pending: false,
+            wake: None,
         })
+    }
+    /// A pump that polls on notification: runners notify it only after their
+    /// message is in the channel, so no handoff waits for a fallback timer.
+    pub fn set_wake(&mut self, wake: Arc<tokio::sync::Notify>) {
+        self.wake = Some(wake);
     }
     pub fn driver(&self) -> &D {
         &self.driver
@@ -2083,6 +2091,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     previous_payment: pending.previous_payment,
                     payment,
                     reaper: self.reaper.clone(),
+                    wake: self.wake.clone(),
                 }
                 .spawn(),
             );

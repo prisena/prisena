@@ -10,7 +10,7 @@ use super::usage::Usage;
 use super::*;
 use std::time::Instant;
 
-const PROBE_LIMIT: Duration = Duration::from_secs(10);
+const PROBE_LIMIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy)]
 struct Scenario {
@@ -63,6 +63,16 @@ const SCENARIOS: &[Scenario] = &[
         probes: 40,
         resident: true,
     },
+    // Beyond the 10,000-entry Local scan ceiling: a new name in hash order
+    // may lie past every bounded scan/probe, in either path.
+    Scenario {
+        name: "quiet-20k",
+        base: 20_000,
+        load: "none",
+        rate: 0,
+        probes: 10,
+        resident: true,
+    },
 ];
 
 /// The separate writer process: `modify` rewrites 20 files in the observed
@@ -81,7 +91,7 @@ pub(super) async fn load_child() -> Value {
         let started = Instant::now();
         let mut ops: u64 = 0;
         loop {
-            if ops % 50 == 0 && stop.exists() {
+            if ops.is_multiple_of(50) && stop.exists() {
                 break;
             }
             match kind.as_str() {
@@ -93,7 +103,7 @@ pub(super) async fn load_child() -> Value {
                     let path = directory
                         .join("busy")
                         .join(format!("tmp-{}", (ops / 2) % 64));
-                    if ops % 2 == 0 {
+                    if ops.is_multiple_of(2) {
                         std::fs::write(path, b"x").unwrap();
                     } else {
                         let _ = std::fs::remove_file(path);
@@ -114,6 +124,7 @@ pub(super) async fn load_child() -> Value {
 }
 
 fn resident(client: &Client, view: &BrowserViewRef, name: &str) -> bool {
+    let view = &client.current(view);
     let state = client.browser.state.lock().unwrap();
     let Some(Engine::Local(browser)) = state.engine.as_ref() else {
         return false;
@@ -165,15 +176,18 @@ async fn scenario(scenario: Scenario, run: usize) -> Value {
     let view = client.observe_root(rows);
     browser.start();
     let tracked = client
-        .wait(&view, Duration::from_secs(60), |f| {
+        .wait(&view, Duration::from_secs(30), |f| {
             f.status.as_ref().is_some_and(|s| {
                 s.freshness.state == BrowserFreshnessState::Observed
                     && s.navigation.qualification.reason.is_none()
             })
         })
         .await;
+    // A directory beyond the scan ceiling may stay coverage-limited; it still
+    // needs a real stream for its probes to mean anything.
     assert!(
-        tracked.is_some() && watching(&client),
+        (tracked.is_some() || scenario.base > baseline::LOCAL_SCANNED_PER_DIRECTORY)
+            && watching(&client),
         "real FSEvents tracking"
     );
     let writer = (scenario.load != "none").then(|| {
@@ -244,7 +258,8 @@ async fn scenario(scenario: Scenario, run: usize) -> Value {
         "probes": scenario.probes, "misses": misses, "latency_ms": stats(&latencies),
         "samples_ms": latencies, "events_during_probes": events,
         "process_during_probes": after.since(&before, seconds),
-        "watching_after": still_watching, "detection": if scenario.resident {"resident"} else {"window"}})
+        "watching_after": still_watching, "tracked": tracked.is_some(),
+        "detection": if scenario.resident {"resident"} else {"window"}})
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

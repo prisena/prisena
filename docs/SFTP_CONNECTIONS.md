@@ -37,8 +37,9 @@ scripted transport, and the Browser Mock's SFTP preview
 (`?storageBrowser=mock`) renders the forms and trust panel without native
 sheets, vault or SSH. None of it is native application acceptance, which
 [Local acceptance](LOCAL_ACCEPTANCE.md#sftp-connections-wp10b--owner-smoke-pending)
-lists for the owner. Proposed numbers are marked as D8 proposals pending owner
-review; the three rulings the owner accepted on 2026-10-31 (recovery backoff,
+lists for the owner. Numbers marked D8 values, and the recommended defaults, are
+adopted under the owner's delegated authorization (2026-10-31), revisable by measurement (“已按 owner 授权委托采纳（2026-10-31），可由测量修正”, [WP-P](research/storage-browser-performance-20261031.md));
+the three rulings the owner accepted on 2026-10-31 (recovery backoff,
 the connection-attempt budget and the read-only legacy path) are marked
 owner-accepted.
 
@@ -98,7 +99,7 @@ presenter chooses none of these facts:
   completion.
 - **OpenSSH private key:** a confirmation sheet, then a same-owner file picker.
   The selected file is read once, off the main thread, through the Host's
-  no-follow standalone-file policy: a regular file of 64 B (D8 proposal) to
+  no-follow standalone-file policy: a regular file of 64 B (D8 value) to
   16 KiB (the Driver's key-text limit) whose
   device, inode, mode, owner, link count, size and times are unchanged before,
   during and after the bounded read (growth is refused without buffering an
@@ -126,7 +127,7 @@ A trust record is part of the local Connection record (`hostKeyTrust`): the
 endpoint host and port, the key algorithm, the SHA-256 pin, the **trust epoch**
 (1 to 2^53−1) and when it was confirmed. It is local only: portable settings
 have no trust field, export omits it and import never creates one, so another
-Mac confirms the key again (recommended default, owner may change). An access
+Mac confirms the key again (recommended default, adopted 2026-10-31). An access
 edit to the same host and port keeps the trusted key and epoch; another host
 or port starts untrusted.
 
@@ -142,7 +143,7 @@ only for the Connection's current Binding (Revision, Binding and trust epoch):
   it; no later match, first contact or stale report replaces it.
 - Deleting a Connection, editing its access, importing or resetting settings
   drops its observation and match time with the Binding they belonged to.
-- At capacity (256 Connections, D8 proposal) a new observation evicts a first
+- At capacity (256 Connections, D8 value) a new observation evicts a first
   contact of another Connection, never a changed key or a certificate; when
   only those remain, the new acquisition is refused before connecting as a
   limit (`ResourceCapacity`).
@@ -150,7 +151,7 @@ only for the Connection's current Binding (Revision, Binding and trust epoch):
 When the current trusted key matches, the store keeps the time per Connection
 and trust epoch, so an access edit to the same endpoint keeps the panel's
 **Last match**. The first match of an epoch, and then at most one match a
-minute per Connection (60 s, D8 proposal), emits the registry-changed hint
+minute per Connection (60 s, D8 value), emits the registry-changed hint
 without blocking the Driver; a match in between still updates the time the
 next projection shows. The registry projection shows an observation only
 while it belongs to the Connection's current Revision, endpoint and trust
@@ -208,7 +209,7 @@ says the host key is checked before sign-in, not that one is already
 confirmed. The mount is memory-only: no connection, vault read or
 client; the explicit open gesture may only unlock the vault. Each finite
 operation then acquires its own material from the original Binding
-(recommended default, owner may change) and makes one SSH connection, so no
+(recommended default, adopted 2026-10-31) and makes one SSH connection, so no
 secret is kept for the Mount's lifetime. Consequently, while the vault is
 locked, every new SFTP operation — gestures included — pauses or is refused as
 `CredentialUnavailable`. The Explorer then says to unlock the credential vault
@@ -226,7 +227,7 @@ Every acquisition rechecks the live registry: a changed Revision, Mount path
 or trust epoch fences the Root into Rebinding. SFTP v3 cannot continue a
 listing across connections, so every calibration is a new finite operation
 with a new connection and a RestartOnly pass. Calibration is
-`BudgetedWhileActivated` with SFTP floors (D8 proposals pending owner review):
+`BudgetedWhileActivated` with SFTP floors (D8 values, adopted 2026-10-31):
 visible and foreground 60 s, expanded 300 s, other interests 600 s.
 
 **Recovery backoff (owner-accepted 2026-10-31, #912).** After the n-th
@@ -269,7 +270,7 @@ file byte is read.
 ## Checks
 
 **Check Connection** for SFTP is local only (`localConstructionOnly`; an
-implementer choice pending owner review, with the remote proof left to Check
+implementer choice adopted as a recommended default on 2026-10-31, with the remote proof left to Check
 Path): it decodes the exact PSSH envelope for the configured method and admits
 a key's header. It makes no network connection and proves nothing about the
 server; its notice says it checked this Mac only and points to Check Path.
@@ -279,7 +280,7 @@ budgeted Driver operation through the core's launch, authority and settlement
 machinery, outside any Window. Below `/` it is one LSTAT of the mount path in
 its parent (a `PathResolvable` probe); for `/`, which has no parent, it is one
 OPENDIR and one READDIR batch. It reads no file content, is capped at 20 s and
-one batch (D8 proposal) and counts one connection attempt like any SFTP
+one batch (D8 value) and counts one connection attempt like any SFTP
 operation. Its reply echoes the Mount's literal path. Results:
 
 | Outcome | Meaning |

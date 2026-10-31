@@ -133,6 +133,15 @@ pub(crate) struct Launch<D: NamespaceDriver> {
     pub previous_payment: Option<Reservation>,
     pub payment: Reservation,
     pub reaper: Reaper,
+    /// The installed pump's wake. Notified only after a message is in the
+    /// channel: a Driver-side notification can precede the enqueue, and a
+    /// pump turn in between would then wait for its fallback timer (WP-P).
+    pub wake: Option<Arc<tokio::sync::Notify>>,
+}
+fn woken(wake: &Option<Arc<tokio::sync::Notify>>) {
+    if let Some(wake) = wake {
+        wake.notify_one();
+    }
 }
 impl<D: NamespaceDriver + 'static> Launch<D> {
     pub fn spawn(self) -> Running<D> {
@@ -269,7 +278,9 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                 if let Some(retained) = error.retained.as_ref() {
                     let _live = retained.live_resources();
                 }
-                if let Err(error) = sender.send(Message::PreparationFailed(error)).await {
+                let sent = sender.send(Message::PreparationFailed(error)).await;
+                woken(&self.wake);
+                if let Err(error) = sent {
                     retain_message(
                         error.0,
                         self.payment.clone(),
@@ -291,6 +302,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         {
             signal_stop(&stop, &reason, StopReason::OwnerReleased);
         }
+        woken(&self.wake);
         let _previous_payment = self.previous_payment;
         let mut batches = 0u64;
         let mut entries = 0u64;
@@ -377,6 +389,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             };
             if let Ok(permit) = permit {
                 permit.send(Message::Step { step, resume });
+                woken(&self.wake);
                 let resumed = if bounded_handoff {
                     match tokio::time::timeout_at(idle, wait).await {
                         Ok(result) => result,
@@ -420,6 +433,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
                             reason: BrowserLimitReason::Entries,
                         })
                         .await;
+                    woken(&self.wake);
                 }
                 break finish;
             }
@@ -428,13 +442,14 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         // an earlier capacity/deadline pause.
         let finish = finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()));
         let settlement = operation.finish(finish.clone()).await;
-        if let Err(error) = sender
+        let sent = sender
             .send(Message::Finished {
                 result: settlement,
                 reason: finish,
             })
-            .await
-        {
+            .await;
+        woken(&self.wake);
+        if let Err(error) = sent {
             retain_message(
                 error.0,
                 self.payment.clone(),
@@ -449,7 +464,9 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         error: Box<PreparationFailure>,
         sender: mpsc::Sender<Message<D::Continuation>>,
     ) {
-        if let Err(error) = sender.send(Message::PreparationFailed(error)).await {
+        let sent = sender.send(Message::PreparationFailed(error)).await;
+        woken(&self.wake);
+        if let Err(error) = sent {
             retain_message(
                 error.0,
                 self.payment,

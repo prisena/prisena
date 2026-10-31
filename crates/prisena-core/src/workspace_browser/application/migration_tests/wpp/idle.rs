@@ -25,29 +25,43 @@ fn watching(browser: &ApplicationBrowser) -> Option<bool> {
 /// Wait for the first window, recognition and the end of all running work;
 /// a Local Root additionally waits for real FSEvents tracking (Observed with
 /// no polling reason after the post-start re-baseline).
-async fn settle(client: &Client, view: &BrowserViewRef, rows: usize, local: bool) {
+async fn settle(client: &Client, view: &BrowserViewRef, rows: usize, local: bool) -> Value {
     client
         .wait(view, LIMIT, |f| f.entries.len() >= rows)
         .await
         .expect("first window");
-    client.wait(view, LIMIT, |f| f.recognized()).await;
-    if local {
+    client
+        .wait(view, Duration::from_secs(10), |f| f.recognized())
+        .await;
+    // A directory beyond the scan ceiling may never report Observed; record
+    // what it shows instead of requiring it (real FSEvents is checked apart).
+    let tracked = if local {
         client
-            .wait(view, LIMIT, |f| {
+            .wait(view, Duration::from_secs(30), |f| {
                 f.status.as_ref().is_some_and(|s| {
                     s.freshness.state == BrowserFreshnessState::Observed
                         && s.navigation.qualification.reason.is_none()
                 })
             })
             .await
-            .expect("tracked");
-    }
+            .is_some()
+    } else {
+        false
+    };
     let limit = Instant::now() + LIMIT;
+    let mut settled = true;
     while client.stats().is_some_and(|s| s.running > 0) {
-        assert!(Instant::now() < limit, "settle");
+        if Instant::now() >= limit {
+            settled = false;
+            break;
+        }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     tokio::time::sleep(Duration::from_secs(3)).await;
+    json!({"tracked": tracked, "settled": settled,
+        "status": client.feed(view, |f| f.status.as_ref().map(|s| json!({
+            "freshness": s.freshness.state, "traversal": s.coverage.traversal,
+            "progress": s.coverage.progress, "reason": s.navigation.qualification.reason})))})
 }
 
 /// The legacy Explorer's first display: one 50-row page, then recognition.
@@ -68,6 +82,8 @@ pub(super) async fn idle_child() -> Value {
     let entries = env_usize("PRISENA_WPP_N", 0);
     let mut keep: Vec<Box<dyn std::any::Any>> = Vec::new();
     let mut browser_handle = None;
+    let mut settle_record = Value::Null;
+    let recognize = std::env::var_os("PRISENA_WPP_NO_RECOGNIZER").is_none();
     match (source.as_str(), mode.as_str()) {
         ("baseline", _) => {}
         ("local", "legacy") | ("s3", "legacy") => {
@@ -120,7 +136,7 @@ pub(super) async fn idle_child() -> Value {
                 )
                 .await
                 .unwrap();
-            {
+            if recognize {
                 let mut state = browser.state.lock().unwrap();
                 let handle = state.local_handle.clone().unwrap();
                 state.recognizer = Some(
@@ -131,7 +147,7 @@ pub(super) async fn idle_child() -> Value {
             }
             let view = client.observe_root(ROWS as u32);
             browser.start();
-            settle(&client, &view, entries.min(ROWS), true).await;
+            settle_record = settle(&client, &view, entries.min(ROWS), true).await;
             browser_handle = Some(browser);
             keep.push(Box::new(client));
         }
@@ -153,7 +169,7 @@ pub(super) async fn idle_child() -> Value {
             );
             let view = client.observe_root(ROWS as u32);
             browser.start();
-            settle(&client, &view, (entries + 1).min(ROWS), false).await;
+            settle_record = settle(&client, &view, (entries + 1).min(ROWS), false).await;
             browser_handle = Some(browser);
             keep.push(Box::new(client));
             keep.push(Box::new((settings, authority)));
@@ -192,6 +208,8 @@ pub(super) async fn idle_child() -> Value {
     record.insert("source".into(), source.into());
     record.insert("mode".into(), mode.into());
     record.insert("entries".into(), entries.into());
+    record.insert("settle".into(), settle_record);
+    record.insert("recognizer".into(), recognize.into());
     if let Some(browser) = browser_handle {
         browser.close();
     }

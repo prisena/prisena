@@ -160,24 +160,29 @@ async fn observe_sequence(
         "rows".into(),
         client.feed(&view, |f| f.entries.len()).into(),
     );
+    // Recognition of the first window and the bounded first Pass run
+    // concurrently; time each from the first window, as the user sees them.
     let step = Step::start("recognize");
-    let recognized = client.wait(&view, LIMIT, |f| f.recognized()).await;
-    record.insert(
-        "recognize_ms".into(),
-        recognized.map_or(Value::Null, |_| step.end(steps).into()),
-    );
-    // Settle: the bounded first Pass (Local scan ceiling) or no running work,
-    // judged on the core's own coverage; delivery is recorded separately.
-    let step = Step::start("settle");
-    let limit = Instant::now() + LIMIT;
+    let window_at = Instant::now();
+    // Bounded: an S3 forward Pass may stay open at its checkpoint.
+    let limit = window_at + Duration::from_secs(15);
+    let (mut recognized_ms, mut scanned_ms) = (None, None);
     let mut settled = true;
     loop {
-        let (_, running) = client.pass(&view);
-        let observed = client
-            .core_coverage(&view)
-            .map_or(0, |c| c.observed_entries);
-        let busy = client.stats().is_some_and(|s| s.running > 0);
-        if scan_target.map_or(!running && !busy, |t| observed >= t && !running && !busy) {
+        if recognized_ms.is_none() && client.feed(&view, |f| f.recognized()) {
+            recognized_ms = Some(milliseconds(window_at));
+        }
+        if scanned_ms.is_none() {
+            let (_, running) = client.pass(&view);
+            let observed = client
+                .core_coverage(&view)
+                .map_or(0, |c| c.observed_entries);
+            let busy = client.stats().is_some_and(|s| s.running > 0);
+            if scan_target.map_or(!running && !busy, |t| observed >= t && !running && !busy) {
+                scanned_ms = Some(milliseconds(window_at));
+            }
+        }
+        if recognized_ms.is_some() && scanned_ms.is_some() {
             break;
         }
         if Instant::now() >= limit {
@@ -186,6 +191,10 @@ async fn observe_sequence(
         }
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
+    step.end(steps);
+    record.insert("recognize_ms".into(), json!(recognized_ms));
+    record.insert("scan_after_first_window_ms".into(), json!(scanned_ms));
+    let step = Step::start("settle");
     record.insert("settled".into(), settled.into());
     record.insert("settle_ms".into(), milliseconds(started).into());
     step.end(steps);
@@ -630,7 +639,7 @@ pub(super) async fn expand_s3_child() -> Value {
 
 fn modes(run: usize) -> [&'static str; 2] {
     // Alternate the order so neither mode always runs on a warmer system.
-    if run % 2 == 0 {
+    if run.is_multiple_of(2) {
         ["legacy", "new"]
     } else {
         ["new", "legacy"]

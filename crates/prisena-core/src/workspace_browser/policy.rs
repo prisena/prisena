@@ -85,11 +85,12 @@ fn decided<T: Copy>(value: &PolicyValue<T>) -> Result<T, BrowserFailure> {
 }
 
 impl Policy {
-    /// Local D8 proposal, pending owner review: coalesce a dirty follow-up for
-    /// 100 ms (the existing application's pump fallback, twice #923's measured
-    /// 50 ms FSEvents setting). Rate/permit limits still fund actual work.
-    /// Periodic calibration keeps CR-1's 5/15/60 s proposal; other sources do
-    /// not inherit this event-driven cadence.
+    /// Local D8 value, adopted under the owner's delegated authorization
+    /// (2026-10-31) and revisable by measurement: coalesce a dirty follow-up
+    /// for 100 ms (the existing application's pump fallback, twice #923's
+    /// measured 50 ms FSEvents setting). Rate/permit limits still fund actual
+    /// work. Periodic calibration keeps CR-1's 5/15/60 s value; other sources
+    /// do not inherit this event-driven cadence.
     pub fn local_dirty_interval(&self) -> Duration {
         self.scheduler
             .foreground_direct
@@ -240,7 +241,7 @@ impl Policy {
             slice.physical_attempts = slice.physical_attempts.min(u64::from(h.attempts));
             slice.source_bytes = slice.source_bytes.min(h.socket_bytes);
             // HDFS has no newly approved handshake sublimit: use its original
-            // aggregate socket allowance, not the generic 1 MiB proposal.
+            // aggregate socket allowance, not the generic 1 MiB value.
             slice.handshake_input_bytes = slice.source_bytes;
             slice.entries = slice.entries.min(h.visible_per_directory as u64);
             slice.retained_bytes = slice
@@ -263,7 +264,8 @@ impl Policy {
     }
 
     /// SFTP recovery after `failures` consecutive failed operations (WP10b
-    /// review; D8 proposal pending owner review): exponential from the
+    /// review; D8 value adopted under the owner's delegated authorization on
+    /// 2026-10-31, revisable by measurement): exponential from the
     /// interest's calibration floor, `min(floor × 2^(failures−1), max(floor,
     /// 30 min))`, so a visible directory waits 60, 120, 240 s … up to 30 min;
     /// one success resets it. Every attempt is a new connection and login.
@@ -299,7 +301,8 @@ impl Policy {
     /// it): exponential from the interest's calibration floor,
     /// `min(floor × 2^(failures−1), max(floor, 30 min))`; one success resets
     /// it. Every attempt is a new control connection, TLS handshake and
-    /// sign-in. The floors themselves are D8 proposals.
+    /// sign-in. The floors themselves are D8 values (adopted 2026-10-31 under
+    /// the owner's delegated authorization, revisable by measurement).
     pub fn ftps_recovery_interval(&self, interest: BrowserInterest, failures: u32) -> Duration {
         let floor = self.ftps_calibration_interval(interest);
         let cap = floor.max(ftps::RECOVERY_CAP);
@@ -329,7 +332,8 @@ impl Policy {
 
     /// Fixed lease/control state only. Dynamic rows, baselines and realized
     /// delivery windows grow their original reservation before allocation.
-    /// Proposed 64 KiB floor (pending owner review): bounded root/query/locator
+    /// 64 KiB floor (D8, adopted under the owner's delegated authorization on
+    /// 2026-10-31, revisable by measurement): bounded root/query/locator
     /// copies plus control/native container headers; never a 118 MiB empty lease.
     pub fn lease_bytes(&self) -> Result<u64, BrowserFailure> {
         self.locators
@@ -342,7 +346,8 @@ impl Policy {
     }
 }
 
-/// SFTP v3 (WP10b) — D8 proposals, pending owner review; not measurements.
+/// SFTP v3 (WP10b) — D8 values adopted under the owner's delegated
+/// authorization (2026-10-31), revisable by measurement; not measurements.
 ///
 /// SFTP cannot continue a listing across connections (complete design §6.2):
 /// every calibration is a new finite operation with its own SSH connection
@@ -352,7 +357,7 @@ impl Policy {
 /// that budget on refreshes, so SFTP floors are visible 60 s, expanded
 /// 300 s, other interests 600 s, and a non-gesture launch keeps one login of
 /// the current interval for explicit work. The Slice itself (45 s wall,
-/// entries, bytes, read-ahead) stays the generic D8 proposal, whose SFTP
+/// entries, bytes, read-ahead) stays the generic D8 value, whose SFTP
 /// basis is #928; the Mounted Root Check is capped at 20 s and one batch.
 pub(crate) mod sftp {
     use std::time::Duration;
@@ -367,7 +372,8 @@ pub(crate) mod sftp {
     pub(crate) const ROOT_CHECK_WALL: Duration = Duration::from_secs(20);
 }
 
-/// FTPS (WP11b) — D8 proposals, pending owner review; not measurements.
+/// FTPS (WP11b) — D8 values adopted under the owner's delegated
+/// authorization (2026-10-31), revisable by measurement; not measurements.
 ///
 /// FTP cannot continue a listing across connections (complete design §6.2;
 /// ADR-0236 retires every control connection): every calibration is a new
@@ -376,12 +382,12 @@ pub(crate) mod sftp {
 /// Each connection attempt debits the Binding's shared budget (four per
 /// minute, ADR-0238), which the owner accepted as a connection-attempt budget
 /// for SFTP on 2026-10-31 and FTPS follows. These floors copy the SFTP
-/// proposals (visible 60 s, expanded 300 s, other interests 600 s), a
+/// values (visible 60 s, expanded 300 s, other interests 600 s), a
 /// non-gesture launch keeps one attempt of the current interval for explicit
 /// work, recovery doubles from the floor up to 30 minutes (the accepted SFTP
 /// rule), and the Mounted Root Check is capped at 20 s and one native batch
-/// of names plus one look-ahead name (500 + 1 under the proposal). The
-/// Slice itself (45 s wall, entries, bytes) stays the generic D8 proposal,
+/// of names plus one look-ahead name (500 + 1, adopted). The
+/// Slice itself (45 s wall, entries, bytes) stays the generic D8 value,
 /// whose FTPS basis is #925.
 pub(crate) mod ftps {
     use std::time::Duration;
@@ -426,7 +432,10 @@ pub(crate) fn encoded_size<T: serde::Serialize>(
 }
 
 impl BrowserPolicy {
-    /// CR-1 D8 proposal for the core, pending owner review (ADR-0238).
+    /// CR-1 D8 values for the core (ADR-0238), adopted under the owner's
+    /// delegated authorization on 2026-10-31 and revisable by measurement
+    /// (`docs/research/storage-browser-performance-20261031.md`). The name
+    /// `proposed_v1` is historical; the values themselves are adopted.
     /// Each source Driver derives and validates its own effective limits.
     /// Measurements justify the direction/headroom, not these exact caps or an
     /// RSS guarantee. HDFS remains an original-account sublimit with no new D3
@@ -436,19 +445,19 @@ impl BrowserPolicy {
         let cb = |count, bytes| CountAndBytes { count, bytes };
         // #923: 10k Local entries, 50-row first batch 2.3–3.1 ms, paid peak
         // 650,746 B / 6 FDs. #922: 500 S3 entries serve ten 50-row windows;
-        // parser capacity ~91/17 KB and ~75 KB response body. Proposed headroom,
+        // parser capacity ~91/17 KB and ~75 KB response body. Chosen headroom,
         // not new measurements.
         let projection = ProjectionLimits {
             ui_window: cb(baseline::UI_MAX_ROWS, 4 * MIB),
             native_batch: cb(500, 8 * MIB),
             // Existing Root 20k and Local visible 5k reach is preserved.
-            // Proposed 32 MiB also covers the bounded 765-byte Local name
+            // 32 MiB also covers the bounded 765-byte Local name
             // and its display/hex copies at 5k rows; see the capacity regression.
             resident: cb(baseline::ROOT_ENTRIES, 32 * MIB),
             pinned: cb(MAX_BROWSER_PIN_INTENTS, 4 * MIB),
             directories: cb(baseline::ROOT_CACHED_DIRECTORIES, 256 * 1024),
             cursors: cb(baseline::ROOT_CURSORS, MIB),
-            // Proposed, pending owner review: every baseline row is 88 B +
+            // Adopted 2026-10-31, revisable by measurement: every baseline row is 88 B +
             // its name, smaller than its resident row including native/wire
             // copies. A view is likewise a subset of resident wire values.
             // Thus each allowance follows the 32 MiB resident envelope:
@@ -458,7 +467,7 @@ impl BrowserPolicy {
             acknowledged_baseline_bytes: 32 * MIB,
             pass_baseline_bytes: 32 * MIB,
         };
-        // Existing wire/name and Root locator envelopes; proposed depth and
+        // Existing wire/name and Root locator envelopes; the depth and
         // working-space caps keep growth bounded before allocation (#922).
         let locators = LocatorLimits {
             raw_name_bytes: MAX_BROWSER_RAW_NAME_BYTES,
@@ -473,13 +482,13 @@ impl BrowserPolicy {
             collection_items: 4096,
             decoded_bytes: 8 * MIB,
             native_continuation_bytes: 16 * 1024,
-            // #928 measured read-ahead 4–8; propose the lower concurrency.
+            // #928 measured read-ahead 4–8; the lower concurrency is adopted.
             read_ahead: cb(4, 8 * MIB),
         };
         // #928: 1M SFTP 3.3–7.8 s / ~27 MiB RSS; #925: 1M FTPS
-        // ~2.1 s Pure-FTPd / ~30 s ProFTPD / ~11 MB RSS. Proposed 45 s
+        // ~2.1 s Pure-FTPd / ~30 s ProFTPD / ~11 MB RSS. Adopted 45 s
         // wall and 32 MiB paid ownership headroom, not an RSS bound. 1M/500
-        // gives 2000 batches; 4096 request/attempt caps are proposed headroom.
+        // gives 2000 batches; 4096 request/attempt caps are adopted headroom.
         let slice = SliceLimits {
             logical_requests: 4096,
             physical_attempts: 4096,
@@ -488,12 +497,12 @@ impl BrowserPolicy {
             source_bytes: (64 * MIB) as u64,
             retained_bytes: (32 * MIB) as u64,
             wall: Duration::from_secs(45),
-            // Existing HDFS connect 5 s is a conservative proposed remote cap;
-            // 1 MiB handshake input is proposed headroom, not measured traffic.
+            // Existing HDFS connect 5 s is a conservative adopted remote cap;
+            // 1 MiB handshake input is adopted headroom, not measured traffic.
             connect: Duration::from_secs(5),
             handshake_input_bytes: MIB as u64,
         };
-        // Existing HDFS 5 s cleanup grace; proposed finite protocol/task/byte
+        // Existing HDFS 5 s cleanup grace; adopted finite protocol/task/byte
         // headroom for the #925/#928 owned close/drain workflows.
         let cleanup = CleanupLimits {
             calls: 8,
@@ -501,18 +510,19 @@ impl BrowserPolicy {
             tasks: 4,
             grace: Duration::from_secs(5),
         };
-        // Proposal pending owner review, derived from the existing 500-row
+        // Adopted 2026-10-31 (revisable by measurement), derived from the existing 500-row
         // UI limit: 128 rows/event gives ceil(500/128) = 4 reachable chunks.
         // 64 in-flight slots cover four chunks + Begin/End; two reserved control
         // slots allow Abort + Reset even after Begin. This is arithmetic
         // headroom, not a measured transport throughput or latency result.
         let ipc = IpcLimits {
-            // Coordinator repair proposal; the owner has not approved these values.
+            // Coordinator repair values, adopted under the owner's delegated
+            // authorization on 2026-10-31 and revisable by measurement.
             unconfirmed_per_owner: 32,
             confirmation_timeout: Duration::from_secs(30),
             event: cb(128, MAX_BROWSER_EVENT_BYTES),
             in_flight: cb(64, 16 * MIB),
-            // Proposal pending owner review: this is a row bound, so it
+            // Adopted 2026-10-31: this is a row bound, so it
             // follows the existing maximum 500-row UI window, not 64 events.
             unacknowledged: cb(baseline::UI_MAX_ROWS, 16 * MIB),
             reset_control: cb(2, 64 * 1024),
@@ -522,7 +532,7 @@ impl BrowserPolicy {
             snapshot_chunks: baseline::UI_MAX_ROWS.div_ceil(128),
         };
         // Existing Root directory/pin bounds; these queue caps and TTLs are
-        // proposed bounded scheduling headroom, not benchmark conclusions.
+        // adopted bounded scheduling headroom, not benchmark conclusions.
         let queues = QueueLimits {
             dirty: cb(256, MIB),
             probes: cb(500, 2 * MIB),
@@ -533,7 +543,7 @@ impl BrowserPolicy {
             per_operation: cb(50, MIB),
         };
         // #923: events visible in 49–78 ms with configured FSEvents 50 ms.
-        // Proposed finite batching/flush headroom; latency is selected separately
+        // Adopted finite batching/flush headroom; latency is selected separately
         // by LocalLimits (50 ms), never a promise of a source barrier.
         let change_hints = ChangeHintLimits {
             batch: cb(500, 2 * MIB),
@@ -547,10 +557,10 @@ impl BrowserPolicy {
             permits,
         };
         // #923 six-FD peak; #925 two FTPS sockets; #928 owned SSH tasks.
-        // Multiples below are proposed aggregate/quarantine headroom, not RSS
+        // Multiples below are adopted aggregate/quarantine headroom, not RSS
         // measurements. A stuck endpoint first exhausts its own allowance.
         let quarantine = QuarantineLimits {
-            // Proposed two operation envelopes: 2 * 32 MiB / 8 FD /
+            // Two operation envelopes: 2 * 32 MiB / 8 FD /
             // 2 sockets / 4 tasks / 1 permit; one stuck operation cannot
             // saturate the endpoint merely by reaching its task allowance.
             per_endpoint: live((64 * MIB) as u64, 16, 4, 8, 2),
@@ -562,15 +572,20 @@ impl BrowserPolicy {
             requests_per_interval,
         };
         let scheduler = SchedulerLimits {
-            // Proposed rate/fairness caps; explicit gestures use the same
+            // Adopted rate/fairness caps; explicit gestures use the same
             // bounded admission and WP7 must derive them from native commands.
             foreground_direct: fairness(4, 100, 512),
             visible_directory: fairness(2, 1000, 256),
             expanded_directory: fairness(1, 2000, 128),
             background_calibration: fairness(1, 30_000, 32),
-            background_recognition: fairness(1, 30_000, 16),
+            // WP-P (storage-browser-performance-20261031.md): at 16 per 1 s
+            // window the default 50-row window took 3.2–4.4 s to recognize
+            // (legacy: 2–8 ms) and a 500-row window about 31 s. 256 admits a
+            // 50-row window in one interval and 500 rows in two, still one
+            // permit at a time; per-candidate work stays a few local opens.
+            background_recognition: fairness(1, 30_000, 256),
             rate_interval: Duration::from_secs(1),
-            // Proposed, pending owner review: at most four acquisitions/login
+            // Adopted 2026-10-31, revisable by measurement: at most four acquisitions/login
             // attempts per minute per binding, independent of the 1 s request
             // window. Conservative account-lockout protection, not a benchmark.
             credential_interval: Duration::from_secs(60),
@@ -583,8 +598,9 @@ impl BrowserPolicy {
             credential_acquisitions_per_binding: 4,
         };
         // Prototypes measure foreground passes, not safe polling frequency.
-        // These 5/15/60 s cadences and 5/10 min recovery caps are explicitly
-        // proposals pending owner review. HDFS stays ExplicitAndManualOnly.
+        // These 5/15/60 s cadences and 5/10 min recovery caps are adopted under
+        // the owner's delegated authorization (2026-10-31), revisable by
+        // measurement. HDFS stays ExplicitAndManualOnly.
         let calibration = CalibrationLimits {
             visible_interval: Duration::from_secs(5),
             expanded_interval: Duration::from_secs(15),

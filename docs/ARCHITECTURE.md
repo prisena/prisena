@@ -1364,9 +1364,9 @@ library traffic. Late replies use their original RequestOutcome; only extra
 traffic uses cleanup credit. Local non-network close needs no ticket.
 
 `BrowserPolicy::proposed_v1` runs in the core; each source Driver owns conversion
-to its effective limits. Values remain **proposals pending owner review**, based on the recorded Local/S3/SFTP/FTPS measurements and existing
-Root/Local baselines. ADR-0238 records every group and distinguishes measured
-facts from proposed headroom/cadences. UI demand remains default 50 / maximum
+to its effective limits. Values are **adopted under the owner's delegated authorization (2026-10-31), revisable by measurement** (“已按 owner 授权委托采纳（2026-10-31），可由测量修正”), based on the recorded Local/S3/SFTP/FTPS measurements and existing
+Root/Local baselines; the name `proposed_v1` is historical. ADR-0238 records every group and distinguishes measured
+facts from chosen headroom/cadences; [WP-P](research/storage-browser-performance-20261031.md) re-measures them before the default switch. UI demand remains default 50 / maximum
 500. HDFS's original aggregate ceilings and separate D3 gate remain in force.
 
 
@@ -1374,12 +1374,12 @@ Observation leases reserve fixed binding/control state, then grow their original
 payment before retaining projection, Pass baseline, hint/probe and delivery
 state. They have no Pass account. Policy validates hierarchical headroom for
 256 directory leases per owner/Root and two Roots in two Windows. Baseline/ACK/
-staging allowances follow resident bytes (32 MiB proposed); unacknowledged
+staging allowances follow resident bytes (32 MiB adopted); unacknowledged
 count is rows (500), event count is 128, and the 500-row snapshot uses four
 chunks with two independent reset control slots. These calculations preserve
 reach within actual shared byte limits; they are not new measurements.
 Authenticate uses an existing grant only for the registered SFTP/FTPS profiles
-and shares the proposed four-per-minute binding acquisition budget. ManualOnly
+and shares the adopted four-per-minute binding acquisition budget. ManualOnly
 sources require a ForegroundDirect command for discovery/requalification;
 automatic interests read cached projections or stay NotActivated. WP7 supplies
 the native gesture provenance; retaining an interest does not permit polling.
@@ -1456,8 +1456,8 @@ The port retries confirmation transport failure once. A second failure is
 associated with that lease: the controller shows the translated transport
 failure and Retry, retaining its ability to release. Retry releases that lease
 and observes normally. Unconfirmed leases never occupy the process scheduling
-queue. BrowserPolicy proposes a per-owner cap of 32 and a 30-second monotonic
-confirmation deadline (both pending owner review); expiration retires the lease,
+queue. BrowserPolicy sets a per-owner cap of 32 and a 30-second monotonic
+confirmation deadline (both D8 values, adopted 2026-10-31); expiration retires the lease,
 subscription and original payments. Document reload is an additional fence. Native tests hold the confirmation and assert
 zero HTTP requests/events, then release it. A frontend test asserts the lease
 is already installed when confirmation runs.
@@ -1594,7 +1594,7 @@ and direct directory Open have native source-admission seams; a plugin needing
 an additional metadata-file picker is conservatively refused with translated
 UI text. Recognition is a hint, not source authority or native qualification.
 
-D8 numbers remain proposed pending owner review. WP8 enables Local automatic
+D8 numbers are adopted under the owner's delegated authorization (2026-10-31), revisable by measurement. WP8 enables Local automatic
 calibration and WP9 the S3 behavior below, both only on the opt-in path.
 HDFS/SFTP/FTPS application scope is unchanged. Owner native B20
 and the Local/S3 smoke in LOCAL_ACCEPTANCE are pending. Browser Mock and Rust
@@ -1690,7 +1690,7 @@ native application acceptance.
 WP4 implements the macOS `driver/local` adapter. WP7 now installs it through
 the opt-in application adapter above; full UI/Open parity and native acceptance
 remain pending. WP8 now enables automatic calibration on that opt-in path,
-with the measured/proposed D8 limits below. The Driver adds no dependency or
+with the measured/adopted D8 limits below. The Driver adds no dependency or
 wire type. Capability records keep application qualification `NotQualified`
 until native acceptance.
 
@@ -1750,7 +1750,7 @@ reports only a frozen receipt, never coverage or caught-up. It is not a barrier
 for an earlier write: FlushCompleted (including event ID zero) may precede that
 write's event. Root callback paths match component boundaries and preserve exact
 relative spelling; ordinary child changes remain Changed. Latency is an explicit
-Local policy parameter (proposed 50 ms, pending owner review). Stop, invalidate,
+Local policy parameter (50 ms, a D8 value adopted 2026-10-31). Stop, invalidate,
 dispatch fence and release precede context destruction. Non-`MNT_LOCAL` volumes
 declare no hint source and use budgeted calibration. Wake handling and
 periodic calibration are enabled only in the new application path; recursive
@@ -1840,7 +1840,7 @@ Observed means an observation, never an FSEvents barrier or atomic snapshot.
 
 The Local pump compares `mach_continuous_time` (includes suspend) against
 `mach_absolute_time` (excludes suspend). Bracketed reads avoid mistaking ordinary
-scheduling delay for sleep. A new suspended-time offset above the proposed
+scheduling delay for sleep. A new suspended-time offset above the adopted
 100 ms tolerance injects Wake over the bounded observed subtree; the next paid
 calibration revalidates it. This detects wake on the existing application pump,
 not through a WebView timer or a new per-directory timer. Actual machine
@@ -1890,18 +1890,19 @@ Real SMB/AFP/NFS behavior and native application recovery remain owner smoke
 in LOCAL_ACCEPTANCE; Rust synthetic locality/failure tests do not qualify those
 volumes.
 
-#### Local D8 proposals and test-environment measurements
+#### Local D8 values and test-environment measurements
 
-All values below remain **提议值，待 owner 复核 / proposals pending owner review**.
+All values below are **已按 owner 授权委托采纳（2026-10-31），可由测量修正 / adopted under the owner's delegated authorization (2026-10-31), revisable by measurement**
+([WP-P](research/storage-browser-performance-20261031.md)).
 The new source cadence is selected locally; S3/HDFS policy is unchanged.
 
-| Limit | Proposal and basis |
+| Limit | Value and basis |
 | --- | --- |
 | Local scan/probe reach | 10,000 actual inspected entries per traversal/probe; at least 5,000 visible reach, preserving workspace_root's baseline. A retained forward directory stream and read-ahead keep their original FD/byte payment across Slices. |
 | FSEvents latency | Keep the existing 50 ms setting from WP4; the coordinator's real WIP adapter test below measured p95 58.116 ms. The earlier raw flushed-hint timing is a different measurement. |
 | Dirty follow-up | min(100 ms, the existing pump's foreground max wait), coalescing completed batches under background rate/permit limits. Basis: existing 100 ms pump and twice the 50 ms FSEvents setting; the coordinator's WIP adapter measurement below reached p95 58.116 ms. This is a fixture result, not a general SLA. |
-| Periodic fallback | Keep CR-1's proposed visible/expanded/background 5/15/60 s and existing bounded permission/capacity/restart recovery. These are conservative proposals, not measured safe network-volume cadences. |
-| Wake tolerance | 100 ms suspended-clock offset, above paired-read noise and below a normal human sleep cycle; proposed heuristic, with actual sleep/wake acceptance pending. |
+| Periodic fallback | Keep CR-1's adopted visible/expanded/background 5/15/60 s and existing bounded permission/capacity/restart recovery. These are conservative values, not measured safe network-volume cadences. |
+| Wake tolerance | 100 ms suspended-clock offset, above paired-read noise and below a normal human sleep cycle; adopted heuristic, with actual sleep/wake acceptance pending. |
 | Watcher/map reservation | `6 × hint_batch.bytes + binding_bytes + 16 KiB + directories.count × (2 × locator_bytes + 64 × depth + 1024)`; 8 FD / 2 tasks for startup, subscription, handoff and real cleanup. This funds fixed queue/copy/map headroom before allocation; it does not bound CoreServices internal allocations/threads. Existing process/Root limits and LocalBudget remain independently enforced. |
 
 Reproduce from this worktree (all disposable data/logs are under
@@ -1932,7 +1933,7 @@ The pre-CR-3 WIP (`db167ede`) debug test-environment run on macOS 27.0.1
 | 1,000,000 | 6,330,391 B | 55,427,790 B | 10,000 / 35 | 9 |
 
 The retained set was 10,000 rows in each cohort; the test sink held only 50.
-The proposed scan/resident/batch limits constrain growth independently of N;
+The adopted scan/resident/batch limits constrain growth independently of N;
 this test does not promise a complete million-entry listing. All three children
 reported `watching=false`: FSEvents startup was unavailable here, so the numbers
 cover the real Local adapter and budgeted fallback plus attempted watcher
@@ -1992,7 +1993,7 @@ decoded bytes instead of substituting UTF-8 replacement characters.
 
 `S3Driver` accepts decided protocol/locator/page limits, the original directory
 and Binding, a monotonic clock, and an original-account reservation callback.
-The shared v1 policy is a runnable proposal pending owner review. Preparation reserves the entire Slice,
+The shared v1 policy is runnable and adopted under the owner's delegated authorization (2026-10-31), revisable by measurement. Preparation reserves the entire Slice,
 including sparse batches' unused Vec capacity, both copies of range evidence,
 parser working space and correlation copies. A checkpoint separately reserves
 its actual token capacity, last key and scope before copying them; the Slice
@@ -2197,16 +2198,16 @@ retry: without a credential change/explicit action the browser cannot discover
 that authentication has recovered. Edit/rebind and revoke remain independent
 fences; neither vault lock nor natural expiry retroactively revokes a dispatch.
 
-#### S3 D8 proposals and test-environment measurement
+#### S3 D8 values and test-environment measurement
 
-All following operational values are **proposals pending owner review**
-(“提议值，待 owner 复核”). The effective S3 conversion lives in `driver/s3/refresh.rs`,
+All following operational values are **adopted under the owner's delegated authorization (2026-10-31), revisable by measurement**
+(“已按 owner 授权委托采纳（2026-10-31），可由测量修正”). The effective S3 conversion lives in `driver/s3/refresh.rs`,
 not shared BrowserPolicy fields. One LIST / three attempts / 500 native entries
 uses the existing WP5 page/attempt baseline; two handoffs permit Batch + End.
 The visible/expanded/background cadence floors are 30/60/120 seconds, derived
 from the existing four acquisitions per Binding per 60 seconds. Cadence alone
 does not reserve credit: the scheduler enforces background use at most
-`credential_acquisitions_per_binding - 1` (three with the proposal), reserving
+`credential_acquisitions_per_binding - 1` (three with the adopted value), reserving
 one for foreground acquisition/rebinding. A healthy mounted gesture needs no
 new acquisition. Failed preparation with zero actual authentications refunds
 only its original minute/rate interval. Quota waiters wake on available credit
@@ -2459,11 +2460,12 @@ Mount refuses as `{"code":"unsupportedProtocol","subject":"sftp"}`.
   epoch to `registry_configuration`; a new epoch is a configuration change
   (D4).
 - **Budget.** `policy::sftp` holds calibration floors (visible 60 s, expanded
-  300 s, other 600 s; D8 proposals) and the owner-accepted (2026-10-31, #912)
+  300 s, other 600 s; D8 values) and the owner-accepted (2026-10-31, #912)
   exponential recovery `sftp_recovery_interval`: min(floor × 2^(n−1),
   max(floor, 30 min)) after n consecutive failures
   (`Lease::recovery_interval`), reset on success. The one-attempt foreground
-  reserve and the Mounted Root Check's 20 s / one-batch cap are D8 proposals.
+  reserve and the Mounted Root Check's 20 s / one-batch cap are D8 values
+  (adopted 2026-10-31, revisable by measurement).
   `Scheduler::admit_sftp_operation` debits only the request rate at launch;
   `Authority::admit_request` debits each connection attempt at the Driver's
   Authenticate admission, before DNS/TCP/handshake, through
@@ -2546,7 +2548,7 @@ Mount refuses through `remote_roots::ftps_open_gate` as
 - **Source.** `application/ftps_source.rs` installs one `StorageBrowser` over
   `FtpDriver<ApplicationFtpsSource>` per Root (`FreshPerOperation`,
   `BudgetedWhileActivated`, at most two concurrent operations per Binding, a
-  D8 proposal). The Driver is built per Binding with the pin of its trust
+  D8 value). The Driver is built per Binding with the pin of its trust
   epoch (`FtpsTrust::PinnedLeafSha256`) or, before one exists,
   `FtpsTrust::Unpinned`, which refuses every control certificate as
   TrustChanged. A pinned operation calls `ApplicationFtpsSource::acquire`: the
@@ -2572,13 +2574,13 @@ Mount refuses through `remote_roots::ftps_open_gate` as
   trust epoch to `registry_configuration`; a new epoch is a configuration
   change (D4).
 - **Budget.** `policy::ftps` holds calibration floors (visible 60 s, expanded
-  300 s, other 600 s; D8 proposals) and the SFTP recovery rule the owner
+  300 s, other 600 s; D8 values) and the SFTP recovery rule the owner
   accepted on 2026-10-31, `ftps_recovery_interval`: min(floor × 2^(n−1),
   max(floor, 30 min)). `Scheduler::admit_ftps_operation` debits only the
   request rate at launch; `Authority::admit_request` debits each connection
   attempt at the Driver's Authenticate admission (before DNS, TCP and TLS)
   through `Scheduler::admit_ftps_attempt`, which leaves the one-attempt
-  foreground reserve (D8 proposal) to explicit work: 4 connection attempts per
+  foreground reserve (D8 value) to explicit work: 4 connection attempts per
   Connection per minute, first contact, certificate change and failure
   included. SFTP and FTPS share the scheduler's internal fresh-connection
   admission with their own reserves.
@@ -2587,7 +2589,7 @@ Mount refuses through `remote_roots::ftps_open_gate` as
   `Launch`, `Authority`, reservation and `Reaper` outside any Window: `MLST`
   of the Mount path (`RootProbe`), then for a directory one MLSD, cut after
   one native batch plus a look-ahead name (`ftps_root_check_limits`: 20 s,
-  500 + 1 names, two batch steps; D8 proposals). `classify_root_check` reads
+  500 + 1 names, two batch steps; D8 values). `classify_root_check` reads
   the steps plus the Driver's last sanitized failure (`FtpDriver::last_failure`)
   and probe: an End is `directory` by `completed_basis()`, omissions included
   (`serverReported`/`knownTruncated`, with `omittedNames` and
@@ -2920,7 +2922,7 @@ recognition work have priority/age fairness, scoped concurrency/rate limits and
 reserved foreground-read capacity. There is no cross-owner network merging.
 All policy sections must be explicitly Decided; PendingD8 is not runnable.
 CR-1 supplies BrowserPolicy::proposed_v1 for the core, with source-specific
-effective limits derived by each Driver. These proposals await owner review;
+effective limits derived by each Driver. These values are adopted under the owner's delegated authorization (2026-10-31), revisable by measurement;
 ADR-0238 records their numeric provenance. They grant no new source capability.
 HDFS uses the existing ceilings and still requires its original aggregate
 subaccount and native qualification; the core grants no additional RPC scope.

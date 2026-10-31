@@ -302,7 +302,14 @@ impl Client {
     }
 
     /// Core-side Pass state of this lease: (latest enumeration, running).
+    /// The lease's current committed view epoch (resets start new epochs).
+    pub fn current(&self, view: &BrowserViewRef) -> BrowserViewRef {
+        self.feed(view, |f| f.view.clone())
+            .unwrap_or_else(|| view.clone())
+    }
+
     pub fn pass(&self, view: &BrowserViewRef) -> (Option<PassId>, bool) {
+        let view = &self.current(view);
         let state = self.browser.state.lock().unwrap();
         let Some(engine) = state.engine.as_ref() else {
             return (None, false);
@@ -318,6 +325,7 @@ impl Client {
     /// The core's current coverage of this lease (what the next delivered
     /// status will carry), independent of event delivery.
     pub fn core_coverage(&self, view: &BrowserViewRef) -> Option<BrowserCoverage> {
+        let view = &self.current(view);
         let state = self.browser.state.lock().unwrap();
         let engine = state.engine.as_ref()?;
         with_engine!(engine, browser, {

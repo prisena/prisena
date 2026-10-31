@@ -37,7 +37,7 @@ pub(crate) struct LocalLimits {
 }
 
 impl LocalLimits {
-    /// CR-1 proposal pending owner review: #923 measured the watcher with
+    /// CR-1 value adopted 2026-10-31 (revisable by measurement): #923 measured the watcher with
     /// 50 ms configured latency. Existing Local reach stays 10k scanned/5k visible.
     pub fn proposed_v1(policy: &crate::workspace_browser::policy::Policy) -> Self {
         Self {

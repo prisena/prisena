@@ -371,6 +371,7 @@ impl ApplicationBrowser {
             self.runtime.scheduler.clone(),
         )
         .map_err(refusal)?;
+        browser.set_wake(self.wake.clone());
         browser
             .register_owner(document.0.clone())
             .map_err(refusal)?;
@@ -613,6 +614,8 @@ pub(super) async fn run_root_check<T: SftpTransport>(
         previous_payment: None,
         payment: payment.clone(),
         reaper: reaper.clone(),
+        // The check awaits its own channel; there is no pump to wake.
+        wake: None,
     }
     .spawn();
     let mut outcome = None;

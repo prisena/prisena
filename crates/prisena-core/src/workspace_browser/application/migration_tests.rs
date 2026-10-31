@@ -1643,26 +1643,30 @@ async fn review_preparation_permits_are_per_window() {
 /// R5: BackgroundRecognition's requests_per_interval should bound a burst.
 #[tokio::test]
 async fn review_recognition_burst_respects_requests_per_interval() {
+    let browser = service();
+    let policy = browser.runtime.scheduler.policy();
+    let cap = policy
+        .scheduler
+        .background_recognition
+        .requests_per_interval;
+    // One window holds more candidates than the class admits per interval.
+    let items = (cap as usize + 10).min(policy.projection.ui_window.count);
+    assert!(
+        items > cap as usize,
+        "the fixture must exceed the class rate"
+    );
     let directory = fixture();
-    for item in 0..40 {
+    for item in 0..items {
         std::fs::write(
-            directory.path().join(format!("f-{item:02}.parquet")),
+            directory.path().join(format!("f-{item:03}.parquet")),
             b"PAR1PAR1",
         )
         .unwrap();
     }
-    let browser = service();
     let document = local(&browser, directory.path()).await;
-    let window = first_window_rows(&browser, &document, 50, 40)
+    let window = first_window_rows(&browser, &document, items, items)
         .await
         .unwrap();
-    let cap = browser
-        .runtime
-        .scheduler
-        .policy()
-        .scheduler
-        .background_recognition
-        .requests_per_interval;
     let started = std::time::Instant::now();
     let mut admitted = 0u32;
     {

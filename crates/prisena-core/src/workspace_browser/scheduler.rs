@@ -730,7 +730,7 @@ impl Scheduler {
             self.0.policy.scheduler.credential_acquisitions_per_binding,
         )
     }
-    /// SFTP launch (WP10b; D8 proposal pending owner review): one finite
+    /// SFTP launch (WP10b; D8 value adopted 2026-10-31, revisable by measurement): one finite
     /// operation is one SSH login, which the Driver's Authenticate dispatch
     /// debits against the Binding's shared budget; the local vault read at
     /// launch is not a second login. A non-gesture launch leaves
@@ -767,7 +767,7 @@ impl Scheduler {
             super::policy::sftp::FOREGROUND_LOGIN_RESERVE,
         )
     }
-    /// FTPS launch (WP11b; D8 proposal pending owner review), the SFTP rule
+    /// FTPS launch (WP11b; D8 value adopted 2026-10-31, revisable by measurement), the SFTP rule
     /// applied to FTPS: one finite operation is one control connection, TLS
     /// handshake and sign-in, debited as one connection attempt at the
     /// Driver's Authenticate dispatch. A non-gesture launch leaves

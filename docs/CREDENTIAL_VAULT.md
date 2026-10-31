@@ -60,7 +60,7 @@ the validated server first (`Server: host:port`) and then the user, labelled
 as coming from the Connection's settings and escaped: a secure password field,
 or a confirmation sheet, a native file picker and an optional passphrase
 sheet. The key file is read once through the existing no-follow
-standalone-file policy (regular, 64 B (D8 proposal) to 16 KiB, metadata
+standalone-file policy (regular, 64 B (D8 value) to 16 KiB, metadata
 unchanged before, during and after the bounded read) and must be UTF-8. The
 WP10a Driver's admission runs before staging: Ed25519 and ECDSA only,
 bcrypt-pbkdf at most 128 rounds, a protected key trial-decrypted so a wrong
@@ -77,7 +77,7 @@ PSSH decoder refuses theirs. Every SFTP access edit stages a new Binding.
 Owners are zeroizing; no byte-erasure promise follows.
 
 Each SFTP Browser operation acquires its material from the original Binding
-(recommended default, owner may change): the registry checks the exact
+(recommended default, adopted 2026-10-31): the registry checks the exact
 Connection, Revision, Binding and host-key trust epoch under its lock, then
 reads the vault outside it, never opening an unlock sheet. Nothing is retained
 for a Mount's lifetime, so while the vault is locked every new SFTP operation,
@@ -216,7 +216,7 @@ mount still requires its own foreground acquisition.
 Background resolution never opens an unlock sheet. A native vault-change hint
 rereads protection state and wakes eligible calibration after unlock; bounded
 retry can recover if a hint is missed. Denied locked resolutions do not consume
-successful-acquisition quota. Background uses at most three of the proposed
+successful-acquisition quota. Background uses at most three of the adopted
 four Binding slots per minute; one remains for foreground acquisition, and
 quota-delayed continuations retain their original queue age and ownership.
 None of this renews a running Slice, recalls issued material or retroactively

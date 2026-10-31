@@ -43,8 +43,8 @@ is native application acceptance, which
 [Local acceptance](LOCAL_ACCEPTANCE.md#ftps-connections-wp11b--owner-smoke-pending)
 lists for the owner. Owner rules (D7, the 2026-10-30 protocol-facts rule and
 the three 2026-10-31 rules), coordinator recommended defaults and D8
-proposals are marked as such; the D8 proposals are listed together at the
-end.
+values are marked as such; the D8 values are listed together at the
+end. Recommended defaults and D8 values are adopted under the owner's delegated authorization (2026-10-31), revisable by measurement (“已按 owner 授权委托采纳（2026-10-31），可由测量修正”).
 
 ## Configuration and durable identity
 
@@ -59,7 +59,7 @@ in local settings **V8** and portable settings **V7**
 | `port` | 1–65535; the form defaults to 21 for explicit and 990 for implicit FTPS, and moves the port when the mode changes while it still holds the other mode's default. |
 | `mode` | `explicit` (`AUTH TLS` on the control port, RFC 4217) or `implicit` (TLS from the first byte). Neither falls back to plaintext. |
 | `username` | The SFTP rule: 1–128 ASCII letters, digits, `.`, `_`, `-`, `@` and `\`, not starting with `-`; it never puts CR, LF or NUL on a control line or a layout character in a native sheet. The anonymous login names `anonymous` and `ftp` (any case) are refused (coordinator recommended default: D7 only rules out an anonymous profile; refusing `ftp` could refuse a real account, so the owner should review it). |
-| `absolutePath` | A literal absolute path: `/`, or `/` and non-empty components other than `.` and `..`; no trailing `/`, no NUL, CR or LF (an FTP control line cannot carry them), at most 4096 bytes and 256 components (D8 proposal). It is never normalized or decoded (`%2e%2e` is a name). |
+| `absolutePath` | A literal absolute path: `/`, or `/` and non-empty components other than `.` and `..`; no trailing `/`, no NUL, CR or LF (an FTP control line cannot carry them), at most 4096 bytes and 256 components (D8 value). It is never normalized or decoded (`%2e%2e` is a name). |
 
 An FTPS Connection's name follows the SFTP rule (shared code): beyond the
 common rule (1–256 bytes, no leading or trailing space) it has no control
@@ -105,7 +105,7 @@ WebView.
 
 The password is stored as a distinct **PFTP version 1** vault envelope
 ([Credential Vault](CREDENTIAL_VAULT.md#ftps-native-password-input--implemented-native-acceptance-pending)),
-at most 4096 bytes of password (D8 proposal). The user name stays in the
+at most 4096 bytes of password (D8 value). The user name stays in the
 settings and is combined with the decoded password only when an operation
 with a trusted certificate acquires its material. A first contact reads no
 password at all (below).
@@ -178,14 +178,14 @@ Binding and trust epoch):
   later match, first contact or stale report replaces it.
 - Deleting a Connection, editing its access, importing or resetting settings
   drops its observation and match time with the Binding they belonged to.
-- At capacity (256 Connections, D8 proposal) a new observation evicts a first
+- At capacity (256 Connections, D8 value) a new observation evicts a first
   contact of another Connection, never a changed certificate; when only those
   remain, the new acquisition is refused before connecting as a limit
   (`ResourceCapacity`).
 
 When the trusted certificate matches, the store keeps the time per Connection
 and trust epoch for the panel's **Last match**. The first match of an epoch,
-and then at most one match a minute per Connection (60 s, D8 proposal), emits
+and then at most one match a minute per Connection (60 s, D8 value), emits
 the registry-changed hint. The registry projection shows an observation only
 while it belongs to the Connection's current Revision, endpoint and trust
 epoch.
@@ -207,7 +207,7 @@ admission accepts nothing else), the panel and the native sheet all show:
   leading `#`) are backslash-escaped, so one value can never read as more
   relative distinguished names (`CN=a\, O=b` is one value).
 
-The bounds apply after escaping (D8 proposals): a subject or issuer is cut at
+The bounds apply after escaping (D8 values): a subject or issuer is cut at
 512 bytes and marked `... (truncated)` without splitting an escape, at most
 16 alternative names are shown and the rest counted as "not shown", and
 input above 64 KiB shows the fingerprint only.
@@ -295,8 +295,8 @@ pin to that operation (a remaining risk in ADR-0241).
 
 FTP cannot continue a listing across connections, so every calibration is a
 new finite operation and a RestartOnly pass. Calibration is
-`BudgetedWhileActivated` with FTPS floors (D8 proposals pending owner
-review): visible and foreground 60 s, expanded 300 s, other interests 600 s.
+`BudgetedWhileActivated` with FTPS floors (D8 values, adopted
+2026-10-31): visible and foreground 60 s, expanded 300 s, other interests 600 s.
 
 **Recovery backoff (owner rule of 2026-10-31, as for SFTP).** After the n-th
 consecutive failed operation a Root waits min(floor × 2^(n−1), max(floor,
@@ -365,7 +365,7 @@ machinery, outside any Window. It opens one control connection, types the
 Mount path with `MLST` (its one fact line parsed with the MLSD fact rules;
 the pathname the server echoes is ignored) and, for a directory, lists it
 once with `MLSD`, reading at most the first batch of 500 names plus one
-look-ahead name, within 20 s (D8 proposals). The look-ahead shows whether a
+look-ahead name, within 20 s (D8 values). The look-ahead shows whether a
 full first batch was the whole listing. It reads no file content and counts
 one connection attempt like any FTPS operation. Its reply echoes the Mount's
 literal path. Results (the sentences are the panel's own):
@@ -418,7 +418,10 @@ confirmed or dismissed. Leaving a Connection's detail while a check runs
 does not hold the sidebar: the check releases its busy state when it
 settles, never another task's.
 
-## D8 proposals (pending owner review)
+## D8 values (adopted 2026-10-31)
+
+The owner adopted every D8 value below under delegated authorization on
+2026-10-31 (“已按 owner 授权委托采纳（2026-10-31），可由测量修正”); measurement may revise them.
 
 Calibration floors 60 s (visible and foreground), 300 s (expanded) and 600 s
 (other interests); a one-attempt foreground reserve; the Mounted Root Check's
@@ -428,7 +431,7 @@ throttle; the certificate display bounds (64 KiB of DER, 512 bytes per name,
 16 alternative names); the 4096-byte password; the 4096-byte and
 256-component Mount path; and the trust epoch range (1 to 2^53−1). The
 recovery cap of 30 minutes and the 4 connection attempts per minute are the
-owner's 2026-10-31 rules, not proposals.
+owner's 2026-10-31 rules, not D8 values.
 
 ## Not implemented
 

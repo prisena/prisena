@@ -571,6 +571,7 @@ impl ApplicationBrowser {
             self.runtime.scheduler.clone(),
         )
         .map_err(refusal)?;
+        browser.set_wake(self.wake.clone());
         browser
             .register_owner(document.0.clone())
             .map_err(refusal)?;
@@ -782,6 +783,7 @@ impl ApplicationBrowser {
             self.runtime.scheduler.clone(),
         )
         .map_err(refusal)?;
+        browser.set_wake(self.wake.clone());
         browser
             .register_owner(document.0.clone())
             .map_err(refusal)?;

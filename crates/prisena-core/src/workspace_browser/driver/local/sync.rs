@@ -194,7 +194,7 @@ impl LocalSync {
             .is_ok()
         {}
         let admitted = (|| {
-            // Proposed D8 headroom, pending owner review: three callback queue
+            // D8 headroom adopted 2026-10-31 (revisable by measurement): three callback queue
             // copies, two paid handoff batches, one spare + bounded binding and
             // startup/cleanup work. This is a reservation, not opaque CF heap.
             let payment = self.scheduler.reserve(
@@ -557,7 +557,7 @@ impl WakeDetector {
         let mut info = Timebase { numer: 0, denom: 0 };
         // SAFETY: writable repr(C) mach_timebase_info_data_t layout.
         let valid = unsafe { mach_timebase_info(&mut info) } == 0 && info.numer > 0;
-        // Proposed D8 noise tolerance pending owner review: 100 ms of suspended
+        // D8 noise tolerance adopted 2026-10-31 (revisable by measurement): 100 ms of suspended
         // time, well above paired-read jitter, below a human sleep/wake cycle.
         let threshold = if valid {
             100_000_000u64.saturating_mul(u64::from(info.denom)) / u64::from(info.numer)

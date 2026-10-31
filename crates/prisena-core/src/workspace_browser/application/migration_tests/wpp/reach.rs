@@ -175,11 +175,12 @@ async fn browser(client: &Client) -> Value {
     }
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
     let status = client.feed(&view, |f| f.status.clone()).unwrap();
+    let current = client.current(&view);
     let (rows, bytes) = {
         let state = client.browser.state.lock().unwrap();
         let engine = state.engine.as_ref().unwrap();
         with_engine!(engine, b, {
-            let projection = b.view(&client.document.0, &view).unwrap().0;
+            let projection = b.view(&client.document.0, &current).unwrap().0;
             (projection.rows.len(), projection.bytes())
         })
     };
@@ -311,6 +312,7 @@ pub(super) async fn traverse_child() -> Value {
     .unwrap();
     let seconds = started.elapsed().as_secs_f64();
     let after = Usage::now();
+    #[cfg_attr(not(feature = "storage-browser-measurements"), allow(unused_mut))]
     let mut result = json!({"entries_read": entries, "bulk_calls": refills,
         "elapsed_ms": seconds * 1000.0, "process": after.since(&before, seconds), "peaks": after.peaks()});
     #[cfg(feature = "storage-browser-measurements")]
