@@ -33,3 +33,8 @@ Subsystem sftp /usr/lib/ssh/sftp-server -l INFO -f LOCAL5
 # Hostile SFTP fixtures: the same sshd/transport, a scripted subsystem.
 Match User evilbig,evilcount,evilhandle,evilorder,evilskew
     ForceCommand /usr/bin/python3 /opt/harness/evil_sftp.py
+
+# Captured-copy rekey fixture (WP12b): this account's session re-keys after
+# 1 MiB, which the client refuses (russh R4, ADR-0237 item 5).
+Match User rekey
+    RekeyLimit 1M

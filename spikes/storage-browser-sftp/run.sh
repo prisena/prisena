@@ -4,7 +4,8 @@
 #
 #   ./run.sh                 build, start the fixture, run every prototype scenario, clean up
 #   ./run.sh --keep-image    keep the built image (container and secrets are always removed)
-#   ./run.sh --only list     run a single scenario group (auth|behaviors|list|cancel|channels|evil|cleanup|hostkey|systemssh)
+#   ./run.sh --only list     run a single scenario group (auth|behaviors|list|cancel|channels|evil|cleanup|hostkey|systemssh;
+#                            --driver also: capture, the WP12b captured-copy scenarios)
 #   ./run.sh --lane-b        prototype lane B only (owned codec over russh): no
 #                            russh-sftp/openssh-sftp-client/ssh2 build or scenarios;
 #                            used to re-test a russh version (WP10a)
@@ -204,6 +205,36 @@ for line in sys.stdin:
     fi
     if want cleanup; then driver_run cleanup harness_cleanup; fi
     if want channels; then driver_run channels harness_channels; fi
+    if want capture; then
+        # WP12b captured copies (ADR-0242). The scenarios create their files
+        # under /data/capture; the `rekey` account's sshd re-keys after 1 MiB.
+        driver_run capture-ok harness_capture_ok
+        for change in append truncate touch rename rewrite-restore; do
+            driver_run "capture-change-$change" harness_capture_change SB_CHANGE="$change"
+        done
+        CAPTURE_NETEM="unavailable"
+        if "$DOCKER" exec "$CONTAINER" tc qdisc add dev eth0 root netem delay 25ms >/dev/null 2>&1; then
+            CAPTURE_NETEM="$("$DOCKER" exec "$CONTAINER" tc qdisc show dev eth0)"
+        fi
+        driver_run capture-cancel-slow harness_capture_cancel SB_CANCEL_MODE=slow
+        "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
+        printf '{"netem": %s}\n' "$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$CAPTURE_NETEM")" \
+            > "$RESULTS/capture-cancel-slow.netem.json"
+        driver_run capture-cancel-stalled harness_capture_cancel SB_CANCEL_MODE=stalled
+        driver_run capture-rekey harness_capture_rekey
+        # M2 (part): one 96 MiB copy per in-flight count under server-egress
+        # netem delay (0 is no qdisc).
+        for delay in 0 25 50; do
+            if [ "$delay" != 0 ]; then
+                "$DOCKER" exec "$CONTAINER" tc qdisc add dev eth0 root netem delay "${delay}ms" >/dev/null 2>&1 || true
+            fi
+            for inflight in 8 16 32 64; do
+                driver_run "capture-throughput-${delay}ms-if${inflight}" harness_capture_throughput \
+                    SB_INFLIGHT="$inflight" SB_NETEM_MS="$delay"
+            done
+            "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
+        done
+    fi
     if want hostkey; then driver_run hostkey-change harness_hostkey_change; fi
     DRIVER_COMMIT="$(cd "$REPO" && git rev-parse HEAD)"
     DRIVER_DIRTY="$(cd "$REPO" && git status --porcelain -- crates/prisena-core Cargo.toml Cargo.lock | wc -l | tr -d ' ')"

@@ -8,7 +8,7 @@
 set -eu
 
 S=/secrets
-USERS="browse evilbig evilcount evilhandle evilorder evilskew"
+USERS="browse evilbig evilcount evilhandle evilorder evilskew rekey"
 
 for u in $USERS; do
     id "$u" >/dev/null 2>&1 || adduser -D -s /bin/sh "$u"

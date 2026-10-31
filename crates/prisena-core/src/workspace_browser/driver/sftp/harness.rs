@@ -11,7 +11,14 @@
 //!   (normal; `ssh-rsa` SHA-1 host key only; `rsa-sha2-*` host key only);
 //! - `SB_USER`, `SB_SECRETS`, `SB_CONTAINER`, `SB_DOCKER`;
 //! - `SB_DIR`/`SB_READAHEAD` (list), `SB_EVIL_USER` (evil),
-//!   `SB_CANCEL_MODE` (cancel).
+//!   `SB_CANCEL_MODE` (cancel and capture-cancel), `SB_CHANGE`
+//!   (capture-change), `SB_INFLIGHT`/`SB_NETEM_MS` (capture-throughput).
+//!
+//! The `capture-*` scenarios (WP12b, ADR-0242) run the SFTP captured-copy
+//! transport (`capture.rs`) through the kernel's `capture` with the D8
+//! proposals. WP12a0's sink keeps the copy in memory (the owner-only copy
+//! store arrives with the rest of WP12a), so a capture's peak RSS includes
+//! the whole copy and is no measure of the final design.
 //!
 //! Every scenario is `#[ignore]`: `cargo test` never needs a container. Each
 //! prints one JSON object on a line starting `SFTP-DRIVER-HARNESS `, with its
@@ -32,6 +39,7 @@ use zeroize::Zeroizing;
 
 use super::super::super::contract::*;
 use super::super::super::wire::*;
+use super::capture::{CaptureStats, SftpCaptureConfig, SftpCaptureSource, SftpCaptureTransport};
 use super::credential::tests::binding;
 use super::credential::{self, SftpEndpoint, SftpSecret};
 use super::engine::{Engine, Op, Retired};
@@ -43,6 +51,11 @@ use super::transport::{
 use super::trust::{HostKeyDecision, HostKeyPin, ObservedHostKey};
 use super::wire;
 use super::*;
+use crate::captured_copy::tests_support::Harness as CaptureHarness;
+use crate::captured_copy::{
+    CaptureLimits, CaptureOutcome, CaptureProtocol, CaptureRequest, CaptureResources, CaptureTarget,
+};
+use crate::connection_registry::sftp_access::SftpAcquisitionError;
 
 fn var(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is set by run.sh --driver"))
@@ -1916,6 +1929,808 @@ async fn harness_hostkey_change() {
                 "decision": decision,
                 "observedIsNewKey": observed_new,
             },
+        }),
+        &checks,
+    );
+}
+
+// ---- captured copies (WP12b, ADR-0242) -------------------------------------------
+
+/// Vault stand-in for captures: the run's generated material for one Binding.
+struct CaptureSource {
+    endpoint: SftpEndpoint,
+    username: String,
+    secret: SftpSecret,
+    pin: Option<HostKeyPin>,
+    reports: Mutex<Vec<(ObservedHostKey, HostKeyDecision)>>,
+}
+
+impl SftpCaptureSource for Arc<CaptureSource> {
+    async fn acquire(
+        &self,
+        _binding: &BindingRevision,
+    ) -> Result<SftpMaterial, SftpAcquisitionError> {
+        Ok(SftpMaterial {
+            endpoint: self.endpoint.clone(),
+            username: self.username.clone(),
+            secret: copy_secret(&self.secret),
+            host_key: self.pin.clone(),
+        })
+    }
+
+    fn report_host_key(
+        &self,
+        _binding: &BindingRevision,
+        observed: &ObservedHostKey,
+        decision: HostKeyDecision,
+    ) {
+        self.reports
+            .lock()
+            .unwrap()
+            .push((observed.clone(), decision));
+    }
+}
+
+/// The real transport, counting connections where the caller can read them.
+struct SharedCounting {
+    inner: RusshTransport,
+    connects: Arc<AtomicUsize>,
+}
+
+impl SftpTransport for SharedCounting {
+    type Connection = <RusshTransport as SftpTransport>::Connection;
+
+    async fn connect(
+        &self,
+        request: ConnectRequest<'_>,
+    ) -> Result<Self::Connection, ConnectFailure> {
+        self.connects.fetch_add(1, Ordering::SeqCst);
+        self.inner.connect(request).await
+    }
+}
+
+/// One capture transport over the real russh transport.
+struct CaptureSetup {
+    transport: SftpCaptureTransport<Arc<CaptureSource>, SharedCounting>,
+    source: Arc<CaptureSource>,
+    connects: Arc<AtomicUsize>,
+}
+
+fn capture_setup(
+    address: &str,
+    user: &str,
+    secret: SftpSecret,
+    pin: Option<HostKeyPin>,
+    config: SftpCaptureConfig,
+) -> CaptureSetup {
+    let source = Arc::new(CaptureSource {
+        endpoint: endpoint(address),
+        username: user.to_owned(),
+        secret,
+        pin,
+        reports: Mutex::default(),
+    });
+    let connects = Arc::new(AtomicUsize::new(0));
+    let transport = SftpCaptureTransport::new(
+        config,
+        Arc::clone(&source),
+        SharedCounting {
+            inner: RusshTransport,
+            connects: Arc::clone(&connects),
+        },
+    )
+    .expect("a coherent capture configuration");
+    CaptureSetup {
+        transport,
+        source,
+        connects,
+    }
+}
+
+/// The ADR-0242 D8 proposals for one copy (512 MiB, a 10-minute wall, 8 MiB
+/// of paid memory, an `FSTAT` every 64 MiB), with a 2 MiB reorder budget
+/// (the SSH window) and 256 KiB writes (research §6.7): harness values,
+/// adopted under the owner's 2026-10-31 delegation, revisable by WP-P.
+fn d8_capture_limits() -> CaptureLimits {
+    CaptureLimits {
+        max_bytes: 512 * 1024 * 1024,
+        wall: Duration::from_secs(600),
+        connect: Duration::from_secs(10),
+        handshake_input_bytes: 64 * 1024,
+        max_write_bytes: 256 * 1024,
+        reorder_bytes: 2 * 1024 * 1024,
+        memory_bytes: 8 * 1024 * 1024,
+        revalidation_bytes: 64 * 1024 * 1024,
+        cleanup: CleanupLimits {
+            calls: 8,
+            bytes: 1024 * 1024,
+            tasks: 4,
+            grace: Duration::from_secs(10),
+        },
+    }
+}
+
+fn capture_request(id: u64, relative: &[u8], limits: CaptureLimits) -> CaptureRequest {
+    CaptureRequest::new(
+        OperationId(id),
+        CaptureProtocol::Sftp,
+        binding(),
+        "mount-harness".to_owned(),
+        CaptureTarget::new(b"/data", relative).expect("a valid target"),
+        None,
+        limits,
+    )
+    .expect("a valid request")
+}
+
+impl Harness {
+    /// Runs a shell command in the container as root and requires success.
+    fn sh(&self, command: &str) -> String {
+        let output = self.exec(&["/bin/sh", "-c", command]);
+        assert!(
+            output.status.success(),
+            "container command failed: {command}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    /// A world-readable file of `mib` MiB of random bytes, created once.
+    fn ensure_file(&self, path: &str, mib: u64) {
+        self.sh(&format!(
+            "mkdir -p /data/capture && chmod 755 /data/capture && \
+             {{ test -f {path} || dd if=/dev/urandom of={path} bs=1048576 count={mib} 2>/dev/null; }} && \
+             chmod 644 {path}"
+        ));
+    }
+
+    /// The server's own SHA-256 of a file (hex).
+    fn sha256sum(&self, path: &str) -> String {
+        self.sh(&format!("sha256sum {path}"))
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    }
+}
+
+fn capture_stats_json(stats: &CaptureStats) -> Value {
+    json!({
+        "hostKey": stats.host_key.map(|decision| format!("{decision:?}")),
+        "connected": stats.connected,
+        "serverLimits": stats.server_limits.map(|limits| json!({
+            "maxPacketLength": limits.max_packet_length,
+            "maxReadLength": limits.max_read_length,
+            "maxWriteLength": limits.max_write_length,
+            "maxOpenHandles": limits.max_open_handles,
+        })),
+        "chunk": stats.chunk,
+        "requests": {
+            "limits": stats.requests.limits,
+            "lstat": stats.requests.lstat,
+            "open": stats.requests.open,
+            "fstat": stats.requests.fstat,
+            "read": stats.requests.read,
+            "readAtSize": stats.requests.read_at_size,
+            "close": stats.requests.close,
+        },
+        "maxInflightReads": stats.max_inflight_reads,
+        "maxInflightReplyBytes": stats.max_inflight_reply_bytes,
+        "maxInflightBytes": stats.max_inflight_bytes,
+        "maxReorderCharge": stats.max_reorder_charge,
+        "maxWindowLead": stats.max_window_lead,
+        "shortReads": stats.short_reads,
+        "revalidations": stats.revalidations,
+        "completed": stats.completed,
+        "stoppedWithInflight": stats.stopped_with_inflight,
+        "lateReplies": stats.late_replies,
+        "abandonedRequests": stats.abandoned_requests,
+        "closeSent": stats.close_sent,
+        "closeStatus": stats.close_status,
+        "cleanupRefused": stats.cleanup_refused.iter().map(|action| format!("{action:?}")).collect::<Vec<_>>(),
+        "cleanupShort": stats.cleanup_short.iter().map(|action| format!("{action:?}")).collect::<Vec<_>>(),
+        "retired": stats.retired.map(|retired| json!({
+            "abandonedRequests": retired.abandoned_requests,
+            "messages": retired.messages,
+            "eofSent": retired.eof_sent,
+            "serverCloseSeen": retired.server_close_seen,
+            "forcedCloseSent": retired.forced_close_sent,
+            "lateBytes": retired.late_bytes,
+        })),
+        "disconnectSent": stats.disconnect_sent,
+        "transportExited": stats.transport_exited,
+        "networkBytesIn": stats.source_bytes,
+    })
+}
+
+/// One capture outcome, with no copy location, credential or pin.
+fn capture_json(
+    outcome: &CaptureOutcome,
+    stats: Option<&CaptureStats>,
+    elapsed: Duration,
+) -> Value {
+    let result = match &outcome.result {
+        Ok(copy) => {
+            let witness = &copy.witness;
+            json!({
+                "ok": true,
+                "length": witness.length(),
+                "sha256": hex::encode(witness.sha256()),
+                "revision": witness.revision(),
+                "basis": format!("{:?}", witness.basis()),
+                "checks": format!("{:?}", witness.checks()),
+                "revalidations": witness.revalidations(),
+                "requests": witness.counters().requests,
+                "shortReads": witness.counters().short_reads,
+                "dataConnections": witness.data_connections(),
+                "before": format!("{:?}", witness.before()),
+                "after": format!("{:?}", witness.after()),
+            })
+        }
+        Err(failure) => json!({
+            "ok": false,
+            "code": failure.code().as_str(),
+            "detail": format!("{:?}", failure.detail()),
+        }),
+    };
+    let seconds = elapsed.as_secs_f64();
+    let bytes = outcome
+        .result
+        .as_ref()
+        .map_or(0, |copy| copy.witness.length());
+    json!({
+        "result": result,
+        "elapsedMs": seconds * 1000.0,
+        "mibPerSecond": if seconds > 0.0 { bytes as f64 / 1_048_576.0 / seconds } else { 0.0 },
+        "settlement": {
+            "resources": match outcome.settlement.resources {
+                CaptureResources::Released => "Released",
+                CaptureResources::Quarantined(_) => "Quarantined",
+            },
+            "faults": format!("{:?}", outcome.settlement.faults),
+            "live": live_json(&outcome.settlement.live()),
+            "cost": cost_json(&outcome.settlement.cost),
+        },
+        "stats": stats.map(capture_stats_json),
+    })
+}
+
+/// A capture settled with nothing left paid (quarantined work watched until
+/// it exits, at most 15 s).
+async fn capture_released(outcome: &CaptureOutcome) -> bool {
+    let started = Instant::now();
+    loop {
+        let live = outcome.settlement.live();
+        if live == LiveResources::default() && !outcome.settlement.faults.any() {
+            return true;
+        }
+        if started.elapsed() > Duration::from_secs(15) {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// A probe after the connection ended: sshd and sftp-server are gone.
+async fn server_idle_soon(h: &Harness) -> Value {
+    for _ in 0..20 {
+        let counts = server_counts(&h.probe());
+        if server_idle(&counts) {
+            return counts;
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    server_counts(&h.probe())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the OpenSSH container: spikes/storage-browser-sftp/run.sh --driver"]
+async fn harness_capture_ok() {
+    // B-R1 (protocol side), B-R6, B-R17: one 96 MiB file through one
+    // pinned connection, its SHA-256 equal to the server's sha256sum; a
+    // directory and symlinks refused before OPEN; a changed pin refused
+    // before authentication.
+    let h = Harness::from_env();
+    let (pin, _) = confirmed_pin(&h, &h.addr, &h.user).await;
+    h.ensure_file("/data/capture/ok.bin", 96);
+    let server_sha = h.sha256sum("/data/capture/ok.bin");
+    let setup = capture_setup(
+        &h.addr,
+        &h.user,
+        h.password(),
+        Some(pin.clone()),
+        SftpCaptureConfig::prototype(),
+    );
+    let limits = d8_capture_limits();
+    let harness = CaptureHarness::new(
+        &setup.transport,
+        capture_request(1, b"capture/ok.bin", limits),
+    );
+    let started = Instant::now();
+    let outcome = harness.run(&setup.transport).await;
+    let elapsed = started.elapsed();
+    let stats = setup.transport.stats(OperationId(1));
+    let released = capture_released(&outcome).await;
+    let idle = server_idle_soon(&h).await;
+    let mut checks = Checks::default();
+    let copy = outcome.result.as_ref().ok();
+    checks.check(
+        "the copy's SHA-256 is the server's sha256sum",
+        copy.is_some_and(|copy| hex::encode(copy.witness.sha256()) == server_sha),
+    );
+    checks.check(
+        "exactly the file's 96 MiB, exact length basis, one revalidation (64 MiB)",
+        copy.is_some_and(|copy| {
+            copy.witness.length() == 96 * 1024 * 1024 && copy.witness.revalidations() == 1
+        }),
+    );
+    checks.check(
+        "one connection attempt, one connection, one acquisition-free login",
+        harness.attempts.used() == 1
+            && setup.connects.load(Ordering::SeqCst) == 1
+            && outcome.settlement.cost.authentications == 1,
+    );
+    let window = SftpCaptureConfig::prototype().reply_window();
+    checks.check(
+        "32 READs of 32 KiB in flight, their replies within the window and the channel queue",
+        stats.as_ref().is_some_and(|stats| {
+            stats.chunk == 32 * 1024
+                && stats.max_inflight_reads <= 32
+                && stats.max_inflight_reply_bytes <= window
+                && stats.max_window_lead <= limits.reorder_bytes
+                && stats.max_reorder_charge <= limits.reorder_bytes
+        }),
+    );
+    checks.check(
+        "CLOSE answered OK, the channel retired EOF-first, the server closed it",
+        stats.as_ref().is_some_and(|stats| {
+            stats.close_status == Some(0)
+                && stats
+                    .retired
+                    .is_some_and(|retired| retired.eof_sent && retired.server_close_seen)
+        }),
+    );
+    checks.check("released by actual exit", released);
+    checks.check("server idle afterwards", server_idle(&idle));
+
+    // Refusals before OPEN (B-R6), on fresh connections.
+    let mut refusals = serde_json::Map::new();
+    for (id, relative) in [
+        (2u64, &b"small/sub"[..]),
+        (3, b"small/link-to-sub"),
+        (4, b"small/dangling"),
+    ] {
+        let refused = capture_setup(
+            &h.addr,
+            &h.user,
+            h.password(),
+            Some(pin.clone()),
+            SftpCaptureConfig::prototype(),
+        );
+        let harness =
+            CaptureHarness::new(&refused.transport, capture_request(id, relative, limits));
+        let outcome = harness.run(&refused.transport).await;
+        let stats = refused.transport.stats(OperationId(id));
+        let name = String::from_utf8_lossy(relative).into_owned();
+        checks.check(
+            format!("{name}: refused as not a regular file, never opened"),
+            outcome
+                .result
+                .as_ref()
+                .err()
+                .is_some_and(|failure| failure.code().as_str() == "captureNotRegularFile")
+                && stats.as_ref().is_some_and(|stats| stats.requests.open == 0),
+        );
+        refusals.insert(name, capture_json(&outcome, stats.as_ref(), Duration::ZERO));
+    }
+    // A small regular file.
+    let small = capture_setup(
+        &h.addr,
+        &h.user,
+        h.password(),
+        Some(pin.clone()),
+        SftpCaptureConfig::prototype(),
+    );
+    let harness = CaptureHarness::new(
+        &small.transport,
+        capture_request(5, b"lookup/regular.txt", limits),
+    );
+    let small_outcome = harness.run(&small.transport).await;
+    let small_sha = h.sha256sum("/data/lookup/regular.txt");
+    checks.check(
+        "a 5-byte file copies exactly",
+        small_outcome.result.as_ref().is_ok_and(|copy| {
+            copy.witness.length() == 5 && hex::encode(copy.witness.sha256()) == small_sha
+        }),
+    );
+    // A changed pin (B-R17): refused before any user name or secret.
+    let wrong = HostKeyPin::new(pin.algorithm(), [0x5a; 32]).expect("a pin");
+    let mistrusted = capture_setup(
+        &h.addr,
+        &h.user,
+        h.password(),
+        Some(wrong),
+        SftpCaptureConfig::prototype(),
+    );
+    let harness = CaptureHarness::new(
+        &mistrusted.transport,
+        capture_request(6, b"capture/ok.bin", limits),
+    );
+    let mistrusted_outcome = harness.run(&mistrusted.transport).await;
+    let decisions: Vec<String> = mistrusted
+        .source
+        .reports
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, decision)| format!("{decision:?}"))
+        .collect();
+    checks.check(
+        "a changed host key stops as trustChanged before authentication",
+        mistrusted_outcome
+            .result
+            .as_ref()
+            .err()
+            .is_some_and(|failure| failure.code().as_str() == "trustChanged")
+            && mistrusted_outcome.settlement.cost.authentications == 0
+            && decisions == ["Changed"],
+    );
+    emit(
+        "capture-ok",
+        json!({
+            "file": "/data/capture/ok.bin",
+            "serverSha256": server_sha,
+            "limits": format!("{limits:?}"),
+            "outcome": capture_json(&outcome, stats.as_ref(), elapsed),
+            "refusals": refusals,
+            "smallFile": capture_json(&small_outcome, small.transport.stats(OperationId(5)).as_ref(), Duration::ZERO),
+            "changedPin": {
+                "outcome": capture_json(&mistrusted_outcome, mistrusted.transport.stats(OperationId(6)).as_ref(), Duration::ZERO),
+                "decisions": decisions,
+            },
+            "serverAfter": idle,
+            "clientAfter": client_resources(),
+        }),
+        &checks,
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the OpenSSH container: spikes/storage-browser-sftp/run.sh --driver"]
+async fn harness_capture_change() {
+    // B-R3 and B-R4 against OpenSSH: the file changes while it is copied
+    // (once 16 MiB were accepted; the capture task waits for the change).
+    let h = Harness::from_env();
+    let change = var("SB_CHANGE");
+    let (pin, _) = confirmed_pin(&h, &h.addr, &h.user).await;
+    let path = "/data/capture/change.bin";
+    h.sh(&format!("rm -f {path} /data/capture/other.bin"));
+    h.ensure_file(path, 96);
+    h.ensure_file("/data/capture/other.bin", 80);
+    // The file's mtime is set in the past so a change within the same
+    // second still moves it (SFTP v3 mtimes are whole seconds).
+    h.sh(&format!("touch -d '2026-01-01 00:00:00' {path}"));
+    let before_sha = h.sha256sum(path);
+    let command = match change.as_str() {
+        "append" => format!("head -c 4096 /dev/urandom >> {path}"),
+        "truncate" => format!("truncate -s 48M {path}"),
+        "touch" => format!("touch -d '2026-02-02 00:00:00' {path}"),
+        "rename" => format!("mv /data/capture/other.bin {path}"),
+        // Same size, in place at 78 MiB, mtime restored (B-R4).
+        "rewrite-restore" => format!(
+            "touch -r {path} /tmp/reference && \
+             dd if=/dev/zero of={path} bs=4096 count=1 seek=19968 conv=notrunc 2>/dev/null && \
+             touch -r /tmp/reference {path}"
+        ),
+        other => panic!("unknown change {other}"),
+    };
+    let setup = capture_setup(
+        &h.addr,
+        &h.user,
+        h.password(),
+        Some(pin),
+        SftpCaptureConfig::prototype(),
+    );
+    let limits = d8_capture_limits();
+    let harness = CaptureHarness::new(
+        &setup.transport,
+        capture_request(1, b"capture/change.bin", limits),
+    );
+    let applied = Arc::new(Mutex::new(None::<u64>));
+    {
+        let h2 = Harness::from_env();
+        let applied = Arc::clone(&applied);
+        harness.progress.on_report(move |report| {
+            let mut applied = applied.lock().unwrap();
+            if applied.is_none() && report.copied >= 16 * 1024 * 1024 {
+                // Runs on the capture task: the copy waits for the change.
+                h2.sh(&command);
+                *applied = Some(report.copied);
+            }
+        });
+    }
+    let started = Instant::now();
+    let outcome = harness.run(&setup.transport).await;
+    let elapsed = started.elapsed();
+    let after_sha = h.sha256sum(path);
+    let stats = setup.transport.stats(OperationId(1));
+    let released = capture_released(&outcome).await;
+    let idle = server_idle_soon(&h).await;
+    let mut checks = Checks::default();
+    checks.check(
+        "the change was applied mid-transfer",
+        applied.lock().unwrap().is_some(),
+    );
+    let code = outcome
+        .result
+        .as_ref()
+        .err()
+        .map(|failure| failure.code().as_str());
+    if change == "rewrite-restore" {
+        checks.check(
+            "a same-size rewrite with a restored mtime is not detected (observational evidence)",
+            outcome.result.as_ref().is_ok_and(|copy| {
+                let sha = hex::encode(copy.witness.sha256());
+                sha == after_sha
+                    && sha != before_sha
+                    && copy.witness.before() == copy.witness.after()
+            }),
+        );
+    } else {
+        checks.check(
+            "sourceChangedDuringCapture, no copy",
+            code == Some("sourceChangedDuringCapture"),
+        );
+    }
+    checks.check("released by actual exit", released);
+    checks.check("server idle afterwards", server_idle(&idle));
+    h.sh(&format!("rm -f {path} /data/capture/other.bin"));
+    emit(
+        "capture-change",
+        json!({
+            "change": change,
+            "appliedAtCopiedBytes": *applied.lock().unwrap(),
+            "serverSha256Before": before_sha,
+            "serverSha256After": after_sha,
+            "outcome": capture_json(&outcome, stats.as_ref(), elapsed),
+            "serverAfter": idle,
+        }),
+        &checks,
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the OpenSSH container: spikes/storage-browser-sftp/run.sh --driver"]
+async fn harness_capture_cancel() {
+    // B-R12 against OpenSSH: a stop once 8 MiB were accepted, under netem
+    // delay (`slow`, set by run.sh) or with the session's sftp-server
+    // stopped (`stalled`).
+    let h = Harness::from_env();
+    let mode = var("SB_CANCEL_MODE");
+    let (pin, _) = confirmed_pin(&h, &h.addr, &h.user).await;
+    h.ensure_file("/data/capture/ok.bin", 96);
+    let setup = capture_setup(
+        &h.addr,
+        &h.user,
+        h.password(),
+        Some(pin),
+        SftpCaptureConfig::prototype(),
+    );
+    let limits = d8_capture_limits();
+    let harness = CaptureHarness::new(
+        &setup.transport,
+        capture_request(1, b"capture/ok.bin", limits),
+    );
+    let stopped_pid = Arc::new(Mutex::new(None::<u64>));
+    let stopped_at = Arc::new(Mutex::new(None::<u64>));
+    {
+        let stopper = harness.control.stopper();
+        let h2 = Harness::from_env();
+        let stall = mode == "stalled";
+        let stopped_pid = Arc::clone(&stopped_pid);
+        let stopped_at = Arc::clone(&stopped_at);
+        harness.progress.on_report(move |report| {
+            let mut at = stopped_at.lock().unwrap();
+            if at.is_none() && report.copied >= 8 * 1024 * 1024 {
+                if stall {
+                    let pid = h2.sftp_server_pids().first().copied();
+                    if let Some(pid) = pid {
+                        h2.signal(pid, "STOP");
+                    }
+                    *stopped_pid.lock().unwrap() = pid;
+                }
+                *at = Some(report.copied);
+                stopper(StopReason::Cancelled);
+            }
+        });
+    }
+    let started = Instant::now();
+    let outcome = harness.run(&setup.transport).await;
+    let settle_ms = ms(started);
+    let stats = setup.transport.stats(OperationId(1));
+    let released = capture_released(&outcome).await;
+    let after_finish = server_counts(&h.probe());
+    let pid = *stopped_pid.lock().unwrap();
+    if let Some(pid) = pid {
+        h.signal(pid, "CONT");
+    }
+    let idle = server_idle_soon(&h).await;
+    let mut checks = Checks::default();
+    checks.check(
+        "canceled, no copy",
+        outcome
+            .result
+            .as_ref()
+            .err()
+            .is_some_and(|failure| failure.code().as_str() == "canceled"),
+    );
+    let stats_ok = |test: &dyn Fn(&CaptureStats) -> bool| stats.as_ref().is_some_and(test);
+    checks.check(
+        "stopped with READs in flight",
+        stats_ok(&|stats| stats.stopped_with_inflight > 0),
+    );
+    match mode.as_str() {
+        "slow" => {
+            checks.check(
+                "every late reply collected, then CLOSE OK and EOF-first retirement",
+                stats_ok(&|stats| {
+                    stats.late_replies as usize == stats.stopped_with_inflight
+                        && stats.close_status == Some(0)
+                        && stats
+                            .retired
+                            .is_some_and(|retired| retired.eof_sent && retired.server_close_seen)
+                }),
+            );
+            checks.check("server idle after finish", server_idle(&after_finish));
+        }
+        "stalled" => {
+            checks.check("the session's sftp-server was stopped", pid.is_some());
+            checks.check(
+                "a silent server: no CLOSE status, EOF sent, no forced CLOSE, within the grace",
+                stats_ok(&|stats| {
+                    stats.close_status.is_none()
+                        && stats
+                            .retired
+                            .is_some_and(|retired| retired.eof_sent && !retired.forced_close_sent)
+                }) && settle_ms < limits.cleanup.grace.as_secs_f64() * 1000.0 + 2_000.0,
+            );
+        }
+        other => checks.check(format!("known cancel mode {other}"), false),
+    }
+    checks.check("released by actual exit", released);
+    checks.check(
+        "server idle once the connection is gone",
+        server_idle(&idle),
+    );
+    emit(
+        "capture-cancel",
+        json!({
+            "mode": mode,
+            "stoppedAtCopiedBytes": *stopped_at.lock().unwrap(),
+            "stoppedSftpServerPid": pid,
+            "settleMs": settle_ms,
+            "outcome": capture_json(&outcome, stats.as_ref(), Duration::from_secs_f64(settle_ms / 1000.0)),
+            "serverAfterFinish": after_finish,
+            "serverAfterContinue": idle,
+        }),
+        &checks,
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the OpenSSH container: spikes/storage-browser-sftp/run.sh --driver"]
+async fn harness_capture_rekey() {
+    // B-R22 against OpenSSH: the `rekey` account's sshd re-keys after 1 MiB
+    // (sshd_config `Match User rekey`, `RekeyLimit 1M`); the client refuses
+    // the re-exchange (R4) and the capture fails as protocol, with no copy.
+    let h = Harness::from_env();
+    let (pin, _) = confirmed_pin(&h, &h.addr, &h.user).await;
+    h.ensure_file("/data/capture/rekey.bin", 16);
+    let setup = capture_setup(
+        &h.addr,
+        "rekey",
+        h.password(),
+        Some(pin),
+        SftpCaptureConfig::prototype(),
+    );
+    let limits = d8_capture_limits();
+    let harness = CaptureHarness::new(
+        &setup.transport,
+        capture_request(1, b"capture/rekey.bin", limits),
+    );
+    let started = Instant::now();
+    let outcome = harness.run(&setup.transport).await;
+    let elapsed = started.elapsed();
+    let stats = setup.transport.stats(OperationId(1));
+    let released = capture_released(&outcome).await;
+    let idle = server_idle_soon(&h).await;
+    let mut checks = Checks::default();
+    checks.check(
+        "the capture connected and authenticated",
+        stats.as_ref().is_some_and(|stats| stats.connected),
+    );
+    checks.check(
+        "a server re-key ends the capture as protocol, no copy",
+        outcome
+            .result
+            .as_ref()
+            .err()
+            .is_some_and(|failure| failure.code().as_str() == "protocol"),
+    );
+    checks.check(
+        "nothing more is sent on the ended session",
+        stats
+            .as_ref()
+            .is_some_and(|stats| stats.retired.is_none() && stats.close_status.is_none()),
+    );
+    checks.check("released by actual exit", released);
+    checks.check("server idle afterwards", server_idle(&idle));
+    emit(
+        "capture-rekey",
+        json!({
+            "file": "/data/capture/rekey.bin",
+            "outcome": capture_json(&outcome, stats.as_ref(), elapsed),
+            "serverAfter": idle,
+        }),
+        &checks,
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the OpenSSH container: spikes/storage-browser-sftp/run.sh --driver"]
+async fn harness_capture_throughput() {
+    // M2 (part): one 96 MiB copy with `SB_INFLIGHT` 32 KiB READs in flight
+    // under the netem delay run.sh set (`SB_NETEM_MS`, recorded only). 64 in
+    // flight needs a wider window and queue than the D8 transport.
+    let h = Harness::from_env();
+    let inflight: u32 = var("SB_INFLIGHT").parse().expect("SB_INFLIGHT");
+    let netem_ms: u64 = var("SB_NETEM_MS").parse().expect("SB_NETEM_MS");
+    let (pin, _) = confirmed_pin(&h, &h.addr, &h.user).await;
+    h.ensure_file("/data/capture/ok.bin", 96);
+    let server_sha = h.sha256sum("/data/capture/ok.bin");
+    let mut config = SftpCaptureConfig::prototype();
+    config.read.inflight = inflight;
+    let mut limits = d8_capture_limits();
+    if inflight > 32 {
+        config.transport.window_size = 4 * 1024 * 1024;
+        config.transport.channel_buffer_messages = 160;
+        limits.reorder_bytes = 4 * 1024 * 1024;
+    }
+    let setup = capture_setup(&h.addr, &h.user, h.password(), Some(pin), config);
+    let harness = CaptureHarness::new(
+        &setup.transport,
+        capture_request(1, b"capture/ok.bin", limits),
+    );
+    let started = Instant::now();
+    let outcome = harness.run(&setup.transport).await;
+    let elapsed = started.elapsed();
+    let stats = setup.transport.stats(OperationId(1));
+    let released = capture_released(&outcome).await;
+    let mut checks = Checks::default();
+    checks.check(
+        "the copy's SHA-256 is the server's sha256sum",
+        outcome
+            .result
+            .as_ref()
+            .is_ok_and(|copy| hex::encode(copy.witness.sha256()) == server_sha),
+    );
+    checks.check(
+        "in-flight reply bytes within the window and the channel queue",
+        stats.as_ref().is_some_and(|stats| {
+            stats.max_inflight_reads <= inflight as usize
+                && stats.max_inflight_reply_bytes <= config.reply_window()
+        }),
+    );
+    checks.check("released by actual exit", released);
+    emit(
+        "capture-throughput",
+        json!({
+            "inflight": inflight,
+            "chunk": config.read.chunk,
+            "netemDelayMs": netem_ms,
+            "windowBytes": config.transport.window_size,
+            "channelQueueMessages": config.transport.channel_buffer_messages,
+            "outcome": capture_json(&outcome, stats.as_ref(), elapsed),
         }),
         &checks,
     );
