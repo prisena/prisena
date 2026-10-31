@@ -998,3 +998,306 @@ async fn the_mounted_root_check_lists_the_path_once_and_classifies_every_outcome
     .await
     .unwrap();
 }
+
+// ------------------------------------------------- WP11b review repros
+
+/// review_ (WP11b review, finding: data-connection decisions): with the
+/// control certificate confirmed, a data connection that presents another
+/// certificate is recorded as a confirmable "certificate changed" for the
+/// control endpoint (host and control port), after USER/PASS were sent on the
+/// verified control connection. Check Path answers `refused/trustChanged`,
+/// which the UI words as "stopped at the server's certificate, before the
+/// user name or password was sent", and the native sheet says only AUTH TLS
+/// and the ClientHello were sent. Confirming it pins a certificate the
+/// control connection never presented: the next control handshake is then
+/// itself a change.
+#[tokio::test]
+async fn review_a_data_connection_certificate_becomes_a_confirmable_control_endpoint_change() {
+    let f = fixture_with(Script {
+        require_session_reuse: false,
+        ..Script::default()
+    })
+    .await;
+    let runtime = f.browser.runtime.clone();
+    let _ = check(&f, &runtime).await;
+    f.confirm();
+    let control = certificate_fingerprint(sha256(f.server.leaf().as_ref()));
+    let data = certificate_fingerprint(sha256(f.server.review_rotate_data_certificate().as_ref()));
+    let sign_ins = f.sign_ins();
+    let outcome = check(&f, &runtime).await;
+    let signed_in_before_the_stop = f.sign_ins() > sign_ins;
+    let observation = f.observation();
+    let summary = observation.as_ref().map(|observation| {
+        (
+            observation.kind,
+            observation.host.clone(),
+            observation.port,
+            observation.fingerprint == data,
+        )
+    });
+    // What confirming that observation does to the next connection.
+    let mut after_confirm = None;
+    if observation
+        .as_ref()
+        .is_some_and(|observation| observation.fingerprint == data)
+    {
+        f.confirm();
+        let next = check(&f, &runtime).await;
+        after_confirm = Some((
+            next,
+            f.observation()
+                .map(|observation| (observation.kind, observation.fingerprint == control)),
+        ));
+    }
+    eprintln!(
+        "review: outcome={outcome:?} signed_in_before_the_stop={signed_in_before_the_stop} \
+         observation (kind, host, port, is_data_certificate)={summary:?} control_port={} \
+         after confirming it: {after_confirm:?}",
+        f.server.addr.port()
+    );
+    assert!(
+        observation
+            .as_ref()
+            .is_none_or(|observation| observation.fingerprint != data),
+        "a data-connection certificate became a confirmable change of the control endpoint: \
+         {summary:?}; signed in before the stop: {signed_in_before_the_stop}; after confirming: \
+         {after_confirm:?}"
+    );
+}
+
+/// review_ (WP11b review, finding: Matched before proof): a peer that
+/// presents the confirmed certificate's public DER without its key fails the
+/// handshake signature, yet the reporter already recorded a match: "Last
+/// match" moves forward, and the Explorer pauses as TrustChanged ("the
+/// server's certificate needs review in Connections") with no observation to
+/// review.
+#[tokio::test]
+async fn review_a_peer_without_the_pinned_key_updates_last_match_and_leaves_nothing_to_review() {
+    use crate::workspace_browser::driver::ftp::tests_support::{
+        review_pki, review_resolver_acceptor,
+    };
+    let f = fixture().await;
+    let _ = f.trusted().await;
+    f.settle().await;
+    let before = f.connection().certificate_matched_at_unix_ms;
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let pinned = f.server.leaf();
+    let impostor = review_pki();
+    f.server.review_set_identity(
+        review_resolver_acceptor(vec![pinned.clone()], &impostor.key),
+        pinned,
+    );
+    let sign_ins = f.sign_ins();
+    let (_, events) = f.gesture().await;
+    f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
+        .await;
+    let after = f.connection().certificate_matched_at_unix_ms;
+    let observation = f.observation();
+    eprintln!(
+        "review: Explorer paused TrustChanged; last match before={before:?} after={after:?}; \
+         observation to review={:?}; credentials sent={}",
+        observation.as_ref().map(|observation| observation.kind),
+        f.sign_ins() > sign_ins
+    );
+    assert_eq!(
+        f.sign_ins(),
+        sign_ins,
+        "nothing secret reached the impostor"
+    );
+    assert!(
+        after == before || observation.is_some(),
+        "a handshake that never proved the pinned key moved Last match ({before:?} -> {after:?}) \
+         and paused as TrustChanged with nothing to review"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// WP11b independent review (frontend/wire/UX/docs reviewer) reproductions.
+// ---------------------------------------------------------------------------
+
+/// Review F1: the Check Path panel words `knownTruncated` as "the server said
+/// it truncated the listing, or some names could not be represented"
+/// (`connections.ftp.check.knownTruncated`, FTPS_CONNECTIONS.md, ADR-0241
+/// item 10), and `serverReported` as "this is what the server reported".
+/// The check reads the Driver's raw end basis and ignores its omissions, so a
+/// listing in which one name could not be represented (it holds `/`) is
+/// reported as a complete server report of one name.
+#[tokio::test]
+async fn review_root_check_with_an_unrepresentable_name_is_not_server_reported() {
+    let f = fixture().await;
+    let runtime = f.browser.runtime.clone();
+    // First contact (one attempt), then the confirmation.
+    assert!(matches!(
+        check(&f, &runtime).await,
+        FtpsMountedRootCheckOutcome::Refused { ref issue } if issue.code == BrowserErrorCode::TrustChanged
+    ));
+    f.confirm();
+    f.server.update(|script| {
+        script.listing = b"type=file;size=1; a.txt\r\ntype=file;size=1; b/c.txt\r\n".to_vec();
+    });
+    let outcome = check(&f, &runtime).await;
+    assert_eq!(
+        outcome,
+        FtpsMountedRootCheckOutcome::Directory {
+            completeness: FtpsRootListingCompleteness::KnownTruncated,
+            entries: 1,
+        },
+        "a listing with a name the client could not represent must not read as \
+         'this is what the server reported' (got {outcome:?})"
+    );
+}
+
+/// Review F2: FTPS's Explorer wording for truncation
+/// (`storageBrowser.issue.ftpsServerTruncated`, `summary.ftpsTruncated`) keys
+/// off `completedTraversal` + `knownTruncated`, which the core never
+/// publishes: any omission ends the Pass as `Partial { ServerTruncation }`,
+/// shown as "listing stopped early (the server truncated the listing)". A
+/// clean 226 listing whose only problem is a line the client skipped (no
+/// facts/name separator) is not a server truncation; the contract even has
+/// `UnrepresentableEntries` for client-side omissions.
+#[tokio::test]
+async fn review_a_client_skipped_ftps_line_is_not_reported_as_server_truncation() {
+    let f = fixture().await;
+    let (_, events) = f.trusted().await;
+    f.pump_until(
+        &events,
+        completed_with(BrowserCompletenessBasis::ServerReported),
+    )
+    .await;
+    f.settle().await;
+    f.server.update(|script| {
+        // A clean end (226, no truncation notice); one line has no separator.
+        script.listing = b"type=file;size=1; a.txt\r\nno-separator-line\r\n".to_vec();
+    });
+    let (_, events) = f.gesture().await;
+    f.pump_until(&events, |events| {
+        events.iter().any(|event| {
+            status(event).is_some_and(|status| {
+                status.coverage.client_skipped_entries > 0
+                    && matches!(
+                        status.coverage.traversal,
+                        BrowserTraversal::Partial { .. }
+                            | BrowserTraversal::CompletedTraversal { .. }
+                    )
+            })
+        })
+    })
+    .await;
+    let traversal = events
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find_map(|event| {
+            status(event)
+                .filter(|status| status.coverage.client_skipped_entries > 0)
+                .map(|status| status.coverage.traversal.clone())
+        })
+        .unwrap();
+    f.browser.close();
+    assert_ne!(
+        traversal,
+        BrowserTraversal::Partial {
+            reason: BrowserLimitReason::ServerTruncation,
+            restart_required: true,
+        },
+        "the server sent no truncation notice; the Explorer would say \
+         'the server truncated the listing'"
+    );
+}
+
+/// Review F3 (measurement): the Explorer words every FTPS `unknownCause` as
+/// "the server answered 550, which FTP uses for a missing path and a refused
+/// one alike" (`storageBrowser.issue.ftpsServerStatus`). Native also pauses a
+/// Root with `UnknownCause` when the registry no longer has its Mount (it was
+/// forgotten or its Connection deleted in another Window; host.rs registry
+/// listener -> `registry_unavailable`): no FTP reply was involved at all.
+#[tokio::test]
+async fn review_a_lost_mount_pauses_an_ftps_root_as_unknown_cause_without_any_reply() {
+    let f = fixture().await;
+    let (_, events) = f.trusted().await;
+    f.pump_until(&events, listed).await;
+    f.settle().await;
+    // The default script never answers 550 (no `mlsd_refusal`): every
+    // listing so far ended with 226.
+    assert!(
+        f.server
+            .commands()
+            .iter()
+            .any(|line| line.starts_with("MLSD"))
+    );
+    f.browser.registry_unavailable(&f.root_id);
+    f.pump_until(&events, |events| {
+        events.iter().any(|event| {
+            status(event).is_some_and(|status| {
+                matches!(&status.root, BrowserRootState::Paused { issue } if issue.code == BrowserErrorCode::UnknownCause)
+            }) || paused(event) == Some(BrowserErrorCode::UnknownCause)
+        })
+    })
+    .await;
+    f.browser.close();
+}
+
+/// Review F8/F9 (measurement): a Connection whose vault password is missing
+/// (a portable import mints missing Bindings; the vault may be unlocked)
+/// cannot reach the server's certificate: acquisition reads the vault before
+/// any connection. Check Path reports `credentialUnavailable`, worded by the
+/// panel as "Unlock the credential vault and check again", and
+/// LOCAL_ACCEPTANCE step 8's "every FTPS Connection must confirm its
+/// certificate again" cannot happen until the password is re-entered.
+#[tokio::test]
+async fn review_a_missing_password_stops_check_path_before_first_contact() {
+    let f = fixture().await;
+    f.vault.items.lock().unwrap().clear();
+    assert!(
+        !f.vault.locked.load(Ordering::SeqCst),
+        "the vault is unlocked"
+    );
+    let runtime = f.browser.runtime.clone();
+    let outcome = check(&f, &runtime).await;
+    assert!(
+        matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::Refused { ref issue }
+                if issue.code == BrowserErrorCode::CredentialUnavailable
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(f.connects(), 0, "nothing connected");
+    assert!(f.observation().is_none(), "no certificate to confirm");
+}
+
+/// Review F1b: `firstBatchOnly` is worded "Only the first batch of {count}
+/// names was read; more names followed it." (success tone) and documented as
+/// "more names followed the first batch". The check maps *any* failure after
+/// a published batch to it (`DriverStep::Failed(_) if listed`). A listing of
+/// exactly one batch (500 names) whose data connection then ends with a bare
+/// TCP FIN and no TLS close_notify — the truncation ADR-0236 refuses to call
+/// complete — is reported as a successful first batch with more names after
+/// it, which nothing observed.
+#[tokio::test]
+async fn review_root_check_unauthenticated_end_after_a_full_batch_is_not_first_batch_only() {
+    use crate::workspace_browser::driver::ftp::tests_support::DataEndMode;
+    let f = fixture().await;
+    let runtime = f.browser.runtime.clone();
+    let _ = check(&f, &runtime).await;
+    f.confirm();
+    let exactly_one_batch: Vec<u8> = (0..500)
+        .flat_map(|index| format!("type=file;size=1; file-{index:04}.csv\r\n").into_bytes())
+        .collect();
+    f.server.update(|script| {
+        script.listing = exactly_one_batch;
+        script.data_end = DataEndMode::FinWithoutCloseNotify;
+    });
+    let outcome = check(&f, &runtime).await;
+    assert!(
+        !matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::Directory {
+                completeness: FtpsRootListingCompleteness::FirstBatchOnly,
+                ..
+            }
+        ),
+        "an unauthenticated end after exactly one batch is not 'more names followed it' (got {outcome:?})"
+    );
+}

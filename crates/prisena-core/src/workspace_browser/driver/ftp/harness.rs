@@ -827,6 +827,125 @@ async fn container_perf_pass() {
     std::fs::write(out, serde_json::to_vec_pretty(&run).expect("json")).expect("write result");
 }
 
+/// review_ (WP11b review): the certificate seam against every server and
+/// TLS mode of the cohort (the recorded run only covered Pure-FTPd
+/// explicit): first contact, the exact pin, and the exact pin without
+/// resumption (so every data connection performs a full handshake and the
+/// verifier decides its certificate too), on TLS 1.3 and 1.2; then what
+/// each MLSD server answers for a file, a missing path and a directory
+/// (deviation 4, Mounted Root Check classification).
+#[tokio::test]
+#[ignore = "review: needs the WP11a container cohort (harness/run.py up)"]
+async fn review_container_certificate_seam() {
+    let Some((context, out)) = load() else {
+        eprintln!("skipped: PRISENA_FTP_HARNESS_CONFIG/OUT not set");
+        return;
+    };
+    let mut report = json!({});
+    for server in &context.config.servers {
+        let mut modes = vec![("explicit", server.explicit, FtpsMode::Explicit)];
+        if let Some(port) = server.implicit {
+            modes.push(("implicit", port, FtpsMode::Implicit));
+        }
+        for (mode_label, port, mode) in modes {
+            let mut cases = json!({});
+            for (label, trust, tls) in [
+                (
+                    "first_contact_unpinned",
+                    FtpsTrust::Unpinned,
+                    TlsProfile::default(),
+                ),
+                (
+                    "pinned_leaf",
+                    FtpsTrust::PinnedLeafSha256(context.pin),
+                    TlsProfile::default(),
+                ),
+                (
+                    "pinned_leaf_without_resumption",
+                    FtpsTrust::PinnedLeafSha256(context.pin),
+                    TlsProfile::for_test(false, false),
+                ),
+                (
+                    "pinned_leaf_tls12_without_resumption",
+                    FtpsTrust::PinnedLeafSha256(context.pin),
+                    TlsProfile::for_test(true, false),
+                ),
+            ] {
+                let recorder = Arc::new(Recorder::default());
+                let mut target = Target::new(&context, LOOPBACK, port, mode);
+                target.trust = trust;
+                target.tls = tls;
+                target.reporter = Some(recorder.clone());
+                let mut result = listing(&context, &target, b"/small", None, WALL, false)
+                    .await
+                    .0;
+                result["reported"] = recorder.json(&context.pin);
+                cases[label] = result;
+            }
+            report[format!("{}_{mode_label}", server.name)] = cases;
+        }
+        if server.mlsd {
+            let mut paths = json!({});
+            for (label, path) in [
+                ("file", &b"/small/regular.parquet"[..]),
+                ("file_without_permission", b"/small/perm-000.txt"),
+                ("missing", b"/nope"),
+                ("directory", b"/small/subdir"),
+            ] {
+                let mut target =
+                    Target::new(&context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+                target.trust = FtpsTrust::PinnedLeafSha256(context.pin);
+                let result = listing(&context, &target, path, None, WALL, false).await.0;
+                paths[label] = json!({
+                    "terminal": result["terminal"],
+                    "failure_detail": result["failure_detail"],
+                    "entries": result["entries"],
+                    "preliminary": result["transfer"]["preliminary"],
+                });
+            }
+            report[format!("{}_mlsd_paths", server.name)] = paths;
+        }
+    }
+    std::fs::write(out, serde_json::to_vec_pretty(&report).expect("json")).expect("write report");
+}
+
+/// review_ (WP11b review): one operation against one server, for checking
+/// what `docker logs` shows for it (LOCAL_ACCEPTANCE FTPS step 3). Env:
+/// PRISENA_FTP_HARNESS_SERVER, PRISENA_REVIEW_MODE (explicit|implicit),
+/// PRISENA_REVIEW_TRUST (unpinned|pinned).
+#[tokio::test]
+#[ignore = "review: needs the WP11a container cohort (harness/run.py up)"]
+async fn review_container_single_operation() {
+    let Some((context, out)) = load() else {
+        eprintln!("skipped: PRISENA_FTP_HARNESS_CONFIG/OUT not set");
+        return;
+    };
+    let server_name = std::env::var("PRISENA_FTP_HARNESS_SERVER").expect("server");
+    let server = context
+        .config
+        .servers
+        .iter()
+        .find(|server| server.name == server_name)
+        .expect("configured server")
+        .clone();
+    let (port, mode) = match std::env::var("PRISENA_REVIEW_MODE").as_deref() {
+        Ok("implicit") => (server.implicit.expect("implicit port"), FtpsMode::Implicit),
+        _ => (server.explicit, FtpsMode::Explicit),
+    };
+    let recorder = Arc::new(Recorder::default());
+    let mut target = Target::new(&context, LOOPBACK, port, mode);
+    target.trust = match std::env::var("PRISENA_REVIEW_TRUST").as_deref() {
+        Ok("pinned") => FtpsTrust::PinnedLeafSha256(context.pin),
+        _ => FtpsTrust::Unpinned,
+    };
+    target.reporter = Some(recorder.clone());
+    let mut result = listing(&context, &target, b"/skips", None, WALL, false)
+        .await
+        .0;
+    result["reported"] = recorder.json(&context.pin);
+    std::fs::write(out, serde_json::to_vec_pretty(&result).expect("json")).expect("write result");
+}
+
 #[test]
 fn harness_helpers_parse_manifests_and_hex() {
     assert_eq!(hex(b"\x00\xff"), "00ff");

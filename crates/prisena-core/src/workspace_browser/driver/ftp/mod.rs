@@ -51,8 +51,11 @@ mod tests;
 /// The scripted server and digest for the application-layer FTPS tests.
 #[cfg(test)]
 pub(crate) mod tests_support {
-    pub(crate) use super::fake_server::{FakeServer, PASSWORD, Script, start};
+    pub(crate) use super::fake_server::{DataEndMode, FakeServer, PASSWORD, Script, start};
     pub(crate) use super::tls::sha256;
+    // review_ (WP11b review repros).
+    pub(crate) use super::fake_server::review_resolver_acceptor;
+    pub(crate) use super::test_pki::pki as review_pki;
 }
 
 use crate::workspace_browser::contract::{

@@ -98,6 +98,37 @@ struct Control {
     script: Mutex<Script>,
     identity: Mutex<(TlsAcceptor, CertificateDer<'static>)>,
     unreachable: AtomicBool,
+    /// review_: when set, data connections use this TLS identity instead of
+    /// the control connection's.
+    review_data_identity: Mutex<Option<TlsAcceptor>>,
+}
+
+/// review_: serves exactly `chain` with `key`, skipping rustls' own
+/// certificate/key consistency check (a v1 leaf, or a pinned leaf presented
+/// by a peer that does not hold its key).
+pub(crate) fn review_resolver_acceptor(
+    chain: Vec<CertificateDer<'static>>,
+    key: &rustls::pki_types::PrivatePkcs8KeyDer<'static>,
+) -> TlsAcceptor {
+    #[derive(Debug)]
+    struct Fixed(Arc<rustls::sign::CertifiedKey>);
+    impl rustls::server::ResolvesServerCert for Fixed {
+        fn resolve(
+            &self,
+            _: rustls::server::ClientHello<'_>,
+        ) -> Option<Arc<rustls::sign::CertifiedKey>> {
+            Some(Arc::clone(&self.0))
+        }
+    }
+    let signing = rustls::crypto::ring::sign::any_eddsa_type(key).unwrap();
+    let certified = Arc::new(rustls::sign::CertifiedKey::new(chain, signing));
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(Fixed(certified)));
+    TlsAcceptor::from(Arc::new(config))
 }
 
 fn acceptor(pki: &TestPki) -> TlsAcceptor {
@@ -132,6 +163,20 @@ impl FakeServer {
     /// The leaf later connections present.
     pub(crate) fn leaf(&self) -> CertificateDer<'static> {
         self.control.identity.lock().unwrap().1.clone()
+    }
+
+    /// review_: later control connections present `acceptor`'s identity,
+    /// announced as `leaf`.
+    pub(crate) fn review_set_identity(&self, acceptor: TlsAcceptor, leaf: CertificateDer<'static>) {
+        *self.control.identity.lock().unwrap() = (acceptor, leaf);
+    }
+
+    /// review_: later data connections present a fresh certificate (not the
+    /// control connection's); returns it.
+    pub(crate) fn review_rotate_data_certificate(&self) -> CertificateDer<'static> {
+        let pki = pki();
+        *self.control.review_data_identity.lock().unwrap() = Some(acceptor(&pki));
+        pki.leaf
     }
 
     /// While set, connections are accepted and dropped without a greeting.
@@ -188,6 +233,7 @@ pub(crate) async fn start(script: Script) -> FakeServer {
         script: Mutex::new(script),
         identity: Mutex::new((acceptor(&pki), pki.leaf.clone())),
         unreachable: AtomicBool::new(false),
+        review_data_identity: Mutex::new(None),
     });
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -209,10 +255,16 @@ pub(crate) async fn start(script: Script) -> FakeServer {
             let session = Session(Arc::clone(&task_sessions));
             let script = task_control.script.lock().unwrap().clone();
             let acceptor = task_control.identity.lock().unwrap().0.clone();
+            let data_acceptor = task_control
+                .review_data_identity
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| acceptor.clone());
             let log = Arc::clone(&task_log);
             tokio::spawn(async move {
                 let _session = session;
-                let _ = serve(socket, script, acceptor, log).await;
+                let _ = serve(socket, script, acceptor, data_acceptor, log).await;
             });
         }
     });
@@ -244,13 +296,14 @@ async fn serve(
     mut socket: TcpStream,
     script: Script,
     acceptor: TlsAcceptor,
+    data_acceptor: TlsAcceptor,
     log: Arc<Mutex<Vec<String>>>,
 ) -> std::io::Result<()> {
     if script.implicit {
         let mut tls = acceptor.accept(socket).await?;
         record(&log, "<control TLS established>", &script);
         tls.write_all(&script.greeting).await?;
-        return control_loop(tls, script, acceptor, log).await;
+        return control_loop(tls, script, data_acceptor, log).await;
     }
     socket.write_all(&script.greeting).await?;
     if !script.greeting.starts_with(b"220") {
@@ -282,7 +335,7 @@ async fn serve(
     let socket = plain.into_inner();
     let tls = acceptor.accept(socket).await?;
     record(&log, "<control TLS established>", &script);
-    control_loop(tls, script, acceptor, log).await
+    control_loop(tls, script, data_acceptor, log).await
 }
 
 async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(

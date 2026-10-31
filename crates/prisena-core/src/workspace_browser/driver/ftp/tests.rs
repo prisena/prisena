@@ -2714,3 +2714,143 @@ fn certificate_roots_must_parse() {
     assert!(error.is_err());
     assert!(tls::base_config(&FtpsTrust::Roots(Vec::new()), TlsProfile::default(), None).is_err());
 }
+
+// ------------------------------------------------- WP11b review repros
+
+/// review_ (WP11b review, finding: data-connection decisions): a data
+/// connection whose full handshake presents another certificate than the
+/// pinned control leaf goes to the same reporter as a control decision, as
+/// `Changed`, after USER/PASS were already sent on the verified control
+/// connection. The reporter has no way to tell the two apart.
+#[tokio::test]
+async fn review_a_data_connection_certificate_is_reported_like_a_control_change() {
+    let reports = Arc::new(RecordedCertificates::default());
+    let fixture = reporting_fixture(
+        Script {
+            require_session_reuse: false,
+            ..Script::default()
+        },
+        |server| FtpsTrust::PinnedLeafSha256(sha256(server.pki.leaf.as_ref())),
+        reports.clone(),
+    )
+    .await;
+    let control = sha256(fixture.server.pki.leaf.as_ref());
+    let data = sha256(fixture.server.review_rotate_data_certificate().as_ref());
+    let run = list(&fixture, 1).await;
+    let decisions = reports.decisions();
+    eprintln!(
+        "review: terminal={:?} detail={:?} credentials_sent={} decisions={decisions:?}",
+        run.terminal.failure(),
+        run.facts.failure.map(|failure| failure.detail),
+        fixture.server.sent_credentials(),
+    );
+    assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::TrustChanged));
+    assert!(matches!(
+        run.facts.failure.unwrap().detail,
+        FtpDetail::Certificate(FtpStep::DataTls)
+    ));
+    assert!(
+        fixture.server.sent_credentials(),
+        "USER/PASS already went over the verified control connection"
+    );
+    assert_eq!(
+        decisions.first(),
+        Some(&(CertificateDecision::Matched, control))
+    );
+    assert!(
+        !decisions.contains(&(CertificateDecision::Changed, data)),
+        "the data connection's certificate is reported as a control-endpoint change: {decisions:?}"
+    );
+}
+
+/// review_ (WP11b review, finding: Matched before proof): the leaf verifier
+/// reports `Matched` before rustls checks the handshake signature, so a peer
+/// that presents the pinned certificate's public DER without holding its
+/// key is reported as a match although the handshake then fails
+/// (`InvalidCertificate(BadSignature)`, which `tls_failure` classifies as
+/// TrustChanged).
+#[tokio::test]
+async fn review_a_pinned_leaf_without_its_key_is_reported_as_matched() {
+    let reports = Arc::new(RecordedCertificates::default());
+    let fixture = reporting_fixture(
+        Script::default(),
+        |server| FtpsTrust::PinnedLeafSha256(sha256(server.pki.leaf.as_ref())),
+        reports.clone(),
+    )
+    .await;
+    let pinned = fixture.server.pki.leaf.clone();
+    let impostor = super::test_pki::pki();
+    fixture.server.review_set_identity(
+        fake_server::review_resolver_acceptor(vec![pinned.clone()], &impostor.key),
+        pinned.clone(),
+    );
+    let run = list(&fixture, 1).await;
+    let decisions = reports.decisions();
+    eprintln!(
+        "review: terminal={:?} detail={:?} credentials_sent={} decisions={decisions:?}",
+        run.terminal.failure(),
+        run.facts.failure.map(|failure| failure.detail),
+        fixture.server.sent_credentials(),
+    );
+    assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::TrustChanged));
+    assert!(!fixture.server.sent_credentials());
+    assert!(
+        !decisions.contains(&(CertificateDecision::Matched, sha256(pinned.as_ref()))),
+        "Matched was reported for a handshake that never proved the pinned key: {decisions:?}"
+    );
+}
+
+/// review_ (WP11b review, finding: confirmable but unusable leaf): an X.509
+/// v1 leaf is read by the display reader and offered as a first contact,
+/// but once pinned every handshake fails: the pin matches (reported as
+/// Matched), then webpki refuses to parse the v1 certificate for the
+/// signature check, which surfaces as TrustChanged with nothing to review.
+#[tokio::test]
+async fn review_a_confirmable_v1_certificate_never_completes_a_handshake() {
+    let legacy = super::test_pki::review_v1_leaf();
+    let serve_legacy = |server: &FakeServer| {
+        server.review_set_identity(
+            fake_server::review_resolver_acceptor(vec![legacy.leaf.clone()], &legacy.key),
+            legacy.leaf.clone(),
+        );
+    };
+    let pin = sha256(legacy.leaf.as_ref());
+    let first = Arc::new(RecordedCertificates::default());
+    let fixture =
+        reporting_fixture(Script::default(), |_| FtpsTrust::Unpinned, first.clone()).await;
+    serve_legacy(&fixture.server);
+    let run = list(&fixture, 1).await;
+    assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::TrustChanged));
+    let offered = first
+        .decisions()
+        .contains(&(CertificateDecision::FirstContact, pin));
+    let subject = first
+        .0
+        .lock()
+        .unwrap()
+        .first()
+        .and_then(|(observed, _)| observed.facts.subject.clone());
+
+    let after = Arc::new(RecordedCertificates::default());
+    let pinned = reporting_fixture(
+        Script::default(),
+        |_| FtpsTrust::PinnedLeafSha256(pin),
+        after.clone(),
+    )
+    .await;
+    serve_legacy(&pinned.server);
+    let run = list(&pinned, 2).await;
+    eprintln!(
+        "review: first contact offered={offered} subject={subject:?}; pinned terminal={:?} detail={:?} decisions={:?} credentials_sent={}",
+        run.terminal.failure(),
+        run.facts.failure.map(|failure| failure.detail),
+        after.decisions(),
+        pinned.server.sent_credentials(),
+    );
+    assert!(
+        !offered || matches!(run.terminal, Terminal::End(_)),
+        "a v1 leaf (subject {subject:?}) is offered for confirmation, but once pinned every handshake fails as {:?} after reporting {:?}",
+        run.terminal.failure(),
+        after.decisions()
+    );
+}

@@ -1250,3 +1250,29 @@ fn every_mutation_of_an_ftps_row_is_classified_for_the_opt_in_gate() {
         Err(ConnectionAuthorityError::UnsupportedProtocol)
     ));
 }
+
+/// WP11b review F11 (measurement): the FTPS form mirrors only the
+/// unsafe-character name rule (`validFtpsDisplayName`), not the common
+/// trimmed-name rule (`is_valid_bounded_text`: `value.trim() == value`). A
+/// name with a trailing space passes the form; native preparation refuses it
+/// before the password sheet (`prepare_native_static_change` ends with
+/// `validate_mutation`) as a settings error, which
+/// `safe_registry_mutation_error` words as the generic
+/// `connectionMutationFailed` ("The Connection change failed and no success
+/// was published.") instead of the form's own bounds sentence.
+#[test]
+fn review_a_name_the_form_admits_is_refused_natively_as_a_generic_failure() {
+    let vault = FakeVault::default();
+    let (_directory, authority) = authority(&vault);
+    let prepared =
+        authority.prepare_native_static_change(ConnectionChangeIntent::CreateFtpsConnection {
+            expected_document_revision: authority.snapshot().document_revision,
+            display_name: "Exports ".into(),
+            presentation_order: 0,
+            config: ftps_config(HOST, 21),
+        });
+    assert!(
+        matches!(prepared, Err(ConnectionAuthorityError::Settings(_))),
+        "native refuses the trailing space before the sheet, as a settings error"
+    );
+}

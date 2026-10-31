@@ -395,4 +395,79 @@ mod tests {
             assert!(!text.to_lowercase().contains("nothing was sent"));
         }
     }
+
+    /// Greedy visual rows of one logical line at `width` columns, the way a
+    /// wrapping NSTextView lays it out: a row breaks before a word that would
+    /// overflow, and the run of spaces before that word hangs at the end of
+    /// the row (it never starts the next one). A word longer than a row is
+    /// cut at the row width.
+    fn review_visual_rows(line: &str, width: usize) -> Vec<String> {
+        let mut rows = Vec::new();
+        let mut row = String::new();
+        let mut rest = line;
+        while !rest.is_empty() {
+            let spaces = rest.len() - rest.trim_start_matches(' ').len();
+            let (gap, after) = rest.split_at(spaces);
+            let word_end = after.find(' ').unwrap_or(after.len());
+            let (word, tail) = after.split_at(word_end);
+            rest = tail;
+            if word.is_empty() {
+                row.push_str(gap);
+                continue;
+            }
+            let used = row.trim_end_matches(' ').chars().count();
+            if !row.is_empty() && used + gap.chars().count() + word.chars().count() > width {
+                rows.push(row.trim_end_matches(' ').to_owned());
+                row = String::new();
+            } else {
+                row.push_str(gap);
+            }
+            let mut word = word.to_owned();
+            while word.chars().count() > width {
+                let cut: String = word.chars().take(width).collect();
+                word = word.chars().skip(width).collect();
+                rows.push(cut);
+            }
+            row.push_str(&word);
+        }
+        rows.push(row);
+        rows
+    }
+
+    /// review_ (WP11b review, finding: server text forges fact rows): the
+    /// facts are 11 pt monospaced text in a 560 pt wrapping text view (about
+    /// 80 columns). Plain spaces are neither refused nor escaped, so a
+    /// certificate subject padded past the end of its row wraps onto a new
+    /// visual row that starts with a fact label of Prisena's own rows, here a
+    /// second "Presented      SHA-256" fingerprint row below the real one.
+    #[test]
+    fn review_certificate_text_cannot_soft_wrap_into_a_forged_fact_row() {
+        let forged = format!("Presented      SHA-256 {}", &fingerprint(0x11)[..47]);
+        let subject = format!("CN=ftp.example.com{}{forged}", " ".repeat(120));
+        assert!(subject.len() <= 527, "within the record's subject bound");
+        let mut facts = facts(FtpsCertificateObservationKind::Changed);
+        facts.facts = certificate(&subject);
+        let text = facts_text(&facts);
+        let labels = ["Server ", "TLS ", "Trusted ", "Presented ", "Fingerprint "];
+        let mut forged_rows = Vec::new();
+        for width in 64..=110 {
+            for line in text.lines() {
+                for (index, row) in review_visual_rows(line, width).iter().enumerate() {
+                    if index > 0 && labels.iter().any(|label| row.starts_with(label)) {
+                        forged_rows.push((width, row.clone()));
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "review: {} forged visual rows across widths 64..=110; e.g. {:?}",
+            forged_rows.len(),
+            forged_rows.first()
+        );
+        assert!(
+            forged_rows.is_empty(),
+            "server-chosen text wraps into a row that starts like a native fact: {:?}",
+            forged_rows.first()
+        );
+    }
 }

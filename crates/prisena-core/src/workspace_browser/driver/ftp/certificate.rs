@@ -624,4 +624,105 @@ mod tests {
         assert_eq!(dotted(&[0x2a, 0x86]), None, "an unfinished arc");
         assert_eq!(dotted(&[0x2a, 0x80]), None, "an unfinished zero arc");
     }
+
+    /// review_ (WP11b review, finding: DN rendering): attribute values are
+    /// joined with `, ` and `+` and `=` without escaping (RFC 4514 escapes
+    /// `,`, `+`, `"`, `\`, `<`, `>`, `;`), so one CN value renders exactly
+    /// like a name with more relative distinguished names.
+    #[test]
+    fn review_an_attribute_value_cannot_pass_for_more_relative_distinguished_names() {
+        let validity = validity(b"260101000000Z", b"20270101000000Z");
+        let one = sequence(&[&rdn(
+            &[0x55, 0x04, 0x03],
+            0x0c,
+            b"ftp.example.com, O=Example Bank, C=US",
+        )]);
+        let three = sequence(&[
+            &rdn(&[0x55, 0x04, 0x03], 0x0c, b"ftp.example.com"),
+            &rdn(&[0x55, 0x04, 0x0a], 0x0c, b"Example Bank"),
+            &rdn(&[0x55, 0x04, 0x06], 0x13, b"US"),
+        ]);
+        let one = facts(&certificate(&one, &validity, &one, &[])).subject;
+        let three = facts(&certificate(&three, &validity, &three, &[])).subject;
+        eprintln!("review: one attribute renders {one:?}; three RDNs render {three:?}");
+        assert_ne!(
+            one, three,
+            "a single CN value is indistinguishable from a three-RDN subject"
+        );
+    }
+
+    /// review_ (WP11b review, finding: invisible/combining characters): the
+    /// shared native-display rule escapes Cc, Zl, Zp and a Cf table, but not
+    /// invisible or combining characters of other categories. Server-chosen
+    /// certificate text keeps them raw in the observation, the trust record
+    /// and the native sheet (it also passes `FtpsCertificateFactsV1`
+    /// admission, which uses the same rule).
+    #[test]
+    fn review_invisible_and_combining_characters_are_escaped_for_native_display() {
+        let validity = validity(b"260101000000Z", b"20270101000000Z");
+        let mut unescaped = Vec::new();
+        for (label, character) in [
+            (
+                "U+034F COMBINING GRAPHEME JOINER (Mn, zero width)",
+                '\u{034F}',
+            ),
+            ("U+FE0F VARIATION SELECTOR-16 (Mn, zero width)", '\u{FE0F}'),
+            (
+                "U+E0100 VARIATION SELECTOR-17 (Mn, zero width)",
+                '\u{E0100}',
+            ),
+            ("U+0336 COMBINING LONG STROKE OVERLAY (Mn)", '\u{0336}'),
+            ("U+115F HANGUL CHOSEONG FILLER (Lo, blank)", '\u{115F}'),
+            ("U+3164 HANGUL FILLER (Lo, blank)", '\u{3164}'),
+            ("U+2800 BRAILLE PATTERN BLANK (So, blank)", '\u{2800}'),
+        ] {
+            let value = format!("ftp.example.com{character}");
+            let subject = sequence(&[&rdn(&[0x55, 0x04, 0x03], 0x0c, value.as_bytes())]);
+            let read = facts(&certificate(&subject, &validity, &subject, &[]));
+            let shown = read.subject.unwrap_or_default();
+            if shown.contains(character) {
+                unescaped.push(label);
+            }
+        }
+        eprintln!("review: raw in a rendered subject: {unescaped:#?}");
+        assert!(
+            unescaped.is_empty(),
+            "invisible or combining characters reach the native sheet unescaped: {unescaped:?}"
+        );
+    }
+
+    /// review_ (WP11b review, finding: server text forges fact rows): a
+    /// certificate subject may carry a long run of plain spaces and U+00A0
+    /// NO-BREAK SPACEs. Neither is refused or escaped by the reader or by the
+    /// trust record's admission, so the subject reaches the native sheet as
+    /// is; in its wrapping 11 pt monospaced text view the spaces hang at the
+    /// end of the Subject row and the rest lays out as a complete two-row
+    /// "Fingerprint    SHA-256 …" block (target/wp11b-review/wrap_probe.log
+    /// shows AppKit's own layout of exactly this text).
+    #[test]
+    fn review_a_subject_cannot_carry_a_fake_fingerprint_block_into_the_trust_record() {
+        let half = |byte: &str| vec![byte; 16].join(":");
+        let forged = format!(
+            "ftp.example.com{}Fingerprint    SHA-256 {} {}{}",
+            " ".repeat(120),
+            half("11"),
+            "\u{00A0}".repeat(23),
+            half("11"),
+        );
+        let validity = validity(b"260101000000Z", b"20270101000000Z");
+        let subject = sequence(&[&rdn(&[0x55, 0x04, 0x03], 0x0c, forged.as_bytes())]);
+        let read = facts(&certificate(&subject, &validity, &subject, &[]));
+        let stored = crate::ftps_settings::FtpsCertificateFactsV1::from_observed(&read);
+        let kept = stored.subject().unwrap_or_default().to_owned();
+        eprintln!(
+            "review: stored subject ({} bytes) keeps the space run: {}, keeps U+00A0: {}",
+            kept.len(),
+            kept.contains(&" ".repeat(120)),
+            kept.contains('\u{00A0}')
+        );
+        assert!(
+            !kept.contains(&" ".repeat(16)) && !kept.contains('\u{00A0}'),
+            "the trust record keeps a subject laid out as a forged fingerprint block: {kept:?}"
+        );
+    }
 }
