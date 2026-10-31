@@ -860,9 +860,10 @@ pub struct ConnectionRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key_trust: Option<SftpHostKeyTrustV1>,
     /// V8, FTPS only: the natively confirmed end-entity certificate of the
-    /// current endpoint. Local state: portable export and import never carry it.
+    /// current endpoint. Local state: portable export and import never carry
+    /// it. Boxed: its display facts would otherwise triple the record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub certificate_trust: Option<FtpsCertificateTrustV1>,
+    pub certificate_trust: Option<Box<FtpsCertificateTrustV1>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1637,7 +1638,7 @@ fn apply_settings_mutation(
             }
             // A certificate pin belongs to one endpoint in the same way.
             if let (ConnectionAccessV1::Ftps(next), Some(trust)) =
-                (&access, connection.certificate_trust.as_ref())
+                (&access, connection.certificate_trust.as_deref())
                 && !next.same_endpoint(trust.host(), trust.port())
             {
                 connection.certificate_trust = None;
@@ -1692,7 +1693,7 @@ fn apply_settings_mutation(
             };
             let current_epoch = connection
                 .certificate_trust
-                .as_ref()
+                .as_deref()
                 .map_or(0, FtpsCertificateTrustV1::trust_epoch);
             let Some(access) = connection.access.ftps() else {
                 return Err(SettingsApplyError::InvalidMutation);
@@ -1704,7 +1705,7 @@ fn apply_settings_mutation(
             {
                 return Err(SettingsApplyError::InvalidMutation);
             }
-            connection.certificate_trust = Some(trust);
+            connection.certificate_trust = Some(Box::new(trust));
             Ok(true)
         }
         SettingsMutation::DeleteConnection {
@@ -2350,7 +2351,7 @@ fn is_valid_settings_document(document: &SettingsDocumentV8) -> bool {
             || !is_valid_host_key_trust(&connection.access, connection.host_key_trust.as_ref())
             || !is_valid_certificate_trust(
                 &connection.access,
-                connection.certificate_trust.as_ref(),
+                connection.certificate_trust.as_deref(),
             )
             || connections
                 .insert(connection.connection_id.as_str(), &connection.access)
@@ -3473,7 +3474,7 @@ mod tests {
             )
             .unwrap();
         let stored = primary_json(directory.path());
-        assert_eq!(stored["schemaVersion"], 7);
+        assert_eq!(stored["schemaVersion"], 8);
         assert_eq!(stored["documentRevision"], 5);
         assert_eq!(
             stored["appearance"],
@@ -3678,7 +3679,7 @@ mod tests {
     }
 
     #[test]
-    fn a_legacy_document_chains_to_v7_and_writes_only_on_commit() {
+    fn a_legacy_document_chains_to_v8_and_writes_only_on_commit() {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         std::fs::write(directory.path().join(PRIMARY_FILE_NAME), LEGACY_DOCUMENT)
             .expect("commit a legacy document");
@@ -3703,13 +3704,13 @@ mod tests {
             )
             .expect("commit one appearance change");
         let committed = primary_json(directory.path());
-        assert_eq!(committed["schemaVersion"], 7);
+        assert_eq!(committed["schemaVersion"], 8);
         assert_eq!(committed["documentRevision"], 5);
         assert_eq!(committed["appearance"]["mode"], "dark");
     }
 
     #[test]
-    fn a_v2_document_migrates_retiring_legacy_credentials_to_v7() {
+    fn a_v2_document_migrates_retiring_legacy_credentials_to_v8() {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         let v2 = r#"{
           "format": "prisena.application-settings",
@@ -3764,7 +3765,7 @@ mod tests {
             )
             .expect("commit a worker setting");
         let committed = primary_json(directory.path());
-        assert_eq!(committed["schemaVersion"], 7);
+        assert_eq!(committed["schemaVersion"], 8);
         assert_eq!(committed["appearance"]["mode"], "dark");
         assert_eq!(committed["workerJobs"]["openConcurrency"], 4);
         assert_eq!(committed["connections"].as_array().map(Vec::len), Some(1));
@@ -3842,7 +3843,7 @@ mod tests {
                 )
                 .unwrap();
             let committed = primary_json(directory.path());
-            assert_eq!(committed["schemaVersion"], 7);
+            assert_eq!(committed["schemaVersion"], 8);
             assert_eq!(committed["workerJobs"]["openConcurrency"], 4);
             assert_eq!(committed["mountedRoots"][0]["root"]["protocol"], "s3");
             for key in ["mountId", "connectionId", "displayName"] {
@@ -3896,7 +3897,7 @@ mod tests {
         );
         let settings = recovery.recover().expect("restore the supported v2 backup");
         assert_eq!(settings.snapshot().document_revision(), 4);
-        assert_eq!(primary_json(directory.path())["schemaVersion"], 7);
+        assert_eq!(primary_json(directory.path())["schemaVersion"], 8);
     }
 
     #[test]
@@ -3932,13 +3933,13 @@ mod tests {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         std::fs::write(
             directory.path().join(PRIMARY_FILE_NAME),
-            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 8"),
+            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 9"),
         )
         .expect("commit a future document");
 
         match NativeSettings::open(directory.path()).expect("classify the mirror") {
             SettingsStartup::UnsupportedVersion(unsupported) => {
-                assert_eq!(unsupported.schema_version(), 8);
+                assert_eq!(unsupported.schema_version(), 9);
             }
             other => panic!("expected an unsupported version, got {other:?}"),
         }

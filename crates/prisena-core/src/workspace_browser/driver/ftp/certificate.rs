@@ -297,16 +297,20 @@ fn directory_string(tag: u8, value: &[u8]) -> String {
     let text = match tag {
         0x0c | 0x13 | 0x16 | 0x1a => std::str::from_utf8(value).ok().map(str::to_owned),
         0x14 => Some(value.iter().map(|byte| char::from(*byte)).collect()),
-        0x1e if value.len() % 2 == 0 => char::decode_utf16(
+        0x1e if value.len().is_multiple_of(2) => char::decode_utf16(
             value
-                .chunks_exact(2)
-                .map(|pair| u16::from_be_bytes([pair[0], pair[1]])),
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_be_bytes(*pair)),
         )
         .collect::<Result<String, _>>()
         .ok(),
-        0x1c if value.len() % 4 == 0 => value
-            .chunks_exact(4)
-            .map(|quad| char::from_u32(u32::from_be_bytes([quad[0], quad[1], quad[2], quad[3]])))
+        0x1c if value.len().is_multiple_of(4) => value
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|quad| char::from_u32(u32::from_be_bytes(*quad)))
             .collect::<Option<String>>(),
         _ => None,
     };

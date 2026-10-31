@@ -97,7 +97,7 @@ fn primary(directory: &TempDir) -> Value {
 }
 
 #[test]
-fn a_v6_document_reads_unchanged_and_commits_as_v7() {
+fn a_v6_document_reads_unchanged_and_commits_as_v8() {
     let original = s3_v6();
     let (directory, bytes) = write_document(&original);
     let mut settings = ready(&directory);
@@ -123,7 +123,7 @@ fn a_v6_document_reads_unchanged_and_commits_as_v7() {
         )
         .unwrap();
     let committed = primary(&directory);
-    assert_eq!(committed["schemaVersion"], 7);
+    assert_eq!(committed["schemaVersion"], 8);
     assert_eq!(committed["documentRevision"], 4);
     for key in ["mountedRoots", "credentialCleanupTombstones", "appearance"] {
         assert_eq!(committed[key], original[key], "{key}");
@@ -868,13 +868,13 @@ async fn host_key_trust_is_confirmed_only_from_a_current_native_observation() {
 }
 
 #[test]
-fn portable_v5_reads_and_portable_v6_carries_sftp_access_but_never_trust() {
+fn portable_v5_reads_and_portable_v7_carries_sftp_access_but_never_trust() {
     let original = sftp_v7();
     let (directory, _) = write_document(&original);
     let mut authority = ConnectionAuthority::new(ready(&directory));
     let exported = authority.export_portable_settings().unwrap();
     let portable: Value = serde_json::from_slice(&exported).unwrap();
-    assert_eq!(portable["schemaVersion"], 6);
+    assert_eq!(portable["schemaVersion"], 7);
     assert_eq!(
         portable["connections"][1]["access"],
         original["connections"][1]["access"]

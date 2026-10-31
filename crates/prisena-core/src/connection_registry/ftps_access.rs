@@ -133,7 +133,7 @@ impl fmt::Debug for PreparedFtpsCertificateConfirmation {
 pub(crate) fn current_certificate_epoch(connection: &ConnectionRecord) -> u64 {
     connection
         .certificate_trust
-        .as_ref()
+        .as_deref()
         .map_or(0, FtpsCertificateTrustV1::trust_epoch)
 }
 
@@ -322,7 +322,7 @@ impl ConnectionAuthority {
             .access
             .ftps()
             .ok_or(ConnectionAuthorityError::UnsupportedProtocol)?;
-        let previous = connection.certificate_trust.as_ref();
+        let previous = connection.certificate_trust.as_deref();
         Ok(PreparedFtpsCertificateConfirmation {
             expected_document_revision,
             connection_id: connection.connection_id.clone(),

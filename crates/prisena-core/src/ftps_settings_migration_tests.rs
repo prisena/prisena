@@ -317,7 +317,7 @@ fn ftps_record(trust: Option<FtpsCertificateTrustV1>) -> ConnectionRecord {
             source: CredentialSource::VaultStatic {},
         },
         host_key_trust: None,
-        certificate_trust: trust,
+        certificate_trust: trust.map(Box::new),
     }
 }
 

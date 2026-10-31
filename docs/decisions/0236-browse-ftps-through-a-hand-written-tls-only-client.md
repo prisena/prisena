@@ -13,7 +13,9 @@
   decisions, and are reviewed again when WP11b's trust UI lands: the leaf-pin
   mode consults neither the host name nor the validity period (a renewal is a
   trust change); only servers that accept `PBSZ`/`PROT` before sign-in are
-  supported; and system-root trust is deferred to WP11b.
+  supported; and system-root trust is deferred to WP11b. Supplemented by
+  [ADR-0241](0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md)
+  (2026-10-31), which settles those three points for WP11b.
 - **Scope:** the read-only FTPS Namespace Driver under
   `crates/prisena-core/src/workspace_browser/driver/ftp/` and its direct use of
   rustls/tokio-rustls. File reading (D10), Connection settings and the vault

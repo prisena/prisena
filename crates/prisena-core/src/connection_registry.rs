@@ -3317,7 +3317,7 @@ impl From<&ConnectionRecord> for ConnectionProjection {
             host_key_trust: connection.host_key_trust.clone(),
             host_key_observation: None,
             host_key_matched_at_unix_ms: None,
-            certificate_trust: connection.certificate_trust.clone(),
+            certificate_trust: connection.certificate_trust.as_deref().cloned(),
             certificate_observation: None,
             certificate_matched_at_unix_ms: None,
         }
@@ -4665,7 +4665,7 @@ mod tests {
     }
 
     #[test]
-    fn high_refresh_rate_round_trips_in_portable_v6_without_runtime_state() {
+    fn high_refresh_rate_round_trips_in_portable_v7_without_runtime_state() {
         let source_directory = tempfile::tempdir().unwrap();
         let mut source = first_run_authority(source_directory.path());
         source
@@ -4677,7 +4677,7 @@ mod tests {
             .unwrap();
         let portable = source.export_portable_settings().unwrap();
         let serialized: serde_json::Value = serde_json::from_slice(&portable).unwrap();
-        assert_eq!(serialized["schemaVersion"], 6);
+        assert_eq!(serialized["schemaVersion"], 7);
         assert_eq!(
             serialized["appearance"],
             serde_json::json!({"highRefreshRate": true})
