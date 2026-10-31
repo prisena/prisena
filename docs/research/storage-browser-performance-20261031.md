@@ -321,6 +321,8 @@
 | HDFS | 旧路径没有 HDFS 浏览；新路径按 HDFS 契约 5,000 项（未接入应用，未测） | 不涉及 |
 | SFTP/FTPS | 旧路径没有 SFTP/FTPS。新路径 Driver 单遍：1M 在 0–100 ms RTT 下 SFTP 3.6–269 s（预读 4）、FTPS 2.1–34 s，内存 13–29 MB；一个生产 Slice 约 20 万项（SFTP）/ 32–43 万项（FTPS），之后从头重列（C7）。应用层未测（9.3） | 不涉及 Local/S3 的切换；SFTP/FTPS 的默认启用另需应用层测量 |
 
+对照执行计划第 2 节补充（二）与 [ADR-0243](../decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md) 的 parity 规则：Local 与 S3 的可达条目都**没有少于**旧路径；排序上，S3 兼容端点的页内目录行位置（C2）属于“排序不如旧路径”，满足该规则的触发条件。是否据此把 WP13-A/WP13-C 列为 WP-F 的前置候选，还是修复 C2 或明确接受，由协调者在 #912 的 go/no-go 中决定；本文只提供数据。
+
 ## 9. SFTP/FTPS
 
 ### 9.1 SFTP：1M 目录、注入 RTT
