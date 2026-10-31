@@ -6,18 +6,19 @@
 //! and SHA-256 fingerprint and, for a changed key, the trusted one it would
 //! replace. Text that came from the Connection's settings (its name and
 //! user, ultimately renderer-entered) follows in its own labelled section,
-//! escaped so no line, paragraph, bidi or format character can forge or
-//! reorder a fact (WP10b review). The sheet never defaults to trusting:
-//! Return cancels, and trusting needs an explicit click on its button. A
-//! certificate is never offered here.
+//! escaped so no line, paragraph, bidi, format, invisible or padding
+//! character can forge or reorder a fact (WP10b review, extended by the
+//! WP11b review). Every wrapped value continues right of the value column
+//! (`macos_trust_sheet`), so no text can lay itself out as a fact row. The
+//! sheet never defaults to trusting: Return and Escape cancel, and trusting
+//! needs an explicit click on its button. A certificate is never offered
+//! here.
 
+use crate::macos_trust_sheet::facts_accessory;
 use block2::RcBlock;
-use objc2::{MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAutoresizingMaskOptions, NSFont,
-    NSFontWeightRegular, NSModalResponse, NSScrollView, NSTextView, NSWindow,
-};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSWindow};
+use objc2_foundation::NSString;
 use prisena_core::connection_registry::sftp_access::SftpHostKeyConfirmationFacts;
 use prisena_core::sftp_host_key::SftpHostKeyObservationKind;
 use prisena_core::sftp_settings::escape_for_native_display;
@@ -82,50 +83,22 @@ fn present(
         "Trust Host Key"
     }));
     let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
-    // Never a default for trusting: Return cancels.
+    // Never a default for trusting: Return cancels, and so does Escape
+    // (through the accessory's Escape button).
     trust.setKeyEquivalent(&NSString::from_str(""));
     cancel.setKeyEquivalent(&NSString::from_str("\r"));
-
     // Selectable monospaced facts, so a fingerprint can be compared or copied.
-    let scroll = NSScrollView::initWithFrame(
-        NSScrollView::alloc(main_thread),
-        rect(FACTS_WIDTH, FACTS_HEIGHT),
-    );
-    scroll.setHasVerticalScroller(true);
-    // A visible scroller tells more text follows; the facts are on top.
-    scroll.setAutohidesScrollers(false);
-    let content_width = scroll.contentSize().width;
-    let text = NSTextView::initWithFrame(
-        NSTextView::alloc(main_thread),
-        rect(content_width, FACTS_HEIGHT),
-    );
-    text.setEditable(false);
-    text.setSelectable(true);
-    text.setRichText(false);
-    text.setImportsGraphics(false);
-    text.setAutomaticLinkDetectionEnabled(false);
-    text.setDrawsBackground(false);
-    text.setHorizontallyResizable(false);
-    text.setVerticallyResizable(true);
-    text.setMinSize(NSSize::new(0.0, FACTS_HEIGHT));
-    text.setMaxSize(NSSize::new(f64::MAX, f64::MAX));
-    text.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
-    // SAFETY: the freshly initialized retained text view remains alive here;
-    // its default container is retained locally throughout this configuration.
-    let Some(container) = (unsafe { text.textContainer() }) else {
+    let Some(accessory) = facts_accessory(
+        main_thread,
+        &facts_text(facts),
+        FACTS_WIDTH,
+        FACTS_HEIGHT,
+        &cancel,
+    ) else {
         let _ = sender.send(Err("sftpHostKeySheetUnavailable"));
         return;
     };
-    container.setContainerSize(NSSize::new(content_width, f64::MAX));
-    container.setWidthTracksTextView(true);
-    // SAFETY: a system font constant read on the main thread.
-    text.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
-        11.0,
-        unsafe { NSFontWeightRegular },
-    )));
-    text.setString(&NSString::from_str(&facts_text(facts)));
-    scroll.setDocumentView(Some(&text));
-    alert.setAccessoryView(Some(&scroll));
+    alert.setAccessoryView(Some(&accessory));
     alert.layout();
 
     let sender = RefCell::new(Some(sender));
@@ -187,10 +160,6 @@ fn facts_text(facts: &SftpHostKeyConfirmationFacts) -> String {
         escape_for_native_display(&facts.username)
     ));
     text
-}
-
-fn rect(width: f64, height: f64) -> NSRect {
-    NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height))
 }
 
 #[cfg(test)]
@@ -278,5 +247,36 @@ mod tests {
             settings > first_fingerprint,
             "settings text follows the facts"
         );
+    }
+
+    /// WP11b review P1-2 (shared with the FTPS sheet): renderer-entered text
+    /// padded to wrap into a forged fact row is escaped, and any wrapped row
+    /// continues right of the value column at every sheet width.
+    #[test]
+    fn settings_text_cannot_soft_wrap_into_a_forged_fact_row() {
+        use crate::macos_trust_sheet::{CONTINUATION_COLUMNS, visual_rows};
+        let mut facts = facts(SftpHostKeyObservationKind::FirstContact);
+        facts.connection_name = format!(
+            "Archive{}Fingerprint    SHA256:forged{}",
+            " ".repeat(120),
+            "\u{00A0}".repeat(23)
+        );
+        facts.username = "deploy".into();
+        let text = facts_text(&facts);
+        assert!(!text.contains('\u{00A0}'));
+        assert!(text.contains("Archive\\u{0020}\\u{0020}"));
+        let continuation = " ".repeat(CONTINUATION_COLUMNS);
+        for width in 60..=110 {
+            for line in text.lines() {
+                for row in visual_rows(line, width).iter().skip(1) {
+                    assert!(row.starts_with(&continuation), "{width}: {row:?}");
+                }
+            }
+        }
+        let fingerprint_rows = text
+            .lines()
+            .filter(|line| line.starts_with("Fingerprint"))
+            .count();
+        assert_eq!(fingerprint_rows, 1, "only the native fingerprint row");
     }
 }

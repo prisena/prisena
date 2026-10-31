@@ -10,17 +10,19 @@
 //! for a change, the trusted certificate's fields follow. Text from the
 //! Connection's settings (its name and user, ultimately renderer-entered)
 //! comes last in its own labelled section, escaped so no line, paragraph,
-//! bidi or format character can forge or reorder a fact (the WP10b review
-//! rule). The sheet never defaults to trusting: Return cancels, and trusting
-//! needs an explicit click on its button.
+//! bidi, format, invisible or padding character can forge or reorder a fact
+//! (the WP10b review rule, extended by the WP11b review). Every wrapped value
+//! continues right of the value column (`macos_trust_sheet`), so no text can
+//! lay itself out as a fact row. The sheet never defaults to trusting:
+//! Return and Escape cancel, and trusting needs an explicit click on its
+//! button. Observations come only from control connections, so what the
+//! guidance says was sent describes the connection whose certificate this is.
 
+use crate::macos_trust_sheet::{LABEL_COLUMNS, facts_accessory};
 use block2::RcBlock;
-use objc2::{MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAutoresizingMaskOptions, NSFont,
-    NSFontWeightRegular, NSModalResponse, NSScrollView, NSTextView, NSWindow,
-};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSWindow};
+use objc2_foundation::NSString;
 use prisena_core::connection_registry::ftps_access::FtpsCertificateConfirmationFacts;
 use prisena_core::ftps_certificate::FtpsCertificateObservationKind;
 use prisena_core::ftps_settings::{FtpsCertificateFactsV1, FtpsModeV1};
@@ -86,50 +88,22 @@ fn present(
         "Trust Certificate"
     }));
     let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
-    // Never a default for trusting: Return cancels.
+    // Never a default for trusting: Return cancels, and so does Escape
+    // (through the accessory's Escape button).
     trust.setKeyEquivalent(&NSString::from_str(""));
     cancel.setKeyEquivalent(&NSString::from_str("\r"));
-
     // Selectable monospaced facts, so a fingerprint can be compared or copied.
-    let scroll = NSScrollView::initWithFrame(
-        NSScrollView::alloc(main_thread),
-        rect(FACTS_WIDTH, FACTS_HEIGHT),
-    );
-    scroll.setHasVerticalScroller(true);
-    // A visible scroller tells more text follows; the facts are on top.
-    scroll.setAutohidesScrollers(false);
-    let content_width = scroll.contentSize().width;
-    let text = NSTextView::initWithFrame(
-        NSTextView::alloc(main_thread),
-        rect(content_width, FACTS_HEIGHT),
-    );
-    text.setEditable(false);
-    text.setSelectable(true);
-    text.setRichText(false);
-    text.setImportsGraphics(false);
-    text.setAutomaticLinkDetectionEnabled(false);
-    text.setDrawsBackground(false);
-    text.setHorizontallyResizable(false);
-    text.setVerticallyResizable(true);
-    text.setMinSize(NSSize::new(0.0, FACTS_HEIGHT));
-    text.setMaxSize(NSSize::new(f64::MAX, f64::MAX));
-    text.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
-    // SAFETY: the freshly initialized retained text view remains alive here;
-    // its default container is retained locally throughout this configuration.
-    let Some(container) = (unsafe { text.textContainer() }) else {
+    let Some(accessory) = facts_accessory(
+        main_thread,
+        &facts_text(facts),
+        FACTS_WIDTH,
+        FACTS_HEIGHT,
+        &cancel,
+    ) else {
         let _ = sender.send(Err("ftpsCertificateSheetUnavailable"));
         return;
     };
-    container.setContainerSize(NSSize::new(content_width, f64::MAX));
-    container.setWidthTracksTextView(true);
-    // SAFETY: a system font constant read on the main thread.
-    text.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
-        11.0,
-        unsafe { NSFontWeightRegular },
-    )));
-    text.setString(&NSString::from_str(&facts_text(facts)));
-    scroll.setDocumentView(Some(&text));
-    alert.setAccessoryView(Some(&scroll));
+    alert.setAccessoryView(Some(&accessory));
     alert.layout();
 
     let sender = RefCell::new(Some(sender));
@@ -148,15 +122,17 @@ fn title(kind: FtpsCertificateObservationKind) -> &'static str {
     }
 }
 
-/// What was sent before the certificate check, in the configured mode: the
-/// password and user name are not among it (the WP10b review rule).
+/// What the control connection sent before its certificate was checked,
+/// in the configured mode (WP11b review F5/P2-5): rustls may add a TLS 1.3
+/// compatibility ChangeCipherSpec, and the refusal closes the connection
+/// without a guaranteed alert. The user name and password are not among it.
 fn sent_before_check(mode: FtpsModeV1) -> &'static str {
     match mode {
         FtpsModeV1::Explicit => {
-            "To see this certificate, Prisena sent only AUTH TLS and the TLS ClientHello; no user name or password is sent until you decide."
+            "Before checking this certificate, Prisena sent AUTH TLS and the TLS ClientHello, and with TLS 1.3 possibly a compatibility ChangeCipherSpec; it then closed the connection, without guaranteeing a TLS alert. No user name or password is sent until you trust a certificate."
         }
         FtpsModeV1::Implicit => {
-            "To see this certificate, Prisena sent only the TLS ClientHello; no user name or password is sent until you decide."
+            "Before checking this certificate, Prisena sent the TLS ClientHello, and with TLS 1.3 possibly a compatibility ChangeCipherSpec; it then closed the connection, without guaranteeing a TLS alert. No user name or password is sent until you trust a certificate."
         }
     }
 }
@@ -190,7 +166,11 @@ fn fingerprint_rows(label: &str, fingerprint: &str) -> String {
     } else {
         (fingerprint, String::new())
     };
-    format!("{label:<15}SHA-256 {first}\n{:<15}        {second}\n", "")
+    format!(
+        "{label:<width$}SHA-256 {first}\n{:<width$}        {second}\n",
+        "",
+        width = LABEL_COLUMNS
+    )
 }
 
 /// One certificate's own fields, each on one line (the Driver escaped them;
@@ -270,10 +250,6 @@ fn facts_text(facts: &FtpsCertificateConfirmationFacts) -> String {
         escape_for_native_display(&facts.username)
     ));
     text
-}
-
-fn rect(width: f64, height: f64) -> NSRect {
-    NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height))
 }
 
 #[cfg(test)]
@@ -378,6 +354,10 @@ mod tests {
         assert!(text.contains("Names          (none listed)"));
     }
 
+    /// WP11b review F5/P2-5: what the control connection sent before its
+    /// certificate check, as measured: AUTH TLS (explicit) and the
+    /// ClientHello, possibly a TLS 1.3 compatibility ChangeCipherSpec, then a
+    /// close without a guaranteed alert; never USER/PASS.
     #[test]
     fn guidance_says_exactly_what_was_sent_before_the_check() {
         let explicit = guidance(
@@ -389,85 +369,76 @@ mod tests {
             FtpsCertificateObservationKind::Changed,
             FtpsModeV1::Implicit,
         );
-        assert!(implicit.contains("only the TLS ClientHello") && !implicit.contains("AUTH TLS"));
+        assert!(implicit.contains("the TLS ClientHello") && !implicit.contains("AUTH TLS"));
         for text in [explicit, implicit] {
-            assert!(text.contains("no user name or password is sent"));
+            assert!(text.contains("compatibility ChangeCipherSpec"));
+            assert!(text.contains("without guaranteeing a TLS alert"));
+            assert!(text.contains("No user name or password is sent until you trust"));
+            assert!(!text.contains("sent only"), "{text}");
+            assert!(!text.contains("refusal alert"), "{text}");
             assert!(!text.to_lowercase().contains("nothing was sent"));
         }
     }
 
-    /// Greedy visual rows of one logical line at `width` columns, the way a
-    /// wrapping NSTextView lays it out: a row breaks before a word that would
-    /// overflow, and the run of spaces before that word hangs at the end of
-    /// the row (it never starts the next one). A word longer than a row is
-    /// cut at the row width.
-    fn review_visual_rows(line: &str, width: usize) -> Vec<String> {
-        let mut rows = Vec::new();
-        let mut row = String::new();
-        let mut rest = line;
-        while !rest.is_empty() {
-            let spaces = rest.len() - rest.trim_start_matches(' ').len();
-            let (gap, after) = rest.split_at(spaces);
-            let word_end = after.find(' ').unwrap_or(after.len());
-            let (word, tail) = after.split_at(word_end);
-            rest = tail;
-            if word.is_empty() {
-                row.push_str(gap);
-                continue;
-            }
-            let used = row.trim_end_matches(' ').chars().count();
-            if !row.is_empty() && used + gap.chars().count() + word.chars().count() > width {
-                rows.push(row.trim_end_matches(' ').to_owned());
-                row = String::new();
-            } else {
-                row.push_str(gap);
-            }
-            let mut word = word.to_owned();
-            while word.chars().count() > width {
-                let cut: String = word.chars().take(width).collect();
-                word = word.chars().skip(width).collect();
-                rows.push(cut);
-            }
-            row.push_str(&word);
-        }
-        rows.push(row);
-        rows
-    }
-
-    /// review_ (WP11b review, finding: server text forges fact rows): the
-    /// facts are 11 pt monospaced text in a 560 pt wrapping text view (about
-    /// 80 columns). Plain spaces are neither refused nor escaped, so a
-    /// certificate subject padded past the end of its row wraps onto a new
-    /// visual row that starts with a fact label of Prisena's own rows, here a
-    /// second "Presented      SHA-256" fingerprint row below the real one.
+    /// WP11b review P1-2 (was `review_certificate_text_cannot_soft_wrap_into_a_forged_fact_row`):
+    /// at every sheet width, every wrapped row of any value continues right
+    /// of the value column, so neither the safe certificate text a server can
+    /// still choose (single spaces between visible words) nor renderer text
+    /// carrying the reviewer's raw padding (escaped first) can begin a
+    /// visual row with a fact label.
     #[test]
-    fn review_certificate_text_cannot_soft_wrap_into_a_forged_fact_row() {
-        let forged = format!("Presented      SHA-256 {}", &fingerprint(0x11)[..47]);
-        let subject = format!("CN=ftp.example.com{}{forged}", " ".repeat(120));
-        assert!(subject.len() <= 527, "within the record's subject bound");
+    fn certificate_text_cannot_soft_wrap_into_a_forged_fact_row() {
+        use crate::macos_trust_sheet::{CONTINUATION_COLUMNS, visual_rows};
+        let half = &fingerprint(0x11)[..47];
+        // The most a certificate can now carry: single interior spaces.
+        let words =
+            format!("CN=ftp.example.com Presented SHA-256 {half} Fingerprint SHA-256 {half}");
+        assert!(words.len() <= 527);
         let mut facts = facts(FtpsCertificateObservationKind::Changed);
-        facts.facts = certificate(&subject);
+        facts.facts = serde_json::from_value(serde_json::json!({
+            "subject": words,
+            "issuer": words,
+            "subjectAlternativeNames": [format!("DNS:{}", "a".repeat(250))],
+            "unshownAlternativeNames": 0
+        }))
+        .unwrap();
+        // The reviewer's raw padded string, in renderer-entered text.
+        facts.connection_name = format!(
+            "Exports{}Presented      SHA-256 {half} {}{half}",
+            " ".repeat(120),
+            "\u{00A0}".repeat(23)
+        );
         let text = facts_text(&facts);
-        let labels = ["Server ", "TLS ", "Trusted ", "Presented ", "Fingerprint "];
-        let mut forged_rows = Vec::new();
+        let labels = [
+            "Server ",
+            "TLS ",
+            "Trusted ",
+            "Presented ",
+            "Fingerprint ",
+            "Subject ",
+            "Issuer ",
+            "Names ",
+            "Valid ",
+            "Connection ",
+            "User ",
+        ];
+        let continuation = " ".repeat(CONTINUATION_COLUMNS);
         for width in 64..=110 {
             for line in text.lines() {
-                for (index, row) in review_visual_rows(line, width).iter().enumerate() {
-                    if index > 0 && labels.iter().any(|label| row.starts_with(label)) {
-                        forged_rows.push((width, row.clone()));
-                    }
+                for row in visual_rows(line, width).iter().skip(1) {
+                    assert!(row.starts_with(&continuation), "{width}: {row:?}");
+                    assert!(
+                        !labels
+                            .iter()
+                            .any(|label| row.trim_start().starts_with(label)
+                                && row.starts_with(label)),
+                        "{width}: {row:?}"
+                    );
                 }
             }
         }
-        eprintln!(
-            "review: {} forged visual rows across widths 64..=110; e.g. {:?}",
-            forged_rows.len(),
-            forged_rows.first()
-        );
-        assert!(
-            forged_rows.is_empty(),
-            "server-chosen text wraps into a row that starts like a native fact: {:?}",
-            forged_rows.first()
-        );
+        // The padding never reached the layout: escaped, visibly.
+        assert!(text.contains("Exports\\u{0020}\\u{0020}"));
+        assert!(!text.contains('\u{00A0}'));
     }
 }
