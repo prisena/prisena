@@ -125,3 +125,15 @@ export function ftpsCheckFailureKey(message: string): MessageKey {
   if (message === "vaultCanceled") return "connections.ftp.check.unlockCanceled";
   return connectionMutationFailureKey(message) ?? "connections.ftp.error.checkUnavailable";
 }
+
+/**
+ * A failed FTPS certificate confirmation or dismissal in words (WP11b, the
+ * WP10b review rule): no raw wire code reaches the panel. A settings document
+ * that changed before the commit trusted nothing; anything else may follow a
+ * committed trust record, so its words point at the refreshed panel instead
+ * of claiming nothing changed.
+ */
+export function ftpsTrustFailureKey(message: string): MessageKey {
+  if (message === "staleSettingsDocumentRevision") return "connections.ftp.error.documentChanged";
+  return connectionMutationFailureKey(message) ?? "connections.ftp.error.trustActionFailed";
+}

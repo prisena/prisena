@@ -23,7 +23,7 @@ import {
   type FtpsRootCheckRecord,
 } from "../src/components/connections/connectionsState";
 import { connectionCheckNoticeKey } from "../src/components/connections/connectionCheckNotice";
-import { connectionMutationFailureKey, ftpsCheckFailureKey } from "../src/components/connections/connectionMutations";
+import { connectionMutationFailureKey, ftpsCheckFailureKey, ftpsTrustFailureKey } from "../src/components/connections/connectionMutations";
 import {
   confirmableCertificate,
   ftpsEndpointLabel,
@@ -394,6 +394,24 @@ describe("FTPS failures and Checks in words", () => {
     expect(ftpsCheckFailureKey("someFutureNativeCode")).toBe("connections.ftp.error.checkUnavailable");
     expect(en["connections.ftp.error.passwordUnrepresentable"]).toMatch(/line break or NUL/);
     expect(en["connections.unsupportedProtocol"]).toMatch(/FTPS/);
+  });
+
+  test("a failed certificate confirmation or dismissal never shows a wire code", () => {
+    for (const code of [
+      "ftpsCertificateObservationStale", "ftpsCertificateSheetUnavailable", "unsupportedConnectionProtocol",
+      "staleConnectionRevision", "unknownConnection", "connectionMutationFailed",
+      "staleSettingsDocumentRevision", "Connection registry is unavailable", "someFutureNativeCode",
+    ]) {
+      const shown = en[ftpsTrustFailureKey(code)];
+      expect(shown).not.toContain(code);
+      expect(shown.length).toBeGreaterThan(20);
+    }
+    // The document changed before the commit, so nothing was trusted.
+    expect(ftpsTrustFailureKey("staleSettingsDocumentRevision")).toBe("connections.ftp.error.documentChanged");
+    expect(en["connections.ftp.error.documentChanged"]).toContain("Nothing was trusted");
+    // Anything unknown may follow a committed record: point at the panel, claim nothing.
+    expect(ftpsTrustFailureKey("someFutureNativeCode")).toBe("connections.ftp.error.trustActionFailed");
+    expect(en["connections.ftp.error.trustActionFailed"]).not.toMatch(/nothing/i);
   });
 
   test("a ready FTPS Check says it stayed on this Mac", () => {

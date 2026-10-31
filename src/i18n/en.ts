@@ -704,6 +704,8 @@ export const en = {
   "connections.ftp.error.observationStale": "The certificate observation is no longer current. Check the path again to see the server's certificate.",
   "connections.ftp.error.sheetUnavailable": "The native certificate sheet could not be shown.",
   "connections.ftp.error.checkUnavailable": "The FTPS check could not run.",
+  "connections.ftp.error.documentChanged": "The settings changed before the certificate could be trusted. Nothing was trusted; verify the certificate again.",
+  "connections.ftp.error.trustActionFailed": "The certificate action did not complete. The panel shows this Connection's current certificate trust.",
   "connections.revision": "Connection Revision",
   "connections.credential": "Credential Source",
   "connections.availability": "Availability",

@@ -181,6 +181,20 @@ new trust epoch is a new Binding revision: the registry listener moves each
 activated Root to `Rebinding(AwaitingActivation)` (D4), and the next in-Root
 gesture installs the new Binding with the new pin.
 
+When the named observation is no longer the Connection's current one, or
+stops being current while the sheet is open, confirming and dismissing both
+fail with `ftpsCertificateObservationStale` ("The certificate observation is
+no longer current. Check the path again to see the server's certificate.")
+and trust nothing. A settings document that changed meanwhile fails with
+`staleSettingsDocumentRevision` ("The settings changed before the certificate
+could be trusted. Nothing was trusted; verify the certificate again."). When
+the native sheet cannot be presented, confirming fails with
+`ftpsCertificateSheetUnavailable` ("The native certificate sheet could not be
+shown."). Any other failure reads "The certificate action did not complete.
+The panel shows this Connection's current certificate trust.", because it can
+follow a committed trust record (for example when publishing the change
+fails); the panel rereads the registry either way.
+
 ## Browsing on the opt-in Storage Browser
 
 Opening an FTPS Mount binds a `remoteDirectory` Workspace Root with transport

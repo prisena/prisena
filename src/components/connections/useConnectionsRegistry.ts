@@ -17,6 +17,7 @@ import {
   applyConnectionMutationAndRefresh,
   connectionMutationFailureKey,
   ftpsCheckFailureKey,
+  ftpsTrustFailureKey,
   sftpCheckFailureKey,
 } from "./connectionMutations";
 import { confirmableCertificate, ftpsTrustState } from "./ftpsTrust";
@@ -542,8 +543,7 @@ export function useConnectionsRegistry({
           : "connections.ftp.trust.canceledNotice"),
       });
     } catch (error) {
-      const key = connectionMutationFailureKey(errorMessage(error));
-      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+      dispatch({ type: "operation/failed", message: t(ftpsTrustFailureKey(errorMessage(error))) });
       void refresh();
       return;
     }
@@ -562,8 +562,7 @@ export function useConnectionsRegistry({
       });
       dispatch({ type: "notice/shown", message: t("connections.ftp.trust.clearedNotice") });
     } catch (error) {
-      const key = connectionMutationFailureKey(errorMessage(error));
-      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+      dispatch({ type: "operation/failed", message: t(ftpsTrustFailureKey(errorMessage(error))) });
       void refresh();
       return;
     }
