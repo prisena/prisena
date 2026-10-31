@@ -60,6 +60,45 @@ WP10a re-test of both russh versions (`python3 -I compare_versions.py
 results/russh-0.64.1 results/russh-0.65.0`). The 0.64.1 run used a scratch
 copy of this crate whose manifest and lockfile differed only in the russh pin.
 
+## Session-long server for the owner smoke (`serve.sh`)
+
+`run.sh` is one-shot. For the WP10b owner smoke in
+[Local Acceptance](../../docs/LOCAL_ACCEPTANCE.md#storage-browser-owner-session--all-pending-work-packages),
+`serve.sh` keeps one server from the same harness image up until `down`:
+
+```sh
+./serve.sh up [--port N]         # 127.0.0.1:2222 unless --port; prints the paths and host-key fingerprints
+./serve.sh check                 # one scripted SFTP session with the unprotected test key
+./serve.sh rotate                # replace the host keys (WP10b step 7) and print the new fingerprints
+./serve.sh status
+./serve.sh down [--remove-image] # container, volume and work/; reports leftovers
+```
+
+It uses its own names: container `prisena-sftp-owner`, volume
+`prisena-sftp-owner-data` and image `prisena-sftp-owner:openssh-10.3p1`, so it
+never meets a `run.sh` run (container `prisena-sftp-spike-<pid>`, image
+`prisena-sftp-spike:openssh-10.3p1`, ephemeral ports). `up` refuses to start
+while the container exists or the port is taken. Every `up` generates
+synthetic secrets into the Git-ignored `work/`: a passphrase-protected
+Ed25519 client key and its passphrase, an unprotected Ed25519 key for `check`,
+an RSA key, a link to the protected key and a file over 16 KiB for the
+refusal cases, the shared password and fresh host keys. `/data` is a Docker
+volume seeded once by `fixtures.py`, and the entrypoint can run again on
+`docker start`: it keeps existing accounts and the host keys already in
+`/etc/ssh/keys`. So `docker stop` / `docker start` keep the fixtures, the
+accounts and a rotated key; a fresh `run.sh` container behaves as before.
+
+Verified on 2026-11-01 (macOS 27.0.1 arm64, Docker 29.3.1, OpenSSH_10.3p1
+client): `up` took 10 s including seeding; `check` listed `/data/small` and
+`/data/lookup`; the passphrase-protected key and the password each opened an
+SFTP session (sshd logged `Accepted publickey` and `Accepted password`);
+`docker stop` / `docker start` kept the Ed25519 host key and the 100,000- and
+1,000,000-entry directories; after `rotate` the new key served and survived a
+second stop/start; `docker pause` made a key scan time out after 3 s and
+`docker unpause` restored service; `down --remove-image` left no container,
+volume, image, `work/` or listener on port 2222. This is harness behavior,
+not native application acceptance.
+
 ## What is compared
 
 | Lane | Transport | SFTP engine | Cargo feature |

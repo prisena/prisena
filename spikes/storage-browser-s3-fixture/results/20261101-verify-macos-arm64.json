@@ -1,0 +1,191 @@
+{
+  "recorded_at_utc": "2026-10-31T16:54:57+00:00",
+  "python": "3.12.10",
+  "macos": "27.0.1",
+  "machine": "arm64",
+  "fixture": "s3_fixture.py",
+  "ports": {
+    "s3": 19184,
+    "control": 19185,
+    "stall": 19186
+  },
+  "log_lines": 132,
+  "passed": 29,
+  "failed": 0,
+  "checks": [
+    {
+      "check": "bind-loopback-only",
+      "ok": true,
+      "seconds": 0.228,
+      "detail": "S3, control and stall ports listen on 127.0.0.1 only"
+    },
+    {
+      "check": "list-buckets",
+      "ok": true,
+      "seconds": 0.001,
+      "detail": "ListBuckets: owner, wp3"
+    },
+    {
+      "check": "head-bucket",
+      "ok": true,
+      "seconds": 0.001,
+      "detail": "HEAD owner 200 with x-amz-bucket-region us-east-1; unknown bucket 404"
+    },
+    {
+      "check": "root-listing-echo",
+      "ok": true,
+      "seconds": 0.002,
+      "detail": "echoes <EncodingType>url</EncodingType> only when requested; 5 prefixes + README.txt"
+    },
+    {
+      "check": "pagination-5000",
+      "ok": true,
+      "seconds": 0.034,
+      "detail": "big/: 5 pages x 1000 keys, 5000 unique, byte order, KeyCount set"
+    },
+    {
+      "check": "page-500",
+      "ok": true,
+      "seconds": 0.003,
+      "detail": "page500/: one native page of exactly 500 keys, not truncated"
+    },
+    {
+      "check": "start-after",
+      "ok": true,
+      "seconds": 0.001,
+      "detail": "start-after returns the 2 keys after big/part-04997.parquet"
+    },
+    {
+      "check": "directories",
+      "ok": true,
+      "seconds": 0.002,
+      "detail": "dirs/: 8 directories of 120 keys each"
+    },
+    {
+      "check": "names-url-encoding",
+      "ok": true,
+      "seconds": 0.016,
+      "detail": "21 names decode to their exact bytes (raw 0xFF/0xE9/0x01, NFC/NFD, 1024 and 1025-byte keys)"
+    },
+    {
+      "check": "names-plain-xml",
+      "ok": true,
+      "seconds": 0.01,
+      "detail": "without encoding-type the 3 keys XML 1.0 cannot carry are left out and counted in the log"
+    },
+    {
+      "check": "request-log",
+      "ok": true,
+      "seconds": 0.002,
+      "detail": "LIST logged with signed/token flags and status; no header value reaches the log file"
+    },
+    {
+      "check": "object-edits",
+      "ok": true,
+      "seconds": 0.002,
+      "detail": "put (new and changed metadata), rename and delete show in the next LIST"
+    },
+    {
+      "check": "wp3-slow-prefix",
+      "ok": true,
+      "seconds": 2.003,
+      "detail": "wp3 root 0.00 s; slow/ answered after 2.00 s (verify uses --wp3-delay 2)"
+    },
+    {
+      "check": "hold-headers-timed",
+      "ok": true,
+      "seconds": 1.512,
+      "detail": "held 1.51 s once, then 0.001 s (count consumed)"
+    },
+    {
+      "check": "hold-headers-until-release",
+      "ok": true,
+      "seconds": 1.007,
+      "detail": "held until release; answered 0.001 s after `release`"
+    },
+    {
+      "check": "hold-body",
+      "ok": true,
+      "seconds": 1.511,
+      "detail": "status line after 0.000 s, body complete after 1.51 s"
+    },
+    {
+      "check": "status-and-retry-after",
+      "ok": true,
+      "seconds": 0.008,
+      "detail": "3 x 503 Retry-After: 1 then 200; 429 Retry-After date+5 -> 'Sat, 31 Oct 2026 16:54:58 GMT'; 429 Retry-After date-5 -> 'Sat, 31 Oct 2026 16:54:48 GMT'; 429 Retry-After soon -> 'soon'; 429 Retry-After 120 -> '120'; 403 AccessDenied once, then 200; 401 Unauthorized once, then 200"
+    },
+    {
+      "check": "malformed-bodies",
+      "ok": true,
+      "seconds": 0.003,
+      "detail": "200 with truncated, wrong-root, doctype, bad-truncated, token-mismatch"
+    },
+    {
+      "check": "oversized",
+      "ok": true,
+      "seconds": 0.013,
+      "detail": "16 MiB with Content-Length; 9 MiB chunked without Content-Length"
+    },
+    {
+      "check": "chunked-page",
+      "ok": true,
+      "seconds": 0.008,
+      "detail": "1000-key page sent in 1000-byte chunks, identical to the plain body (218354 B)"
+    },
+    {
+      "check": "no-encoding-echo",
+      "ok": true,
+      "seconds": 0.001,
+      "detail": "keys stay url-encoded, <EncodingType> left out"
+    },
+    {
+      "check": "bad-encoding",
+      "ok": true,
+      "seconds": 0.001,
+      "detail": "adds meta/bad%ZZ.bin and meta/trunc%E, which the Driver's decoder refuses"
+    },
+    {
+      "check": "raw-bytes",
+      "ok": true,
+      "seconds": 0.001,
+      "detail": "raw 0xFF, 0xE9 and 0x01 bytes in the XML; not well-formed"
+    },
+    {
+      "check": "truncate-body",
+      "ok": true,
+      "seconds": 0.005,
+      "detail": "connection closed after 109161 of the declared bytes"
+    },
+    {
+      "check": "page-cap",
+      "ok": true,
+      "seconds": 0.032,
+      "detail": "max-keys 1000 answered in 10 pages of 500"
+    },
+    {
+      "check": "outage-and-restore",
+      "ok": true,
+      "seconds": 0.201,
+      "detail": "connection refused during outage; LIST 200 after restore, same log"
+    },
+    {
+      "check": "tls-handshake-stall",
+      "ok": true,
+      "seconds": 3.508,
+      "detail": "TCP accepted in 0.000 s; TLS handshake timed out after 3.0 s (_ssl.c:993: The handshake operation timed out); the fixture logged 517 B of ClientHello and the client's close; the S3 port kept answering (0.001 s)"
+    },
+    {
+      "check": "ctl-cli",
+      "ok": true,
+      "seconds": 0.272,
+      "detail": "ctl state / mark / add / stats work from the command line"
+    },
+    {
+      "check": "shutdown",
+      "ok": true,
+      "seconds": 0,
+      "detail": "SIGINT stopped the server: True; port closed afterwards: True"
+    }
+  ]
+}

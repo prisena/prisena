@@ -2,14 +2,16 @@
 # Container entrypoint: create fixture accounts from the run's generated
 # secrets (mounted read-only at /secrets), start syslog for sftp-server's
 # INFO log, start the weak-algorithm and RSA-only sshd instances, then run
-# the main sshd in front.
+# the main sshd in front. It can run again on `docker start` (serve.sh's
+# session-long server): existing accounts are kept, and so are the host keys
+# already in /etc/ssh/keys, so a rotated key survives a restart.
 set -eu
 
 S=/secrets
 USERS="browse evilbig evilcount evilhandle evilorder evilskew"
 
 for u in $USERS; do
-    adduser -D -s /bin/sh "$u"
+    id "$u" >/dev/null 2>&1 || adduser -D -s /bin/sh "$u"
 done
 PW=$(cat "$S/password")
 for u in $USERS; do
@@ -24,8 +26,10 @@ chmod 600 /home/browse/.ssh/authorized_keys
 
 mkdir -p /etc/ssh/keys
 for k in ssh_host_ed25519_key ssh_host_ecdsa_key ssh_host_rsa_key weak_host_rsa_key; do
-    cp "$S/$k" "/etc/ssh/keys/$k"
-    cp "$S/$k.pub" "/etc/ssh/keys/$k.pub"
+    if [ ! -f "/etc/ssh/keys/$k" ]; then
+        cp "$S/$k" "/etc/ssh/keys/$k"
+        cp "$S/$k.pub" "/etc/ssh/keys/$k.pub"
+    fi
 done
 chmod 600 /etc/ssh/keys/*_key
 
