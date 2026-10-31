@@ -35,6 +35,22 @@ interfaces are still experimental.
     (`up`, `check`, `rotate`, `status`, `down`) with its own names and port
     and a Docker preflight; the harness entrypoint can now run again on
     `docker start`, keeping its accounts and a rotated host key.
+- Record the Storage Browser wave 4 designs that the coordinator decided under
+  the owner's 2026-10-31 delegation (#912). Documentation only; nothing is
+  implemented or natively accepted.
+  - ADR-0242 (D10): SFTP and FTPS files are read through bounded Host-captured
+    copies; no Reader role; live SFTP reading deferred, live FTPS reading not
+    qualified.
+  - ADR-0243 (D9): directories stay window-only until measured demand, memory
+    index before disk, plus a parity override that can make WP13-A/WP13-C
+    prerequisites of the default switch.
+  - ADR-0244 (D11): passive, zero-request remote layout hints; no remote table
+    Open, copies or Catalogs; C1–C6 for any future Catalog.
+  - Their design research is added under `docs/research/`; the execution plan
+    gains wave 4 (default-switch line WP-P → owner acceptance package → WP-F →
+    WP-L, WP12, WP13, WP14 and the HDFS track), the new cards, shared-file
+    rules and checkpoints CP4/CP5.
+
 - Add FTPS Connections on the opt-in Storage Browser path (WP11b, ADR-0241).
   Owner decisions: D7 (credentials only over verified TLS, no downgrade, no
   plaintext FTP, no anonymous profile), the 2026-10-30 rule that the UI shows

@@ -532,6 +532,25 @@ The following are not current product capabilities or accepted guarantees:
   arbitrarily large Plan artifacts.
 - OS sandboxing, race-free local filesystem containment, a whole-application
   memory ceiling or a release performance SLA.
+- Opening SFTP or FTPS files. Decided, not yet implemented (WP12,
+  [ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md),
+  under the owner's 2026-10-31 delegation): an explicit Open Copy in which the
+  Host copies one regular file of at most 512 MiB into a temporary,
+  Session-bound local copy that only Parquet reads. Live SFTP range reading
+  is deferred, and live FTPS range reading is not qualified.
+- Whole-directory sort, search, exact counts and revisiting beyond the
+  Storage Browser's resident window. Decided, not yet implemented (WP13,
+  [ADR-0243](decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)):
+  directories stay window-only and no index is built until recorded demand
+  and the record's other triggers hold; a memory index comes before any disk
+  spill, which needs its own record.
+- Remote table layouts, remote table Open and Catalogs. Decided, not yet
+  implemented (WP14,
+  [ADR-0244](decisions/0244-hint-remote-table-layouts-and-defer-catalogs.md)):
+  only passive, zero-request layout hints on S3, SFTP and FTPS listings, with
+  no Open. Remote table Open, directory or table download copies and Catalog
+  integration (Hive Metastore, Glue, Iceberg REST, Unity) are not adopted; a
+  future Catalog needs its own record satisfying C1–C6.
 
 Cancellation and cross-Session/plugin concurrency are implemented. They remain
 bounded by per-plugin policy and cooperative dependency behavior; the default
