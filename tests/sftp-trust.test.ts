@@ -199,6 +199,13 @@ describe("SFTP Mounted Root Check presentation", () => {
     expect(en["connections.sftp.hostKeyEndpointChanged"]).not.toMatch(/before anything is sent/);
   });
 
+  test("the SSH transport label does not claim a key was confirmed (WP10b review)", () => {
+    // RemoteRootTransport::SshPinnedHostKey is set for a Root before any key
+    // is trusted; the label says what the transport does, not that a pin exists.
+    expect(en["connections.sftp.transportPinned"]).not.toMatch(/confirmed/i);
+    expect(en["connections.sftp.transportPinned"]).toMatch(/host key checked before sign-in/);
+  });
+
   test("a check describes only the Revision, trust epoch, Mount and path it used", () => {
     const record: SftpRootCheckRecord = {
       connectionRevision: "revision.sftp.1", trustEpoch: 1, absolutePath: "/srv/exports",
