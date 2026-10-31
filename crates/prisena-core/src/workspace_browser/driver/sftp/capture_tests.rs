@@ -204,6 +204,10 @@ struct FileState {
     fail: Vec<(u8, usize, u32)>,
     oversize_data: bool,
     empty_data: bool,
+    /// Hold every FSTAT reply after the first (the revalidations and the
+    /// final one) until the server is idle.
+    delay_revalidations: bool,
+    delayed: Vec<Vec<u8>>,
     hooks: Vec<(u8, Hook)>,
     served: u64,
     counts: HashMap<u8, usize>,
@@ -234,6 +238,8 @@ impl FileServer {
             fail: Vec::new(),
             oversize_data: false,
             empty_data: false,
+            delay_revalidations: false,
+            delayed: Vec::new(),
             hooks: Vec::new(),
             served: 0,
             counts: HashMap::new(),
@@ -354,7 +360,9 @@ impl FileState {
 
     fn answer(&mut self, request: &Request) -> Vec<Vec<u8>> {
         if request.kind == IDLE_REQUEST {
-            return self.flush();
+            let mut replies = self.flush();
+            replies.append(&mut self.delayed);
+            return replies;
         }
         self.log.push(request.clone());
         let ordinal = {
@@ -383,6 +391,10 @@ impl FileState {
             Some(code) => status(request.id, code),
             None => self.reply(request),
         };
+        if request.kind == wire::FXP_FSTAT && ordinal >= 1 && self.delay_revalidations {
+            self.delayed.push(reply);
+            return self.flush();
+        }
         if request.kind == wire::FXP_READ {
             let served = self.served;
             self.apply_due(|when| matches!(when, When::Served(at) if *at <= served));
@@ -761,10 +773,48 @@ async fn in_flight_replies_fit_the_receive_window_and_the_channel_queue() {
     assert!(stats.max_inflight_reply_bytes <= config.transport.channel_queue_bytes());
     assert!(stats.max_inflight_bytes <= limits.transport_memory_bytes());
     assert!(stats.max_reorder_charge <= limits.reorder_bytes);
+    assert!(stats.max_window_lead <= limits.reorder_bytes);
     // The connection was never granted more than its replies' credit plus
     // the control allowance above what it had read.
     let wire = fixture.wire();
     assert!(!wire.exhausted.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn an_empty_file_and_a_size_on_a_boundary_need_no_extra_revalidation() {
+    // An empty file: no data READ, READ at 0 is EOF, both FSTATs match.
+    let fixture = Fixture::new(FileServer::new(&[]));
+    let (outcome, _) = fixture.run(capture_limits()).await;
+    let copy = outcome.result.as_ref().expect("an empty copy");
+    assert_eq!(copy.witness.length(), 0);
+    assert_eq!(copy.witness.sha256(), &sha(&[]));
+    assert_eq!(fixture.server.reads(), vec![(0, 4 * 1024)]);
+    assert_eq!(copy.witness.revalidations(), 0);
+
+    // A size that is a multiple of the interval: only interior boundaries.
+    let content = pattern(192 * 1024);
+    let fixture = Fixture::new(FileServer::new(&content));
+    let (outcome, _) = fixture.run(capture_limits()).await;
+    let copy = outcome.result.as_ref().unwrap();
+    assert_eq!(copy.witness.sha256(), &sha(&content));
+    assert_eq!(copy.witness.revalidations(), 1);
+}
+
+#[tokio::test]
+async fn a_late_revalidation_holds_the_reads_below_the_next_boundary() {
+    // Every boundary's FSTAT reply waits until the server is idle: the
+    // copy must not read up to the next boundary meanwhile (the sink would
+    // refuse a missed revalidation), and each reply is matched to its own
+    // boundary.
+    let content = pattern(400 * 1024 + 9);
+    let server = FileServer::new(&content).with(|state| state.delay_revalidations = true);
+    let fixture = Fixture::with(server, config(), idle_flush);
+    let (outcome, _) = fixture.run(capture_limits()).await;
+    let copy = outcome.result.as_ref().expect("the capture succeeds");
+    assert_eq!(copy.witness.sha256(), &sha(&content));
+    assert_eq!(copy.witness.revalidations(), 4);
+    let stats = fixture.stats();
+    assert!(stats.max_window_lead <= capture_limits().reorder_bytes);
 }
 
 #[tokio::test]
@@ -883,6 +933,42 @@ async fn reordered_and_short_replies_never_deadlock_or_overflow_the_reorder_budg
         // 50 full READs answered short; the last, 1-byte READ is whole.
         assert_eq!(copy.witness.counters().short_reads, 50, "seed {seed}");
         assert!(fixture.stats().max_reorder_charge <= capture_limits().reorder_bytes);
+    }
+}
+
+#[tokio::test]
+async fn the_contiguous_end_stays_re_requestable_when_the_reorder_budget_binds() {
+    // The reorder budget, not the in-flight count, bounds the requests: 32
+    // READs of 4 KiB could be in flight, but the 64 KiB window holds 15.
+    // Replies come back newest first and some are short away from the
+    // contiguous end, so their remainders become the contiguous end only
+    // later, when every other byte of the window is already held or in
+    // flight. Each still finds room (the headroom kept for it); without it
+    // the copy would stall until its wall.
+    let content = pattern(512 * 1024);
+    for (batch, aligned) in [(12usize, 12u64), (15, 20), (9, 28)] {
+        let server = FileServer::new(&content).with(|state| {
+            state.order = Order::Reverse(batch);
+            state.short_aligned = Some((aligned * 1024, 1_000));
+        });
+        let mut wide = config();
+        wide.read.inflight = 32;
+        let fixture = Fixture::with(server, wide, idle_flush);
+        let mut limits = capture_limits();
+        limits.wall = Duration::from_secs(5);
+        limits.connect = Duration::from_secs(2);
+        limits.memory_bytes = 1024 * 1024;
+        limits.revalidation_bytes = 200 * 1024;
+        let (outcome, _) = fixture.run(limits).await;
+        let copy = outcome
+            .result
+            .as_ref()
+            .unwrap_or_else(|failure| panic!("batch {batch}: {failure:?}"));
+        assert_eq!(copy.witness.sha256(), &sha(&content));
+        let stats = fixture.stats();
+        assert!(stats.max_inflight_reads < 32, "the budget bound first");
+        assert!(stats.max_reorder_charge <= limits.reorder_bytes);
+        assert!(copy.witness.counters().short_reads > 0);
     }
 }
 
@@ -1220,6 +1306,13 @@ async fn status_replies_keep_their_meaning() {
             wire::FX_CONNECTION_LOST,
             CaptureFailureCode::EndpointUnavailable,
             "sftp.read",
+        ),
+        (
+            wire::FXP_READ,
+            16,
+            wire::FX_FAILURE,
+            CaptureFailureCode::Incomplete,
+            "sftp.readAtSize",
         ),
         (
             wire::FXP_CLOSE,

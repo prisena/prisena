@@ -303,6 +303,9 @@ pub(crate) struct CaptureStats {
     /// Largest reorder charge the sink could have reached: out-of-order
     /// chunks it held plus every READ in flight arriving out of order.
     pub max_reorder_charge: u64,
+    /// Largest distance from the contiguous end to a requested byte's end:
+    /// never past the sink's window (`reorder_bytes`).
+    pub max_window_lead: u64,
     pub short_reads: u64,
     pub revalidations: u64,
     pub completed: Option<bool>,
@@ -526,6 +529,7 @@ pub(crate) struct SftpCapture<S, T: SftpTransport> {
     authority: Arc<CaptureAuthority>,
     /// The data READ length (narrowed by the server's limits).
     chunk: u64,
+    /// The acquired material, until `connect` has used it.
     grant: Option<SftpGrant>,
     connection: Option<T::Connection>,
     engine: Option<Engine<PipeOf<T>>>,
@@ -854,6 +858,9 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
                 input_limit,
             })
             .await;
+        // The secret was needed only to authenticate: it is dropped (and
+        // zeroized) now, whatever the outcome.
+        self.grant = None;
         let binding = self.request.binding().clone();
         match result {
             Ok(mut connection) => {
@@ -946,7 +953,7 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
             }
             Pending::Close => engine.close(file()?, deadline).await,
         };
-        if pending == Pending::Close {
+        if pending == Pending::Close && !matches!(sent, Err(EngineError::HandleBusy { .. })) {
             // The engine retired the incarnation before sending.
             self.handle = None;
         }
@@ -1166,6 +1173,10 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
             }
             self.dispatch(Pending::Data(slot)).await?;
             plan.issued(slot, fresh);
+            let lead = slot
+                .offset
+                .saturating_add(u64::from(slot.length))
+                .saturating_sub(sink.contiguous());
             if fresh
                 && !plan.revalidating
                 && plan.next_boundary < plan.size
@@ -1176,6 +1187,7 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
                 plan.next_boundary = plan.next_boundary.saturating_add(plan.interval);
             }
             let mut stats = self.stats();
+            stats.max_window_lead = stats.max_window_lead.max(lead);
             stats.max_inflight_reads = stats.max_inflight_reads.max(plan.inflight.len());
             stats.max_inflight_reply_bytes = stats
                 .max_inflight_reply_bytes
@@ -1815,7 +1827,7 @@ impl<S: SftpCaptureSource, T: SftpTransport> CaptureOperation for SftpCapture<S,
         self.outstanding_credit = 0;
         self.stats().abandoned_requests = abandoned;
         let (session, network_bytes) = self.close_connection(&mut cleanup, &mut mark).await;
-        // Vault-static material is dropped (zeroized) here, at the latest.
+        // Material of a capture that never connected is dropped here.
         drop(self.grant.take());
         let mut watches = std::mem::take(&mut self.pending_work);
         watches.extend(session);
