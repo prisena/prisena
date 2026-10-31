@@ -1,0 +1,141 @@
+{
+  "checks": [
+    {
+      "check": "canceled, no copy",
+      "ok": true
+    },
+    {
+      "check": "stopped with READs in flight",
+      "ok": true
+    },
+    {
+      "check": "the session's sftp-server was stopped",
+      "ok": true
+    },
+    {
+      "check": "a silent server: no CLOSE status, EOF sent, no forced CLOSE, within the grace",
+      "ok": true
+    },
+    {
+      "check": "released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "server idle once the connection is gone",
+      "ok": true
+    }
+  ],
+  "evidence": "measured",
+  "passed": true,
+  "result": {
+    "mode": "stalled",
+    "outcome": {
+      "elapsedMs": 7228.4839170000005,
+      "mibPerSecond": 0.0,
+      "result": {
+        "code": "canceled",
+        "detail": "Stopped(Cancelled)",
+        "ok": false
+      },
+      "settlement": {
+        "cost": {
+          "authentications": 1,
+          "cleanupBytes": 88,
+          "cleanupCalls": 2,
+          "decodedBytes": 8389736,
+          "entries": 0,
+          "lateBytes": 0,
+          "logicalRequests": 292,
+          "physicalAttempts": 292,
+          "readAhead": 0,
+          "sourceBytes": 9426690
+        },
+        "faults": "CleanupFaults { overrun: false, unfinished_tickets: 0 }",
+        "live": {
+          "bytes": 0,
+          "permits": 0,
+          "sockets": 0,
+          "tasks": 0
+        },
+        "resources": "Released"
+      },
+      "stats": {
+        "abandonedRequests": 0,
+        "chunk": 32768,
+        "cleanupRefused": [],
+        "cleanupShort": [],
+        "closeSent": true,
+        "closeStatus": null,
+        "completed": false,
+        "connected": true,
+        "disconnectSent": false,
+        "hostKey": "Matched",
+        "lateReplies": 31,
+        "maxInflightBytes": 1048576,
+        "maxInflightReads": 32,
+        "maxInflightReplyBytes": 1048992,
+        "maxReorderCharge": 1052672,
+        "maxWindowLead": 1048576,
+        "networkBytesIn": 9426690,
+        "requests": {
+          "close": 0,
+          "fstat": 1,
+          "limits": 1,
+          "lstat": 1,
+          "open": 1,
+          "read": 287,
+          "readAtSize": 0
+        },
+        "retired": {
+          "abandonedRequests": 1,
+          "eofSent": true,
+          "forcedCloseSent": false,
+          "lateBytes": 0,
+          "messages": 1,
+          "serverCloseSeen": false
+        },
+        "revalidations": 0,
+        "serverLimits": {
+          "maxOpenHandles": 1048571,
+          "maxPacketLength": 262144,
+          "maxReadLength": 261120,
+          "maxWriteLength": 261120
+        },
+        "shortReads": 0,
+        "stoppedWithInflight": 31,
+        "transportExited": true
+      }
+    },
+    "serverAfterContinue": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "probeOk": true,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    },
+    "serverAfterFinish": {
+      "dataDirFds": 0,
+      "dataFds": 1,
+      "probeOk": true,
+      "sftpServerProcesses": 1,
+      "sshdSessionProcesses": 0
+    },
+    "serverBefore": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "probeOk": true,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    },
+    "settleMs": 7228.4839170000005,
+    "stoppedAtCopiedBytes": 8388608,
+    "stoppedSftpServerPid": 560
+  },
+  "scenario": "capture-cancel",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 29589504,
+    "wallSeconds": 7.57
+  }
+}
