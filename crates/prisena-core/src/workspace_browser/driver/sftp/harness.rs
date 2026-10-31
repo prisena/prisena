@@ -2409,12 +2409,12 @@ async fn harness_capture_change() {
     h.ensure_file("/data/capture/other.bin", 80);
     // The file's mtime is set in the past so a change within the same
     // second still moves it (SFTP v3 mtimes are whole seconds).
-    h.sh(&format!("touch -d '2026-01-01 00:00:00' {path}"));
+    h.sh(&format!("touch -t 202601010000 {path}"));
     let before_sha = h.sha256sum(path);
     let command = match change.as_str() {
         "append" => format!("head -c 4096 /dev/urandom >> {path}"),
-        "truncate" => format!("truncate -s 48M {path}"),
-        "touch" => format!("touch -d '2026-02-02 00:00:00' {path}"),
+        "truncate" => format!("truncate -s {} {path}", 48 * 1024 * 1024),
+        "touch" => format!("touch -t 202602020000 {path}"),
         "rename" => format!("mv /data/capture/other.bin {path}"),
         // Same size, in place at 78 MiB, mtime restored (B-R4).
         "rewrite-restore" => format!(
@@ -2436,6 +2436,7 @@ async fn harness_capture_change() {
         &setup.transport,
         capture_request(1, b"capture/change.bin", limits),
     );
+    server_idle_soon(&h).await;
     let applied = Arc::new(Mutex::new(None::<u64>));
     {
         let h2 = Harness::from_env();
@@ -2521,6 +2522,9 @@ async fn harness_capture_cancel() {
         &setup.transport,
         capture_request(1, b"capture/ok.bin", limits),
     );
+    // No earlier session's sftp-server may linger: the stalled mode stops
+    // this capture's own.
+    let idle_before = server_idle_soon(&h).await;
     let stopped_pid = Arc::new(Mutex::new(None::<u64>));
     let stopped_at = Arc::new(Mutex::new(None::<u64>));
     {
@@ -2533,7 +2537,7 @@ async fn harness_capture_cancel() {
             let mut at = stopped_at.lock().unwrap();
             if at.is_none() && report.copied >= 8 * 1024 * 1024 {
                 if stall {
-                    let pid = h2.sftp_server_pids().first().copied();
+                    let pid = h2.sftp_server_pids().into_iter().max();
                     if let Some(pid) = pid {
                         h2.signal(pid, "STOP");
                     }
@@ -2608,6 +2612,7 @@ async fn harness_capture_cancel() {
             "mode": mode,
             "stoppedAtCopiedBytes": *stopped_at.lock().unwrap(),
             "stoppedSftpServerPid": pid,
+            "serverBefore": idle_before,
             "settleMs": settle_ms,
             "outcome": capture_json(&outcome, stats.as_ref(), Duration::from_secs_f64(settle_ms / 1000.0)),
             "serverAfterFinish": after_finish,

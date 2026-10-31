@@ -1647,6 +1647,27 @@ async fn acquisition_refusals_keep_their_meaning_and_never_connect() {
 }
 
 #[tokio::test]
+async fn issued_material_finishes_its_copy_after_the_binding_changes() {
+    // B-R15 (transport side): the capture acquires once; an edit of the
+    // Connection after that does not stop it. WP12f refuses its delivery.
+    let content = pattern(200 * 1024);
+    let fixture = Fixture::new(FileServer::new(&content));
+    let harness = fixture.harness(capture_limits());
+    let source = Arc::clone(&fixture.source);
+    harness.progress.on_report(move |report| {
+        if report.copied >= 40 * 1024 {
+            *source.refusal.lock().unwrap() = Some(SftpAcquisitionError::ConfigurationChanged);
+        }
+    });
+    let outcome = harness.run(&fixture.transport).await;
+    assert_eq!(
+        outcome.result.as_ref().unwrap().witness.sha256(),
+        &sha(&content)
+    );
+    assert_eq!(fixture.source.acquisitions.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn a_used_up_attempt_budget_refuses_before_any_connection() {
     let content = pattern(1024);
     let fixture = Fixture::new(FileServer::new(&content));
