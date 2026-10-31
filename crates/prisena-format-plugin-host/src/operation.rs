@@ -4159,7 +4159,7 @@ mod tests {
         };
         let provenance = CapturedCopyProvenance {
             protocol: CapturedCopyProtocol::Sftp,
-            endpoint_display: "files.example.test:22".into(),
+            endpoint_display: "sftp://files.example.test:22".into(),
             path_display: "/data/orders.parquet".into(),
             size,
             content_sha256: [0x11; 32],
@@ -4265,7 +4265,7 @@ mod tests {
             .as_mut()
             .and_then(|source| source.scope.as_mut())
         {
-            copy.endpoint_display = Some("user@files.example.test:22".into());
+            copy.endpoint_display = Some("sftp://user@files.example.test:22".into());
         }
         assert_eq!(
             connection.prepare_job(misstated).err(),

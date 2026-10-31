@@ -16,15 +16,12 @@
 //! any snapshot of it exists: the copy's own identity is its content digest.
 
 use std::fmt;
-use std::net::Ipv6Addr;
 
 use crate::grpc::wire;
 
-/// The longest server host a Connection admits: a DNS name or an address.
-pub const MAX_CAPTURED_COPY_HOST_BYTES: usize = 253;
-/// `host:port`: the host (an IPv6 literal in brackets), a colon and a port
-/// of at most five digits.
-pub const MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES: usize = MAX_CAPTURED_COPY_HOST_BYTES + 6;
+/// `sftp://host:port` or `ftps://host:port`: the capture kernel's own
+/// endpoint display bound (`MAX_CAPTURE_ENDPOINT_BYTES`, ADR-0242).
+pub const MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES: usize = 512;
 /// The Browser's display ceiling for one raw server name of at most 4,096
 /// bytes, which the display of an absolute server path also keeps.
 pub const MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES: usize = 16_384;
@@ -44,6 +41,16 @@ pub const CAPTURED_COPY_SHA256_BYTES: usize = 32;
 pub enum CapturedCopyProtocol {
     Sftp,
     Ftps,
+}
+
+impl CapturedCopyProtocol {
+    /// The scheme its endpoint display starts with.
+    pub const fn scheme(self) -> &'static str {
+        match self {
+            Self::Sftp => "sftp://",
+            Self::Ftps => "ftps://",
+        }
+    }
 }
 
 /// The precision a server states a modification time with.
@@ -133,7 +140,8 @@ impl std::error::Error for CapturedCopyProvenanceError {}
 #[derive(Clone, Eq, PartialEq)]
 pub struct CapturedCopyProvenance {
     pub protocol: CapturedCopyProtocol,
-    /// `host:port`, for display only.
+    /// `sftp://host:port` or `ftps://host:port`, the scheme matching the
+    /// protocol, for display only.
     pub endpoint_display: String,
     /// The absolute server path the copy was read from, for display only.
     pub path_display: String,
@@ -142,9 +150,9 @@ pub struct CapturedCopyProvenance {
     /// SHA-256 over every byte of the copy, in offset order.
     pub content_sha256: [u8; CAPTURED_COPY_SHA256_BYTES],
     pub server_modified: CapturedCopyModifiedTime,
-    /// When the Host began and completed the capture (Unix milliseconds).
-    /// The Host derives the completion from the start and its monotonic
-    /// elapsed time, so a wall-clock step never puts it before the start.
+    /// When the Host began and completed the capture, as its wall clock
+    /// read them (Unix milliseconds). Display evidence only: a clock step
+    /// can put the completion before the start, and nothing orders them.
     pub capture_started_unix_millis: u64,
     pub capture_completed_unix_millis: u64,
     /// The checks the capture passed: distinct, in ascending order, exactly
@@ -162,7 +170,7 @@ impl CapturedCopyProvenance {
     pub fn validate(&self) -> Result<(), CapturedCopyProvenanceError> {
         use CapturedCopyCheck as Check;
         use CapturedCopyProvenanceError as Error;
-        if !valid_endpoint_display(&self.endpoint_display) {
+        if !valid_endpoint_display(self.protocol, &self.endpoint_display) {
             return Err(Error::EndpointDisplay);
         }
         if !valid_path_display(&self.path_display) {
@@ -186,7 +194,7 @@ impl CapturedCopyProvenance {
         {
             return Err(Error::ServerModified);
         }
-        if self.capture_started_unix_millis > self.capture_completed_unix_millis
+        if self.capture_started_unix_millis > MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS
             || self.capture_completed_unix_millis > MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS
         {
             return Err(Error::CaptureTime);
@@ -391,32 +399,22 @@ impl fmt::Debug for CapturedCopyProvenance {
     }
 }
 
-/// `host:port`: a DNS name or IPv4 literal of ASCII letters, digits, `.`,
-/// `-` and `_`, or a bracketed IPv6 literal without a zone, then a decimal
-/// port in 1–65535 without leading zeros. No scheme, user, path or
-/// whitespace, so it can name no account and no local file.
-fn valid_endpoint_display(value: &str) -> bool {
-    let Some((host, port)) = value.rsplit_once(':') else {
-        return false;
-    };
-    let port = !port.starts_with('0')
-        && (1..=5).contains(&port.len())
-        && port.bytes().all(|byte| byte.is_ascii_digit())
-        && port.parse::<u32>().is_ok_and(|port| port <= 65_535);
-    let host = match host
-        .strip_prefix('[')
-        .and_then(|host| host.strip_suffix(']'))
-    {
-        Some(literal) => literal.parse::<Ipv6Addr>().is_ok(),
-        None => {
-            !host.is_empty()
-                && host.len() <= MAX_CAPTURED_COPY_HOST_BYTES
-                && host
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
-        }
-    };
-    value.len() <= MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES && host && port
+/// The capture kernel's endpoint display rule (`endpoint_display_ok`): the
+/// protocol's scheme, then a non-empty authority with no user information,
+/// path, query, fragment, backslash, whitespace or control character, so it
+/// can name no account and no local file.
+fn valid_endpoint_display(protocol: CapturedCopyProtocol, value: &str) -> bool {
+    value.len() <= MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES
+        && value
+            .strip_prefix(protocol.scheme())
+            .is_some_and(|authority| {
+                !authority.is_empty()
+                    && !authority.chars().any(|character| {
+                        character.is_control()
+                            || character.is_whitespace()
+                            || matches!(character, '@' | '/' | '?' | '#' | '\\')
+                    })
+            })
 }
 
 /// An absolute server path's display: `/` first, no NUL, within the bound.
@@ -443,7 +441,7 @@ mod tests {
     fn sftp() -> CapturedCopyProvenance {
         CapturedCopyProvenance {
             protocol: CapturedCopyProtocol::Sftp,
-            endpoint_display: "files.example.test:22".into(),
+            endpoint_display: "sftp://files.example.test:22".into(),
             path_display: "/data/orders.parquet".into(),
             size: 4_096,
             content_sha256: [0xab; 32],
@@ -466,7 +464,7 @@ mod tests {
     fn ftps() -> CapturedCopyProvenance {
         CapturedCopyProvenance {
             protocol: CapturedCopyProtocol::Ftps,
-            endpoint_display: "[fd00::1]:990".into(),
+            endpoint_display: "ftps://[fd00::1]:990".into(),
             path_display: "/pub/orders.parquet".into(),
             server_modified: CapturedCopyModifiedTime {
                 unix_seconds: 1_793_000_000,
@@ -520,7 +518,7 @@ mod tests {
     #[test]
     fn provenance_and_its_grant_never_reach_debug_output() {
         let mut provenance = sftp();
-        provenance.endpoint_display = "endpoint-sentinel:22".into();
+        provenance.endpoint_display = "sftp://endpoint-sentinel:22".into();
         provenance.path_display = "/path-sentinel".into();
         let mut wire = provenance.to_wire().unwrap();
         wire.descriptor_ticket = Some("f".repeat(32));
@@ -542,36 +540,46 @@ mod tests {
             endpoint_display: value,
             ..sftp()
         };
-        let widest_host = "h".repeat(MAX_CAPTURED_COPY_HOST_BYTES);
-        let widest = format!("{widest_host}:65535");
+        let widest = format!(
+            "sftp://{}:22",
+            "h".repeat(MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES - "sftp://:22".len())
+        );
         assert_eq!(widest.len(), MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES);
+        // The capture kernel's displays, including an SFTP Binding's
+        // unbracketed IPv6 literal, cross unchanged.
         for accepted in [
-            widest,
-            "127.0.0.1:1".into(),
-            "files_1.example-test:2222".into(),
-            "[::1]:22".into(),
-            "[fd00::1]:990".into(),
+            widest.clone(),
+            "sftp://127.0.0.1:1".into(),
+            "sftp://files_1.example-test:2222".into(),
+            "sftp://[::1]:22".into(),
+            "sftp://fd00::1:22".into(),
         ] {
             assert_eq!(endpoint(accepted.clone()).validate(), Ok(()), "{accepted}");
         }
+        assert_eq!(
+            CapturedCopyProvenance {
+                endpoint_display: "ftps://[fd00::1]:990".into(),
+                ..ftps()
+            }
+            .validate(),
+            Ok(())
+        );
         for refused in [
-            format!("h{widest_host}:22"),
+            format!("{widest}2"),
             String::new(),
-            "files.example.test".into(),
-            "files.example.test:".into(),
-            "files.example.test:0".into(),
-            "files.example.test:022".into(),
-            "files.example.test:65536".into(),
-            "files.example.test:123456".into(),
-            ":22".into(),
-            "user@files.example.test:22".into(),
-            "sftp://files.example.test:22".into(),
-            "files.example.test/data:22".into(),
-            "files example:22".into(),
-            "fd00::1:22".into(),
-            "[fd00::1%en0]:22".into(),
-            "[files.example.test]:22".into(),
-            "/Users/someone/copy.parquet:22".into(),
+            "sftp://".into(),
+            "files.example.test:22".into(),
+            "ftps://files.example.test:22".into(),
+            "SFTP://files.example.test:22".into(),
+            "sftp://user@files.example.test:22".into(),
+            "sftp://files.example.test:22/data".into(),
+            "sftp://files.example.test:22?query".into(),
+            "sftp://files.example.test:22#fragment".into(),
+            "sftp://files\\example:22".into(),
+            "sftp://files example:22".into(),
+            "sftp://files\texample:22".into(),
+            "sftp://files\u{7f}:22".into(),
+            "/Users/someone/copy.parquet".into(),
         ] {
             assert_eq!(
                 endpoint(refused.clone()).validate(),
@@ -639,11 +647,17 @@ mod tests {
             captured(0, MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS).validate(),
             Ok(())
         );
-        assert_eq!(captured(6, 5).validate(), Err(Error::CaptureTime));
-        assert_eq!(
-            captured(0, MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS + 1).validate(),
-            Err(Error::CaptureTime)
-        );
+        // Two wall-clock readings: a clock step may order them either way.
+        assert_eq!(captured(6, 5).validate(), Ok(()));
+        for (started, completed) in [
+            (0, MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS + 1),
+            (MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS + 1, 0),
+        ] {
+            assert_eq!(
+                captured(started, completed).validate(),
+                Err(Error::CaptureTime)
+            );
+        }
         let sized = |size: u64| CapturedCopyProvenance { size, ..sftp() };
         assert_eq!(sized(0).validate(), Ok(()));
         assert_eq!(sized(MAX_CAPTURED_COPY_BYTES).validate(), Ok(()));

@@ -1917,7 +1917,7 @@ mod tests {
         };
         CapturedCopyProvenance {
             protocol: CapturedCopyProtocol::Sftp,
-            endpoint_display: "files.example.test:22".into(),
+            endpoint_display: "sftp://files.example.test:22".into(),
             path_display: "/data/orders.parquet".into(),
             size,
             content_sha256: [0x5a; 32],
@@ -2097,7 +2097,7 @@ mod tests {
         let misstated = {
             let mut grant = captured(&host, "source-misstated", &copy, &provenance(12));
             if let Some(source_authority::Scope::CapturedCopy(wire)) = grant.scope.as_mut() {
-                wire.endpoint_display = Some("user-sentinel@files.example.test:22".into());
+                wire.endpoint_display = Some("sftp://user-sentinel@files.example.test:22".into());
             }
             grant
         };

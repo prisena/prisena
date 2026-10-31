@@ -255,7 +255,8 @@ message CapturedCopySourceAuthority {
   // descriptor lane for this grant.
   optional string descriptor_ticket = 1;
   CapturedCopyProtocol protocol = 2;
-  // The server as `host:port`, for display only.
+  // The server as `sftp://host:port` or `ftps://host:port`, the scheme
+  // matching the protocol and no user, for display only.
   optional string endpoint_display = 3;
   // The absolute server path the copy was read from, for display only.
   optional string path_display = 4;
@@ -269,8 +270,8 @@ message CapturedCopySourceAuthority {
   optional int64 server_modified_unix_seconds = 7;
   uint32 server_modified_nanoseconds = 8;
   CapturedCopyTimePrecision server_modified_precision = 9;
-  // When the Host began and completed the capture, in milliseconds since
-  // the Unix epoch. The completion is never before the start.
+  // When the Host began and completed the capture, as its wall clock read
+  // them, in milliseconds since the Unix epoch; display evidence only.
   optional uint64 capture_started_unix_millis = 10;
   optional uint64 capture_completed_unix_millis = 11;
   // The checks the capture passed: distinct, in ascending order.

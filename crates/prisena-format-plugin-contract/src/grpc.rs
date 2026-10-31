@@ -575,8 +575,11 @@ mod tests {
                     descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
                     protocol: wire::CapturedCopyProtocol::Ftps as i32,
                     endpoint_display: Some(format!(
-                        "{}:65535",
-                        "h".repeat(crate::captured_copy::MAX_CAPTURED_COPY_HOST_BYTES)
+                        "ftps://{}",
+                        "h".repeat(
+                            crate::captured_copy::MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES
+                                - "ftps://".len()
+                        )
                     )),
                     path_display: Some(format!(
                         "/{}",

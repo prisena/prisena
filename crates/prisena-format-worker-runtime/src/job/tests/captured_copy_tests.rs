@@ -13,7 +13,7 @@ use std::os::fd::AsFd;
 fn provenance(size: u64) -> CapturedCopyProvenance {
     CapturedCopyProvenance {
         protocol: CapturedCopyProtocol::Ftps,
-        endpoint_display: "files.example.test:990".into(),
+        endpoint_display: "ftps://files.example.test:990".into(),
         path_display: "/pub/orders.parquet".into(),
         size,
         content_sha256: [0x3c; 32],

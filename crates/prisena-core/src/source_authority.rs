@@ -948,7 +948,7 @@ mod tests {
         };
         CapturedCopyProvenance {
             protocol: CapturedCopyProtocol::Ftps,
-            endpoint_display: "files.example.test:990".into(),
+            endpoint_display: "ftps://files.example.test:990".into(),
             path_display: "/pub/orders.parquet".into(),
             size,
             content_sha256: [0x42; 32],

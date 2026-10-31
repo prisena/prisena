@@ -1117,10 +1117,13 @@ public plugin interface.
   copy's read-only descriptor, delivered as a Submit-owned right like a local
   file's ([ADR-0216](decisions/0216-own-prepared-descriptors-and-worker-scratch.md)),
   and bounded non-secret provenance: protocol (SFTP or FTPS), endpoint
-  display (`host:port`, at most 259 bytes, no user), absolute server path
+  display (`sftp://host:port` or `ftps://host:port` matching the protocol, at
+  most 512 bytes, with no user, path, query, whitespace or control
+  character: the capture kernel's own display rule), absolute server path
   display (at most 16,384 bytes), size, the content SHA-256, the server's
-  modification time with its precision, the capture's start and completion,
-  the checks it passed and its length basis (`exact` or FTPS `streamEnd`).
+  modification time with its precision, the capture's start and completion
+  as the Host's wall clock read them (display only, unordered), the checks it
+  passed and its length basis (`exact` or FTPS `streamEnd`).
   It carries no credential, pin, user name, endpoint authority or local path.
   The Host prepares a copy only for an Open whose declaration names
   `capturedCopy` and attaches only the unnamed twin of exactly the stated

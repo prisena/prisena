@@ -11,10 +11,11 @@ interfaces are still experimental.
   dispatch and the Parquet declaration are separate work packages.
   - Private wire: `SourceAuthority.captured_copy` carries the ticket of the
     copy's read-only descriptor and bounded non-secret provenance (protocol,
-    `host:port` and server path displays, size, content SHA-256, server
-    modification time with its precision, capture start and completion,
-    passed checks, length basis); no credential, pin, user name, endpoint
-    authority or local path. The Worker descriptor is re-pinned.
+    `sftp://`/`ftps://` endpoint and server path displays, size, content
+    SHA-256, server modification time with its precision, wall-clock capture
+    start and completion, passed checks, length basis); no credential, pin,
+    user name, endpoint authority or local path. The endpoint display follows
+    the capture kernel's rule (WP12a0). The Worker descriptor is re-pinned.
   - Host: `DelegatedSource::captured_copy` delivers the copy's unnamed,
     read-only twin once, as a Submit-owned right (ADR-0216), only to an Open
     that declares the source; plugin admission allows it for file targets
