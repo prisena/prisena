@@ -1,8 +1,8 @@
 # Captured-copy rekey fixture (WP12b): the main endpoint's host keys and
 # accounts, but every session re-keys after 1 MiB, which the formal Driver
 # refuses (russh R4, ADR-0237 item 5). A `RekeyLimit` inside a `Match`
-# block parses but is not applied to an established session, so this
-# fixture is a separate sshd instance.
+# block parsed (`sshd -T`) but a session under it copied 16 MiB without any
+# re-key, so this fixture is a separate sshd instance.
 Port 2225
 AddressFamily inet
 ListenAddress 0.0.0.0
