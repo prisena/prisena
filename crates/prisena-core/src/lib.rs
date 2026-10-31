@@ -21,6 +21,12 @@ pub mod performance_capture;
 pub mod performance_capture_file;
 pub mod performance_recorder;
 pub mod remote_discovery;
+/// Native-only SFTP secret envelope; no WebView or acquisition (WP10b).
+pub mod sftp_credential;
+/// Native SFTP host-key observations awaiting explicit confirmation (WP10b).
+pub mod sftp_host_key;
+/// Validated, non-secret SFTP settings and host-key trust records (WP10b).
+pub mod sftp_settings;
 mod source_authority;
 /// The Workbench State Document: the remembered layout and presentation choices.
 pub mod workbench_state;
@@ -38,6 +44,9 @@ pub mod model {
 /// Pure non-secret persistence/restore/portable migration scenarios.
 #[cfg(test)]
 mod hdfs_settings_migration_tests;
+/// SFTP settings, envelope, host-key trust and acquisition scenarios (WP10b).
+#[cfg(test)]
+mod sftp_settings_migration_tests;
 
 #[cfg(all(test, feature = "storage-browser-measurements"))]
 mod wp7_measurement_allocator;

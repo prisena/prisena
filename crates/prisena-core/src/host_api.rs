@@ -33,6 +33,7 @@ use crate::connection_registry::{
 };
 use crate::hdfs_settings::{HdfsConnectionSettingsV1, HdfsMountedRootSettingsV1};
 use crate::remote_discovery::{BucketDiscoveryPage, RemoteDiscoveryErrorCode, RemoteReadSummary};
+use crate::sftp_settings::{SftpConnectionSettingsV1, SftpMountedRootSettingsV1};
 use crate::workspace_root::WorkspaceRootSummary;
 use crate::{
     FormatJobTarget, GenerationDirectorySelection, HostSessionAttachment,
@@ -1150,6 +1151,22 @@ pub enum ConnectionMutationRequest {
         expected_connection_revision: String,
         config: HdfsConnectionSettingsV1,
     },
+    /// SFTP (WP10b, opt-in Storage Browser only): non-secret configuration;
+    /// the password or private key is entered only in the native sheet.
+    #[serde(rename_all = "camelCase")]
+    CreateSftpConnection {
+        expected_document_revision: u64,
+        display_name: String,
+        presentation_order: u32,
+        config: SftpConnectionSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    ReplaceSftpConnectionAccess {
+        expected_document_revision: u64,
+        connection_id: String,
+        expected_connection_revision: String,
+        config: SftpConnectionSettingsV1,
+    },
     #[serde(rename_all = "camelCase")]
     CreateConnection {
         expected_document_revision: u64,
@@ -1198,6 +1215,20 @@ pub enum ConnectionMutationRequest {
         root: HdfsMountedRootSettingsV1,
     },
     #[serde(rename_all = "camelCase")]
+    CreateSftpMountedRoot {
+        expected_document_revision: u64,
+        connection_id: String,
+        display_name: String,
+        root: SftpMountedRootSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateSftpMountedRoot {
+        expected_document_revision: u64,
+        mount_id: String,
+        display_name: String,
+        root: SftpMountedRootSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
     CreateMountedRoot {
         expected_document_revision: u64,
         connection_id: String,
@@ -1225,11 +1256,25 @@ pub enum ConnectionMutationRequest {
 impl ConnectionMutationRequest {
     /// The mutation enters a static secret, which only the native credential
     /// sheet may collect.
+    /// The mutation concerns an SFTP Connection or Mount, which only the
+    /// opt-in Storage Browser can create, edit or browse (WP10b).
+    pub fn is_sftp(&self) -> bool {
+        matches!(
+            self,
+            Self::CreateSftpConnection { .. }
+                | Self::ReplaceSftpConnectionAccess { .. }
+                | Self::CreateSftpMountedRoot { .. }
+                | Self::UpdateSftpMountedRoot { .. }
+        )
+    }
+
     pub fn requires_native_static_handoff(&self) -> bool {
         matches!(
             self,
             Self::CreateHdfsConnection { .. }
                 | Self::ReplaceHdfsConnectionAccess { .. }
+                | Self::CreateSftpConnection { .. }
+                | Self::ReplaceSftpConnectionAccess { .. }
                 | Self::CreateConnection {
                     credential_source: CredentialSourceRequest::VaultStatic {},
                     ..
@@ -1490,6 +1535,50 @@ impl From<ConnectionMutationRequest> for ConnectionChangeIntent {
                 connection_id,
                 expected_connection_revision,
                 config,
+            },
+            ConnectionMutationRequest::CreateSftpConnection {
+                expected_document_revision,
+                display_name,
+                presentation_order,
+                config,
+            } => Self::CreateSftpConnection {
+                expected_document_revision,
+                display_name,
+                presentation_order,
+                config,
+            },
+            ConnectionMutationRequest::ReplaceSftpConnectionAccess {
+                expected_document_revision,
+                connection_id,
+                expected_connection_revision,
+                config,
+            } => Self::ReplaceSftpConnectionAccess {
+                expected_document_revision,
+                connection_id,
+                expected_connection_revision,
+                config,
+            },
+            ConnectionMutationRequest::CreateSftpMountedRoot {
+                expected_document_revision,
+                connection_id,
+                display_name,
+                root,
+            } => Self::CreateSftpMountedRoot {
+                expected_document_revision,
+                connection_id,
+                display_name,
+                root,
+            },
+            ConnectionMutationRequest::UpdateSftpMountedRoot {
+                expected_document_revision,
+                mount_id,
+                display_name,
+                root,
+            } => Self::UpdateSftpMountedRoot {
+                expected_document_revision,
+                mount_id,
+                display_name,
+                root,
             },
             ConnectionMutationRequest::CreateConnection {
                 expected_document_revision,

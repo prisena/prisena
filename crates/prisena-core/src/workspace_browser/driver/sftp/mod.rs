@@ -70,6 +70,14 @@ mod harness;
 #[cfg(test)]
 mod tests;
 
+/// Generated key fixtures for the vault-envelope and application tests.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    pub(crate) use super::credential::tests::{
+        generated_key, generated_key_with_rounds, synthetic_rsa_key, with_kdf_rounds,
+    };
+}
+
 use crate::workspace_browser::contract::{
     BoundedLocator, LocatorLimits, NativeEntry, path_child_locator,
 };
@@ -99,10 +107,13 @@ use super::super::wire::{
     BrowserQualificationState, MAX_BROWSER_RAW_NAME_BYTES,
 };
 
-pub(crate) use credential::{SftpGrant, SftpMaterial};
+pub(crate) use credential::{
+    ImportRefusal, MAX_PRIVATE_KEY_TEXT, MAX_SECRET_TEXT, SftpEndpoint, SftpGrant, SftpMaterial,
+    SftpSecret, admit_for_storage, inspect_private_key,
+};
 pub(crate) use operation::SftpOperation;
 pub(crate) use transport::{RusshTransport, SftpTransport, TransportLimits};
-pub(crate) use trust::{HostKeyDecision, ObservedHostKey};
+pub(crate) use trust::{HostKeyDecision, HostKeyPin, ObservedHostKey};
 pub(crate) use wire::ProtocolLimits;
 
 /// SFTP v3 browse completion profile: no Generation clamp (vault-static

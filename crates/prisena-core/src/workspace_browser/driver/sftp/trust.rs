@@ -37,6 +37,14 @@ impl HostKeyPin {
             sha256: observed.sha256,
         }
     }
+
+    pub(crate) fn algorithm(&self) -> &str {
+        &self.algorithm
+    }
+
+    pub(crate) fn sha256(&self) -> [u8; 32] {
+        self.sha256
+    }
 }
 
 /// What the server presented during key exchange, after russh verified the

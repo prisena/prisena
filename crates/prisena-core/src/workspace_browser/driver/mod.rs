@@ -8,4 +8,4 @@ pub(crate) mod hdfs;
 #[cfg(target_os = "macos")]
 pub(crate) mod local;
 pub(crate) mod s3;
-mod sftp;
+pub(crate) mod sftp;

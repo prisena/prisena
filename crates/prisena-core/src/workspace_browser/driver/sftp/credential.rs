@@ -22,8 +22,8 @@ use super::super::super::contract::{BindingRevision, BrowserFailure};
 use super::super::super::wire::BrowserErrorCode;
 use super::trust::HostKeyPin;
 
-pub(super) const MAX_PRIVATE_KEY_TEXT: usize = 16 * 1024;
-pub(super) const MAX_SECRET_TEXT: usize = 4 * 1024;
+pub(crate) const MAX_PRIVATE_KEY_TEXT: usize = 16 * 1024;
+pub(crate) const MAX_SECRET_TEXT: usize = 4 * 1024;
 pub(super) const MAX_HOST: usize = 253;
 pub(super) const MAX_USERNAME: usize = 256;
 
@@ -167,6 +167,76 @@ pub(super) fn admit(
     })
 }
 
+/// Public facts of a selected key, read from the container's cleartext header
+/// only: its algorithm and whether a passphrase protects it (WP10b import).
+pub(crate) struct PrivateKeyHeader {
+    pub algorithm: String,
+    pub encrypted: bool,
+}
+
+/// Why an import refuses a secret before it reaches the vault (WP10b).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ImportRefusal {
+    /// Not an admitted v1 key: RSA, DSA, security-key, certificate, another
+    /// format, an unbounded key derivation, or an oversize text.
+    Unsupported,
+    PassphraseRequired,
+    PassphraseIncorrect,
+    /// Empty or oversize text, or a passphrase for an unprotected key.
+    Invalid,
+}
+
+/// The same header admission `prepare` applies, at import time: an RSA key
+/// is refused here, before the vault, exactly as it is before a connection.
+pub(crate) fn inspect_private_key(openssh: &str) -> Result<PrivateKeyHeader, ImportRefusal> {
+    admit_private_key(openssh, None).map_err(|_| ImportRefusal::Unsupported)?;
+    let key =
+        PrivateKey::from_openssh(openssh.as_bytes()).map_err(|_| ImportRefusal::Unsupported)?;
+    Ok(PrivateKeyHeader {
+        algorithm: key.algorithm().as_str().to_owned(),
+        encrypted: key.is_encrypted(),
+    })
+}
+
+/// Import-time admission of a whole secret (WP10b): the Driver's own bounds
+/// and, for a protected key, one trial decryption, so a wrong or missing
+/// passphrase never reaches the vault. The decrypted key is dropped at once
+/// (ssh-key zeroizes it). CPU-bound for a protected key (bounded by
+/// [`MAX_KDF_ROUNDS`]): run it off the async runtime.
+pub(crate) fn admit_for_storage(secret: &SftpSecret) -> Result<(), ImportRefusal> {
+    match secret {
+        SftpSecret::Password(password) => {
+            if password.is_empty() || password.len() > MAX_SECRET_TEXT {
+                return Err(ImportRefusal::Invalid);
+            }
+            Ok(())
+        }
+        SftpSecret::PrivateKey {
+            openssh,
+            passphrase,
+        } => {
+            if passphrase
+                .as_ref()
+                .is_some_and(|value| value.is_empty() || value.len() > MAX_SECRET_TEXT)
+            {
+                return Err(ImportRefusal::Invalid);
+            }
+            let header = inspect_private_key(openssh)?;
+            match (header.encrypted, passphrase) {
+                (false, None) => Ok(()),
+                (false, Some(_)) => Err(ImportRefusal::Invalid),
+                (true, None) => Err(ImportRefusal::PassphraseRequired),
+                (true, Some(passphrase)) => decode_for_authentication(openssh, Some(passphrase))
+                    .map(drop)
+                    .map_err(|failure| match failure.code {
+                        BrowserErrorCode::Unauthorized => ImportRefusal::PassphraseIncorrect,
+                        _ => ImportRefusal::Unsupported,
+                    }),
+            }
+        }
+    }
+}
+
 /// Decode (and decrypt) an admitted key for one authentication call. A
 /// missing or wrong passphrase fails here, locally, before the public key is
 /// offered to the server. CPU-bound (bcrypt KDF): run off the async runtime.
@@ -188,7 +258,7 @@ pub(super) fn decode_for_authentication(
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::workspace_browser::wire::BrowserErrorCode;
     use russh::keys::ssh_key::private::{KeypairData, RsaKeypair, RsaPrivateKey};
@@ -208,7 +278,7 @@ pub(super) mod tests {
     /// A runtime-generated user key in OpenSSH format, optionally protected.
     /// One bcrypt round keeps debug-build tests fast; the format and cipher
     /// are those `ssh-keygen` writes.
-    pub(in super::super) fn generated_key(
+    pub(crate) fn generated_key(
         algorithm: Algorithm,
         passphrase: Option<&str>,
     ) -> Zeroizing<String> {
@@ -216,7 +286,7 @@ pub(super) mod tests {
     }
 
     /// As [`generated_key`], with `rounds` bcrypt-pbkdf rounds.
-    pub(in super::super) fn generated_key_with_rounds(
+    pub(crate) fn generated_key_with_rounds(
         algorithm: Algorithm,
         passphrase: Option<&str>,
         rounds: u32,
@@ -242,7 +312,7 @@ pub(super) mod tests {
 
     /// `text` (a protected OpenSSH key) with its bcrypt rounds replaced, so a
     /// work factor can be tested without running it: admission only parses.
-    pub(in super::super) fn with_kdf_rounds(text: &str, rounds: u32) -> Zeroizing<String> {
+    pub(crate) fn with_kdf_rounds(text: &str, rounds: u32) -> Zeroizing<String> {
         let key = PrivateKey::from_openssh(text.as_bytes()).unwrap();
         let Kdf::Bcrypt { salt, .. } = key.kdf() else {
             panic!("a protected key");
@@ -262,7 +332,7 @@ pub(super) mod tests {
     /// A structurally valid OpenSSH RSA key container with random numbers.
     /// It is generated at run time and never a usable RSA key: the refusal
     /// reads only the container's algorithm.
-    pub(in super::super) fn synthetic_rsa_key() -> Zeroizing<String> {
+    pub(crate) fn synthetic_rsa_key() -> Zeroizing<String> {
         let random = |length: usize| {
             let mut bytes = vec![0u8; length];
             getrandom::fill(&mut bytes).unwrap();
@@ -427,6 +497,70 @@ pub(super) mod tests {
                 assert!(started.elapsed() < std::time::Duration::from_secs(1));
             }
         }
+    }
+
+    #[test]
+    fn import_admission_applies_the_driver_rules_and_verifies_the_passphrase() {
+        let protected = generated_key(Algorithm::Ed25519, Some("right"));
+        let header = inspect_private_key(&protected).unwrap();
+        assert_eq!(header.algorithm, "ssh-ed25519");
+        assert!(header.encrypted);
+        let plain = generated_key(
+            Algorithm::Ecdsa {
+                curve: EcdsaCurve::NistP256,
+            },
+            None,
+        );
+        assert!(!inspect_private_key(&plain).unwrap().encrypted);
+        assert_eq!(
+            admit_for_storage(&key_secret(protected.clone(), Some("right"))),
+            Ok(())
+        );
+        assert_eq!(admit_for_storage(&key_secret(plain.clone(), None)), Ok(()));
+        assert_eq!(
+            admit_for_storage(&key_secret(protected.clone(), Some("wrong"))),
+            Err(ImportRefusal::PassphraseIncorrect)
+        );
+        assert_eq!(
+            admit_for_storage(&key_secret(protected.clone(), None)),
+            Err(ImportRefusal::PassphraseRequired)
+        );
+        assert_eq!(
+            admit_for_storage(&key_secret(plain, Some("unused"))),
+            Err(ImportRefusal::Invalid)
+        );
+        // RSA and an unbounded work factor are refused before the vault, by
+        // the same header rule that refuses them before a connection.
+        let rsa = synthetic_rsa_key();
+        assert!(matches!(
+            inspect_private_key(&rsa),
+            Err(ImportRefusal::Unsupported)
+        ));
+        assert_eq!(
+            admit_for_storage(&key_secret(rsa, None)),
+            Err(ImportRefusal::Unsupported)
+        );
+        let slow = with_kdf_rounds(&protected, MAX_KDF_ROUNDS + 1);
+        let started = std::time::Instant::now();
+        assert_eq!(
+            admit_for_storage(&key_secret(slow, Some("right"))),
+            Err(ImportRefusal::Unsupported)
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(
+            admit_for_storage(&SftpSecret::Password(Zeroizing::new(String::new()))),
+            Err(ImportRefusal::Invalid)
+        );
+        assert_eq!(
+            admit_for_storage(&SftpSecret::Password(Zeroizing::new(
+                "p".repeat(MAX_SECRET_TEXT + 1)
+            ))),
+            Err(ImportRefusal::Invalid)
+        );
+        assert_eq!(
+            admit_for_storage(&SftpSecret::Password(Zeroizing::new("pw".into()))),
+            Ok(())
+        );
     }
 
     #[test]

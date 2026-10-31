@@ -78,7 +78,7 @@ fn ready(directory: &TempDir) -> NativeSettings {
 }
 
 #[test]
-fn v5_restore_preserves_all_local_authority_and_waits_for_explicit_v6_commit() {
+fn v5_restore_preserves_all_local_authority_and_waits_for_explicit_v7_commit() {
     let original = s3_v5();
     let (directory, bytes) = write_document(&original);
     let mut settings = ready(&directory);
@@ -116,7 +116,7 @@ fn v5_restore_preserves_all_local_authority_and_waits_for_explicit_v6_commit() {
         &fs::read(directory.path().join("application-settings.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(committed["schemaVersion"], 6);
+    assert_eq!(committed["schemaVersion"], 7);
     assert_eq!(committed["documentRevision"], 8);
     for key in [
         "connectionDeletionTombstones",
@@ -160,7 +160,7 @@ fn v5_restore_preserves_all_local_authority_and_waits_for_explicit_v6_commit() {
 #[test]
 fn unsupported_or_unknown_settings_preserve_the_original_file() {
     let mut future = s3_v5();
-    future["schemaVersion"] = json!(7);
+    future["schemaVersion"] = json!(8);
     let (directory, bytes) = write_document(&future);
     assert!(matches!(
         NativeSettings::open(directory.path()).unwrap(),
@@ -214,7 +214,7 @@ fn portable_v4_wraps_s3_and_each_import_mints_new_local_identity() {
         .unwrap();
     let exported: Value =
         serde_json::from_slice(&authority.export_portable_settings().unwrap()).unwrap();
-    assert_eq!(exported["schemaVersion"], 5);
+    assert_eq!(exported["schemaVersion"], 6);
     assert_eq!(exported["connections"][0]["access"]["protocol"], "s3");
     assert_eq!(
         exported["connections"][0]["access"]["config"]["endpoint"],
