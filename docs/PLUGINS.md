@@ -1130,8 +1130,10 @@ public plugin interface.
   a `LocalSourceFile` whose path is empty, with the validated
   `CapturedCopyProvenance`; reads, the descriptor witness and release are a
   standalone local file's, and the copy's Revision is `sha256:<hex>` of its
-  bytes. The grant binds no remote authority: it waits for no credential and
-  no Connection revocation fences it. Every recorded check is observational;
+  bytes. A delivered grant binds no remote authority: it waits for no
+  credential and no Connection revocation fences it; checking that the
+  Connection, Binding and trust epoch are still current before delivery is
+  the Open Copy dispatch's duty. Every recorded check is observational;
   none proves the server file unchanged during the transfer or equal to the
   copy now. Only the source shape is implemented: capture, Open Copy and a
   declaring plugin are later work.

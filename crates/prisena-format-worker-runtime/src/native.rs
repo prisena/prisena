@@ -631,6 +631,23 @@ mod tests {
         }
     }
 
+    /// Only a remote-reading catalog confines its Worker with the network: a
+    /// captured copy is already local, so declaring it adds none (ADR-0242).
+    #[test]
+    fn only_remote_reads_give_the_worker_its_network_profile() {
+        let mut config = config();
+        assert!(!reads_remote_sources(&config.operation_catalog));
+        config.operation_catalog.operations[0].required_authority = vec![
+            OperationAuthorityKindV1::LocalFileRead,
+            OperationAuthorityKindV1::CapturedCopyRead,
+        ];
+        assert!(!reads_remote_sources(&config.operation_catalog));
+        config.operation_catalog.operations[0]
+            .required_authority
+            .push(OperationAuthorityKindV1::RemoteRead);
+        assert!(reads_remote_sources(&config.operation_catalog));
+    }
+
     #[test]
     fn startup_request_requires_this_build_protocol_and_plugin() {
         let config = config();

@@ -174,7 +174,9 @@ impl CapturedCopyProvenance {
         let modified = self.server_modified;
         let sub_second = match modified.precision {
             CapturedCopyTimePrecision::Seconds => modified.nanoseconds == 0,
-            CapturedCopyTimePrecision::Milliseconds => modified.nanoseconds % 1_000_000 == 0,
+            CapturedCopyTimePrecision::Milliseconds => {
+                modified.nanoseconds.is_multiple_of(1_000_000)
+            }
             CapturedCopyTimePrecision::Nanoseconds => true,
         };
         if !(MIN_CAPTURED_COPY_MODIFIED_UNIX_SECONDS..=MAX_CAPTURED_COPY_MODIFIED_UNIX_SECONDS)
