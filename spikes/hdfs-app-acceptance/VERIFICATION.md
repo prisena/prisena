@@ -4,8 +4,11 @@ Recorded 2026-11-01 (Asia/Shanghai) on the owner's Apple Silicon Mac (Darwin
 27.0.0), Docker Desktop with Docker Engine 29.3.1 (linux/arm64), image
 `prisena-hdfs-proof:20261026-k761`
 (`sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775`,
-already cached; nothing was pulled). The recorded runs executed the sources of
-commit `d0c7dcef`; later commits change documentation only. Evidence category:
+already cached; nothing was pulled). The final runs below executed the sources
+of commit `d0c7dcef`; the re-run executed `1da7ebe2`, which only adds two small
+guards (an existing `--keep-observations` target is refused; `selftest`
+restores the starting `dfs.ls.limit`), with the macOS system Python 3.9.6
+instead of Python 3.12. Later commits change documentation only. Evidence category:
 protocol-library proof of the fixture itself. No application build, Cargo build
 or native application action was involved, so none of this is native
 acceptance.
@@ -17,6 +20,7 @@ acceptance.
 | Final | `browse` | 33.1 s | 29.8 s | every check below passed; `down` clean in 2.1 s |
 | Final | `read --publish-stock-dn` | 33.0 s | 30.5 s | passed; `down` clean |
 | First `read` | `read` | 39.5 s | 38.3 s | passed; `down` clean |
+| Re-run (`1da7ebe2`, Python 3.9.6) | `browse` | 26.1 s | 25.7 s | `verify`, both observation self-tests and `selftest` (29.5 s) passed; `down --keep-observations` clean, the copied JSON held no key material |
 
 Inside-container stage times of the final `browse` run: inputs and the 328
 pinned JAR hashes 0.13 s, helper `javac` 1.2 s, KDC listening 2.1 s, NameNode
