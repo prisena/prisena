@@ -67,6 +67,26 @@
             "protocol"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "V8: FTP over TLS only (WP11b, D7): explicit or implicit FTPS, never plaintext or anonymous. Its credential is always vault-static.",
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/FtpsConnectionSettingsV1"
+            },
+            "protocol": {
+              "enum": [
+                "ftps"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -147,6 +167,29 @@
         },
         "availability": {
           "$ref": "#/definitions/ConnectionAvailability"
+        },
+        "certificateMatchedAtUnixMs": {
+          "description": "FTPS only: when this process last saw the trusted certificate match.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "certificateObservation": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FtpsCertificateObservationProjection"
+            }
+          ],
+          "description": "FTPS only: the latest certificate that stopped a connection before `USER`/`PASS`, awaiting explicit native confirmation or clearing."
+        },
+        "certificateTrust": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FtpsCertificateTrustV1"
+            }
+          ],
+          "description": "FTPS only: the natively confirmed end-entity certificate of the current endpoint."
         },
         "connectionId": {
           "pattern": "^[\\s\\S]+$",
@@ -330,6 +373,240 @@
       ],
       "type": "object"
     },
+    "FtpsCertificateFactsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {
+          "maxLength": 527,
+          "minLength": 1,
+          "type": "string"
+        },
+        "notAfter": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "notBefore": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "subject": {
+          "maxLength": 527,
+          "minLength": 1,
+          "type": "string"
+        },
+        "subjectAlternativeNames": {
+          "items": {
+            "maxLength": 315,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "unshownAlternativeNames": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "subjectAlternativeNames",
+        "unshownAlternativeNames"
+      ],
+      "type": "object"
+    },
+    "FtpsCertificateObservationKind": {
+      "description": "The leaf decisions that stop a connection before `USER`/`PASS`.",
+      "oneOf": [
+        {
+          "description": "No certificate is trusted for this endpoint yet.",
+          "enum": [
+            "firstContact"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The server presented another certificate than the trusted one; a renewal of the same name is a change too.",
+          "enum": [
+            "changed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "FtpsCertificateObservationProjection": {
+      "additionalProperties": false,
+      "description": "The facts the WebView may show; the reference is opaque and native-minted.",
+      "properties": {
+        "facts": {
+          "$ref": "#/definitions/FtpsCertificateFactsV1"
+        },
+        "fingerprint": {
+          "pattern": "^([0-9A-F]{2}:){31}[0-9A-F]{2}$",
+          "type": "string"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/FtpsCertificateObservationKind"
+        },
+        "observationId": {
+          "pattern": "^ftps-certificate-observation-[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "observedAtUnixMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "trustEpoch": {
+          "description": "The trust epoch of the Binding that observed it (0: nothing trusted).",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "facts",
+        "fingerprint",
+        "host",
+        "kind",
+        "observationId",
+        "observedAtUnixMs",
+        "port",
+        "trustEpoch"
+      ],
+      "type": "object"
+    },
+    "FtpsCertificateTrustV1": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmedAtUnixMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "facts": {
+          "$ref": "#/definitions/FtpsCertificateFactsV1"
+        },
+        "fingerprint": {
+          "pattern": "^([0-9A-F]{2}:){31}[0-9A-F]{2}$",
+          "type": "string"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "trustEpoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "confirmedAtUnixMs",
+        "facts",
+        "fingerprint",
+        "host",
+        "port",
+        "trustEpoch"
+      ],
+      "type": "object"
+    },
+    "FtpsConnectionSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/FtpsModeV1"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 1,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "username": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._@\\\\][A-Za-z0-9._@\\\\-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "mode",
+        "port",
+        "schemaVersion",
+        "username"
+      ],
+      "type": "object"
+    },
+    "FtpsModeV1": {
+      "description": "How the TLS session starts. Both protect credentials from the first byte that carries them; neither falls back to plaintext.",
+      "oneOf": [
+        {
+          "description": "`AUTH TLS` on a plain control connection (RFC 4217), usually port 21.",
+          "enum": [
+            "explicit"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "TLS from the first byte, usually port 990.",
+          "enum": [
+            "implicit"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "FtpsMountedRootSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "absolutePath": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "absolutePath"
+      ],
+      "type": "object"
+    },
     "HdfsConnectionSettingsV1": {
       "additionalProperties": false,
       "properties": {
@@ -475,6 +752,26 @@
             "protocol": {
               "enum": [
                 "sftp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "V8: one absolute server path of an FTPS Connection.",
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/FtpsMountedRootSettingsV1"
+            },
+            "protocol": {
+              "enum": [
+                "ftps"
               ],
               "type": "string"
             }

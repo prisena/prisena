@@ -1,0 +1,371 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserErrorCode": {
+      "oneOf": [
+        {
+          "description": "New credential acquisition is unavailable/locked; await availability.",
+          "enum": [
+            "credentialUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Authentication rejected (including KDC preauth/key version/principal); pause authentication, with no automatic retry.",
+          "enum": [
+            "unauthorized"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Original Binding explicitly revoked; await authorized user activation.",
+          "enum": [
+            "revoked"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Generation expired; await a separately authorized fresh operation.",
+          "enum": [
+            "expired"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Authenticated scope access denied; only budgeted permission rechecks.",
+          "enum": [
+            "permissionDenied"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Connection, individual request or KDC exchange timeout/unavailability; bounded backoff subject to the operation wall deadline and source policy.",
+          "enum": [
+            "endpointUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Peer throttling; bounded backoff within the original operation budget.",
+          "enum": [
+            "throttled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "ONLY the finite operation's wall deadline exhausted; explicit retry as a new operation. WP5/WP7 must remap the old remote_discovery.rs encoding: an individual request/KDC timeout is EndpointUnavailable, not this code.",
+          "enum": [
+            "operationExpired"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Host key/certificate/trust changed or rejected; await explicit repair.",
+          "enum": [
+            "trustChanged"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Malformed/incoherent protocol; explicit retry, never a network loop.",
+          "enum": [
+            "protocol"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Finite capacity/work bound reached; await capacity or scope change.",
+          "enum": [
+            "limit"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Path/profile cannot be safely represented or admitted; terminal refusal.",
+          "enum": [
+            "unsupportedPath"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Confirmed absence at the observed scope; terminal for this operation.",
+          "enum": [
+            "notFound"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Explicit stop/owner release; terminal, with actual cleanup still owed.",
+          "enum": [
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Native enumeration continuation invalid; rebuild under source policy.",
+          "enum": [
+            "continuationInvalid"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Hint/checkpoint continuity lost; rebuild the affected observation.",
+          "enum": [
+            "feedGap"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ambiguous peer refusal, not proven absence; budgeted recheck only.",
+          "enum": [
+            "unknownCause"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/BrowserErrorCode"
+        },
+        "message": {
+          "description": "Sanitized explanation; never a raw provider error, path or credential.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "qualificationReason": {
+          "$ref": "#/definitions/BrowserQualificationReason"
+        },
+        "recovery": {
+          "$ref": "#/definitions/BrowserRecovery"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "recovery"
+      ],
+      "type": "object"
+    },
+    "BrowserQualificationReason": {
+      "description": "Bounded user-facing causes. Protocol replies/details stay native; the UI renders only its storageBrowser i18n catalog for these values.",
+      "enum": [
+        "machineListingUnavailable",
+        "directoryBucketNotQualified",
+        "rsaHostKeyNotQualified",
+        "compatibleEndpointConsistencyUnknown",
+        "tlsListingNotQualified",
+        "localNetworkVolumePolling",
+        "localWatchUnavailablePolling"
+      ],
+      "type": "string"
+    },
+    "BrowserRecovery": {
+      "enum": [
+        "boundedBackoff",
+        "awaitCredentialAvailability",
+        "authenticationPaused",
+        "awaitUserActivation",
+        "awaitTrustRepair",
+        "budgetedPermissionRecheck",
+        "rebuildPass",
+        "awaitCapacityOrScopeChange",
+        "explicitRetry",
+        "terminal"
+      ],
+      "type": "string"
+    },
+    "FtpsMountedRootCheckOutcome": {
+      "description": "What one FTPS Mounted Root Check observed: one bounded MLSD of the Mount path itself (its first batch), no file content. FTP cannot tell a file from a missing or forbidden path with MLSD (each answers 550), has no cross-connection object identity, and cannot prove an intermediate directory is not replaced later.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The server listed the path as a directory.",
+          "properties": {
+            "completeness": {
+              "$ref": "#/definitions/FtpsRootListingCompleteness"
+            },
+            "entries": {
+              "description": "Names in the first batch (not shown, only counted).",
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "directory"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "completeness",
+            "entries",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The server refused to list the path: 550 covers a missing path, a non-directory and a refusal alike, so nothing is proven.",
+          "properties": {
+            "issue": {
+              "$ref": "#/definitions/BrowserIssue"
+            },
+            "kind": {
+              "enum": [
+                "indeterminate"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The server is not browsable under the v1 FTPS policy.",
+          "properties": {
+            "finding": {
+              "$ref": "#/definitions/FtpsQualificationFinding"
+            },
+            "issue": {
+              "$ref": "#/definitions/BrowserIssue"
+            },
+            "kind": {
+              "enum": [
+                "notQualified"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "finding",
+            "issue",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The check stopped before the path: certificate (before `USER`/`PASS`), credential, sign-in, endpoint, timeout or the connection-attempt budget. A certificate it observed awaits confirmation.",
+          "properties": {
+            "issue": {
+              "$ref": "#/definitions/BrowserIssue"
+            },
+            "kind": {
+              "enum": [
+                "refused"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FtpsQualificationFinding": {
+      "description": "Why an FTPS server is not browsable under the v1 policy (ADR-0236): the Driver's own finding, more precise than the Explorer's reason.",
+      "oneOf": [
+        {
+          "description": "FEAT lacks MLST or MLSD is not implemented; LIST is never parsed.",
+          "enum": [
+            "machineListingUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The server refused `AUTH TLS` (explicit mode); nothing else was sent.",
+          "enum": [
+            "tlsRefused"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The server refused `PBSZ 0`/`PROT P` before sign-in.",
+          "enum": [
+            "dataProtectionRefused"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "FtpsRootListingCompleteness": {
+      "description": "How much of the Mount's listing an FTPS Mounted Root Check saw. Never more than what the server reported (FTP has no qualified completeness).",
+      "oneOf": [
+        {
+          "description": "The listing ended legally within the first batch (TLS `close_notify` on the data connection, then 226/250): what the server reported.",
+          "enum": [
+            "serverReported"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "It ended legally, but the server said it truncated the listing, or some names could not be represented.",
+          "enum": [
+            "knownTruncated"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Only the first batch was read; more names followed it.",
+          "enum": [
+            "firstBatchOnly"
+          ],
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "description": "The reply of `check_ftps_mounted_root` (opt-in Storage Browser only).",
+  "properties": {
+    "absolutePath": {
+      "description": "The literal Mount path the check examined: a result describes only this path, not one the Mount was edited to while it ran.",
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+    },
+    "connectionRevision": {
+      "type": "string"
+    },
+    "mountId": {
+      "type": "string"
+    },
+    "outcome": {
+      "$ref": "#/definitions/FtpsMountedRootCheckOutcome"
+    },
+    "requestId": {
+      "type": "string"
+    },
+    "trustEpoch": {
+      "description": "The certificate trust epoch the check's Binding used (0: none trusted).",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "absolutePath",
+    "connectionRevision",
+    "mountId",
+    "outcome",
+    "requestId",
+    "trustEpoch"
+  ],
+  "title": "FtpsMountedRootCheckResponse",
+  "type": "object",
+  "x-prisena-direction": "output"
+}
