@@ -251,6 +251,26 @@ impl Policy {
         (slice, cleanup)
     }
 
+    /// SFTP v3 calibration cadence (WP10b). See the SFTP section below.
+    pub fn sftp_calibration_interval(&self, interest: BrowserInterest) -> Duration {
+        self.calibration_interval(interest).max(match interest {
+            BrowserInterest::ForegroundDirect | BrowserInterest::VisibleDirectory => {
+                sftp::VISIBLE_CALIBRATION
+            }
+            BrowserInterest::ExpandedDirectory => sftp::EXPANDED_CALIBRATION,
+            _ => sftp::BACKGROUND_CALIBRATION,
+        })
+    }
+
+    /// The SFTP Mounted Root Check's finite operation: one connection and one
+    /// LSTAT (one READDIR batch for `/`) inside the generic SFTP Slice.
+    pub fn sftp_root_check_limits(&self) -> (SliceLimits, CleanupLimits) {
+        let (mut slice, cleanup) = self.source_limits(EndpointKind::Sftp);
+        slice.wall = slice.wall.min(sftp::ROOT_CHECK_WALL);
+        slice.batches = slice.batches.min(1);
+        (slice, cleanup)
+    }
+
     /// Fixed lease/control state only. Dynamic rows, baselines and realized
     /// delivery windows grow their original reservation before allocation.
     /// Proposed 64 KiB floor (pending owner review): bounded root/query/locator
@@ -264,6 +284,29 @@ impl Policy {
             .map(|n| n.max(64 * 1024) as u64)
             .ok_or_else(|| limited(BrowserLimitReason::Bytes))
     }
+}
+
+/// SFTP v3 (WP10b) — D8 proposals, pending owner review; not measurements.
+///
+/// SFTP cannot continue a listing across connections (complete design §6.2):
+/// every calibration is a new finite operation with its own SSH connection
+/// and login, and a RestartOnly pass that relists the directory. Each login
+/// debits the Binding's shared budget (four per minute, ADR-0238), the same
+/// budget explicit gestures use. The generic 5/15/60 s cadence would spend
+/// that budget on refreshes, so SFTP floors are visible 60 s, expanded
+/// 300 s, other interests 600 s, and a non-gesture launch keeps one login of
+/// the current interval for explicit work. The Slice itself (45 s wall,
+/// entries, bytes, read-ahead) stays the generic D8 proposal, whose SFTP
+/// basis is #928; the Mounted Root Check is capped at 20 s and one batch.
+pub(crate) mod sftp {
+    use std::time::Duration;
+
+    pub(crate) const VISIBLE_CALIBRATION: Duration = Duration::from_secs(60);
+    pub(crate) const EXPANDED_CALIBRATION: Duration = Duration::from_secs(300);
+    pub(crate) const BACKGROUND_CALIBRATION: Duration = Duration::from_secs(600);
+    /// Logins of each credential interval a background launch leaves free.
+    pub(crate) const FOREGROUND_LOGIN_RESERVE: u32 = 1;
+    pub(crate) const ROOT_CHECK_WALL: Duration = Duration::from_secs(20);
 }
 
 /// Counts JSON bytes without allocating a serialization buffer. The caller

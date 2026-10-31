@@ -331,14 +331,15 @@ fn trust_mutations_follow_epochs_and_the_endpoint() {
     ));
 }
 
+/// An in-memory vault with the native adapter's lock behavior.
 #[derive(Clone, Default)]
-struct FakeVault {
-    items: Arc<Mutex<HashMap<String, Vec<u8>>>>,
-    locked: Arc<AtomicBool>,
+pub(crate) struct FakeVault {
+    pub(crate) items: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    pub(crate) locked: Arc<AtomicBool>,
 }
 
 impl FakeVault {
-    fn store(&self) -> NativeCredentialStore {
+    pub(crate) fn store(&self) -> NativeCredentialStore {
         let (add, read, delete) = (self.clone(), self.clone(), self.clone());
         NativeCredentialStore::new(
             move |binding, payload: NativeCredentialPayload| {
@@ -381,7 +382,7 @@ impl FakeVault {
     }
 }
 
-fn authority(vault: &FakeVault) -> (TempDir, ConnectionAuthority) {
+pub(crate) fn authority(vault: &FakeVault) -> (TempDir, ConnectionAuthority) {
     let directory = TempDir::new().unwrap();
     let SettingsStartup::FirstRun(settings) = open(&directory) else {
         panic!("first run");
@@ -400,7 +401,7 @@ fn config(method: SftpAuthenticationMethodV1) -> SftpConnectionSettingsV1 {
     SftpConnectionSettingsV1::new("sftp.example.com", 22, "browse", method).unwrap()
 }
 
-async fn create_sftp(
+pub(crate) async fn create_sftp(
     authority: &mut ConnectionAuthority,
     method: SftpAuthenticationMethodV1,
 ) -> String {

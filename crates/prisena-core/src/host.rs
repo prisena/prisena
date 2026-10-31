@@ -1671,9 +1671,18 @@ impl Workbench {
         &self,
         revision: String,
         scope: crate::application_settings::MountedRootScopeV1,
+        trust_epoch: u64,
     ) {
         if let Some(browser) = self.storage_browser.get() {
-            browser.registry_configuration(revision, scope);
+            browser.registry_configuration(revision, scope, trust_epoch);
+        }
+    }
+
+    /// An SFTP host-key observation of this Connection was cleared without
+    /// trusting it: fence its Root so the next gesture reconnects (D4).
+    pub fn browser_connection_trust_cleared(&self, connection_id: &str) {
+        if let Some(browser) = self.storage_browser.get() {
+            browser.connection_trust_cleared(connection_id);
         }
     }
 

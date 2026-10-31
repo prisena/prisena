@@ -122,6 +122,10 @@ impl ApplicationBrowser {
         {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
+        // SFTP file reads are deferred (D10/WP12): no Open path exists.
+        if state.sftp_root.is_some() {
+            return Err(unavailable(BrowserErrorCode::UnsupportedPath));
+        }
         if state.local_handle.is_none() && state.mounted_lease.is_none() {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }

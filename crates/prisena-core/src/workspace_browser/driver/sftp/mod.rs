@@ -76,6 +76,8 @@ pub(crate) mod tests_support {
     pub(crate) use super::credential::tests::{
         generated_key, generated_key_with_rounds, synthetic_rsa_key, with_kdf_rounds,
     };
+    pub(crate) use super::tests::{ScriptedServer, ScriptedTransport};
+    pub(crate) use super::wire::{FXP_LSTAT, S_IFDIR, S_IFREG};
 }
 
 use crate::workspace_browser::contract::{

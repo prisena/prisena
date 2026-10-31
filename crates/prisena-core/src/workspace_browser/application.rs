@@ -111,6 +111,20 @@ impl Runtime {
 enum Engine {
     Local(StorageBrowser<WakeDriver<LocalDriver>>),
     S3(StorageBrowser<WakeDriver<S3Driver<MountedS3Source>>>),
+    /// One SSH connection per finite operation (WP10b).
+    Sftp(StorageBrowser<WakeDriver<super::driver::sftp::SftpDriver<ApplicationSftpSource>>>),
+    /// The same SFTP source over the WP10a scripted server, for tests.
+    #[cfg(test)]
+    SftpScripted(
+        StorageBrowser<
+            WakeDriver<
+                super::driver::sftp::SftpDriver<
+                    ApplicationSftpSource,
+                    super::driver::sftp::tests_support::ScriptedTransport,
+                >,
+            >,
+        >,
+    ),
 }
 
 macro_rules! with_engine {
@@ -118,6 +132,9 @@ macro_rules! with_engine {
         match $engine {
             Engine::Local($browser) => $body,
             Engine::S3($browser) => $body,
+            Engine::Sftp($browser) => $body,
+            #[cfg(test)]
+            Engine::SftpScripted($browser) => $body,
         }
     };
 }
@@ -125,6 +142,10 @@ macro_rules! with_engine {
 mod open;
 mod recognition;
 pub use open::{BrowserOpenSource, open_refusal_code};
+// After `with_engine!`: macros are textually scoped.
+mod sftp_source;
+use sftp_source::ApplicationSftpSource;
+pub use sftp_source::check_sftp_mounted_root;
 
 struct Subscription {
     view: BrowserViewRef,
@@ -150,7 +171,11 @@ struct State {
     local_handle: Option<Arc<prisena_format_plugin_host::root_handle::RootHandle>>,
     recognizer: Option<recognition::Recognizer>,
     mounted_lease: Option<Arc<AccessLease>>,
-    configuration: Option<(String, crate::application_settings::MountedRootScopeV1)>,
+    /// Registry Revision, Mount scope and (SFTP) host-key trust epoch.
+    configuration: Option<(String, crate::application_settings::MountedRootScopeV1, u64)>,
+    /// An SFTP Root's absolute server path: its rebinding registration
+    /// keeps the locator and per-operation acquisition (WP10b).
+    sftp_root: Option<Vec<u8>>,
     _control: Reservation,
 }
 
@@ -212,6 +237,7 @@ impl ApplicationBrowser {
                 recognizer: None,
                 mounted_lease: None,
                 configuration: None,
+                sftp_root: None,
                 _control: control,
             }),
             initializing: tokio::sync::Mutex::new(()),
@@ -329,6 +355,7 @@ impl ApplicationBrowser {
         state.inner_sequence = 0;
         state.rebinding = false;
         state.configuration = None;
+        state.sftp_root = None;
     }
 
     pub fn needs_source(&self, document: &BrowserDocument, root: &str, gesture: bool) -> bool {
@@ -774,6 +801,7 @@ impl ApplicationBrowser {
         state.rebinding = false;
         state.subscriptions.clear();
         state.inner_sequence = 0;
+        state.sftp_root = None;
         Ok(())
     }
 
@@ -797,7 +825,12 @@ impl ApplicationBrowser {
             return;
         };
         let mount = MountAuthorityEpoch(id);
-        let registration = registration(&document, root.clone(), mount, state.binding.clone());
+        let mut registration = registration(&document, root.clone(), mount, state.binding.clone());
+        if let Some(locator) = &state.sftp_root {
+            // The fenced SFTP Root keeps its path; it never had a mounted lease.
+            registration.locator = locator.clone();
+            registration.acquisition = BrowserLeaseAcquisition::FreshPerOperation;
+        }
         if let Some(engine) = &mut state.engine
             && let Err(error) = with_engine!(engine, browser, browser.rebind_root(registration))
         {
@@ -834,14 +867,17 @@ impl ApplicationBrowser {
         self.wake.notify_one();
     }
 
+    /// `trust_epoch` is the SFTP host-key trust epoch (0 elsewhere): a
+    /// confirmed or replaced key is a configuration change (D4).
     pub fn registry_configuration(
         &self,
         revision: String,
         scope: crate::application_settings::MountedRootScopeV1,
+        trust_epoch: u64,
     ) {
         let changed = {
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            let next = (revision, scope);
+            let next = (revision, scope, trust_epoch);
             let changed = state.configuration.as_ref().is_some_and(|old| old != &next);
             state.configuration = Some(next);
             changed

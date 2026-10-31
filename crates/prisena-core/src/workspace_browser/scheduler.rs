@@ -730,6 +730,42 @@ impl Scheduler {
             self.0.policy.scheduler.credential_acquisitions_per_binding,
         )
     }
+    /// SFTP launch (WP10b; D8 proposal pending owner review): one finite
+    /// operation is one SSH login, which the Driver's Authenticate dispatch
+    /// debits against the Binding's shared budget; the local vault read at
+    /// launch is not a second login. A non-gesture launch leaves
+    /// `policy::sftp::FOREGROUND_LOGIN_RESERVE` logins of the current
+    /// interval for explicit work. Only the request rate is debited here.
+    pub fn admit_sftp_operation(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        now: Tick,
+    ) -> Result<(), BrowserFailure> {
+        let reserve = if class == BrowserInterest::ForegroundDirect {
+            0
+        } else {
+            super::policy::sftp::FOREGROUND_LOGIN_RESERVE
+        };
+        let used = {
+            let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+            state
+                .credentials
+                .iter()
+                .find(|r| {
+                    r.connection == account.connection
+                        && r.binding == account.binding
+                        && now < r.until
+                })
+                .map_or(0, |r| r.count)
+        };
+        if used.saturating_add(reserve)
+            >= self.0.policy.scheduler.credential_acquisitions_per_binding
+        {
+            return Err(limited(BrowserLimitReason::Requests));
+        }
+        self.admit_rate(account, class, false, now)
+    }
     pub fn admit_s3_acquisition(
         &self,
         account: &Account,

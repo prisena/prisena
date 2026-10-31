@@ -18,8 +18,13 @@ impl ApplicationBrowser {
     }
     pub fn credentials_available(&self) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(Engine::S3(browser)) = &mut state.engine {
-            browser.credentials_available();
+        match &mut state.engine {
+            Some(Engine::S3(browser)) => browser.credentials_available(),
+            // SFTP acquires per operation: unlock resumes its paused work.
+            Some(Engine::Sftp(browser)) => browser.credentials_available(),
+            #[cfg(test)]
+            Some(Engine::SftpScripted(browser)) => browser.credentials_available(),
+            _ => {}
         }
         self.wake.notify_one();
     }

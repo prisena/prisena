@@ -21,6 +21,34 @@ pub trait BrowserMountAccess: Clone + Send + Sync + 'static {
         &self,
         intent: AccessIntent,
     ) -> impl std::future::Future<Output = Result<AccessLease, ConnectionAuthorityError>> + Send;
+    /// SFTP (WP10b): one finite operation's vault material for the exact
+    /// Binding, reserved under and resolved outside the registry lock. It
+    /// never opens an unlock sheet.
+    fn acquire_sftp(
+        &self,
+        _request: crate::connection_registry::sftp_access::SftpBindingRequest,
+    ) -> impl std::future::Future<
+        Output = Result<
+            crate::connection_registry::sftp_access::SftpAcquiredMaterial,
+            crate::connection_registry::sftp_access::SftpAcquisitionError,
+        >,
+    > + Send {
+        async {
+            Err(
+                crate::connection_registry::sftp_access::SftpAcquisitionError::CredentialUnavailable(
+                    ConnectionAvailability::Unavailable,
+                ),
+            )
+        }
+    }
+    /// SFTP: the process-wide native host-key observation store.
+    fn sftp_host_keys(
+        &self,
+    ) -> impl std::future::Future<
+        Output = Option<std::sync::Arc<crate::sftp_host_key::SftpHostKeyObservations>>,
+    > + Send {
+        async { None }
+    }
 }
 
 fn access_failure(error: ConnectionAuthorityError) -> BrowserCommandRefusal {
@@ -112,10 +140,21 @@ impl ApplicationBrowser {
             let (mount, connection) = registry.configuration(&facts.mount_id).await?;
             permit.check()?;
             self.source_current(&document, &root_id)?;
+            if connection.access.sftp().is_some() {
+                return self
+                    .prepare_sftp_source(
+                        workbench, document, root_id, gesture, registry, permit, mount, connection,
+                    )
+                    .await;
+            }
             if connection.access.s3().is_none() {
                 return Err(unavailable(BrowserErrorCode::UnsupportedPath));
             }
-            self.registry_configuration(connection.connection_revision.clone(), mount.root.clone());
+            self.registry_configuration(
+                connection.connection_revision.clone(),
+                mount.root.clone(),
+                0,
+            );
             Some((mount, connection))
         } else {
             None
@@ -336,7 +375,7 @@ impl ApplicationBrowser {
                         connection_id: connection.connection_id,
                         connection_name: connection.display_name,
                         connection_revision: connection.connection_revision,
-                        transport,
+                        transport: transport.into(),
                     },
                     mount.display_name,
                     format!("s3://{}/{}", scope.bucket, scope.prefix),
@@ -357,6 +396,16 @@ impl ApplicationBrowser {
                 .unwrap_or_else(|p| p.into_inner())
                 .recognizer = Some(super::recognition::Recognizer::Local(recognizer));
         }
+        self.finish_preparation(&workbench, &root_id)
+    }
+
+    /// The Root is still the Window's current one; a native mount gesture
+    /// contributes its one foreground activation.
+    pub(super) fn finish_preparation(
+        &self,
+        workbench: &crate::Workbench,
+        root_id: &str,
+    ) -> Result<(), BrowserCommandRefusal> {
         if workbench
             .workspace()
             .current()
@@ -364,13 +413,10 @@ impl ApplicationBrowser {
             .flatten()
             .is_none_or(|root| root.root_id != root_id)
         {
-            self.remove_root(&root_id);
+            self.remove_root(root_id);
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
-        if workbench
-            .workspace()
-            .take_browser_mount_activation(&root_id)
-        {
+        if workbench.workspace().take_browser_mount_activation(root_id) {
             self.state
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())

@@ -1816,6 +1816,68 @@ pub struct MountedRootCheckResponse {
     pub remote_read_summary: RemoteReadSummary,
 }
 
+/// Which SFTP v3 request answered an SFTP Mounted Root Check.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SftpRootCheckProof {
+    /// LSTAT of the mount path in its parent (PathResolvable).
+    Lstat,
+    /// `/` has no parent: OPENDIR and one READDIR batch of `/`.
+    Opendir,
+}
+
+/// What one SFTP Mounted Root Check observed. A directory is at most
+/// server-reported: SFTP v3 has no inode, so a same-name replacement is not
+/// detectable, and a client-side LSTAT does not prove that no intermediate
+/// directory is replaced later. No file content is read.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SftpMountedRootCheckOutcome {
+    #[serde(rename_all = "camelCase")]
+    Directory { proof: SftpRootCheckProof },
+    /// The path resolves to another kind (file, link, special): not browsable.
+    #[serde(rename_all = "camelCase")]
+    NotDirectory {
+        proof: SftpRootCheckProof,
+        entry_kind: crate::workspace_browser::wire::BrowserEntryKind,
+    },
+    /// No presence proof: NO_SUCH_FILE is ambiguous in SFTP v3 (it also
+    /// reports a missing or non-directory parent), and a refusal is no proof.
+    #[serde(rename_all = "camelCase")]
+    Indeterminate {
+        proof: SftpRootCheckProof,
+        issue: crate::workspace_browser::wire::BrowserIssue,
+    },
+    /// The check stopped before the path: host key, credential, login,
+    /// endpoint or budget. A host key it observed awaits confirmation.
+    #[serde(rename_all = "camelCase")]
+    Refused {
+        issue: crate::workspace_browser::wire::BrowserIssue,
+    },
+}
+
+/// The reply of `check_sftp_mounted_root` (opt-in Storage Browser only).
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SftpMountedRootCheckResponse {
+    pub request_id: String,
+    pub mount_id: String,
+    pub connection_revision: String,
+    /// The host-key trust epoch the check's Binding used (0: none trusted).
+    #[schemars(range(min = 0, max = 9007199254740991u64))]
+    pub trust_epoch: u64,
+    pub outcome: SftpMountedRootCheckOutcome,
+}
+
+/// The reply of `confirm_sftp_host_key`: the native sheet trusted the
+/// observed key (a new trust epoch), or the user canceled it.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SftpHostKeyConfirmationOutcome {
+    Confirmed(crate::connection_registry::ConnectionMutationReceipt),
+    Canceled,
+}
+
 // ---------------------------------------------------------------------------
 // Credential vault
 // ---------------------------------------------------------------------------

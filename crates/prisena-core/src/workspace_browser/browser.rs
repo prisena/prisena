@@ -1466,8 +1466,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let lease = &mut self.leases[i];
         let delay = if let Some(error) = &lease.pause {
             lease.recovery_failures = lease.recovery_failures.saturating_add(1);
-            self.policy
-                .recovery_interval(error, lease.recovery_failures, lease.interest)
+            lease.recovery_interval(self.policy, error)
         } else {
             lease.recovery_failures = 0;
             if lease.traits.endpoint == EndpointKind::LocalVolume
@@ -2011,6 +2010,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     );
                     if self.s3_source(i) {
                         self.scheduler.admit_s3_acquisition(
+                            &account,
+                            pending.request.scheduling_class,
+                            admitted_at,
+                        )
+                    } else if self.leases[i].traits.endpoint == EndpointKind::Sftp {
+                        // The login itself debits at the Driver's Authenticate.
+                        self.scheduler.admit_sftp_operation(
                             &account,
                             pending.request.scheduling_class,
                             admitted_at,

@@ -175,7 +175,7 @@ async fn access(
         connection_id: connection.connection_id,
         connection_name: connection.display_name,
         connection_revision: connection.connection_revision,
-        transport: TransportSecurity::HttpCleartext,
+        transport: TransportSecurity::HttpCleartext.into(),
     };
     (directory, authority, lease, facts)
 }
