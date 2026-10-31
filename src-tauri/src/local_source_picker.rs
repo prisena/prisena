@@ -175,6 +175,20 @@ pub(crate) fn shutdown() {
     }
 }
 
+/// Serializes the unit tests that depend on the process-wide `PICKERS`
+/// registry or reset it. `shutdown` resets the registry for the whole process,
+/// and a Host test that shuts a `SelectedHostState` down reaches it without
+/// owning a picker, so it must hold this guard too: a reset between a picker
+/// test's `reserve` and `accept` cancels that test's own guard. A failed test
+/// must not fail the rest, so the lock is poison-tolerant.
+#[cfg(test)]
+pub(crate) fn serial_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub(crate) fn cancel(workbench: &Workbench, request: &str) -> Result<bool, String> {
     let key = (workbench.window_id().to_owned(), request.to_owned());
     let state = {
@@ -511,7 +525,6 @@ fn accept(
 #[cfg(test)]
 mod tests {
     use super::*;
-    static PICKER_TESTS: Mutex<()> = Mutex::new(());
     #[test]
     fn metadata_chooser_cancel_does_not_return_any_source_tuple() {
         let temp = tempfile::tempdir().unwrap();
@@ -593,7 +606,7 @@ mod tests {
     }
     #[test]
     fn cancel_fences_acceptance_and_releases_only_undispatched_sources() {
-        let _serial = PICKER_TESTS.lock().unwrap();
+        let _serial = serial_test_guard();
         let workbench = Arc::new(prisena_core::ProcessWorkbenchRuntime::default())
             .create_workbench("picker-test-window")
             .unwrap();
@@ -610,7 +623,7 @@ mod tests {
     }
     #[test]
     fn picker_registry_is_bounded_and_drop_releases_its_reservation() {
-        let _serial = PICKER_TESTS.lock().unwrap();
+        let _serial = serial_test_guard();
         let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::default());
         let workbench = process.create_workbench("bounded-picker-window").unwrap();
         let mut guards = Vec::new();
@@ -633,7 +646,7 @@ mod tests {
 
     #[test]
     fn owner_close_and_cancel_after_acceptance_leave_no_pending_source() {
-        let _serial = PICKER_TESTS.lock().unwrap();
+        let _serial = serial_test_guard();
         let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::default());
         let workbench = process.create_workbench("closed-picker-window").unwrap();
         let temp = tempfile::tempdir().unwrap();
@@ -661,7 +674,10 @@ mod tests {
 
     #[test]
     fn cancel_racing_acceptance_closes_the_installed_tuple_before_returning() {
-        let _serial = PICKER_TESTS.lock().unwrap();
+        use std::cell::Cell;
+        use std::time::Duration;
+
+        let _serial = serial_test_guard();
         let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::default());
         let workbench = Arc::new(process.create_workbench("accept-race-window").unwrap());
         let guard = PickerGuard::reserve(&workbench, "accept-race").unwrap();
@@ -669,28 +685,41 @@ mod tests {
         let (entered, start) = std::sync::mpsc::channel();
         let other = Arc::clone(&workbench);
         let canceler = std::thread::spawn(move || {
-            start.recv().unwrap();
-            cancel(&other, "accept-race").unwrap()
+            // The acceptance closure owns `entered`. `accept` drops the closure
+            // unrun when the guard is already canceled, which disconnects this
+            // wait at once instead of leaving the test blocked in `join` while
+            // it holds the serial lock; the timeout only bounds a closure that
+            // never finishes starting.
+            start
+                .recv_timeout(Duration::from_secs(10))
+                .map(|()| cancel(&other, "accept-race").unwrap())
         });
-        guard
-            .accept(|| {
-                entered.send(()).unwrap();
-                workbench
-                    .accept_local_source(
-                        "lifecycle.open",
-                        "accept-race",
-                        LocalSourceSelection::TableRoot(temp.path()),
-                    )
-                    .map_err(super::super::host::command_error)?;
-                Ok(LocalOpenSourceResponse::Canceled)
-            })
-            .unwrap();
-        assert!(canceler.join().unwrap());
+        let ran = Cell::new(false);
+        let (ran_in, installing, root) = (&ran, &*workbench, temp.path());
+        let accepted = guard.accept(move || {
+            ran_in.set(true);
+            entered.send(()).unwrap();
+            installing
+                .accept_local_source(
+                    "lifecycle.open",
+                    "accept-race",
+                    LocalSourceSelection::TableRoot(root),
+                )
+                .map_err(super::super::host::command_error)?;
+            Ok(LocalOpenSourceResponse::Canceled)
+        });
+        let canceled = canceler.join().unwrap();
+        assert!(
+            ran.get(),
+            "accept skipped its closure: the guard was canceled before acceptance ({canceled:?})"
+        );
+        accepted.unwrap();
+        assert!(canceled.expect("the canceler never saw the acceptance start"));
         assert!(!workbench.close_pending_opening("accept-race").unwrap());
     }
     #[test]
     fn cancel_before_native_reservation_prevents_dialog_and_source_acceptance() {
-        let _serial = PICKER_TESTS.lock().unwrap();
+        let _serial = serial_test_guard();
         let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::default());
         let workbench = process.create_workbench("early-picker-window").unwrap();
         assert!(cancel(&workbench, "early-picker-open").unwrap());
@@ -714,7 +743,7 @@ mod tests {
 
     #[test]
     fn all_pending_source_acceptance_paths_consume_an_early_cancellation() {
-        let _serial = PICKER_TESTS.lock().unwrap();
+        let _serial = serial_test_guard();
         let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::default());
         let workbench = process.create_workbench("direct-source-window").unwrap();
         for request in ["workspace-source", "reopen-source", "published-source"] {
@@ -735,7 +764,7 @@ mod tests {
 
     #[test]
     fn failed_source_preparation_completes_the_invocation_without_an_early_fence() {
-        let _serial = PICKER_TESTS.lock().unwrap();
+        let _serial = serial_test_guard();
         let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::default());
         let workbench = process
             .create_workbench("failed-preparation-window")
@@ -762,7 +791,7 @@ mod tests {
 
     #[test]
     fn cancellation_during_non_picker_source_acceptance_releases_the_new_source() {
-        let _serial = PICKER_TESTS.lock().unwrap();
+        let _serial = serial_test_guard();
         let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::default());
         let workbench = Arc::new(process.create_workbench("direct-race-window").unwrap());
         let guard = PickerGuard::reserve(&workbench, "direct-race").unwrap();
@@ -843,7 +872,7 @@ mod tests {
 
     #[test]
     fn early_cancellation_overflow_stays_fenced_after_slots_free_and_owner_close() {
-        let _serial = PICKER_TESTS.lock().unwrap();
+        let _serial = serial_test_guard();
         let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::default());
         let workbench = process.create_workbench("fenced-picker-window").unwrap();
         for index in 0..MAX_EARLY_CANCELLATIONS {

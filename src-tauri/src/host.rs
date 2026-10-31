@@ -2747,6 +2747,9 @@ mod tests {
     fn check_pending_bind(remote: bool, outcome: PendingCreation) {
         use std::sync::mpsc;
         use std::time::Duration;
+        // Only the shutdown outcome resets the process-wide picker registry.
+        let _serial = matches!(outcome, PendingCreation::Shutdown)
+            .then(crate::local_source_picker::serial_test_guard);
         let (app, state, _occupied) = occupied_workspace();
         let local = tempfile::tempdir().unwrap();
         let (_settings, remote_binding) = remote_workspace_binding();
@@ -3033,6 +3036,8 @@ mod tests {
         use tauri::test::{MockRuntime, get_ipc_response, mock_builder, mock_context};
         use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+        // `state.shutdown()` resets the process-wide picker registry.
+        let _serial = crate::local_source_picker::serial_test_guard();
         let worker = TestWorker::start("epoch-framed-evidence");
         let state = SelectedHostState::default();
         state
@@ -3262,6 +3267,8 @@ mod tests {
         use tauri::test::{MockRuntime, get_ipc_response, mock_builder, mock_context};
         use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+        // `state.shutdown()` resets the process-wide picker registry.
+        let _serial = crate::local_source_picker::serial_test_guard();
         let worker = TestWorker::start("epoch-framed-result");
         let state = SelectedHostState::default();
         state
