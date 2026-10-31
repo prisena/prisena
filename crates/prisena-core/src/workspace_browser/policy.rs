@@ -614,3 +614,59 @@ impl BrowserPolicy {
         }
     }
 }
+
+/// Captured copies of SFTP and FTPS files (WP12a, ADR-0242 item 7). Adopted
+/// under the owner's delegation (2026-10-31) as D8 proposals; WP-P
+/// measurement may revise them. They are not measurements.
+///
+/// One copy is bounded by its size, wall and paid memory; the process by its
+/// live-copy quota, concurrency and the copy volume's free-space floor. The
+/// connect, handshake and cleanup values repeat the Browser Slice's proposals
+/// (5 s, 1 MiB; 8 messages, 1 MiB, 4 joins, 5 s grace). The reorder budget
+/// covers the SFTP read window after measurement (64 × 32 KiB) twice; with
+/// one 256 KiB write it leaves the transport 3.75 MiB of the 8 MiB. The
+/// scheduler envelope adds the copy's two descriptors, FTPS's two sockets, the
+/// capture task and one connection task, and the Binding operation permit.
+pub(crate) mod captured_copy {
+    use std::time::Duration;
+
+    const MIB: u64 = 1024 * 1024;
+
+    /// One copy, below SFTP's 768 MiB rekey-safe connection ceiling.
+    pub(crate) const MAX_COPY_BYTES: u64 = 512 * MIB;
+    /// Live copies of the process together.
+    pub(crate) const PROCESS_QUOTA_BYTES: u64 = 2048 * MIB;
+    /// Captures in progress (or quarantined) in the process.
+    pub(crate) const PROCESS_CAPTURES: usize = 2;
+    /// Captures in progress (or quarantined) per Binding.
+    pub(crate) const BINDING_CAPTURES: usize = 1;
+    /// Free space the copy volume keeps after a reservation.
+    pub(crate) const FREE_SPACE_FLOOR_BYTES: u64 = 2048 * MIB;
+    /// One capture's wall; 512 MiB at 1 MiB/s takes about 8.5 minutes.
+    pub(crate) const WALL: Duration = Duration::from_secs(10 * 60);
+    pub(crate) const CONNECT: Duration = Duration::from_secs(5);
+    pub(crate) const HANDSHAKE_INPUT_BYTES: u64 = MIB;
+    /// One bounded `pwrite`, one FTPS read and the largest SFTP `DATA`
+    /// payload the sink accepts at once.
+    pub(crate) const MAX_WRITE_BYTES: u64 = 256 * 1024;
+    pub(crate) const REORDER_BYTES: u64 = 4 * MIB;
+    /// Paid memory per copy, inside the process scheduler budget.
+    pub(crate) const MEMORY_BYTES: u64 = 8 * MIB;
+    /// The SFTP handle's `FSTAT` follows every 64 MiB.
+    pub(crate) const REVALIDATION_BYTES: u64 = 64 * MIB;
+    pub(crate) const CLEANUP_CALLS: u64 = 8;
+    pub(crate) const CLEANUP_BYTES: u64 = MIB;
+    pub(crate) const CLEANUP_TASKS: u32 = 4;
+    pub(crate) const CLEANUP_GRACE: Duration = Duration::from_secs(5);
+    /// The capture runtime's worker threads, never the Tauri main thread.
+    pub(crate) const RUNTIME_THREADS: usize = 2;
+    /// Blocking threads: one copy write and one key decode per capture.
+    pub(crate) const RUNTIME_BLOCKING_THREADS: usize = 4;
+    /// The scheduler envelope besides `MEMORY_BYTES`.
+    pub(crate) const FILE_DESCRIPTORS: u32 = 2;
+    pub(crate) const SOCKETS: u32 = 2;
+    pub(crate) const TASKS: u32 = 2;
+    pub(crate) const PERMITS: u32 = 1;
+    /// The Open Job's `copyingSource` events: at most four per second.
+    pub(crate) const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+}

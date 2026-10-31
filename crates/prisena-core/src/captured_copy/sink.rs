@@ -4,25 +4,35 @@
 //!
 //! A transport gets its sink only by having an observation admitted, so no
 //! data byte can be accepted before the size, cap and modified time were
-//! checked and the copy's space reserved. Writes may arrive out of order
-//! (SFTP replies are attributed by request id); the sink accepts bytes in
-//! offset order only. A byte at the contiguous end is hashed and written at
-//! once, and later out-of-order chunks wait in a bounded reorder buffer until
-//! the gap before them fills. The digest therefore covers exactly the bytes
-//! written, in file order, each once.
+//! checked and the copy's quota and disk space reserved. Writes may arrive
+//! out of order (SFTP replies are attributed by request id); the sink accepts
+//! bytes in offset order only. A byte at the contiguous end is hashed and
+//! written at once, and later out-of-order chunks wait in a bounded reorder
+//! buffer until the gap before them fills. The digest therefore covers
+//! exactly the bytes written, in file order, each once.
+//!
+//! With the copy store, accepted bytes go through one bounded write queue: a
+//! write job on the runtime's blocking pool, in `pwrite`s of at most
+//! `max_write_bytes`, which each write waits for before returning.
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::fs::File;
+use std::io;
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
+use tokio::task::JoinHandle;
 
 use crate::workspace_browser::contract::OperationId;
 
 use super::failure::{CaptureDetail, CaptureFailure, CaptureFailureCode, SinkRefusal};
+use super::quota::{CaptureQuota, QuotaLease};
+use super::store::{CaptureFile, CaptureStore, SealedCopy, write_all_at};
 use super::transport::StopSignal;
 use super::witness::{CaptureCheck, CaptureObservation, LengthBasis};
-use super::{CaptureLimits, CaptureProtocol};
+use super::{CaptureLimits, CaptureProtocol, CaptureRequest};
 
 /// The charge for one out-of-order chunk beyond its bytes: its allocation
 /// and its reorder-map entry. With it, many tiny chunks cannot hold more
@@ -43,7 +53,8 @@ pub(crate) struct CaptureProgressReport {
 /// Receives progress on the capture task: once at admission (`copied` 0) and
 /// whenever the contiguous byte count advances. An implementation must not
 /// block or await, and coalesces: the Job publishes at most four progress
-/// events per second (item 9), which is the consumer's (WP12f's) bound.
+/// events per second (item 9, `policy::captured_copy::PROGRESS_INTERVAL`),
+/// which is the consumer's (WP12f's) bound.
 pub(crate) trait CaptureProgress: Send + Sync {
     fn report(&self, report: CaptureProgressReport);
 }
@@ -60,23 +71,31 @@ pub(crate) enum LengthExpectation {
     StreamEnd { advertised: Option<u64> },
 }
 
-/// Where accepted bytes go. WP12a0 has only the in-memory store, which only
-/// tests construct; the owner-only, unlinked copy file arrives with the copy
-/// store in the rest of WP12a.
+/// Where accepted bytes go: the owner-only, unlinked copy file of the
+/// process's store, or (tests only) memory.
 enum Store {
     Memory,
+    File {
+        store: CaptureStore,
+        quota: CaptureQuota,
+    },
 }
 
-enum Backing {
-    Memory(Vec<u8>),
+/// Test-only faults of the file store's write queue.
+#[cfg(test)]
+#[derive(Clone, Copy, Default)]
+struct WriteFaults {
+    fail: Option<io::ErrorKind>,
+    delay: Option<std::time::Duration>,
 }
 
 /// The one-time admission of a capture's observation (ADR-0242 item 7),
 /// derived from the capture's request so it enforces the limits the request
 /// froze. It is consumed by `admit`, so a capture has at most one sink, and
-/// it refuses after a stop. The rest of WP12a reserves the process quota and
-/// the copy's disk space here, sized by the admitted expectation (the full
-/// cap for a stream end), before any data byte is read.
+/// it refuses after a stop. With the copy store it reserves the copy's quota
+/// and disk space, sized by the admitted expectation (the full cap for a
+/// stream end), and creates the unlinked copy file, all before any data byte
+/// is read.
 pub(crate) struct CaptureAdmission {
     capture: OperationId,
     protocol: CaptureProtocol,
@@ -85,13 +104,34 @@ pub(crate) struct CaptureAdmission {
     stop: Option<StopSignal>,
     store: Store,
     checked: Option<CaptureObservation>,
+    #[cfg(test)]
+    faults: WriteFaults,
 }
 
 impl CaptureAdmission {
+    /// An admission whose sink writes an unlinked copy file of `store` and
+    /// reserves its bytes in `quota` (ADR-0242 items 6 and 7).
+    pub(crate) fn with_store(
+        request: &CaptureRequest,
+        store: CaptureStore,
+        quota: CaptureQuota,
+        progress: Option<Arc<dyn CaptureProgress>>,
+    ) -> Self {
+        Self::new(request, Store::File { store, quota }, progress)
+    }
+
     /// An admission whose sink keeps the copy in memory (tests only).
     #[cfg(test)]
     pub(crate) fn in_memory(
-        request: &super::CaptureRequest,
+        request: &CaptureRequest,
+        progress: Option<Arc<dyn CaptureProgress>>,
+    ) -> Self {
+        Self::new(request, Store::Memory, progress)
+    }
+
+    fn new(
+        request: &CaptureRequest,
+        store: Store,
         progress: Option<Arc<dyn CaptureProgress>>,
     ) -> Self {
         Self {
@@ -100,9 +140,25 @@ impl CaptureAdmission {
             limits: *request.limits(),
             progress,
             stop: None,
-            store: Store::Memory,
+            store,
             checked: None,
+            #[cfg(test)]
+            faults: WriteFaults::default(),
         }
+    }
+
+    /// Every queued write fails with `kind` instead of writing (tests only).
+    #[cfg(test)]
+    pub(crate) fn failing_writes(mut self, kind: io::ErrorKind) -> Self {
+        self.faults.fail = Some(kind);
+        self
+    }
+
+    /// Every queued write first sleeps for `delay` (tests only).
+    #[cfg(test)]
+    pub(crate) fn slow_writes(mut self, delay: std::time::Duration) -> Self {
+        self.faults.delay = Some(delay);
+        self
     }
 
     /// Ties the admission and its sink to the capture's stop state: after a
@@ -139,8 +195,10 @@ impl CaptureAdmission {
 
     /// Admits the observation that gives the size and returns the capture's
     /// only sink. Every refusal happens before any data byte is read: the
-    /// profile check, a stop, or a difference from the observation `check`
-    /// remembered (`sourceChangedDuringCapture`).
+    /// profile check, a stop, a difference from the observation `check`
+    /// remembered (`sourceChangedDuringCapture`), the process quota
+    /// (`captureQuota`), the free-space floor (`captureDiskSpace`) or the copy
+    /// store (`captureStorageUnavailable`).
     pub(crate) fn admit(
         mut self,
         observation: &CaptureObservation,
@@ -158,6 +216,22 @@ impl CaptureAdmission {
         }
         let backing = match self.store {
             Store::Memory => Backing::Memory(Vec::new()),
+            Store::File { store, quota } => {
+                let reserved = match expectation {
+                    LengthExpectation::Exact(length) => length,
+                    LengthExpectation::StreamEnd { .. } => self.limits.max_bytes,
+                };
+                let lease = quota.reserve(reserved, store.available_bytes()?)?;
+                Backing::File(FileBacking {
+                    file: store.create_file()?,
+                    lease,
+                    outbox: Vec::new(),
+                    outbox_offset: 0,
+                    pending: None,
+                    #[cfg(test)]
+                    faults: self.faults,
+                })
+            }
         };
         let sink = CaptureSink {
             capture: self.capture,
@@ -184,26 +258,96 @@ impl CaptureAdmission {
     }
 }
 
+enum Backing {
+    Memory(Vec<u8>),
+    File(FileBacking),
+}
+
+/// The copy file, its quota lease and its one-deep write queue.
+struct FileBacking {
+    file: CaptureFile,
+    lease: QuotaLease,
+    /// Bytes made contiguous and not yet handed to a write job.
+    outbox: Vec<Vec<u8>>,
+    /// The file offset of `outbox`'s first chunk.
+    outbox_offset: u64,
+    /// The write job in flight. It stays here when a write's future is
+    /// dropped, so the next write and the seal wait for it.
+    pending: Option<JoinHandle<io::Result<()>>>,
+    #[cfg(test)]
+    faults: WriteFaults,
+}
+
+impl FileBacking {
+    /// Hands the outbox to one write job on the current runtime's blocking
+    /// pool; refused (never a panic) outside a runtime.
+    fn start_write(&mut self, max_write: usize) -> Result<(), CaptureFailure> {
+        let runtime = tokio::runtime::Handle::try_current().map_err(|_| {
+            CaptureFailure::transport(
+                CaptureFailureCode::StorageUnavailable,
+                "copy.writeRuntime",
+                None,
+            )
+        })?;
+        let chunks = std::mem::take(&mut self.outbox);
+        let offset = self.outbox_offset;
+        let file: Arc<File> = self.file.writer();
+        #[cfg(test)]
+        let faults = self.faults;
+        self.pending = Some(runtime.spawn_blocking(move || {
+            #[cfg(test)]
+            {
+                if let Some(delay) = faults.delay {
+                    std::thread::sleep(delay);
+                }
+                if let Some(kind) = faults.fail {
+                    return Err(io::Error::from(kind));
+                }
+            }
+            let mut offset = offset;
+            for chunk in chunks {
+                write_all_at(&file, offset, &chunk, max_write)?;
+                offset = offset.saturating_add(chunk.len() as u64);
+            }
+            Ok(())
+        }));
+        Ok(())
+    }
+}
+
+/// A failed write: the volume full (or a disk quota) is `captureDiskSpace`,
+/// anything else `captureStorageUnavailable`.
+fn write_failure(error: &io::Error) -> CaptureFailure {
+    let code = match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => CaptureFailureCode::DiskSpace,
+        _ => CaptureFailureCode::StorageUnavailable,
+    };
+    CaptureFailure::io(code, "copy.write", error.kind())
+}
+
 /// The capture's only destination for data bytes (ADR-0242 items 4, 5 and
 /// 7).
 ///
 /// Invariants:
 /// - bytes in `[0, contiguous)` were each accepted once, hashed in offset
-///   order and written; out-of-order chunks lie in
-///   `[contiguous, window_end())` without overlapping, and their bytes plus
-///   `PENDING_CHUNK_OVERHEAD_BYTES` each stay within the reorder budget;
+///   order and written (or are in the write queue); out-of-order chunks lie
+///   in `[contiguous, window_end())` without overlapping, and their bytes
+///   plus `PENDING_CHUNK_OVERHEAD_BYTES` each stay within the reorder budget;
 /// - no byte lies past the exact expected length or, for a stream end, the
 ///   cap;
 /// - SFTP: each interior boundary `k × revalidation_bytes` is matched by its
 ///   own revalidation while the contiguous end lies in
 ///   `[boundary − reorder_bytes, boundary + revalidation_bytes)`; the
 ///   contiguous end reaching the window's end first is a missed check;
+/// - the reorder buffer and the write queue together never hold more than
+///   `reorder_bytes + max_write_bytes`;
 /// - the first refusal poisons the sink: every later write, revalidation
 ///   and the seal return it, and the transport must fail the capture;
 /// - after a stop, no byte is accepted.
 ///
-/// Dropping a sink frees the copy (and, with the copy store, its
-/// reservation).
+/// Dropping a sink frees the copy: its quota lease is returned and its
+/// descriptors close (a write job still running finishes into the unlinked
+/// file and closes its descriptor then).
 pub(crate) struct CaptureSink {
     capture: OperationId,
     admitted: CaptureObservation,
@@ -310,29 +454,34 @@ impl CaptureSink {
     /// - bytes already accepted or waiting, an out-of-order write past
     ///   `window_end`, a full reorder budget, or (SFTP) a revalidation
     ///   interval passed without its revalidation: `protocol`;
+    /// - the copy file's write failing: `captureDiskSpace` for a full volume
+    ///   or disk quota, `captureStorageUnavailable` otherwise;
     /// - after a stop: the stop's code.
     ///
-    /// Cancellation: the bytes are accepted or refused before the future
-    /// first waits. A future polled at least once therefore counts as having
-    /// written its bytes (or refused them) even if it is dropped before it
-    /// completes; the transport must not write that range again (that is an
-    /// overlap). The copy store's write queue keeps memory bounded: there, a
-    /// write returns only once the bytes it accepted, and the waiting chunks
-    /// they released, are written or queued within `max_write_bytes`; until
-    /// then those chunks keep their reorder charge, so the sink never holds
-    /// more than `reorder_bytes + max_write_bytes`. The sink copies only what
-    /// it keeps; the caller keeps its buffer.
+    /// The bytes are accepted or refused before the future first waits. With
+    /// the copy store the write then returns only once the bytes it made
+    /// contiguous are written, in `pwrite`s of at most `max_write_bytes`; so
+    /// the reorder buffer and the write queue never hold more than
+    /// `reorder_bytes + max_write_bytes` together. Cancellation: a future
+    /// polled at least once counts as having written its bytes (or refused
+    /// them) even if it is dropped before it completes; the transport must not
+    /// write that range again (that is an overlap). Its queued write keeps
+    /// running, and the next write and the seal wait for it first. The sink
+    /// copies only what it keeps; the caller keeps its buffer.
     pub(crate) async fn write_at(
         &mut self,
         offset: u64,
         bytes: &[u8],
     ) -> Result<(), CaptureFailure> {
-        self.accept(offset, bytes)
+        self.flush().await?;
+        self.accept(offset, bytes)?;
+        self.flush().await
     }
 
     /// Writes `bytes` at the contiguous end (one in-order stream).
     pub(crate) async fn append(&mut self, bytes: &[u8]) -> Result<(), CaptureFailure> {
-        self.accept(self.contiguous, bytes)
+        let offset = self.contiguous;
+        self.write_at(offset, bytes).await
     }
 
     /// Records one mid-transfer revalidation (ADR-0242 item 4: SFTP's
@@ -384,6 +533,42 @@ impl CaptureSink {
         boundary.saturating_add(self.periodic.unwrap_or(u64::MAX))
     }
 
+    /// Waits for the write job in flight, then writes whatever is queued.
+    /// Cancel-safe: the job's handle stays in the sink until it completes.
+    async fn flush(&mut self) -> Result<(), CaptureFailure> {
+        let max_write = usize::try_from(self.limits.max_write_bytes).unwrap_or(usize::MAX);
+        loop {
+            let Backing::File(file) = &mut self.backing else {
+                return Ok(());
+            };
+            let joined = if let Some(pending) = file.pending.as_mut() {
+                let joined = pending.await;
+                file.pending = None;
+                joined
+            } else if !file.outbox.is_empty() {
+                match file.start_write(max_write) {
+                    Ok(()) => continue,
+                    Err(failure) => return self.refuse(failure),
+                }
+            } else {
+                return Ok(());
+            };
+            let failure = match joined {
+                Ok(Ok(())) => continue,
+                Ok(Err(error)) => write_failure(&error),
+                Err(_) => CaptureFailure::transport(
+                    CaptureFailureCode::StorageUnavailable,
+                    "copy.writeJob",
+                    None,
+                ),
+            };
+            if self.failure.is_none() {
+                return self.refuse(failure);
+            }
+            return Err(self.failure.unwrap_or(failure));
+        }
+    }
+
     fn accept(&mut self, offset: u64, bytes: &[u8]) -> Result<(), CaptureFailure> {
         if let Some(failure) = self.failure {
             return Err(failure);
@@ -423,7 +608,7 @@ impl CaptureSink {
             return self.refuse(refusal(CaptureFailureCode::Protocol, SinkRefusal::Overlap));
         }
         if offset == self.contiguous {
-            self.commit(bytes);
+            self.commit(bytes.to_vec());
             self.drain();
             self.report();
             if self
@@ -467,12 +652,20 @@ impl CaptureSink {
         earlier || later
     }
 
-    fn commit(&mut self, bytes: &[u8]) {
-        self.hasher.update(bytes);
+    /// Hashes `chunk` at the contiguous end and hands it to the backing.
+    fn commit(&mut self, chunk: Vec<u8>) {
+        self.hasher.update(&chunk);
+        let length = chunk.len() as u64;
         match &mut self.backing {
-            Backing::Memory(content) => content.extend_from_slice(bytes),
+            Backing::Memory(content) => content.extend_from_slice(&chunk),
+            Backing::File(file) => {
+                if file.outbox.is_empty() {
+                    file.outbox_offset = self.contiguous;
+                }
+                file.outbox.push(chunk);
+            }
         }
-        self.contiguous += bytes.len() as u64;
+        self.contiguous += length;
     }
 
     fn drain(&mut self) {
@@ -484,7 +677,7 @@ impl CaptureSink {
             let length = chunk.len() as u64;
             self.pending_bytes -= length;
             self.pending_charge -= length + PENDING_CHUNK_OVERHEAD_BYTES;
-            self.commit(&chunk);
+            self.commit(chunk);
         }
     }
 
@@ -507,9 +700,12 @@ impl CaptureSink {
 
     /// Completes the copy: refused when poisoned, stopped, missing bytes (an
     /// exact length not reached, or chunks still waiting behind a gap), or
-    /// (SFTP) missing a revalidation for an interior boundary. A refusal
-    /// drops the sink, which frees the copy.
-    pub(super) async fn seal(self) -> Result<CapturedContent, CaptureFailure> {
+    /// (SFTP) missing a revalidation for an interior boundary. With the copy
+    /// store it waits for the last write, closes the only writable
+    /// descriptor, checks the copy's length and shrinks the quota lease to
+    /// it. A refusal drops the sink, which frees the copy.
+    pub(super) async fn seal(mut self) -> Result<CapturedContent, CaptureFailure> {
+        self.flush().await?;
         if let Some(failure) = self.failure {
             return Err(failure);
         }
@@ -530,14 +726,25 @@ impl CaptureSink {
         if self.pending_boundary().is_some() {
             return Err(missed_revalidation());
         }
+        let length = self.contiguous;
+        let backing = match self.backing {
+            Backing::Memory(content) => ContentBacking::Memory(content),
+            Backing::File(FileBacking {
+                file, mut lease, ..
+            }) => {
+                let copy = file.seal(length)?;
+                lease.seal(length);
+                ContentBacking::File { copy, lease }
+            }
+        };
         Ok(CapturedContent {
-            length: self.contiguous,
+            length,
             sha256: self.hasher.finalize().into(),
             basis: match self.expectation {
                 LengthExpectation::Exact(_) => LengthBasis::Exact,
                 LengthExpectation::StreamEnd { .. } => LengthBasis::StreamEnd,
             },
-            backing: self.backing,
+            backing,
         })
     }
 }
@@ -553,15 +760,20 @@ fn missed_revalidation() -> CaptureFailure {
     )
 }
 
+enum ContentBacking {
+    Memory(Vec<u8>),
+    File { copy: SealedCopy, lease: QuotaLease },
+}
+
 /// The sealed copy (ADR-0242 items 5 and 6): its length, SHA-256 and length
-/// basis, and the bytes (in memory in WP12a0; the read-only descriptor of the
-/// unlinked copy file with the copy store). Formed only by sealing a complete
-/// sink; dropping it frees the copy.
+/// basis, and the bytes: the read-only descriptor of the unlinked copy file
+/// with its quota lease (or, in tests, memory). Formed only by sealing a
+/// complete sink; dropping it closes the descriptor and returns the quota.
 pub(crate) struct CapturedContent {
     length: u64,
     sha256: [u8; 32],
     basis: LengthBasis,
-    backing: Backing,
+    backing: ContentBacking,
 }
 
 impl CapturedContent {
@@ -577,11 +789,24 @@ impl CapturedContent {
         self.basis
     }
 
-    /// The copied bytes of an in-memory copy (tests only).
+    /// The read-only descriptor and the quota lease, for delivery (WP12f):
+    /// the descriptor goes to the Worker as a Submit-owned right (ADR-0216);
+    /// the lease stays with the Session and is dropped only on the Worker's
+    /// source-release acknowledgement or at its epoch's end (item 6). `None`
+    /// for an in-memory copy, which only tests make.
+    pub(crate) fn into_delivery(self) -> Option<(OwnedFd, QuotaLease)> {
+        match self.backing {
+            ContentBacking::File { copy, lease } => Some((copy.into_descriptor(), lease)),
+            ContentBacking::Memory(_) => None,
+        }
+    }
+
+    /// Every byte of the copy (tests only).
     #[cfg(test)]
-    pub(crate) fn bytes(&self) -> &[u8] {
+    pub(crate) fn bytes(&self) -> Vec<u8> {
         match &self.backing {
-            Backing::Memory(content) => content,
+            ContentBacking::Memory(content) => content.clone(),
+            ContentBacking::File { copy, .. } => copy.read_all().unwrap_or_default(),
         }
     }
 }
