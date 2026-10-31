@@ -112,14 +112,19 @@ non-secret settings state, combined with the decoded password only at
 acquisition. Every FTPS access edit stages a new Binding. Owners are
 zeroizing; no byte-erasure promise follows.
 
-Each FTPS Browser operation acquires its password from the original Binding
-(recommended default, as for SFTP): the registry checks the exact Connection,
-Revision, Binding and certificate trust epoch under its lock, then reads the
-vault outside it, never opening an unlock sheet, and returns the pin of that
-epoch with the password. Nothing is retained for a Mount's lifetime, so while
-the vault is locked every new FTPS operation, gestures included, is refused as
-unavailable credentials until unlock; a password already issued to an
-operation finishes it. The FTPS Connection Check only decodes the envelope
+Each FTPS Browser operation with a trusted certificate acquires its password
+from the original Binding (recommended default, as for SFTP): the registry
+checks the exact Connection, Revision, Binding and certificate trust epoch
+under its lock, then reads the vault outside it, never opening an unlock
+sheet, and returns the pin of that epoch with the password. Nothing is
+retained for a Mount's lifetime, so while the vault is locked every new
+pinned FTPS operation, gestures included, is refused as unavailable
+credentials until unlock; a password already issued to an operation finishes
+it. A first contact (no certificate trusted yet) reads no password at all
+(WP11b review P2-6): the registry checks the same Binding and trust facts
+without touching the vault, and Check Path or Open asks to unlock the vault
+only once a certificate is trusted, so a locked vault or a missing password
+never hides the server's certificate. The FTPS Connection Check only decodes the envelope
 (`localConstructionOnly`). Certificate trust records are non-secret settings,
 not vault records ([FTPS Connections](FTPS_CONNECTIONS.md#certificate-trust)).
 

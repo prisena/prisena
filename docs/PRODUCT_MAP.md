@@ -463,9 +463,10 @@ exist only on the opt-in Storage Browser path under the owner's D7 decision
 (TLS only, no downgrade, no plaintext FTP, no anonymous profile): explicit or
 implicit FTPS, native password entry into the vault, explicit confirmation of
 the server's exact certificate (SHA-256 leaf pin; any change, a renewal
-included, stops connections until compared), the Mounted Root Check (one MLSD
-batch of the path) and budgeted read-only listing at most as complete as the
-server reported. FTPS follows the three SFTP rules the owner accepted on
+included, stops connections until compared; only certificates whose key the
+server proved are offered), the Mounted Root Check (MLST of the path, then
+one MLSD batch of a directory) and budgeted read-only listing at most as
+complete as the server reported. FTPS follows the three SFTP rules the owner accepted on
 2026-10-31: exponential recovery, 4 connection attempts per Connection per
 minute, and read-only rows on the legacy default. System-root or private-CA
 trust, FTPS Open/Preview/SQL (WP12) and native acceptance are deferred or

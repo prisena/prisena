@@ -58,11 +58,21 @@ in local settings **V7** and portable settings **V6**
 | `absolutePath` | A literal absolute path: `/`, or `/` and non-empty components other than `.` and `..`; no NUL, no trailing `/`, at most 4096 bytes and 256 components. It is never normalized or decoded (`%2e%2e` is a name). |
 
 An SFTP Connection's name is shown in the native sheets, so beyond the common
-256-byte name rule it has no control (Unicode Cc, C0 and C1 included), format
-(Cf: bidi, zero-width and other invisible controls) or line or paragraph
-separator character. Create, rename and portable import refuse one; a local
-document that already carries one is preserved as damaged and a portable file
-is invalid, so it is never shown.
+rule (1–256 bytes, no leading or trailing space) it has no control (Unicode
+Cc, C0 and C1 included), format (Cf: bidi, zero-width and other invisible
+controls) or line or paragraph separator character, and since the WP11b
+review (shared with FTPS) no space other than U+0020 (U+00A0 and the
+typographic spaces) and no default-ignorable code point (U+034F, the Hangul
+fillers, variation selectors and the like); combining marks of real scripts
+stay allowed. Create, rename and portable import refuse one; a local document
+that already carries one is preserved as damaged and a portable file is
+invalid, so it is never shown. The SFTP form mirrors the whole native rule
+and refuses first, with "Enter a name of 1–256 UTF-8 bytes without leading or
+trailing spaces, and without control characters, invisible formatting
+characters, line or paragraph separators, spaces other than the ordinary
+space, or characters that display as nothing." (before the WP11b review it
+checked only the unsafe characters, so a name like `Exports ` reached native
+and failed with a generic sentence).
 
 A Mount must use its Connection's protocol, and an access edit cannot change
 a Connection's protocol. Every SFTP access edit (`replaceSftpConnectionAccess`)
@@ -167,10 +177,17 @@ an always-visible area: `Server host:port`, then for a changed key the trusted
 and the presented key, each with its algorithm and fingerprint, otherwise the
 key type and fingerprint. Only below them, under "From this Connection's
 settings (not verified)", come the Connection name and the user, escaped
-(`\u{…}` for any control, format or separator character an older document
-might hold), so renderer-supplied text can neither forge nor hide a fact
-line. Its guidance states that only the SSH identification and key-exchange
-messages were sent. Return cancels and only the button trusts. The
+(`\u{…}` for any control, format or separator character, other space,
+default-ignorable code point, or leading, trailing or repeated space an older
+document might hold), so renderer-supplied text can neither forge nor hide a
+fact line. Every wrapped value continues at column 17, right of the value
+column, so no text can begin a row where a label or a value begins (the
+facts view is shared with the FTPS certificate sheet since the WP11b review;
+an AppKit probe measured it). Its guidance states that only the SSH
+identification and key-exchange messages were sent. Return and Escape cancel
+(before the WP11b review Escape pressed nothing once Cancel took Return; a
+zero-size button now takes Escape and clicks Cancel) and only the button
+trusts. The
 WebView panel says the native sheet is where the observed facts are
 authoritative. The
 commit rechecks the document revision, observation identity, Connection
@@ -238,8 +255,12 @@ alike as `TrustChanged`, so the Explorer never says the identity changed; the
 Connections view tells them apart), the connection-attempt budget behind a
 limit, and for an unexplained status that SFTP v3 may report a missing path
 and some permission problems the same way. Completed listings are at most
-`ServerReported`; application qualification stays `NotQualified` until native
-acceptance. SFTP has no object identity or containment proof, so SFTP rows
+`ServerReported`. A listing that ends with names Prisena cannot represent is
+`Partial { UnrepresentableEntries }` since the WP11b review's shared core fix
+(it was reported as a server truncation before; SFTP servers never send one):
+"Showing {count} items. The listing ended, but some names could not be shown
+(counted below). Listing again starts over." Application qualification stays
+`NotQualified` until native acceptance. SFTP has no object identity or containment proof, so SFTP rows
 offer no Open (WP12) and Browser Open refuses them natively
 (`storageBrowserOpenUnavailable`, shown as "Opening files from this source is
 not available yet."). Recognition uses declaration extension hints only; no

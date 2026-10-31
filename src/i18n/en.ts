@@ -2284,7 +2284,7 @@ export const en = {
   "storageBrowser.qualification.tlsListingNotQualified": "Secure folder listing has not been verified for this server.",
   "storageBrowser.qualification.localNetworkVolumePolling": "Network volume: checking for changes periodically. Live updates are unavailable.",
   "storageBrowser.qualification.localWatchUnavailablePolling": "Live updates are unavailable. Checking for changes periodically.",
-  "storageBrowser.issue.credentialUnavailable": "credentials are locked",
+  "storageBrowser.issue.credentialUnavailable": "credentials are unavailable (the vault is locked or the credential is missing)",
   "storageBrowser.issue.unauthorized": "sign-in was rejected",
   "storageBrowser.issue.revoked": "access was revoked",
   "storageBrowser.issue.expired": "access expired",

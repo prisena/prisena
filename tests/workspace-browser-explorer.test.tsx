@@ -161,7 +161,7 @@ describe("the Explorer's Storage Browser projection", () => {
       const text = view.text();
       expect(text).toContain("Configuration changed. Reconnects when you next browse here.");
       expect(text).toContain("Reconnect");
-      expect(text).toContain("Paused: credentials are locked.");
+      expect(text).toContain("Paused: credentials are unavailable (the vault is locked or the credential is missing).");
       expect(text).toContain("This folder is too large to list completely (folder size limit).");
       expect(text).toContain("Showing 1 items; listing stopped early (time limit).");
       expect(text).toContain("Items the server skipped: 2");
@@ -287,7 +287,7 @@ describe("an SFTP Root in the Explorer (WP10b review)", () => {
       const text = view.text();
       expect(text).toContain("Paused: the server's host key needs review in Connections.");
       expect(text).not.toContain("identity changed");
-      expect(text).toContain("Paused: credentials are locked.");
+      expect(text).toContain("Paused: credentials are unavailable (the vault is locked or the credential is missing).");
       expect(text).not.toContain("Refresh to try again.");
       const open = [...view.dom.container.querySelectorAll("button")].filter((item) => item.textContent === "Open Connections");
       expect(open).toHaveLength(1);
@@ -302,7 +302,7 @@ describe("an SFTP Root in the Explorer (WP10b review)", () => {
       await view.emit(event(LEASE, 1, 1, complete([entry("f1", "a.parquet")], status({
         root: { kind: "paused", issue: { code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "vault" } },
       }))));
-      expect(view.text()).toContain("Paused: credentials are locked.");
+      expect(view.text()).toContain("Paused: credentials are unavailable (the vault is locked or the credential is missing).");
       expect([...view.dom.container.querySelectorAll("button")].some((item) => item.textContent === "Open Connections")).toBe(false);
     } finally { await view.dom.dispose(); }
   });
@@ -350,7 +350,7 @@ describe("an FTPS Root in the Explorer (WP11b)", () => {
       expect(text).toContain("Paused: the server's certificate could not be verified; review it in Connections.");
       expect(text).not.toContain("identity changed");
       expect(text).not.toMatch(/certificate changed/i);
-      expect(text).toContain("Paused: credentials are locked.");
+      expect(text).toContain("Paused: credentials are unavailable (the vault is locked or the credential is missing).");
       const open = [...view.dom.container.querySelectorAll("button")].filter((item) => item.textContent === "Open Connections");
       expect(open).toHaveLength(1);
       await act(async () => { open[0].click(); await settle(); });

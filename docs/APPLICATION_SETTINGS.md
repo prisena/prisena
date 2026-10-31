@@ -34,7 +34,11 @@ FTPS (V8/V7, [FTPS Connections](FTPS_CONNECTIONS.md)) stores host, port, TLS
 mode (`explicit` or `implicit`) and user name, and one literal absolute path per
 Mount; a local FTPS Connection may also carry one certificate trust record
 (endpoint, SHA-256 pin of the end-entity certificate, the certificate's own
-display facts, trust epoch and confirmation time). There is no plaintext mode
+display facts, trust epoch and confirmation time). Since the WP11b review
+those facts are admitted only in the reader's safe text form (printable
+ASCII, single interior spaces, `\u{…}` and RFC 4514 escapes); no released
+build wrote another form. SFTP and FTPS Connection names also refuse spaces
+other than U+0020 and default-ignorable code points. There is no plaintext mode
 and no anonymous profile (owner D7). FTPS follows the SFTP rule: only the
 opt-in Storage Browser creates or edits it, and the legacy path keeps it
 read-only.

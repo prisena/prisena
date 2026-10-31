@@ -36,11 +36,15 @@ scripted in-process server on loopback with a runtime test PKI, and the
 Browser Mock's FTPS preview (`?storageBrowser=mock`) renders the forms and
 the trust panel without native sheets, vault or TLS. The WP11a container
 harness (`spikes/storage-browser-ftp/`) is protocol-library evidence for the
-Driver, including its certificate reporting; it is not application
-acceptance. None of it is native application acceptance, which
+Driver: its certificate seam on every server and TLS mode of the cohort and
+the MLST probe on Pure-FTPd and ProFTPD; it is not application acceptance.
+Two one-off AppKit probes measured the sheets' wrapping and keys. None of it
+is native application acceptance, which
 [Local acceptance](LOCAL_ACCEPTANCE.md#ftps-connections-wp11b--owner-smoke-pending)
-lists for the owner. Owner rules, recommended defaults and D8 proposals are
-marked as such.
+lists for the owner. Owner rules (D7, the 2026-10-30 protocol-facts rule and
+the three 2026-10-31 rules), coordinator recommended defaults and D8
+proposals are marked as such; the D8 proposals are listed together at the
+end.
 
 ## Configuration and durable identity
 
@@ -54,14 +58,25 @@ in local settings **V8** and portable settings **V7**
 | `host` | The SFTP host rule (1–253 ASCII characters: a DNS name of letters, digits, `.`, `-` and `_`, or an IP literal; an IPv6 literal without brackets or zone) that is also a TLS server name rustls accepts: DNS labels of 1–63 characters, not starting or ending with `-`, and a last label that is not all digits unless the host is an IPv4 address. No scheme, user, port or path. |
 | `port` | 1–65535; the form defaults to 21 for explicit and 990 for implicit FTPS, and moves the port when the mode changes while it still holds the other mode's default. |
 | `mode` | `explicit` (`AUTH TLS` on the control port, RFC 4217) or `implicit` (TLS from the first byte). Neither falls back to plaintext. |
-| `username` | The SFTP rule: 1–128 ASCII letters, digits, `.`, `_`, `-`, `@` and `\`, not starting with `-`; it never puts CR, LF or NUL on a control line or a layout character in a native sheet. The anonymous login names `anonymous` and `ftp` (any case) are refused (recommended default: D7 provides no anonymous profile). |
-| `absolutePath` | A literal absolute path: `/`, or `/` and non-empty components other than `.` and `..`; no trailing `/`, no NUL, CR or LF (an FTP control line cannot carry them), at most 4096 bytes and 256 components. It is never normalized or decoded (`%2e%2e` is a name). |
+| `username` | The SFTP rule: 1–128 ASCII letters, digits, `.`, `_`, `-`, `@` and `\`, not starting with `-`; it never puts CR, LF or NUL on a control line or a layout character in a native sheet. The anonymous login names `anonymous` and `ftp` (any case) are refused (coordinator recommended default: D7 only rules out an anonymous profile; refusing `ftp` could refuse a real account, so the owner should review it). |
+| `absolutePath` | A literal absolute path: `/`, or `/` and non-empty components other than `.` and `..`; no trailing `/`, no NUL, CR or LF (an FTP control line cannot carry them), at most 4096 bytes and 256 components (D8 proposal). It is never normalized or decoded (`%2e%2e` is a name). |
 
-An FTPS Connection's name follows the SFTP rule: beyond the common 256-byte
-name rule it has no control (Unicode Cc, C0 and C1 included), format (Cf) or
-line or paragraph separator character. Create, rename and portable import
-refuse one; a local document that already carries one is preserved as
-damaged and a portable file is invalid, so it is never shown.
+An FTPS Connection's name follows the SFTP rule (shared code): beyond the
+common rule (1–256 bytes, no leading or trailing space) it has no control
+character (Unicode Cc, C0, DEL and C1 including U+0085), no format character
+(Cf), no line or paragraph separator, no space other than U+0020 (U+00A0 and
+the typographic spaces) and no default-ignorable code point (U+034F, the
+Hangul fillers, variation selectors and the like), since a native sheet shows
+the name beside native facts. Combining marks of real scripts stay allowed.
+Create, rename and portable import refuse such a name; a local document that
+already carries one is preserved as damaged and a portable file is invalid,
+so it is never shown. The FTPS and SFTP forms mirror the whole native rule
+and refuse first: "Enter a name of 1–256 UTF-8 bytes without leading or
+trailing spaces, and without control characters, invisible formatting
+characters, line or paragraph separators, spaces other than the ordinary
+space, or characters that display as nothing." A Mount name follows the
+common rule only ("Enter a name of 1–256 UTF-8 bytes without leading or
+trailing spaces or control characters."); it never reaches a native sheet.
 
 A Mount must use its Connection's protocol, and an access edit cannot change
 a Connection's protocol. Every FTPS access edit (`replaceFtpsConnectionAccess`)
@@ -89,9 +104,11 @@ invalid input. No path, password byte or provider error crosses to the
 WebView.
 
 The password is stored as a distinct **PFTP version 1** vault envelope
-([Credential Vault](CREDENTIAL_VAULT.md#ftps-native-password-input--implemented-native-acceptance-pending)).
-The user name stays in the settings and is combined with the decoded password
-only when an operation acquires its material.
+([Credential Vault](CREDENTIAL_VAULT.md#ftps-native-password-input--implemented-native-acceptance-pending)),
+at most 4096 bytes of password (D8 proposal). The user name stays in the
+settings and is combined with the decoded password only when an operation
+with a trusted certificate acquires its material. A first contact reads no
+password at all (below).
 
 ## Certificate trust
 
@@ -113,16 +130,48 @@ until the user compares and replaces the pin. System roots (WebPKI with the
 system trust store) and user-imported private CAs are deferred to a separate
 dependency and policy decision.
 
-Before a pin exists, the Driver refuses every presented certificate at the
-control handshake (`TrustChanged`) and reports it. At that point explicit FTPS
-has sent `AUTH TLS` and the TLS ClientHello, implicit FTPS only the
-ClientHello, then the refusal alert; `USER` and `PASS` are never sent before
-the certificate is trusted. Every leaf decision (`Matched`, `FirstContact`,
-`Changed`) goes to a native, process-wide observation store, never persisted.
-It keeps at most one observation per Connection, under an opaque reference
-(`ftps-certificate-observation-` and 32 hex characters from OS randomness),
-and only for the Connection's current Binding (Revision, Binding and trust
-epoch):
+**What is decided, and when (WP11b review rulings).** Every operation has
+its own leaf verifier. Its first full handshake is the control connection;
+every later one is a data connection of that operation (rustls resumes the
+control session only under the verifier that made it).
+
+- The verifier decides only after the provider has verified the handshake
+  signature with the presented certificate's key (TLS 1.3 CertificateVerify,
+  TLS 1.2 signed ServerKeyExchange). rustls checks the certificate and the
+  signature in one handshake step, before the client sends anything more, so
+  no full handshake completes without that check.
+- On the control connection the decision is `Matched` (the pinned
+  certificate: the connection continues), `FirstContact` (no pin yet) or
+  `Changed` (another certificate, a renewal included); the last two stop the
+  connection as `TrustChanged` and are recorded for review. An observation
+  therefore proves the server holds the certificate's private key.
+- A signature that does not verify, or a certificate that cannot verify a
+  TLS handshake at all (an X.509 v1 certificate, an unsupported or too weak
+  key), stops the connection as `TrustChanged` with nothing recorded, no
+  Last match and nothing to confirm; Check Path names which of the two it
+  was. Such a certificate can never be trusted.
+- A data connection never reports. It must present exactly the pinned
+  certificate the control connection matched, with a valid signature;
+  otherwise the operation stops as not qualified (`dataCertificateMismatch`),
+  never as a certificate to review: `USER`/`PASS` had already gone over the
+  verified control connection, and nothing received on the data connection
+  was used.
+- Before the control certificate is checked, explicit FTPS has sent `AUTH
+  TLS` and the TLS ClientHello, implicit FTPS the ClientHello, and with TLS
+  1.3 possibly a compatibility ChangeCipherSpec; after refusing it, Prisena
+  closes the connection without guaranteeing a TLS alert. `USER` and `PASS`
+  are never sent before the certificate is trusted.
+- A first contact reads no password: the operation is admitted with the
+  same Binding, trust and capacity checks but never touches the vault, and
+  Check Path or Open never asks to unlock the vault before a certificate is
+  trusted. A locked vault or a missing password (after a portable import, a
+  reset vault) therefore does not hide the server's certificate.
+
+Control decisions go to a native, process-wide observation store, never
+persisted. It keeps at most one observation per Connection, under an opaque
+reference (`ftps-certificate-observation-` and 32 hex characters from OS
+randomness), and only for the Connection's current Binding (Revision,
+Binding and trust epoch):
 
 - A report of another Revision or epoch is stale and changes nothing.
 - A changed certificate stays until the user confirms or dismisses it; no
@@ -142,16 +191,30 @@ while it belongs to the Connection's current Revision, endpoint and trust
 epoch.
 
 The facts are read from the certificate DER by a hand-written, display-only
-reader on the existing crate graph: subject and issuer (in DER order, at most
-512 bytes, marked when cut), subject alternative names (DNS, IP, email and
-URI; at most 16, the rest counted as "not shown"), and the validity period in
-UTC. Input above 64 KiB shows the fingerprint only; every character that
-could break or reorder a line in a native sheet is escaped as `\u{…}`. None of
-these facts affects trust.
+reader on the existing crate graph: subject and issuer (in DER order),
+subject alternative names (DNS, IP, email and URI) and the validity period in
+UTC. None of these facts affects trust. Every string the server chose leaves
+the reader in one safe form, which the observation, the trust record (its
+admission accepts nothing else), the panel and the native sheet all show:
+
+- printable ASCII (U+0021–U+007E) stays, except `\`, shown as `\\`;
+- a space stays only alone between two other characters; a leading,
+  trailing or repeated space becomes `\u{0020}`;
+- every other character (control, format, combining or invisible
+  characters, other spaces, any non-ASCII letter) becomes `\u{…}` with its
+  code point;
+- in a subject or issuer, RFC 4514's specials (`,` `+` `"` `<` `>` `;` and a
+  leading `#`) are backslash-escaped, so one value can never read as more
+  relative distinguished names (`CN=a\, O=b` is one value).
+
+The bounds apply after escaping (D8 proposals): a subject or issuer is cut at
+512 bytes and marked `... (truncated)` without splitting an escape, at most
+16 alternative names are shown and the rest counted as "not shown", and
+input above 64 KiB shows the fingerprint only.
 
 | State | What happens |
 | --- | --- |
-| No certificate trusted | The first connection stops at the TLS certificate (`TrustChanged`), before `USER`/`PASS`. |
+| No certificate trusted | The first connection stops at the TLS certificate (`TrustChanged`), before `USER`/`PASS`, without reading the password. |
 | First contact observed | The panel shows the server, TLS mode, SHA-256 fingerprint and the certificate's fields. **Verify certificate…** opens the native sheet. |
 | Trusted | Connections continue while the server presents this exact certificate; the panel shows when it last matched in this process. |
 | Changed | Connections stop before `USER`/`PASS`. The panel and sheet show the trusted and the presented certificate side by side; only an explicit **Compare and replace…** replaces it. |
@@ -170,8 +233,18 @@ and the presented fingerprint — then the presented certificate's own fields
 and, for a change, the trusted certificate's recorded fields, labelled as
 fields the server chose. Only below them, under "From this Connection's
 settings (not verified)", come the Connection name and user, escaped. Its
-guidance states what was sent before the check for the configured mode.
-Return cancels and only the button trusts. The commit rechecks the document
+guidance states what was sent before the check for the configured mode
+(explicit: "Before checking this certificate, Prisena sent AUTH TLS and the
+TLS ClientHello, and with TLS 1.3 possibly a compatibility ChangeCipherSpec;
+it then closed the connection, without guaranteeing a TLS alert. No user
+name or password is sent until you trust a certificate."; implicit: the same
+without `AUTH TLS`). Every wrapped value continues at column 17, right of the
+value column (labels start at column 0, values at column 15), so no text can
+lay itself out as a fact row; an AppKit probe measured no wrapped row left of
+column 17. Return and Escape cancel (a zero-size button takes Escape, which
+NSAlert would otherwise drop once Cancel takes Return), and only the button
+trusts. The SFTP host-key sheet shares this facts view and these keys. The
+commit rechecks the document
 revision, observation identity, Connection Revision, endpoint and trust
 epoch, then writes the new trust record through the settings OCC with epoch
 + 1. **Dismiss** (`clear_ftps_certificate_observation`) removes the
@@ -186,14 +259,16 @@ stops being current while the sheet is open, confirming and dismissing both
 fail with `ftpsCertificateObservationStale` ("The certificate observation is
 no longer current. Check the path again to see the server's certificate.")
 and trust nothing. A settings document that changed meanwhile fails with
-`staleSettingsDocumentRevision` ("The settings changed before the certificate
-could be trusted. Nothing was trusted; verify the certificate again."). When
-the native sheet cannot be presented, confirming fails with
+`staleSettingsDocumentRevision` ("The settings changed in the meantime,
+perhaps in another window. This action changed nothing; review the current
+settings and try again.", the shared sentence every Connections action now
+uses). When the native sheet cannot be presented, confirming fails with
 `ftpsCertificateSheetUnavailable` ("The native certificate sheet could not be
-shown."). Any other failure reads "The certificate action did not complete.
-The panel shows this Connection's current certificate trust.", because it can
-follow a committed trust record (for example when publishing the change
-fails); the panel rereads the registry either way.
+shown."). Any other code reads as the shared generic sentence "The action
+could not be completed. The Connections view shows the current state.",
+because it can follow a committed trust record (for example when publishing
+the change fails); the panel rereads the registry either way. No path shows
+a raw code.
 
 ## Browsing on the opt-in Storage Browser
 
@@ -202,18 +277,21 @@ Opening an FTPS Mount binds a `remoteDirectory` Workspace Root with transport
 never from the kind. The transport says the certificate is checked before
 sign-in, not that one is already confirmed. The mount is memory-only: no
 connection, vault read or client; the explicit open gesture may only unlock
-the vault. Each finite operation then acquires its own password from the
-original Binding (recommended default) and opens one control connection and
-its data connection, which it settles and closes, so no secret is kept for
-the Mount's lifetime. Acquisition also returns the registry's pin for the
-Binding's epoch; an operation whose Driver applies another pin refuses
-(`ContinuationInvalid`) and the Root rebinds. While the vault is locked,
-every new FTPS operation — gestures included — pauses or is refused as
-`CredentialUnavailable`; the Explorer then says to unlock the credential vault
-in Connections and offers **Open Connections**, and the vault-changed hint
-resumes it. An operation that already acquired its password finishes; a pin
-replaced between its acquisition and its handshake still applies its
-Driver's earlier pin to that operation (a remaining risk in ADR-0241).
+the vault, and only once a certificate is trusted. Each finite operation
+with a trusted certificate then acquires its own password from the original
+Binding (recommended default) and opens one control connection and its data
+connection, which it settles and closes, so no secret is kept for the Mount's
+lifetime; a first contact acquires nothing. Acquisition also returns the
+registry's pin for the Binding's epoch; an operation whose Driver applies
+another pin refuses (`ContinuationInvalid`) and the Root rebinds. While the
+vault is locked, or the password is missing, every new pinned FTPS operation
+— gestures included — pauses or is refused as `CredentialUnavailable`; the
+Explorer then says "Unlock the credential vault in Connections, or enter the
+credential again there if it is missing; refreshing until then is refused."
+and offers **Open Connections**, and the vault-changed hint resumes it. An
+operation that already acquired its password finishes; a pin replaced
+between its acquisition and its handshake still applies its Driver's earlier
+pin to that operation (a remaining risk in ADR-0241).
 
 FTP cannot continue a listing across connections, so every calibration is a
 new finite operation and a RestartOnly pass. Calibration is
@@ -237,19 +315,40 @@ per minute: refresh after that minute or wait for a later automatic check".
 The Explorer labels the Root **FTPS** and its summary discloses that each
 refresh opens a new TLS connection and signs in again, that it mirrors what
 the server last reported, that same-name replacements are not detected and
-that opening files is not available yet. Its pauses use FTPS's own words: a
-certificate to review in Connections (native reports a first contact and a
-change alike as `TrustChanged`, so the Explorer never says the certificate
-changed; the Connections view tells them apart), the connection-attempt
-budget behind a limit, a 550 that FTP uses for a missing path and a refused
-one alike, and NotQualified reasons: no MLSD machine listing (LIST is never
-parsed), and TLS or data-channel protection refused before sign-in (the
-contract's `tlsListingNotQualified` covers both; Check Path tells them
-apart). A completed listing is at most `ServerReported` (mirror semantics); a
-recognized truncation notice makes it a Partial traversal (server truncation),
-never complete. Application qualification stays `NotQualified` until native
-acceptance. FTP has no cross-connection object identity, so FTPS rows offer no
-Open (WP12) and Browser Open refuses them natively
+that opening files is not available yet. Its pauses read "Paused: {reason}."
+with FTPS's own reasons:
+
+- `TrustChanged`: "the server's certificate could not be verified; review it
+  in Connections" — true for a first contact, a change, a key not proven and
+  an unusable certificate alike (the Explorer never says the certificate
+  changed); the recovery line adds that Connections shows which and Check
+  Path names the exact reason.
+- `unknownCause`: "the cause is not known (FTP gives one 550 reply for a
+  missing path and a refused one alike, and a folder whose mounted path or
+  Connection was removed pauses this way too)" — it never claims that a 550
+  arrived.
+- The connection-attempt budget behind a limit: "Each Connection makes at
+  most 4 connection attempts per minute: refresh after that minute or wait
+  for a later automatic check. Other limits clear when capacity frees up."
+- NotQualified: "Not browsable over FTPS: {reason}.", with "the server offers
+  no MLSD machine listing, and Prisena never parses LIST" or "the server
+  refused TLS (AUTH TLS) or data-channel protection (PBSZ/PROT P), or a data
+  connection presented another certificate than the trusted one; Check Path
+  in Connections tells which" (the contract's `tlsListingNotQualified`
+  covers all three; Check Path tells them apart).
+
+A completed listing is at most `ServerReported` (mirror semantics). Since the
+WP11b review the shared core tells two limited ends apart: the server's own
+truncation notice ends the Pass as Partial (server truncation: "Showing
+{count} items. The server said it truncated this listing even though it
+ended normally (226); names beyond its limit are not shown. Listing again
+starts over."), while names Prisena cannot represent or lines it cannot read
+end it as Partial (unrepresentable entries: "Showing {count} items. The
+listing ended normally (226), but Prisena omitted names it cannot represent
+or lines it cannot read (counted below). Listing again starts over.").
+Neither is ever complete. Application qualification stays `NotQualified`
+until native acceptance. FTPS rows offer no Open because WP12 has not added
+FTPS Open yet, and Browser Open refuses them natively
 (`storageBrowserOpenUnavailable`). Recognition uses declaration extension
 hints only; no file byte is read.
 
@@ -262,18 +361,45 @@ Check Path.
 
 **Check Path** (`check_ftps_mounted_root`) is the remote proof: one finite,
 budgeted Driver operation through the core's launch, authority and settlement
-machinery, outside any Window. It opens one control connection and lists the
-Mount path itself with MLSD, stopping after one native batch of names (500)
-or the listing's legal end, whichever comes first, capped at 20 s (D8
-proposals). It reads no file content and counts one connection attempt like
-any FTPS operation. Its reply echoes the Mount's literal path. Results:
+machinery, outside any Window. It opens one control connection, types the
+Mount path with `MLST` (its one fact line parsed with the MLSD fact rules;
+the pathname the server echoes is ignored) and, for a directory, lists it
+once with `MLSD`, reading at most the first batch of 500 names plus one
+look-ahead name, within 20 s (D8 proposals). The look-ahead shows whether a
+full first batch was the whole listing. It reads no file content and counts
+one connection attempt like any FTPS operation. Its reply echoes the Mount's
+literal path. Results (the sentences are the panel's own):
 
 | Outcome | Meaning |
 | --- | --- |
-| `directory` | The server listed the path as a directory, with the names counted and a completeness: `serverReported` (the listing ended with TLS `close_notify` and a 226/250 within the first batch), `knownTruncated` (it ended, but the server said it truncated the listing or some names could not be represented) or `firstBatchOnly` (more names followed the first batch). |
-| `indeterminate` | The server refused to list the path: 550 covers a missing path, a non-directory and a refusal alike, and 530 is shown as a permission refusal; nothing is proven. |
-| `notQualified` | The server cannot be browsed in v1, with the Driver's finding: `machineListingUnavailable` (no MLSD), `tlsRefused` (`AUTH TLS` refused; only `AUTH TLS` was sent) or `dataProtectionRefused` (`PBSZ 0`/`PROT P` refused before sign-in; no `USER`/`PASS` sent). |
-| `refused` | Stopped before the path: certificate (before `USER`/`PASS`), credential, sign-in, endpoint, timeout, a refused listing request (for example no usable passive mode) or the connection-attempt budget (`limit`). A certificate it observes awaits confirmation. |
+| `directory`, `serverReported` | "The server listed this path as a directory." and "Its listing of {count} names ended with an authenticated end (TLS close_notify on the data connection, then a 226 or 250 reply): this is what the server reported." |
+| `directory`, `knownTruncated` | The same legal end, "but it is not a complete server report:" followed by "The server's completion reply said it truncated the listing." and/or "Prisena omitted names it cannot represent or lines it cannot read: {count}." (the check uses the Browser's completion rule, omissions included) |
+| `directory`, `firstBatchOnly` | "Only the first {count} names were read; more names followed them." Only the check's own limit stopped a listing still running normally. |
+| `notDirectory` | MLST typed the path as something else, with its entry kind, and it was not listed: "MLST names this path as a file, not a directory, so it was not listed."; a symbolic link: "MLST names this path as a symbolic link: the server reports links its own way, and Prisena does not verify where it points. It was not listed."; another type, or none. |
+| `interrupted` | "The listing did not end with an authenticated end (TLS close_notify on the data connection, then 226 or 250): the data connection ended early or the transfer failed, so the list may be incomplete." and "Names received before that: {count}. Nothing about the folder's contents is claimed." Never a success, also within the first batch. |
+| `indeterminate` | "The server refused to type or list this path (550). FTP answers 550 for a missing path and a refused one alike, so nothing is proven." (530: "The server refused this path for this user (530).") A server that cannot answer MLST is listed as before. |
+| `notQualified` | The Driver's finding: `machineListingUnavailable` (no MLSD; LIST is never parsed), `tlsRefused` (`AUTH TLS` refused; only `AUTH TLS` was sent), `dataProtectionRefused` (`PBSZ 0`/`PROT P` refused before sign-in; no `USER`/`PASS` sent) or `dataCertificateMismatch` ("A data connection presented another certificate than the trusted one, or could not prove it holds that certificate's key. The user name and password had already gone over the verified control connection; nothing received on the data connection was used, and nothing was trusted. Check the server's TLS configuration."). |
+| `refused` | Stopped before the path, with one closed cause and its own sentence (below). |
+
+| `refused` cause | Sentence |
+| --- | --- |
+| `certificateObserved` | "The check stopped at the control connection's certificate, before the user name or password was sent. Review the certificate above." |
+| `certificateAwaitingReview` | "A certificate awaits review, so the server was not contacted. Review it above." |
+| `certificateKeyNotProven` | "The handshake signature did not verify with the certificate's key, so the server did not prove that it holds the certificate's private key. Nothing was offered to trust, and the user name and password were not sent." |
+| `certificateUnusable` | "The server's certificate cannot verify a TLS handshake (for example an X.509 v1 certificate), so it cannot be trusted. Nothing was offered to trust, and the user name and password were not sent." |
+| `passwordUnavailable` | "This Connection has no usable password. Use Edit Access to enter it." |
+| `vaultLocked` | "The credential vault is locked. Unlock it and check again." |
+| `signInRefused` | "The server refused the sign-in. Use Edit Access to enter the password again." |
+| `endpointUnavailable` | "The server could not be reached, or answered with a temporary (4xx) reply. Try again later." |
+| `attemptBudget` | "This Connection has used its 4 connection attempts for this minute; first contacts, certificate changes and failed connections count too. Try again after the minute." |
+| `requestRate` | "This Connection reached its request limit for this minute. Try again after the minute." |
+| `capacity` | "Prisena's own capacity for concurrent work was full. Try again shortly." |
+| `protocolLimit` | "The server's replies exceeded Prisena's protocol limits, so the check stopped." |
+| `observationCapacity` | "Too many server certificates await review, so no new one could be kept and the server was not contacted. Review or dismiss the certificates waiting in Connections." |
+| `timedOut` | "The check reached its time limit." |
+| `connectionChanged` | "The Connection changed during the check. Check again." |
+| `requestRefused` | "The server refused a request the check needs (for example the listing command or a passive data connection)." |
+| `other` | "The check stopped before reaching the path." |
 
 Every failure code the command returns has copy (`vaultCanceled`: "The
 credential vault stayed locked, so the path was not checked."; a stale
@@ -292,12 +418,25 @@ confirmed or dismissed. Leaving a Connection's detail while a check runs
 does not hold the sidebar: the check releases its busy state when it
 settles, never another task's.
 
+## D8 proposals (pending owner review)
+
+Calibration floors 60 s (visible and foreground), 300 s (expanded) and 600 s
+(other interests); a one-attempt foreground reserve; the Mounted Root Check's
+20 s wall, two batch steps and 500 + 1 names; two concurrent operations per
+Binding; the observation store's 256-Connection capacity and 60 s match-hint
+throttle; the certificate display bounds (64 KiB of DER, 512 bytes per name,
+16 alternative names); the 4096-byte password; the 4096-byte and
+256-component Mount path; and the trust epoch range (1 to 2^53−1). The
+recovery cap of 30 minutes and the 4 connection attempts per minute are the
+owner's 2026-10-31 rules, not proposals.
+
 ## Not implemented
 
 Native acceptance; FTPS Open, Preview and SQL (WP12); system-root or private
 CA trust; renewal-tolerant pins; plaintext FTP, anonymous access and LIST
 parsing (excluded by D7 and ADR-0236); exporting trust records; separate
-Explorer reasons for refused TLS and refused data protection (a contract
-change request); a container-harness certificate rotation against a real
-server (the harness covers first contact and a mismatched pin; rotation at
-one address is covered by the scripted server).
+Explorer reasons for refused TLS, refused data protection and a data
+certificate mismatch (a contract change request); a container-harness
+certificate rotation at one address against a real server (the harness pins
+another certificate, which is what a rotation looks like to the Driver; a
+rotation at one address is covered by the scripted server).

@@ -347,8 +347,8 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
   Browser path (`PRISENA_STORAGE_BROWSER=1`), cannot open files yet and await
   native acceptance; see [SFTP Connections](docs/SFTP_CONNECTIONS.md) and
   [FTPS Connections](docs/FTPS_CONNECTIONS.md). FTPS is TLS only (no plaintext
-  FTP or anonymous access) and trusts one explicitly confirmed certificate per
-  server, so a renewed certificate must be confirmed again.
+  FTP or anonymous access) and each Connection trusts one explicitly
+  confirmed certificate, so a renewed certificate must be confirmed again.
 - Open Tabs, Sessions, Roots and Run history are held in memory and are not
   restored after quitting. The Tool layout and its sizes, the main window's
   frame and view choices such as the Quick Look's colouring are remembered

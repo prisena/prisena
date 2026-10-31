@@ -668,37 +668,66 @@ and a scripted loopback FTPS server ([FTPS Connections](docs/FTPS_CONNECTIONS.md
   enters a WebView type, log or error text.
 - v1 trusts only an explicitly confirmed SHA-256 pin of the end-entity
   certificate; names and validity dates are shown, not checked, so a renewal
-  is a change. Before a pin exists every certificate is refused at the
-  control handshake. Before that check explicit FTPS has sent `AUTH TLS` and
-  the TLS ClientHello, implicit FTPS only the ClientHello (then the refusal
-  alert); `USER` and `PASS` are never sent before trust. A first contact does
-  not prove the server holds the certificate's key (the refusal precedes the
-  handshake signature), but a pin only admits later handshakes that do.
-  First contacts and changes become native observations under opaque random
+  is a change. Each operation has its own leaf verifier, which decides only
+  after the handshake signature verified with the presented certificate's key
+  (rustls checks the certificate and the signature in one handshake step,
+  before the client sends anything more; a test locks that no full TLS 1.2 or
+  1.3 handshake completes without the signature callback accepting). On the
+  control connection it decides Matched, FirstContact (no pin yet) or Changed
+  and accepts only Matched, so every observation proves the server holds the
+  certificate's private key. A signature that does not verify, or a
+  certificate that cannot verify a handshake at all (an X.509 v1 certificate,
+  an unsupported or too weak key), stops the connection with no observation,
+  no Last match and nothing to confirm. Data connections never report: they
+  must present the pinned certificate the control connection matched, or the
+  endpoint is NotQualified (`dataCertificateMismatch`), never a trust change;
+  `USER`/`PASS` had gone over the verified control connection and nothing
+  received on the data connection is used.
+- Before the control certificate is checked, explicit FTPS has sent `AUTH TLS`
+  and the TLS ClientHello, implicit FTPS the ClientHello, and with TLS 1.3
+  possibly a compatibility ChangeCipherSpec; after refusing, Prisena closes
+  the connection without guaranteeing a TLS alert. `USER` and `PASS` are never
+  sent before trust, and a first contact reads no password at all (no vault
+  access, no unlock sheet).
+- First contacts and changes become native observations under opaque random
   references, one per Connection's current Binding, with the SFTP store's
-  rules: a change is cleared only by confirmation or Dismiss, never by a later
-  match, first contact or stale report; a full store refuses new acquisitions
-  rather than evicting one; while one is unresolved, acquisition refuses
-  before connecting. The WebView can only name a reference, and a
-  confirmation reply must name the Connection asked about; the native sheet
-  shows frozen native facts, defaults to cancel, and the commit rechecks the
-  document revision, observation, Connection Revision, endpoint and trust
-  epoch. No certificate is ever re-trusted automatically; a new trust epoch
-  rebinds Roots (D4), and acquisition refuses unless the registry's pin of the
-  epoch equals the Driver's.
+  rules: a change is cleared only by confirmation or Dismiss; when the
+  Connection's access settings change, or it is deleted, imported or reset,
+  the observation no longer applies and is cleared; no later match, first
+  contact or stale report replaces a change; a full store refuses new
+  acquisitions rather than evicting one under review; while one is
+  unresolved, acquisition refuses before connecting. The WebView can only name
+  a reference, and a confirmation reply must name the Connection asked about;
+  the native sheet shows frozen native facts, defaults to cancel (Return and
+  Escape), and the commit rechecks the document revision, observation,
+  Connection Revision, endpoint and trust epoch. No certificate is ever
+  re-trusted automatically; a new trust epoch rebinds Roots (D4), and
+  acquisition refuses unless the registry's pin of the epoch equals the
+  Driver's.
 - Renderer- and server-supplied text cannot forge a native fact. The sheet
   shows the configured server, TLS mode and fingerprint (trusted and
   presented for a change) first in fixed rows; the certificate's own fields
-  follow, labelled as server-chosen, read by a bounded display-only DER reader
-  that escapes every line-breaking, bidi, zero-width or control character;
-  the Connection name and user come last under "From this Connection's
-  settings (not verified)", escaped. Every entry refuses control, format and
-  separator characters in FTPS Connection names; user names follow the SFTP
-  rule. Older data is escaped anyway.
-- Each finite operation acquires its password from the original Binding and
-  opens its own control connection; nothing is kept for a Mount's lifetime,
-  and a locked vault refuses later FTPS operations while an issued password
-  finishes its operation. Each Connection makes at most 4 connection attempts
+  follow, labelled as server-chosen; the Connection name and user come last
+  under "From this Connection's settings (not verified)". Server-chosen
+  certificate text is remote attacker input next to the only trust signal, so
+  the bounded display-only DER reader turns it into one safe form that the
+  observation, the trust record, the panel and the sheet all show: printable
+  ASCII and single interior spaces only, every other character (a leading,
+  trailing or repeated space, U+00A0, invisible, combining or non-ASCII
+  characters) as `\u{…}`, a literal backslash as `\\`, and RFC 4514 escapes
+  inside distinguished names, so one value cannot pass for more names;
+  certificate names are ASCII or punycode, so nothing readable is lost.
+  Renderer text (Connection names) is refused at every entry when it holds a
+  control, format or separator character, a space other than U+0020 or a
+  default-ignorable code point (combining marks of real scripts stay
+  allowed), and native display escapes those and any leading, trailing or
+  repeated space; user names follow the SFTP rule. Every wrapped value in the
+  sheet continues at column 17, right of the value column, so no text can
+  begin a row where a label or value begins (an AppKit probe measured it).
+- Each finite operation with a trusted certificate acquires its password from
+  the original Binding and opens its own control connection; nothing is kept
+  for a Mount's lifetime, and a locked vault refuses later pinned FTPS
+  operations while an issued password finishes its operation. Each Connection makes at most 4 connection attempts
   per minute (the owner's SFTP rule of 2026-10-31; account-lockout
   protection), debited at the Authenticate admission before DNS, TCP or TLS,
   so a first contact, a changed certificate and a failed connection count;
@@ -716,14 +745,19 @@ out-of-band fingerprint comparison; FTP string paths cannot prove
 intermediate directories are not replaced, listings are at most
 server-reported, and FTP has no cross-connection object identity; Pure-FTPd's
 English truncation notice is the only recognized one; the Explorer's paused
-reason cannot tell refused TLS from refused data protection (Check Path can);
-an operation that acquired its password before the user replaced the pin
-still connects with its Driver's earlier pin; password copies inside rustls,
-ring or the kernel are not erased on demand. The calibration floors, the
-one-attempt reserve, the Mounted Root Check cap, two operations per Binding,
-the 256-Connection observation capacity and the 60 s match-hint throttle are
-D8 proposals pending owner review. Native interaction, vault and trust
-acceptance are release gates.
+reason cannot tell refused TLS, refused data protection and a data
+certificate mismatch apart (Check Path can; separating them is a contract
+change request); an observation proves possession of the certificate's key,
+not the server's identity; an operation that acquired its password before
+the user replaced the pin still connects with its Driver's earlier pin;
+password copies inside rustls, ring or the kernel are not erased on demand.
+The calibration floors, the one-attempt reserve, the Mounted Root Check's
+20 s, two batch steps and 500 + 1 names, two operations per Binding, the
+256-Connection observation capacity, the 60 s match-hint throttle, the
+certificate display bounds, the 4096-byte password and Mount path, the
+256-component Mount path and the trust epoch range are D8 proposals pending
+owner review. Native interaction, vault and trust acceptance are release
+gates.
 
 ## SFTP host-key trust and credential boundary (ADR-0240)
 
@@ -775,10 +809,14 @@ in-crate tests over fakes ([SFTP Connections](docs/SFTP_CONNECTIONS.md)).
   name and user follow under "From this Connection's settings (not
   verified)", escaped. The credential sheet names `Server: host:port` before
   the user. Every entry refuses control, format (bidi, zero-width) and line or
-  paragraph separator characters in SFTP Connection names and user names; user
-  names are ASCII `[A-Za-z0-9._@\-]`, at most 128 bytes, not starting with
-  `-`. A local document already holding one is preserved as damaged, a
-  portable file is invalid, and the sheets escape such characters anyway.
+  paragraph separator characters in SFTP Connection names and user names, and
+  since the WP11b review (shared code) also spaces other than U+0020 and
+  default-ignorable code points; user names are ASCII `[A-Za-z0-9._@\-]`, at
+  most 128 bytes, not starting with `-`. A local document already holding one
+  is preserved as damaged, a portable file is invalid, and the sheets escape
+  such characters and any leading, trailing or repeated space anyway. Every
+  wrapped value in the host-key sheet continues right of the value column,
+  and Return and Escape both cancel (WP11b review).
 - Each finite operation acquires its material from the original Binding, and
   nothing is kept for a Mount's lifetime; a locked vault refuses later SFTP
   operations while issued material finishes its operation. Each Connection
