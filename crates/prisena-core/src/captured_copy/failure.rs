@@ -5,10 +5,15 @@
 //! codes and I/O kinds only. Server text, paths, credential bytes, pins,
 //! object identities and copy locations cannot enter it, so neither its Debug
 //! output nor a log line can carry them. Only the code's fixed string
-//! (`CaptureFailureCode::as_str`) is meant to cross into a Job failure.
+//! (`CaptureFailureCode::as_str`) is meant to cross into a Job failure, under
+//! the fixed subject `CAPTURE_FAILURE_SUBJECT`, so the pair stays distinct
+//! from Browser and Worker failures that share a code string.
 
 use std::io;
 
+use crate::connection_registry::ConnectionAvailability;
+use crate::connection_registry::ftps_access::FtpsAcquisitionError;
+use crate::connection_registry::sftp_access::SftpAcquisitionError;
 use crate::workspace_browser::contract::{BrowserFailure, StopReason};
 use crate::workspace_browser::wire::{
     BrowserErrorCode, BrowserLimitReason, BrowserQualificationReason,
@@ -16,136 +21,116 @@ use crate::workspace_browser::wire::{
 
 use super::witness::CaptureCheck;
 
-/// Why a capture failed, as the Open Job reports it (ADR-0242 item 9's "new
-/// bounded failure codes"; one row of research §9 each, plus the three noted
-/// below). Every `as_str` value is camelCase printable ASCII of at most 96
-/// bytes (`MAX_OPERATION_FAILURE_VALUE_BYTES`). Refusals that come from a
-/// profile bound (`TooLarge`, `SizeUnavailable`, `WitnessUnavailable`,
-/// `NotRegularFile`) and from capacity (`DiskSpace`, `Quota`, `Busy`) happen
-/// before any data byte is read (item 7).
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub(crate) enum CaptureFailureCode {
-    /// The vault was locked or its material missing or unusable when the
-    /// capture acquired it (item 3). An already acquired capture finishes.
-    CredentialUnavailable,
-    /// No confirmed pin, first contact, or a changed host key or certificate:
-    /// no copy performs first contact (item 3).
-    TrustChanged,
-    /// The server rejected the credentials. Not a §9 row; the Browser's
-    /// `unauthorized` class.
-    Unauthorized,
-    /// The Binding's connection-attempt budget (four per minute, ADR-0240
-    /// item 10, ADR-0241 item 11) is used up. §9 suggests `limit`
-    /// (requests); the code names the budget so it cannot be read as another
-    /// limit.
-    ConnectionAttemptLimit,
-    /// The size is above the per-copy cap, or a stream passed it.
-    TooLarge,
-    /// Neither an exact size nor a size fact is available.
-    SizeUnavailable,
-    /// No modified time (SFTP mtime, FTP `modify`) is available.
-    WitnessUnavailable,
-    /// The free-space floor would not hold after reservation, or a write hit
-    /// `ENOSPC`.
-    DiskSpace,
-    /// The process quota of live copies would be exceeded.
-    Quota,
-    /// Concurrency (process or Binding) or a quarantine pause leaves no room.
-    Busy,
-    /// The name is a directory, symlink or special file.
-    NotRegularFile,
-    /// SFTP `NO_SUCH_FILE` or FTP 550: missing or not accessible; the two
-    /// cannot be told apart (ADR-0240 item 9).
-    SourceUnavailable,
-    /// Authenticated access to the file was denied.
-    SourceAccessDenied,
-    /// The file changed during the capture: a later observation differs, EOF
-    /// came before the size, data followed it, or a stream passed its exact
-    /// size.
-    SourceChanged,
-    /// The transfer ended without its authenticated end or with bytes
-    /// missing: truncation, 426/451, a short stream.
-    Incomplete,
-    /// The endpoint's TLS profile is not qualified (a data certificate that
-    /// differs from the control certificate's pin, `PROT P` refused).
-    TlsNotQualified,
-    /// Malformed or incoherent protocol, or a transport that broke the
-    /// kernel's contract. Explicit retry only.
-    Protocol,
-    /// A network failure or an individual step's timeout.
-    EndpointUnavailable,
-    /// The capture's own wall was exhausted.
-    Deadline,
-    /// The Connection was revoked or deleted during the capture.
-    Revoked,
-    /// The Connection, Revision, Binding or trust epoch is no longer the one
-    /// the capture was issued for: open again from the current Root.
-    ConnectionChanged,
-    /// Cancelled: the Job, its Window or the application stopped it.
-    Canceled,
-    /// The target or request cannot be represented safely. Not a §9 row.
-    UnsupportedPath,
-    /// The local copy store failed other than by space (creation, validation,
-    /// a write error other than `ENOSPC`). Not a §9 row.
-    StorageUnavailable,
+/// The Job failure subject of every capture failure (printable ASCII, at
+/// most `MAX_OPERATION_FAILURE_VALUE_BYTES`).
+pub(crate) const CAPTURE_FAILURE_SUBJECT: &str = "capturedCopy";
+
+/// Declares the code enum, its `ALL` list and its strings from one list, so
+/// `ALL` cannot miss a code.
+macro_rules! capture_failure_codes {
+    (
+        $(#[$meta:meta])*
+        pub(crate) enum $name:ident {
+            $($(#[$variant_meta:meta])* $variant:ident => $text:literal,)+
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+        pub(crate) enum $name {
+            $($(#[$variant_meta])* $variant,)+
+        }
+
+        impl $name {
+            /// Every code, in declaration order (generated with the enum).
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
+            /// The fixed Job failure code.
+            pub(crate) const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)+
+                }
+            }
+        }
+    };
 }
 
-impl CaptureFailureCode {
-    pub(crate) const ALL: [Self; 24] = [
-        Self::CredentialUnavailable,
-        Self::TrustChanged,
-        Self::Unauthorized,
-        Self::ConnectionAttemptLimit,
-        Self::TooLarge,
-        Self::SizeUnavailable,
-        Self::WitnessUnavailable,
-        Self::DiskSpace,
-        Self::Quota,
-        Self::Busy,
-        Self::NotRegularFile,
-        Self::SourceUnavailable,
-        Self::SourceAccessDenied,
-        Self::SourceChanged,
-        Self::Incomplete,
-        Self::TlsNotQualified,
-        Self::Protocol,
-        Self::EndpointUnavailable,
-        Self::Deadline,
-        Self::Revoked,
-        Self::ConnectionChanged,
-        Self::Canceled,
-        Self::UnsupportedPath,
-        Self::StorageUnavailable,
-    ];
-
-    /// The fixed Job failure code.
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::CredentialUnavailable => "credentialUnavailable",
-            Self::TrustChanged => "trustChanged",
-            Self::Unauthorized => "unauthorized",
-            Self::ConnectionAttemptLimit => "connectionAttemptLimit",
-            Self::TooLarge => "captureTooLarge",
-            Self::SizeUnavailable => "captureSizeUnavailable",
-            Self::WitnessUnavailable => "captureWitnessUnavailable",
-            Self::DiskSpace => "captureDiskSpace",
-            Self::Quota => "captureQuota",
-            Self::Busy => "captureBusy",
-            Self::NotRegularFile => "captureNotRegularFile",
-            Self::SourceUnavailable => "sourceUnavailable",
-            Self::SourceAccessDenied => "sourceAccessDenied",
-            Self::SourceChanged => "sourceChangedDuringCapture",
-            Self::Incomplete => "captureIncomplete",
-            Self::TlsNotQualified => "tlsListingNotQualified",
-            Self::Protocol => "protocol",
-            Self::EndpointUnavailable => "endpointUnavailable",
-            Self::Deadline => "captureDeadline",
-            Self::Revoked => "revoked",
-            Self::ConnectionChanged => "connectionChanged",
-            Self::Canceled => "canceled",
-            Self::UnsupportedPath => "unsupportedPath",
-            Self::StorageUnavailable => "captureStorageUnavailable",
-        }
+capture_failure_codes! {
+    /// Why a capture failed, as the Open Job reports it under
+    /// `CAPTURE_FAILURE_SUBJECT` (ADR-0242 item 9's "new bounded failure
+    /// codes"; one row of research §9 each, plus the three noted below).
+    /// Every `as_str` value is camelCase printable ASCII of at most 96 bytes
+    /// (`MAX_OPERATION_FAILURE_VALUE_BYTES`). Refusals that come from a
+    /// profile bound (`TooLarge`, `SizeUnavailable`, `WitnessUnavailable`,
+    /// `NotRegularFile`) and from capacity (`DiskSpace`, `Quota`, `Busy`)
+    /// happen before any data byte is read (item 7).
+    pub(crate) enum CaptureFailureCode {
+        /// The vault was locked or its material missing or unusable when the
+        /// capture acquired it (item 3). An already acquired capture finishes.
+        CredentialUnavailable => "credentialUnavailable",
+        /// No confirmed pin, first contact, an unresolved observation, or a
+        /// changed host key or certificate: no copy performs first contact
+        /// (item 3).
+        TrustChanged => "trustChanged",
+        /// The server rejected the credentials. Not a §9 row; the Browser's
+        /// `unauthorized` class.
+        Unauthorized => "unauthorized",
+        /// The Binding's connection-attempt budget (four per minute, ADR-0240
+        /// item 10, ADR-0241 item 11) is used up. Only a `ConnectionAttempts`
+        /// implementation that knows the refusal is that budget (not the
+        /// request rate) reports it. §9 suggests `limit` (requests); the code
+        /// names the budget so it cannot be read as another limit.
+        ConnectionAttemptLimit => "connectionAttemptLimit",
+        /// The size is above the per-copy cap, or a stream passed it.
+        TooLarge => "captureTooLarge",
+        /// Neither an exact size nor a size fact is available.
+        SizeUnavailable => "captureSizeUnavailable",
+        /// No modified time (SFTP mtime, FTP `modify`) is available.
+        WitnessUnavailable => "captureWitnessUnavailable",
+        /// The free-space floor would not hold after reservation, or a write
+        /// hit `ENOSPC`.
+        DiskSpace => "captureDiskSpace",
+        /// The process quota of live copies would be exceeded.
+        Quota => "captureQuota",
+        /// Concurrency, the request rate or a quarantine pause leaves no room.
+        Busy => "captureBusy",
+        /// The name is a directory, symlink or special file.
+        NotRegularFile => "captureNotRegularFile",
+        /// SFTP `NO_SUCH_FILE` or FTP 550 before the transfer: missing or not
+        /// accessible; the two cannot be told apart (ADR-0240 item 9).
+        SourceUnavailable => "sourceUnavailable",
+        /// Authenticated access to the file was denied.
+        SourceAccessDenied => "sourceAccessDenied",
+        /// The file changed during the capture: an observation differs, a
+        /// final check found it gone, EOF came before the size, data followed
+        /// it, or a stream passed its exact size.
+        SourceChanged => "sourceChangedDuringCapture",
+        /// The transfer ended without its authenticated end or with bytes
+        /// missing: truncation, 426/451, a short stream.
+        Incomplete => "captureIncomplete",
+        /// The endpoint's TLS profile is not qualified for a copy (a data
+        /// certificate that differs from the control certificate's pin,
+        /// `PROT P` refused). §9 suggests `tlsListingNotQualified`; a copy is
+        /// not a listing.
+        TlsNotQualified => "captureTlsNotQualified",
+        /// Malformed or incoherent protocol, a transport that broke the
+        /// kernel's contract, or another internal fault. Explicit retry only.
+        Protocol => "protocol",
+        /// A network failure or an individual step's timeout.
+        EndpointUnavailable => "endpointUnavailable",
+        /// The capture's own wall was exhausted.
+        Deadline => "captureDeadline",
+        /// The Connection was revoked or deleted during the capture.
+        Revoked => "revoked",
+        /// The Connection, Revision, Binding or trust epoch is no longer the
+        /// one the capture was issued for: open again from the current Root.
+        ConnectionChanged => "connectionChanged",
+        /// Cancelled: the Job, its Window or the application stopped it.
+        Canceled => "canceled",
+        /// The target path cannot be represented safely. Not a §9 row.
+        UnsupportedPath => "unsupportedPath",
+        /// The local copy store failed other than by space (creation,
+        /// validation, a write error other than `ENOSPC`). Not a §9 row.
+        StorageUnavailable => "captureStorageUnavailable",
     }
 }
 
@@ -161,9 +146,10 @@ pub(crate) enum RequestRefusal {
     MountPath,
     RelativePath,
     PathTooLong,
+    /// Incoherent limits (an internal fault).
     Limits,
-    /// The request, transport and authority name different protocols or
-    /// captures.
+    /// The request, transport, authority, admission, sink or stop control
+    /// belong to different captures (an internal fault).
     Mismatch,
 }
 
@@ -212,8 +198,11 @@ pub(crate) enum ObservedField {
 pub(crate) enum AuthorityRefusal {
     /// A second connection attempt for one capture (item 3: one connection).
     AttemptRepeated,
-    /// A transfer was sealed without its connection attempt.
+    /// A transfer or data connection without its connection attempt.
     AttemptMissing,
+    /// A data connection beyond the protocol's (item 7: FTPS exactly one,
+    /// SFTP none).
+    DataConnection,
     /// The capture's wall had passed.
     Deadline,
     /// The cleanup allowance, deadline or one-ticket-at-a-time rule.
@@ -226,17 +215,17 @@ pub(crate) enum AuthorityRefusal {
 /// bytes, a pin, an object identity or a copy location.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CaptureDetail {
-    None,
     /// A stop request ended the capture.
     Stopped(StopReason),
     Request(RequestRefusal),
     Admission(AdmissionRefusal),
     Sink(SinkRefusal),
-    /// The after-observation differs from the admitted one.
+    /// A later observation differs from the admitted one.
     Changed(ObservedField),
-    /// The transport did not claim a check its protocol requires (item 4).
+    /// A check its protocol requires was not passed (item 4): not claimed by
+    /// the transport, or not seen by the kernel.
     MissingCheck(CaptureCheck),
-    /// The transport opened other than its protocol's data connections.
+    /// The protocol's data connections were not exactly opened.
     DataConnections,
     Authority(AuthorityRefusal),
     /// A transport step by compile-time label (for example `"sftp.fstat"`)
@@ -285,6 +274,9 @@ impl CaptureFailure {
     }
 
     /// A transport step's failure, with an optional reply or status code.
+    /// A check that fails after the transfer began (for example the final
+    /// `LSTAT` answering `NO_SUCH_FILE`) is `SourceChanged`, never
+    /// `SourceUnavailable`.
     pub(crate) const fn transport(
         code: CaptureFailureCode,
         step: &'static str,
@@ -302,9 +294,15 @@ impl CaptureFailure {
         Self::new(code, CaptureDetail::Io { step, kind })
     }
 
-    /// Maps a Browser Driver failure that a reused transport path produced:
-    /// the fixed recovery classes keep their meaning, and an ambiguous FTP
-    /// 550 (`UnknownCause`) stays `sourceUnavailable`.
+    /// Maps a Browser Driver failure that a reused transport path produced.
+    /// The fixed recovery classes keep their meaning:
+    /// - an ambiguous FTP 550 (`UnknownCause`) stays `sourceUnavailable`;
+    /// - `ContinuationInvalid` is how the application reports a Connection,
+    ///   Revision, Binding or trust epoch that is no longer current, so it is
+    ///   `connectionChanged`;
+    /// - `Limit` on `Requests` is the request rate or the attempt budget, and
+    ///   this mapping cannot tell which: it is `captureBusy`, never
+    ///   `connectionAttemptLimit`.
     pub(crate) fn from_browser(failure: &BrowserFailure, step: &'static str) -> Self {
         use CaptureFailureCode as Code;
         if failure.qualification_reason == Some(BrowserQualificationReason::TlsListingNotQualified)
@@ -324,21 +322,47 @@ impl CaptureFailure {
             BrowserErrorCode::OperationExpired => Code::Deadline,
             BrowserErrorCode::TrustChanged => Code::TrustChanged,
             BrowserErrorCode::Limit => match failure.limiting_axis {
-                Some(BrowserLimitReason::Requests) => Code::ConnectionAttemptLimit,
                 Some(BrowserLimitReason::Deadline) => Code::Deadline,
                 Some(
-                    BrowserLimitReason::ResourceCapacity | BrowserLimitReason::QuarantineCapacity,
+                    BrowserLimitReason::Requests
+                    | BrowserLimitReason::ResourceCapacity
+                    | BrowserLimitReason::QuarantineCapacity,
                 ) => Code::Busy,
                 _ => Code::Protocol,
             },
             BrowserErrorCode::UnsupportedPath => Code::UnsupportedPath,
             BrowserErrorCode::NotFound | BrowserErrorCode::UnknownCause => Code::SourceUnavailable,
             BrowserErrorCode::Cancelled => Code::Canceled,
-            BrowserErrorCode::Protocol
-            | BrowserErrorCode::ContinuationInvalid
-            | BrowserErrorCode::FeedGap => Code::Protocol,
+            BrowserErrorCode::ContinuationInvalid => Code::ConnectionChanged,
+            BrowserErrorCode::Protocol | BrowserErrorCode::FeedGap => Code::Protocol,
         };
         Self::transport(code, step, None)
+    }
+
+    /// Maps a refused SFTP acquisition (`begin_sftp_acquisition`, `resolve`).
+    pub(crate) fn from_sftp_acquisition(error: SftpAcquisitionError) -> Self {
+        let code = match error {
+            SftpAcquisitionError::ConfigurationChanged => CaptureFailureCode::ConnectionChanged,
+            SftpAcquisitionError::TrustUnresolved => CaptureFailureCode::TrustChanged,
+            SftpAcquisitionError::CredentialUnavailable(availability) => {
+                credential_code(availability)
+            }
+            SftpAcquisitionError::ObservationCapacity => CaptureFailureCode::Busy,
+        };
+        Self::transport(code, "sftp.acquire", None)
+    }
+
+    /// Maps a refused FTPS acquisition (`begin_ftps_acquisition`, `resolve`).
+    pub(crate) fn from_ftps_acquisition(error: FtpsAcquisitionError) -> Self {
+        let code = match error {
+            FtpsAcquisitionError::ConfigurationChanged => CaptureFailureCode::ConnectionChanged,
+            FtpsAcquisitionError::TrustUnresolved => CaptureFailureCode::TrustChanged,
+            FtpsAcquisitionError::CredentialUnavailable(availability) => {
+                credential_code(availability)
+            }
+            FtpsAcquisitionError::ObservationCapacity => CaptureFailureCode::Busy,
+        };
+        Self::transport(code, "ftps.acquire", None)
     }
 
     pub(crate) const fn code(&self) -> CaptureFailureCode {
@@ -352,5 +376,14 @@ impl CaptureFailure {
     /// Whether a stop request ended the capture.
     pub(crate) const fn is_stop(&self) -> bool {
         matches!(self.detail, CaptureDetail::Stopped(_))
+    }
+}
+
+/// A revoked Binding is `revoked`; any other unavailable material is
+/// `credentialUnavailable`.
+fn credential_code(availability: ConnectionAvailability) -> CaptureFailureCode {
+    match availability {
+        ConnectionAvailability::Revoked => CaptureFailureCode::Revoked,
+        _ => CaptureFailureCode::CredentialUnavailable,
     }
 }

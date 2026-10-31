@@ -1,20 +1,23 @@
 //! An in-memory capture transport and a harness, for tests (WP12a0).
 //!
 //! `FakeTransport` serves one scripted remote file the way ADR-0242 item 4
-//! specifies the two protocols: an SFTP-shaped capture pipelines `READ`s,
-//! attributes replies by request, may receive them out of order or short,
-//! requires EOF at `size` and compares its final observation; an FTPS-shaped
-//! capture reads one in-order stream over exactly one data connection. Both
-//! debit their attempt first, admit their pre-observation before reading any
-//! data byte, write only through the sink inside its window, and settle under
-//! cleanup tickets. Scripts inject the failures ADR-0242 names.
+//! specifies the two protocols. An SFTP-shaped capture checks its `LSTAT`
+//! observation, admits its handle's, pipelines `READ`s inside the sink
+//! window, attributes replies by request (possibly out of order or short),
+//! revalidates the handle after every interval, requires EOF at `size` and
+//! compares its final observation. An FTPS-shaped capture admits one
+//! observation and reads one in-order stream over its one admitted data
+//! connection. Both check for a stop before debiting their attempt, write
+//! only through the sink, and settle under cleanup tickets. Scripts inject
+//! the failures ADR-0242 names and the transport bugs the kernel must catch.
 //!
 //! `Harness` runs any `CaptureTransport` through the kernel's `capture` with
-//! an in-memory admission, so WP12b and WP12c can drive their transports
-//! against scripted servers, and WP12f its orchestration against the fake.
+//! an in-memory admission and an injectable clock, so WP12b and WP12c can
+//! drive their transports against scripted servers, and WP12f its
+//! orchestration against the fake.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -28,11 +31,11 @@ use crate::workspace_browser::wire::{BrowserModifiedTime, BrowserTimePrecision};
 
 use super::{
     CaptureAdmission, CaptureAuthority, CaptureCheck, CaptureChecks, CaptureControl,
-    CaptureCounters, CaptureEnd, CaptureFailure, CaptureFailureCode, CaptureLimits,
+    CaptureCounters, CaptureDetail, CaptureEnd, CaptureFailure, CaptureFailureCode, CaptureLimits,
     CaptureObservation, CaptureOperation, CaptureOutcome, CaptureProgress, CaptureProgressReport,
-    CaptureProtocol, CaptureRequest, CaptureResources, CaptureSettlement, CaptureSink,
-    CaptureTarget, CaptureTransferred, CaptureTransport, ConnectionAttempts, LengthExpectation,
-    ListedFacts, ObservedKind, ObservedSize, ObservedUnique, SizeBasis, capture,
+    CaptureProtocol, CaptureRequest, CaptureSettlement, CaptureSink, CaptureTarget,
+    CaptureTransferred, CaptureTransport, ConnectionAttempts, LengthExpectation, ListedFacts,
+    ObservedKind, ObservedSize, ObservedUnique, SizeBasis, capture,
 };
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -42,14 +45,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Small coherent limits: 1 MiB per copy, 64 KiB writes, a 256 KiB reorder
-/// budget, a 30 s wall.
+/// budget, 512 KiB revalidation intervals, a 30 s wall.
 pub(crate) fn test_limits() -> CaptureLimits {
     CaptureLimits {
         max_bytes: 1024 * 1024,
         wall: Duration::from_secs(30),
+        connect: Duration::from_secs(5),
+        handshake_input_bytes: 64 * 1024,
         max_write_bytes: 64 * 1024,
         reorder_bytes: 256 * 1024,
         memory_bytes: 1024 * 1024,
+        revalidation_bytes: 512 * 1024,
         cleanup: CleanupLimits {
             calls: 8,
             bytes: 64 * 1024,
@@ -91,6 +97,25 @@ pub(crate) fn test_request(
 
 pub(crate) fn test_clock() -> Arc<dyn BrowserClock> {
     Arc::new(MonotonicBrowserClock::new())
+}
+
+/// A clock the test moves by hand.
+pub(crate) struct ManualClock(pub AtomicU64);
+
+impl ManualClock {
+    pub(crate) fn at(milliseconds: u64) -> Arc<Self> {
+        Arc::new(Self(AtomicU64::new(milliseconds)))
+    }
+
+    pub(crate) fn set(&self, milliseconds: u64) {
+        self.0.store(milliseconds, Ordering::SeqCst);
+    }
+}
+
+impl BrowserClock for ManualClock {
+    fn now(&self) -> Tick {
+        Tick(self.0.load(Ordering::SeqCst))
+    }
 }
 
 /// A connection-attempt budget that counts what it admitted.
@@ -157,8 +182,9 @@ impl CaptureProgress for RecordedProgress {
     }
 }
 
-/// Everything one capture run needs, built from a request: the control, the
-/// authority over a counted attempt budget, and recorded progress.
+/// Everything one capture run needs, derived from a request: the control,
+/// the authority over a counted attempt budget and a clock, and recorded
+/// progress.
 pub(crate) struct Harness<S> {
     pub request: CaptureRequest,
     pub control: CaptureControl<S>,
@@ -168,12 +194,13 @@ pub(crate) struct Harness<S> {
 }
 
 impl<S: StopHandle> Harness<S> {
-    /// Four attempts per interval, as ADR-0240 item 10 allows.
+    /// Four attempts per interval, as ADR-0240 item 10 allows, and the
+    /// process's monotonic clock.
     pub(crate) fn new<T: CaptureTransport<Stop = S>>(
         transport: &T,
         request: CaptureRequest,
     ) -> Self {
-        Self::with_attempts(transport, request, CountedAttempts::new(4))
+        Self::build(transport, request, test_clock(), CountedAttempts::new(4))
     }
 
     pub(crate) fn with_attempts<T: CaptureTransport<Stop = S>>(
@@ -181,10 +208,27 @@ impl<S: StopHandle> Harness<S> {
         request: CaptureRequest,
         attempts: Arc<CountedAttempts>,
     ) -> Self {
+        Self::build(transport, request, test_clock(), attempts)
+    }
+
+    /// A deterministic clock for wall and cleanup-deadline tests.
+    pub(crate) fn with_clock<T: CaptureTransport<Stop = S>>(
+        transport: &T,
+        request: CaptureRequest,
+        clock: Arc<dyn BrowserClock>,
+    ) -> Self {
+        Self::build(transport, request, clock, CountedAttempts::new(4))
+    }
+
+    fn build<T: CaptureTransport<Stop = S>>(
+        transport: &T,
+        request: CaptureRequest,
+        clock: Arc<dyn BrowserClock>,
+        attempts: Arc<CountedAttempts>,
+    ) -> Self {
         let authority = CaptureAuthority::new(
-            request.id(),
-            request.limits(),
-            test_clock(),
+            &request,
+            clock,
             Arc::clone(&attempts) as Arc<dyn ConnectionAttempts>,
         )
         .expect("valid authority");
@@ -200,7 +244,7 @@ impl<S: StopHandle> Harness<S> {
     /// Runs the capture through the kernel with an in-memory admission.
     pub(crate) async fn run<T: CaptureTransport<Stop = S>>(&self, transport: &T) -> CaptureOutcome {
         let admission = CaptureAdmission::in_memory(
-            self.request.limits(),
+            &self.request,
             Some(Arc::clone(&self.progress) as Arc<dyn CaptureProgress>),
         );
         capture(
@@ -230,7 +274,7 @@ impl FakeStop {
         self.0.stopped.load(Ordering::SeqCst)
     }
 
-    async fn stopped(&self) {
+    pub(crate) async fn stopped(&self) {
         loop {
             let notified = self.0.notify.notified();
             let mut notified = std::pin::pin!(notified);
@@ -302,7 +346,7 @@ impl FakeRemote {
                 FakeSize::Missing => None,
             },
             modified: self.modified.clone(),
-            unique: self.unique.as_deref().and_then(ObservedUnique::new),
+            unique: self.unique.as_deref().map(ObservedUnique::new),
         }
     }
 
@@ -322,9 +366,39 @@ impl FakeRemote {
             modified.unix_seconds += 1;
         }
     }
+
+    fn apply(&mut self, change: FakeChange) {
+        match change {
+            FakeChange::Append(bytes) => {
+                self.content.extend_from_slice(&bytes);
+                self.bump_modified();
+            }
+            FakeChange::Truncate(length) => {
+                self.content
+                    .truncate(usize::try_from(length).unwrap_or(usize::MAX));
+                self.bump_modified();
+            }
+            FakeChange::Rewrite {
+                at,
+                bytes,
+                restore_modified,
+            } => {
+                let start = usize::try_from(at).unwrap_or(usize::MAX);
+                for (index, byte) in bytes.into_iter().enumerate() {
+                    if let Some(slot) = self.content.get_mut(start.saturating_add(index)) {
+                        *slot = byte;
+                    }
+                }
+                if !restore_modified {
+                    self.bump_modified();
+                }
+            }
+            FakeChange::Touch => self.bump_modified(),
+        }
+    }
 }
 
-/// A server-side change during the transfer.
+/// A server-side change during the capture.
 #[derive(Clone, Debug)]
 pub(crate) enum FakeChange {
     /// Append bytes; the mtime moves.
@@ -338,9 +412,13 @@ pub(crate) enum FakeChange {
         bytes: Vec<u8>,
         restore_modified: bool,
     },
+    /// Only the mtime moves.
+    Touch,
 }
 
-/// What the fake does, beside serving the file.
+/// What the fake does, beside serving the file. The `skip_*`, `omit_*`,
+/// `extra_*`, `overspend_*` and `drop_*` options make it a broken transport
+/// the kernel must refuse.
 #[derive(Clone, Debug)]
 pub(crate) struct FakeScript {
     /// Bytes per request (SFTP `READ` length; FTPS read size).
@@ -354,19 +432,34 @@ pub(crate) struct FakeScript {
     pub short_reads: Vec<(u64, u64)>,
     /// Change the file once the contiguous bytes reach this offset.
     pub change: Option<(u64, FakeChange)>,
+    /// Change the file between the name check and the handle's admission
+    /// (SFTP: between `LSTAT` and `OPEN`, B-R5).
+    pub change_before_open: Option<FakeChange>,
     /// Stop delivering once the contiguous bytes reach this offset, until a
     /// stop arrives.
     pub stall_after: Option<u64>,
+    /// After noticing a stop, take this long before returning from `run`.
+    pub linger_after_stop: Option<Duration>,
     /// Never notice a stop request (to prove the kernel refuses a late
     /// completion).
     pub ignore_stop: bool,
     pub prepare_failure: Option<CaptureFailure>,
     /// Fail at the connection, after the attempt.
     pub connect_failure: Option<CaptureFailure>,
-    /// Connect without debiting the attempt (a broken transport).
+    /// Connect without debiting the attempt.
     pub skip_attempt: bool,
-    /// Claim every required check but this one (a broken transport).
+    /// SFTP: admit the handle's observation without checking the name's.
+    pub skip_name_check: bool,
+    /// SFTP: never revalidate the handle mid-transfer.
+    pub skip_revalidation: bool,
+    /// Claim every required check but this one.
     pub omit_check: Option<CaptureCheck>,
+    /// FTPS: try a second data connection, as a retry would.
+    pub extra_data_connection: bool,
+    /// Spend two messages on a one-message cleanup ticket.
+    pub overspend_cleanup: bool,
+    /// Admit a cleanup ticket and never complete it.
+    pub drop_cleanup_ticket: bool,
     /// Leave one task unexited at `finish`.
     pub quarantine: bool,
 }
@@ -379,12 +472,19 @@ impl Default for FakeScript {
             reverse: false,
             short_reads: Vec::new(),
             change: None,
+            change_before_open: None,
             stall_after: None,
+            linger_after_stop: None,
             ignore_stop: false,
             prepare_failure: None,
             connect_failure: None,
             skip_attempt: false,
+            skip_name_check: false,
+            skip_revalidation: false,
             omit_check: None,
+            extra_data_connection: false,
+            overspend_cleanup: false,
+            drop_cleanup_ticket: false,
             quarantine: false,
         }
     }
@@ -397,10 +497,14 @@ pub(crate) enum FakeEvent {
     Attempted,
     Connected,
     Observed,
+    Checked,
     Admitted(LengthExpectation),
+    DataConnection,
     Requested { offset: u64, length: u64 },
+    Revalidated { at: u64 },
     Stalled,
-    Finished { completed: bool },
+    RunReturned,
+    Finished(CaptureEnd),
 }
 
 /// The fake capture transport.
@@ -475,8 +579,8 @@ impl CaptureTransport for FakeTransport {
     }
 }
 
-/// One fake capture. It keeps its request as a real transport does (the
-/// target it names), though the fake serves one file whatever the path.
+/// One fake capture. It keeps its request as a real transport does: the
+/// revalidation interval comes from its limits.
 pub(crate) struct FakeCapture {
     protocol: CaptureProtocol,
     request: CaptureRequest,
@@ -527,42 +631,39 @@ impl FakeCapture {
         {
             return;
         }
-        let Some((_, change)) = self.script.change.take() else {
-            return;
-        };
-        let mut remote = lock(&self.remote);
-        match change {
-            FakeChange::Append(bytes) => {
-                remote.content.extend_from_slice(&bytes);
-                remote.bump_modified();
-            }
-            FakeChange::Truncate(length) => {
-                remote
-                    .content
-                    .truncate(usize::try_from(length).unwrap_or(usize::MAX));
-                remote.bump_modified();
-            }
-            FakeChange::Rewrite {
-                at,
-                bytes,
-                restore_modified,
-            } => {
-                let start = usize::try_from(at).unwrap_or(usize::MAX);
-                for (index, byte) in bytes.into_iter().enumerate() {
-                    if let Some(slot) = remote.content.get_mut(start.saturating_add(index)) {
-                        *slot = byte;
-                    }
-                }
-                if !restore_modified {
-                    remote.bump_modified();
-                }
-            }
+        if let Some((_, change)) = self.script.change.take() {
+            lock(&self.remote).apply(change);
         }
     }
 
+    /// SFTP shape: the name's `LSTAT` is checked, then the handle's `FSTAT`
+    /// admitted.
+    fn admit_sftp(
+        &mut self,
+        mut admission: CaptureAdmission,
+    ) -> Result<CaptureSink, CaptureFailure> {
+        let name = self.observe();
+        self.log(FakeEvent::Observed);
+        if !self.script.skip_name_check {
+            admission.check(&name)?;
+            self.log(FakeEvent::Checked);
+        }
+        if let Some(change) = self.script.change_before_open.take() {
+            lock(&self.remote).apply(change);
+        }
+        admission.admit(&self.observe())
+    }
+
+    /// FTPS shape: one `MLST`-plus-`SIZE` observation is admitted.
+    fn admit_ftps(&mut self, admission: CaptureAdmission) -> Result<CaptureSink, CaptureFailure> {
+        let observed = self.observe();
+        self.log(FakeEvent::Observed);
+        admission.admit(&observed)
+    }
+
     /// SFTP shape: pipelined requests inside the sink window, replies
-    /// attributed by request, EOF before `size` fails, `READ` at `size` must
-    /// be EOF.
+    /// attributed by request, the handle revalidated after every interval,
+    /// EOF before `size` fails, `READ` at `size` must be EOF.
     async fn pipelined(
         &mut self,
         sink: &mut CaptureSink,
@@ -576,6 +677,8 @@ impl FakeCapture {
             ));
         };
         let chunk = self.script.chunk.clamp(1, sink.max_write_bytes());
+        let interval = self.request.limits().revalidation_bytes;
+        let mut next_revalidation = interval;
         let mut short_reads = self.script.short_reads.clone();
         let mut next = 0u64;
         let mut outstanding: VecDeque<(u64, u64)> = VecDeque::new();
@@ -628,6 +731,18 @@ impl FakeCapture {
                         length: length - received,
                     });
                 }
+                while !self.script.skip_revalidation
+                    && next_revalidation < size
+                    && sink.contiguous() >= next_revalidation
+                {
+                    // The handle's FSTAT, pipelined after the boundary.
+                    counters.requests += 1;
+                    sink.revalidate(&self.observe())?;
+                    self.log(FakeEvent::Revalidated {
+                        at: sink.contiguous(),
+                    });
+                    next_revalidation += interval;
+                }
                 self.change_if_due(sink.contiguous());
             }
         }
@@ -650,7 +765,13 @@ impl FakeCapture {
         counters: &mut CaptureCounters,
     ) -> Result<(), CaptureFailure> {
         let chunk = self.script.chunk.clamp(1, sink.max_write_bytes());
-        counters.data_connections = 1;
+        self.authority.admit_data_connection()?;
+        self.log(FakeEvent::DataConnection);
+        if self.script.extra_data_connection {
+            // A retry on a new data connection: the authority refuses it.
+            self.authority.admit_data_connection()?;
+            self.log(FakeEvent::DataConnection);
+        }
         counters.requests += 1;
         let mut offset = 0u64;
         loop {
@@ -670,26 +791,26 @@ impl FakeCapture {
             self.change_if_due(offset);
         }
     }
-}
 
-impl CaptureOperation for FakeCapture {
-    async fn run(
+    async fn transfer(
         &mut self,
         admission: CaptureAdmission,
     ) -> Result<CaptureTransferred, CaptureFailure> {
+        // A stop first: a stopped capture never debits its attempt.
+        self.check_stop()?;
         if !self.script.skip_attempt {
             self.authority.admit_connection_attempt()?;
             self.log(FakeEvent::Attempted);
         }
-        self.check_stop()?;
         if let Some(failure) = self.script.connect_failure {
             return Err(failure);
         }
         self.log(FakeEvent::Connected);
-        let before = self.observe();
-        self.log(FakeEvent::Observed);
-        admission.check(&before)?;
-        let mut sink = admission.admit(&before)?;
+        let mut sink = match self.protocol {
+            CaptureProtocol::Sftp => self.admit_sftp(admission)?,
+            CaptureProtocol::Ftps => self.admit_ftps(admission)?,
+        };
+        let before = sink.admitted().clone();
         self.log(FakeEvent::Admitted(sink.expectation()));
         let mut counters = CaptureCounters::default();
         match self.protocol {
@@ -700,22 +821,35 @@ impl CaptureOperation for FakeCapture {
         if let Some(field) = before.first_difference(&after) {
             return Err(CaptureFailure::new(
                 CaptureFailureCode::SourceChanged,
-                super::CaptureDetail::Changed(field),
+                CaptureDetail::Changed(field),
             ));
         }
-        let mut checks = CaptureChecks::required(self.protocol);
-        if let Some(omitted) = self.script.omit_check {
-            checks = CaptureChecks::required(self.protocol)
-                .iter()
-                .filter(|check| *check != omitted)
-                .fold(CaptureChecks::default(), CaptureChecks::with);
-        }
+        let checks = CaptureChecks::required(self.protocol)
+            .iter()
+            .filter(|check| Some(*check) != self.script.omit_check)
+            .fold(CaptureChecks::default(), CaptureChecks::with);
         Ok(CaptureTransferred {
             sink,
             after,
             checks,
             counters,
         })
+    }
+}
+
+impl CaptureOperation for FakeCapture {
+    async fn run(
+        &mut self,
+        admission: CaptureAdmission,
+    ) -> Result<CaptureTransferred, CaptureFailure> {
+        let result = self.transfer(admission).await;
+        if let (Err(failure), Some(linger)) = (&result, self.script.linger_after_stop)
+            && failure.is_stop()
+        {
+            tokio::time::sleep(linger).await;
+        }
+        self.log(FakeEvent::RunReturned);
+        result
     }
 
     async fn finish(self, end: CaptureEnd) -> CaptureSettlement {
@@ -725,7 +859,7 @@ impl CaptureOperation for FakeCapture {
             .admit_cleanup(CleanupAction::CloseOwnedChannel)
         {
             let spent = WorkCost {
-                cleanup_calls: 1,
+                cleanup_calls: if self.script.overspend_cleanup { 2 } else { 1 },
                 cleanup_bytes: 64,
                 ..WorkCost::default()
             };
@@ -734,20 +868,20 @@ impl CaptureOperation for FakeCapture {
                 cost.cleanup_bytes += spent.cleanup_bytes;
             }
         }
-        if let Ok(ticket) = self.authority.admit_cleanup(CleanupAction::JoinOwnedTask) {
+        // With `drop_cleanup_ticket` the admitted ticket is lost: nobody can
+        // complete it any more.
+        if let Ok(ticket) = self.authority.admit_cleanup(CleanupAction::JoinOwnedTask)
+            && !self.script.drop_cleanup_ticket
+        {
             let _ = self.authority.complete_cleanup(ticket, WorkCost::default());
         }
-        self.log(FakeEvent::Finished {
-            completed: end == CaptureEnd::Completed,
-        });
+        self.log(FakeEvent::Finished(end));
         if self.script.quarantine {
             self.unexited.store(1, Ordering::SeqCst);
-            return CaptureSettlement {
-                resources: CaptureResources::Quarantined(Box::new(Unexited(Arc::clone(
-                    &self.unexited,
-                )))),
+            return CaptureSettlement::quarantined(
+                Box::new(Unexited(Arc::clone(&self.unexited))),
                 cost,
-            };
+            );
         }
         CaptureSettlement::released(cost)
     }

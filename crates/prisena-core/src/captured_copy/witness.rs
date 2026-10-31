@@ -8,15 +8,17 @@
 
 use std::fmt;
 
+use sha2::{Digest, Sha256};
+
 use crate::workspace_browser::wire::BrowserModifiedTime;
 
 use super::failure::{
     AdmissionRefusal, AuthorityRefusal, CaptureDetail, CaptureFailure, CaptureFailureCode,
-    ObservedField,
+    ObservedField, RequestRefusal,
 };
 use super::sink::{CapturedContent, LengthExpectation};
 use super::transport::{CaptureAuthority, CaptureTransferred, unix_ms};
-use super::{CaptureProtocol, CaptureRequest, CaptureTarget, MAX_CAPTURE_UNIQUE_BYTES};
+use super::{CaptureProtocol, CaptureRequest, CaptureTarget};
 
 /// What the server reported the name or handle to be (ADR-0242 item 4).
 /// Only `RegularFile` is admitted; anything else is refused before `OPEN` or
@@ -51,15 +53,16 @@ pub(crate) struct ObservedSize {
 }
 
 /// An FTP `unique` fact (ADR-0242 item 4): compared only within one control
-/// connection (RFC 3659 §7.5.2), never published, logged or shown. It is an
-/// object identity, so only its equality is observable. Invariant: 1 to
-/// `MAX_CAPTURE_UNIQUE_BYTES` bytes, measured before it is copied.
-#[derive(Clone, Eq, PartialEq, Hash)]
-pub(crate) struct ObservedUnique(Vec<u8>);
+/// connection (RFC 3659 §7.5.2), never published, logged or shown. Only its
+/// SHA-256 is kept, so a value of any length is still compared and never
+/// mistaken for one the server did not offer; only equality is observable.
+#[derive(Clone, Copy, Eq, PartialEq, Hash)]
+pub(crate) struct ObservedUnique([u8; 32]);
 
 impl ObservedUnique {
-    pub(crate) fn new(value: &[u8]) -> Option<Self> {
-        (!value.is_empty() && value.len() <= MAX_CAPTURE_UNIQUE_BYTES).then(|| Self(value.to_vec()))
+    /// The fact as offered, of any length (an empty value included).
+    pub(crate) fn new(value: &[u8]) -> Self {
+        Self(Sha256::digest(value).into())
     }
 }
 
@@ -69,10 +72,10 @@ impl fmt::Debug for ObservedUnique {
     }
 }
 
-/// One observation of the target (ADR-0242 item 4): an SFTP `LSTAT`/`FSTAT`
-/// or an FTPS `MLST` (plus `SIZE`). The transport fills it from what the
-/// server said; the kernel admits it before any data byte and compares the
-/// final observation with it.
+/// One observation of the target (ADR-0242 item 4): an SFTP `LSTAT` or
+/// `FSTAT`, or an FTPS `MLST` (plus `SIZE`). The transport fills it from
+/// what the server said; the kernel checks it, admits it before any data
+/// byte and compares every later observation with it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CaptureObservation {
     pub kind: ObservedKind,
@@ -157,19 +160,28 @@ pub(crate) struct ObservedFacts {
     pub modified: Option<BrowserModifiedTime>,
 }
 
-/// One protocol check of ADR-0242 item 4 that a transport claims to have
-/// passed. `CaptureChecks::required` names each protocol's set; a transfer
-/// claiming less is never sealed.
+/// One protocol check of ADR-0242 item 4. A transport claims the checks it
+/// passed; `CaptureChecks::required` names each protocol's set, and a
+/// transfer claiming less is never sealed. Where the kernel can see a check
+/// it verifies it too: `HandleBefore` (the admitted observation was compared
+/// with a checked one), `PeriodicHandle` (one revalidation per interval).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(crate) enum CaptureCheck {
     /// SFTP `LSTAT` / FTPS `MLST` before any data: a regular file with a size
     /// and a modified time.
     NameBefore,
     /// SFTP `OPEN(READ)` then `FSTAT`: the handle reports the name's size and
-    /// mtime.
+    /// mtime (`CaptureAdmission::check` with the `LSTAT` observation, then
+    /// `admit` with the `FSTAT` observation).
     HandleBefore,
+    /// SFTP: an `FSTAT` revalidated the handle after every
+    /// `revalidation_bytes` (`CaptureSink::revalidate`).
+    PeriodicHandle,
     /// FTPS `TYPE I` answered 200 before `MLST` and `SIZE`.
     BinaryType,
+    /// FTPS: `SIZE` was asked whenever FEAT offered it; only without it does
+    /// the length rest on the stream end.
+    SizeWhenOffered,
     /// FTPS: the one EPSV data connection resumed the control session and
     /// presented the pinned certificate.
     PinnedDataChannel,
@@ -186,10 +198,12 @@ pub(crate) enum CaptureCheck {
 }
 
 impl CaptureCheck {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::NameBefore,
         Self::HandleBefore,
+        Self::PeriodicHandle,
         Self::BinaryType,
+        Self::SizeWhenOffered,
         Self::PinnedDataChannel,
         Self::EndOfFileAtSize,
         Self::AuthenticatedStreamEnd,
@@ -215,6 +229,7 @@ impl CaptureChecks {
             CaptureProtocol::Sftp => &[
                 CaptureCheck::NameBefore,
                 CaptureCheck::HandleBefore,
+                CaptureCheck::PeriodicHandle,
                 CaptureCheck::EndOfFileAtSize,
                 CaptureCheck::HandleAfter,
                 CaptureCheck::HandleClosed,
@@ -223,6 +238,7 @@ impl CaptureChecks {
             CaptureProtocol::Ftps => &[
                 CaptureCheck::BinaryType,
                 CaptureCheck::NameBefore,
+                CaptureCheck::SizeWhenOffered,
                 CaptureCheck::PinnedDataChannel,
                 CaptureCheck::AuthenticatedStreamEnd,
                 CaptureCheck::NameAfter,
@@ -263,17 +279,15 @@ impl fmt::Debug for CaptureChecks {
     }
 }
 
-/// Counters a transport reports (ADR-0242 item 4's "counters").
+/// Counters the transport reports (ADR-0242 item 4's "counters"). What the
+/// kernel can count itself, revalidations and data connections, it counts
+/// and the witness carries separately.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub(crate) struct CaptureCounters {
     /// Protocol requests or commands sent for the transfer.
     pub requests: u64,
     /// SFTP short `READ` replies whose remainder was requested again.
     pub short_reads: u64,
-    /// SFTP `FSTAT`s during the transfer (one every 64 MiB).
-    pub revalidations: u64,
-    /// Data connections opened: exactly `CaptureProtocol::data_connections`.
-    pub data_connections: u32,
 }
 
 /// What the copy's length rests on (ADR-0242 item 4).
@@ -294,7 +308,7 @@ pub(crate) enum UniqueCheck {
 }
 
 /// Whether the Explorer row's size and modified time equal the admitted
-/// observation's (research §6.3).
+/// observation's (research §6.3). A row without either fact is not listed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(crate) enum ListingComparison {
     NotListed,
@@ -308,9 +322,11 @@ pub(crate) enum ListingComparison {
 /// basis and content SHA-256, capture times, checks and counters.
 ///
 /// Invariants (only `seal` constructs one):
-/// - exactly one connection attempt was debited;
-/// - every check of the protocol's required set was claimed, and the
-///   protocol's data connections were exactly opened;
+/// - exactly one connection attempt was debited, and the protocol's data
+///   connections were exactly admitted (`data_connections`);
+/// - every check of the protocol's required set was claimed, and the kernel
+///   saw the ones it can: the admission compared two observations (SFTP) and
+///   one revalidation followed every interval (SFTP, `revalidations`);
 /// - the final observation equals the admitted one in kind, size, modified
 ///   time and (when offered before) `unique`;
 /// - `length` and `sha256` are those of every byte the sink accepted, in
@@ -335,6 +351,8 @@ pub(crate) struct CaptureWitness {
     finished_at_unix_ms: u64,
     checks: CaptureChecks,
     counters: CaptureCounters,
+    revalidations: u64,
+    data_connections: u32,
     listing: ListingComparison,
 }
 
@@ -394,8 +412,19 @@ impl CaptureWitness {
         self.checks
     }
 
+    /// The transport's own counters.
     pub(crate) fn counters(&self) -> CaptureCounters {
         self.counters
+    }
+
+    /// Mid-transfer revalidations the kernel saw.
+    pub(crate) fn revalidations(&self) -> u64 {
+        self.revalidations
+    }
+
+    /// Data connections the kernel admitted.
+    pub(crate) fn data_connections(&self) -> u32 {
+        self.data_connections
     }
 
     pub(crate) fn listing(&self) -> ListingComparison {
@@ -412,10 +441,11 @@ pub(crate) struct CapturedCopy {
     pub witness: CaptureWitness,
 }
 
-/// Seals a completed transfer (items 4 and 5). Refuses a transfer without
-/// its connection attempt, a missing required check, a wrong number of data
-/// connections, a final observation that differs from the admitted one, or
-/// an incomplete sink. A refusal drops the sink, which frees the copy.
+/// Seals a completed transfer (items 4 and 5). Refuses a sink or authority
+/// of another capture, a transfer without its connection attempt, a missing
+/// required check (claimed or kernel-seen), data connections other than the
+/// protocol's, a final observation that differs from the admitted one, or an
+/// incomplete sink. A refusal drops the sink, which frees the copy.
 pub(super) async fn seal(
     request: &CaptureRequest,
     transferred: CaptureTransferred,
@@ -429,34 +459,50 @@ pub(super) async fn seal(
         counters,
     } = transferred;
     let protocol = request.protocol();
+    let refuse = |code, detail| Err(CaptureFailure::new(code, detail));
+    if sink.capture() != request.id() || authority.capture() != request.id() {
+        return refuse(
+            CaptureFailureCode::Protocol,
+            CaptureDetail::Request(RequestRefusal::Mismatch),
+        );
+    }
     if !authority.attempt_debited() {
-        return Err(CaptureFailure::new(
+        return refuse(
             CaptureFailureCode::Protocol,
             CaptureDetail::Authority(AuthorityRefusal::AttemptMissing),
-        ));
+        );
     }
     if let Some(missing) = checks.first_missing(CaptureChecks::required(protocol)) {
-        return Err(CaptureFailure::new(
+        return refuse(
             CaptureFailureCode::Protocol,
             CaptureDetail::MissingCheck(missing),
-        ));
+        );
     }
-    if counters.data_connections != protocol.data_connections() {
-        return Err(CaptureFailure::new(
+    if protocol == CaptureProtocol::Sftp && !sink.compared() {
+        return refuse(
             CaptureFailureCode::Protocol,
-            CaptureDetail::DataConnections,
-        ));
+            CaptureDetail::MissingCheck(CaptureCheck::HandleBefore),
+        );
+    }
+    let data_connections = authority.data_connections();
+    if data_connections != protocol.data_connections() {
+        return refuse(CaptureFailureCode::Protocol, CaptureDetail::DataConnections);
     }
     let before = sink.admitted().clone();
     if let Some(field) = before.first_difference(&after) {
-        return Err(CaptureFailure::new(
+        return refuse(
             CaptureFailureCode::SourceChanged,
             CaptureDetail::Changed(field),
-        ));
+        );
     }
+    let revalidations = sink.revalidations();
     let content = sink.seal().await?;
     let listing = match request.listed() {
-        None => ListingComparison::NotListed,
+        None
+        | Some(super::ListedFacts {
+            size: None,
+            modified: None,
+        }) => ListingComparison::NotListed,
         Some(listed) => {
             let size_matches = listed
                 .size
@@ -490,6 +536,8 @@ pub(super) async fn seal(
         finished_at_unix_ms: unix_ms(),
         checks,
         counters,
+        revalidations,
+        data_connections,
         listing,
     };
     Ok(CapturedCopy { content, witness })

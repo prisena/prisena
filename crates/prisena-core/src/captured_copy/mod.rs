@@ -11,33 +11,43 @@
 //! operation, never a `NamespaceWork`, and the Host moves and hashes the
 //! bytes without parsing them (item 2). One capture runs as follows.
 //!
-//! 1. `CaptureRequest` freezes the retained capture authority: Connection,
-//!    Revision, Binding and trust epoch, Mount, target path, protocol and
-//!    limits (items 1, 3 and 7). A request without a confirmed pin is refused.
+//! 1. The caller (WP12f) holds the capture's concurrency reservation and one
+//!    of the Binding's operation permits, then builds the `CaptureRequest`
+//!    that freezes the retained capture authority (Connection, Revision,
+//!    Binding and trust epoch, Mount, target, protocol, limits; items 1, 3
+//!    and 7), and derives the `CaptureAuthority` and `CaptureAdmission` from
+//!    it. A request without a confirmed pin is refused.
 //! 2. `CaptureTransport::prepare` admits the request locally and takes the
 //!    original Binding's material once. It does no network I/O (item 3).
-//! 3. `CaptureOperation::run` debits the capture's one foreground connection
-//!    attempt (`CaptureAuthority::admit_connection_attempt`), connects with
-//!    the confirmed pin and observes the file. Its observation is admitted
-//!    (`CaptureAdmission::admit`) before any data byte is read. Every byte
-//!    then goes through the `CaptureSink`, and the file is observed again
-//!    (items 3, 4 and 7).
+//! 3. Unless a stop arrived meanwhile, `CaptureOperation::run` debits the
+//!    capture's one foreground connection attempt, connects with the
+//!    confirmed pin and observes the file. Its observation is admitted before
+//!    any data byte is read; every byte then goes through the `CaptureSink`,
+//!    the SFTP handle is revalidated once per interval, and the file is
+//!    observed again (items 3, 4 and 7).
 //! 4. `CaptureOperation::finish` settles the connection under cleanup
-//!    tickets. Work that has not exited stays paid (item 8).
+//!    tickets, within one grace period after the run ended. Work that has not
+//!    exited, an overrun or an unfinished ticket stays paid (item 8).
 //! 5. `capture` seals a completed transfer into a `CapturedCopy`: the content
 //!    and its non-secret `CaptureWitness`. The copy's `sha256:<hex>` is the
 //!    Session's Revision (items 4 and 5). A stop refuses a late completion.
+//!
+//! The wall bounds prepare and run alike. A stop takes effect locally at
+//! once: no attempt or data connection is admitted and no byte accepted
+//! after it.
 //!
 //! WP12a0 freezes these seams for the SFTP (WP12b) and FTPS (WP12c)
 //! transports. `tests_support` provides an in-memory fake transport and a
 //! harness for their tests. The rest of WP12a is not implemented here yet:
 //! the owner-only copy store, the process quota and free-space floor, the
-//! capture runtime and write queue, the scheduler memory account and the
-//! attempt seam. Until then a sink keeps its bytes in memory, only tests
-//! construct one, and nothing outside tests calls this module.
+//! capture runtime and write queue, the scheduler memory account, the attempt
+//! seam and the `policy.rs` values. Until then a sink keeps its bytes in
+//! memory, only tests construct one, and nothing outside tests calls this
+//! module.
 
-// WP12a0 freezes the seam before its first non-test caller (WP12f).
-#![allow(dead_code)]
+// WP12a0 freezes the seam before its first non-test caller (WP12f removes
+// this allowance); test builds still report dead code.
+#![cfg_attr(not(test), allow(dead_code))]
 
 mod failure;
 mod sink;
@@ -59,8 +69,8 @@ use crate::workspace_browser::wire::BrowserModifiedTime;
 #[allow(unused_imports)]
 pub(crate) use self::{
     failure::{
-        AdmissionRefusal, AuthorityRefusal, CaptureDetail, CaptureFailure, CaptureFailureCode,
-        ObservedField, RequestRefusal, SinkRefusal,
+        AdmissionRefusal, AuthorityRefusal, CAPTURE_FAILURE_SUBJECT, CaptureDetail, CaptureFailure,
+        CaptureFailureCode, ObservedField, RequestRefusal, SinkRefusal,
     },
     sink::{
         CaptureAdmission, CaptureProgress, CaptureProgressReport, CaptureSink, CapturedContent,
@@ -68,7 +78,7 @@ pub(crate) use self::{
     },
     transport::{
         CaptureAuthority, CaptureControl, CaptureEnd, CaptureOperation, CaptureOutcome,
-        CaptureResources, CaptureSettlement, CaptureTransferred, CaptureTransport,
+        CaptureResources, CaptureSettlement, CaptureTransferred, CaptureTransport, CleanupFaults,
         ConnectionAttempts, capture,
     },
     witness::{
@@ -84,8 +94,8 @@ pub(crate) mod tests_support {
     #[allow(unused_imports)]
     pub(crate) use super::fake::{
         CountedAttempts, FakeCapture, FakeChange, FakeEvent, FakeRemote, FakeScript, FakeSize,
-        FakeStop, FakeTransport, Harness, RecordedProgress, test_binding, test_clock, test_limits,
-        test_request,
+        FakeStop, FakeTransport, Harness, ManualClock, RecordedProgress, test_binding, test_clock,
+        test_limits, test_request,
     };
 }
 
@@ -102,9 +112,6 @@ pub(crate) const MAX_CAPTURE_ID_BYTES: usize = 256;
 /// Largest endpoint display a request and its witness keep
 /// (`sftp://host:port` or `ftps://host:port`).
 pub(crate) const MAX_CAPTURE_ENDPOINT_BYTES: usize = 512;
-
-/// Largest FTP `unique` fact kept for comparison (the FTPS Driver's bound).
-pub(crate) const MAX_CAPTURE_UNIQUE_BYTES: usize = 128;
 
 /// The two protocols with a qualified captured-copy profile (ADR-0242 item 1:
 /// `sftp-captured-copy-v1` and `ftps-captured-copy-v1`). No other source has
@@ -125,8 +132,9 @@ impl CaptureProtocol {
         }
     }
 
-    /// Data connections one successful capture opens (ADR-0242 item 7): an
-    /// SFTP capture reads over its one SSH channel; FTPS opens exactly one.
+    /// Data connections one capture may open, and a successful one opens
+    /// (ADR-0242 item 7): SFTP reads over its one SSH channel; FTPS opens
+    /// exactly one, admitted through `CaptureAuthority::admit_data_connection`.
     pub(crate) const fn data_connections(self) -> u32 {
         match self {
             Self::Sftp => 0,
@@ -223,34 +231,55 @@ fn components_ok(path: &[u8]) -> bool {
 
 /// Per-capture bounds (ADR-0242 item 7). There are deliberately no defaults:
 /// the D8 proposals (512 MiB per copy, a 10-minute wall, 8 MiB of paid
-/// memory) arrive with the `captured_copy` section of `policy.rs` in the rest
-/// of WP12a, adopted under the owner's 2026-10-31 delegation and revisable by
-/// WP-P measurement. The process quota, concurrency and free-space floor are
-/// the copy store's bounds, not one capture's.
+/// memory, an `FSTAT` every 64 MiB) arrive with the `captured_copy` section
+/// of `policy.rs` in the rest of WP12a, adopted under the owner's 2026-10-31
+/// delegation and revisable by WP-P measurement. The process quota,
+/// concurrency and free-space floor are the copy store's bounds, not one
+/// capture's. Per-step and inactivity timeouts (the existing 60 s transport
+/// limit included) stay each transport's own structural limits.
 ///
-/// Invariants (`validate`): every bound is positive; one out-of-order chunk
-/// of `max_write_bytes` fits the reorder budget with its overhead; the
-/// reorder budget and one write fit the paid memory.
+/// Invariants (`validate`):
+/// - every bound is positive, and `connect` fits the wall;
+/// - one out-of-order chunk of `max_write_bytes` fits the reorder budget
+///   with its overhead;
+/// - the paid memory leaves the transport at least one write's worth beside
+///   the reorder budget and one queued write;
+/// - `revalidation_bytes` exceeds `reorder_bytes + max_write_bytes`, the most
+///   one write can advance the contiguous end, so a transport that
+///   revalidates right after each boundary always lands in its window.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct CaptureLimits {
     /// The most bytes one copy holds. An exact size above it is refused
     /// before any data byte; a stream that passes it fails (`captureTooLarge`).
     pub max_bytes: u64,
-    /// The whole capture's wall, from its authority's creation (after its
-    /// concurrency reservation). At the wall the kernel requests a stop.
+    /// The whole capture's wall, from its authority's creation (after the
+    /// caller's concurrency reservation). It bounds `prepare` and `run`; at
+    /// the wall the kernel requests a stop.
     pub wall: Duration,
+    /// The bound on the capture's one connection: DNS, TCP, the TLS or SSH
+    /// handshake and authentication. Transports clamp it to their own
+    /// structural bound.
+    pub connect: Duration,
+    /// Network input the connection may read while it is established
+    /// (version exchange, key exchange, certificates, authentication).
+    /// Transports clamp it to their own structural bound.
+    pub handshake_input_bytes: u64,
     /// The largest single sink write: one SFTP `DATA` payload or one FTPS
     /// read, and the bounded `pwrite` size.
     pub max_write_bytes: u64,
     /// Out-of-order bytes the sink may hold, charged with
-    /// `PENDING_CHUNK_OVERHEAD_BYTES` per chunk. A transport issues reads only
-    /// below `CaptureSink::window_end`.
+    /// `PENDING_CHUNK_OVERHEAD_BYTES` per chunk. A transport issues data
+    /// requests only below `CaptureSink::window_end`.
     pub reorder_bytes: u64,
     /// The paid memory of one capture: the transport's in-flight window, the
     /// sink's reorder budget and its write queue together.
     pub memory_bytes: u64,
-    /// The cleanup allowance after the wall: messages, bytes, task joins and
-    /// grace (ADR-0242 item 8).
+    /// The SFTP revalidation interval: after each multiple of it inside the
+    /// file the handle's `FSTAT` must be revalidated (ADR-0242 item 4: every
+    /// 64 MiB). FTPS ignores it.
+    pub revalidation_bytes: u64,
+    /// The cleanup allowance: messages, bytes, task joins, and the grace that
+    /// follows the end of the run (ADR-0242 item 8).
     pub cleanup: CleanupLimits,
 }
 
@@ -258,24 +287,31 @@ impl CaptureLimits {
     pub(crate) fn validate(&self) -> Result<(), CaptureFailure> {
         let coherent = self.max_bytes > 0
             && !self.wall.is_zero()
+            && !self.connect.is_zero()
+            && self.connect <= self.wall
+            && self.handshake_input_bytes > 0
             && self.max_write_bytes > 0
             && self.reorder_bytes
                 >= self
                     .max_write_bytes
                     .saturating_add(PENDING_CHUNK_OVERHEAD_BYTES)
-            && self.memory_bytes >= self.reorder_bytes.saturating_add(self.max_write_bytes);
+            && self.memory_bytes >= self.reorder_bytes.saturating_add(self.max_write_bytes)
+            && self.transport_memory_bytes() >= self.max_write_bytes
+            && self.revalidation_bytes > self.reorder_bytes.saturating_add(self.max_write_bytes);
         if coherent {
             Ok(())
         } else {
+            // An incoherent policy is an internal fault, not the user's path.
             Err(CaptureFailure::request(
-                CaptureFailureCode::UnsupportedPath,
+                CaptureFailureCode::Protocol,
                 RequestRefusal::Limits,
             ))
         }
     }
 
     /// What the transport's own in-flight window may hold within the paid
-    /// memory, beside the sink's reorder budget and one queued write.
+    /// memory, beside the sink's reorder budget and one queued write. Valid
+    /// limits leave at least `max_write_bytes`.
     pub(crate) fn transport_memory_bytes(&self) -> u64 {
         self.memory_bytes
             .saturating_sub(self.reorder_bytes)
@@ -285,7 +321,8 @@ impl CaptureLimits {
 
 /// What the Explorer row showed when the user chose Open Copy (ADR-0242 item
 /// 4; research §6.3). Only compared with the admitted observation for the
-/// witness; it never admits or refuses anything.
+/// witness; it never admits or refuses anything. Without either fact it
+/// counts as not listed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ListedFacts {
     pub size: Option<u64>,
@@ -296,7 +333,9 @@ pub(crate) struct ListedFacts {
 /// 7): the original Binding (Connection, Revision, credential Binding,
 /// endpoint display, trust epoch), the Mount, the target and the limits.
 /// Correlation only: nothing here is a credential, pin or user name, and the
-/// registry still decides whether the Binding is current.
+/// registry still decides whether the Binding is current. The authority and
+/// admission of a capture are derived from its request, so the limits the
+/// user agreed to are the ones enforced.
 ///
 /// Invariants (`new`):
 /// - identifiers are non-empty, at most `MAX_CAPTURE_ID_BYTES` and free of
@@ -368,9 +407,15 @@ impl CaptureRequest {
         })
     }
 
-    /// The same retained authority under a new capture id (Copy Again).
-    pub(crate) fn renewed(&self, id: OperationId) -> Self {
-        Self { id, ..self.clone() }
+    /// The same retained authority under a new capture id (Copy Again). The
+    /// old Explorer row's facts do not carry over: `listed` is what the new
+    /// gesture saw, if anything.
+    pub(crate) fn renewed(&self, id: OperationId, listed: Option<ListedFacts>) -> Self {
+        Self {
+            id,
+            listed,
+            ..self.clone()
+        }
     }
 
     pub(crate) fn id(&self) -> OperationId {
