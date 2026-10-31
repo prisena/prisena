@@ -1202,6 +1202,13 @@ export type FtpsCertificateConfirmationOutcome = ({
  */
 export type FtpsCertificateObservationKind = ("firstContact" | "changed");
 /**
+ * Why an FTPS Mounted Root Check stopped before it listed the path: one closed reason per wording (WP11b review F4, F5, F9, P2-1).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FtpsCheckRefusalCause".
+ */
+export type FtpsCheckRefusalCause = ("certificateObserved" | "certificateAwaitingReview" | "certificateKeyNotProven" | "certificateUnusable" | "passwordUnavailable" | "vaultLocked" | "signInRefused" | "endpointUnavailable" | "attemptBudget" | "requestRate" | "capacity" | "protocolLimit" | "observationCapacity" | "timedOut" | "connectionChanged" | "requestRefused" | "other");
+/**
  * How the TLS session starts. Both protect credentials from the first byte that carries them; neither falls back to plaintext.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -1209,7 +1216,7 @@ export type FtpsCertificateObservationKind = ("firstContact" | "changed");
  */
 export type FtpsModeV1 = ("explicit" | "implicit");
 /**
- * What one FTPS Mounted Root Check observed: one bounded MLSD of the Mount path itself (its first batch), no file content. FTP cannot tell a file from a missing or forbidden path with MLSD (each answers 550), has no cross-connection object identity, and cannot prove an intermediate directory is not replaced later.
+ * What one FTPS Mounted Root Check observed: an MLST of the Mount path, then (for a directory) one bounded MLSD of its first batch; no file content. FTP answers 550 for a missing and a refused path alike, has no cross-connection object identity, and a string path cannot prove that an intermediate directory is not replaced later.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FtpsMountedRootCheckOutcome".
@@ -1217,10 +1224,28 @@ export type FtpsModeV1 = ("explicit" | "implicit");
 export type FtpsMountedRootCheckOutcome = ({
     readonly completeness: FtpsRootListingCompleteness;
     /**
-     * Names in the first batch (not shown, only counted).
+     * Names listed (not shown, only counted).
      */
     readonly entries: number;
     readonly kind: "directory";
+    /**
+     * Names Prisena cannot represent or lines it cannot read, omitted.
+     */
+    readonly omittedNames: number;
+    /**
+     * The server's completion reply said it truncated the listing.
+     */
+    readonly serverTruncated: boolean;
+} | {
+    readonly entryKind: BrowserEntryKind;
+    readonly kind: "notDirectory";
+} | {
+    /**
+     * Names received in completed batches before the failure.
+     */
+    readonly entries: number;
+    readonly issue: BrowserIssue;
+    readonly kind: "interrupted";
 } | {
     readonly issue: BrowserIssue;
     readonly kind: "indeterminate";
@@ -1229,6 +1254,7 @@ export type FtpsMountedRootCheckOutcome = ({
     readonly issue: BrowserIssue;
     readonly kind: "notQualified";
 } | {
+    readonly cause: FtpsCheckRefusalCause;
     readonly issue: BrowserIssue;
     readonly kind: "refused";
 });
@@ -1238,7 +1264,7 @@ export type FtpsMountedRootCheckOutcome = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FtpsQualificationFinding".
  */
-export type FtpsQualificationFinding = ("machineListingUnavailable" | "tlsRefused" | "dataProtectionRefused");
+export type FtpsQualificationFinding = ("machineListingUnavailable" | "tlsRefused" | "dataProtectionRefused" | "dataCertificateMismatch");
 /**
  * How much of the Mount's listing an FTPS Mounted Root Check saw. Never more than what the server reported (FTP has no qualified completeness).
  *

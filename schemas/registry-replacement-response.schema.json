@@ -380,6 +380,7 @@
         "issuer": {
           "maxLength": 527,
           "minLength": 1,
+          "pattern": "^[!-~]+(?: [!-~]+)*$",
           "type": "string"
         },
         "notAfter": {
@@ -393,12 +394,14 @@
         "subject": {
           "maxLength": 527,
           "minLength": 1,
+          "pattern": "^[!-~]+(?: [!-~]+)*$",
           "type": "string"
         },
         "subjectAlternativeNames": {
           "items": {
             "maxLength": 315,
             "minLength": 1,
+            "pattern": "^[!-~]+(?: [!-~]+)*$",
             "type": "string"
           },
           "maxItems": 16,
