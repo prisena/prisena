@@ -191,7 +191,7 @@ export type BrowserProjectionMode = ("residentWindow" | "quotaIndex");
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "BrowserQualificationReason".
  */
-export type BrowserQualificationReason = ("machineListingUnavailable" | "directoryBucketNotQualified" | "rsaHostKeyNotQualified" | "compatibleEndpointConsistencyUnknown" | "tlsListingNotQualified");
+export type BrowserQualificationReason = ("machineListingUnavailable" | "directoryBucketNotQualified" | "rsaHostKeyNotQualified" | "compatibleEndpointConsistencyUnknown" | "tlsListingNotQualified" | "localNetworkVolumePolling" | "localWatchUnavailablePolling");
 export type BrowserQualificationState = ("supported" | "unknown" | "unsupported" | "notQualified" | "disallowed");
 export type BrowserRangeSelection = ({
     readonly anchor: BrowserProjectionAnchor;

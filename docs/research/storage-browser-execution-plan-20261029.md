@@ -70,6 +70,17 @@
 - 协议层不采用 rclone。执行中途评估过以 rclone 替代协议 Driver；owner 决定继续自研 Local、S3、HDFS、SFTP、FTPS 的 Driver，理由是 Prisena 定位为存储工具，各协议的交互细节（SFTP 主机密钥、FTPS 证书与服务端截断、S3 兼容端点差异、HDFS Kerberos/保护）需要如实展示。WP10b/WP11b 的连接与信任 UI 展示各协议的具体事实，不做通用表单（[#912](https://github.com/prisena/prisena/issues/912)）。
 - D8 的首版提议值随 CR-1（[ADR-0238](../decisions/0238-revise-storage-browser-contract-v2.md#d8-proposed-runnable-browserpolicy-v1)）提交，状态仍为“提议值，待 owner 复核”；owner 授权评审修复轮通过全量检查后直接合并，不等数值预审。
 
+**2026-10-31 补充**：
+- Codex 用量已用完，之后的实现与修复轮改由 Claude 子代理执行；评审与合并流程不变。
+- **Local 首屏与 watcher 启动（协调者裁定，WP8）。** 完整设计第 8 节“先启动 watcher，再扫描”的不变量只约束**跟踪基线**，不约束首屏。原因：沙箱外测得 `FSEventStreamStart` 是与 fseventsd 的同步 IPC，单次 0.2–1 s，并行负载下可达 2 s。WP8 把它放在首次扫描之前，使新路径 Local 首屏从 WP7 的 7 ms 变成约 200 ms 至 1 s 以上。现在的做法：
+  - 首次扫描立即进行，结果作为普通观察发布；
+  - watcher 与首次扫描并行启动；
+  - `FSEventStreamStart` 返回 true 之后，以 `CheckpointExpired` 标记已观察子树，由有界的后续 Pass 取得 watcher 启动之后的基线；
+  - 在此之前，状态显示 CatchingUp，不声称跟踪；
+  - 启动失败与网卷沿用 CR-3。
+
+  测量与测试记录在 `docs/ARCHITECTURE.md` 的 WP8 子节。
+
 ## 3. 并行模型
 
 ### 3.1 波次

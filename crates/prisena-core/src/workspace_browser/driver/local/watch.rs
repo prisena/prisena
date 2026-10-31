@@ -111,11 +111,37 @@ struct Shared {
     stop: LocalStop,
     queue: Mutex<Queue>,
     notify: Notify,
+    application_wake: Mutex<Option<Arc<Notify>>>,
 }
 
 #[derive(Clone)]
 pub(crate) struct LocalHintControl {
     shared: Arc<Shared>,
+}
+
+impl LocalHintControl {
+    #[cfg(test)]
+    pub(super) fn running(&self) -> bool {
+        self.shared.stop.reason().is_none()
+    }
+    pub(super) fn shared_operation(&self) -> OperationId {
+        self.shared.stop.operation
+    }
+    pub(super) fn wake_application(&self, wake: Arc<Notify>) {
+        *self
+            .shared
+            .application_wake
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(wake);
+    }
+
+    pub(super) fn invalidate(&self, reason: InvalidationReason) {
+        coalesce(
+            &mut self.shared.queue.lock().unwrap_or_else(|p| p.into_inner()),
+            reason,
+        );
+        self.shared.notify.notify_one();
+    }
 }
 
 impl StopHandle for LocalHintControl {
@@ -347,7 +373,9 @@ unsafe extern "C" fn callback(
                     continue;
                 }
                 let reason = event_reason(flags, id, queue.event);
-                if flags & IDS_WRAPPED != 0 {
+                if flags & IDS_WRAPPED != 0
+                    || (reason == InvalidationReason::CheckpointExpired && id != 0)
+                {
                     queue.event = id;
                 } else if id != 0 {
                     queue.event = queue.event.max(id);
@@ -372,7 +400,9 @@ unsafe extern "C" fn callback(
                     continue;
                 }
                 let reason = event_reason(flags, id, queue.event);
-                if flags & IDS_WRAPPED != 0 {
+                if flags & IDS_WRAPPED != 0
+                    || (reason == InvalidationReason::CheckpointExpired && id != 0)
+                {
                     queue.event = id;
                 } else if id != 0 {
                     queue.event = queue.event.max(id);
@@ -442,6 +472,14 @@ unsafe extern "C" fn callback(
         coalesce(&mut queue, InvalidationReason::Overflow);
     }
     context.shared.notify.notify_one();
+    if let Some(wake) = &*context
+        .shared
+        .application_wake
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+    {
+        wake.notify_one();
+    }
 }
 
 unsafe fn bounded_path<'a>(path: *const u8, max: usize) -> Option<&'a [u8]> {
@@ -518,6 +556,7 @@ impl ChangeHintSource for LocalDriver {
             shared: Arc::new(Shared {
                 stop: self.new_stop_handle(watch),
                 notify: Notify::new(),
+                application_wake: Mutex::new(None),
                 queue: Mutex::new(Queue {
                     hints: VecDeque::new(),
                     bytes: 0,
@@ -537,6 +576,34 @@ impl ChangeHintSource for LocalDriver {
         request: ChangeHintRequest,
         control: LocalHintControl,
     ) -> PreparationResult<LocalHintSubscription> {
+        self.admit_hints(request, control)?.start().await
+    }
+}
+
+/// An admitted watch: every Driver check, LocalBudget reservation and the
+/// single-watch claim are already paid. It owns everything Stream::start
+/// needs, so the blocking fseventsd IPC can run beside the first enumeration.
+pub(crate) struct LocalHintStartup {
+    context: CallbackContext,
+    directory: Arc<BoundDirectory>,
+    payment: Arc<Payment>,
+    active: ActiveWatch,
+    latency: std::time::Duration,
+    clock: Arc<dyn BrowserClock>,
+    budget: Arc<LocalBudget>,
+    control: LocalHintControl,
+    request: ChangeHintRequest,
+    incarnation: u64,
+}
+
+impl LocalDriver {
+    /// Synchronous admission under the caller's paid prepare: `subscribe` is
+    /// exactly this followed by [`LocalHintStartup::start`].
+    pub(super) fn admit_hints(
+        &self,
+        request: ChangeHintRequest,
+        control: LocalHintControl,
+    ) -> PreparationResult<LocalHintStartup> {
         let attempt = (|| {
             control.shared.stop.check()?;
             let (binding, bounds) = match &request.scope {
@@ -641,14 +708,43 @@ impl ChangeHintSource for LocalDriver {
                 ));
             }
         };
-        let context = CallbackContext {
-            shared: Arc::clone(&control.shared),
-            root,
-            bounds,
-        };
+        Ok(LocalHintStartup {
+            context: CallbackContext {
+                shared: Arc::clone(&control.shared),
+                root,
+                bounds,
+            },
+            directory,
+            payment,
+            active,
+            latency: self.limits.watch_latency,
+            clock: Arc::clone(&self.clock),
+            budget: Arc::clone(&self.budget),
+            control,
+            request,
+            incarnation,
+        })
+    }
+}
+
+impl LocalHintStartup {
+    /// FSEventStreamStart on a blocking worker, then the same stop and
+    /// startup-deadline fences; every refusal clears the funded queue.
+    pub(super) async fn start(self) -> PreparationResult<LocalHintSubscription> {
+        let Self {
+            context,
+            directory,
+            payment,
+            active,
+            latency,
+            clock,
+            budget,
+            control,
+            request,
+            incarnation,
+        } = self;
         let stream_payment = Arc::clone(&payment);
         let checked = Arc::clone(&directory);
-        let latency = self.limits.watch_latency;
         let stream_result = tokio::task::spawn_blocking(move || {
             checked.validate()?;
             let stream = Stream::start(context, stream_payment, active, latency)?;
@@ -666,7 +762,7 @@ impl ChangeHintSource for LocalDriver {
             }
         };
         if let Err(error) = control.shared.stop.check().and_then(|()| {
-            if self.clock.now() >= request.startup_deadline {
+            if clock.now() >= request.startup_deadline {
                 Err(fail(BrowserErrorCode::OperationExpired))
             } else {
                 Ok(())
@@ -682,7 +778,7 @@ impl ChangeHintSource for LocalDriver {
             request,
             incarnation,
             directory,
-            budget: Arc::clone(&self.budget),
+            budget,
             payment,
             pending_completion: None,
         })
@@ -941,6 +1037,7 @@ mod tests {
                 reason: Arc::new(AtomicU8::new(0)),
             },
             notify: Notify::new(),
+            application_wake: Mutex::new(None),
             queue: Mutex::new(Queue {
                 hints: VecDeque::new(),
                 bytes: 0,
@@ -1081,5 +1178,30 @@ mod tests {
         assert_eq!(queue.event, 2);
         assert_eq!(queue.root_dirty, None);
         assert_eq!(queue.hints[0].relative, b"b");
+    }
+
+    #[test]
+    fn fake_checkpoint_rollback_and_wake_keep_one_gap_without_stale_high_water() {
+        let (context, shared) = context(b"/test");
+        context.emit(b"/test/a", 0, 99);
+        context.emit(b"/test/b", 0, 2);
+        let control = LocalHintControl {
+            shared: shared.clone(),
+        };
+        control.invalidate(InvalidationReason::Wake);
+        {
+            let mut queue = shared.queue.lock().unwrap();
+            assert_eq!(queue.event, 2);
+            assert_eq!(
+                queue.root_dirty,
+                Some(InvalidationReason::CheckpointExpired)
+            );
+            assert!(queue.hints.is_empty());
+            queue.root_dirty = None;
+        }
+        context.emit(b"/test/c", 0, 3);
+        let queue = shared.queue.lock().unwrap();
+        assert_eq!(queue.event, 3);
+        assert_eq!(queue.hints[0].reason, InvalidationReason::Changed);
     }
 }

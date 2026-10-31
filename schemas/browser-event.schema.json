@@ -1026,7 +1026,9 @@
         "directoryBucketNotQualified",
         "rsaHostKeyNotQualified",
         "compatibleEndpointConsistencyUnknown",
-        "tlsListingNotQualified"
+        "tlsListingNotQualified",
+        "localNetworkVolumePolling",
+        "localWatchUnavailablePolling"
       ],
       "type": "string"
     },

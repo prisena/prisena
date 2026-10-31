@@ -24,6 +24,15 @@ pub(crate) struct LocalContinuation {
     omissions: OmissionCounts,
 }
 
+#[cfg(test)]
+impl LocalContinuation {
+    /// Does not keep the payment or stream alive: zero means the final owner
+    /// dropped the real PaidStream, whose descriptor closes before its debit.
+    pub(crate) fn test_stream_payment(&self) -> Box<dyn RetainedOwnership> {
+        Box::new(budget::PaymentWatch(Arc::downgrade(&self.stream._payment)))
+    }
+}
+
 pub(crate) struct LocalOperation {
     idle_deadline: Option<Tick>,
     state: Option<State>,

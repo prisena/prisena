@@ -6,6 +6,31 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Enable bounded Local auto calibration only on the opt-in Storage Browser
+  path: lazy FSEvents startup beside the first scan, a paid single-slot handoff,
+  observed-interest routing, RootChanged refusal, wake/gap invalidation and
+  budgeted fallback on network volumes or unavailable watchers. Legacy remains
+  default. The first window does not wait for `FSEventStreamStart`; admission
+  and stop/join stay in the paid prepare. In the test environment, Local's first
+  50 rows took 203–206 ms with Start before the scan and 5.7–10.3 ms with Start
+  beside it. Views stay CatchingUp, not Observed, until the started stream's
+  CheckpointExpired re-baseline completes; that one bounded follow-up finds
+  changes made between the first scan and Start.
+  Local D8 adds proposed 100 ms dirty follow-up and suspended-clock
+  noise tolerance, plus formula-funded watcher/map headroom (8 FD / 2 tasks),
+  pending owner review; these derive from the existing 100 ms pump, 50 ms
+  watcher setting and bounded queue/map capacities. Rust tests preserve 5,000
+  visible / 10,000 scanned reach. Counting-allocator measurements, real watcher
+  test commands and pending owner smoke are recorded in Architecture and Local
+  Acceptance. Implement coordinator-approved CR-3: bounded Local network-volume
+  and unavailable-watch reasons persist in Observed Status/snapshots, with
+  Unknown/NotQualified disclosure and user-language copy. Retry only on native
+  activation under paid preparation, joining the old watch before replacement;
+  successful startup clears the reason without claiming a source barrier.
+  Record the coordinator's real FSEvents WIP p95 of 58.116 ms (30 samples) and
+  passing RootChanged/spelling/flush library tests. These are test-environment
+  measurements; native application acceptance remains pending.
+
 - Enable WP9 S3 window calibration only on the opt-in path, with the review
   repairs: D2 fresh acquisition is background-only; explicit gestures retain
   WP7's valid mounted Generation. Reserve one of the existing four Binding

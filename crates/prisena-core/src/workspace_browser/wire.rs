@@ -236,6 +236,8 @@ pub enum BrowserQualificationReason {
     RsaHostKeyNotQualified,
     CompatibleEndpointConsistencyUnknown,
     TlsListingNotQualified,
+    LocalNetworkVolumePolling,
+    LocalWatchUnavailablePolling,
 }
 
 /// Four independent observations; one success cannot fill the other axes.
@@ -1544,5 +1546,35 @@ mod tests {
             *directory_binding_epoch = Some(1);
         }
         assert!(request.validate().is_ok());
+    }
+
+    #[test]
+    fn cr3_local_polling_reasons_are_a_closed_wire_enum() {
+        for (reason, text) in [
+            (
+                BrowserQualificationReason::LocalNetworkVolumePolling,
+                "localNetworkVolumePolling",
+            ),
+            (
+                BrowserQualificationReason::LocalWatchUnavailablePolling,
+                "localWatchUnavailablePolling",
+            ),
+        ] {
+            let json = serde_json::to_value(reason).unwrap();
+            assert_eq!(json, text);
+            assert_eq!(
+                serde_json::from_value::<BrowserQualificationReason>(json).unwrap(),
+                reason
+            );
+        }
+        for text in [
+            "localWatchUnavailablePolling/private/path".to_owned(),
+            "x".repeat(MAX_BROWSER_TEXT_BYTES + 1),
+        ] {
+            assert!(
+                serde_json::from_value::<BrowserQualificationReason>(serde_json::json!(text))
+                    .is_err()
+            );
+        }
     }
 }

@@ -1,7 +1,9 @@
-//! WP4's native-only Local adapter. WP7 installs it; WP8 enables calibration.
+//! Native-only Local adapter and opt-in application's bounded auto calibration.
 
 mod budget;
 mod operation;
+mod sync;
+pub(crate) use sync::LocalSync;
 #[cfg(test)]
 mod tests;
 mod watch;
@@ -108,6 +110,7 @@ pub(crate) struct LocalDriver {
     clock: Arc<dyn BrowserClock>,
     directories: Mutex<Vec<Weak<BoundDirectory>>>,
     watch_active: Arc<AtomicBool>,
+    sync: Option<Arc<LocalSync>>,
 }
 
 struct PaidRoot {
@@ -308,6 +311,7 @@ impl LocalDriver {
             clock,
             directories: Mutex::new(Vec::new()),
             watch_active: Arc::new(AtomicBool::new(false)),
+            sync: None,
         })
     }
 
@@ -357,12 +361,29 @@ impl LocalDriver {
             clock,
             directories: Mutex::new(Vec::new()),
             watch_active: Arc::new(AtomicBool::new(false)),
+            sync: None,
         })
     }
 
     /// Native sharing seam for WP7; the RootHandle itself retains payment.
     pub fn root_handle(&self) -> Arc<RootHandle> {
         Arc::clone(&self.root.handle)
+    }
+
+    /// Memory-only installation. Receipt confirmation still precedes watcher
+    /// startup, which the first paid prepare admits and then runs beside the
+    /// initial enumeration rather than before it.
+    pub fn enable_sync(
+        &mut self,
+        scheduler: crate::workspace_browser::scheduler::Scheduler,
+        wake: Arc<tokio::sync::Notify>,
+    ) -> Arc<LocalSync> {
+        let sync = Arc::new(LocalSync::new(scheduler, wake));
+        self.sync = Some(sync.clone());
+        sync
+    }
+    pub fn sync(&self) -> Option<&Arc<LocalSync>> {
+        self.sync.as_ref()
     }
 
     /// A native, retained-interest binding. Releasing it and all operations
@@ -632,6 +653,11 @@ impl NamespaceDriver for LocalDriver {
         })();
         let (directory, reservations, activity) =
             result.map_err(|failure| preparation_failure(request.id, failure))?;
+        if let Some(sync) = &self.sync {
+            sync.start(self, &request).await;
+            stop.check()
+                .map_err(|failure| preparation_failure(request.id, failure))?;
+        }
         let capability = (previous != directory.traits).then(|| CapabilityFinding {
             enumeration: directory.traits.enumeration.qualification.clone(),
             completion: directory.traits.completion.qualification.clone(),
@@ -688,6 +714,8 @@ fn unknown_volume_traits() -> SourceTraits {
     );
     traits.completion.qualification.server = BrowserQualificationState::Unknown;
     traits.hints.qualification.server = BrowserQualificationState::Unknown;
+    // An unprepared child has no observed volume locality yet.
+    traits.enumeration.qualification.reason = None;
     traits
 }
 
@@ -759,6 +787,10 @@ fn traits_for_volume(volume: VolumeFacts, epoch: CapabilityEpoch) -> SourceTrait
         if volume.local {
             traits.hints.qualification.server = BrowserQualificationState::Unknown;
         }
+    }
+    if !volume.local {
+        traits.enumeration.qualification.reason =
+            Some(BrowserQualificationReason::LocalNetworkVolumePolling);
     }
     if volume.case_sensitive.is_none() {
         traits.lookup.qualification.server = BrowserQualificationState::Unknown;

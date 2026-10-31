@@ -39,7 +39,8 @@ remain D8 proposals pending owner review.
    compatible with legacy. Expand, collapse,
    manually refresh, page forward/backward and hold keyboard focus while
    entries change. Verify the bounded retained window and honest coverage;
-   no automatic filesystem refresh is expected before WP8. Verify
+   WP8 now enables Local auto calibration in the new path only; use the WP8
+   checklist below for that behavior. Verify
    declared recognition, ambiguity, changed markers/rule invalidation and
    opening through the shared RootHandle; replace an intermediate directory
    with a symlink between listing and Open and require refusal (B03/B19/B31).
@@ -123,6 +124,78 @@ error; rebind capacity failure prevents old Open; capacity/revocation/changed-ro
 Open errors remain distinct. Repeat concurrent close/revoke and peer gesture/ACK
 with the process-shared scheduler. Commands waiting on core bookkeeping dispatch
 off the native UI thread. These are smoke instructions, not an acceptance record.
+
+## Storage Browser WP8 Local auto calibration — owner smoke pending
+
+**未执行 native 应用验收。** 下列步骤由 owner 在真实 macOS App/Worker 上执行，
+不能以 Rust 测试、进程内 FSEvents 或 Browser Mock 代替。记录 Git commit、
+macOS/硬件、APFS 是否区分大小写、网络卷类型、build selection、App/Worker
+配对、外部修改方式和可见结果。D8 仍是提议值，待 owner 复核。
+
+1. **准备与开关（B20/B31）。** 在 `target/wp8-checks/` 建可丢弃的 Local
+   fixture：至少 10,001 个普通文件、子目录、大小写名字、NFC/NFD 名字和
+   symlink；超大目录可使用 Architecture 的百万项测试命令生成并测量。
+   新进程用 `PRISENA_STORAGE_BROWSER=1 bun run dev` 启动，从原生 picker 选择
+   fixture。确认观察回执后才启动 watcher/扫描。首屏不等待 FSEvents 启动：
+   首批行可先出现并显示 “Catching up…”，watcher 启动后的一次有界重新校准
+   完成后才转为普通 Observed 状态；记录首屏时间和这一转换。另启 legacy
+   默认进程作对照；legacy 的刷新和默认选择不因 WP8 改变。
+2. **外部变化与身份（B03/B22）。** 在 Finder/另一个 Terminal 增删文件、
+   将 `CaseName` 改为 `casename`，将 NFC 名字经临时名字改为 NFD；分别在
+   大小写敏感/不敏感 APFS 上重复。无需手动刷新应看到实际新拼写，旧名字
+   不因旧拼写仍可解析而保留。展开子目录后删除并重建它；在列举与 Open
+   之间把中间目录替换为 symlink。旧 cursor/后代/同一已观察对象 Open 必须
+   拒绝；不能按旧显示路径自动跟随替代目录。
+3. **RootChanged（B03）。** 外部移动或删除整个 Root，再在旧路径创建同名
+   Root 和同名文件。旧投影应保留失效/拒绝状态，旧 Open/advance 不得访问
+   replacement。当前实现保守拒绝旧绑定，需明确重新选择 Root；自动重绑
+   不是此验收目标。保持独立 Inspection Session/Run，确认 Browser 退役不
+   改写其原始 source binding。
+4. **持续变化和缺口（B08）。** 在新 fixture 持续创建/改名/删除，浏览和
+   翻页同时进行；首屏和已完成批次应推进，状态可以持续 CatchingUp/Stale，
+   不等待全树静止，也不显示 caught-up/原子快照。大批外部修改若确实触发
+   dropped/overflow，记录原生原因和有界校准结果；未触发真实 overflow 时
+   不声称完成该 native 场景，保留合成提示测试作为设计证据。暂停消费后
+   恢复，要求受控 reset 和有界窗口，不累计无限 JS 行。
+5. **sleep/wake（B08/B20）。** 保持观察，使用 macOS 系统菜单睡眠并唤醒；
+   睡眠期间可在另一台机器修改共享卷。唤醒后应使已观察范围变脏并进行
+   有界身份/目录校准；不得把睡前 event receipt 当作覆盖屏障。重复一次
+   无变化的睡眠，以及有前台高负载但没有睡眠的情况，检查不会因普通
+   调度延迟持续触发 Wake。保持焦点/滚动，记录实际系统唤醒证据。
+6. **网络卷（B08/B22）。** 从 owner 已授权并挂载的 SMB/AFP/NFS 卷中选择
+   Local Root（不在本步骤新增连接政策或凭证来源），在另一台机器改名/
+   删除/重建文件并短暂断开再恢复卷。应采用预算化校准，保持陈旧范围和
+   Unknown 资格，不声称 FSEvents 屏障；缺失/含混父路径错误不得作为叶
+   删除证明。CR-3 已批准并实现：应持续显示“Network volume: checking for
+   changes periodically. Live updates are unavailable.”，状态资格仍为
+   Unknown/NotQualified。等待至少三轮校准，在 Observed、独立 Status 和重连
+   后的 Complete 快照中都须保留说明，不用未知卷的普通 EOF 升级源资格。
+   对 SMB、AFP、NFS 各自记录实际测试的挂载/系统 cohort；未挂载、未执行的
+   类型保持未验收，不能用 fake locality 测试代替。
+   另外在可复现的 watcher 不可用环境中验证“Live updates are unavailable.
+   Checking for changes periodically.”：后台校准不重启 watcher；下一次
+   明确打开/激活 Root 才重试，成功启动后去掉原因。运行中失效也应退回同一
+   有界校准状态。注明真实故障与测试注入的区别；若没有实际故障触发条件，
+   此项保持待验收，不将注入结果当成真实故障证明。
+7. **vault 与退役（B11 Local）。** Local 观察期间锁定 vault；普通校准仍
+   应运行，状态为 NoCredential，不触发凭证表单或新获取。Local 没有远程
+   credential Generation，不能冒充验证其自然到期/撤销；有限 Local Slice
+   deadline 和 owner/document/Root 停止分别验证。关闭 Root、重载 WebView、
+   关闭 Window 后，晚提示不得写入新 owner；未实际退出的 watcher/目录流
+   仍保留原预算，最终实际释放。独立 Session/Run 继续遵原生命期。
+8. **超大目录与外观（B31/B20）。** 超过 10,000 项目录持续前向翻页，确认
+   至少达到旧基线 5,000 个不同可见条目；每次只投影当前有界窗口，不要求
+   同时显示 5,000 行。策略截断必须明确，不能显示空目录或完整快照。检查
+   retained directory stream 在暂停/续列和关闭时的 FD 支付/释放；参考库层
+   B31 日志和计数分配器报告，不能把它们当实际 App RSS。用两个原生 Window、
+   system/light/dark、400×270 与较大窗口重复展开、键盘、焦点和滚动检查；
+   root 身份失效时允许有说明地失效，不要求保留不可用引用。
+
+性能复现命令和协调者于 2026-10-31 提供的沙箱外测试环境记录见 Architecture
+的 Local D8 子节：原有三项应用适配器测试和两项 Driver 测试通过，真实
+FSEvents 写入到核心 sink 的 p95 为 58.116 ms（n=30，Channel 前）。这不是
+native 应用验收，也没有测量完整 UI 延迟或批准真实网络卷 cohort。新增的
+CR-3 激活恢复测试仍需独立运行；owner 应分别记录 UI 延迟及原生应用资源。
 
 ## Storage Browser WP9 — S3 owner smoke pending
 

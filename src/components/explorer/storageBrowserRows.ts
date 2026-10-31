@@ -668,4 +668,6 @@ const QUALIFICATION_MESSAGES: Record<BrowserQualificationReason, MessageKey> = {
   rsaHostKeyNotQualified: "storageBrowser.qualification.rsaHostKeyNotQualified",
   compatibleEndpointConsistencyUnknown: "storageBrowser.qualification.compatibleEndpointConsistencyUnknown",
   tlsListingNotQualified: "storageBrowser.qualification.tlsListingNotQualified",
+  localNetworkVolumePolling: "storageBrowser.qualification.localNetworkVolumePolling",
+  localWatchUnavailablePolling: "storageBrowser.qualification.localWatchUnavailablePolling",
 };

@@ -1536,6 +1536,7 @@ fn qualification_is_scoped_to_volume_kind_and_locality() {
         ("apfs", true, true),
         ("hfs", true, true),
         ("smbfs", false, false),
+        ("afpfs", false, false),
         ("nfs", false, false),
         ("msdos", true, false),
         ("apfs", false, false),
@@ -1570,6 +1571,18 @@ fn qualification_is_scoped_to_volume_kind_and_locality() {
         );
         if !local {
             assert_eq!(traits.hints.value, Some(ChangeHints::None));
+            assert_eq!(
+                traits.enumeration.qualification.reason,
+                Some(BrowserQualificationReason::LocalNetworkVolumePolling)
+            );
+            assert_eq!(
+                traits.enumeration.qualification.server,
+                BrowserQualificationState::Unknown
+            );
+            assert_eq!(
+                traits.enumeration.qualification.application,
+                BrowserQualificationState::NotQualified
+            );
         }
     }
     for errno in [rustix::io::Errno::LOOP, rustix::io::Errno::NOTDIR] {
@@ -1578,6 +1591,48 @@ fn qualification_is_scoped_to_volume_kind_and_locality() {
             BrowserErrorCode::ContinuationInvalid
         );
     }
+}
+
+#[tokio::test]
+async fn cr3_failed_watch_start_produces_persistent_polling_until_activation() {
+    use crate::workspace_browser::{policy::Policy, scheduler::Scheduler};
+    let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp8-checks");
+    std::fs::create_dir_all(&parent).unwrap();
+    let fixture = tempfile::tempdir_in(parent).unwrap();
+    let mut driver = driver(fixture.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let sync = driver.enable_sync(
+        Scheduler::new(policy, driver.clock.now()),
+        Arc::new(tokio::sync::Notify::new()),
+    );
+    let mut expired = request(&driver, &directory, 90, NativeScope::Directory);
+    expired.reservation_deadline = Tick(0);
+    // Exercise the actual subscribe rejection without requiring fseventsd.
+    sync.start(&driver, &expired).await;
+    assert_eq!(
+        sync.polling_reason(),
+        Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+    );
+    sync.start(
+        &driver,
+        &request(&driver, &directory, 91, NativeScope::Directory),
+    )
+    .await;
+    assert!(
+        !driver.watch_active.load(Ordering::Acquire),
+        "no automatic restart after failure"
+    );
+    assert_eq!(
+        sync.polling_reason(),
+        Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+    );
+    sync.activate();
+    sync.start(&driver, &expired).await;
+    assert_eq!(
+        sync.polling_reason(),
+        Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+    );
 }
 
 #[tokio::test]
