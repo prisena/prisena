@@ -2176,7 +2176,7 @@ export const en = {
   "storageBrowser.recovery.terminal": "This does not recover on its own.",
   "storageBrowser.recovery.unlockVault": "Unlock the credential vault in Connections, or enter the credential again there if it is missing; refreshing until then is refused.",
   "storageBrowser.recovery.sftpHostKeyReview": "A first key is confirmed there and a different key is verified there; refreshing does not continue until then.",
-  "storageBrowser.recovery.sftpAttempts": "Each Connection makes at most 4 connection attempts per minute; this resumes after the minute, or when capacity frees up.",
+  "storageBrowser.recovery.sftpAttempts": "Each Connection makes at most 4 connection attempts per minute: refresh after that minute or wait for a later automatic check. Other limits clear when capacity frees up.",
   "storageBrowser.openConnections": "Open Connections",
   "storageBrowser.limit.entries": "item limit",
   "storageBrowser.limit.bytes": "size limit",

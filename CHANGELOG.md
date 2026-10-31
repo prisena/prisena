@@ -19,11 +19,31 @@ interfaces are still experimental.
   included); the SFTP Mounted Root Check (LSTAT in the parent, or one
   OPENDIR/READDIR batch for `/`, at most server-reported); the Connections
   form, trust panel and check result; the Explorer's SFTP label and summary
-  disclosures. D8 proposals pending owner review: SFTP calibration floors
-  60/300/600 s, recovery floored at the same interval, one-login foreground
-  reserve, a 20 s / one-batch check cap, 256 observations, a 64 B key-file
-  minimum. The legacy default preserves saved SFTP settings and refuses SFTP
-  actions; SFTP Open/Preview/SQL (WP12) and native acceptance remain pending.
+  disclosures. Owner-accepted on 2026-10-31 (#912): SFTP recovery backs off
+  exponentially from the calibration floor (min(floor × 2^(n−1), max(floor,
+  30 min)), reset on success); each Connection makes at most 4 connection
+  attempts per minute, counted before DNS/TCP/handshake, so first contacts,
+  changed keys and failed connections count; on the legacy default, existing
+  and imported SFTP rows stay read-only and every SFTP mutation or command is
+  refused as `unsupportedConnectionProtocol` (opening an SFTP Mount as
+  `{"code":"unsupportedProtocol","subject":"sftp"}`). D8 proposals still
+  pending owner review: SFTP calibration floors 60/300/600 s, the one-attempt
+  foreground reserve, a 20 s / one-batch check cap, 256 observations, a 60 s
+  match-hint throttle, a 64 B key-file minimum; the local-only Connection Check
+  is an implementer choice pending owner review. Review fixes: native sheets
+  show observed facts first and renderer-supplied name and user after them,
+  escaped, and SFTP names and users refuse control, format and separator
+  characters (users are 128 ASCII characters at most); pending host-key
+  reviews survive later matches and stale reports, the observation store
+  follows deletes, imports and resets, and a full store refuses before
+  connecting; the foreground attempt reserve holds at the debit; a host with
+  `:` must be an IPv6 literal; Check Path results bind the Mount's echoed path;
+  abandoned Connections tasks release only their own busy state; decoders
+  refuse cross-protocol or cross-endpoint host-key facts and unmatched
+  confirmations; the Explorer reads SFTP from the transport, words a pending
+  key as a review, names the attempt budget, shows an Open Connections action
+  when the vault is locked and offers no Open on SFTP rows. SFTP
+  Open/Preview/SQL (WP12) and native acceptance remain pending.
 
 - Enable bounded Local auto calibration only on the opt-in Storage Browser
   path: lazy FSEvents startup beside the first scan, a paid single-slot handoff,

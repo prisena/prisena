@@ -452,8 +452,9 @@ SFTP Connections (WP10b, [ADR-0240](decisions/0240-configure-sftp-connections-wi
 exist only on the opt-in Storage Browser path (`PRISENA_STORAGE_BROWSER=1`):
 native password or OpenSSH-key entry into the vault, explicit host-key
 confirmation with a changed key stopping connections, the Mounted Root Check
-and budgeted read-only listing. The legacy default preserves saved SFTP
-settings and refuses SFTP actions. SFTP Open/Preview/SQL (WP12) is deferred and
+and budgeted read-only listing. On the legacy default, saved and imported SFTP
+rows stay read-only and every SFTP mutation or command is refused
+(owner-accepted 2026-10-31, #912). SFTP Open/Preview/SQL (WP12) is deferred and
 native acceptance is pending; [SFTP Connections](SFTP_CONNECTIONS.md) owns the
 distinction.
 

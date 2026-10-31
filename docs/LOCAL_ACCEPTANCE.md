@@ -293,50 +293,110 @@ and an isolated master-password vault. Read the server's host-key fingerprint
 out of band (`ssh-keygen -lf` on its public host key) before starting. Never
 publish keys, passwords or vault files in evidence.
 
-1. **Legacy path.** Without the opt-in variable, confirm Connections offers no
-   SFTP protocol, a saved SFTP Connection (from an opt-in run) is shown
-   read-only with the opt-in notice, and Check, trust and Open are unavailable.
-2. **Credential import.** With the opt-in, create an SFTP Connection with the
-   private-key method. The native sheet names `user@host:port`; choose the
-   protected key, enter a wrong passphrase (expect `sftpPassphraseIncorrect`,
-   nothing saved), then the right one. Repeat with an RSA key, a symlink, a
-   file over 16 KiB and a file modified while selected (expect the fixed safe
-   messages). Edit Access to the password method and enter the password in its
-   sheet. Confirm the WebView never shows a path, key text or secret field and
-   that Check Connection reports local construction only.
-3. **First contact (B14).** Add a Mount and choose Check Path. Expect a refused
-   result at the host key, the trust panel showing host:port, algorithm and the
-   `SHA256:` fingerprint, and the server log showing no authentication attempt.
-   Compare the fingerprint, choose **Verify fingerprint…**, verify the native
-   sheet's facts, press Return (cancels; nothing trusted), then confirm with
-   the button. Check Path again: directory with the LSTAT proof and limits.
-4. **Browse.** Open the Mount; the Explorer shows **SFTP**, the summary says each
-   refresh signs in again and same-name replacements are not detected. Expand
-   folders, page a large directory, change names on the server and watch the
-   budgeted refresh (no faster than the proposed 60 s visible cadence; count
-   logins in the server log, at most four per minute per Binding with one left
-   for explicit work). Opening a file must be refused.
-5. **Changed key (B14).** Replace the server's host key. The next refresh or
-   gesture must stop without authenticating, the panel must show the trusted
-   and presented fingerprints side by side, and further gestures, refreshes and
-   time passing must not reconnect. Dismiss once (the next gesture connects,
-   stops again), then **Compare and replace…** in the native sheet; the Root
-   shows configuration changed and reconnects only on the next gesture.
-   Present an OpenSSH host certificate and confirm it can only be dismissed.
-6. **Vault lock.** While browsing, lock the vault: the next SFTP operation,
-   including an explicit gesture, pauses as credential unavailable with rows
-   kept and no sheet; unlock and confirm work resumes without a new gesture.
-7. **Disconnect recovery.** Stop the server or drop its port: expect an
-   endpoint-unavailable pause with rows kept and no retry sooner than the
-   floor; restore it and confirm recovery without a gesture.
-8. **Presentation.** Check the Connections form, trust panel and check result
-   and the Explorer in system, light and dark appearance, in the 400×270
-   minimum window, and by keyboard only (visible focus, labels, Return/Escape
-   in the native sheets, VoiceOver names for the trust facts).
+Expected results below are the sentences the app shows (English catalog).
 
-Record failures and server limitations separately. D8 values remain
-“提议值，待 owner 复核”; native SFTP acceptance remains pending until this
-workflow is actually executed.
+1. **Legacy path (owner-accepted read-only rows).** Without the opt-in
+   variable, confirm Connections offers no SFTP protocol. A saved SFTP
+   Connection (from an opt-in run, or imported from a portable file) is shown
+   with **SFTP needs the Storage Browser**; Check Connection, Edit Access,
+   Rename, Revoke Previous Revisions, Delete, Add Mounted Path, Edit, Forget,
+   Check Path, Open and every trust control are disabled. Export, import and
+   reset still work; an imported SFTP row stays read-only and has no trusted
+   key.
+2. **Credential import.** With the opt-in, create an SFTP Connection with the
+   private-key method. The native sheet first names `Server: host:port`, then
+   the user under "from this Connection's settings". Choose the protected key,
+   enter a wrong passphrase (expect "The passphrase does not unlock this key.
+   Nothing was saved."), then the right one. Choose an RSA key (expect "This
+   key is not accepted. Use an Ed25519 or ECDSA OpenSSH private key; …"), a
+   symbolic link and a file over 16 KiB (expect "Choose a regular key file of
+   at most 16 KiB; links, folders and other files are not accepted."). A key
+   file modified while it is read cannot be produced by hand; unit tests cover
+   that refusal. Try a host `sftp.example.test:22` and a user starting with
+   `-`: the form refuses both before any sheet. Edit Access to the password
+   method and enter the password in its sheet. Confirm the WebView never shows
+   a path, key text or secret field, and that Check Connection says "Checked on
+   this Mac only: … Prisena did not connect to the server; use Check Path to
+   reach it."
+3. **First contact (B14).** Add a Mount and choose Check Path. Expect "The
+   check stopped at the host key, before any user name or credential was
+   sent. Review the key above.", the trust panel showing **Confirm the
+   server's key** with host:port, algorithm and the `SHA256:` fingerprint, and
+   the server log showing a key exchange but no authentication attempt.
+   Compare the fingerprint, choose **Verify fingerprint…**, check that the
+   native sheet shows the server and key facts first and the Connection name
+   and user only below them, press Return (expect "Nothing was trusted.
+   Connections stay stopped."), then confirm with the button (expect "The host
+   key is trusted. Open folders reconnect with it on your next action."). The
+   earlier host-key result disappears. Check Path again: "The path is a
+   directory, as the server reported." with "Checked with one LSTAT of the path
+   in its parent." and the limits sentence. Dismissing a first contact instead
+   also retires that result.
+4. **Check Path outcomes.** Mount, in turn, a regular file ("The path is a
+   file, not a directory."), a symbolic link to a directory ("The path is a
+   symbolic link. The server follows it when listing; Prisena does not check
+   where it points." — that the Mount then lists the target is an inference,
+   not a harness scenario), a missing path ("The server did not confirm this
+   path. NO_SUCH_FILE in SFTP v3 also means …"), an unreadable path ("The
+   server refused to describe this path for this user.") and `/` ("Checked by
+   opening / and reading one batch of names."). Edit a Mount's path after a
+   check: the old result is no longer shown. Start a Check Path and press Back
+   before it ends: the sidebar's actions are enabled again once it settles.
+5. **Browse.** Open the Mount; the Explorer shows **SFTP**, and the summary
+   says "each refresh signs in again · same-name replacements are not detected
+   · opening files is not available yet". Expand folders, page a large
+   directory, change names on the server and watch the budgeted refresh (no
+   faster than the proposed 60 s visible cadence). File rows offer no Open (no
+   Enter, double-click or menu item).
+6. **Connection-attempt budget (owner-accepted).** Count connection attempts
+   in the server log: at most 4 per Connection per minute, first contacts,
+   changed keys and failed connections included, with background work never
+   taking the last one. Exhaust them with repeated Check Path and refreshes:
+   Check Path says "This Connection has used its 4 connection attempts for
+   this minute; …", and a paused folder says "Paused: a limit was reached."
+   with "Each Connection makes at most 4 connection attempts per minute: …"
+   as its description. After the minute a refresh continues.
+7. **Changed key (B14).** Replace the server's host key. The next refresh or
+   gesture must stop without authenticating; the Explorer says "Paused: the
+   server's host key needs review in Connections." and never that the
+   identity changed; the panel shows **Host key changed** with the trusted and
+   presented fingerprints side by side, and further gestures, refreshes and
+   time passing must not reconnect. Dismiss once (expect "Dismissed without
+   trusting. The next connection checks the server's key again."; the next
+   gesture connects and stops again), then **Compare and replace…** in the
+   native sheet; the Root shows "Configuration changed. Reconnects when you
+   next browse here." and reconnects only on the next gesture. An OpenSSH host
+   certificate cannot be presented to this client: it announces no
+   certificate algorithms (`driver/sftp/transport.rs`), so sshd falls back to
+   a plain host key; unit tests cover the certificate refusal.
+8. **Trust across edits, Windows and Macs.** Edit Access keeping host and
+   port: the trusted key, its epoch and Last match stay. Edit Access to
+   another port: the Connection starts untrusted. Export portable settings,
+   import them (or restore on another Mac): every SFTP Connection must confirm
+   its key again. With two Windows open, confirm or dismiss in one and watch
+   the other's Connections view follow. After an Edit Access, **Revoke
+   Previous Revisions** reports "Revoked {count} previous Connection
+   Revisions." and open Roots rebind.
+9. **Vault lock.** While browsing, lock the vault: the next SFTP operation,
+   including an explicit gesture, pauses as "Paused: credentials are locked."
+   with rows kept, no sheet and no "Refresh to try again."; its description
+   says to unlock the credential vault in Connections, and **Open Connections**
+   shows the Connections view. Unlock there and confirm work resumes without a
+   new gesture.
+10. **Disconnect recovery (owner-accepted backoff).** Stop the server or drop
+    its port: expect "Paused: the server is unavailable." with rows kept, and
+    retries no sooner than 60, 120, 240 s … (capped at 30 minutes) after
+    consecutive failures; restore it and confirm recovery without a gesture,
+    after which the wait starts from the floor again.
+11. **Presentation.** Check the Connections form, trust panel and check result
+    and the Explorer in system, light and dark appearance, in the 400×270
+    minimum window, and by keyboard only (visible focus, labels, Return/Escape
+    in the native sheets, VoiceOver names for the trust facts).
+
+Record failures and server limitations separately. The backoff, the
+connection-attempt budget and the read-only legacy rows are owner-accepted
+(2026-10-31, #912); the other D8 values remain “提议值，待 owner 复核”. Native
+SFTP acceptance remains pending until this workflow is actually executed.
 
 ## Delta/Iceberg ordinary local read-only verification — f985
 

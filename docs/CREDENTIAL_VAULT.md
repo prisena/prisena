@@ -56,13 +56,15 @@ implements the owner's D6 decision on the opt-in Storage Browser path
 its secret is a password or an OpenSSH private key with an optional passphrase.
 No ssh-agent, `~/.ssh/config`, default key, system Keychain item or environment
 variable is read. Create or replace opens owner-Window native sheets that name
-the validated `user@host:port`: a secure password field, or a confirmation
-sheet, a native file picker and an optional passphrase sheet. The key file is
-read once through the existing no-follow standalone-file policy (regular,
-64 B–16 KiB, metadata unchanged before, during and after the bounded read) and
-must be UTF-8. The WP10a Driver's admission runs before staging: Ed25519 and
-ECDSA only, bcrypt-pbkdf at most 128 rounds, a protected key trial-decrypted so
-a wrong passphrase is refused before the vault. Fixed safe codes report
+the validated server first (`Server: host:port`) and then the user, labelled
+as coming from the Connection's settings and escaped: a secure password field,
+or a confirmation sheet, a native file picker and an optional passphrase
+sheet. The key file is read once through the existing no-follow
+standalone-file policy (regular, 64 B (D8 proposal) to 16 KiB, metadata
+unchanged before, during and after the bounded read) and must be UTF-8. The
+WP10a Driver's admission runs before staging: Ed25519 and ECDSA only,
+bcrypt-pbkdf at most 128 rounds, a protected key trial-decrypted so a wrong
+passphrase is refused before the vault. Fixed safe codes report
 failures; no path, key text, passphrase or provider error reaches the WebView.
 
 The vault stores a distinct **PSSH version 1** envelope: the magic `PSSH`,

@@ -2417,8 +2417,12 @@ performance acceptance remain unverified here.
 WP10b ([ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md),
 [SFTP Connections](SFTP_CONNECTIONS.md)) wires the crate-private Driver on the
 opt-in path only (`PRISENA_STORAGE_BROWSER=1`); native acceptance is pending.
-The legacy path has no SFTP RootSource: SFTP mutations, Check, trust commands
-and mounts refuse there as `unsupportedConnectionProtocol`.
+The legacy path has no SFTP RootSource. Owner-accepted (2026-10-31, #912): its
+SFTP rows stay read-only; every mutation touching an SFTP Connection or Mount
+(`ConnectionMutationRequest::touches_sftp`) and every SFTP command refuse as
+`unsupportedConnectionProtocol` through the pure gate
+`connection_runtime::sftp_gate(enabled, targets_sftp)`, and opening an SFTP
+Mount refuses as `{"code":"unsupportedProtocol","subject":"sftp"}`.
 
 - **Root.** `open_mounted_root` binds `RootSource::BrowserRemote` (summary kind
   `remoteDirectory`, transport `sshPinnedHostKey`): registry facts only, no
@@ -2434,27 +2438,42 @@ and mounts refuse there as `unsupportedConnectionProtocol`.
   epoch, and no current unresolved observation) and reads the PSSH envelope
   outside it, never prompting. `report_host_key` records natively in
   `sftp_host_key::SftpHostKeyObservations` (bounded, unpersisted, opaque
-  references); its change hint emits the registry-changed event without
-  blocking. The registry listener passes each Connection's trust epoch to
-  `registry_configuration`; a new epoch is a configuration change (D4).
-- **Budget.** `policy::sftp` holds D8 proposals: calibration floors (visible
-  60 s, expanded 300 s, other 600 s), recovery backoff floored at the same
-  interval (`Lease::recovery_interval`), a one-login foreground reserve and the
-  Mounted Root Check's 20 s / one-batch cap. `Scheduler::admit_sftp_operation`
-  debits only the request rate at launch, refusing a non-gesture launch that
-  would take the reserved login; the Driver's Authenticate dispatch debits the
-  Binding's four-per-minute login budget once per connection.
+  references): one observation per Connection's current Binding, synchronized
+  with the registry after every commit, import and reset; reviews (Changed,
+  CertificateRefused) stay until confirmed or dismissed; stale reports change
+  nothing; capacity evicts only first contacts, and a store full of reviews
+  makes `begin_sftp_acquisition` refuse (`ObservationCapacity` → Limit). The
+  last match is kept per (Connection, trust epoch) with a per-Connection
+  throttled hint. The change hint is emitted on the async runtime, never on
+  the reporting thread. The registry listener passes each Connection's trust
+  epoch to `registry_configuration`; a new epoch is a configuration change
+  (D4).
+- **Budget.** `policy::sftp` holds calibration floors (visible 60 s, expanded
+  300 s, other 600 s; D8 proposals) and the owner-accepted (2026-10-31, #912)
+  exponential recovery `sftp_recovery_interval`: min(floor × 2^(n−1),
+  max(floor, 30 min)) after n consecutive failures
+  (`Lease::recovery_interval`), reset on success. The one-attempt foreground
+  reserve and the Mounted Root Check's 20 s / one-batch cap are D8 proposals.
+  `Scheduler::admit_sftp_operation` debits only the request rate at launch;
+  `Authority::admit_request` debits each connection attempt at the Driver's
+  Authenticate admission, before DNS/TCP/handshake, through
+  `Scheduler::admit_sftp_login`, whose non-foreground cap leaves the reserve:
+  4 connection attempts per Connection per minute (owner-accepted), first
+  contact, key change and failure included.
 - **Check.** `check_sftp_mounted_root` runs one Driver operation through the
   core's `Launch`, `Authority`, reservation and `Reaper` outside any Window:
   a `PathResolvable` LSTAT of the mount path in its parent, or one
   OPENDIR/READDIR batch for `/`. An LSTAT/OPENDIR refusal STATUS
   (UnknownCause/PermissionDenied) is `indeterminate`; connection-phase
   failures and a refused admission are `refused`.
-- **Commands.** `confirm_sftp_host_key` (native sheet, frozen facts, OCC
-  commit with epoch + 1), `clear_sftp_host_key_observation` (no trust; fences
-  the Connection's Roots), `check_sftp_mounted_root`; SFTP mutations reuse
-  `apply_connection_mutation` with the native SFTP credential sheet. Browser
-  Open refuses SFTP rows; recognition uses declaration hints only.
+- **Commands.** `confirm_sftp_host_key` (native sheet with observed facts
+  first and renderer-supplied name and user after them, escaped; frozen facts;
+  OCC commit with epoch + 1), `clear_sftp_host_key_observation` (no trust;
+  fences the Connection's Roots), `check_sftp_mounted_root` (its reply echoes
+  the Mount's `absolutePath`); SFTP mutations reuse `apply_connection_mutation`
+  with the native SFTP credential sheet. Browser Open refuses SFTP rows and the
+  Explorer offers none (the frontend reads SFTP from the `sshPinnedHostKey`
+  transport); recognition uses declaration hints only.
 
 Driver behavior, unchanged from WP10a: D6 route B
 ([ADR-0237](decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)):

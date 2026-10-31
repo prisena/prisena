@@ -33,7 +33,8 @@ use tauri::{Manager, Runtime, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use zeroize::Zeroizing;
 
-/// The shortest OpenSSH private key armour line alone exceeds this.
+/// The shortest OpenSSH private key armour line alone exceeds this (D8
+/// proposal pending owner review; a sanity floor, not a key-size rule).
 const MIN_KEY_FILE_BYTES: u64 = 64;
 const FORM_WIDTH: f64 = 420.0;
 const FORM_HEIGHT: f64 = 32.0;

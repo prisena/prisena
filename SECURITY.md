@@ -639,7 +639,12 @@ release gates.
 
 [ADR-0240](docs/decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md)
 implements the owner's D6 decision on the opt-in Storage Browser path only
-(`PRISENA_STORAGE_BROWSER=1`); the default path refuses every SFTP action.
+(`PRISENA_STORAGE_BROWSER=1`). On the default path (owner-accepted 2026-10-31,
+[#912](https://github.com/prisena/prisena/issues/912)) existing and imported
+SFTP rows stay read-only, non-secret settings without trust; every mutation
+touching an SFTP Connection or Mount and every SFTP command is refused with
+`unsupportedConnectionProtocol`, and opening an SFTP Mount with
+`{"code":"unsupportedProtocol","subject":"sftp"}`.
 Native acceptance is pending: everything below is source behavior with
 in-crate tests over fakes ([SFTP Connections](docs/SFTP_CONNECTIONS.md)).
 
@@ -660,21 +665,44 @@ in-crate tests over fakes ([SFTP Connections](docs/SFTP_CONNECTIONS.md)).
   provider handle or native cursor enters a WebView type, log or error text.
 - The server's key is compared with the Connection's pinned SHA-256 key
   before authentication. First contact, a changed key and certificates stop
-  with nothing sent and become native observations under opaque random
-  references. While one is unresolved, acquisition refuses before connecting.
-  The WebView can only name a reference; the native sheet shows frozen native
-  facts (for a change, the trusted and the presented key), defaults to cancel,
-  and the commit rechecks the document revision, observation, Connection
-  Revision, endpoint and trust epoch. A certificate is never confirmable; no
-  key is ever re-trusted automatically. A new trust epoch rebinds Roots (D4).
+  after the SSH identification string, KEXINIT and the key-exchange
+  initialization, before any user name or credential is sent, and become
+  native observations under opaque random references, one per Connection's
+  current Binding. A changed key or certificate is cleared only by the user's
+  confirmation or Dismiss; a later match, a first contact or a report of an
+  older Revision or epoch never replaces it, and a full store refuses new
+  acquisitions rather than evicting one. While one is unresolved, acquisition
+  refuses before connecting. The WebView can only name a reference, and a
+  confirmation reply must name the Connection asked about; the native sheet
+  shows frozen native facts (for a change, the trusted and the presented key),
+  defaults to cancel, and the commit rechecks the document revision,
+  observation, Connection Revision, endpoint and trust epoch. A certificate is
+  never confirmable; no key is ever re-trusted automatically. A new trust
+  epoch rebinds Roots (D4).
+- Renderer-supplied text cannot forge a native fact. The trust sheet shows
+  what Prisena observed (server host:port; trusted and presented keys, or the
+  key type and fingerprint) first, in an always-visible area; the Connection
+  name and user follow under "From this Connection's settings (not
+  verified)", escaped. The credential sheet names `Server: host:port` before
+  the user. Every entry refuses control, format (bidi, zero-width) and line or
+  paragraph separator characters in SFTP Connection names and user names; user
+  names are ASCII `[A-Za-z0-9._@\-]`, at most 128 bytes, not starting with
+  `-`. A local document already holding one is preserved as damaged, a
+  portable file is invalid, and the sheets escape such characters anyway.
 - Each finite operation acquires its material from the original Binding, and
   nothing is kept for a Mount's lifetime; a locked vault refuses later SFTP
-  operations while issued material finishes its operation. Each connection's
-  login debits the Binding's four-per-minute budget once (account-lockout
-  protection); background work leaves one login of each interval for
-  explicit work.
+  operations while issued material finishes its operation. Each Connection
+  makes at most 4 connection attempts per minute (owner-accepted 2026-10-31,
+  #912; account-lockout protection): the attempt is debited when the
+  Authenticate step is admitted, before DNS, TCP or the SSH handshake, so a
+  first contact, a changed key and a failed connection count. Background work
+  cannot take the last attempt of a minute, enforced at that debit. Failed
+  operations back off exponentially from the calibration floor up to 30
+  minutes (owner-accepted 2026-10-31, #912).
 - Trust records are local, non-secret settings; portable export never carries
-  them, so another Mac re-verifies. Observations are memory-only.
+  them, so another Mac re-verifies. Observations are memory-only and are
+  dropped with the Binding they belong to (delete, access edit, import,
+  reset).
 
 Known limits: the trust record pins one key per endpoint, with no CA,
 known_hosts import or key rotation announcement; a first-contact confirmation
@@ -683,7 +711,11 @@ has no object identity, so same-name replacement is undetectable and a
 client-side LSTAT cannot prove intermediate directories are not replaced;
 listings are at most server-reported; secret copies inside russh, ring or
 the kernel are not erased on demand; `ssh-key 0.7.0-rc.11` is a prerelease
-(ADR-0237). Native interaction, vault and trust acceptance are release gates.
+(ADR-0237); an operation that acquired its material before the user replaced
+the pin still authenticates against the earlier pin. The 256-Connection
+observation capacity, the 60 s match-hint throttle and the 64 B key-file floor
+are D8 proposals pending owner review. Native interaction, vault and trust
+acceptance are release gates.
 
 ## Existing controls
 

@@ -28,7 +28,8 @@ literal absolute path; no S3 field is reinterpreted as an HDFS path. SFTP
 and authentication method, and one literal absolute path per Mount; a local
 SFTP Connection may also carry one host-key trust record (endpoint, algorithm,
 SHA-256 pin, trust epoch and confirmation time). Only the opt-in Storage
-Browser creates or edits SFTP; the legacy path preserves and displays it.
+Browser creates or edits SFTP; the legacy path preserves and displays it
+read-only and refuses every change to it (owner-accepted 2026-10-31, #912).
 
 Local V5 and portable V4 S3 data migrate structurally to these variants. Local
 restore preserves valid vault Bindings; portable import mints fresh local
@@ -356,7 +357,11 @@ protocol-specific `access`/`root` config. A Mount must use its Connection's prot
 An SFTP Connection's optional `hostKeyTrust` must name its own endpoint; it
 changes only through the native confirmation's OCC mutation (Connection
 Revision, current epoch and endpoint unchanged, epoch + 1), and an access edit
-to another host or port drops it.
+to another host or port drops it. An SFTP Connection's name, shown in native
+sheets, has no control, format or line/paragraph separator character, and its
+user name is 1–128 ASCII letters, digits, `.`, `_`, `-`, `@` and `\`, not
+starting with `-`; a local document breaking either is damaged and a portable
+one invalid.
 
 The document has an 8 MiB serialized bound, at most 256 Connections, 32 Mounts per
 Connection, 1024 total Mounts and 256 combined tombstones. Native storage owns:
