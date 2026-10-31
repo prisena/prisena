@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add one owner run-sheet to Local Acceptance for the six pending Storage
+  Browser native smokes (WP3, WP7, WP8, WP9, WP10b, WP11b; #912): preparation
+  (modes, profile and vault, Local fixture, the slow loopback S3 server, a
+  session-long SFTP server from the WP10a harness image, the WP11a FTPS
+  cohort, and the owner-supplied S3 endpoints), eight ordered blocks with time
+  estimates, attempt-budget waits and vault locks last, and a result checklist
+  for #912. It cites the existing steps; two are corrected: WP7 step 4's slow
+  server must echo `EncodingType=url`, which the opt-in S3 Driver requires, and
+  WP10b step 1 names the actual Connections buttons. No native run is claimed.
 - Add FTPS Connections on the opt-in Storage Browser path (WP11b, ADR-0241).
   Owner decisions: D7 (credentials only over verified TLS, no downgrade, no
   plaintext FTP, no anonymous profile), the 2026-10-30 rule that the UI shows

@@ -14,6 +14,365 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Storage Browser owner session — all pending work packages
+
+This run-sheet is **not an acceptance record** and changes no expected result.
+It orders the six owner native smokes still pending on map
+[#912](https://github.com/prisena/prisena/issues/912) — WP3
+([#918](https://github.com/prisena/prisena/pull/918)), WP7
+([#932](https://github.com/prisena/prisena/pull/932)), WP8
+([#934](https://github.com/prisena/prisena/pull/934)), WP9
+([#933](https://github.com/prisena/prisena/pull/933)), WP10b
+([#936](https://github.com/prisena/prisena/pull/936)) and WP11b
+([#937](https://github.com/prisena/prisena/pull/937)) — into one sitting with
+few environment switches. Blocks cite step numbers; the steps and their
+expected results stay in the [WP7](#storage-browser-wp7--owner-smoke-pending),
+[WP8](#storage-browser-wp8-local-auto-calibration--owner-smoke-pending),
+[WP9](#storage-browser-wp9--s3-owner-smoke-pending),
+[WP10b](#sftp-connections-wp10b--owner-smoke-pending) and
+[WP11b](#ftps-connections-wp11b--owner-smoke-pending) sections below and, for
+WP3, in the [#912 WP3 comment](https://github.com/prisena/prisena/issues/912#issuecomment-6497124428).
+
+WP-F (the default switch) waits for WP7, WP8 and WP9, so Blocks 1–3 come
+first; to split the session, stop after Block 3 and run Block 6's WP7 and WP8
+checks before stopping. D8 values and the other recommended defaults are not
+reviewed here: the owner delegated them on 2026-10-31 and the coordinator
+adopted the recommendations (#912); WP-P updates their “提议值，待 owner 复核”
+labels. With a warm build the session takes about 7½ hours of attended work,
+plus 30–60 minutes of mostly unattended preparation.
+
+| Block | Mode | Environment | Steps | Time |
+| --- | --- | --- | --- | --- |
+| 1 | legacy | Local fixture, slow S3 server | WP3 1–3; legacy halves of WP7 1, 5 and WP8 1 | 35 min |
+| 2 | opt-in | Local fixture, case-sensitive volume | WP7 1–3; WP8 1–8 | 1 h 45 min |
+| 3 | opt-in | slow S3, programmable S3, AWS bucket | WP7 4, 5, 7; WP3 4; WP9 1–6 | 2 h |
+| 4 | opt-in | SFTP container | WP10b 2–10 | 1 h |
+| 5 | opt-in | FTPS containers | WP11b 2–11 | 1 h |
+| 6 | opt-in | everything above | appearance: WP7 6, WP8 8, WP10b 11, WP11b 12 | 30 min |
+| 7 | opt-in | SFTP and FTPS containers | export/import of WP10b 8 and WP11b 8 | 10 min |
+| 8 | legacy | none | WP10b 1; WP11b 1; teardown | 20 min |
+
+### Preparation
+
+**Record** for the result comment: `git rev-parse HEAD`; `sw_vers` and the
+hardware; the build selection (`bun run dev` uses
+`build-configs/all-formats-development.json` unless `PRISENA_BUILD_CONFIG` is
+set); the App/Worker pair from the `prisena format worker:` line that
+`bun run dev` prints at start ([build identity](BUILD.md#build-identity));
+`docker version --format '{{.Server.Version}}'`; and, for WP8,
+`diskutil info / | grep Personality` and every network volume used.
+
+**Modes.** Start `bun run dev` once beforehand and quit it: a cold Worker
+compile can take longer than three minutes. Each process freezes its mode at
+start:
+
+```sh
+env -u PRISENA_STORAGE_BROWSER -u PRISENA_STORAGE_BROWSER_LEGACY bun run dev  # legacy
+env -u PRISENA_STORAGE_BROWSER_LEGACY PRISENA_STORAGE_BROWSER=1 bun run dev   # opt-in
+```
+
+Only one development app can run at a time (Vite's port 1420 is strict, and
+the settings and the vault belong to one process). Quit with ⌘Q and wait for
+`bun run dev` to exit (Ctrl-C if it does not) before switching. Every start
+leaves a master-password vault locked: unlock it in Connections before a step
+that locks it. A step that closes a Window assumes another one stays open; if
+the app quits, start the same mode again.
+
+**Profile and vault.** The session writes test Connections and synthetic
+credentials into the development profile,
+`~/Library/Application Support/app.prisena.desktop/`
+(`application-settings.json`, `credential-vault/`). Use it only if it holds no
+real credentials; otherwise quit Prisena and rename that directory until the
+teardown. Choose a session master password at the first saved-credential
+prompt: the default-key mode offers no lock, and the lock steps need one
+([Credential Vault](CREDENTIAL_VAULT.md)). The scoped keys for WP9's AWS
+bucket are the session's only real credentials.
+
+**Secrets.** The FTPS harness and the SFTP commands below generate random
+secrets: never print, record or screenshot them, and never paste one into the
+WebView. To enter one, copy it without its trailing newline, paste it into the
+native sheet with ⌘V, then clear the clipboard: `tr -d '\n' < FILE | pbcopy`,
+then `pbcopy < /dev/null`.
+
+**Local fixture** (WP7, WP8), from the repository root:
+
+```sh
+F=target/wp8-checks/owner-fixture
+mkdir -p "$F/big" "$F/nested/deeper"
+(cd "$F/big" && seq -f 'file-%05g.txt' 1 10001 | xargs touch)
+touch "$F/CaseName" "$F/$(printf 'caf\303\251-nfc.txt')" "$F/nested/deeper/inner.txt" \
+  "$F/$(printf '\344\270\255%.0s' $(seq 85))"
+ln -s nested "$F/link-to-nested"
+cp -R test-data/delta-json-v1 test-data/prisena-demo.parquet "$F/"
+```
+
+It holds a 10,001-entry directory, nested directories, `CaseName`, an NFC
+name, a 255-byte CJK name, a directory symlink, a recognized Delta table and a
+Parquet file for WP7 step 2's Session and Run. Several steps rename, replace
+or move parts of it: rebuild it (`rm -rf target/wp8-checks/owner-fixture`,
+then the commands above) before Block 2 and before WP8 step 4. For WP8 step 2's
+case-sensitive repeat (`hdiutil` warns that `create` is deprecated; its
+successor, `diskutil image create`, offers no case-sensitive APFS):
+
+```sh
+hdiutil create -size 256m -fs 'Case-sensitive APFS' -volname PrisenaCaseSensitive target/wp8-checks/case-sensitive.dmg
+hdiutil attach target/wp8-checks/case-sensitive.dmg
+cp -R target/wp8-checks/owner-fixture /Volumes/PrisenaCaseSensitive/
+```
+
+WP8 step 6 needs an SMB, AFP or NFS volume you mount; without one it is not
+run.
+
+**S3 endpoints.**
+
+- *Slow loopback server* (WP3, WP7 step 4). Save the script of step 1 of the
+  WP3 comment, the text between `python3 - <<'PY'` and `PY`, as
+  `target/wp3-slow-s3.py`, and change
+  `"<ListBucketResult><IsTruncated>false</IsTruncated>"` to
+  `"<ListBucketResult><EncodingType>url</EncodingType><IsTruncated>false</IsTruncated>"`:
+  the opt-in S3 Driver refuses a compatible-endpoint page without that echo,
+  and the legacy parser ignores it. Run `python3 -I target/wp3-slow-s3.py` in
+  its own terminal; Ctrl-C stops it. It listens on `127.0.0.1:19083`, answers
+  a listing with a `prefix` after 10 seconds, prints every request line and
+  checks no signature. Its Connection: **Custom S3-compatible**,
+  `http://127.0.0.1:19083`, **Anonymous**, **Path style**, region
+  `us-east-1`; Mount bucket `wp3` with an empty prefix.
+- *Programmable compatible endpoint*, owner-supplied: nothing in the tree
+  provides it. WP9 steps 1 and 3–6 and the paging and failure cases of WP7
+  steps 5 and 7 need an endpoint that echoes `EncodingType=url`, logs every
+  LIST attempt, can hold response headers or body, returns 401, 403, 429 and
+  503 with WP9 step 5's `Retry-After` variants, serves malformed, oversized
+  and chunked bodies, invalid encoded and raw non-UTF-8 names and 500-key
+  pages, and can be stopped and restored. Give it a vault-static Connection
+  with synthetic values; for the expiry cases, fill the native sheet's
+  **Expires at** (RFC 3339) a few minutes ahead.
+- *AWS*, owner-supplied: a disposable general bucket and scoped keys in an
+  AWS Regional Connection, for WP9's ordered-range acceptance (its preamble).
+
+**SFTP server** (WP10b). The WP10a harness
+([README](../spikes/storage-browser-sftp/README.md)) is one-shot: `run.sh`
+removes its container, image and secrets on exit. Build its image now:
+
+```sh
+docker build -q -t prisena-sftp-owner:openssh-10.3p1 spikes/storage-browser-sftp/harness
+```
+
+At the start of Block 4, run a session-long server from it with the harness's
+`/secrets` layout and fixtures. The secrets stay in `$TMPDIR`, outside the
+repository; if host port 2222 is taken, publish another one and use it as the
+Connection's port.
+
+```sh
+S="${TMPDIR:-/tmp}/prisena-sftp-owner"
+mkdir -m 700 "$S" && mkdir "$S/server" "$S/client"
+for f in password passphrase; do head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$S/client/$f"; done
+cp "$S/client/password" "$S/server/password"
+ssh-keygen -q -t ed25519 -N "$(cat "$S/client/passphrase")" -C prisena-owner -f "$S/client/id_ed25519"
+ssh-keygen -q -t rsa -b 3072 -N '' -C prisena-owner -f "$S/client/id_rsa"
+ln -s id_ed25519 "$S/client/link-to-key"
+head -c 20000 /dev/urandom > "$S/client/over-16k"
+cp "$S/client/id_ed25519.pub" "$S/server/authorized_keys"
+for k in ed25519 ecdsa rsa; do ssh-keygen -q -t "$k" -N '' -f "$S/server/ssh_host_${k}_key"; done
+ssh-keygen -q -t rsa -b 3072 -N '' -f "$S/server/weak_host_rsa_key"
+chmod -R go-rwx "$S/client" && chmod 755 "$S/server" && chmod 644 "$S"/server/*
+docker run -d --name prisena-sftp-owner --tmpfs /data:rw,size=1g,nr_inodes=3000000,mode=1777 \
+  -v "$S/server:/secrets:ro" -p 127.0.0.1:2222:2222 prisena-sftp-owner:openssh-10.3p1
+for _ in $(seq 30); do docker exec prisena-sftp-owner id browse >/dev/null 2>&1 && break; sleep 1; done
+docker exec -u browse prisena-sftp-owner python3 /opt/harness/fixtures.py >/dev/null
+ssh-keygen -lf "$S/server/ssh_host_ed25519_key.pub"
+```
+
+The Connection is host `127.0.0.1`, port `2222`, user `browse`. In
+`${TMPDIR:-/tmp}/prisena-sftp-owner/client` are `id_ed25519` (its passphrase
+in `passphrase`) and `password`, and for WP10b step 2 `id_rsa`, `link-to-key`
+and `over-16k`; in the key chooser, ⌘⇧G goes to a typed folder. This client
+prefers Ed25519 host keys, so the last command prints the fingerprint the
+trust panel should show. The server log is `docker logs -f prisena-sftp-owner`
+(sshd runs in the foreground at `LogLevel VERBOSE`). WP10b step 4's paths are
+the file `/data/lookup/regular.txt`, the symbolic link to a directory
+`/data/small/link-to-sub`, the missing `/data/nope`, the unreadable
+`/data/noexec/f00` (its parent can be read but not searched, so LSTAT is
+refused) and `/`. Step 5's large directory is `/data/d100k`;
+`docker exec -u browse prisena-sftp-owner touch /data/small/added.parquet`
+changes names on the server.
+
+**FTPS servers** (WP11b): the WP11a cohort of WP11b's preamble
+([harness README](../spikes/storage-browser-ftp/README.md)). `up` also needs
+Rust and, on its first run, network access to build the spike binary and
+three images (Pure-FTPd from source). Run it once now, from
+`spikes/storage-browser-ftp/`, as `python3 -I harness/run.py up` and then
+`python3 -I harness/run.py down` (the images stay), so that Block 5's `up`
+takes about 15 s. Its container names and ports are fixed and `up` recreates
+`work/`, so keep every other run of this harness (for example an agent's
+`./run.sh`) off for the session: `docker ps -a --filter name=prisena-ftp-spike`
+must list nothing before `up`, `up` stops with `ports in use` while another
+run holds the ports, and `down` removes the four server containers by name,
+whoever started them. The user is `spike`; after each `up` the password is
+`work/secrets/ftp_pass` and the leaf digest `work/tls/leaf.sha256`.
+
+**Teardown**, at the end of Block 8 (the containers may go after Block 7):
+
+```sh
+(cd spikes/storage-browser-ftp && python3 -I harness/run.py down)
+docker rm -f -v prisena-sftp-owner && docker image rm prisena-sftp-owner:openssh-10.3p1
+rm -rf "${TMPDIR:-/tmp}/prisena-sftp-owner"
+hdiutil detach /Volumes/PrisenaCaseSensitive
+rm -rf target/wp8-checks/owner-fixture target/wp8-checks/case-sensitive.dmg target/wp3-slow-s3.py
+```
+
+`down` reports leftover containers and volumes (expect none); add
+`--remove-images` to drop the FTP images. Stop the slow server and the
+programmable endpoint, delete the Block 7 export, put back the profile
+directory you renamed (or, for a profile used only here, finish with
+**Reset all…** and **Reset credential vault…** in Connections), and retire the
+AWS bucket and keys if they were made for the session.
+
+### Order of work
+
+**Block 1 — legacy baseline, about 35 minutes.** Start the slow server, then
+legacy mode.
+
+1. WP3 steps 2–3 (step 1 is the server). The third case deletes the test
+   Connection: create it again with the same fields for the fourth case, and
+   keep it and the server for Block 3, where WP3 step 4 deletes the Connection
+   and stops the server.
+2. The legacy half of WP7 step 1 on `target/wp8-checks/owner-fixture`, as the
+   baseline for Block 2.
+3. WP8 step 1's legacy control (refresh and default selection unchanged).
+4. Last, the vault: the legacy half of WP7 step 5, with a vault-static
+   Connection holding synthetic values to the programmable endpoint or, for
+   expansion only, to the slow server (one entry per listing, so no paging).
+   Unlock, then quit.
+
+**Block 2 — opt-in Local, about 1 hour 45 minutes.** Rebuild the fixture and
+start opt-in mode; this process serves Blocks 2–7.
+
+1. WP7 steps 1–3.
+2. WP8 steps 1–3, step 2 also on `/Volumes/PrisenaCaseSensitive/owner-fixture`.
+   Rebuild the fixture and select it again before step 4.
+3. WP8 step 4, step 6 if a network volume is mounted, step 5 (sleep and wake),
+   and step 8 except its appearance checks (Block 6).
+4. Last, the vault: WP8 step 7 (unlock first, so that the step can lock it;
+   unlock again afterwards).
+
+**Block 3 — opt-in S3, about 2 hours.**
+
+1. Slow server, with the anonymous `wp3` Connection from Block 1: WP7 step 4,
+   then WP3 step 4.
+2. Programmable endpoint: WP9 steps 1, 4, 5 and 6; WP7 step 7 except its
+   credential-unavailable case.
+3. AWS bucket: WP9's ordered-range acceptance, repeating step 1's browsing.
+4. Last, the vault: the opt-in half of WP7 step 5, WP9 steps 2–3 and WP7
+   step 7's credential-unavailable case. Unlock before going on.
+
+Blocks 1–3 complete every WP7, WP8 and WP9 step except the appearance checks.
+Keep the programmable endpoint running for WP7 step 6's reconnect in Block 6.
+
+**Block 4 — opt-in SFTP, about 1 hour.** Start the SFTP server (see
+Preparation). Each Connection makes at most 4 connection attempts per minute,
+first contacts and failures included, and refreshes of its open folders use
+some of them. Except in step 6, when Check Path answers with the 4-attempt
+sentence, **wait one minute** and repeat.
+
+1. WP10b steps 2–7. Step 3 uses two attempts and step 4 six: **wait one
+   minute** after step 3 and again after step 4's third check. Step 6 uses up
+   a minute's attempts on purpose: **wait one minute** before step 7. In step
+   2 the key chooser keeps macOS's alias resolution, so choosing `link-to-key`
+   may hand over its target; record it if the link case cannot be produced.
+   For step 7,
+   `docker exec prisena-sftp-owner /bin/sh /opt/harness/rotate_host_keys.sh`
+   replaces the host keys and prints the new fingerprints, Ed25519 first.
+2. WP10b step 8 without its export/import, which Block 7 does once for both
+   protocols. After the edit to another port, use **Edit Access** to return to
+   port 2222 and confirm the key again (a first contact: one attempt); use that
+   first contact for the two-Window part.
+3. WP10b step 10 with `docker pause prisena-sftp-owner` and
+   `docker unpause prisena-sftp-owner`, not `docker stop`: this container's
+   entrypoint cannot start a second time. Three backoff retries (60, 120,
+   240 s) take about seven minutes.
+4. Last, the vault: WP10b step 9.
+
+**Block 5 — opt-in FTPS, about 1 hour.** From `spikes/storage-browser-ftp/`,
+run `python3 -I harness/run.py up`. The same 4-attempt rule applies: besides
+WP11b's own minute waits, when Check Path answers with the 4-attempt sentence
+outside step 6, **wait one minute** and repeat.
+
+1. WP11b steps 2–7 with their own minute waits. Step 7's `down` and `up` give
+   every server a new certificate and password and reseed the fixtures (step
+   5's `added.csv` is gone): read `ftp_pass` and `leaf.sha256` again. The
+   vsftpd and Pure-FTPd 2122 Connections of steps 4–5 now meet a changed
+   certificate with a stale password; leave them for Block 7's import.
+2. WP11b step 8 without its export/import. After the edit to another port,
+   use **Edit Access** to return to port 2124 and trust the certificate again
+   (a first contact, counted in that minute's four attempts); use that first
+   contact for the two-Window part.
+3. WP11b steps 9 and 11.
+4. Last, the vault: WP11b step 10. Keep its untrusted Pure-FTPd 2123
+   Connection for Block 6.
+
+**Block 6 — appearance, about 30 minutes.** With every source still
+configured, run WP7 step 6, WP8 step 8's appearance checks, WP10b step 11 and
+WP11b step 12. Switch system, light and dark once each and check all four
+sources in each, then the 400×270 minimum (bottom panel closed, as WP11b step
+12 notes) and a keyboard-only pass. The native sheets need a first contact:
+use the untrusted Pure-FTPd 2123 Connection, and for SFTP add a second
+Connection to `127.0.0.1:2222`.
+
+**Block 7 — export and import, about 10 minutes.** Do the export/import parts
+of WP10b step 8 and WP11b step 8 together: export once (the file holds no
+secrets; save it outside the repository), import it once and check both
+steps' expectations on the SFTP and FTPS copies. Import replaces every
+Connection, S3 included, with copies that have new identities and no
+credentials or trust. Keep the file for Block 8, then quit.
+
+**Block 8 — legacy rows and teardown, about 20 minutes.** Start legacy mode;
+no server is needed. Run WP10b step 1 and WP11b step 1 on the imported rows,
+using the Block 7 file for their import check. Their reset check
+(**Reset all…**) also removes the session's Connections: run it only if the
+profile holds nothing else. Quit and tear down.
+
+### Result checklist
+
+Paste into a #912 comment and fill it in. Keep failures and server, provider or
+profile limits apart from passes, as each section asks.
+
+```markdown
+**Storage Browser owner native session** (LOCAL_ACCEPTANCE run-sheet)
+
+- Date; blocks run:
+- Commit:
+- macOS and hardware:
+- Build selection:
+- App/Worker pair (`prisena format worker:` line):
+- Docker Desktop:
+- Start-volume APFS personality; case-sensitive image; network volumes (type, systems):
+- S3: programmable endpoint; AWS bucket region:
+
+| Work package | Steps run | Result | Notes |
+| --- | --- | --- | --- |
+| WP3 #918 | 1–4 (legacy) | pass / fail | |
+| WP7 #932 | legacy 1, 5; opt-in 1–5, 7 | pass / fail | |
+| WP8 #934 | 1–8 (step 8 without appearance) | pass / fail | step 6 volume types: |
+| WP9 #933, compatible endpoint | 1–6 | pass / fail | |
+| WP9 #933, AWS ordered range | preamble, 1 | pass / fail | |
+| WP10b #936 | 1–10 | pass / fail | |
+| WP11b #937 | 1–11 | pass / fail | |
+
+**Appearance**: system, light, dark; 400×270 minimum; keyboard only. WP3 and
+WP9 changed no frontend code.
+
+| Work package | Surfaces | System | Light | Dark | 400×270 | Keyboard | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| WP7 step 6 | Explorer Local and S3 rows, two Windows, reconnect | | | | | | |
+| WP8 step 8 | Local status and polling disclosures, paging past 10,000 entries | | | | | | |
+| WP10b step 11 | SFTP form, trust panel, check result, Explorer, host-key sheet | | | | | | |
+| WP11b step 12 | FTPS form, certificate panel, check result, Explorer, certificate sheet | | | | | | |
+
+- Failures:
+- Server, provider and profile limits:
+- Not run, and why:
+```
+
 ## Storage Browser WP7 — owner smoke pending
 
 This checklist is **not an acceptance record**. Coordinator-approved
@@ -63,8 +422,10 @@ remain D8 proposals pending owner review.
    reload reclaims those leases. Use a paused Channel consumer to exercise a
    segmented first snapshot, late receipt, ACK/reset, spent cursor refusal,
    old-epoch Status and bounded pending releases (B09/B10/B13).
-4. Use the slow loopback S3 server in map #912's WP3 smoke comment. With a
-   listing already dispatched, synchronously close the Root, then repeat
+4. Use the slow loopback S3 server in map #912's WP3 smoke comment, with
+   `<EncodingType>url</EncodingType>` added to its `ListBucketResult`: the
+   opt-in S3 Driver refuses a compatible-endpoint page without that echo. With
+   a listing already dispatched, synchronously close the Root, then repeat
    with Window close, while another Window remains interactive. Require no
    late rows and no new dispatch after stop. Repeat with explicit previous
    revision revocation; late completion must be refused (B23/B24).
@@ -299,10 +660,10 @@ Expected results below are the sentences the app shows (English catalog).
    variable, confirm Connections offers no SFTP protocol. A saved SFTP
    Connection (from an opt-in run, or imported from a portable file) is shown
    with **SFTP needs the Storage Browser**; Check Connection, Edit Access,
-   Rename, Revoke Previous Revisions, Delete, Add Mounted Path, Edit, Forget,
-   Check Path, Open and every trust control are disabled. Export, import and
-   reset still work; an imported SFTP row stays read-only and has no trusted
-   key.
+   Rename, Revoke Previous Revisions, Delete Connection, Add Path, Edit,
+   Forget Path, Check Path, Open in This Window, Open in New Window and every
+   trust control are disabled. Export, import and reset still work; an
+   imported SFTP row stays read-only and has no trusted key.
 2. **Credential import.** With the opt-in, create an SFTP Connection with the
    private-key method. The native sheet first names `Server: host:port`, then
    the user under "from this Connection's settings". Choose the protected key,
