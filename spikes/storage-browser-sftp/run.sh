@@ -111,17 +111,19 @@ if [ "$DRIVER" = 1 ]; then EXTRA_CAPS=(--cap-add NET_ADMIN); fi
     --cap-add SYS_PTRACE ${EXTRA_CAPS[@]+"${EXTRA_CAPS[@]}"} \
     --tmpfs /data:rw,size=1g,nr_inodes=3000000,mode=1777 \
     -v "$WORK/server:/secrets:ro" \
-    -p 127.0.0.1::2222 -p 127.0.0.1::2223 -p 127.0.0.1::2224 \
+    -p 127.0.0.1::2222 -p 127.0.0.1::2223 -p 127.0.0.1::2224 -p 127.0.0.1::2225 \
     "$IMAGE" >/dev/null
 ADDR="$("$DOCKER" port "$CONTAINER" 2222/tcp | head -n1)"
 WEAK_ADDR="$("$DOCKER" port "$CONTAINER" 2223/tcp | head -n1)"
 RSA_ADDR="$("$DOCKER" port "$CONTAINER" 2224/tcp | head -n1)"
-for binding in "$ADDR" "$WEAK_ADDR" "$RSA_ADDR"; do
+REKEY_ADDR="$("$DOCKER" port "$CONTAINER" 2225/tcp | head -n1)"
+for binding in "$ADDR" "$WEAK_ADDR" "$RSA_ADDR" "$REKEY_ADDR"; do
     case "$binding" in 127.0.0.1:*) ;; *) echo "unexpected binding $binding" >&2; exit 1 ;; esac
 done
 for _ in $(seq 1 60); do
     if nc -z 127.0.0.1 "${ADDR##*:}" 2>/dev/null && nc -z 127.0.0.1 "${WEAK_ADDR##*:}" 2>/dev/null \
-        && nc -z 127.0.0.1 "${RSA_ADDR##*:}" 2>/dev/null; then break; fi
+        && nc -z 127.0.0.1 "${RSA_ADDR##*:}" 2>/dev/null \
+        && nc -z 127.0.0.1 "${REKEY_ADDR##*:}" 2>/dev/null; then break; fi
     sleep 0.5
 done
 
@@ -138,7 +140,8 @@ printf 'Host *\n  HostName 192.0.2.1\n  Port 9\n  User decoy\n  IdentityFile ~/.
 printf '[127.0.0.1]:%s %s\n' "${ADDR##*:}" "$(cut -d' ' -f1-2 "$WORK/decoy-home/.ssh/id_ed25519.pub")" \
     > "$WORK/decoy-home/.ssh/known_hosts"
 
-export SB_ADDR="$ADDR" SB_WEAK_ADDR="$WEAK_ADDR" SB_RSA_ADDR="$RSA_ADDR" SB_USER=browse SB_SECRETS="$WORK/client"
+export SB_ADDR="$ADDR" SB_WEAK_ADDR="$WEAK_ADDR" SB_RSA_ADDR="$RSA_ADDR" SB_REKEY_ADDR="$REKEY_ADDR"
+export SB_USER=browse SB_SECRETS="$WORK/client"
 export SB_CONTAINER="$CONTAINER" SB_DOCKER="$DOCKER"
 
 if [ "$DRIVER" = 1 ]; then
@@ -207,7 +210,7 @@ for line in sys.stdin:
     if want channels; then driver_run channels harness_channels; fi
     if want capture; then
         # WP12b captured copies (ADR-0242). The scenarios create their files
-        # under /data/capture; the `rekey` account's sshd re-keys after 1 MiB.
+        # under /data/capture; the port-2225 sshd re-keys after 1 MiB.
         driver_run capture-ok harness_capture_ok
         for change in append truncate touch rename rewrite-restore; do
             driver_run "capture-change-$change" harness_capture_change SB_CHANGE="$change"
@@ -317,7 +320,7 @@ json.dump({
     "imageId": "$("$DOCKER" image inspect "$IMAGE" --format '{{.Id}}')",
     "openssh": "$("$DOCKER" exec "$CONTAINER" /usr/sbin/sshd -V 2>&1)",
     "fixtureSeconds": $FIXTURE_SECONDS,
-    "bindings": ["127.0.0.1:2222->ephemeral", "127.0.0.1:2223->ephemeral", "127.0.0.1:2224->ephemeral"],
+    "bindings": ["127.0.0.1:2222->ephemeral", "127.0.0.1:2223->ephemeral", "127.0.0.1:2224->ephemeral", "127.0.0.1:2225->ephemeral"],
     "driverCommit": "$DRIVER_COMMIT",
     "driverUncommittedPaths": "$DRIVER_DIRTY",
 }, open(sys.argv[1], "w"), indent=2)

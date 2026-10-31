@@ -50,7 +50,7 @@ the run must exit 1.
 | `capture-ok` | WP12b captured copy (ADR-0242): a 96 MiB file through one pinned connection and one attempt, its SHA-256 equal to the server's `sha256sum`, one revalidation at 64 MiB, 32 × 32 KiB READs within the window and channel queue, CLOSE OK and EOF-first retirement; a directory, a symlink and a dangling symlink refused before OPEN; a 5-byte file; a changed pin refused before authentication |
 | `capture-change-<kind>` | B-R3/B-R4: the file changes once 16 MiB were copied: `append`, `truncate`, `touch` (mtime) and `rename` (another file renamed over the name) fail as `sourceChangedDuringCapture`; `rewrite-restore` (same size in place, mtime restored) is not detected, as ADR-0242 item 5 records |
 | `capture-cancel-<mode>` | B-R12: a stop after 8 MiB under 25 ms netem delay (`slow`: every late reply collected, CLOSE OK, EOF-first retirement) or with the session's sftp-server stopped (`stalled`: no CLOSE status, EOF sent, no forced CLOSE, settled within the cleanup grace) |
-| `capture-rekey` | B-R22: the `rekey` account's sshd re-keys after 1 MiB (`Match User rekey`, `RekeyLimit 1M`); the client refuses the re-exchange and the capture fails as `protocol`, with no copy |
+| `capture-rekey` | B-R22: a fourth sshd (port 2225, the main host keys, `RekeyLimit 1M`) re-keys after 1 MiB; the client refuses the re-exchange and the capture fails as `protocol`, with no copy. A `RekeyLimit` inside a `Match` block parses (`sshd -T`) but OpenSSH 10.3p1 does not apply it to an established session: a first run with that setup copied 16 MiB without any re-key |
 | `capture-throughput-<delay>-if<n>` | M2 (part): one 96 MiB copy with 8/16/32/64 READs of 32 KiB in flight under 0/25/50 ms server-egress netem delay (64 with a 4 MiB window and 160-message queue, not the D8 transport) |
 | `hostkey-change` | rotated host keys stop the connection before authentication (last: destructive) |
 
@@ -150,10 +150,10 @@ of all raw names, so the engines' memory is measured rather than the result's.
   (`openssh-server`/`openssh-sftp-server` `=10.3_p1-r1`) and Python 3.14 for
   fixtures, probes and the hostile subsystem. Port 2222 is the normal endpoint
   (`sftp-server -l INFO`), port 2223 offers only the `ssh-rsa` host-key
-  algorithm, the `evil*` accounts are forced (sshd `ForceCommand`) into
-  `evil_sftp.py`, a hostile SFTP subsystem behind the real sshd/transport,
-  and the `rekey` account's sessions re-key after 1 MiB (`RekeyLimit 1M`,
-  for `capture-rekey`).
+  algorithm, port 2225 (driver runs) re-keys every session after 1 MiB
+  (`RekeyLimit 1M`, for `capture-rekey`), and the `evil*` accounts are
+  forced (sshd `ForceCommand`) into `evil_sftp.py`, a hostile SFTP subsystem
+  behind the real sshd/transport.
 - `run.sh`: one-shot run. `summarize.py`: listing table from `results/`.
 - `results/`: the committed JSON/text output of the recorded run.
 
@@ -175,7 +175,8 @@ python3 -I summarize_driver.py
 
 The driver mode additionally grants the container `CAP_NET_ADMIN` (only for
 `tc qdisc … netem` on its own interface) and publishes a third port, 2224
-(`rsa-sha2-*` host key only), again on `127.0.0.1` only.
+(`rsa-sha2-*` host key only), and a fourth, 2225 (the main host keys with
+`RekeyLimit 1M`), again on `127.0.0.1` only.
 
 `run.sh` generates every secret for the run into a fresh `mktemp -d`
 directory (mode 700): the shared test password, the key passphrase, three

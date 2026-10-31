@@ -7,8 +7,10 @@
 //! below as its own test process (so `maximum resident set size` from
 //! `/usr/bin/time -l` is that scenario's peak), with:
 //!
-//! - `SB_ADDR`, `SB_WEAK_ADDR`, `SB_RSA_ADDR`: `127.0.0.1:<port>` endpoints
-//!   (normal; `ssh-rsa` SHA-1 host key only; `rsa-sha2-*` host key only);
+//! - `SB_ADDR`, `SB_WEAK_ADDR`, `SB_RSA_ADDR`, `SB_REKEY_ADDR`:
+//!   `127.0.0.1:<port>` endpoints (normal; `ssh-rsa` SHA-1 host key only;
+//!   `rsa-sha2-*` host key only; the normal host keys re-keying every
+//!   session after 1 MiB);
 //! - `SB_USER`, `SB_SECRETS`, `SB_CONTAINER`, `SB_DOCKER`;
 //! - `SB_DIR`/`SB_READAHEAD` (list), `SB_EVIL_USER` (evil),
 //!   `SB_CANCEL_MODE` (cancel and capture-cancel), `SB_CHANGE`
@@ -2625,15 +2627,16 @@ async fn harness_capture_cancel() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs the OpenSSH container: spikes/storage-browser-sftp/run.sh --driver"]
 async fn harness_capture_rekey() {
-    // B-R22 against OpenSSH: the `rekey` account's sshd re-keys after 1 MiB
-    // (sshd_config `Match User rekey`, `RekeyLimit 1M`); the client refuses
-    // the re-exchange (R4) and the capture fails as protocol, with no copy.
+    // B-R22 against OpenSSH: the port-2225 sshd (the main host keys,
+    // `RekeyLimit 1M`) re-keys after 1 MiB; the client refuses the
+    // re-exchange (R4) and the capture fails as protocol, with no copy.
     let h = Harness::from_env();
+    let rekey_addr = var("SB_REKEY_ADDR");
     let (pin, _) = confirmed_pin(&h, &h.addr, &h.user).await;
     h.ensure_file("/data/capture/rekey.bin", 16);
     let setup = capture_setup(
-        &h.addr,
-        "rekey",
+        &rekey_addr,
+        &h.user,
         h.password(),
         Some(pin),
         SftpCaptureConfig::prototype(),
@@ -2674,6 +2677,7 @@ async fn harness_capture_rekey() {
         "capture-rekey",
         json!({
             "file": "/data/capture/rekey.bin",
+            "endpoint": "port 2225, RekeyLimit 1M",
             "outcome": capture_json(&outcome, stats.as_ref(), elapsed),
             "serverAfter": idle,
         }),
@@ -2697,8 +2701,11 @@ async fn harness_capture_throughput() {
     config.read.inflight = inflight;
     let mut limits = d8_capture_limits();
     if inflight > 32 {
+        // Not the D8 transport: a window, queue and outstanding bound that
+        // 64 READs and their control requests fit.
         config.transport.window_size = 4 * 1024 * 1024;
         config.transport.channel_buffer_messages = 160;
+        config.protocol.max_outstanding = inflight + 2;
         limits.reorder_bytes = 4 * 1024 * 1024;
     }
     let setup = capture_setup(&h.addr, &h.user, h.password(), Some(pin), config);
@@ -2735,6 +2742,7 @@ async fn harness_capture_throughput() {
             "netemDelayMs": netem_ms,
             "windowBytes": config.transport.window_size,
             "channelQueueMessages": config.transport.channel_buffer_messages,
+            "maxOutstanding": config.protocol.max_outstanding,
             "outcome": capture_json(&outcome, stats.as_ref(), elapsed),
         }),
         &checks,
