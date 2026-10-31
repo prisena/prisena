@@ -1,9 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { en } from "../src/i18n/en";
-import { failureFact, flattenStorageBrowser, rootSummaryFacts, pausedFact } from "../src/components/explorer/storageBrowserRows";
+import { messages as catalog } from "../src/i18n";
+import {
+  browserOpenFailureKey,
+  failureFact,
+  flattenStorageBrowser,
+  pausedFact,
+  rootKindLabel,
+  rootSummaryFacts,
+  sftpFact,
+  storageBrowserOpensFiles,
+  storageBrowserProtocol,
+  type StorageBrowserTreeRow,
+} from "../src/components/explorer/storageBrowserRows";
 import { STORAGE_BROWSER_ROOT, type StorageBrowserDirectory, type StorageBrowserSnapshot } from "../src/workbench/useStorageBrowser";
 import { applyBrowserEvent, createBrowserProjection, type BrowserProjection } from "../src/workbench/workspaceBrowserReducer";
-import type { BrowserCoverageScope, BrowserEvent, BrowserViewStatus } from "../src/generated/wire/types";
+import type { BrowserCoverageScope, BrowserEvent, BrowserViewStatus, RemoteRootFacts } from "../src/generated/wire/types";
 import { complete, encodedBytes, entry, event, status, statusEvent, withNavigation } from "./workspace-browser-fixtures";
 
 function projectionOf(...events: BrowserEvent[]): BrowserProjection {
@@ -35,10 +47,12 @@ function snapshotOf(projection: BrowserProjection): StorageBrowserSnapshot {
   };
 }
 
+function rowLabel(row: StorageBrowserTreeRow) {
+  return row.kind === "entry" ? row.entry.displayId : row.kind === "note" ? row.fact.message : row.label.message;
+}
+
 function messages(projection: BrowserProjection) {
-  return flattenStorageBrowser(snapshotOf(projection)).map((row) => (
-    row.kind === "entry" ? row.entry.displayId : row.kind === "note" ? row.fact.message : row.label.message
-  ));
+  return flattenStorageBrowser(snapshotOf(projection)).map(rowLabel);
 }
 
 const paused: BrowserViewStatus["root"] = {
@@ -164,14 +178,174 @@ describe("the Root summary", () => {
     expect(summary(status())).toEqual(["storageBrowser.summary.shown", "storageBrowser.summary.serverReported"]);
   });
 
+  test("an SFTP Root discloses per-operation sign-in and the absence of object identity (WP10b)", () => {
+    const projection = (state: BrowserViewStatus) => snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], state))))
+      .directories.get(STORAGE_BROWSER_ROOT);
+    const sftp = status({ freshness: { ...status().freshness, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" } });
+    expect(rootSummaryFacts(projection(sftp), "sftp").map((fact) => fact.message)).toEqual([
+      "storageBrowser.summary.shown",
+      "storageBrowser.summary.serverReported",
+      "storageBrowser.summary.sftpPerOperation",
+      "storageBrowser.summary.sftpNoIdentity",
+      "storageBrowser.summary.sftpNoOpen",
+    ]);
+    // Another source with the same freshness says nothing about SFTP.
+    expect(rootSummaryFacts(projection(sftp)).map((fact) => fact.message))
+      .toEqual(["storageBrowser.summary.shown", "storageBrowser.summary.serverReported"]);
+  });
+
   test("manual calibration and refused commands do not promise automatic retries", () => {
     expect(pausedFact("endpointUnavailable", "boundedBackoff", undefined, "explicitAndManualOnly").detail?.message)
       .toBe("storageBrowser.recovery.explicitRetry");
     expect(pausedFact("endpointUnavailable", "boundedBackoff", undefined, "budgetedWhileActivated").detail?.message)
       .toBe("storageBrowser.recovery.boundedBackoff");
     expect(failureFact({ kind: "refused", refusal: { kind: "unavailable", issue: {
-      code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "credentialUnavailable",
+      code: "throttled", recovery: "boundedBackoff", message: "throttled",
     } } }).detail?.message).toBe("storageBrowser.recovery.explicitRetry");
+  });
+});
+
+const lockedRefusal = { kind: "refused", refusal: { kind: "unavailable", issue: {
+  code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "credentialUnavailable",
+} } } as const;
+
+describe("a locked credential vault (WP10b review F4)", () => {
+  test("a refused gesture names the unlock, never only a refresh", () => {
+    // Refreshing while the vault is locked is refused again; the way on is unlocking.
+    const detail = failureFact(lockedRefusal).detail?.message;
+    expect(detail).toBe("storageBrowser.recovery.unlockVault");
+    expect(catalog[detail ?? "storageBrowser.recovery.explicitRetry"]).toMatch(/unlock/i);
+    expect(en["storageBrowser.recovery.unlockVault"]).not.toMatch(/Refresh to try again/);
+    // A paused Root or listing says the same, whatever its calibration.
+    for (const calibration of ["explicitAndManualOnly", "budgetedWhileActivated"] as const) {
+      expect(pausedFact("credentialUnavailable", "awaitCredentialAvailability", undefined, calibration).detail?.message)
+        .toBe("storageBrowser.recovery.unlockVault");
+    }
+  });
+
+  test("a locked Root offers to show Connections once, and only where the Window has them", () => {
+    const both = status({
+      root: paused,
+      freshness: { ...status().freshness, state: { kind: "paused", issue: paused.issue } },
+    });
+    const snapshot = snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], both))));
+    const offered = flattenStorageBrowser(snapshot, 1, { canShowConnections: true });
+    expect(offered.map(rowLabel)).toEqual(["storageBrowser.paused", "storageBrowser.openConnections", "a"]);
+    expect(offered.find((row) => row.kind === "action")).toMatchObject({ action: "openConnections", busy: false, failure: null });
+    expect(flattenStorageBrowser(snapshot).map(rowLabel)).toEqual(["storageBrowser.paused", "a"]);
+  });
+
+  test("a listing that failed on a locked vault offers Connections beside Retry", () => {
+    const failed: StorageBrowserSnapshot = {
+      ...snapshotOf(projectionOf()),
+      directories: new Map([[STORAGE_BROWSER_ROOT, {
+        key: STORAGE_BROWSER_ROOT, parentKey: null, phase: "failed", projection: null, failure: lockedRefusal,
+        advancing: false, navigationFailure: null, updateFailure: null,
+      }]]),
+    };
+    const rows = flattenStorageBrowser(failed, 1, { canShowConnections: true });
+    expect(rows.map((row) => row.kind === "action" ? row.action : row.kind)).toEqual(["retry", "openConnections"]);
+    const retry = rows[0];
+    expect(retry.kind === "action" ? retry.failure?.detail?.message : null).toBe("storageBrowser.recovery.unlockVault");
+    // Any other failure offers nothing more.
+    const unreachable: StorageBrowserSnapshot = {
+      ...failed,
+      directories: new Map([[STORAGE_BROWSER_ROOT, { ...failed.directories.get(STORAGE_BROWSER_ROOT)!, failure: { kind: "transport" } }]]),
+    };
+    expect(flattenStorageBrowser(unreachable, 1, { canShowConnections: true }).map((row) => row.kind === "action" ? row.action : row.kind))
+      .toEqual(["retry"]);
+  });
+});
+
+describe("an SFTP Root's own words (WP10b review F2)", () => {
+  const issueKey = (fact: ReturnType<typeof pausedFact>) => {
+    const reason = fact.params?.reason;
+    if (reason?.kind !== "message") throw new Error("missing reason");
+    return reason.key;
+  };
+
+  test("a first contact or a pending review reads as a host key to review, never a changed identity", () => {
+    // Native reports both a first contact and an unresolved observation as
+    // trustChanged (sftp_source.rs acquisition_failure); the Connections view
+    // tells them apart, the Explorer must not guess.
+    const fact = sftpFact(pausedFact("trustChanged", "awaitTrustRepair", undefined, "budgetedWhileActivated"));
+    expect(issueKey(fact)).toBe("storageBrowser.issue.sftpHostKeyReview");
+    expect(catalog[issueKey(fact)]).not.toMatch(/changed/);
+    expect(fact.detail?.message).toBe("storageBrowser.recovery.sftpHostKeyReview");
+    // On an SFTP Root's rows, the Root's own pause carries the same words.
+    const reviewing = status({
+      root: { kind: "paused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } },
+    });
+    const [rootFact] = flattenStorageBrowser(
+      snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], reviewing)))), 1, { protocol: "sftp" },
+    );
+    expect(rootFact.kind === "note" ? issueKey(rootFact.fact) : null).toBe("storageBrowser.issue.sftpHostKeyReview");
+    // Another protocol (HDFS, FTP) keeps the generic words.
+    expect(issueKey(pausedFact("trustChanged", "awaitTrustRepair"))).toBe("storageBrowser.issue.trustChanged");
+  });
+
+  test("a limit names the per-Connection connection-attempt budget, a refused gesture's included", () => {
+    expect(sftpFact(pausedFact("limit", "awaitCapacityOrScopeChange", undefined, "budgetedWhileActivated")).detail?.message)
+      .toBe("storageBrowser.recovery.sftpAttempts");
+    // A gesture the budget refused: the generic recovery would only say to refresh.
+    expect(sftpFact(failureFact({ kind: "refused", refusal: { kind: "unavailable", issue: {
+      code: "limit", recovery: "awaitCapacityOrScopeChange", message: "Limit",
+    } } })).detail?.message).toBe("storageBrowser.recovery.sftpAttempts");
+    expect(en["storageBrowser.recovery.sftpAttempts"]).toMatch(/4 connection attempts per minute/);
+    expect(en["storageBrowser.recovery.sftpAttempts"]).not.toMatch(/sign-in budget/);
+  });
+
+  test("an unknown cause says SFTP v3 may not tell a missing path from a permission problem", () => {
+    const fact = sftpFact(pausedFact("unknownCause", "budgetedPermissionRecheck", undefined, "budgetedWhileActivated"));
+    expect(issueKey(fact)).toBe("storageBrowser.issue.sftpServerStatus");
+    expect(en["storageBrowser.issue.sftpServerStatus"]).toMatch(/SFTP v3/);
+    expect(en["storageBrowser.issue.sftpServerStatus"]).toMatch(/permission/);
+  });
+
+  test("a failed listing's retry row speaks SFTP inside its failure", () => {
+    const trust = { kind: "refused", refusal: { kind: "unavailable", issue: {
+      code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged",
+    } } } as const;
+    const failed: StorageBrowserSnapshot = {
+      ...snapshotOf(projectionOf()),
+      directories: new Map([[STORAGE_BROWSER_ROOT, {
+        key: STORAGE_BROWSER_ROOT, parentKey: null, phase: "failed", projection: null, failure: trust,
+        advancing: false, navigationFailure: null, updateFailure: null,
+      }]]),
+    };
+    const [retry] = flattenStorageBrowser(failed, 1, { protocol: "sftp" });
+    expect(retry.kind === "action" && retry.failure ? issueKey(retry.failure) : null).toBe("storageBrowser.issue.sftpHostKeyReview");
+  });
+});
+
+describe("protocol and Open are read from the transport (WP10b review)", () => {
+  const remote = (transport: RemoteRootFacts["transport"]): RemoteRootFacts => ({
+    mountId: "mount-1", connectionId: "connection-1", connectionName: "Archive", connectionRevision: "revision-1", transport,
+  });
+
+  test("an SFTP Root is the pinned SSH host-key transport, whatever its kind", () => {
+    expect(storageBrowserProtocol({ remote: remote("sshPinnedHostKey") })).toBe("sftp");
+    expect(rootKindLabel({ remote: remote("sshPinnedHostKey") })).toBe("explorer.sftp");
+    // Another protocol may share remoteDirectory (WP11b's FTP): it is not SFTP.
+    expect(storageBrowserProtocol({ remote: remote("httpsSystemTrust") })).toBeUndefined();
+    expect(rootKindLabel({ remote: remote("httpsSystemTrust") })).toBe("explorer.remote");
+    expect(rootKindLabel({ remote: undefined })).toBe("explorer.local");
+  });
+
+  test("SFTP file rows offer no Open, and the summary says opening is not available yet", () => {
+    expect(storageBrowserOpensFiles({ remote: remote("sshPinnedHostKey") })).toBe(false);
+    expect(storageBrowserOpensFiles({ remote: remote("httpsSystemTrust") })).toBe(true);
+    expect(storageBrowserOpensFiles({ remote: undefined })).toBe(true);
+    expect(en["storageBrowser.summary.sftpNoOpen"]).toMatch(/not available yet/);
+  });
+
+  test("a refused Open reads as words, never as its native code", () => {
+    expect(browserOpenFailureKey("storageBrowserOpenUnavailable")).toBe("storageBrowser.openUnavailable");
+    expect(en["storageBrowser.openUnavailable"]).toMatch(/not available yet/);
+    expect(en["storageBrowser.openUnavailable"]).not.toMatch(/Refresh/);
+    expect(browserOpenFailureKey("storageBrowserCapacityUnavailable")).toBe("storageBrowser.openCapacity");
+    expect(browserOpenFailureKey("storageBrowserRevoked")).toBe("storageBrowser.openRevoked");
+    expect(browserOpenFailureKey("storageBrowserEntryChanged")).toBe("storageBrowser.openFailed");
   });
 });
 

@@ -6,7 +6,7 @@
 
 use crate::connection_runtime::ApplicationRegistryState;
 use crate::format_plugin_runtime::FormatPluginRuntime;
-use crate::host::{RemoteWorkspaceBinding, SelectedHostState};
+use crate::host::{BrowserRemoteBinding, RemoteWorkspaceBinding, SelectedHostState};
 
 use prisena_core::connection_registry::{
     AccessIntent, ConnectionAuthorityError, ConnectionAvailability, RegistryDerivedTarget,
@@ -14,6 +14,7 @@ use prisena_core::connection_registry::{
 use prisena_core::host_api::{
     BucketDiscoveryResponse, BucketRegionResolutionResponse, MountedRootCheckResponse,
     OpenRootDisposition, PickWorkspaceRootResponse, RemoteCommandError,
+    SftpMountedRootCheckResponse,
 };
 use prisena_core::remote_discovery::{
     MAX_BUCKET_DISCOVERY_PAGE_SIZE, RemoteDiscoveryError, RemoteDiscoveryErrorCode,
@@ -529,6 +530,18 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
         .mounted_root_binding(&mount_id)
         .await
         .map_err(|code| format!(r#"{{"code":"referenceNotFound","subject":"{code}"}}"#))?;
+    if connection.access.sftp().is_some() {
+        return open_sftp_mounted_root(
+            &window,
+            &state,
+            &registry,
+            &format_plugins,
+            disposition,
+            mounted,
+            connection,
+        )
+        .await;
+    }
     let access = connection
         .access
         .s3()
@@ -569,7 +582,7 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
         connection_id: connection.connection_id,
         connection_name: connection.display_name,
         connection_revision: connection.connection_revision,
-        transport,
+        transport: transport.into(),
     };
     let display_path = format!("s3://{}/{}", display_bucket, client.prefix());
     state.bind_remote_workspace(
@@ -584,4 +597,112 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
             recognition: format_plugins.remote_recognition(),
         },
     )
+}
+
+/// Mount one SFTP Root (WP10b), on the opt-in Storage Browser path only. It
+/// is memory-only: no connection, no client and no secret is retained; the
+/// explicit gesture may unlock the vault, and every Browser operation then
+/// acquires its own material from the original Binding.
+async fn open_sftp_mounted_root<R: Runtime>(
+    window: &WebviewWindow<R>,
+    state: &SelectedHostState,
+    registry: &ApplicationRegistryState,
+    format_plugins: &FormatPluginRuntime,
+    disposition: OpenRootDisposition,
+    mounted: prisena_core::connection_registry::MountedRootProjection,
+    connection: prisena_core::connection_registry::ConnectionProjection,
+) -> Result<PickWorkspaceRootResponse, String> {
+    if !prisena_core::workspace_browser::application::enabled() {
+        return Err(r#"{"code":"unsupportedProtocol","subject":"sftp"}"#.to_owned());
+    }
+    let (Some(access), Some(root)) = (connection.access.sftp(), mounted.root.sftp()) else {
+        return Err(r#"{"code":"unsupportedProtocol","subject":"sftp"}"#.to_owned());
+    };
+    let host = if access.host().contains(':') {
+        format!("[{}]", access.host())
+    } else {
+        access.host().to_owned()
+    };
+    let display_path = format!(
+        "sftp://{}@{host}:{}{}",
+        access.username(),
+        access.port(),
+        root.absolute_path()
+    );
+    registry
+        .ensure_connection_credentials(window, &connection.connection_id)
+        .await?;
+    state.bind_browser_remote_workspace(
+        window.app_handle(),
+        window.label(),
+        disposition,
+        BrowserRemoteBinding {
+            facts: RemoteRootFacts {
+                mount_id: mounted.mount_id,
+                connection_id: connection.connection_id,
+                connection_name: connection.display_name,
+                connection_revision: connection.connection_revision,
+                transport: prisena_core::workspace_root::RemoteRootTransport::SshPinnedHostKey,
+            },
+            display_name: mounted.display_name,
+            display_path,
+            recognition: format_plugins.remote_recognition(),
+        },
+    )
+}
+
+/// The SFTP Mounted Root Check (opt-in Storage Browser only): one budgeted
+/// Driver operation that LSTATs the mount path in its parent (one READDIR
+/// batch for `/`) and reads no file content. A host key it observes awaits
+/// explicit native confirmation; a normal result is at most server-reported.
+#[tauri::command]
+pub(crate) async fn check_sftp_mounted_root<R: Runtime>(
+    window: WebviewWindow<R>,
+    registry: State<'_, ApplicationRegistryState>,
+    mount_id: String,
+    connection_revision: String,
+    request_id: String,
+) -> Result<SftpMountedRootCheckResponse, String> {
+    crate::connection_runtime::sftp_gate(
+        prisena_core::workspace_browser::application::enabled(),
+        true,
+    )?;
+    if !validate_request_id(&request_id) || mount_id.is_empty() || connection_revision.is_empty() {
+        return Err("invalidRequest".to_owned());
+    }
+    let (_, connection) = registry
+        .mounted_root_binding(&mount_id)
+        .await
+        .map_err(|_| "unknownMountedRoot".to_owned())?;
+    if connection.access.sftp().is_none() {
+        return Err("unsupportedConnectionProtocol".to_owned());
+    }
+    if connection.connection_revision != connection_revision {
+        return Err("staleConnectionRevision".to_owned());
+    }
+    // An explicit user operation may unlock the vault; the check's own
+    // acquisition never prompts.
+    registry
+        .ensure_connection_credentials(&window, &connection.connection_id)
+        .await?;
+    let report = prisena_core::workspace_browser::application::check_sftp_mounted_root(
+        registry.inner(),
+        &mount_id,
+        &connection_revision,
+    )
+    .await
+    .map_err(|refusal| match refusal {
+        prisena_core::workspace_browser::wire::BrowserCommandRefusal::StaleDirectoryBinding => {
+            "staleConnectionRevision".to_owned()
+        }
+        _ => "sftpMountedRootCheckUnavailable".to_owned(),
+    })?;
+    Ok(SftpMountedRootCheckResponse {
+        request_id,
+        mount_id,
+        absolute_path: report.absolute_path,
+        connection_revision,
+        trust_epoch: report.trust_epoch,
+        outcome: report.outcome,
+    })
 }

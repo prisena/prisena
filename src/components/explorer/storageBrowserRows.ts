@@ -26,6 +26,7 @@ import type {
   BrowserViewStatus,
 } from "../../generated/wire/types";
 import type { MessageKey } from "../../i18n";
+import type { WorkspaceRoot } from "../../types";
 import {
   childDirectoryKey,
   STORAGE_BROWSER_ROOT,
@@ -57,7 +58,53 @@ export interface StorageBrowserFact {
   readonly detail?: StorageBrowserFact;
 }
 
-export type StorageBrowserAction = "showMore" | "showEarlier" | "retry" | "reconnect";
+export type StorageBrowserAction = "showMore" | "showEarlier" | "retry" | "reconnect" | "openConnections";
+
+/** The Root's source protocol where its facts read differently (WP10b). */
+export type StorageBrowserProtocol = "sftp";
+
+export interface StorageBrowserRowOptions {
+  readonly protocol?: StorageBrowserProtocol;
+  /** The Window can show its Connections view (the unlock and trust path). */
+  readonly canShowConnections?: boolean;
+}
+
+/**
+ * The Root's protocol where the Explorer words it differently, read from its
+ * transport and never from its kind: another protocol (WP11b's FTP) may
+ * share `remoteDirectory` (WP10b review).
+ */
+export function storageBrowserProtocol(root: Pick<WorkspaceRoot, "remote">): StorageBrowserProtocol | undefined {
+  return root.remote?.transport === "sshPinnedHostKey" ? "sftp" : undefined;
+}
+
+/** The kind label beside a Root's name in the Explorer header. */
+export function rootKindLabel(root: Pick<WorkspaceRoot, "remote">): MessageKey {
+  if (storageBrowserProtocol(root) === "sftp") return "explorer.sftp";
+  return root.remote !== undefined ? "explorer.remote" : "explorer.local";
+}
+
+/**
+ * Whether a Root's file rows may hand an Open intention on. Opening a file
+ * from SFTP is later work (WP12): its rows offer no Open, and its summary
+ * says so instead of letting an Open fail (WP10b review).
+ */
+export function storageBrowserOpensFiles(root: Pick<WorkspaceRoot, "remote">): boolean {
+  return storageBrowserProtocol(root) !== "sftp";
+}
+
+/**
+ * A failed Storage Browser Open in words; never the native code. An entry
+ * whose source cannot open yet says so rather than asking for a refresh.
+ */
+export function browserOpenFailureKey(code: string): MessageKey {
+  switch (code) {
+    case "storageBrowserCapacityUnavailable": return "storageBrowser.openCapacity";
+    case "storageBrowserRevoked": return "storageBrowser.openRevoked";
+    case "storageBrowserOpenUnavailable": return "storageBrowser.openUnavailable";
+    default: return "storageBrowser.openFailed";
+  }
+}
 
 export type StorageBrowserTreeRow =
   | {
@@ -100,7 +147,17 @@ export type StorageBrowserTreeRow =
     };
 
 /** Every row of the projection under the Root, Root's direct children at `depth`. */
-export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 1): StorageBrowserTreeRow[] {
+export function flattenStorageBrowser(
+  snapshot: StorageBrowserSnapshot,
+  depth = 1,
+  options: StorageBrowserRowOptions = {},
+): StorageBrowserTreeRow[] {
+  const rows = flattenRows(snapshot, depth);
+  const shown = options.protocol === "sftp" ? rows.map(sftpRow) : rows;
+  return options.canShowConnections ? withConnectionsOffers(shown) : shown;
+}
+
+function flattenRows(snapshot: StorageBrowserSnapshot, depth: number): StorageBrowserTreeRow[] {
   const rows: StorageBrowserTreeRow[] = [];
   const visit = (directoryKey: StorageBrowserDirectoryKey, rowDepth: number) => {
     const directory = snapshot.directories.get(directoryKey);
@@ -481,7 +538,10 @@ function completenessMessage(
  * there is more, how complete it is, how it stays current and the last
  * calibration's scope and time. Empty until the Root has a view.
  */
-export function rootSummaryFacts(directory: StorageBrowserDirectory | undefined): StorageBrowserFact[] {
+export function rootSummaryFacts(
+  directory: StorageBrowserDirectory | undefined,
+  protocol?: "sftp",
+): StorageBrowserFact[] {
   const projection = directory?.projection;
   const status = projection?.status;
   if (!projection?.view || !status) return [];
@@ -500,6 +560,16 @@ export function rootSummaryFacts(directory: StorageBrowserDirectory | undefined)
   }
   if (status.freshness.leaseAcquisition === "mountedRootGeneration") {
     facts.push({ tone: "info", message: "storageBrowser.summary.mountedCredentials" });
+  }
+  // SFTP v3 (WP10b): every refresh is a new SSH login with the vault's
+  // credential, the protocol has no object identity, so a same-name
+  // replacement between checks is not detected, and files do not open yet.
+  if (protocol === "sftp") {
+    if (status.freshness.leaseAcquisition === "freshPerOperation") {
+      facts.push({ tone: "info", message: "storageBrowser.summary.sftpPerOperation" });
+    }
+    facts.push({ tone: "info", message: "storageBrowser.summary.sftpNoIdentity" });
+    facts.push({ tone: "info", message: "storageBrowser.summary.sftpNoOpen" });
   }
   const calibration = status.freshness.lastCalibration;
   if (calibration) {
@@ -527,8 +597,95 @@ export function pausedFact(code: BrowserErrorCode, recovery: BrowserRecovery, re
     tone: "warning",
     message: "storageBrowser.paused",
     params: { reason: { kind: "message", key: reason ? QUALIFICATION_MESSAGES[reason] : ISSUE_MESSAGES[code] } },
-    detail: { tone: "info", message: RECOVERY_MESSAGES[manual ? "explicitRetry" : recovery] },
+    // A locked vault is never fixed by refreshing: name the unlock (WP10b).
+    detail: {
+      tone: "info",
+      message: code === "credentialUnavailable"
+        ? "storageBrowser.recovery.unlockVault"
+        : RECOVERY_MESSAGES[manual ? "explicitRetry" : recovery],
+    },
   };
+}
+
+/**
+ * SFTP's own words for facts the generic tables word for every source
+ * (WP10b review): a host key that needs review (never "changed" for a first
+ * contact), the per-Connection connection-attempt budget behind a limit, and
+ * the SFTP v3 status that cannot tell a missing path from a permission
+ * problem. Applied to every fact of an SFTP Root, details included.
+ */
+export function sftpFact(fact: StorageBrowserFact): StorageBrowserFact {
+  const reason = fact.params?.reason;
+  const issue = reason?.kind === "message" ? reason.key : undefined;
+  const reasonKey = issue ? SFTP_ISSUE_MESSAGES[issue] : undefined;
+  // A limit names the attempt budget even where a refused gesture's
+  // recovery would only say to refresh.
+  const detailKey = issue === "storageBrowser.issue.limit" ? "storageBrowser.recovery.sftpAttempts"
+    : fact.detail ? SFTP_DETAIL_MESSAGES[fact.detail.message] : undefined;
+  return {
+    ...fact,
+    ...(reasonKey ? { params: { ...fact.params, reason: { kind: "message", key: reasonKey } } } : {}),
+    ...(fact.detail
+      ? { detail: detailKey ? { ...fact.detail, message: detailKey } : sftpFact(fact.detail) }
+      : {}),
+  };
+}
+
+const SFTP_ISSUE_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
+  "storageBrowser.issue.trustChanged": "storageBrowser.issue.sftpHostKeyReview",
+  "storageBrowser.issue.unknownCause": "storageBrowser.issue.sftpServerStatus",
+};
+
+const SFTP_DETAIL_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
+  "storageBrowser.recovery.awaitTrustRepair": "storageBrowser.recovery.sftpHostKeyReview",
+  "storageBrowser.recovery.awaitCapacityOrScopeChange": "storageBrowser.recovery.sftpAttempts",
+};
+
+function sftpRow(row: StorageBrowserTreeRow): StorageBrowserTreeRow {
+  switch (row.kind) {
+    case "note":
+      return { ...row, fact: sftpFact(row.fact) };
+    case "action":
+      return { ...row, label: sftpFact(row.label), failure: row.failure ? sftpFact(row.failure) : null };
+    case "entry":
+      return row;
+  }
+}
+
+/** Whether a fact, or any detail under it, asks for the vault to be unlocked. */
+function lockedVault(fact: StorageBrowserFact | null | undefined): boolean {
+  if (!fact) return false;
+  return fact.message === "storageBrowser.recovery.unlockVault" || lockedVault(fact.detail);
+}
+
+/**
+ * After the first fact of a listing that a locked vault stops, an action
+ * that shows the Window's Connections view, where the vault is unlocked
+ * (WP10b review). One per listing: a second offer would say nothing new.
+ */
+function withConnectionsOffers(rows: StorageBrowserTreeRow[]): StorageBrowserTreeRow[] {
+  const offered: StorageBrowserTreeRow[] = [];
+  const listings = new Set<StorageBrowserDirectoryKey>();
+  for (const row of rows) {
+    offered.push(row);
+    const locked = row.kind === "note" ? lockedVault(row.fact)
+      : row.kind === "action" ? lockedVault(row.failure) || lockedVault(row.label)
+      : false;
+    if (!locked || listings.has(row.directoryKey)) continue;
+    listings.add(row.directoryKey);
+    offered.push({
+      kind: "action",
+      key: `action:${row.directoryKey}:openConnections`,
+      directoryKey: row.directoryKey,
+      depth: row.depth,
+      height: STORAGE_BROWSER_ROW_HEIGHT,
+      action: "openConnections",
+      label: { tone: "info", message: "storageBrowser.openConnections" },
+      failure: null,
+      busy: false,
+    });
+  }
+  return offered;
 }
 
 function limit(reason: BrowserLimitReason): StorageBrowserFactParam {

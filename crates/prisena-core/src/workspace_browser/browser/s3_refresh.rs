@@ -55,8 +55,24 @@ impl<D: NamespaceDriver> Lease<D> {
     pub(super) fn calibration_interval(&self, policy: Policy) -> std::time::Duration {
         if self.is_s3() {
             super::super::driver::s3::refresh::interval(policy, self.interest)
+        } else if self.traits.endpoint == EndpointKind::Sftp {
+            policy.sftp_calibration_interval(self.interest)
         } else {
             policy.calibration_interval(self.interest)
+        }
+    }
+    /// SFTP recovery backs off exponentially from its calibration floor,
+    /// whatever failed: every attempt is a new connection and login (WP10b
+    /// review; D8 proposal). Other sources keep their recovery rule.
+    pub(super) fn recovery_interval(
+        &self,
+        policy: Policy,
+        error: &BrowserFailure,
+    ) -> std::time::Duration {
+        if self.traits.endpoint == EndpointKind::Sftp {
+            policy.sftp_recovery_interval(self.interest, self.recovery_failures)
+        } else {
+            policy.recovery_interval(error, self.recovery_failures, self.interest)
         }
     }
     pub(super) fn checkpoint_payment(&self, payment: &Reservation) -> Option<Reservation> {

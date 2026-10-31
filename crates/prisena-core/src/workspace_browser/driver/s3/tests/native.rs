@@ -55,6 +55,7 @@ impl AccessFixture {
                             binding_id: "binding".into(),
                             source: CredentialSource::VaultStatic {},
                         },
+                        host_key_trust: None,
                     },
                 },
             )

@@ -29,10 +29,30 @@ const ROOT: WorkspaceRootBinding = {
   entries: { status: "idle", items: [], truncated: false, error: null },
 };
 
+/** An SFTP Mount's Root (WP10b): the pinned SSH host-key transport names the protocol. */
+const SFTP_ROOT: WorkspaceRootBinding = {
+  kind: "remoteDirectory",
+  rootId: "root-1",
+  displayName: "Exports",
+  displayPath: "sftp://browse@sftp.example.test:22/srv/exports",
+  remote: {
+    mountId: "mount-1", connectionId: "connection-1", connectionName: "Archive",
+    connectionRevision: "revision-1", transport: "sshPinnedHostKey",
+  },
+  removing: false,
+  entries: { status: "idle", items: [], truncated: false, error: null },
+};
+
 const LEASE = "lease-1";
 
-function Harness({ port, onOpen }: { port: StorageBrowserPort; onOpen?: () => void }) {
-  const browser = useStorageBrowser(port, ROOT.rootId);
+interface HarnessOptions {
+  readonly root?: WorkspaceRootBinding;
+  readonly onShowConnections?: () => void;
+}
+
+function Harness({ port, onOpen, options = {} }: { port: StorageBrowserPort; onOpen?: () => void; options?: HarnessOptions }) {
+  const root = options.root ?? ROOT;
+  const browser = useStorageBrowser(port, root.rootId);
   const [scrollTop, setScrollTop] = useState(0);
   const [activeRowKey, setActiveRowKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -41,22 +61,23 @@ function Harness({ port, onOpen }: { port: StorageBrowserPort; onOpen?: () => vo
   return (
     <>
       <StorageBrowserRootSection
-        root={ROOT}
+        root={root}
         browser={browser}
         presentation={{ scrollTop, activeRowKey, setScrollTop, setActiveRowKey, setAnnouncement }}
         expanded={expanded}
         onToggle={() => setExpanded((current) => !current)}
         onRemove={() => undefined}
         onOpenSelection={onOpen ? () => onOpen() : undefined}
+        onShowConnections={options.onShowConnections}
       />
       <output data-announcement="">{announcement}</output>
     </>
   );
 }
 
-async function mount(onOpen?: () => void) {
+async function mount(onOpen?: () => void, options: HarnessOptions = {}) {
   const native = scriptedPort();
-  const dom = await mountReactDom(<I18nProvider locale="en"><ContextMenuProvider><Harness port={native.port} onOpen={onOpen} /></ContextMenuProvider></I18nProvider>);
+  const dom = await mountReactDom(<I18nProvider locale="en"><ContextMenuProvider><Harness port={native.port} onOpen={onOpen} options={options} /></ContextMenuProvider></I18nProvider>);
   await act(settle);
   const emit = async (...events: Parameters<typeof native.emit>) => {
     await act(async () => {
@@ -132,7 +153,7 @@ describe("the Explorer's Storage Browser projection", () => {
       expect(text).toContain("Items the server skipped: 2");
       // The pause's recovery plan is its description, not a second line.
       const pausedNote = [...view.dom.container.querySelectorAll("p")].find((item) => item.textContent?.startsWith("Paused"))!;
-      expect(pausedNote.getAttribute("title")).toContain("Resumes when credentials are unlocked.");
+      expect(pausedNote.getAttribute("title")).toContain("Unlock the credential vault in Connections");
       // Reconnect is the browsing gesture that activates the edited Root.
       const reconnect = [...view.dom.container.querySelectorAll("button")].find((item) => item.textContent === "Reconnect")!;
       await act(async () => { reconnect.click(); await settle(); });
@@ -211,6 +232,64 @@ describe("the Explorer's Storage Browser projection", () => {
       await act(async () => { view.button("a.parquet").focus(); });
       await view.press("Enter");
       expect(opened).toBe(1);
+    } finally { await view.dom.dispose(); }
+  });
+});
+
+describe("an SFTP Root in the Explorer (WP10b review)", () => {
+  const parquet = () => entry("f1", "a.parquet", { kind: "file", recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] } });
+
+  test("its file rows offer no Open, and its summary says opening is not available yet (F8)", async () => {
+    let opened = 0;
+    const view = await mount(() => { opened += 1; }, { root: SFTP_ROOT });
+    try {
+      await view.emit(event(LEASE, 1, 1, complete([parquet()], status({
+        freshness: { state: { kind: "observed" }, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" },
+      }))));
+      expect(view.dom.container.querySelector(".workspace-explorer-root__kind")!.textContent).toBe("SFTP");
+      expect(view.dom.container.querySelector(".storage-browser-summary")!.textContent).toContain("opening files is not available yet");
+      expect(view.button("a.parquet").getAttribute("aria-keyshortcuts")).toBeNull();
+      await act(async () => { view.button("a.parquet").focus(); });
+      await view.press("Enter");
+      await view.press("F10", { shiftKey: true });
+      expect([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].some((item) => item.textContent === "Open")).toBe(false);
+      await act(async () => { view.button("a.parquet").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await settle(); });
+      expect(opened).toBe(0);
+    } finally { await view.dom.dispose(); }
+  });
+
+  test("a host key to review reads as a review, and a locked vault offers to show Connections (F2, F4)", async () => {
+    let shown = 0;
+    const view = await mount(undefined, { root: SFTP_ROOT, onShowConnections: () => { shown += 1; } });
+    try {
+      await view.emit(event(LEASE, 1, 1, complete([entry("f1", "a.parquet")], status({
+        root: { kind: "paused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } },
+        freshness: {
+          state: { kind: "paused", issue: { code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "vault" } },
+          leaseAcquisition: "freshPerOperation",
+          calibrationMode: "budgetedWhileActivated",
+        },
+      }))));
+      const text = view.text();
+      expect(text).toContain("Paused: the server's host key needs review in Connections.");
+      expect(text).not.toContain("identity changed");
+      expect(text).toContain("Paused: credentials are locked.");
+      expect(text).not.toContain("Refresh to try again.");
+      const open = [...view.dom.container.querySelectorAll("button")].filter((item) => item.textContent === "Open Connections");
+      expect(open).toHaveLength(1);
+      await act(async () => { open[0].click(); await settle(); });
+      expect(shown).toBe(1);
+    } finally { await view.dom.dispose(); }
+  });
+
+  test("a Window without the Connections view offers no action it cannot take", async () => {
+    const view = await mount(undefined, { root: SFTP_ROOT });
+    try {
+      await view.emit(event(LEASE, 1, 1, complete([entry("f1", "a.parquet")], status({
+        root: { kind: "paused", issue: { code: "credentialUnavailable", recovery: "awaitCredentialAvailability", message: "vault" } },
+      }))));
+      expect(view.text()).toContain("Paused: credentials are locked.");
+      expect([...view.dom.container.querySelectorAll("button")].some((item) => item.textContent === "Open Connections")).toBe(false);
     } finally { await view.dom.dispose(); }
   });
 });

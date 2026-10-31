@@ -53,6 +53,7 @@ import {
 } from "./queryExecution";
 import { runStateIsPending } from "./runRecords";
 import { notePriorSqlDraft } from "../components/sql-editor/sqlDraftHistory";
+import { browserOpenFailureKey } from "../components/explorer/storageBrowserRows";
 import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
 
 export function useWorkspaceSources({
@@ -586,10 +587,7 @@ export function useWorkspaceSources({
         void initializeSession(overview.sessionId, route);
       }
     } catch (error) {
-      const code = errorMessage(error);
-      const key = code === "storageBrowserCapacityUnavailable" ? "storageBrowser.openCapacity"
-        : code === "storageBrowserRevoked" ? "storageBrowser.openRevoked" : "storageBrowser.openFailed";
-      await finishTrackedOpenFailure(openRequestId, new Error(t(key)));
+      await finishTrackedOpenFailure(openRequestId, new Error(t(browserOpenFailureKey(errorMessage(error)))));
     }
   }, [finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, t, workspaceRef]);
 

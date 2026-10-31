@@ -13,7 +13,7 @@ use super::super::super::wire::{BrowserErrorCode, BrowserLimitReason};
 pub(super) const FXP_INIT: u8 = 1;
 pub(super) const FXP_VERSION: u8 = 2;
 pub(super) const FXP_CLOSE: u8 = 4;
-pub(super) const FXP_LSTAT: u8 = 7;
+pub(crate) const FXP_LSTAT: u8 = 7;
 pub(super) const FXP_OPENDIR: u8 = 11;
 pub(super) const FXP_READDIR: u8 = 12;
 pub(super) const FXP_REALPATH: u8 = 16;
@@ -44,8 +44,8 @@ const ATTR_KNOWN: u32 = ATTR_SIZE | ATTR_UIDGID | ATTR_PERMISSIONS | ATTR_ACMODT
 
 /// POSIX file-type bits carried in the v3 `permissions` attribute.
 pub(super) const S_IFMT: u32 = 0o170_000;
-pub(super) const S_IFDIR: u32 = 0o040_000;
-pub(super) const S_IFREG: u32 = 0o100_000;
+pub(crate) const S_IFDIR: u32 = 0o040_000;
+pub(crate) const S_IFREG: u32 = 0o100_000;
 pub(super) const S_IFLNK: u32 = 0o120_000;
 
 /// Smallest encoded NAME entry: filename length, longname length, attr flags.

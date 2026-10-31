@@ -1,0 +1,293 @@
+# SFTP Connections, credentials and host-key trust
+
+**SFTP configuration, native vault-static credential entry, host-key trust,
+the Mounted Root Check and Storage Browser listing are implemented on the
+opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is pending.**
+The default (legacy) path has no SFTP Driver. **Owner-accepted** (2026-10-31,
+[#912](https://github.com/prisena/prisena/issues/912)): existing and imported
+SFTP rows stay as read-only, non-secret settings (an import never carries a
+trust record), shown with an explanation and with every change control
+disabled. Natively, every mutation that touches an SFTP Connection or Mount —
+create, Edit Access, rename or reorder, delete, add, edit or forget a Mount —
+and every SFTP command — Check Connection, Revoke previous, Check Path,
+host-key confirmation and Dismiss — is refused with the one existing code
+`unsupportedConnectionProtocol`. Opening an SFTP Mount is refused like an HDFS
+one, with `{"code":"unsupportedProtocol","subject":"sftp"}`. Whole-document
+export, import and reset still run: export writes SFTP rows without trust,
+import keeps them read-only. Opening, previewing or querying an SFTP file is
+not implemented (WP12).
+
+The owner's D6 decision on the
+[Storage Browser map #912](https://github.com/prisena/prisena/issues/912)
+selects the boundary: vault-static credentials only (a password, or an OpenSSH
+private key with an optional passphrase), no ssh-agent, `~/.ssh/config`,
+default key, system Keychain or environment variable; explicit fingerprint
+confirmation on first contact; a changed key stops connections until verified.
+[ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md)
+records the WP10b contract; [ADR-0237](decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)
+owns the transport pin and the Driver's authentication and trust rules. The
+[execution plan](research/storage-browser-execution-plan-20261029.md) owns
+progress and acceptance gates.
+
+## Evidence
+
+Everything below is source behavior covered by in-crate Rust tests and Bun
+tests over fakes: the vault is a test double, the SFTP server is the WP10a
+scripted transport, and the Browser Mock's SFTP preview
+(`?storageBrowser=mock`) renders the forms and trust panel without native
+sheets, vault or SSH. None of it is native application acceptance, which
+[Local acceptance](LOCAL_ACCEPTANCE.md#sftp-connections-wp10b--owner-smoke-pending)
+lists for the owner. Proposed numbers are marked as D8 proposals pending owner
+review; the three rulings the owner accepted on 2026-10-31 (recovery backoff,
+the connection-attempt budget and the read-only legacy path) are marked
+owner-accepted.
+
+## Configuration and durable identity
+
+`ConnectionAccessV1` gains `{ "protocol": "sftp", "config": SftpConnectionSettingsV1 }`
+and `MountedRootScopeV1` gains `{ "protocol": "sftp", "config": SftpMountedRootSettingsV1 }`
+in local settings **V7** and portable settings **V6**
+([Application Settings](APPLICATION_SETTINGS.md)). The fields are non-secret:
+
+| Field | Rule (native validation is the authority; the form mirrors it) |
+| --- | --- |
+| `host` | 1–253 ASCII characters: a DNS name of letters, digits, `.`, `-` and `_`, or an IPv6 literal without brackets or zone as Rust's `Ipv6Addr` reads it. A `:` admits nothing else, so `name:port` is refused. No scheme, user, port, path, alias or proxy. |
+| `port` | 1–65535; the form defaults to 22. |
+| `username` | 1–128 ASCII letters, digits, `.`, `_`, `-`, `@` and `\`, not starting with `-`. Basis: the POSIX portable user-name characters, plus `@` and `\` for realm- or domain-qualified names (`user@REALM`, `DOMAIN\user`); a leading `-` could read as an option. Spaces, non-ASCII and every control or format character are refused. |
+| `authentication` | `password` or `openSshPrivateKey`: which native sheet collects the secret. |
+| `absolutePath` | A literal absolute path: `/`, or `/` and non-empty components other than `.` and `..`; no NUL, no trailing `/`, at most 4096 bytes and 256 components. It is never normalized or decoded (`%2e%2e` is a name). |
+
+An SFTP Connection's name is shown in the native sheets, so beyond the common
+256-byte name rule it has no control (Unicode Cc, C0 and C1 included), format
+(Cf: bidi, zero-width and other invisible controls) or line or paragraph
+separator character. Create, rename and portable import refuse one; a local
+document that already carries one is preserved as damaged and a portable file
+is invalid, so it is never shown.
+
+A Mount must use its Connection's protocol, and an access edit cannot change
+a Connection's protocol. Every SFTP access edit (`replaceSftpConnectionAccess`)
+enters a new credential, creating a new Credential Binding and Connection
+Revision, exactly like HDFS. Mount create/update writes the path without any
+remote access; the Mounted Root Check below is the explicit remote proof.
+
+```json
+{ "protocol": "sftp",
+  "config": { "schemaVersion": 1, "host": "sftp.example.test", "port": 22,
+              "username": "browse", "authentication": "openSshPrivateKey" } }
+```
+
+## Native credential entry
+
+Create or Edit Access submits only the non-secret configuration. The native
+authority validates it, then the owner Window shows a native sheet that names
+the server first (`Server: host:port`, from the validated settings) and then
+the user, labelled as coming from this Connection's settings and escaped — the
+presenter chooses none of these facts:
+
+- **Password:** one secure field, read and cleared inside the sheet's
+  completion.
+- **OpenSSH private key:** a confirmation sheet, then a same-owner file picker.
+  The selected file is read once, off the main thread, through the Host's
+  no-follow standalone-file policy: a regular file of 64 B (D8 proposal) to
+  16 KiB (the Driver's key-text limit) whose
+  device, inode, mode, owner, link count, size and times are unchanged before,
+  during and after the bounded read (growth is refused without buffering an
+  extra byte). The text must be UTF-8. Its header decides whether a second
+  native sheet asks for the passphrase.
+
+Before anything is staged, the WP10a Driver's own admission runs: only
+Ed25519 and ECDSA (P-256/384/521) keys in OpenSSH format; RSA, DSA,
+security-key and certificate keys and other formats are refused; bcrypt-pbkdf
+work is bounded (at most 128 rounds); a protected key is trial-decrypted so a
+wrong passphrase is reported (`sftpPassphraseIncorrect`) and never reaches
+the vault. Failures use fixed safe codes (`sftpKeyUnreadable`,
+`sftpKeyUnsupportedFile`, `sftpKeyChanged`, `sftpKeyUnsupported`,
+`sftpPassphraseRequired`, `sftpPassphraseIncorrect`); no path, key byte or
+provider error crosses to the WebView. Raw text, the passphrase and encoded
+copies are zeroizing owners; no byte-erasure promise follows.
+
+The admitted secret is stored as a distinct **PSSH version 1** vault envelope
+([Credential Vault](CREDENTIAL_VAULT.md#sftp-native-credential-input--implemented-native-acceptance-pending)).
+The selected key file is never retained or re-read.
+
+## Host-key trust
+
+A trust record is part of the local Connection record (`hostKeyTrust`): the
+endpoint host and port, the key algorithm, the SHA-256 pin, the **trust epoch**
+(1 to 2^53−1) and when it was confirmed. It is local only: portable settings
+have no trust field, export omits it and import never creates one, so another
+Mac confirms the key again (recommended default, owner may change). An access
+edit to the same host and port keeps the trusted key and epoch; another host
+or port starts untrusted.
+
+Every key exchange reports its observed key and the Driver's decision
+(`Matched`, `FirstContact`, `Changed`, `CertificateRefused`) to a native,
+process-wide observation store, never persisted. It keeps at most one
+observation per Connection, under an opaque reference
+(`sftp-host-key-observation-` and 32 hex characters from OS randomness), and
+only for the Connection's current Binding (Revision, Binding and trust epoch):
+
+- A report of another Revision or epoch is stale and changes nothing.
+- A changed key or a certificate stays until the user confirms or dismisses
+  it; no later match, first contact or stale report replaces it.
+- Deleting a Connection, editing its access, importing or resetting settings
+  drops its observation and match time with the Binding they belonged to.
+- At capacity (256 Connections, D8 proposal) a new observation evicts a first
+  contact of another Connection, never a changed key or a certificate; when
+  only those remain, the new acquisition is refused before connecting as a
+  limit (`ResourceCapacity`).
+
+When the current trusted key matches, the store keeps the time per Connection
+and trust epoch, so an access edit to the same endpoint keeps the panel's
+**Last match**. The first match of an epoch, and then at most one match a
+minute per Connection (60 s, D8 proposal), emits the registry-changed hint
+without blocking the Driver; a match in between still updates the time the
+next projection shows. The registry projection shows an observation only
+while it belongs to the Connection's current Revision, endpoint and trust
+epoch.
+
+| State | What happens |
+| --- | --- |
+| No key trusted | The first connection stops after the SSH key exchange and before authentication (`TrustChanged`): the SSH identification string, KEXINIT and the key-exchange initialization were sent, no user name or credential. |
+| First contact observed | The panel shows host:port, algorithm and `SHA256:` fingerprint. **Verify fingerprint…** opens the native sheet. |
+| Trusted | Connections continue while the server presents this key; the panel shows when it last matched in this process. |
+| Changed | Connections stop before authentication. The panel and sheet show the trusted and the presented key side by side; only an explicit **Compare and replace…** replaces it. |
+| Certificate | Refused: v1 trusts no certificate authority, so it can never be confirmed (`sftpHostKeyNotConfirmable`). |
+
+While a current observation is unresolved, acquisition itself refuses
+(`TrustUnresolved` → `TrustChanged`) without connecting: neither a retry, a
+new gesture, a refresh nor background calibration can reach the server, and
+nothing is ever re-trusted automatically.
+
+The WebView can only name an observation: `confirm_sftp_host_key` takes the
+expected document revision, Connection ID and opaque observation ID, and the
+reply must name that Connection. The native authority freezes the
+observation's facts and the sheet shows the facts Prisena observed first, in
+an always-visible area: `Server host:port`, then for a changed key the trusted
+and the presented key, each with its algorithm and fingerprint, otherwise the
+key type and fingerprint. Only below them, under "From this Connection's
+settings (not verified)", come the Connection name and the user, escaped
+(`\u{…}` for any control, format or separator character an older document
+might hold), so renderer-supplied text can neither forge nor hide a fact
+line. Its guidance states that only the SSH identification and key-exchange
+messages were sent. Return cancels and only the button trusts. The
+WebView panel says the native sheet is where the observed facts are
+authoritative. The
+commit rechecks the document revision, observation identity, Connection
+Revision, endpoint and trust epoch, then writes the new trust record through
+the settings OCC with epoch + 1. **Dismiss** (`clear_sftp_host_key_observation`)
+removes the observation without trusting it and rebinds the Connection's
+Roots, so the next gesture connects and is checked again against the same (or
+no) pin. A new trust epoch is a new Binding revision: the registry listener
+moves each activated Root to `Rebinding(AwaitingActivation)` (D4), and the
+next in-Root gesture installs the new Binding.
+
+## Browsing on the opt-in Storage Browser
+
+Opening an SFTP Mount binds a `remoteDirectory` Workspace Root with transport
+`sshPinnedHostKey`; the frontend reads the protocol from that transport, never
+from the kind (another protocol may share `remoteDirectory`). The transport
+says the host key is checked before sign-in, not that one is already
+confirmed. The mount is memory-only: no connection, vault read or
+client; the explicit open gesture may only unlock the vault. Each finite
+operation then acquires its own material from the original Binding
+(recommended default, owner may change) and makes one SSH connection, so no
+secret is kept for the Mount's lifetime. Consequently, while the vault is
+locked, every new SFTP operation — gestures included — pauses or is refused as
+`CredentialUnavailable`. The Explorer then says to unlock the credential vault
+in Connections (or enter the credential again there if it is missing) instead
+of offering a refresh, and adds an **Open Connections** action that shows the
+Window's Connections view, where the vault's **Unlock…** is; the
+vault-changed hint resumes it. This differs from S3, whose gestures reuse the
+mounted AccessLease Generation
+([ADR-0239](decisions/0239-complete-storage-browser-native-integration-seams.md),
+WP9). An operation that already acquired its material finishes; a pin
+replaced between its acquisition and its key exchange still authenticates
+that operation against the earlier pin (a remaining risk in ADR-0240).
+
+Every acquisition rechecks the live registry: a changed Revision, Mount path
+or trust epoch fences the Root into Rebinding. SFTP v3 cannot continue a
+listing across connections, so every calibration is a new finite operation
+with a new connection and a RestartOnly pass. Calibration is
+`BudgetedWhileActivated` with SFTP floors (D8 proposals pending owner review):
+visible and foreground 60 s, expanded 300 s, other interests 600 s.
+
+**Recovery backoff (owner-accepted 2026-10-31, #912).** After the n-th
+consecutive failed operation a Root waits min(floor × 2^(n−1), max(floor,
+30 min)) from its calibration floor: a visible directory waits 60, 120, 240 s
+and so on up to 30 minutes; one success resets it.
+
+**Connection-attempt budget (owner-accepted 2026-10-31, #912).** Each
+Connection makes at most **4 connection attempts per minute** (the Binding's
+existing budget, ADR-0238). The attempt is counted when the Driver's
+Authenticate step is admitted, before DNS, TCP or the SSH handshake, so a
+first contact, a changed key and a failed connection count as much as a
+successful sign-in. A launch debits only the request rate; background work
+cannot take the last attempt of the current minute, which stays for explicit
+work (enforced where the attempt is debited). A refused attempt waits for the
+minute: the Explorer says "Each Connection makes at most 4 connection attempts
+per minute: refresh after that minute or wait for a later automatic check",
+and Check Path says the Connection has used its 4 attempts for this minute.
+Native reports no exact retry time, so none is shown.
+
+The Explorer labels the Root **SFTP** and its summary discloses that each
+refresh signs in again, that same-name replacements are not detected and that
+opening files is not available yet. Its pauses use SFTP's own words: a host
+key to review in Connections (native reports a first contact and a changed key
+alike as `TrustChanged`, so the Explorer never says the identity changed; the
+Connections view tells them apart), the connection-attempt budget behind a
+limit, and for an unexplained status that SFTP v3 may report a missing path
+and some permission problems the same way. Completed listings are at most
+`ServerReported`; application qualification stays `NotQualified` until native
+acceptance. SFTP has no object identity or containment proof, so SFTP rows
+offer no Open (WP12) and Browser Open refuses them natively
+(`storageBrowserOpenUnavailable`, shown as "Opening files from this source is
+not available yet."). Recognition uses declaration extension hints only; no
+file byte is read.
+
+## Checks
+
+**Check Connection** for SFTP is local only (`localConstructionOnly`; an
+implementer choice pending owner review, with the remote proof left to Check
+Path): it decodes the exact PSSH envelope for the configured method and admits
+a key's header. It makes no network connection and proves nothing about the
+server; its notice says it checked this Mac only and points to Check Path.
+
+**Check Path** (`check_sftp_mounted_root`) is the remote proof: one finite,
+budgeted Driver operation through the core's launch, authority and settlement
+machinery, outside any Window. Below `/` it is one LSTAT of the mount path in
+its parent (a `PathResolvable` probe); for `/`, which has no parent, it is one
+OPENDIR and one READDIR batch. It reads no file content, is capped at 20 s and
+one batch (D8 proposal) and counts one connection attempt like any SFTP
+operation. Its reply echoes the Mount's literal path. Results:
+
+| Outcome | Meaning |
+| --- | --- |
+| `directory` | The server reported a directory (proof `lstat` or `opendir`). |
+| `notDirectory` | Another kind, with its `entryKind`: a file; a symbolic link (LSTAT does not follow it; the server follows it when it lists the path and Prisena does not check where it points, so it is not called unbrowsable); or another kind. |
+| `indeterminate` | The server refused the request: NO_SUCH_FILE also covers a missing parent, a non-directory or a link loop in SFTP v3, so absence is not proven; PERMISSION_DENIED is shown as such. |
+| `refused` | Stopped before the path: host key (before any user name or credential was sent), credential, sign-in, endpoint, timeout or the connection-attempt budget (`limit`). A key it observes awaits confirmation. |
+
+Every failure code the command returns has copy (`vaultCanceled` reads as
+"the credential vault stayed locked, so the path was not checked"; a stale
+Revision, an unknown Mount or Connection and an invalid request have their
+own sentences) and anything else falls back to a generic sentence; no raw
+code is shown. That a symbolic-link Mount then lists its target's entries is
+an inference from OpenSSH's OPENDIR, not a container-harness scenario.
+
+A normal result is at most server-reported: SFTP v3 has no inode, a same-name
+replacement is not detectable, and a client-side LSTAT cannot prove that no
+intermediate directory is replaced later. The UI shows this beside every
+result and only while the Revision, trust epoch, Mount and path the check used
+are current: editing the Mount's path (which keeps the Revision) retires the
+result, and a stop at the host key is retired once that observation is
+confirmed or dismissed. Leaving a Connection's detail while a check runs does
+not hold the sidebar: the check releases its busy state when it settles,
+never another task's.
+
+## Not implemented
+
+Native acceptance; SFTP Open, Preview and SQL (WP12); known_hosts import,
+certificate authorities, several keys per host, ssh-agent, keyboard-interactive
+or one-time codes; exporting trust records; a container-harness host-key
+rotation scenario at application level (the WP10a harness covers the Driver).

@@ -33,6 +33,7 @@ use crate::connection_registry::{
 };
 use crate::hdfs_settings::{HdfsConnectionSettingsV1, HdfsMountedRootSettingsV1};
 use crate::remote_discovery::{BucketDiscoveryPage, RemoteDiscoveryErrorCode, RemoteReadSummary};
+use crate::sftp_settings::{SftpConnectionSettingsV1, SftpMountedRootSettingsV1};
 use crate::workspace_root::WorkspaceRootSummary;
 use crate::{
     FormatJobTarget, GenerationDirectorySelection, HostSessionAttachment,
@@ -1150,6 +1151,22 @@ pub enum ConnectionMutationRequest {
         expected_connection_revision: String,
         config: HdfsConnectionSettingsV1,
     },
+    /// SFTP (WP10b, opt-in Storage Browser only): non-secret configuration;
+    /// the password or private key is entered only in the native sheet.
+    #[serde(rename_all = "camelCase")]
+    CreateSftpConnection {
+        expected_document_revision: u64,
+        display_name: String,
+        presentation_order: u32,
+        config: SftpConnectionSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    ReplaceSftpConnectionAccess {
+        expected_document_revision: u64,
+        connection_id: String,
+        expected_connection_revision: String,
+        config: SftpConnectionSettingsV1,
+    },
     #[serde(rename_all = "camelCase")]
     CreateConnection {
         expected_document_revision: u64,
@@ -1198,6 +1215,20 @@ pub enum ConnectionMutationRequest {
         root: HdfsMountedRootSettingsV1,
     },
     #[serde(rename_all = "camelCase")]
+    CreateSftpMountedRoot {
+        expected_document_revision: u64,
+        connection_id: String,
+        display_name: String,
+        root: SftpMountedRootSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateSftpMountedRoot {
+        expected_document_revision: u64,
+        mount_id: String,
+        display_name: String,
+        root: SftpMountedRootSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
     CreateMountedRoot {
         expected_document_revision: u64,
         connection_id: String,
@@ -1225,11 +1256,62 @@ pub enum ConnectionMutationRequest {
 impl ConnectionMutationRequest {
     /// The mutation enters a static secret, which only the native credential
     /// sheet may collect.
+    /// The mutation concerns an SFTP Connection or Mount, which only the
+    /// opt-in Storage Browser can create, edit or browse (WP10b).
+    pub fn is_sftp(&self) -> bool {
+        matches!(
+            self,
+            Self::CreateSftpConnection { .. }
+                | Self::ReplaceSftpConnectionAccess { .. }
+                | Self::CreateSftpMountedRoot { .. }
+                | Self::UpdateSftpMountedRoot { .. }
+        )
+    }
+
+    /// Whether this mutation creates, edits, renames or removes an SFTP
+    /// Connection or Mount, resolving referenced identities in `registry`.
+    /// Only the opt-in Storage Browser may make such a change (WP10b
+    /// review); an unknown identity is not SFTP (the mutation refuses it).
+    pub fn touches_sftp(
+        &self,
+        registry: &crate::connection_registry::ConnectionRegistrySnapshot,
+    ) -> bool {
+        let connection = |id: &str| {
+            registry.connections.iter().any(|connection| {
+                connection.connection_id == id && connection.access.sftp().is_some()
+            })
+        };
+        let mount = |id: &str| {
+            registry
+                .mounted_roots
+                .iter()
+                .any(|mounted| mounted.mount_id == id && mounted.root.sftp().is_some())
+        };
+        match self {
+            Self::CreateSftpConnection { .. }
+            | Self::ReplaceSftpConnectionAccess { .. }
+            | Self::CreateSftpMountedRoot { .. }
+            | Self::UpdateSftpMountedRoot { .. } => true,
+            Self::CreateHdfsConnection { .. } | Self::CreateConnection { .. } => false,
+            Self::ReplaceHdfsConnectionAccess { connection_id, .. }
+            | Self::UpdateConnectionPresentation { connection_id, .. }
+            | Self::ReplaceConnectionAccess { connection_id, .. }
+            | Self::DeleteConnection { connection_id, .. }
+            | Self::CreateHdfsMountedRoot { connection_id, .. }
+            | Self::CreateMountedRoot { connection_id, .. } => connection(connection_id),
+            Self::UpdateHdfsMountedRoot { mount_id, .. }
+            | Self::UpdateMountedRoot { mount_id, .. }
+            | Self::ForgetMountedRoot { mount_id, .. } => mount(mount_id),
+        }
+    }
+
     pub fn requires_native_static_handoff(&self) -> bool {
         matches!(
             self,
             Self::CreateHdfsConnection { .. }
                 | Self::ReplaceHdfsConnectionAccess { .. }
+                | Self::CreateSftpConnection { .. }
+                | Self::ReplaceSftpConnectionAccess { .. }
                 | Self::CreateConnection {
                     credential_source: CredentialSourceRequest::VaultStatic {},
                     ..
@@ -1491,6 +1573,50 @@ impl From<ConnectionMutationRequest> for ConnectionChangeIntent {
                 expected_connection_revision,
                 config,
             },
+            ConnectionMutationRequest::CreateSftpConnection {
+                expected_document_revision,
+                display_name,
+                presentation_order,
+                config,
+            } => Self::CreateSftpConnection {
+                expected_document_revision,
+                display_name,
+                presentation_order,
+                config,
+            },
+            ConnectionMutationRequest::ReplaceSftpConnectionAccess {
+                expected_document_revision,
+                connection_id,
+                expected_connection_revision,
+                config,
+            } => Self::ReplaceSftpConnectionAccess {
+                expected_document_revision,
+                connection_id,
+                expected_connection_revision,
+                config,
+            },
+            ConnectionMutationRequest::CreateSftpMountedRoot {
+                expected_document_revision,
+                connection_id,
+                display_name,
+                root,
+            } => Self::CreateSftpMountedRoot {
+                expected_document_revision,
+                connection_id,
+                display_name,
+                root,
+            },
+            ConnectionMutationRequest::UpdateSftpMountedRoot {
+                expected_document_revision,
+                mount_id,
+                display_name,
+                root,
+            } => Self::UpdateSftpMountedRoot {
+                expected_document_revision,
+                mount_id,
+                display_name,
+                root,
+            },
             ConnectionMutationRequest::CreateConnection {
                 expected_document_revision,
                 display_name,
@@ -1725,6 +1851,72 @@ pub struct MountedRootCheckResponse {
     #[schemars(schema_with = "status_available")]
     pub status: &'static str,
     pub remote_read_summary: RemoteReadSummary,
+}
+
+/// Which SFTP v3 request answered an SFTP Mounted Root Check.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SftpRootCheckProof {
+    /// LSTAT of the mount path in its parent (PathResolvable).
+    Lstat,
+    /// `/` has no parent: OPENDIR and one READDIR batch of `/`.
+    Opendir,
+}
+
+/// What one SFTP Mounted Root Check observed. A directory is at most
+/// server-reported: SFTP v3 has no inode, so a same-name replacement is not
+/// detectable, and a client-side LSTAT does not prove that no intermediate
+/// directory is replaced later. No file content is read.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SftpMountedRootCheckOutcome {
+    #[serde(rename_all = "camelCase")]
+    Directory { proof: SftpRootCheckProof },
+    /// The path resolves to another kind (file, link, special): not browsable.
+    #[serde(rename_all = "camelCase")]
+    NotDirectory {
+        proof: SftpRootCheckProof,
+        entry_kind: crate::workspace_browser::wire::BrowserEntryKind,
+    },
+    /// No presence proof: NO_SUCH_FILE is ambiguous in SFTP v3 (it also
+    /// reports a missing or non-directory parent), and a refusal is no proof.
+    #[serde(rename_all = "camelCase")]
+    Indeterminate {
+        proof: SftpRootCheckProof,
+        issue: crate::workspace_browser::wire::BrowserIssue,
+    },
+    /// The check stopped before the path: host key, credential, login,
+    /// endpoint or budget. A host key it observed awaits confirmation.
+    #[serde(rename_all = "camelCase")]
+    Refused {
+        issue: crate::workspace_browser::wire::BrowserIssue,
+    },
+}
+
+/// The reply of `check_sftp_mounted_root` (opt-in Storage Browser only).
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SftpMountedRootCheckResponse {
+    pub request_id: String,
+    pub mount_id: String,
+    /// The literal Mount path the check examined: a result describes only
+    /// this path, not one the Mount was edited to while it ran.
+    #[schemars(length(min = 1, max = 4096))]
+    pub absolute_path: String,
+    pub connection_revision: String,
+    /// The host-key trust epoch the check's Binding used (0: none trusted).
+    #[schemars(range(min = 0, max = 9007199254740991u64))]
+    pub trust_epoch: u64,
+    pub outcome: SftpMountedRootCheckOutcome,
+}
+
+/// The reply of `confirm_sftp_host_key`: the native sheet trusted the
+/// observed key (a new trust epoch), or the user canceled it.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SftpHostKeyConfirmationOutcome {
+    Confirmed(crate::connection_registry::ConnectionMutationReceipt),
+    Canceled,
 }
 
 // ---------------------------------------------------------------------------

@@ -113,6 +113,15 @@ pub(crate) struct RemoteWorkspaceBinding {
     pub(crate) recognition: prisena_core::workspace_root::RemoteRecognition,
 }
 
+/// One SFTP Mounted Root for the opt-in Storage Browser (WP10b): registry
+/// facts only, without a client, lease or secret.
+pub(crate) struct BrowserRemoteBinding {
+    pub(crate) facts: RemoteRootFacts,
+    pub(crate) display_name: String,
+    pub(crate) display_path: String,
+    pub(crate) recognition: prisena_core::workspace_root::RemoteRecognition,
+}
+
 impl SelectedHostState {
     #[cfg(test)]
     fn with_catalog_verified(catalog_verified: bool) -> Self {
@@ -252,6 +261,20 @@ impl SelectedHostState {
         })
         .await
         .map_err(|_| "formatPluginPolicyApplicationFailed".to_owned())?
+    }
+
+    /// An SFTP host-key observation was cleared without trusting it: every
+    /// Window's Browser Root of that Connection rebinds (D4).
+    pub(crate) fn browser_connection_trust_cleared(&self, connection_id: &str) {
+        let workbenches = self
+            .inner
+            .windows
+            .lock()
+            .map(|windows| windows.workbenches.values().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for workbench in workbenches {
+            workbench.browser_connection_trust_cleared(connection_id);
+        }
     }
 
     pub(crate) fn install_worker_revision_fences(
@@ -434,6 +457,54 @@ impl SelectedHostState {
             binding.client,
             binding.recognition,
         );
+        self.bind_prepared_mount_with(
+            app,
+            caller_window_id,
+            disposition,
+            mount_id,
+            prepared,
+            build,
+        )
+    }
+
+    /// Mount one SFTP Root for the opt-in Storage Browser (WP10b). Memory
+    /// only: no connection, vault read or client; each Browser operation
+    /// later acquires from the original Binding.
+    pub(crate) fn bind_browser_remote_workspace<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        caller_window_id: &str,
+        disposition: prisena_core::host_api::OpenRootDisposition,
+        binding: BrowserRemoteBinding,
+    ) -> Result<PickWorkspaceRootResponse, String> {
+        let mount_id = binding.facts.mount_id.clone();
+        let prepared = SelectedWorkspaceRegistry::prepare_browser_remote(
+            binding.facts,
+            binding.display_name,
+            binding.display_path,
+            binding.recognition,
+        );
+        self.bind_prepared_mount_with(
+            app,
+            caller_window_id,
+            disposition,
+            mount_id,
+            prepared,
+            |id| build_workbench_window(app, id),
+        )
+    }
+
+    /// One Mounted Root's Window ownership: an owner Window is focused, an
+    /// empty caller binds it, an occupied caller opens another Window.
+    fn bind_prepared_mount_with<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        caller_window_id: &str,
+        disposition: prisena_core::host_api::OpenRootDisposition,
+        mount_id: String,
+        prepared: prisena_core::workspace_root::PreparedWorkspaceRoot,
+        build: impl FnOnce(&str) -> tauri::Result<WebviewWindow<R>>,
+    ) -> Result<PickWorkspaceRootResponse, String> {
         let mut retried_pending = false;
         loop {
             let mut windows = self
@@ -1449,6 +1520,20 @@ impl prisena_core::workspace_browser::application::BrowserMountAccess
     > {
         self.acquire_browser_access_lease(intent).await
     }
+    async fn acquire_sftp(
+        &self,
+        request: prisena_core::connection_registry::sftp_access::SftpBindingRequest,
+    ) -> Result<
+        prisena_core::connection_registry::sftp_access::SftpAcquiredMaterial,
+        prisena_core::connection_registry::sftp_access::SftpAcquisitionError,
+    > {
+        self.acquire_sftp_material(request).await
+    }
+    async fn sftp_host_keys(
+        &self,
+    ) -> Option<Arc<prisena_core::sftp_host_key::SftpHostKeyObservations>> {
+        connection_runtime::ApplicationRegistryState::sftp_host_keys(self).await
+    }
 }
 
 async fn observe_browser<R: Runtime>(
@@ -2254,6 +2339,9 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         connection_runtime::recover_connection_registry,
         connection_runtime::apply_connection_mutation,
         connection_runtime::check_connection,
+        connection_runtime::confirm_sftp_host_key,
+        connection_runtime::clear_sftp_host_key_observation,
+        remote_roots::check_sftp_mounted_root,
         remote_roots::discover_buckets,
         remote_roots::resolve_aws_bucket_region,
         remote_roots::check_mounted_root,
@@ -2322,6 +2410,10 @@ pub fn run() {
                 app.listen("prisena://connection-registry/changed", move |_| {
                     // The notification is a hint, never authority. Consult the
                     // actual native registry, outside the windows lock.
+                    // Tauri runs this handler synchronously on the emitting
+                    // thread: it only copies the Workbench list under the
+                    // windows lock and spawns; the SFTP host-key notifier
+                    // emits from a spawned task, never a Driver's task.
                     let owners = host
                         .inner
                         .windows
@@ -2341,9 +2433,14 @@ pub fn run() {
                                 continue;
                             };
                             match registry.mounted_root_binding(&facts.mount_id).await {
+                                // An SFTP trust epoch is part of its Binding.
                                 Ok((mount, connection)) => owner.browser_registry_configuration(
                                     connection.connection_revision,
                                     mount.root,
+                                    connection.host_key_trust.as_ref().map_or(
+                                        0,
+                                        prisena_core::sftp_settings::SftpHostKeyTrustV1::trust_epoch,
+                                    ),
                                 ),
                                 Err(_) => owner.browser_registry_unavailable(&root.root_id),
                             }
@@ -2674,7 +2771,7 @@ mod tests {
                     connection_id: connection.connection_id,
                     connection_name: connection.display_name,
                     connection_revision: connection.connection_revision,
-                    transport: TransportSecurity::HttpCleartext,
+                    transport: TransportSecurity::HttpCleartext.into(),
                 },
                 display_name: mount.display_name,
                 display_path: "s3://bucket/".into(),

@@ -48,6 +48,26 @@
             "protocol"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "V7: SFTP over SSH (WP10b). Its credential is always vault-static.",
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/SftpConnectionSettingsV1"
+            },
+            "protocol": {
+              "enum": [
+                "sftp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -147,6 +167,29 @@
         "displayName": {
           "pattern": "^[\\s\\S]+$",
           "type": "string"
+        },
+        "hostKeyMatchedAtUnixMs": {
+          "description": "SFTP only: when this process last saw the trusted key match.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hostKeyObservation": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SftpHostKeyObservationProjection"
+            }
+          ],
+          "description": "SFTP only: the latest key exchange that stopped before authentication, awaiting explicit native confirmation or clearing."
+        },
+        "hostKeyTrust": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SftpHostKeyTrustV1"
+            }
+          ],
+          "description": "SFTP only: the natively confirmed host key of the current endpoint."
         },
         "presentationOrder": {
           "format": "uint32",
@@ -422,6 +465,26 @@
             "protocol"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "V7: one absolute server path of an SFTP Connection.",
+          "properties": {
+            "config": {
+              "$ref": "#/definitions/SftpMountedRootSettingsV1"
+            },
+            "protocol": {
+              "enum": [
+                "sftp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "protocol"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -526,6 +589,207 @@
       "required": [
         "endpoint",
         "servicePrincipal"
+      ],
+      "type": "object"
+    },
+    "SftpAuthenticationMethodV1": {
+      "description": "The only authentication methods D6 admits. The secret itself lives in the vault; this non-secret choice decides which native sheet collects it.",
+      "oneOf": [
+        {
+          "enum": [
+            "password"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ed25519 or ECDSA in OpenSSH format, optionally passphrase-protected.",
+          "enum": [
+            "openSshPrivateKey"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "SftpConnectionSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "authentication": {
+          "$ref": "#/definitions/SftpAuthenticationMethodV1"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 1,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "username": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._@\\\\][A-Za-z0-9._@\\\\-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "authentication",
+        "host",
+        "port",
+        "schemaVersion",
+        "username"
+      ],
+      "type": "object"
+    },
+    "SftpHostKeyObservationKind": {
+      "description": "The decisions that stop a connection before authentication.",
+      "oneOf": [
+        {
+          "description": "No key is trusted for this endpoint yet.",
+          "enum": [
+            "firstContact"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The server presented another key than the trusted one.",
+          "enum": [
+            "changed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The server presented an OpenSSH certificate; v1 trusts no CA.",
+          "enum": [
+            "certificateRefused"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "SftpHostKeyObservationProjection": {
+      "additionalProperties": false,
+      "description": "The facts the WebView may show; the reference is opaque and native-minted.",
+      "properties": {
+        "algorithm": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "fingerprint": {
+          "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+          "type": "string"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/SftpHostKeyObservationKind"
+        },
+        "observationId": {
+          "pattern": "^sftp-host-key-observation-[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "observedAtUnixMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "trustEpoch": {
+          "description": "The trust epoch of the Binding that observed it (0: nothing trusted).",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "algorithm",
+        "fingerprint",
+        "host",
+        "kind",
+        "observationId",
+        "observedAtUnixMs",
+        "port",
+        "trustEpoch"
+      ],
+      "type": "object"
+    },
+    "SftpHostKeyTrustV1": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "confirmedAtUnixMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fingerprint": {
+          "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+          "type": "string"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "trustEpoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "algorithm",
+        "confirmedAtUnixMs",
+        "fingerprint",
+        "host",
+        "port",
+        "trustEpoch"
+      ],
+      "type": "object"
+    },
+    "SftpMountedRootSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "absolutePath": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "absolutePath"
       ],
       "type": "object"
     },

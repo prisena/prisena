@@ -339,6 +339,9 @@ export type ConnectionAccessV1 = ({
 } | {
     readonly config: HdfsConnectionSettingsV1;
     readonly protocol: "hdfs";
+} | {
+    readonly config: SftpConnectionSettingsV1;
+    readonly protocol: "sftp";
 });
 /**
  * Sanitized current-source availability. Restored records begin unchecked.
@@ -398,6 +401,18 @@ export type ConnectionMutationRequest = ({
     readonly expectedDocumentRevision: number;
     readonly kind: "replaceHdfsConnectionAccess";
 } | {
+    readonly config: SftpConnectionSettingsV1;
+    readonly displayName: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "createSftpConnection";
+    readonly presentationOrder: number;
+} | {
+    readonly config: SftpConnectionSettingsV1;
+    readonly connectionId: string;
+    readonly expectedConnectionRevision: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "replaceSftpConnectionAccess";
+} | {
     readonly addressing: Addressing;
     readonly credentialSource: CredentialSourceRequest;
     readonly displayName: string;
@@ -438,6 +453,18 @@ export type ConnectionMutationRequest = ({
     readonly kind: "updateHdfsMountedRoot";
     readonly mountId: string;
     readonly root: HdfsMountedRootSettingsV1;
+} | {
+    readonly connectionId: string;
+    readonly displayName: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "createSftpMountedRoot";
+    readonly root: SftpMountedRootSettingsV1;
+} | {
+    readonly displayName: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "updateSftpMountedRoot";
+    readonly mountId: string;
+    readonly root: SftpMountedRootSettingsV1;
 } | {
     readonly bucket: string;
     readonly connectionId: string;
@@ -1190,6 +1217,9 @@ export type MountedRootScopeV1 = ({
 } | {
     readonly config: HdfsMountedRootSettingsV1;
     readonly protocol: "hdfs";
+} | {
+    readonly config: SftpMountedRootSettingsV1;
+    readonly protocol: "sftp";
 });
 export type NativeHoverAppearance = ("light" | "dark");
 /**
@@ -1803,6 +1833,13 @@ export type RemoteDiscoveryOperation = ("bucketDiscovery" | "bucketRegionResolut
 export type RemoteReadLimitingAxis = ("operationDeadline" | "httpAttempts" | "listPages" | "listItems" | "wireBodyBytes");
 export type RemoteReadOutcome = ("succeeded" | "failed");
 /**
+ * How a mounted Root's connection is protected, for presentation only.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RemoteRootTransport".
+ */
+export type RemoteRootTransport = (("httpsSystemTrust" | "httpCleartext") | "sshPinnedHostKey");
+/**
  * One line of the segment. Byte order in the segment: `head`, `planPhase` × 4, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -1963,6 +2000,62 @@ export type SessionPresentationState = ("live" | "lost");
  */
 export type SettingsDomain = ("appearance" | "queryEngine" | "openBudget" | "evidence" | "pluginDefaults");
 /**
+ * The only authentication methods D6 admits. The secret itself lives in the vault; this non-secret choice decides which native sheet collects it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SftpAuthenticationMethodV1".
+ */
+export type SftpAuthenticationMethodV1 = ("password" | "openSshPrivateKey");
+/**
+ * The reply of `confirm_sftp_host_key`: the native sheet trusted the observed key (a new trust epoch), or the user canceled it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SftpHostKeyConfirmationOutcome".
+ */
+export type SftpHostKeyConfirmationOutcome = ({
+    readonly changed: boolean;
+    readonly documentRevision: number;
+    readonly kind: "confirmed";
+    readonly target: ConnectionMutationTarget;
+} | {
+    readonly kind: "canceled";
+});
+/**
+ * The decisions that stop a connection before authentication.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SftpHostKeyObservationKind".
+ */
+export type SftpHostKeyObservationKind = ("firstContact" | "changed" | "certificateRefused");
+/**
+ * What one SFTP Mounted Root Check observed. A directory is at most server-reported: SFTP v3 has no inode, so a same-name replacement is not detectable, and a client-side LSTAT does not prove that no intermediate directory is replaced later. No file content is read.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SftpMountedRootCheckOutcome".
+ */
+export type SftpMountedRootCheckOutcome = ({
+    readonly kind: "directory";
+    readonly proof: SftpRootCheckProof;
+} | {
+    readonly entryKind: BrowserEntryKind;
+    readonly kind: "notDirectory";
+    readonly proof: SftpRootCheckProof;
+} | {
+    readonly issue: BrowserIssue;
+    readonly kind: "indeterminate";
+    readonly proof: SftpRootCheckProof;
+} | {
+    readonly issue: BrowserIssue;
+    readonly kind: "refused";
+});
+/**
+ * Which SFTP v3 request answered an SFTP Mounted Root Check.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SftpRootCheckProof".
+ */
+export type SftpRootCheckProof = ("lstat" | "opendir");
+/**
  * Why the Worker description, a described plugin or a plugin's process is not usable. The frontend mirrors these spellings.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2086,7 +2179,7 @@ export type WorkspaceEntryRecognition = ({
     readonly retryable: boolean;
     readonly status: "unavailable";
 });
-export type WorkspaceRootKind = ("localDirectory" | "objectStore");
+export type WorkspaceRootKind = (("localDirectory" | "objectStore") | "remoteDirectory");
 export type WorkspaceSourceSelection = ({
     readonly entryId: string;
     readonly kind: "standaloneFile";
@@ -2213,6 +2306,8 @@ export interface WireRoots {
     readonly SelectedHostError: SelectedHostError;
     readonly SessionPresentationResponse: SessionPresentationResponse;
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
+    readonly SftpHostKeyConfirmationOutcome: SftpHostKeyConfirmationOutcome;
+    readonly SftpMountedRootCheckResponse: SftpMountedRootCheckResponse;
     readonly WorkbenchStateView: WorkbenchStateView;
     readonly WorkerDescriptionV1: WorkerDescriptionV1;
     readonly WorkspaceEntryPage: WorkspaceEntryPage;
@@ -2707,6 +2802,18 @@ export interface ConnectionProjection {
     readonly credentialBindingId: string;
     readonly credentialSource: CredentialSource;
     readonly displayName: string;
+    /**
+     * SFTP only: when this process last saw the trusted key match.
+     */
+    readonly hostKeyMatchedAtUnixMs?: number;
+    /**
+     * SFTP only: the latest key exchange that stopped before authentication, awaiting explicit native confirmation or clearing.
+     */
+    readonly hostKeyObservation?: SftpHostKeyObservationProjection;
+    /**
+     * SFTP only: the natively confirmed host key of the current endpoint.
+     */
+    readonly hostKeyTrust?: SftpHostKeyTrustV1;
     readonly presentationOrder: number;
 }
 /**
@@ -5438,7 +5545,7 @@ export interface RemoteRootFacts {
     readonly connectionName: string;
     readonly connectionRevision: string;
     readonly mountId: string;
-    readonly transport: TransportSecurity;
+    readonly transport: RemoteRootTransport;
 }
 /**
  * One result column: the Arrow field's name, its exact type label and the family classified from the Arrow type (never from the label). A Query frame and a `rows` window describe their columns alike.
@@ -5699,6 +5806,63 @@ export interface SessionSourceReopenRequest {
     readonly operationKey?: string;
     readonly sessionHandle: string;
     readonly workerGroupId?: string;
+}
+export interface SftpConnectionSettingsV1 {
+    readonly authentication: SftpAuthenticationMethodV1;
+    readonly host: string;
+    readonly port: number;
+    readonly schemaVersion: number;
+    readonly username: string;
+}
+/**
+ * The facts the WebView may show; the reference is opaque and native-minted.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SftpHostKeyObservationProjection".
+ */
+export interface SftpHostKeyObservationProjection {
+    readonly algorithm: string;
+    readonly fingerprint: string;
+    readonly host: string;
+    readonly kind: SftpHostKeyObservationKind;
+    readonly observationId: string;
+    readonly observedAtUnixMs: number;
+    readonly port: number;
+    /**
+     * The trust epoch of the Binding that observed it (0: nothing trusted).
+     */
+    readonly trustEpoch: number;
+}
+export interface SftpHostKeyTrustV1 {
+    readonly algorithm: string;
+    readonly confirmedAtUnixMs: number;
+    readonly fingerprint: string;
+    readonly host: string;
+    readonly port: number;
+    readonly trustEpoch: number;
+}
+/**
+ * The reply of `check_sftp_mounted_root` (opt-in Storage Browser only).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SftpMountedRootCheckResponse".
+ */
+export interface SftpMountedRootCheckResponse {
+    /**
+     * The literal Mount path the check examined: a result describes only this path, not one the Mount was edited to while it ran.
+     */
+    readonly absolutePath: string;
+    readonly connectionRevision: string;
+    readonly mountId: string;
+    readonly outcome: SftpMountedRootCheckOutcome;
+    readonly requestId: string;
+    /**
+     * The host-key trust epoch the check's Binding used (0: none trusted).
+     */
+    readonly trustEpoch: number;
+}
+export interface SftpMountedRootSettingsV1 {
+    readonly absolutePath: string;
 }
 export interface StartupAdmissionDiagnostic {
     readonly code: StartupAdmissionDiagnosticCode;

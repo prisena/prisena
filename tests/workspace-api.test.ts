@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { inspectorApi, loadBrowserMockSeed, type ConnectionProjection } from "../src/api";
 import { cloneBrowserConnectionRegistry, replaceBrowserConnectionRegistry } from "../src/api/browserFixtures";
 import { bindNativeFormatCapabilities } from "../src/api/nativeInspectorApi";
+import { storageBrowserOpensFiles } from "../src/components/explorer/storageBrowserRows";
 import { mockOverview } from "./documentFixtures";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
 
@@ -627,6 +628,52 @@ test("restored HDFS settings cannot publish S3 mock success or request an AWS sh
     const current = await inspectorApi.getConnectionRegistry();
     expect(current.status === "ready" && current.registry.connections[0]?.availability).toBe("unchecked");
   } finally {
+    replaceBrowserConnectionRegistry(previous);
+  }
+});
+
+test("an SFTP Mount opens in the Browser Mock as natively, never as another protocol (WP10b review F16)", async () => {
+  const previous = cloneBrowserConnectionRegistry();
+  const connection: ConnectionProjection = {
+    connectionId: "connection.sftp.mock", connectionRevision: "revision.sftp.mock", displayName: "Archive",
+    presentationOrder: 1, credentialBindingId: "binding.sftp.mock", credentialSource: { kind: "vaultStatic" },
+    availability: "unchecked",
+    access: { protocol: "sftp", config: {
+      schemaVersion: 1, host: "sftp.example.test", port: 22, username: "browse", authentication: "openSshPrivateKey",
+    } },
+  };
+  replaceBrowserConnectionRegistry({
+    ...previous, connections: [...previous.connections, connection], mountedRoots: [...previous.mountedRoots, {
+      mountId: "mount.sftp.mock", connectionId: connection.connectionId, displayName: "Exports",
+      root: { protocol: "sftp", config: { absolutePath: "/srv/exports" } },
+    }],
+  });
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const check = { connectionId: connection.connectionId, connectionRevision: connection.connectionRevision, requestId: "request.sftp.mock" };
+  try {
+    // Without the opt-in path, refused as natively; never an HDFS error.
+    let message = "";
+    try { await inspectorApi.openMountedRoot("mount.sftp.mock"); } catch (error) { message = String(error); }
+    expect(message).toContain("unsupportedConnectionProtocol");
+    expect(message).not.toMatch(/HDFS/);
+    await expect(inspectorApi.checkConnection(check)).rejects.toThrow("unsupportedConnectionProtocol");
+    await expect(inspectorApi.checkMountedRoot({ ...check, mountId: "mount.sftp.mock", taskId: "task.sftp.mock" }))
+      .rejects.toThrow("unsupportedConnectionProtocol");
+    // In the Storage Browser preview, a remote-directory Root whose files do not open (WP12).
+    Object.defineProperty(globalThis, "window", {
+      configurable: true, writable: true, value: { location: { search: "?storageBrowser=mock" } },
+    });
+    const opened = await inspectorApi.openMountedRoot("mount.sftp.mock");
+    if (opened.kind !== "boundCaller") throw new Error("expected the caller Window to bind the Root");
+    expect(opened.root.kind).toBe("remoteDirectory");
+    expect(opened.root.remote?.transport).toBe("sshPinnedHostKey");
+    expect(opened.root.displayPath).toBe("sftp://browse@sftp.example.test:22/srv/exports");
+    expect(storageBrowserOpensFiles(opened.root)).toBe(false);
+    // Its Connection Check is local only, as natively on the opt-in path.
+    expect((await inspectorApi.checkConnection(check)).outcome).toEqual({ availability: "ready", proof: "localConstructionOnly" });
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
+    else Reflect.deleteProperty(globalThis, "window");
     replaceBrowserConnectionRegistry(previous);
   }
 });

@@ -527,7 +527,7 @@ impl MemWire {
 const MEM_HANDSHAKE_BYTES: u64 = 512;
 const MEM_CONTROL_BYTES: u64 = 32;
 
-pub(super) struct MemPipe {
+pub(crate) struct MemPipe {
     to_server: mpsc::UnboundedSender<Vec<u8>>,
     from_server: mpsc::UnboundedReceiver<PipeEvent>,
     log: ChannelLog,
@@ -694,7 +694,7 @@ impl MemTransport {
     }
 }
 
-pub(super) struct MemConnection {
+pub(crate) struct MemConnection {
     transport: Arc<MemTransportShared>,
     observed: ObservedHostKey,
     watch: ExitWatch,
@@ -927,6 +927,210 @@ impl SftpConnection for MemConnection {
             bytes_in: self.wire.bytes_in.load(Ordering::SeqCst),
             bytes_out: self.wire.bytes_out.load(Ordering::SeqCst),
         }
+    }
+}
+
+// ---- multi-connection scripted server (WP10b application tests) -------------
+
+/// One scripted server reached by many finite operations (WP10b): each
+/// connection applies the real trust decision to the server's current key
+/// (`rotate`/`present_certificate` change it), counts the logins that would
+/// reach authentication, and serves the directory map as it is then. While
+/// `unreachable` is set a connection fails as an unreachable endpoint does.
+/// Directory path → (name, mode) entries.
+type ScriptedDirectories = HashMap<Vec<u8>, Vec<(Vec<u8>, u32)>>;
+
+pub(crate) struct ScriptedServer {
+    key: Mutex<ObservedHostKey>,
+    directories: Mutex<ScriptedDirectories>,
+    pub(crate) connects: AtomicUsize,
+    pub(crate) authentications: AtomicUsize,
+    pub(crate) unreachable: AtomicBool,
+    pub(crate) requests: Mutex<Vec<(u8, Vec<u8>)>>,
+    log: ChannelLog,
+    held: Arc<Mutex<Vec<ExitGuard>>>,
+    graceful: Arc<AtomicBool>,
+}
+
+fn observed_key(seed: u8, certificate: bool) -> ObservedHostKey {
+    ObservedHostKey {
+        algorithm: "ssh-ed25519".into(),
+        sha256: [seed; 32],
+        fingerprint: russh::keys::ssh_key::Fingerprint::Sha256([seed; 32]).to_string(),
+        certificate,
+    }
+}
+
+impl ScriptedServer {
+    pub(crate) fn new(seed: u8) -> Arc<Self> {
+        Arc::new(Self {
+            key: Mutex::new(observed_key(seed, false)),
+            directories: Mutex::default(),
+            connects: AtomicUsize::new(0),
+            authentications: AtomicUsize::new(0),
+            unreachable: AtomicBool::new(false),
+            requests: Mutex::default(),
+            log: ChannelLog::default(),
+            held: Arc::default(),
+            graceful: Arc::default(),
+        })
+    }
+
+    pub(crate) fn key(&self) -> ObservedHostKey {
+        self.key.lock().unwrap().clone()
+    }
+
+    /// The server's host key is replaced (reinstall, or an interceptor).
+    pub(crate) fn rotate(&self, seed: u8) {
+        *self.key.lock().unwrap() = observed_key(seed, false);
+    }
+
+    pub(crate) fn present_certificate(&self, seed: u8) {
+        *self.key.lock().unwrap() = observed_key(seed, true);
+    }
+
+    /// Names (with a permissions mode) of one absolute directory path.
+    pub(crate) fn set_directory(&self, path: &[u8], entries: &[(&[u8], u32)]) {
+        self.directories.lock().unwrap().insert(
+            path.to_vec(),
+            entries
+                .iter()
+                .map(|(name, mode)| (name.to_vec(), *mode))
+                .collect(),
+        );
+    }
+
+    fn script(self: &Arc<Self>) -> Script {
+        let server = Arc::clone(self);
+        let mut handles: HashMap<Vec<u8>, (Vec<u8>, bool)> = HashMap::new();
+        let mut next = 0u32;
+        Box::new(move |request, _| {
+            server
+                .requests
+                .lock()
+                .unwrap()
+                .push((request.kind, request.argument.clone()));
+            let directories = server.directories.lock().unwrap();
+            match request.kind {
+                wire::FXP_OPENDIR => match directories.get(&request.argument) {
+                    Some(_) => {
+                        next += 1;
+                        let raw = next.to_be_bytes().to_vec();
+                        handles.insert(raw.clone(), (request.argument.clone(), false));
+                        vec![handle(request.id, &raw)]
+                    }
+                    None => vec![status(request.id, wire::FX_NO_SUCH_FILE)],
+                },
+                wire::FXP_READDIR => match handles.get_mut(&request.argument) {
+                    Some((path, served)) if !*served => {
+                        *served = true;
+                        let entries = directories.get(path).cloned().unwrap_or_default();
+                        vec![typed_names(request.id, &entries)]
+                    }
+                    Some(_) => vec![status(request.id, wire::FX_EOF)],
+                    None => vec![status(request.id, wire::FX_FAILURE)],
+                },
+                wire::FXP_CLOSE => {
+                    handles.remove(&request.argument);
+                    vec![status(request.id, wire::FX_OK)]
+                }
+                wire::FXP_LSTAT => {
+                    let path = &request.argument;
+                    if directories.contains_key(path) {
+                        return vec![attrs(request.id, wire::S_IFDIR | 0o755)];
+                    }
+                    let split = path.iter().rposition(|byte| *byte == b'/');
+                    let found = split.and_then(|at| {
+                        let parent: &[u8] = if at == 0 { b"/" } else { &path[..at] };
+                        directories.get(parent).and_then(|entries| {
+                            entries
+                                .iter()
+                                .find(|(name, _)| name.as_slice() == &path[at + 1..])
+                                .map(|(_, mode)| *mode)
+                        })
+                    });
+                    match found {
+                        Some(mode) => vec![attrs(request.id, mode)],
+                        None => vec![status(request.id, wire::FX_NO_SUCH_FILE)],
+                    }
+                }
+                _ => vec![status(request.id, wire::FX_OP_UNSUPPORTED)],
+            }
+        })
+    }
+}
+
+fn typed_names(id: u32, entries: &[(Vec<u8>, u32)]) -> Vec<u8> {
+    let mut body = (entries.len() as u32).to_be_bytes().to_vec();
+    for (name, mode) in entries {
+        body.extend_from_slice(&(name.len() as u32).to_be_bytes());
+        body.extend_from_slice(name);
+        body.extend_from_slice(&0u32.to_be_bytes());
+        body.extend_from_slice(
+            &(wire::ATTR_SIZE | wire::ATTR_PERMISSIONS | wire::ATTR_ACMODTIME).to_be_bytes(),
+        );
+        body.extend_from_slice(&7u64.to_be_bytes());
+        body.extend_from_slice(&mode.to_be_bytes());
+        body.extend_from_slice(&1_700_000_000u32.to_be_bytes());
+        body.extend_from_slice(&1_700_000_001u32.to_be_bytes());
+    }
+    frame(wire::FXP_NAME, Some(id), &body)
+}
+
+/// `SftpTransport` over a shared [`ScriptedServer`].
+pub(crate) struct ScriptedTransport(pub(crate) Arc<ScriptedServer>);
+
+impl SftpTransport for ScriptedTransport {
+    type Connection = MemConnection;
+
+    async fn connect(&self, request: ConnectRequest<'_>) -> Result<MemConnection, ConnectFailure> {
+        let server = &self.0;
+        server.connects.fetch_add(1, Ordering::SeqCst);
+        let refused = |code, host_key, authentication_attempted| ConnectFailure {
+            failure: BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
+                code,
+                limiting_axis: None,
+            },
+            host_key,
+            authentication_attempted,
+            source_bytes: 128,
+            pending: Vec::new(),
+        };
+        if server.unreachable.load(Ordering::SeqCst) {
+            return Err(refused(BrowserErrorCode::EndpointUnavailable, None, false));
+        }
+        let observed = server.key();
+        let decision = trust::decide(request.grant.pin.as_ref(), &observed);
+        if !decision.accepts() {
+            return Err(refused(
+                BrowserErrorCode::TrustChanged,
+                Some((observed, decision)),
+                false,
+            ));
+        }
+        server.authentications.fetch_add(1, Ordering::SeqCst);
+        let (watch, guard) = exit_pair(LiveResources {
+            sockets: 1,
+            tasks: 1,
+            ..LiveResources::default()
+        });
+        Ok(MemConnection {
+            transport: Arc::new(MemTransportShared {
+                script: Mutex::new(Some(server.script())),
+                log: Arc::clone(&server.log),
+                silent_close: false,
+                hold_exit: false,
+                stderr_flood: None,
+                held: Arc::clone(&server.held),
+                closed_gracefully: Arc::clone(&server.graceful),
+            }),
+            observed,
+            watch,
+            guard: Some(guard),
+            wire: Arc::new(MemWire::new(MEM_HANDSHAKE_BYTES, request.input_limit)),
+        })
     }
 }
 

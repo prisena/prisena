@@ -4,7 +4,10 @@ import type {
   ConnectionProjection,
   ConnectionRegistryRuntime,
   ConnectionRegistrySnapshot,
+  MountedRootProjection,
 } from "../../api";
+import type { SftpMountedRootCheckOutcome } from "../../api/types";
+import { sftpTrustBlocksConnections, sftpTrustState } from "./sftpTrust";
 
 /**
  * Where the Connections sidebar is, what it is waiting on, and what it last
@@ -58,17 +61,36 @@ export interface ConnectionCheckRecord {
   availability: ConnectionAvailability;
 }
 
+/**
+ * One SFTP Mounted Root Check (WP10b), with the Revision and host-key trust
+ * epoch its Binding used and the literal path it examined: it describes
+ * nothing once any of them has changed.
+ */
+export interface SftpRootCheckRecord {
+  connectionRevision: string;
+  trustEpoch: number;
+  absolutePath: string;
+  outcome: SftpMountedRootCheckOutcome;
+}
+
 export interface ConnectionsState {
   runtime: ConnectionRegistryRuntime | null;
   route: ConnectionsRoute;
   /** The in-flight operation's id, or `null`. One at a time, by design. */
   busy: string | null;
+  /**
+   * The task that set `busy`, when it named one: a task the user navigated
+   * away from releases the sidebar only while it is still this owner.
+   */
+  busyOwner: string | null;
   notice: string | null;
   failure: string | null;
   /** Reachability last observed per connection, keyed by connection id. */
   checks: Record<string, ConnectionCheckRecord>;
   /** Reachability last observed per mounted root, keyed by mount id. */
   rootChecks: Record<string, string>;
+  /** SFTP Mounted Root Checks, keyed by mount id. */
+  sftpRootChecks: Record<string, SftpRootCheckRecord>;
   discovery: DiscoveryState;
 }
 
@@ -76,10 +98,12 @@ export const initialConnectionsState: ConnectionsState = {
   runtime: null,
   route: { kind: "list" },
   busy: null,
+  busyOwner: null,
   notice: null,
   failure: null,
   checks: {},
   rootChecks: {},
+  sftpRootChecks: {},
   discovery: { kind: "idle" },
 };
 
@@ -87,8 +111,14 @@ export type ConnectionsAction =
   | { type: "credentials/changed"; invalidateChecks?: boolean }
   /** A route change. Abandons any reading that belonged to the old route. */
   | { type: "route/go"; route: ConnectionsRoute }
-  | { type: "operation/started"; operation: string; keepNotice?: boolean }
+  | { type: "operation/started"; operation: string; keepNotice?: boolean; owner?: string }
   | { type: "operation/finished" }
+  /**
+   * A task the user navigated away from settled: it releases the sidebar
+   * only if it still holds it, never another task's operation — not even a
+   * newer task with the same operation id (WP10b review).
+   */
+  | { type: "operation/abandoned"; owner: string }
   | { type: "operation/failed"; message: string }
   | { type: "notice/shown"; message: string }
   | { type: "registry/loaded"; runtime: ConnectionRegistryRuntime }
@@ -97,6 +127,7 @@ export type ConnectionsAction =
   | { type: "registry/replaced"; registry: ConnectionRegistrySnapshot; route: ConnectionsRoute }
   | { type: "check/recorded"; connectionId: string; record: ConnectionCheckRecord }
   | { type: "root-check/recorded"; mountId: string; label: string }
+  | { type: "sftp-root-check/recorded"; mountId: string; record: SftpRootCheckRecord }
   | { type: "discovery/set"; discovery: DiscoveryState };
 
 export function connectionsReducer(
@@ -120,6 +151,7 @@ export function connectionsReducer(
       return {
         ...state,
         busy: action.operation,
+        busyOwner: action.owner ?? null,
         failure: null,
         // A check reports its result as a notice, so it keeps what is showing
         // until it has something to replace it with.
@@ -127,10 +159,15 @@ export function connectionsReducer(
       };
 
     case "operation/finished":
-      return { ...state, busy: null };
+      return { ...state, busy: null, busyOwner: null };
+
+    case "operation/abandoned":
+      return state.busy !== null && state.busyOwner === action.owner
+        ? { ...state, busy: null, busyOwner: null }
+        : state;
 
     case "operation/failed":
-      return { ...state, busy: null, failure: action.message };
+      return { ...state, busy: null, busyOwner: null, failure: action.message };
 
     case "notice/shown":
       return { ...state, notice: action.message };
@@ -140,7 +177,7 @@ export function connectionsReducer(
       if (action.invalidateChecks === false) return state;
       // An earlier successful check must not outlive a protection change.
       // Keep in-flight tasks and failures; only their old presentation expires.
-      return { ...state, checks: {}, rootChecks: {}, notice: null };
+      return { ...state, checks: {}, rootChecks: {}, sftpRootChecks: {}, notice: null };
 
     case "registry/loaded":
       return { ...state, runtime: reconcile(state, action.runtime), failure: null };
@@ -157,6 +194,7 @@ export function connectionsReducer(
         route: action.route,
         checks: {},
         rootChecks: {},
+        sftpRootChecks: {},
         discovery: { kind: "idle" },
       };
 
@@ -172,9 +210,38 @@ export function connectionsReducer(
         rootChecks: { ...state.rootChecks, [action.mountId]: action.label },
       };
 
+    case "sftp-root-check/recorded":
+      return {
+        ...state,
+        sftpRootChecks: { ...state.sftpRootChecks, [action.mountId]: action.record },
+      };
+
     case "discovery/set":
       return { ...state, discovery: action.discovery };
   }
+}
+
+/**
+ * The SFTP Mounted Root Check still describing this Mount: the same
+ * Revision, host-key trust epoch and literal path (a Mount edit keeps the
+ * Revision). A stop at the host key describes a review that is gone once it
+ * was confirmed or dismissed. Anything older is not shown.
+ */
+export function currentSftpRootCheck(
+  record: SftpRootCheckRecord | undefined,
+  connection: ConnectionProjection,
+  mountedRoot: MountedRootProjection,
+): SftpRootCheckRecord | null {
+  if (!record) return null;
+  const epoch = connection.hostKeyTrust?.trustEpoch ?? 0;
+  const path = mountedRoot.root.protocol === "sftp" ? mountedRoot.root.config.absolutePath : null;
+  if (record.connectionRevision !== connection.connectionRevision
+    || record.trustEpoch !== epoch
+    || mountedRoot.connectionId !== connection.connectionId
+    || record.absolutePath !== path) return null;
+  if (record.outcome.kind === "refused" && record.outcome.issue.code === "trustChanged"
+    && !sftpTrustBlocksConnections(sftpTrustState(connection))) return null;
+  return record;
 }
 
 /**

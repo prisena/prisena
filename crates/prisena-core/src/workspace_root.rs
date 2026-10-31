@@ -92,6 +92,28 @@ pub struct WorkspaceRootSummary {
 pub enum WorkspaceRootKind {
     LocalDirectory,
     ObjectStore,
+    /// A directory on a remote file server (SFTP, WP10b) that only the opt-in
+    /// Storage Browser lists; no legacy listing, recognition or Open path.
+    RemoteDirectory,
+}
+
+/// How a mounted Root's connection is protected, for presentation only.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteRootTransport {
+    HttpsSystemTrust,
+    HttpCleartext,
+    /// SSH with the Connection's natively confirmed, pinned host key.
+    SshPinnedHostKey,
+}
+
+impl From<TransportSecurity> for RemoteRootTransport {
+    fn from(transport: TransportSecurity) -> Self {
+        match transport {
+            TransportSecurity::HttpsSystemTrust => Self::HttpsSystemTrust,
+            TransportSecurity::HttpCleartext => Self::HttpCleartext,
+        }
+    }
 }
 
 /// The registry identity one Mounted Root Window was opened from (ADR-0140).
@@ -106,7 +128,7 @@ pub struct RemoteRootFacts {
     pub connection_name: String,
     #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub connection_revision: String,
-    pub transport: TransportSecurity,
+    pub transport: RemoteRootTransport,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -199,6 +221,8 @@ pub(crate) enum BrowserRootSource {
         lease: Arc<crate::connection_registry::AccessLease>,
         recognition: RemoteRecognition,
     },
+    /// No mounted credential exists: every SFTP operation acquires its own.
+    Sftp { recognition: RemoteRecognition },
 }
 
 enum RootSource {
@@ -211,6 +235,12 @@ enum RootSource {
     Remote {
         client: Arc<S3DiscoveryClient>,
         runtime: RemoteRootRuntime,
+        facts: RemoteRootFacts,
+        recognition: RemoteRecognition,
+    },
+    /// An SFTP Mounted Root (WP10b): registry facts only, for the opt-in
+    /// Storage Browser. It holds no client, lease or secret.
+    BrowserRemote {
         facts: RemoteRootFacts,
         recognition: RemoteRecognition,
     },
@@ -263,10 +293,9 @@ impl RootRecord {
     fn local_path(&self) -> Result<&Path, SelectedHostError> {
         match self.source.as_ref() {
             RootSource::Local { path, .. } => Ok(path),
-            RootSource::Remote { .. } => Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidAuthority,
-                "workspace-root",
-            )),
+            RootSource::Remote { .. } | RootSource::BrowserRemote { .. } => Err(
+                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-root"),
+            ),
         }
     }
 }
@@ -481,6 +510,22 @@ impl SelectedWorkspaceRegistry {
         }
     }
 
+    /// Prepare one SFTP Mounted Root for the opt-in Storage Browser. It
+    /// performs no I/O and holds no credential: each Browser operation
+    /// acquires its own from the original Binding.
+    pub fn prepare_browser_remote(
+        facts: RemoteRootFacts,
+        display_name: String,
+        display_path: String,
+        recognition: RemoteRecognition,
+    ) -> PreparedWorkspaceRoot {
+        PreparedWorkspaceRoot {
+            display_name,
+            display_path,
+            source: RootSource::BrowserRemote { facts, recognition },
+        }
+    }
+
     pub fn bind_prepared(
         &self,
         prepared: PreparedWorkspaceRoot,
@@ -489,6 +534,9 @@ impl SelectedWorkspaceRegistry {
             RootSource::Local { .. } => (WorkspaceRootKind::LocalDirectory, None),
             RootSource::Remote { facts, .. } => {
                 (WorkspaceRootKind::ObjectStore, Some(facts.clone()))
+            }
+            RootSource::BrowserRemote { facts, .. } => {
+                (WorkspaceRootKind::RemoteDirectory, Some(facts.clone()))
             }
         };
         let summary = WorkspaceRootSummary {
@@ -535,7 +583,9 @@ impl SelectedWorkspaceRegistry {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
             })?;
         Ok(match root.source.as_ref() {
-            RootSource::Remote { facts, .. } => Some(facts.clone()),
+            RootSource::Remote { facts, .. } | RootSource::BrowserRemote { facts, .. } => {
+                Some(facts.clone())
+            }
             RootSource::Local { .. } => None,
         })
     }
@@ -618,6 +668,9 @@ impl SelectedWorkspaceRegistry {
                         "workspace-lease",
                     )
                 })?,
+                recognition: recognition.clone(),
+            },
+            RootSource::BrowserRemote { recognition, .. } => BrowserRootSource::Sftp {
                 recognition: recognition.clone(),
             },
         })
@@ -758,6 +811,13 @@ impl SelectedWorkspaceRegistry {
                     relative_prefix: parent_relative.to_string_lossy().into_owned(),
                     token: String::new(),
                 },
+                // Only the opt-in Storage Browser lists an SFTP Root.
+                RootSource::BrowserRemote { .. } => {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::InvalidAuthority,
+                        "workspace-root",
+                    ));
+                }
             },
         };
         let scanned = match &mut continuation {
@@ -917,7 +977,8 @@ impl SelectedWorkspaceRegistry {
             operation.check_live()?;
             let recognized = match operation.source() {
                 RootSource::Local { recognizer, .. } => recognizer.recognize(&relative_path),
-                RootSource::Remote { recognition, .. } => {
+                RootSource::Remote { recognition, .. }
+                | RootSource::BrowserRemote { recognition, .. } => {
                     recognition.recognize(&relative_path.to_string_lossy(), structural_kind)
                 }
             };
@@ -1761,7 +1822,7 @@ mod tests {
                     connection_id: "connection-test".into(),
                     connection_name: "Test".into(),
                     connection_revision: "revision-test".into(),
-                    transport: TransportSecurity::HttpCleartext,
+                    transport: TransportSecurity::HttpCleartext.into(),
                 },
                 "Test".into(),
                 "s3://bucket/".into(),

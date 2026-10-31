@@ -31,6 +31,11 @@ import type {
   ConnectionMutationOutcome,
   ConnectionMutationTarget,
   ConnectionRegistrySnapshot,
+  SftpHostKeyClearRequest,
+  SftpHostKeyConfirmationOutcome,
+  SftpHostKeyConfirmationRequest,
+  SftpMountedRootCheckRequest,
+  SftpMountedRootCheckResponse,
 } from "./types";
 
 let browserSessionSequence = 0;
@@ -95,20 +100,69 @@ export let browserConnectionRegistry: ConnectionRegistrySnapshot = {
   credentialCleanupTombstoneCount: 0,
 };
 
+/**
+ * The Storage Browser preview (`?storageBrowser=mock`) also shows one SFTP
+ * Connection that has seen the server once and awaits fingerprint
+ * confirmation. Presentation only: no native sheet, vault or SSH runs.
+ */
+function storageBrowserPreview(): boolean {
+  return typeof window !== "undefined"
+    && new URLSearchParams(window.location?.search ?? "").get("storageBrowser") === "mock";
+}
+
+if (storageBrowserPreview()) {
+  browserConnectionRegistry = {
+    ...browserConnectionRegistry,
+    connections: [...browserConnectionRegistry.connections, {
+      connectionId: "connection.mock.sftp",
+      displayName: "Archive SFTP",
+      presentationOrder: 1,
+      connectionRevision: "revision.mock.sftp.1",
+      access: { protocol: "sftp", config: {
+        schemaVersion: 1, host: "sftp.example.test", port: 22, username: "browse", authentication: "openSshPrivateKey",
+      } },
+      credentialBindingId: "binding.mock.sftp.1",
+      credentialSource: { kind: "vaultStatic" },
+      availability: "unchecked",
+      hostKeyObservation: {
+        observationId: "sftp-host-key-observation-00000000000000000000000000000001",
+        kind: "firstContact",
+        host: "sftp.example.test",
+        port: 22,
+        algorithm: "ssh-ed25519",
+        fingerprint: "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU",
+        trustEpoch: 0,
+        observedAtUnixMs: Date.UTC(2026, 9, 31, 9, 30),
+      },
+    }],
+    mountedRoots: [...browserConnectionRegistry.mountedRoots, {
+      mountId: "mount.mock.sftp.exports",
+      connectionId: "connection.mock.sftp",
+      displayName: "Exports",
+      root: { protocol: "sftp", config: { absolutePath: "/srv/exports" } },
+    }],
+  };
+}
+
 /** Mock capability guard; stored HDFS records never enter an S3 stand-in. */
 export function browserS3Access(connectionId: string, revision?: string) {
   const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === connectionId);
   if (!connection || (revision !== undefined && connection.connectionRevision !== revision)) {
     throw new Error("Connection Revision is stale");
   }
-  if (connection.access.protocol !== "s3") throw new Error("HDFS operations are not implemented");
+  if (connection.access.protocol !== "s3") throw new Error(notS3(connection.access.protocol));
   return connection.access.config;
+}
+
+/** An S3-only command's refusal of another protocol, worded as natively. */
+function notS3(protocol: "hdfs" | "sftp"): string {
+  return protocol === "sftp" ? "unsupportedConnectionProtocol" : "HDFS operations are not implemented";
 }
 
 export function browserS3MountedScope(mountId: string, revision?: string) {
   const root = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === mountId);
   if (!root) throw new Error("Mounted Root is unknown");
-  if (root.root.protocol !== "s3") throw new Error("HDFS operations are not implemented");
+  if (root.root.protocol !== "s3") throw new Error(notS3(root.root.protocol));
   browserS3Access(root.connectionId, revision);
   return root.root.config;
 }
@@ -293,7 +347,13 @@ export function browserConnectionMutation(
   if (mutation.expectedDocumentRevision !== browserConnectionRegistry.documentRevision) {
     throw new Error("Settings Document Revision is stale");
   }
-  if (mutation.kind === "createHdfsConnection") {
+  if (mutation.kind === "createHdfsConnection" || mutation.kind === "createSftpConnection") {
+    return { kind: "nativeStaticCredentialHandoffRequired" };
+  }
+  if (mutation.kind === "replaceSftpConnectionAccess") {
+    const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === mutation.connectionId);
+    if (!connection || connection.connectionRevision !== mutation.expectedConnectionRevision) throw new Error("Connection Revision is stale");
+    if (connection.access.protocol !== "sftp") throw new Error("Connection protocol cannot change");
     return { kind: "nativeStaticCredentialHandoffRequired" };
   }
   if (mutation.kind === "replaceHdfsConnectionAccess") {
@@ -424,6 +484,28 @@ export function browserConnectionMutation(
       target = { kind: "mountedRoot", mountId: mounted.mountId, connectionId: mounted.connectionId };
       break;
     }
+    case "createSftpMountedRoot": {
+      const connection = next.connections.find((item) => item.connectionId === mutation.connectionId);
+      if (!connection || connection.access.protocol !== "sftp") throw new Error("SFTP Connection is required");
+      if (next.mountedRoots.length >= 1024 || next.mountedRoots.filter((item) => item.connectionId === mutation.connectionId).length >= 32) {
+        throw new Error("Mounted Root limit reached");
+      }
+      browserMountSequence += 1;
+      const mountId = `mount.browser.${browserMountSequence}`;
+      next.mountedRoots.push({ mountId, connectionId: mutation.connectionId, displayName: mutation.displayName,
+        root: { protocol: "sftp", config: { ...mutation.root } } });
+      target = { kind: "mountedRoot", mountId, connectionId: mutation.connectionId };
+      break;
+    }
+    case "updateSftpMountedRoot": {
+      const mounted = next.mountedRoots.find((item) => item.mountId === mutation.mountId);
+      const connection = next.connections.find((item) => item.connectionId === mounted?.connectionId);
+      if (!mounted || mounted.root.protocol !== "sftp" || connection?.access.protocol !== "sftp") throw new Error("SFTP Mounted Root is required");
+      mounted.displayName = mutation.displayName;
+      mounted.root = { protocol: "sftp", config: { ...mutation.root } };
+      target = { kind: "mountedRoot", mountId: mounted.mountId, connectionId: mounted.connectionId };
+      break;
+    }
     case "createMountedRoot": {
       if (!next.connections.some(
         (candidate) => candidate.connectionId === mutation.connectionId,
@@ -482,6 +564,128 @@ export function browserConnectionMutation(
   };
 }
 
+
+function browserSftpConnection(connectionId: string) {
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === connectionId);
+  if (!connection || connection.access.protocol !== "sftp") throw new Error("SFTP Connection is unknown");
+  return connection;
+}
+
+/**
+ * The preview's stand-in for the native host-key sheet: it accepts the
+ * observation it holds. Nothing here is a native confirmation.
+ */
+export function browserSftpHostKeyConfirmation(
+  request: SftpHostKeyConfirmationRequest,
+): SftpHostKeyConfirmationOutcome {
+  if (request.expectedDocumentRevision !== browserConnectionRegistry.documentRevision) {
+    throw new Error("Settings Document Revision is stale");
+  }
+  const connection = browserSftpConnection(request.connectionId);
+  const observation = connection.hostKeyObservation;
+  if (!observation || observation.observationId !== request.observationId) {
+    throw new Error("sftpHostKeyObservationStale");
+  }
+  if (observation.kind === "certificateRefused") throw new Error("sftpHostKeyNotConfirmable");
+  const next = cloneBrowserConnectionRegistry();
+  const target = next.connections.find((item) => item.connectionId === request.connectionId);
+  if (!target) throw new Error("SFTP Connection is unknown");
+  target.hostKeyTrust = {
+    host: observation.host,
+    port: observation.port,
+    algorithm: observation.algorithm,
+    fingerprint: observation.fingerprint,
+    trustEpoch: (connection.hostKeyTrust?.trustEpoch ?? 0) + 1,
+    confirmedAtUnixMs: Date.now(),
+  };
+  delete target.hostKeyObservation;
+  next.documentRevision += 1;
+  browserConnectionRegistry = next;
+  return {
+    kind: "confirmed",
+    documentRevision: next.documentRevision,
+    changed: true,
+    target: {
+      kind: "connection",
+      connectionId: target.connectionId,
+      connectionRevision: target.connectionRevision,
+      credentialBindingId: target.credentialBindingId,
+    },
+  };
+}
+
+export function browserSftpHostKeyClear(request: SftpHostKeyClearRequest): void {
+  const connection = browserSftpConnection(request.connectionId);
+  if (connection.hostKeyObservation?.observationId !== request.observationId) {
+    throw new Error("sftpHostKeyObservationStale");
+  }
+  const next = cloneBrowserConnectionRegistry();
+  const target = next.connections.find((item) => item.connectionId === request.connectionId);
+  if (target) delete target.hostKeyObservation;
+  browserConnectionRegistry = next;
+}
+
+/**
+ * Whether a Connection Check is the preview's local-only SFTP check (WP10b):
+ * as natively, it reads nothing remote and is refused without the opt-in
+ * path. `false` for another protocol.
+ */
+export function browserSftpConnectionCheck(connectionId: string): boolean {
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === connectionId);
+  if (!connection || connection.access.protocol !== "sftp") return false;
+  if (!storageBrowserPreview()) throw new Error("unsupportedConnectionProtocol");
+  return true;
+}
+
+/**
+ * An SFTP Mount opened in the Browser Mock: in the Storage Browser preview,
+ * a remote-directory Root the preview lists (files never open from it, as
+ * natively); elsewhere refused as natively without the opt-in path.
+ * `null` when the Mount is not SFTP.
+ */
+export function browserSftpMountedRoot(mountId: string): WorkspaceRoot | null {
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === mountId);
+  if (!mounted || mounted.root.protocol !== "sftp") return null;
+  const connection = browserSftpConnection(mounted.connectionId);
+  if (!storageBrowserPreview() || connection.access.protocol !== "sftp") {
+    throw new Error("unsupportedConnectionProtocol");
+  }
+  const { host, port, username } = connection.access.config;
+  return {
+    kind: "remoteDirectory",
+    // A Browser reference, as a native Root id is: the preview's Storage
+    // Browser lists it, as the opt-in path does natively.
+    rootId: `mock-sftp-root-${mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`,
+    displayName: mounted.displayName,
+    displayPath: `sftp://${username}@${host.includes(":") ? `[${host}]` : host}:${port}${mounted.root.config.absolutePath}`,
+    remote: {
+      mountId,
+      connectionId: connection.connectionId,
+      connectionName: connection.displayName,
+      connectionRevision: connection.connectionRevision,
+      transport: "sshPinnedHostKey",
+    },
+  };
+}
+
+/** The preview's Mounted Root Check: an unresolved key stops it, as natively. */
+export function browserSftpMountedRootCheck(request: SftpMountedRootCheckRequest): SftpMountedRootCheckResponse {
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === request.mountId);
+  if (!mounted || mounted.root.protocol !== "sftp") throw new Error("SFTP Mounted Root is unknown");
+  const connection = browserSftpConnection(mounted.connectionId);
+  if (connection.connectionRevision !== request.connectionRevision) throw new Error("staleConnectionRevision");
+  const trusted = connection.hostKeyTrust !== undefined && connection.hostKeyObservation === undefined;
+  return {
+    requestId: request.requestId,
+    mountId: request.mountId,
+    absolutePath: mounted.root.config.absolutePath,
+    connectionRevision: request.connectionRevision,
+    trustEpoch: connection.hostKeyTrust?.trustEpoch ?? 0,
+    outcome: trusted
+      ? { kind: "directory", proof: mounted.root.config.absolutePath === "/" ? "opendir" : "lstat" }
+      : { kind: "refused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } },
+  };
+}
 
 /** Bumps and returns `browserBucketCursorSequence`. */
 export function nextBrowserBucketCursor(): number {

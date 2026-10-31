@@ -22,7 +22,7 @@ use prisena_core::host_api::{
     ConnectionCheckResponse, ConnectionMutationRequest, ConnectionRegistryChanged,
     ConnectionRegistryRuntimeProjection, ConnectionRevocationResponse, EngineOptionView,
     LocalPluginDefaultView, PortableSettingsExportResponse, PreferenceMutationRequest,
-    RegistryReplacementResponse,
+    RegistryReplacementResponse, SftpHostKeyConfirmationOutcome,
 };
 use prisena_format_plugin_host::FrozenHostJobPolicy;
 use prisena_format_plugin_host::contract::WorkerOpenReadPolicyV1;
@@ -168,6 +168,9 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
         };
         crate::webview_frame_policy::initialize(app.handle(), startup_high_refresh_rate);
     }
+    if let ApplicationRegistryRuntime::Ready(authority) = &runtime {
+        install_sftp_observation_notifier(app.handle(), authority);
+    }
     let state = ApplicationRegistryState {
         runtime: Arc::new(Mutex::new(runtime)),
     };
@@ -184,6 +187,20 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
 }
 
 impl ApplicationRegistryState {
+    /// Refuse an SFTP target unless the opt-in Storage Browser runs (WP10b).
+    pub(crate) async fn refuse_sftp_without_browser(
+        &self,
+        target: SftpTarget<'_>,
+    ) -> Result<(), String> {
+        let enabled = prisena_core::workspace_browser::application::enabled();
+        if enabled {
+            return Ok(());
+        }
+        let runtime = self.runtime.lock().await;
+        let registry = ready_authority_ref(&runtime)?.snapshot();
+        sftp_gate(enabled, target.is_sftp(&registry))
+    }
+
     /// Explicit user-operation preflight; never prompt from Worker polling.
     pub(crate) async fn ensure_connection_credentials<R: Runtime>(
         &self,
@@ -198,7 +215,10 @@ impl ApplicationRegistryState {
                 .iter()
                 .find(|c| c.connection_id == connection_id)
                 .ok_or_else(|| "unknownConnection".to_owned())?;
-            if connection.access.s3().is_none() {
+            // SFTP (opt-in Browser only) is always vault-static (D6).
+            let sftp = connection.access.sftp().is_some()
+                && prisena_core::workspace_browser::application::enabled();
+            if connection.access.s3().is_none() && !sftp {
                 return Err("unsupportedConnectionProtocol".to_owned());
             }
             matches!(
@@ -475,6 +495,39 @@ impl ApplicationRegistryState {
         resolution.resolve().await
     }
 
+    /// One SFTP Browser operation's vault material for its exact original
+    /// Binding (WP10b): reserved under, and read outside, the registry lock.
+    /// It never opens an unlock sheet; a locked vault is a typed refusal.
+    pub(crate) async fn acquire_sftp_material(
+        &self,
+        request: prisena_core::connection_registry::sftp_access::SftpBindingRequest,
+    ) -> Result<
+        prisena_core::connection_registry::sftp_access::SftpAcquiredMaterial,
+        prisena_core::connection_registry::sftp_access::SftpAcquisitionError,
+    > {
+        use prisena_core::connection_registry::sftp_access::SftpAcquisitionError;
+        let resolution = {
+            let runtime = self.runtime.lock().await;
+            let authority = ready_authority_ref(&runtime).map_err(|_| {
+                SftpAcquisitionError::CredentialUnavailable(
+                    prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                )
+            })?;
+            authority.begin_sftp_acquisition(&request)?
+        };
+        resolution.resolve().await
+    }
+
+    /// The process-wide native SFTP host-key observation store.
+    pub(crate) async fn sftp_host_keys(
+        &self,
+    ) -> Option<Arc<prisena_core::sftp_host_key::SftpHostKeyObservations>> {
+        let runtime = self.runtime.lock().await;
+        ready_authority_ref(&runtime)
+            .ok()
+            .map(ConnectionAuthority::sftp_host_keys)
+    }
+
     pub(crate) async fn reconcile_credential_cleanup(
         &self,
     ) -> Result<Option<ConnectionRegistrySnapshot>, String> {
@@ -614,6 +667,7 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
     #[cfg(not(target_os = "macos"))]
     let mut authority = ConnectionAuthority::new(recovered);
     let _ = authority.reconcile_credential_cleanup().await;
+    install_sftp_observation_notifier(owner_window.app_handle(), &authority);
     let registry = authority.snapshot();
     *state.runtime.lock().await = ApplicationRegistryRuntime::Ready(authority);
     let (revision, worker_settings) = state.worker_job_policy().await?;
@@ -731,6 +785,11 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
     host: State<'_, crate::SelectedHostState>,
     mutation: ConnectionMutationRequest,
 ) -> Result<ConnectionMutationOutcome, String> {
+    // Only the opt-in Storage Browser creates, edits, renames or removes an
+    // SFTP Connection or Mount (WP10b).
+    state
+        .refuse_sftp_without_browser(SftpTarget::Mutation(&mutation))
+        .await?;
     let requires_native_static = mutation.requires_native_static_handoff();
     let intent = ConnectionChangeIntent::from(mutation);
     let (prepared, non_static_intent) = if requires_native_static {
@@ -750,15 +809,27 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
         };
         // Collect outside the registry lock; the authority revalidates OCC and
         // owns the single stage/commit/compensation workflow after submission.
-        let native_presenter = match prepared
+        let hdfs_client = prepared
             .as_ref()
             .and_then(|value| value.hdfs_client_principal())
-        {
-            Some(client) => crate::macos_hdfs_keytab_picker::native_hdfs_keytab_presenter(
+            .map(str::to_owned);
+        let sftp_prompt = prepared
+            .as_ref()
+            .and_then(|value| value.sftp_prompt())
+            .cloned();
+        let native_presenter = match (hdfs_client, sftp_prompt) {
+            (Some(client), _) => crate::macos_hdfs_keytab_picker::native_hdfs_keytab_presenter(
                 owner_window.clone(),
-                client.to_owned(),
+                client,
             ),
-            None => native_static_credential_presenter(owner_window.clone()),
+            // The validated endpoint, user and method; never renderer input.
+            (None, Some(prompt)) => {
+                crate::macos_sftp_credential_sheet::native_sftp_credential_presenter(
+                    owner_window.clone(),
+                    prompt,
+                )
+            }
+            (None, None) => native_static_credential_presenter(owner_window.clone()),
         };
         let outcome = native_presenter.present().await.map_err(|status| {
             safe_registry_mutation_error(ConnectionAuthorityError::NativeCredentialPresentation {
@@ -831,6 +902,163 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
     Ok(outcome)
 }
 
+/// Trust the server key of one native SFTP host-key observation (WP10b; D6).
+/// The WebView names only the opaque reference; the native sheet shows the
+/// frozen facts, and the commit rechecks the Connection, Revision, endpoint
+/// and trust epoch. The new trust epoch rebinds Browser Roots (D4).
+#[tauri::command]
+pub(crate) async fn confirm_sftp_host_key<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
+    expected_document_revision: u64,
+    connection_id: String,
+    observation_id: String,
+) -> Result<SftpHostKeyConfirmationOutcome, String> {
+    sftp_gate(
+        prisena_core::workspace_browser::application::enabled(),
+        true,
+    )?;
+    let prepared = {
+        let runtime = state.runtime.lock().await;
+        ready_authority_ref(&runtime)?
+            .prepare_sftp_host_key_confirmation(
+                expected_document_revision,
+                &connection_id,
+                &observation_id,
+            )
+            .map_err(safe_registry_mutation_error)?
+    };
+    // The sheet runs without the registry lock.
+    #[cfg(target_os = "macos")]
+    let confirmed =
+        crate::macos_sftp_host_key_sheet::confirm_host_key(&owner_window, prepared.facts().clone())
+            .await
+            .map_err(str::to_owned)?;
+    #[cfg(not(target_os = "macos"))]
+    let confirmed = {
+        let _ = &prepared;
+        return Err("sftpHostKeySheetUnavailable".to_owned());
+    };
+    if !confirmed {
+        return Ok(SftpHostKeyConfirmationOutcome::Canceled);
+    }
+    let outcome = {
+        let mut runtime = state.runtime.lock().await;
+        ready_authority(&mut runtime)?
+            .apply_sftp_host_key_confirmation(prepared)
+            .map_err(safe_registry_mutation_error)?
+    };
+    let ConnectionMutationOutcome::Applied(receipt) = outcome else {
+        return Err("connectionMutationFailed".to_owned());
+    };
+    publish_registry_change(&owner_window, &state, &host).await?;
+    Ok(SftpHostKeyConfirmationOutcome::Confirmed(receipt))
+}
+
+/// Dismiss one SFTP host-key observation without trusting it. Nothing is
+/// trusted or persisted; the Connection's Roots rebind, so the next gesture
+/// connects again and is checked against the same (or no) trusted key.
+#[tauri::command]
+pub(crate) async fn clear_sftp_host_key_observation(
+    state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
+    connection_id: String,
+    observation_id: String,
+) -> Result<(), String> {
+    sftp_gate(
+        prisena_core::workspace_browser::application::enabled(),
+        true,
+    )?;
+    {
+        let mut runtime = state.runtime.lock().await;
+        ready_authority(&mut runtime)?
+            .clear_sftp_host_key_observation(&connection_id, &observation_id)
+            .map_err(safe_registry_mutation_error)?;
+    }
+    // The store's own change hint already asked every Window to reread.
+    host.browser_connection_trust_cleared(&connection_id);
+    Ok(())
+}
+
+/// The registry document changed outside `apply_connection_mutation`.
+async fn publish_registry_change<R: Runtime>(
+    owner_window: &WebviewWindow<R>,
+    state: &ApplicationRegistryState,
+    host: &crate::SelectedHostState,
+) -> Result<(), String> {
+    let (policy_revision, worker_settings) = state.worker_job_policy().await?;
+    emit_connection_registry_changed(owner_window, policy_revision);
+    let _ = host
+        .apply_worker_job_settings(policy_revision, worker_settings)
+        .await;
+    let view = projected_application_settings(
+        owner_window.app_handle(),
+        state,
+        host,
+        &described_plugins(owner_window),
+    )
+    .await?;
+    let _ = owner_window
+        .app_handle()
+        .emit(APPLICATION_SETTINGS_CHANGED_EVENT, &view);
+    Ok(())
+}
+
+/// The SFTP host-key store's change hint (a key exchange observed, an
+/// observation confirmed or cleared, a throttled later match). The event
+/// carries no document revision (0); every Window rereads. Tauri runs Rust
+/// `listen` handlers synchronously inside `emit` (host.rs's registry
+/// listener briefly locks the windows map), so the emit itself is moved onto
+/// the async runtime: the Driver's operation task and a caller holding the
+/// registry lock only spawn.
+fn install_sftp_observation_notifier<R: Runtime>(
+    app: &AppHandle<R>,
+    authority: &ConnectionAuthority,
+) {
+    let handle = app.clone();
+    authority.sftp_host_keys().set_notifier(Arc::new(move || {
+        let handle = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = handle.emit(
+                CONNECTION_REGISTRY_CHANGED_EVENT,
+                ConnectionRegistryChanged {
+                    document_revision: 0,
+                },
+            );
+        });
+    }));
+}
+
+/// What an SFTP-gated entry acts on (WP10b review).
+pub(crate) enum SftpTarget<'a> {
+    Mutation(&'a ConnectionMutationRequest),
+    Connection(&'a str),
+}
+
+impl SftpTarget<'_> {
+    /// Whether the target is an SFTP Connection or Mount in `registry`.
+    pub(crate) fn is_sftp(&self, registry: &ConnectionRegistrySnapshot) -> bool {
+        match self {
+            Self::Mutation(mutation) => mutation.touches_sftp(registry),
+            Self::Connection(connection_id) => registry.connections.iter().any(|connection| {
+                connection.connection_id == *connection_id && connection.access.sftp().is_some()
+            }),
+        }
+    }
+}
+
+/// The opt-in gate, as a pure function of the frozen process mode: without
+/// the Storage Browser, saved SFTP rows stay read-only non-secret settings,
+/// and every change, credential, trust command or Check of one is refused.
+pub(crate) fn sftp_gate(browser_enabled: bool, targets_sftp: bool) -> Result<(), String> {
+    if targets_sftp && !browser_enabled {
+        Err("unsupportedConnectionProtocol".to_owned())
+    } else {
+        Ok(())
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn check_connection<R: Runtime>(
     owner_window: WebviewWindow<R>,
@@ -840,6 +1068,9 @@ pub(crate) async fn check_connection<R: Runtime>(
     request_id: String,
 ) -> Result<ConnectionCheckResponse, String> {
     validate_request_id(&request_id)?;
+    state
+        .refuse_sftp_without_browser(SftpTarget::Connection(&connection_id))
+        .await?;
     state
         .ensure_connection_credentials(&owner_window, &connection_id)
         .await?;
@@ -863,6 +1094,9 @@ pub(crate) async fn revoke_previous_connection_revisions(
     request_id: String,
 ) -> Result<ConnectionRevocationResponse, String> {
     validate_request_id(&request_id)?;
+    state
+        .refuse_sftp_without_browser(SftpTarget::Connection(&connection_id))
+        .await?;
     let mut runtime = state.runtime.lock().await;
     let authority = ready_authority(&mut runtime)?;
     let outcome = authority
@@ -1173,6 +1407,30 @@ fn safe_registry_mutation_error(error: ConnectionAuthorityError) -> String {
         ConnectionAuthorityError::NativeCredentialPresentation {
             status: NativeCredentialPresentationError::HdfsKeytabInvalid,
         } => "hdfsKeytabInvalid".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::SftpKeyUnreadable,
+        } => "sftpKeyUnreadable".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::SftpKeyUnsupportedFile,
+        } => "sftpKeyUnsupportedFile".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::SftpKeyChanged,
+        } => "sftpKeyChanged".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::SftpKeyUnsupported,
+        } => "sftpKeyUnsupported".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::SftpPassphraseRequired,
+        } => "sftpPassphraseRequired".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::SftpPassphraseIncorrect,
+        } => "sftpPassphraseIncorrect".to_owned(),
+        ConnectionAuthorityError::SftpHostKeyObservationStale => {
+            "sftpHostKeyObservationStale".to_owned()
+        }
+        ConnectionAuthorityError::SftpHostKeyNotConfirmable => {
+            "sftpHostKeyNotConfirmable".to_owned()
+        }
         ConnectionAuthorityError::NativeCredentialPresentation { .. } => {
             "vaultSheetUnavailable".to_owned()
         }
@@ -1214,6 +1472,133 @@ mod tests {
     use super::*;
     use prisena_core::application_preferences::WorkerJobSetting;
     use prisena_core::connection_registry::PreferenceMutation;
+
+    /// WP10b review P2-4: without the opt-in Storage Browser, every entry
+    /// that changes, checks, trusts or uses an SFTP row is refused with
+    /// `unsupportedConnectionProtocol`; the same entries of an S3 row, and
+    /// every entry with the Storage Browser, pass the gate.
+    #[test]
+    fn without_the_storage_browser_every_sftp_entry_is_refused() {
+        let directory = tempfile::tempdir().unwrap();
+        let document = serde_json::json!({
+            "format":"prisena.application-settings","schemaVersion":7,"documentRevision":3,
+            "connections":[{
+                "connectionId":"connection.s3","displayName":"Warehouse","presentationOrder":0,
+                "connectionRevision":"revision.s3",
+                "access":{"protocol":"s3","config":{
+                    "endpoint":{"kind":"custom","baseUrl":"https://storage.example","signingRegion":"us-east-1","defaultBucketRegion":"us-east-1"},
+                    "addressing":"pathStyle","transport":"httpsSystemTrust"}},
+                "credentialBinding":{"bindingId":"binding.s3","source":{"kind":"vaultStatic"}}
+            },{
+                "connectionId":"connection.sftp","displayName":"Files","presentationOrder":1,
+                "connectionRevision":"revision.sftp",
+                "access":{"protocol":"sftp","config":{"schemaVersion":1,"host":"sftp.example.com","port":22,"username":"browse","authentication":"password"}},
+                "credentialBinding":{"bindingId":"binding.sftp","source":{"kind":"vaultStatic"}}
+            }],
+            "mountedRoots":[
+                {"mountId":"mount.s3","connectionId":"connection.s3","displayName":"Orders",
+                 "root":{"protocol":"s3","config":{"bucket":"warehouse","prefix":"orders","regionBinding":{"kind":"connectionDefault"}}}},
+                {"mountId":"mount.sftp","connectionId":"connection.sftp","displayName":"Raw",
+                 "root":{"protocol":"sftp","config":{"absolutePath":"/data/raw"}}}
+            ],
+            "connectionDeletionTombstones":[],"credentialCleanupTombstones":[]
+        });
+        std::fs::write(
+            directory.path().join("application-settings.json"),
+            serde_json::to_vec(&document).unwrap(),
+        )
+        .unwrap();
+        let prisena_core::application_settings::SettingsStartup::Ready(settings) =
+            NativeSettings::open(directory.path()).unwrap()
+        else {
+            panic!("ready settings");
+        };
+        let registry = ConnectionAuthority::new(settings).snapshot();
+        let mutation = |value: serde_json::Value| -> ConnectionMutationRequest {
+            serde_json::from_value(value).unwrap()
+        };
+        let config = serde_json::json!({"schemaVersion":1,"host":"sftp.example.com","port":22,"username":"browse","authentication":"password"});
+        let refused = |target: SftpTarget<'_>| {
+            let sftp = target.is_sftp(&registry);
+            assert!(sftp_gate(true, sftp).is_ok());
+            sftp_gate(false, sftp) == Err("unsupportedConnectionProtocol".to_owned())
+        };
+        // apply_connection_mutation: create, edit, rename, delete, mounts.
+        for value in [
+            serde_json::json!({"kind":"createSftpConnection","expectedDocumentRevision":3,"displayName":"New","presentationOrder":2,"config":config}),
+            serde_json::json!({"kind":"replaceSftpConnectionAccess","expectedDocumentRevision":3,"connectionId":"connection.sftp","expectedConnectionRevision":"revision.sftp","config":config}),
+            serde_json::json!({"kind":"updateConnectionPresentation","expectedDocumentRevision":3,"connectionId":"connection.sftp","displayName":"Renamed","presentationOrder":1}),
+            serde_json::json!({"kind":"deleteConnection","expectedDocumentRevision":3,"connectionId":"connection.sftp","expectedConnectionRevision":"revision.sftp"}),
+            serde_json::json!({"kind":"createSftpMountedRoot","expectedDocumentRevision":3,"connectionId":"connection.sftp","displayName":"More","root":{"absolutePath":"/more"}}),
+            serde_json::json!({"kind":"updateSftpMountedRoot","expectedDocumentRevision":3,"mountId":"mount.sftp","displayName":"Raw","root":{"absolutePath":"/other"}}),
+            serde_json::json!({"kind":"forgetMountedRoot","expectedDocumentRevision":3,"mountId":"mount.sftp"}),
+        ] {
+            let request = mutation(value.clone());
+            assert!(refused(SftpTarget::Mutation(&request)), "{value}");
+        }
+        // check_connection and revoke_previous_connection_revisions.
+        assert!(refused(SftpTarget::Connection("connection.sftp")));
+        // The SFTP-only commands (credentials, confirm/clear trust, Check
+        // Path, mounting) always target SFTP.
+        assert_eq!(
+            sftp_gate(false, true),
+            Err("unsupportedConnectionProtocol".to_owned())
+        );
+        // S3 rows are unaffected.
+        for value in [
+            serde_json::json!({"kind":"updateConnectionPresentation","expectedDocumentRevision":3,"connectionId":"connection.s3","displayName":"Renamed","presentationOrder":0}),
+            serde_json::json!({"kind":"forgetMountedRoot","expectedDocumentRevision":3,"mountId":"mount.s3"}),
+        ] {
+            let request = mutation(value.clone());
+            assert!(!refused(SftpTarget::Mutation(&request)), "{value}");
+        }
+        assert!(!refused(SftpTarget::Connection("connection.s3")));
+    }
+
+    #[test]
+    fn sftp_credential_and_trust_failures_use_fixed_safe_codes() {
+        for (status, code) in [
+            (
+                NativeCredentialPresentationError::SftpKeyUnreadable,
+                "sftpKeyUnreadable",
+            ),
+            (
+                NativeCredentialPresentationError::SftpKeyUnsupportedFile,
+                "sftpKeyUnsupportedFile",
+            ),
+            (
+                NativeCredentialPresentationError::SftpKeyChanged,
+                "sftpKeyChanged",
+            ),
+            (
+                NativeCredentialPresentationError::SftpKeyUnsupported,
+                "sftpKeyUnsupported",
+            ),
+            (
+                NativeCredentialPresentationError::SftpPassphraseRequired,
+                "sftpPassphraseRequired",
+            ),
+            (
+                NativeCredentialPresentationError::SftpPassphraseIncorrect,
+                "sftpPassphraseIncorrect",
+            ),
+        ] {
+            assert_eq!(
+                safe_registry_mutation_error(
+                    ConnectionAuthorityError::NativeCredentialPresentation { status }
+                ),
+                code
+            );
+        }
+        assert_eq!(
+            safe_registry_mutation_error(ConnectionAuthorityError::SftpHostKeyObservationStale),
+            "sftpHostKeyObservationStale"
+        );
+        assert_eq!(
+            safe_registry_mutation_error(ConnectionAuthorityError::SftpHostKeyNotConfirmable),
+            "sftpHostKeyNotConfirmable"
+        );
+    }
 
     #[test]
     fn hdfs_keytab_import_failures_use_fixed_safe_codes() {

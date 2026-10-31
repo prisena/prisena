@@ -6592,6 +6592,103 @@ fn review_p2_authentication_attempts_share_binding_acquisition_budget() {
         );
     }
 }
+/// WP10b review (owner-accepted 2026-10-31): SFTP recovery backs off
+/// exponentially from the interest's calibration floor, capped at
+/// max(floor, 30 min); the first failure waits the floor itself.
+#[test]
+fn sftp_recovery_backs_off_exponentially_from_the_calibration_floor() {
+    let p = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let visible = |failures| {
+        p.sftp_recovery_interval(BrowserInterest::VisibleDirectory, failures)
+            .as_secs()
+    };
+    assert_eq!(
+        [1, 2, 3, 4, 5, 6, 7, 40].map(visible),
+        [60, 120, 240, 480, 960, 1_800, 1_800, 1_800]
+    );
+    assert_eq!(visible(0), 60, "a success resets the count to the floor");
+    let background = |failures| {
+        p.sftp_recovery_interval(BrowserInterest::BackgroundCalibration, failures)
+            .as_secs()
+    };
+    assert_eq!([1, 2, 3, 9].map(background), [600, 1_200, 1_800, 1_800]);
+    assert_eq!(
+        p.sftp_recovery_interval(BrowserInterest::ExpandedDirectory, 1)
+            .as_secs(),
+        300
+    );
+}
+
+/// WP10b review P2-2: the SFTP foreground login reserve holds at the actual
+/// login debit (the Authenticate dispatch), not only at launch admission:
+/// two background calibrations admitted in one pump cannot both sign in and
+/// leave an explicit gesture or Mounted Root Check without a login.
+#[test]
+fn sftp_background_logins_cannot_spend_the_foreground_login_reserve() {
+    let clock = Arc::new(TestClock::default());
+    let p = Policy::resolve(&fixture_policy()).unwrap();
+    let scheduler = Scheduler::new(p, Tick(0));
+    let a = Authority::new(scheduler.clone(), clock).unwrap();
+    let rule = CompletionRule::QualifiedSource {
+        profile: completion_profiles::SFTP_V3,
+        clamp_to_generation: false,
+    };
+    let operation = |id: u64| OperationSlice {
+        id: OperationId(id),
+        pass: PassId(id),
+        ..slice(&directory(), rule)
+    };
+    let login = || RequestIntent {
+        action: AccessAction::Authenticate,
+        ..intent()
+    };
+    let complete = |ticket| {
+        assert!(matches!(
+            a.complete_request(
+                ticket,
+                RequestOutcome {
+                    completed_at: Tick(0),
+                    result: Ok(()),
+                    cost: WorkCost::default(),
+                }
+            ),
+            CompletionDecision::Observed(_)
+        ));
+    };
+    let cap = p.scheduler.credential_acquisitions_per_binding;
+    assert_eq!(cap, 4);
+    // Two logins already happened in this interval (cap − 2).
+    let foreground = operation(1);
+    a.register(
+        &foreground,
+        BrowserInterest::ForegroundDirect,
+        WorkCost::default(),
+    )
+    .unwrap();
+    for _ in 0..cap - 2 {
+        complete(a.admit_request(&foreground, login()).unwrap());
+    }
+    // Two background calibrations are admitted before either signs in.
+    let background = [operation(2), operation(3)];
+    for (slice, class) in background.iter().zip([
+        BrowserInterest::VisibleDirectory,
+        BrowserInterest::ExpandedDirectory,
+    ]) {
+        let account = Account::directory(&slice.directory, slice.binding.as_ref(), slice.pass);
+        scheduler
+            .admit_sftp_operation(&account, class, Tick(0))
+            .unwrap();
+        a.register(slice, class, WorkCost::default()).unwrap();
+    }
+    // Each reaches its Authenticate dispatch: only one may take a login.
+    complete(a.admit_request(&background[0], login()).unwrap());
+    assert!(
+        a.admit_request(&background[1], login()).is_err(),
+        "background work spent the foreground login reserve"
+    );
+    // The reserve promised one login for explicit work in this interval.
+    complete(a.admit_request(&foreground, login()).unwrap());
+}
 #[test]
 fn review_p2_credential_rate_does_not_reset_with_request_rate() {
     let p = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();

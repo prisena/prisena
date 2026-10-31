@@ -8,6 +8,7 @@
 //! credential-vault operation bundle are composed.
 
 pub mod hdfs_access;
+pub mod sftp_access;
 
 use crate::application_preferences::{
     AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveEvidence, EffectiveOpenBudget,
@@ -22,6 +23,12 @@ use crate::application_settings::{
 };
 pub use crate::hdfs_credential::NativeHdfsCredential;
 use crate::hdfs_settings::{HdfsConnectionSettingsV1, HdfsMountedRootSettingsV1};
+pub use crate::sftp_credential::NativeSftpCredential;
+use crate::sftp_host_key::{SftpHostKeyObservationProjection, SftpHostKeyObservations};
+use crate::sftp_settings::{
+    SftpAuthenticationMethodV1, SftpConnectionSettingsV1, SftpHostKeyTrustV1,
+    SftpMountedRootSettingsV1,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -47,6 +54,8 @@ pub struct ConnectionAuthority {
     credential_now: CredentialNow,
     native_credential_store: Option<NativeCredentialStore>,
     pending_worker_revision_fences: BTreeSet<String>,
+    /// Native SFTP host-key observations; runtime state, never persisted.
+    sftp_host_keys: Arc<SftpHostKeyObservations>,
 }
 
 /// One safe, immutable registry projection for a renderer or native caller.
@@ -111,6 +120,17 @@ pub struct ConnectionProjection {
     pub credential_binding_id: String,
     pub credential_source: CredentialSource,
     pub availability: ConnectionAvailability,
+    /// SFTP only: the natively confirmed host key of the current endpoint.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_key_trust: Option<SftpHostKeyTrustV1>,
+    /// SFTP only: the latest key exchange that stopped before
+    /// authentication, awaiting explicit native confirmation or clearing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_key_observation: Option<SftpHostKeyObservationProjection>,
+    /// SFTP only: when this process last saw the trusted key match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0, max = 9007199254740991u64))]
+    pub host_key_matched_at_unix_ms: Option<u64>,
 }
 
 /// One durable Mounted Root Specification, not a live Window Root.
@@ -362,6 +382,7 @@ pub enum NativeStaticCredentialPromptOutcome {
     Canceled,
     Submitted(NativeStaticCredential),
     SubmittedHdfs(NativeHdfsCredential),
+    SubmittedSftp(NativeSftpCredential),
 }
 
 /// Sanitized native sheet failure; cancellation is a normal prompt outcome.
@@ -373,6 +394,14 @@ pub enum NativeCredentialPresentationError {
     HdfsKeytabUnsupportedFile,
     HdfsKeytabChanged,
     HdfsKeytabInvalid,
+    SftpKeyUnreadable,
+    SftpKeyUnsupportedFile,
+    SftpKeyChanged,
+    /// RSA/DSA/security-key/certificate keys, other formats or an unbounded
+    /// key derivation, refused by the Driver's own rule before the vault.
+    SftpKeyUnsupported,
+    SftpPassphraseRequired,
+    SftpPassphraseIncorrect,
     PlatformUnavailable,
 }
 
@@ -484,6 +513,22 @@ pub enum ConnectionChangeIntent {
         expected_connection_revision: String,
         config: HdfsConnectionSettingsV1,
     },
+    /// Non-secret SFTP configuration (WP10b); every creation requires
+    /// native password or private-key entry into the vault.
+    CreateSftpConnection {
+        expected_document_revision: u64,
+        display_name: String,
+        presentation_order: u32,
+        config: SftpConnectionSettingsV1,
+    },
+    /// Replacing SFTP access always enters a new secret and commits a new
+    /// Binding/Revision; the same endpoint keeps its confirmed host key.
+    ReplaceSftpConnectionAccess {
+        expected_document_revision: u64,
+        connection_id: String,
+        expected_connection_revision: String,
+        config: SftpConnectionSettingsV1,
+    },
     CreateConnection {
         expected_document_revision: u64,
         display_name: String,
@@ -524,6 +569,18 @@ pub enum ConnectionChangeIntent {
         mount_id: String,
         display_name: String,
         root: HdfsMountedRootSettingsV1,
+    },
+    CreateSftpMountedRoot {
+        expected_document_revision: u64,
+        connection_id: String,
+        display_name: String,
+        root: SftpMountedRootSettingsV1,
+    },
+    UpdateSftpMountedRoot {
+        expected_document_revision: u64,
+        mount_id: String,
+        display_name: String,
+        root: SftpMountedRootSettingsV1,
     },
     CreateMountedRoot {
         expected_document_revision: u64,
@@ -568,6 +625,28 @@ pub enum CredentialChangeIntent {
 enum PreparedCredentialKind {
     AwsStatic,
     HdfsKeytab { client_principal: String },
+    Sftp(SftpCredentialPrompt),
+}
+
+/// The non-secret facts an SFTP credential sheet shows natively: which
+/// endpoint and user the secret is for, and which method to collect.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SftpCredentialPrompt {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub method: SftpAuthenticationMethodV1,
+}
+
+impl SftpCredentialPrompt {
+    fn for_config(config: &SftpConnectionSettingsV1) -> Self {
+        Self {
+            host: config.host().to_owned(),
+            port: config.port(),
+            username: config.username().to_owned(),
+            method: config.authentication(),
+        }
+    }
 }
 
 pub struct PreparedNativeStaticChange {
@@ -583,8 +662,17 @@ impl PreparedNativeStaticChange {
     /// Neither renderer metadata nor the presenter chooses another principal.
     pub fn hdfs_client_principal(&self) -> Option<&str> {
         match &self.credential_kind {
-            PreparedCredentialKind::AwsStatic => None,
+            PreparedCredentialKind::AwsStatic | PreparedCredentialKind::Sftp(_) => None,
             PreparedCredentialKind::HdfsKeytab { client_principal } => Some(client_principal),
+        }
+    }
+
+    /// The validated immutable SFTP endpoint, user and method the native
+    /// credential sheet collects for. The presenter chooses none of them.
+    pub fn sftp_prompt(&self) -> Option<&SftpCredentialPrompt> {
+        match &self.credential_kind {
+            PreparedCredentialKind::Sftp(prompt) => Some(prompt),
+            PreparedCredentialKind::AwsStatic | PreparedCredentialKind::HdfsKeytab { .. } => None,
         }
     }
 }
@@ -669,6 +757,11 @@ pub enum ConnectionAuthorityError {
     NativeCredentialCompensationFailed {
         status: NativeCredentialStoreError,
     },
+    /// The SFTP host-key reference is unknown, replaced or no longer about
+    /// the current Connection, Revision, endpoint or trust epoch.
+    SftpHostKeyObservationStale,
+    /// A host certificate cannot become trusted: v1 trusts no CA.
+    SftpHostKeyNotConfirmable,
     IdentityGeneration(io::Error),
     PortableSettings(PortableSettingsError),
     Settings(SettingsApplyError),
@@ -677,13 +770,16 @@ pub enum ConnectionAuthorityError {
 impl ConnectionAuthority {
     /// Takes exclusive ownership of a supported, ready settings registry.
     pub fn new(settings: NativeSettings) -> Self {
-        Self {
+        let authority = Self {
             settings,
             revision_gates: HashMap::new(),
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: None,
             pending_worker_revision_fences: BTreeSet::new(),
-        }
+            sftp_host_keys: SftpHostKeyObservations::new(),
+        };
+        authority.sync_sftp_host_keys();
+        authority
     }
 
     /// Takes ownership of settings plus the one concrete platform vault
@@ -692,13 +788,16 @@ impl ConnectionAuthority {
         settings: NativeSettings,
         native_credential_store: NativeCredentialStore,
     ) -> Self {
-        Self {
+        let authority = Self {
             settings,
             revision_gates: HashMap::new(),
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: Some(native_credential_store),
             pending_worker_revision_fences: BTreeSet::new(),
-        }
+            sftp_host_keys: SftpHostKeyObservations::new(),
+        };
+        authority.sync_sftp_host_keys();
+        authority
     }
 
     /// Projects only committed non-secret configuration. This performs no
@@ -708,7 +807,11 @@ impl ConnectionAuthority {
         let mut connections = settings
             .connections()
             .iter()
-            .map(ConnectionProjection::from)
+            .map(|connection| {
+                let mut projection = ConnectionProjection::from(connection);
+                self.project_sftp_host_key(connection, &mut projection);
+                projection
+            })
             .collect::<Vec<_>>();
         connections.sort_by(|left, right| {
             left.presentation_order
@@ -868,6 +971,7 @@ impl ConnectionAuthority {
                     binding_id,
                     source: CredentialSource::VaultStatic {},
                 },
+                host_key_trust: None,
             });
         }
         self.replace_desired_settings(
@@ -936,6 +1040,7 @@ impl ConnectionAuthority {
                 self.revoke_all(connection_id);
             }
         }
+        self.sync_sftp_host_keys();
         Ok(self.snapshot())
     }
 
@@ -946,10 +1051,23 @@ impl ConnectionAuthority {
         &mut self,
         intent: ConnectionChangeIntent,
     ) -> Result<ConnectionMutationOutcome, ConnectionAuthorityError> {
+        let outcome = self.apply_unsynchronized(intent);
+        // A deleted Connection, a new Revision or Mount keeps no stale
+        // host-key observation (WP10b).
+        self.sync_sftp_host_keys();
+        outcome
+    }
+
+    fn apply_unsynchronized(
+        &mut self,
+        intent: ConnectionChangeIntent,
+    ) -> Result<ConnectionMutationOutcome, ConnectionAuthorityError> {
         self.ensure_document_revision(intent.expected_document_revision())?;
         match intent {
             intent @ (ConnectionChangeIntent::CreateHdfsConnection { .. }
-            | ConnectionChangeIntent::ReplaceHdfsConnectionAccess { .. }) => {
+            | ConnectionChangeIntent::ReplaceHdfsConnectionAccess { .. }
+            | ConnectionChangeIntent::CreateSftpConnection { .. }
+            | ConnectionChangeIntent::ReplaceSftpConnectionAccess { .. }) => {
                 self.prepare_native_static_change(intent)?;
                 Ok(ConnectionMutationOutcome::NativeStaticCredentialHandoffRequired)
             }
@@ -985,6 +1103,7 @@ impl ConnectionAuthority {
                                 binding_id: credential_binding_id.clone(),
                                 source,
                             },
+                            host_key_trust: None,
                         },
                     },
                 )?;
@@ -1157,6 +1276,73 @@ impl ConnectionAuthority {
                     },
                 ))
             }
+            ConnectionChangeIntent::CreateSftpMountedRoot {
+                expected_document_revision,
+                connection_id,
+                display_name,
+                root,
+            } => {
+                if self
+                    .require_connection(&connection_id)?
+                    .access
+                    .sftp()
+                    .is_none()
+                {
+                    return Err(ConnectionAuthorityError::UnsupportedProtocol);
+                }
+                let mount_id = native_identity("mount")?;
+                let receipt = self.settings.apply(
+                    expected_document_revision,
+                    SettingsMutation::CreateMountedRoot {
+                        mounted_root: MountedRootRecord {
+                            mount_id: mount_id.clone(),
+                            connection_id: connection_id.clone(),
+                            display_name,
+                            root: MountedRootScopeV1::Sftp(root),
+                        },
+                    },
+                )?;
+                Ok(applied(
+                    receipt,
+                    ConnectionMutationTarget::MountedRoot {
+                        mount_id,
+                        connection_id,
+                    },
+                ))
+            }
+            ConnectionChangeIntent::UpdateSftpMountedRoot {
+                expected_document_revision,
+                mount_id,
+                display_name,
+                root,
+            } => {
+                let mounted = self.require_mounted_root(&mount_id)?;
+                let connection_id = mounted.connection_id.clone();
+                if mounted.root.sftp().is_none()
+                    || self
+                        .require_connection(&connection_id)?
+                        .access
+                        .sftp()
+                        .is_none()
+                {
+                    return Err(ConnectionAuthorityError::UnsupportedProtocol);
+                }
+                let receipt = self.settings.apply(
+                    expected_document_revision,
+                    SettingsMutation::UpdateMountedRoot {
+                        mount_id: mount_id.clone(),
+                        display_name,
+                        root: MountedRootScopeV1::Sftp(root),
+                    },
+                )?;
+                Ok(applied(
+                    receipt,
+                    ConnectionMutationTarget::MountedRoot {
+                        mount_id,
+                        connection_id,
+                    },
+                ))
+            }
             ConnectionChangeIntent::CreateMountedRoot {
                 expected_document_revision,
                 connection_id,
@@ -1270,6 +1456,7 @@ impl ConnectionAuthority {
                             binding_id: credential_binding_id.clone(),
                             source: CredentialSource::VaultStatic {},
                         },
+                        host_key_trust: None,
                     },
                 };
                 Ok(PreparedNativeStaticChange {
@@ -1322,6 +1509,80 @@ impl ConnectionAuthority {
                     },
                 })
             }
+            ConnectionChangeIntent::CreateSftpConnection {
+                expected_document_revision,
+                display_name,
+                presentation_order,
+                config,
+            } => {
+                let prompt = SftpCredentialPrompt::for_config(&config);
+                let connection_id = native_identity("connection")?;
+                let connection_revision = native_identity("revision")?;
+                let credential_binding_id = native_identity("binding")?;
+                let mutation = SettingsMutation::CreateConnection {
+                    connection: ConnectionRecord {
+                        connection_id: connection_id.clone(),
+                        display_name,
+                        presentation_order,
+                        connection_revision: connection_revision.clone(),
+                        access: ConnectionAccessV1::Sftp(config),
+                        credential_binding: CredentialBinding {
+                            binding_id: credential_binding_id.clone(),
+                            source: CredentialSource::VaultStatic {},
+                        },
+                        host_key_trust: None,
+                    },
+                };
+                Ok(PreparedNativeStaticChange {
+                    credential_kind: PreparedCredentialKind::Sftp(prompt),
+                    expected_document_revision,
+                    credential_binding_id: credential_binding_id.clone(),
+                    mutation,
+                    target: ConnectionMutationTarget::Connection {
+                        connection_id,
+                        connection_revision,
+                        credential_binding_id,
+                    },
+                })
+            }
+            ConnectionChangeIntent::ReplaceSftpConnectionAccess {
+                expected_document_revision,
+                connection_id,
+                expected_connection_revision,
+                config,
+            } => {
+                let current = self.require_connection(&connection_id)?;
+                ensure_connection_revision(current, &expected_connection_revision)?;
+                if current.access.sftp().is_none() {
+                    return Err(ConnectionAuthorityError::Settings(
+                        SettingsApplyError::InvalidMutation,
+                    ));
+                }
+                let prompt = SftpCredentialPrompt::for_config(&config);
+                let connection_revision = native_identity("revision")?;
+                let credential_binding_id = native_identity("binding")?;
+                let mutation = SettingsMutation::ReplaceConnectionAccess {
+                    connection_id: connection_id.clone(),
+                    expected_connection_revision,
+                    connection_revision: connection_revision.clone(),
+                    access: ConnectionAccessV1::Sftp(config),
+                    credential_binding: CredentialBinding {
+                        binding_id: credential_binding_id.clone(),
+                        source: CredentialSource::VaultStatic {},
+                    },
+                };
+                Ok(PreparedNativeStaticChange {
+                    credential_kind: PreparedCredentialKind::Sftp(prompt),
+                    expected_document_revision,
+                    credential_binding_id: credential_binding_id.clone(),
+                    mutation,
+                    target: ConnectionMutationTarget::Connection {
+                        connection_id,
+                        connection_revision,
+                        credential_binding_id,
+                    },
+                })
+            }
             ConnectionChangeIntent::CreateConnection {
                 expected_document_revision,
                 display_name,
@@ -1349,6 +1610,7 @@ impl ConnectionAuthority {
                             binding_id: credential_binding_id.clone(),
                             source: CredentialSource::VaultStatic {},
                         },
+                        host_key_trust: None,
                     },
                 };
                 Ok(PreparedNativeStaticChange {
@@ -1421,15 +1683,18 @@ impl ConnectionAuthority {
         prepared: PreparedNativeStaticChange,
         presenter: NativeStaticCredentialPresenter,
     ) -> Result<ConnectionMutationOutcome, ConnectionAuthorityError> {
-        self.stage_and_commit_native_static(
-            prepared.credential_kind,
-            prepared.expected_document_revision,
-            prepared.credential_binding_id,
-            prepared.mutation,
-            prepared.target,
-            presenter,
-        )
-        .await
+        let outcome = self
+            .stage_and_commit_native_static(
+                prepared.credential_kind,
+                prepared.expected_document_revision,
+                prepared.credential_binding_id,
+                prepared.mutation,
+                prepared.target,
+                presenter,
+            )
+            .await;
+        self.sync_sftp_host_keys();
+        outcome
     }
 
     /// Runs the complete native-static branch through the same preparation
@@ -1443,6 +1708,8 @@ impl ConnectionAuthority {
             &intent,
             ConnectionChangeIntent::CreateHdfsConnection { .. }
                 | ConnectionChangeIntent::ReplaceHdfsConnectionAccess { .. }
+                | ConnectionChangeIntent::CreateSftpConnection { .. }
+                | ConnectionChangeIntent::ReplaceSftpConnectionAccess { .. }
                 | ConnectionChangeIntent::CreateConnection {
                     credential_source: CredentialSourceIntent::VaultStatic,
                     ..
@@ -1502,6 +1769,16 @@ impl ConnectionAuthority {
                 }
                 credential.into_payload().map_err(|_| invalid())?
             }
+            (
+                PreparedCredentialKind::Sftp(prompt),
+                NativeStaticCredentialPromptOutcome::SubmittedSftp(credential),
+            ) => {
+                // The sheet collected exactly the configured method's secret.
+                if credential.method() != prompt.method {
+                    return Err(invalid());
+                }
+                credential.into_payload().map_err(|_| invalid())?
+            }
             _ => return Err(invalid()),
         };
         store
@@ -1542,6 +1819,21 @@ impl ConnectionAuthority {
     ) -> Result<ConnectionCheckOutcome, ConnectionAuthorityError> {
         let connection = self.require_connection(connection_id)?;
         ensure_connection_revision(connection, connection_revision)?;
+        if let Some(access) = connection.access.sftp() {
+            // Local construction only: the exact vault envelope decodes for
+            // the configured method and its key passes header admission.
+            // The remote proof is the Mounted Root Check (Driver LSTAT).
+            let availability = self
+                .check_sftp_construction(
+                    &connection.credential_binding.binding_id,
+                    access.authentication(),
+                )
+                .await;
+            return Ok(ConnectionCheckOutcome {
+                availability,
+                proof: ConnectionCheckProof::LocalConstructionOnly,
+            });
+        }
         require_s3_connection(connection)?;
         let source = connection.credential_binding.source.clone();
         let binding_id = connection.credential_binding.binding_id.clone();
@@ -2344,6 +2636,7 @@ impl fmt::Debug for NativeStaticCredentialPromptOutcome {
             Self::Canceled => formatter.write_str("Canceled"),
             Self::Submitted(_) => formatter.write_str("Submitted([REDACTED])"),
             Self::SubmittedHdfs(_) => formatter.write_str("SubmittedHdfs([REDACTED])"),
+            Self::SubmittedSftp(_) => formatter.write_str("SubmittedSftp([REDACTED])"),
         }
     }
 }
@@ -2671,6 +2964,22 @@ impl ConnectionChangeIntent {
                 expected_document_revision,
                 ..
             }
+            | Self::CreateSftpConnection {
+                expected_document_revision,
+                ..
+            }
+            | Self::ReplaceSftpConnectionAccess {
+                expected_document_revision,
+                ..
+            }
+            | Self::CreateSftpMountedRoot {
+                expected_document_revision,
+                ..
+            }
+            | Self::UpdateSftpMountedRoot {
+                expected_document_revision,
+                ..
+            }
             | Self::CreateConnection {
                 expected_document_revision,
                 ..
@@ -2722,6 +3031,9 @@ impl From<&ConnectionRecord> for ConnectionProjection {
             credential_binding_id: connection.credential_binding.binding_id.clone(),
             credential_source: connection.credential_binding.source.clone(),
             availability: ConnectionAvailability::Unchecked,
+            host_key_trust: connection.host_key_trust.clone(),
+            host_key_observation: None,
+            host_key_matched_at_unix_ms: None,
         }
     }
 }
@@ -2763,7 +3075,9 @@ impl fmt::Display for ConnectionAuthorityError {
             ),
             Self::UnknownConnection => formatter.write_str("unknown Connection"),
             Self::UnknownMountedRoot => formatter.write_str("unknown Mounted Root Specification"),
-            Self::UnsupportedProtocol => formatter.write_str("HDFS operations are not implemented"),
+            Self::UnsupportedProtocol => {
+                formatter.write_str("this protocol does not support the operation")
+            }
             Self::StaleConnectionRevision { expected, actual } => write!(
                 formatter,
                 "stale Connection Revision: expected {expected}, actual {actual}"
@@ -2787,6 +3101,12 @@ impl fmt::Display for ConnectionAuthorityError {
                 formatter,
                 "native credential staging compensation failed: {status:?}"
             ),
+            Self::SftpHostKeyObservationStale => {
+                formatter.write_str("the SFTP host-key observation is no longer current")
+            }
+            Self::SftpHostKeyNotConfirmable => {
+                formatter.write_str("an SFTP host certificate cannot be trusted")
+            }
             Self::IdentityGeneration(_) => {
                 formatter.write_str("native registry identity generation failed")
             }
@@ -2811,7 +3131,9 @@ impl std::error::Error for ConnectionAuthorityError {
             | Self::InvalidSessionAccessIntent
             | Self::NativeCredentialPresentation { .. }
             | Self::NativeCredentialStore { .. }
-            | Self::NativeCredentialCompensationFailed { .. } => None,
+            | Self::NativeCredentialCompensationFailed { .. }
+            | Self::SftpHostKeyObservationStale
+            | Self::SftpHostKeyNotConfirmable => None,
         }
     }
 }
@@ -3020,6 +3342,7 @@ mod tests {
                             binding_id: "binding.source.1".to_owned(),
                             source,
                         },
+                        host_key_trust: None,
                     },
                 },
             )
@@ -4051,7 +4374,7 @@ mod tests {
     }
 
     #[test]
-    fn high_refresh_rate_round_trips_in_portable_v5_without_runtime_state() {
+    fn high_refresh_rate_round_trips_in_portable_v6_without_runtime_state() {
         let source_directory = tempfile::tempdir().unwrap();
         let mut source = first_run_authority(source_directory.path());
         source
@@ -4063,7 +4386,7 @@ mod tests {
             .unwrap();
         let portable = source.export_portable_settings().unwrap();
         let serialized: serde_json::Value = serde_json::from_slice(&portable).unwrap();
-        assert_eq!(serialized["schemaVersion"], 5);
+        assert_eq!(serialized["schemaVersion"], 6);
         assert_eq!(
             serialized["appearance"],
             serde_json::json!({"highRefreshRate": true})

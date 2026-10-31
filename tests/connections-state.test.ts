@@ -109,6 +109,25 @@ describe("connections reducer", () => {
     }).notice).toBe("Saved");
   });
 
+  test("an abandoned task releases only the busy state it set itself (WP10b review F1)", () => {
+    const first = connectionsReducer(initialConnectionsState, {
+      type: "operation/started", operation: "root-check:m1", owner: "task.1",
+    });
+    expect([first.busy, first.busyOwner]).toEqual(["root-check:m1", "task.1"]);
+    // Navigating away leaves the sidebar busy until the task settles.
+    const moved = connectionsReducer(first, { type: "route/go", route: { kind: "list" } });
+    expect(moved.busy).toBe("root-check:m1");
+    const released = connectionsReducer(moved, { type: "operation/abandoned", owner: "task.1" });
+    expect([released.busy, released.busyOwner]).toEqual([null, null]);
+    // A newer task holding the same operation keeps it when the older settles.
+    const newer = connectionsReducer(moved, { type: "operation/started", operation: "root-check:m1", owner: "task.2" });
+    expect(connectionsReducer(newer, { type: "operation/abandoned", owner: "task.1" })).toBe(newer);
+    // An operation started without an owner is released only by finishing.
+    const ownerless = connectionsReducer(initialConnectionsState, { type: "operation/started", operation: "export-settings" });
+    expect(connectionsReducer(ownerless, { type: "operation/abandoned", owner: "task.1" })).toBe(ownerless);
+    expect(connectionsReducer(ownerless, { type: "operation/finished" }).busy).toBeNull();
+  });
+
   test("navigating abandons the reading that belonged to the previous route", () => {
     const busy: ConnectionsState = {
       ...initialConnectionsState,
