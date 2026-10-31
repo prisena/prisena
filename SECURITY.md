@@ -591,10 +591,12 @@ Browser Mock evidence never proves this trust boundary.
 ## FTPS browsing boundary (ADR-0236)
 
 [ADR-0236](docs/decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md)
-selects the trust boundary of the read-only FTPS Namespace Driver. The Driver
-is implemented in `prisena-core` but not installed: no Connection variant,
-vault envelope, trust record, command or Tauri capability reaches it, and it
-grants no FTP network, credential, browsing or reading authority today.
+selects the trust boundary of the read-only FTPS Namespace Driver. WP11b
+installs it on the opt-in Storage Browser path only; its Connection, vault,
+trust-record and command boundary is the
+[next section](#ftps-certificate-trust-and-credential-boundary-adr-0241). The
+Driver grants no FTP reading authority, and nothing reaches it on the default
+path.
 
 - Threats it addresses: an on-path party stripping `AUTH TLS` to harvest
   credentials, injecting plaintext replies after the 234 upgrade, truncating
@@ -632,8 +634,96 @@ as server-reported; host names resolve through the uninterruptible system
 resolver, whose unfinished task stays quarantined and holds the connection
 permit until it exits, then releases it itself.
 The container harness is protocol-library evidence for vsftpd, Pure-FTPd and
-ProFTPD only. Native acceptance, the trust UI and its change notices are WP11b
-release gates.
+ProFTPD only. Native acceptance of the WP11b trust UI and its change notices
+is a release gate.
+
+## FTPS certificate trust and credential boundary (ADR-0241)
+
+[ADR-0241](docs/decisions/0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md)
+implements the owner's D7 decision (credentials only over verified TLS, no
+downgrade, no plaintext FTP, no anonymous profile) on the opt-in Storage
+Browser path only (`PRISENA_STORAGE_BROWSER=1`). On the default path, under the
+SFTP rule the owner accepted on 2026-10-31
+([#912](https://github.com/prisena/prisena/issues/912)), existing and imported
+FTPS rows stay read-only, non-secret settings without trust; every mutation
+touching an FTPS Connection or Mount and every FTPS command is refused with
+`unsupportedConnectionProtocol`, and opening an FTPS Mount with
+`{"code":"unsupportedProtocol","subject":"ftps"}`. Native acceptance is
+pending: everything below is source behavior with in-crate tests over fakes
+and a scripted loopback FTPS server ([FTPS Connections](docs/FTPS_CONNECTIONS.md)).
+
+- Threats it addresses: an on-path party presenting its own certificate to
+  harvest the password; a renderer (or injected script) supplying a
+  fingerprint, certificate, endpoint or secret; retries, refreshes or
+  background calibration silently passing a changed or renewed certificate; a
+  stale confirmation sheet trusting a certificate that no longer belongs to
+  the Connection; a hostile certificate whose subject or names try to forge
+  lines in the native sheet; a password that would inject a control-line
+  command; secrets outliving their operation.
+- The password enters only through an owner-Window native sheet with one
+  secure field; one holding CR, LF or NUL is refused before the vault. The
+  PFTP envelope is distinct from PSKC, PSHK and PSSH. No Keychain item or
+  environment variable is read, and the anonymous login names are refused as
+  user names. No password, certificate DER, provider handle or native cursor
+  enters a WebView type, log or error text.
+- v1 trusts only an explicitly confirmed SHA-256 pin of the end-entity
+  certificate; names and validity dates are shown, not checked, so a renewal
+  is a change. Before a pin exists every certificate is refused at the
+  control handshake. Before that check explicit FTPS has sent `AUTH TLS` and
+  the TLS ClientHello, implicit FTPS only the ClientHello (then the refusal
+  alert); `USER` and `PASS` are never sent before trust. A first contact does
+  not prove the server holds the certificate's key (the refusal precedes the
+  handshake signature), but a pin only admits later handshakes that do.
+  First contacts and changes become native observations under opaque random
+  references, one per Connection's current Binding, with the SFTP store's
+  rules: a change is cleared only by confirmation or Dismiss, never by a later
+  match, first contact or stale report; a full store refuses new acquisitions
+  rather than evicting one; while one is unresolved, acquisition refuses
+  before connecting. The WebView can only name a reference, and a
+  confirmation reply must name the Connection asked about; the native sheet
+  shows frozen native facts, defaults to cancel, and the commit rechecks the
+  document revision, observation, Connection Revision, endpoint and trust
+  epoch. No certificate is ever re-trusted automatically; a new trust epoch
+  rebinds Roots (D4), and acquisition refuses unless the registry's pin of the
+  epoch equals the Driver's.
+- Renderer- and server-supplied text cannot forge a native fact. The sheet
+  shows the configured server, TLS mode and fingerprint (trusted and
+  presented for a change) first in fixed rows; the certificate's own fields
+  follow, labelled as server-chosen, read by a bounded display-only DER reader
+  that escapes every line-breaking, bidi, zero-width or control character;
+  the Connection name and user come last under "From this Connection's
+  settings (not verified)", escaped. Every entry refuses control, format and
+  separator characters in FTPS Connection names; user names follow the SFTP
+  rule. Older data is escaped anyway.
+- Each finite operation acquires its password from the original Binding and
+  opens its own control connection; nothing is kept for a Mount's lifetime,
+  and a locked vault refuses later FTPS operations while an issued password
+  finishes its operation. Each Connection makes at most 4 connection attempts
+  per minute (the owner's SFTP rule of 2026-10-31; account-lockout
+  protection), debited at the Authenticate admission before DNS, TCP or TLS,
+  so a first contact, a changed certificate and a failed connection count;
+  background work cannot take the last attempt of a minute. Failed operations
+  back off exponentially from the calibration floor up to 30 minutes.
+- Trust records are local, non-secret settings; portable export never carries
+  them, so another Mac re-verifies. Observations are memory-only and are
+  dropped with the Binding they belong to (delete, access edit, import,
+  reset).
+
+Known limits: one pinned certificate per endpoint, with no system roots,
+private CA or renewal tolerance (system roots need a separate dependency and
+policy decision); a first-contact confirmation is only as good as the user's
+out-of-band fingerprint comparison; FTP string paths cannot prove
+intermediate directories are not replaced, listings are at most
+server-reported, and FTP has no cross-connection object identity; Pure-FTPd's
+English truncation notice is the only recognized one; the Explorer's paused
+reason cannot tell refused TLS from refused data protection (Check Path can);
+an operation that acquired its password before the user replaced the pin
+still connects with its Driver's earlier pin; password copies inside rustls,
+ring or the kernel are not erased on demand. The calibration floors, the
+one-attempt reserve, the Mounted Root Check cap, two operations per Binding,
+the 256-Connection observation capacity and the 60 s match-hint throttle are
+D8 proposals pending owner review. Native interaction, vault and trust
+acceptance are release gates.
 
 ## SFTP host-key trust and credential boundary (ADR-0240)
 

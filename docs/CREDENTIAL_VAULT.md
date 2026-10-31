@@ -88,6 +88,41 @@ only decodes the envelope and admits a key's header (`localConstructionOnly`).
 Host-key trust records are non-secret settings, not vault records
 ([SFTP Connections](SFTP_CONNECTIONS.md#host-key-trust)).
 
+## FTPS native password input — implemented, native acceptance pending
+
+[ADR-0241](decisions/0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md)
+implements the owner's D7 decision on the opt-in Storage Browser path
+(`PRISENA_STORAGE_BROWSER=1`): an FTPS Connection is always `vaultStatic`,
+its secret is one password, and there is no anonymous profile and no
+plaintext FTP. No system Keychain item or environment variable is read.
+Create or replace opens one owner-Window native sheet that names the
+validated server (`Server: host:port`) and TLS mode first, then the user,
+labelled as coming from the Connection's settings and escaped, with one
+secure field read and cleared inside the sheet's completion. A password
+holding CR, LF or NUL, which no FTP control line can carry, is refused before
+the vault with the fixed code `ftpsPasswordUnrepresentable`; no password byte
+or provider error reaches the WebView.
+
+The vault stores a distinct **PFTP version 1** envelope: the magic `PFTP`,
+version 1, the password length as a big-endian `u32`, then the password's
+UTF-8 bytes (1–4096). The largest envelope is 9 + 4096 = 4105 bytes, within
+the unchanged 64 KiB payload limit. PSKC (S3), PSHK (HDFS) and PSSH (SFTP)
+decoders refuse it and the PFTP decoder refuses theirs. The user name is
+non-secret settings state, combined with the decoded password only at
+acquisition. Every FTPS access edit stages a new Binding. Owners are
+zeroizing; no byte-erasure promise follows.
+
+Each FTPS Browser operation acquires its password from the original Binding
+(recommended default, as for SFTP): the registry checks the exact Connection,
+Revision, Binding and certificate trust epoch under its lock, then reads the
+vault outside it, never opening an unlock sheet, and returns the pin of that
+epoch with the password. Nothing is retained for a Mount's lifetime, so while
+the vault is locked every new FTPS operation, gestures included, is refused as
+unavailable credentials until unlock; a password already issued to an
+operation finishes it. The FTPS Connection Check only decodes the envelope
+(`localConstructionOnly`). Certificate trust records are non-secret settings,
+not vault records ([FTPS Connections](FTPS_CONNECTIONS.md#certificate-trust)).
+
 ## Using saved credentials
 
 Create or edit a Connection and select **Saved credential · local vault**. Save
@@ -270,11 +305,12 @@ collecting passwords, creating credentials or proving cryptographic behavior.
 ## Existing installations
 
 The vault migration introduced in local schema V4 admits `vaultStatic` and
-`anonymous` for S3. Current local V7 / portable V6 wraps access/root by protocol;
+`anonymous` for S3. Current local V8 / portable V7 wraps access/root by protocol;
 HDFS configuration requires vault-static metadata and now has a PSHK secret
 kind with native keytab import. Runtime KDC acquisition remains unconnected.
-SFTP configuration (V7/V6) is always vault-static with a PSSH secret. Valid
-local V5-to-V6 and V6-to-V7 migrations preserve existing Binding IDs,
+SFTP configuration (V7/V6 and later) is always vault-static with a PSSH
+secret; FTPS configuration (V8/V7) is always vault-static with a PFTP secret.
+Valid local V5-to-V6, V6-to-V7 and V7-to-V8 migrations preserve existing Binding IDs,
 preferences and cleanup obligations; they do not rerun credential retirement or
 demand re-entry merely because the envelope changed.
 

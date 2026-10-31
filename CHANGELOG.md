@@ -6,6 +6,44 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add FTPS Connections on the opt-in Storage Browser path (WP11b, ADR-0241,
+  owner D7: credentials only over verified TLS, no downgrade, no plaintext FTP,
+  no anonymous profile): local settings V8 / portable V7 with an `ftps` access
+  (host, port, explicit or implicit TLS mode, user; the anonymous login names
+  are refused) and Mount variant; an owner-Window native password sheet that
+  names server, TLS mode and user, refuses a password holding CR, LF or NUL
+  before the vault, and stores a distinct PFTP v1 envelope; a local-only
+  certificate trust record (SHA-256 leaf pin plus the certificate's own
+  display facts) with a trust epoch; a new unpinned Driver mode and leaf
+  reporter, so first contact and changed certificates stop before `USER`/
+  `PASS` (explicit mode has sent `AUTH TLS` and the ClientHello, implicit mode
+  the ClientHello) and become native opaque observations, confirmed only in a
+  native sheet that shows server, mode and fingerprints first, then the
+  certificate's own escaped fields, then the escaped settings text, and
+  defaults to cancel; a bounded display-only certificate reader (subject,
+  issuer, alternative names, validity; no new dependency); trust-epoch
+  rebinding (D4) with a pin check at every acquisition; per-operation vault
+  acquisition (a locked vault pauses new FTPS operations, gestures included);
+  the FTPS Mounted Root Check (one MLSD of the path, first batch only:
+  directory with server-reported, known-truncated or first-batch-only
+  completeness, 550 indeterminate, not qualified with the Driver's finding, or
+  refused); the Connections form, certificate panel and check result; the
+  Explorer's FTPS label, summary disclosures and FTPS wording for certificate
+  review, 550, the attempt budget and NotQualified reasons. FTPS follows the
+  three SFTP rules the owner accepted on 2026-10-31 (#912): exponential
+  recovery from the calibration floor, 4 connection attempts per Connection
+  per minute counted before DNS/TCP/TLS, and read-only FTPS rows on the legacy
+  path (every FTPS mutation or command refused as
+  `unsupportedConnectionProtocol`, opening an FTPS Mount as
+  `{"code":"unsupportedProtocol","subject":"ftps"}`). Recommended defaults
+  pending owner review: leaf pin only (system roots and private CAs deferred
+  to a dependency/policy decision), local-only trust records, per-operation
+  acquisition, the local-only Connection Check. D8 proposals: FTPS
+  calibration floors 60/300/600 s, the one-attempt reserve, a 20 s /
+  500-name check cap, two operations per Binding, 256 observations and a 60 s
+  match-hint throttle. FTPS Open/Preview/SQL (WP12) and native acceptance
+  remain pending.
+
 - Add SFTP Connections on the opt-in Storage Browser path (WP10b, ADR-0240,
   owner D6): local settings V7 / portable V6 with an `sftp` access and Mount
   variant; owner-Window native sheets for a password or an OpenSSH key
