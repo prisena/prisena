@@ -4,7 +4,7 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v10`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v11`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
  * constants, the Generator registration, the Worker factory table and, into
@@ -19,7 +19,7 @@ import { Buffer } from "node:buffer";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v10";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v11";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
@@ -33,8 +33,13 @@ export const FUNCTION_CLASSES = [
 export type FunctionClass = (typeof FUNCTION_CLASSES)[number];
 export const QUERY_TABLE_LAYOUTS = ["dataWithMetadata", "schemaQualified"] as const;
 export type QueryTableLayout = (typeof QUERY_TABLE_LAYOUTS)[number];
-/** The sources a plugin's Open, live reads and Query may read, in canonical order. */
-export const SOURCE_KINDS = ["localFile", "localDirectory", "remote"] as const;
+/**
+ * The sources a plugin's Open, live reads and Query may read, in canonical
+ * order. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file,
+ * read through its delivered read-only descriptor (ADR-0242); only a file
+ * target may declare it.
+ */
+export const SOURCE_KINDS = ["localFile", "localDirectory", "remote", "capturedCopy"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export interface EntryPoint {
@@ -379,7 +384,7 @@ function levels(value: unknown, id: string, targetIcon: string): PluginLevel[] {
   return declared;
 }
 
-/** Decode one closed v9 declaration without touching the filesystem. */
+/** Decode one closed v11 declaration without touching the filesystem. */
 export function parseManifest(value: unknown, label = "plugin.json"): PluginManifest {
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
@@ -487,6 +492,9 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   if ((targetShape === "file") !== (open.picker === "file")) fail(`${id} open.picker disagrees with targetShape`);
   if (targetShape === "directory" && sources.includes("localFile") && !sources.includes("localDirectory")) {
     fail(`${id} directory recognition needs localDirectory for local access`);
+  }
+  if (targetShape !== "file" && sources.includes("capturedCopy")) {
+    fail(`${id} capturedCopy requires a file target: a captured copy is one regular file`);
   }
   const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"], ["fileReadLease"]);
   let fileReadLease: PluginFileReadLease | null = null;
@@ -1029,6 +1037,7 @@ const SOURCE_AUTHORITIES: Readonly<Record<SourceKind, string>> = {
   localFile: "LocalFileRead",
   localDirectory: "LocalDirectoryRead",
   remote: "RemoteRead",
+  capturedCopy: "CapturedCopyRead",
 };
 
 /** The Rust names of one plugin's native crate, Functions trait and wrapper. */

@@ -21,7 +21,7 @@ const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v10",
+    schemaVersion: "prisena-format-plugin-source-v11",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
@@ -52,6 +52,38 @@ test("frontend local picker eligibility comes from generated declaration sources
     const generated = renderOutputs(repository.root).find((file) => file.path === OUTPUTS.manifests)!.content;
     expect(generated).toMatch(/"sources": \[\s*"remote"\s*\]/);
     expect(generated).not.toContain('"localFile"');
+  } finally { repository.close(); }
+});
+
+test("a captured copy is a file target's declared source and generates its own authority", () => {
+  const parsed = parseManifest(manifest({ sources: ["localFile", "remote", "capturedCopy"] }));
+  expect(parsed.sources).toEqual(["localFile", "remote", "capturedCopy"]);
+  expect(parseManifest(manifest({ sources: ["capturedCopy"] })).sources).toEqual(["capturedCopy"]);
+  expect(rejection(manifest({ sources: ["capturedCopy", "localFile"] }))).toContain("distinct and in the order");
+  expect(rejection(manifest({ sources: ["localFile", "capturedCopy", "capturedCopy"] }))).toContain("distinct and in the order");
+  expect(rejection(manifest({ sources: ["copy"] }))).toContain("sources[0]");
+  // A captured copy is one regular file: no directory target declares it.
+  expect(rejection(manifest({
+    targetKind: "csvProbeTable", targetShape: "directory", sources: ["localDirectory", "capturedCopy"],
+    recognition: { directory: { markers: [{ path: "meta", kind: "directory" }] } },
+    open: { ...manifest().open as object, picker: "directory" },
+  }))).toContain("capturedCopy requires a file target");
+  // A file read lease admits a standalone local file only.
+  expect(rejection(manifest({
+    sources: ["localFile", "capturedCopy"],
+    native: { adapter: "CsvProbeAdapter", fileReadLease: { mode: "sharedOfdWholeFile", maximumSourceBytes: 1024, absentSuffixes: [] } },
+  }))).toContain("standalone local-file");
+  const repository = fixture([manifest({
+    capabilities: ["open", "dataPreview", "query"],
+    functions: { "csvprobe.open": "open", "csvprobe.preview": "liveRead", "csvprobe.query": "engineExecution", "csvprobe.recognize": "control" },
+    sources: ["localFile", "capturedCopy"],
+  })]);
+  try {
+    const generated = renderOutputs(repository.root);
+    const native = generated.find((file) => file.path === declarationOutput("csv-probe"))!.content;
+    expect(native).toMatch(/source_authorities: &\[\s*OperationAuthorityKindV1::LocalFileRead,\s*OperationAuthorityKindV1::CapturedCopyRead,?\s*\]/);
+    const manifests = generated.find((file) => file.path === OUTPUTS.manifests)!.content;
+    expect(manifests).toMatch(/"sources": \[\s*"localFile",\s*"capturedCopy"\s*\]/);
   } finally { repository.close(); }
 });
 
@@ -191,7 +223,8 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
     expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v8" }))).toContain("v10");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v8" }))).toContain("v11");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v10" }))).toContain("v11");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
@@ -579,7 +612,7 @@ describe("format-plugin generator", () => {
       targetKind: "csvProbeTable", targetShape: "directory", sources: ["localDirectory"],
       recognition, open: { ...manifest().open as object, picker: "directory" }, ...overrides,
     });
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v9" }))).toContain("v10");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v9" }))).toContain("v11");
     const recognition = { directory: { markers: [{ path: "meta", kind: "directory" }, { path: "meta/hint", kind: "file" }] } };
     expect(parseManifest(directory(recognition)).recognition.directory?.markers).toHaveLength(2);
     expect(parseManifest(directory(recognition, { open: { ...manifest().open as object, picker: "tableWithMetadata" } })).open.picker).toBe("tableWithMetadata");

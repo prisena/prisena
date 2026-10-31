@@ -162,8 +162,9 @@ pub enum OperationAuthorityKindV1 {
     LocalDirectoryRead,
     RemoteRead,
     OutputTransaction,
-    /// Read one Host-captured copy of a remote file through its delivered
-    /// read-only descriptor (ADR-0242). A file target's declaration only.
+    // Read one Host-captured copy of a remote file through its delivered
+    // read-only descriptor (ADR-0242); a file target's declaration only. A
+    // plain comment keeps the generated schema one string enum.
     CapturedCopyRead,
 }
 

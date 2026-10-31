@@ -6,6 +6,26 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the captured-copy source shape (WP12d, ADR-0242) for SFTP/FTPS Open
+  Copy. Nothing captures, opens or declares a copy yet; the Open Copy
+  dispatch and the Parquet declaration are separate work packages.
+  - Private wire: `SourceAuthority.captured_copy` carries the ticket of the
+    copy's read-only descriptor and bounded non-secret provenance (protocol,
+    `host:port` and server path displays, size, content SHA-256, server
+    modification time with its precision, capture start and completion,
+    passed checks, length basis); no credential, pin, user name, endpoint
+    authority or local path. The Worker descriptor is re-pinned.
+  - Host: `DelegatedSource::captured_copy` delivers the copy's unnamed,
+    read-only twin once, as a Submit-owned right (ADR-0216), only to an Open
+    that declares the source; plugin admission allows it for file targets
+    only and offers it as its own source mode.
+  - Worker: `AdapterSourceAuthority::captured_copy_file` returns the copy as a
+    `LocalSourceFile` with an empty path plus its validated
+    `CapturedCopyProvenance`; a named, writable or misstated descriptor is
+    refused, and release is a local file's.
+  - Declarations: `prisena-format-plugin-source-v11` adds the `sources` kind
+    `capturedCopy` (`CapturedCopyRead`); every repository declaration moves
+    to v11 without declaring it.
 - Record WP-P Storage Browser performance and parity evidence before the
   default switch (`docs/research/storage-browser-performance-20261031.md`):
   legacy RootSource versus the opt-in adapter for Local (1k/100k/1M) and
