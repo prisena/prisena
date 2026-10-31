@@ -16,12 +16,16 @@ pub(super) enum Recognizer {
     S3(RemoteRecognition),
     /// Declared extensions of the absolute server path only; no SFTP read.
     Sftp(RemoteRecognition),
+    /// Declared extensions of the absolute server path only; no FTPS read.
+    Ftps(RemoteRecognition),
 }
 impl Recognizer {
     fn version(&self) -> [u8; 32] {
         match self {
             Self::Local(recognizer) => recognizer.rule_version(),
-            Self::S3(recognizer) | Self::Sftp(recognizer) => recognizer.rule_version(),
+            Self::S3(recognizer) | Self::Sftp(recognizer) | Self::Ftps(recognizer) => {
+                recognizer.rule_version()
+            }
         }
     }
 }
@@ -119,7 +123,9 @@ impl ApplicationBrowser {
                         Err(_) => unavailable_result(),
                     }
                 }
-                Recognizer::S3(recognizer) | Recognizer::Sftp(recognizer) => recognizer.recognize(
+                Recognizer::S3(recognizer)
+                | Recognizer::Sftp(recognizer)
+                | Recognizer::Ftps(recognizer) => recognizer.recognize(
                     std::str::from_utf8(work.entry.locator.bytes()).unwrap_or_default(),
                     if work.entry.native.kind == BrowserEntryKind::File {
                         WorkspaceStructuralKind::File

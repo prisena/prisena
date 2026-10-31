@@ -2021,6 +2021,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             pending.request.scheduling_class,
                             admitted_at,
                         )
+                    } else if self.leases[i].traits.endpoint == EndpointKind::Ftps {
+                        // So does the FTPS connection attempt (WP11b).
+                        self.scheduler.admit_ftps_operation(
+                            &account,
+                            pending.request.scheduling_class,
+                            admitted_at,
+                        )
                     } else {
                         self.scheduler.admit_rate(
                             &account,

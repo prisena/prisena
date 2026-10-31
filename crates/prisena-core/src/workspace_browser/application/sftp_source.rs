@@ -401,7 +401,7 @@ impl ApplicationBrowser {
         state.rebinding = false;
         state.subscriptions.clear();
         state.inner_sequence = 0;
-        state.sftp_root = Some(locator);
+        state.remote_root = Some(locator);
         Ok(())
     }
 
@@ -409,7 +409,7 @@ impl ApplicationBrowser {
     /// trusting it: fence the Root so the next gesture reconnects (D4).
     pub fn connection_trust_cleared(&self, connection_id: &str) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if state.sftp_root.is_some()
+        if state.remote_root.is_some()
             && state
                 .binding
                 .as_ref()

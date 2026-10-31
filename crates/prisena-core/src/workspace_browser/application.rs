@@ -125,6 +125,8 @@ enum Engine {
             >,
         >,
     ),
+    /// One control connection per finite operation (WP11b).
+    Ftps(StorageBrowser<WakeDriver<super::driver::ftp::FtpDriver<ApplicationFtpsSource>>>),
 }
 
 macro_rules! with_engine {
@@ -135,6 +137,7 @@ macro_rules! with_engine {
             Engine::Sftp($browser) => $body,
             #[cfg(test)]
             Engine::SftpScripted($browser) => $body,
+            Engine::Ftps($browser) => $body,
         }
     };
 }
@@ -143,7 +146,10 @@ mod open;
 mod recognition;
 pub use open::{BrowserOpenSource, open_refusal_code};
 // After `with_engine!`: macros are textually scoped.
+mod ftps_source;
 mod sftp_source;
+use ftps_source::ApplicationFtpsSource;
+pub use ftps_source::{FtpsRootCheckReport, check_ftps_mounted_root};
 use sftp_source::ApplicationSftpSource;
 pub use sftp_source::{SftpRootCheckReport, check_sftp_mounted_root};
 
@@ -171,11 +177,13 @@ struct State {
     local_handle: Option<Arc<prisena_format_plugin_host::root_handle::RootHandle>>,
     recognizer: Option<recognition::Recognizer>,
     mounted_lease: Option<Arc<AccessLease>>,
-    /// Registry Revision, Mount scope and (SFTP) host-key trust epoch.
+    /// Registry Revision, Mount scope and the SFTP host-key or FTPS
+    /// certificate trust epoch.
     configuration: Option<(String, crate::application_settings::MountedRootScopeV1, u64)>,
-    /// An SFTP Root's absolute server path: its rebinding registration
-    /// keeps the locator and per-operation acquisition (WP10b).
-    sftp_root: Option<Vec<u8>>,
+    /// An SFTP (WP10b) or FTPS (WP11b) Root's absolute server path: its
+    /// rebinding registration keeps the locator and per-operation
+    /// acquisition, and its rows offer no Open.
+    remote_root: Option<Vec<u8>>,
     _control: Reservation,
 }
 
@@ -237,7 +245,7 @@ impl ApplicationBrowser {
                 recognizer: None,
                 mounted_lease: None,
                 configuration: None,
-                sftp_root: None,
+                remote_root: None,
                 _control: control,
             }),
             initializing: tokio::sync::Mutex::new(()),
@@ -355,7 +363,7 @@ impl ApplicationBrowser {
         state.inner_sequence = 0;
         state.rebinding = false;
         state.configuration = None;
-        state.sftp_root = None;
+        state.remote_root = None;
     }
 
     pub fn needs_source(&self, document: &BrowserDocument, root: &str, gesture: bool) -> bool {
@@ -801,7 +809,7 @@ impl ApplicationBrowser {
         state.rebinding = false;
         state.subscriptions.clear();
         state.inner_sequence = 0;
-        state.sftp_root = None;
+        state.remote_root = None;
         Ok(())
     }
 
@@ -826,7 +834,7 @@ impl ApplicationBrowser {
         };
         let mount = MountAuthorityEpoch(id);
         let mut registration = registration(&document, root.clone(), mount, state.binding.clone());
-        if let Some(locator) = &state.sftp_root {
+        if let Some(locator) = &state.remote_root {
             // The fenced SFTP Root keeps its path; it never had a mounted lease.
             registration.locator = locator.clone();
             registration.acquisition = BrowserLeaseAcquisition::FreshPerOperation;

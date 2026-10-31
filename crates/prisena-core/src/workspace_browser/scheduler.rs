@@ -742,10 +742,81 @@ impl Scheduler {
         class: BrowserInterest,
         now: Tick,
     ) -> Result<(), BrowserFailure> {
+        self.admit_fresh_connection_operation(
+            account,
+            class,
+            now,
+            super::policy::sftp::FOREGROUND_LOGIN_RESERVE,
+        )
+    }
+    /// The SFTP login itself, at the Driver's Authenticate dispatch: it
+    /// debits the Binding's shared budget, and a non-gesture class may not
+    /// take the `FOREGROUND_LOGIN_RESERVE` logins of the current interval
+    /// (WP10b review). The launch-time check above cannot hold this alone:
+    /// two background operations admitted in one pump would both pass it.
+    pub fn admit_sftp_login(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        now: Tick,
+    ) -> Result<(), BrowserFailure> {
+        self.admit_fresh_connection_attempt(
+            account,
+            class,
+            now,
+            super::policy::sftp::FOREGROUND_LOGIN_RESERVE,
+        )
+    }
+    /// FTPS launch (WP11b; D8 proposal pending owner review), the SFTP rule
+    /// applied to FTPS: one finite operation is one control connection, TLS
+    /// handshake and sign-in, debited as one connection attempt at the
+    /// Driver's Authenticate dispatch. A non-gesture launch leaves
+    /// `policy::ftps::FOREGROUND_LOGIN_RESERVE` attempts of the current
+    /// interval for explicit work. Only the request rate is debited here.
+    pub fn admit_ftps_operation(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        now: Tick,
+    ) -> Result<(), BrowserFailure> {
+        self.admit_fresh_connection_operation(
+            account,
+            class,
+            now,
+            super::policy::ftps::FOREGROUND_LOGIN_RESERVE,
+        )
+    }
+    /// The FTPS connection attempt itself, at the Driver's Authenticate
+    /// dispatch (before DNS, TCP and TLS): it debits the Binding's shared
+    /// budget, and a non-gesture class may not take the reserved attempts.
+    pub fn admit_ftps_login(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        now: Tick,
+    ) -> Result<(), BrowserFailure> {
+        self.admit_fresh_connection_attempt(
+            account,
+            class,
+            now,
+            super::policy::ftps::FOREGROUND_LOGIN_RESERVE,
+        )
+    }
+    /// The launch check shared by sources whose every finite operation
+    /// connects and signs in again (SFTP, FTPS): the Binding's attempts used
+    /// in the current interval plus the background `reserve` must stay below
+    /// the per-Binding budget. Only the request rate is debited.
+    fn admit_fresh_connection_operation(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        now: Tick,
+        background_reserve: u32,
+    ) -> Result<(), BrowserFailure> {
         let reserve = if class == BrowserInterest::ForegroundDirect {
             0
         } else {
-            super::policy::sftp::FOREGROUND_LOGIN_RESERVE
+            background_reserve
         };
         let used = {
             let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -766,16 +837,14 @@ impl Scheduler {
         }
         self.admit_rate(account, class, false, now)
     }
-    /// The SFTP login itself, at the Driver's Authenticate dispatch: it
-    /// debits the Binding's shared budget, and a non-gesture class may not
-    /// take the `FOREGROUND_LOGIN_RESERVE` logins of the current interval
-    /// (WP10b review). The launch-time check above cannot hold this alone:
-    /// two background operations admitted in one pump would both pass it.
-    pub fn admit_sftp_login(
+    /// The attempt debit shared by SFTP and FTPS, enforcing the background
+    /// reserve where the attempt is actually counted.
+    fn admit_fresh_connection_attempt(
         &self,
         account: &Account,
         class: BrowserInterest,
         now: Tick,
+        background_reserve: u32,
     ) -> Result<(), BrowserFailure> {
         let cap = self.0.policy.scheduler.credential_acquisitions_per_binding;
         self.admit_rate_with_credential_cap(
@@ -786,7 +855,7 @@ impl Scheduler {
             if class == BrowserInterest::ForegroundDirect {
                 cap
             } else {
-                cap.saturating_sub(super::policy::sftp::FOREGROUND_LOGIN_RESERVE)
+                cap.saturating_sub(background_reserve)
             },
         )
     }

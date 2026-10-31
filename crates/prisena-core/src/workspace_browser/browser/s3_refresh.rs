@@ -57,6 +57,8 @@ impl<D: NamespaceDriver> Lease<D> {
             super::super::driver::s3::refresh::interval(policy, self.interest)
         } else if self.traits.endpoint == EndpointKind::Sftp {
             policy.sftp_calibration_interval(self.interest)
+        } else if self.traits.endpoint == EndpointKind::Ftps {
+            policy.ftps_calibration_interval(self.interest)
         } else {
             policy.calibration_interval(self.interest)
         }
@@ -71,6 +73,8 @@ impl<D: NamespaceDriver> Lease<D> {
     ) -> std::time::Duration {
         if self.traits.endpoint == EndpointKind::Sftp {
             policy.sftp_recovery_interval(self.interest, self.recovery_failures)
+        } else if self.traits.endpoint == EndpointKind::Ftps {
+            policy.ftps_recovery_interval(self.interest, self.recovery_failures)
         } else {
             policy.recovery_interval(error, self.recovery_failures, self.interest)
         }

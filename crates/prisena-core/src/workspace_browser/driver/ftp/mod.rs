@@ -18,11 +18,15 @@
 //! - Cancellation closes the data connection, then ABOR and the NOOP
 //!   sentinel; the control connection is retired, never reused.
 //!
-//! Nothing here is installed in the application. Connection configuration,
-//! vault-static credentials, certificate-trust records and UI are WP11b; the
-//! application qualification axis stays NotQualified until its native
-//! acceptance. Protocol limits are prototype structural ceilings until D8.
+//! WP11b installs it on the opt-in Storage Browser path
+//! (`workspace_browser::application::ftps_source`): Connection
+//! configuration, vault-static credentials, the certificate-trust record and
+//! its observations (`FtpsTrust::Unpinned` for first contact, a
+//! `FtpsCertificateReporter` for every leaf decision) and UI. The application
+//! qualification axis stays NotQualified until its native acceptance.
+//! Protocol limits are prototype structural ceilings until D8.
 
+mod certificate;
 mod control;
 mod evidence;
 mod failure;
@@ -65,13 +69,17 @@ use crate::workspace_browser::contract::BrowserClock;
 #[cfg(test)]
 #[cfg(test)]
 use crate::workspace_browser::contract::MonotonicBrowserClock;
+pub(crate) use certificate::{
+    CertificateFacts, MAX_ALTERNATIVE_NAME_BYTES, MAX_ALTERNATIVE_NAMES, MAX_NAME_TEXT_BYTES,
+    ObservedCertificate, TRUNCATED,
+};
 use failure::FtpStep;
 pub(crate) use limits::FtpProtocolLimits;
 pub(crate) use operation::FtpOperation;
 #[cfg(test)]
 use operation::FtpOperationFacts;
 pub(crate) use stop::FtpStop;
-pub(crate) use tls::{FtpsTrust, TlsProfile};
+pub(crate) use tls::{CertificateDecision, FtpsCertificateReporter, FtpsTrust, TlsProfile};
 
 use crate::workspace_browser::contract::{
     BindingRevision, BrowserFailure, Capability, CapabilityEpoch, ChangeHints, CompletionRule,
@@ -243,6 +251,9 @@ pub(crate) enum FtpConfigError {
 pub(crate) struct FtpDriverConfig {
     pub endpoint: FtpsEndpoint,
     pub trust: FtpsTrust,
+    /// Receives the leaf verifier's decisions (pinned and unpinned modes):
+    /// WP11b's certificate observations. None reports nothing.
+    pub reporter: Option<Arc<dyn FtpsCertificateReporter>>,
     pub binding: BindingRevision,
     /// Initial registry epoch supplied by the core; the Driver never advances it.
     pub capability_epoch: CapabilityEpoch,
@@ -324,7 +335,8 @@ impl<C: FtpCredentialSource> FtpDriver<C> {
         if config.max_operations == 0 {
             return Err(FtpConfigError::NoOperations);
         }
-        let base_tls = tls::base_config(&config.trust, config.tls).map_err(FtpConfigError::Tls)?;
+        let base_tls = tls::base_config(&config.trust, config.tls, config.reporter)
+            .map_err(FtpConfigError::Tls)?;
         Ok(Self {
             shared: Arc::new(Shared {
                 endpoint: config.endpoint,

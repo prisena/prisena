@@ -15,6 +15,10 @@ mod local_source_picker;
 #[cfg(target_os = "macos")]
 mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
+mod macos_ftps_certificate_sheet;
+#[cfg(target_os = "macos")]
+mod macos_ftps_credential_sheet;
+#[cfg(target_os = "macos")]
 mod macos_hdfs_keytab_picker;
 #[cfg(target_os = "macos")]
 mod macos_sftp_credential_sheet;

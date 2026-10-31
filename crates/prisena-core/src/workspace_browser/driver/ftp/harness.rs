@@ -207,6 +207,7 @@ impl Target {
         let driver = FtpDriver::new(
             FtpDriverConfig {
                 endpoint: self.endpoint(),
+                reporter: None,
                 trust: self.trust.clone(),
                 binding: binding(),
                 capability_epoch: CapabilityEpoch(1),
@@ -418,7 +419,7 @@ async fn raw_transfer(
     let deadline = Tick(clock.now().0 + 120_000);
     let guard = Guard::operation(&stop, &clock, deadline);
     let limits = FtpProtocolLimits::prototype();
-    let base = tls::base_config(&target.trust, target.tls).expect("TLS configuration");
+    let base = tls::base_config(&target.trust, target.tls, None).expect("TLS configuration");
     let config = tls::operation_config(&base, target.tls);
     let mut record = EstablishRecord::default();
     let credentials = FtpCredentials::new(b"spike".to_vec(), context.password.clone());

@@ -49,6 +49,34 @@ pub trait BrowserMountAccess: Clone + Send + Sync + 'static {
     > + Send {
         async { None }
     }
+    /// FTPS (WP11b): one finite operation's vault password and the pin of
+    /// the exact Binding's trust epoch, reserved under and resolved outside
+    /// the registry lock. It never opens an unlock sheet.
+    fn acquire_ftps(
+        &self,
+        _request: crate::connection_registry::ftps_access::FtpsBindingRequest,
+    ) -> impl std::future::Future<
+        Output = Result<
+            crate::connection_registry::ftps_access::FtpsAcquiredMaterial,
+            crate::connection_registry::ftps_access::FtpsAcquisitionError,
+        >,
+    > + Send {
+        async {
+            Err(
+                crate::connection_registry::ftps_access::FtpsAcquisitionError::CredentialUnavailable(
+                    ConnectionAvailability::Unavailable,
+                ),
+            )
+        }
+    }
+    /// FTPS: the process-wide native certificate observation store.
+    fn ftps_certificates(
+        &self,
+    ) -> impl std::future::Future<
+        Output = Option<std::sync::Arc<crate::ftps_certificate::FtpsCertificateObservations>>,
+    > + Send {
+        async { None }
+    }
 }
 
 fn access_failure(error: ConnectionAuthorityError) -> BrowserCommandRefusal {
@@ -143,6 +171,13 @@ impl ApplicationBrowser {
             if connection.access.sftp().is_some() {
                 return self
                     .prepare_sftp_source(
+                        workbench, document, root_id, gesture, registry, permit, mount, connection,
+                    )
+                    .await;
+            }
+            if connection.access.ftps().is_some() {
+                return self
+                    .prepare_ftps_source(
                         workbench, document, root_id, gesture, registry, permit, mount, connection,
                     )
                     .await;

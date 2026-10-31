@@ -456,6 +456,7 @@ pub(super) async fn setup(script: Script, config: Config) -> Fixture {
     let driver = FtpDriver::new(
         FtpDriverConfig {
             endpoint,
+            reporter: None,
             trust,
             binding: binding(),
             capability_epoch: CapabilityEpoch(10),
@@ -978,6 +979,7 @@ async fn untrusted_certificates_fail_before_credentials_and_await_repair() {
         let driver = FtpDriver::new(
             FtpDriverConfig {
                 endpoint,
+                reporter: None,
                 trust: FtpsTrust::PinnedLeafSha256(pin),
                 binding: binding(),
                 capability_epoch: CapabilityEpoch(1),
@@ -1001,6 +1003,150 @@ async fn untrusted_certificates_fail_before_credentials_and_await_repair() {
     };
     let run = list(&fixture_pinned, 2).await;
     assert!(matches!(run.terminal, Terminal::End(_)));
+}
+
+/// Every leaf decision the verifier reports (WP11b observation seam).
+#[derive(Default)]
+pub(super) struct RecordedCertificates(pub Mutex<Vec<(ObservedCertificate, CertificateDecision)>>);
+
+impl FtpsCertificateReporter for RecordedCertificates {
+    fn report_certificate(&self, observed: &ObservedCertificate, decision: CertificateDecision) {
+        self.0.lock().unwrap().push((observed.clone(), decision));
+    }
+}
+
+impl RecordedCertificates {
+    fn decisions(&self) -> Vec<(CertificateDecision, [u8; 32])> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(observed, decision)| (*decision, observed.sha256))
+            .collect()
+    }
+}
+
+/// A Driver over a fresh fake server whose trust depends on that server's
+/// runtime certificate, with every leaf decision recorded.
+async fn reporting_fixture(
+    script: Script,
+    trust: impl FnOnce(&FakeServer) -> FtpsTrust,
+    reports: Arc<RecordedCertificates>,
+) -> Fixture {
+    let mode = if script.implicit {
+        FtpsMode::Implicit
+    } else {
+        FtpsMode::Explicit
+    };
+    let server = fake_server::start(script).await;
+    let trust = trust(&server);
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+    let endpoint = FtpsEndpoint::new("127.0.0.1", server.addr.port(), mode).unwrap();
+    let driver = FtpDriver::new(
+        FtpDriverConfig {
+            endpoint,
+            reporter: Some(reports),
+            trust,
+            binding: binding(),
+            capability_epoch: CapabilityEpoch(1),
+            limits: FtpProtocolLimits::prototype(),
+            passive: PassivePolicy::EpsvThenPasv,
+            max_operations: 1,
+            tls: TlsProfile::default(),
+        },
+        StaticCredentials::new(PASSWORD),
+        Arc::clone(&clock),
+    )
+    .unwrap();
+    let authority = TestAuthority::new(Arc::clone(&clock));
+    Fixture {
+        max_operations: 1,
+        server,
+        driver,
+        authority,
+        clock,
+    }
+}
+
+/// WP11b first contact and certificate change: the leaf is refused at the
+/// control handshake and reported with its exact pin and readable facts,
+/// before `USER`/`PASS`. Only `AUTH TLS` (explicit) and the TLS ClientHello
+/// reached the server; a resumed data connection reports nothing more.
+#[tokio::test]
+async fn first_contact_and_changed_certificates_are_reported_before_any_credential() {
+    for implicit in [false, true] {
+        let script = Script {
+            implicit,
+            ..Script::default()
+        };
+        let reports = Arc::new(RecordedCertificates::default());
+        let fixture =
+            reporting_fixture(script.clone(), |_| FtpsTrust::Unpinned, reports.clone()).await;
+        let leaf = sha256(fixture.server.pki.leaf.as_ref());
+        let run = list(&fixture, 1).await;
+        assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::TrustChanged));
+        assert!(matches!(
+            run.facts.failure.unwrap().detail,
+            FtpDetail::Certificate(FtpStep::ControlTls)
+        ));
+        assert!(!fixture.server.sent_credentials());
+        assert_eq!(run.settlement.facts.cost.authentications, 0);
+        let expected: &[&str] = if implicit { &[] } else { &["AUTH TLS"] };
+        assert_eq!(fixture.server.commands(), expected, "implicit={implicit}");
+        assert_eq!(
+            reports.decisions(),
+            [(CertificateDecision::FirstContact, leaf)]
+        );
+        let observed = reports.0.lock().unwrap()[0].0.clone();
+        assert_eq!(observed.facts.subject.as_deref(), Some("CN=localhost"));
+        assert_eq!(
+            observed.facts.issuer.as_deref(),
+            Some("CN=Prisena FTPS test CA")
+        );
+        assert!(
+            observed
+                .facts
+                .alternative_names
+                .contains(&"DNS:localhost".to_owned())
+        );
+        assert_released(&fixture, &run).await;
+
+        // Pinned to that exact leaf: it matches once (the data connection
+        // resumes the control session) and the listing completes.
+        let reports = Arc::new(RecordedCertificates::default());
+        let pinned = reporting_fixture(
+            script.clone(),
+            |server| FtpsTrust::PinnedLeafSha256(sha256(server.pki.leaf.as_ref())),
+            reports.clone(),
+        )
+        .await;
+        let pin = sha256(pinned.server.pki.leaf.as_ref());
+        let run = list(&pinned, 2).await;
+        assert!(
+            matches!(run.terminal, Terminal::End(_)),
+            "implicit={implicit}"
+        );
+        assert_eq!(reports.decisions(), [(CertificateDecision::Matched, pin)]);
+        assert_released(&pinned, &run).await;
+
+        // A renewal is a change: another pin refuses the presented leaf.
+        let reports = Arc::new(RecordedCertificates::default());
+        let renewed = reporting_fixture(
+            script,
+            |_| FtpsTrust::PinnedLeafSha256([0x5a; 32]),
+            reports.clone(),
+        )
+        .await;
+        let presented = sha256(renewed.server.pki.leaf.as_ref());
+        let run = list(&renewed, 3).await;
+        assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::TrustChanged));
+        assert!(!renewed.server.sent_credentials());
+        assert_eq!(
+            reports.decisions(),
+            [(CertificateDecision::Changed, presented)]
+        );
+        assert_released(&renewed, &run).await;
+    }
 }
 
 #[tokio::test]
@@ -1713,6 +1859,7 @@ fn named_fixture(server: FakeServer, resolve: ResolveFn) -> Fixture {
     let driver = FtpDriver::new(
         FtpDriverConfig {
             endpoint,
+            reporter: None,
             trust: FtpsTrust::Roots(vec![server.pki.ca.clone()]),
             binding: binding(),
             capability_epoch: CapabilityEpoch(1),
@@ -2329,6 +2476,7 @@ async fn credential_failures_are_classified_before_any_network_work() {
                 FtpsMode::Explicit,
             )
             .unwrap(),
+            reporter: None,
             trust: FtpsTrust::Roots(vec![fixture.server.pki.ca.clone()]),
             binding: binding(),
             capability_epoch: epoch,
@@ -2362,6 +2510,7 @@ async fn credential_failures_are_classified_before_any_network_work() {
                 FtpsMode::Explicit,
             )
             .unwrap(),
+            reporter: None,
             trust: FtpsTrust::Roots(vec![fixture.server.pki.ca.clone()]),
             binding: binding(),
             capability_epoch: epoch,
@@ -2560,7 +2709,8 @@ fn certificate_roots_must_parse() {
     let error = tls::base_config(
         &FtpsTrust::Roots(vec![CertificateDer::from(vec![0x30, 0x00])]),
         TlsProfile::default(),
+        None,
     );
     assert!(error.is_err());
-    assert!(tls::base_config(&FtpsTrust::Roots(Vec::new()), TlsProfile::default()).is_err());
+    assert!(tls::base_config(&FtpsTrust::Roots(Vec::new()), TlsProfile::default(), None).is_err());
 }

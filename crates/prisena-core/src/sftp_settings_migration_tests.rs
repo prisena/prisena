@@ -235,6 +235,7 @@ fn sftp_record(trust: Option<SftpHostKeyTrustV1>) -> ConnectionRecord {
             source: CredentialSource::VaultStatic {},
         },
         host_key_trust: trust,
+        certificate_trust: None,
     }
 }
 
