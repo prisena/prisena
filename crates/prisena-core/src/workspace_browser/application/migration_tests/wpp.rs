@@ -18,6 +18,7 @@ mod client;
 mod compare;
 mod fsevents;
 mod idle;
+mod reach;
 mod s3_fake;
 mod usage;
 
@@ -98,16 +99,27 @@ async fn child(kind: &str, envs: Vec<(&'static str, String)>) -> Value {
     .await
     .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        output.status.success(),
-        "child failed: {stdout}\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    stdout
+    let tail = |text: &str| {
+        text.chars()
+            .rev()
+            .take(2000)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<String>()
+    };
+    let record = stdout
         .lines()
         .find_map(|line| line.strip_prefix(RESULT_PREFIX))
-        .map(|line| serde_json::from_str(line).unwrap())
-        .unwrap_or_else(|| panic!("no result record: {stdout}"))
+        .map(|line| serde_json::from_str::<Value>(line).unwrap());
+    match record {
+        Some(record) if output.status.success() => record,
+        // A failed cohort is recorded, never silently dropped or fatal to
+        // the remaining cohorts of the run.
+        _ => json!({"child_failed": true, "exit": output.status.code(),
+            "stdout_tail": tail(&stdout),
+            "stderr_tail": tail(&String::from_utf8_lossy(&output.stderr))}),
+    }
 }
 
 fn emit(record: Value) {
@@ -274,8 +286,10 @@ pub(super) fn s3_recognition() -> RemoteRecognition {
 /// hard-link groups stay below APFS's per-inode link limit. Each fixture has
 /// `items/` (N entries) inside its own parent, so Expand lists the same N.
 pub(super) fn local_fixture(entries: usize) -> PathBuf {
+    // `.noindex`: Spotlight (mds) must not index a million fixture names
+    // (and drive fseventsd) while the measurements run.
     let parent = checks_dir()
-        .join("fixtures")
+        .join("fixtures.noindex")
         .join(format!("local-{entries}"));
     let items = parent.join("items");
     let marker = parent.join(".complete");
@@ -316,6 +330,8 @@ async fn wpp_child() {
         "expand-s3" => compare::expand_s3_child().await,
         "idle" => idle::idle_child().await,
         "load" => fsevents::load_child().await,
+        "reach" => reach::reach_child().await,
+        "traverse" => reach::traverse_child().await,
         other => panic!("unknown child {other}"),
     };
     emit(record);

@@ -166,30 +166,48 @@ async fn observe_sequence(
         "recognize_ms".into(),
         recognized.map_or(Value::Null, |_| step.end(steps).into()),
     );
-    // Settle: the bounded first Pass (Local scan ceiling) or no running work.
+    // Settle: the bounded first Pass (Local scan ceiling) or no running work,
+    // judged on the core's own coverage; delivery is recorded separately.
     let step = Step::start("settle");
     let limit = Instant::now() + LIMIT;
+    let mut settled = true;
     loop {
         let (_, running) = client.pass(&view);
-        let observed = client.feed(&view, |f| {
-            f.status.as_ref().map_or(0, |s| s.coverage.observed_entries)
-        });
+        let observed = client
+            .core_coverage(&view)
+            .map_or(0, |c| c.observed_entries);
         let busy = client.stats().is_some_and(|s| s.running > 0);
-        if scan_target.map_or(!running && !busy, |t| observed >= t && !running) {
+        if scan_target.map_or(!running && !busy, |t| observed >= t && !running && !busy) {
             break;
         }
-        assert!(Instant::now() < limit, "settle");
+        if Instant::now() >= limit {
+            settled = false;
+            break;
+        }
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
+    record.insert("settled".into(), settled.into());
     record.insert("settle_ms".into(), milliseconds(started).into());
     step.end(steps);
+    // Let a final Status reach the sink before comparing it with the core.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let core = client.core_coverage(&view);
     record.insert(
         "observed_entries".into(),
-        client
-            .feed(&view, |f| {
-                f.status.as_ref().map(|s| s.coverage.observed_entries)
-            })
-            .into(),
+        json!(core.as_ref().map(|c| c.observed_entries)),
+    );
+    record.insert("core_traversal".into(), json!(core.map(|c| c.traversal)));
+    record.insert(
+        "delivered_observed_entries".into(),
+        json!(client.feed(&view, |f| {
+            f.status.as_ref().map(|s| s.coverage.observed_entries)
+        })),
+    );
+    record.insert(
+        "delivered_traversal".into(),
+        json!(client.feed(&view, |f| {
+            f.status.as_ref().map(|s| s.coverage.traversal.clone())
+        })),
     );
     let mut pages = Vec::new();
     for _ in 0..PAGES {
@@ -212,16 +230,37 @@ async fn observe_sequence(
     let (pass, _) = client.pass(&view);
     let step = Step::start("refresh");
     client.refresh(&view, ROWS as u32);
-    let limit = Instant::now() + LIMIT;
+    // A refresh that starts no new Pass within 10 s is recorded with the
+    // status the Explorer would show, not treated as a measurement failure.
+    let limit = Instant::now() + Duration::from_secs(10);
+    let mut refreshed = true;
     loop {
         let (now, running) = client.pass(&view);
         if now.is_some() && now != pass && !running {
             break;
         }
-        assert!(Instant::now() < limit, "refresh Pass");
+        if Instant::now() >= limit {
+            refreshed = false;
+            break;
+        }
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
-    record.insert("refresh_done_ms".into(), step.end(steps).into());
+    let refresh_ms = step.end(steps);
+    record.insert("refresh_started_new_pass".into(), refreshed.into());
+    if refreshed {
+        record.insert("refresh_done_ms".into(), refresh_ms.into());
+    }
+    record.insert(
+        "after_refresh".into(),
+        client.feed(&view, |f| {
+            json!(
+                f.status
+                    .as_ref()
+                    .map(|s| json!({"freshness": s.freshness.state,
+                "traversal": s.coverage.traversal, "progress": s.coverage.progress}))
+            )
+        }),
+    );
     record.insert(
         "events".into(),
         client.feed(&view, |f| {
@@ -511,13 +550,13 @@ pub(super) async fn expand_s3_child() -> Value {
             (root, first)
         })
         .await;
-        let directory = first
+        let position = first
             .items
             .iter()
-            .find(|e| e.structural_kind == WorkspaceStructuralKind::Directory)
-            .unwrap()
-            .entry_id
-            .clone();
+            .position(|e| e.structural_kind == WorkspaceStructuralKind::Directory)
+            .unwrap();
+        record.insert("directory_row_position".into(), position.into());
+        let directory = first.items[position].entry_id.clone();
         let step = Step::start("expand");
         let page = blocking(move || {
             registry
@@ -542,7 +581,10 @@ pub(super) async fn expand_s3_child() -> Value {
             )
             .unwrap();
         install_s3_recognizer(&browser_service);
-        let view = client.observe_root(ROWS as u32);
+        // A compatible endpoint keeps XML order: Contents, then CommonPrefixes,
+        // per 500-entry page, so `dir/` is row 500 rather than row 0. Observe
+        // the maximum window to reach it, and record where it was displayed.
+        let view = client.observe_root(500);
         browser_service.start();
         let named = |f: &super::client::Feed| {
             f.entries
@@ -555,6 +597,16 @@ pub(super) async fn expand_s3_child() -> Value {
             .await
             .expect("parent window");
         let entry = client.feed(&view, named).unwrap();
+        record.insert(
+            "directory_row_position".into(),
+            client
+                .feed(&view, |f| {
+                    f.entries
+                        .iter()
+                        .position(|e| e.display_id == entry.display_id)
+                })
+                .into(),
+        );
         let step = Step::start("expand");
         let child = client.expand(&view, &entry, ROWS as u32);
         client

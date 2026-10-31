@@ -222,6 +222,10 @@ impl Client {
         entry: &BrowserEntry,
         rows: u32,
     ) -> BrowserViewRef {
+        // The Explorer names the parent's current committed view epoch.
+        let parent = self
+            .feed(parent, |f| f.view.clone())
+            .unwrap_or_else(|| parent.clone());
         let mut request = observe(1);
         request["windowRows"] = rows.into();
         request["interest"] = "expandedDirectory".into();
@@ -308,6 +312,19 @@ impl Client {
                 .view(&self.document.0, view)
                 .map(|(_, r, _)| (r.enumeration, r.pass.is_some()))
                 .unwrap_or((None, false))
+        })
+    }
+
+    /// The core's current coverage of this lease (what the next delivered
+    /// status will carry), independent of event delivery.
+    pub fn core_coverage(&self, view: &BrowserViewRef) -> Option<BrowserCoverage> {
+        let state = self.browser.state.lock().unwrap();
+        let engine = state.engine.as_ref()?;
+        with_engine!(engine, browser, {
+            browser
+                .view(&self.document.0, view)
+                .ok()
+                .map(|(_, r, _)| r.coverage.clone())
         })
     }
 

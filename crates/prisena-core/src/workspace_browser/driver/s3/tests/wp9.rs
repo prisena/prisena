@@ -8,6 +8,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
+/// WP-P production-Slice reach and scaling measurements (ignored).
+mod wpp_core;
+
 #[derive(Default)]
 struct Clock(AtomicU64);
 impl BrowserClock for Clock {

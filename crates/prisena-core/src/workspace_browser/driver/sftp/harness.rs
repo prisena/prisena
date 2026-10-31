@@ -1327,11 +1327,16 @@ async fn harness_list() {
     };
     let run = setup(&h.addr, &h.user, h.password(), Some(pin), protocol, |_| {});
     let before = client_resources();
+    // WP-P: run.sh may raise the wall for injected RTT (default 240 s).
+    let wall = std::env::var("SB_LIST_WALL_SECONDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(240);
     let outcome = list(
         &run,
         2,
         directory_path.as_bytes(),
-        slice(2_000_000, Duration::from_secs(240)),
+        slice(2_000_000, Duration::from_secs(wall)),
         ListOptions::default(),
     )
     .await;
