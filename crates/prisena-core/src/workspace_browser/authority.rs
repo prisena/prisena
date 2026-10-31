@@ -416,7 +416,8 @@ impl OperationAuthority for Authority {
             self.scheduler.admit_sftp_login(&o.account, o.class, now)?;
         } else if ftps_login {
             // So do background FTPS connection attempts (WP11b).
-            self.scheduler.admit_ftps_login(&o.account, o.class, now)?;
+            self.scheduler
+                .admit_ftps_attempt(&o.account, o.class, now)?;
         } else {
             self.scheduler.admit_rate(
                 &o.account,

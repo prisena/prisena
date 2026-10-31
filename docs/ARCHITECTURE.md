@@ -2560,7 +2560,7 @@ Mount refuses through `remote_roots::ftps_open_gate` as
   max(floor, 30 min)). `Scheduler::admit_ftps_operation` debits only the
   request rate at launch; `Authority::admit_request` debits each connection
   attempt at the Driver's Authenticate admission (before DNS, TCP and TLS)
-  through `Scheduler::admit_ftps_login`, which leaves the one-attempt
+  through `Scheduler::admit_ftps_attempt`, which leaves the one-attempt
   foreground reserve (D8 proposal) to explicit work: 4 connection attempts per
   Connection per minute, first contact, certificate change and failure
   included. SFTP and FTPS share the scheduler's internal fresh-connection

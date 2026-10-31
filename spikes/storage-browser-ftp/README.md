@@ -81,6 +81,18 @@ control state counts as known; otherwise the connection is retired.
   [`results/20261029-formal-driver-macos-arm64.json`](results/20261029-formal-driver-macos-arm64.json);
   the Driver's own unit tests and scripted fake server live beside it in
   prisena-core.
+- WP11b re-ran `./run.sh` after adding the certificate seam
+  (`FtpsTrust::Unpinned` and the leaf reporter): the formal matrix's trust
+  cases now also run an unpinned first contact, a pin of another certificate
+  (what a rotation or renewal looks like to the Driver) and the exact pin
+  against Pure-FTPd, each recording the reported decision and the facts read
+  from the server's real leaf. The recorded run is
+  [`results/20261031-wp11b-formal-driver-macos-arm64.json`](results/20261031-wp11b-formal-driver-macos-arm64.json):
+  every earlier matrix case keeps its WP11a terminal, first contact and the
+  mismatched pin stop as TrustChanged before `USER`/`PASS`, and the exact pin
+  reports Matched and lists. This is protocol-library evidence for the Driver
+  seam, not application acceptance; certificate rotation at one address is
+  covered by the scripted application tests.
 
 Evidence classes are kept apart in the research note: protocol text,
 client implementation (source reading), server negotiation (what the

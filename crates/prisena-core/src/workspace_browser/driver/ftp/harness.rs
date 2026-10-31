@@ -181,6 +181,48 @@ struct Target {
     tls_name: String,
     passive: PassivePolicy,
     tls: TlsProfile,
+    /// WP11b: receives the leaf verifier's decisions.
+    reporter: Option<Arc<dyn FtpsCertificateReporter>>,
+}
+
+/// Every leaf decision of one harness operation (WP11b certificate seam).
+#[derive(Default)]
+struct Recorder(std::sync::Mutex<Vec<(ObservedCertificate, CertificateDecision)>>);
+
+impl FtpsCertificateReporter for Recorder {
+    fn report_certificate(&self, observed: &ObservedCertificate, decision: CertificateDecision) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((observed.clone(), decision));
+    }
+}
+
+impl Recorder {
+    /// Decisions and the observed certificates' facts, never the DER.
+    fn json(&self, pin: &[u8; 32]) -> Value {
+        let reports = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Value::Array(
+            reports
+                .iter()
+                .map(|(observed, decision)| {
+                    json!({
+                        "decision": format!("{decision:?}"),
+                        "sha256_is_the_server_leaf": &observed.sha256 == pin,
+                        "subject": observed.facts.subject,
+                        "issuer": observed.facts.issuer,
+                        "alternative_names": observed.facts.alternative_names,
+                        "unshown_alternative_names": observed.facts.unshown_alternative_names,
+                        "not_before": observed.facts.not_before,
+                        "not_after": observed.facts.not_after,
+                    })
+                })
+                .collect(),
+        )
+    }
 }
 
 impl Target {
@@ -193,6 +235,7 @@ impl Target {
             tls_name: context.config.server_name.clone(),
             passive: PassivePolicy::EpsvThenPasv,
             tls: TlsProfile::default(),
+            reporter: None,
         }
     }
 
@@ -207,7 +250,7 @@ impl Target {
         let driver = FtpDriver::new(
             FtpDriverConfig {
                 endpoint: self.endpoint(),
-                reporter: None,
+                reporter: self.reporter.clone(),
                 trust: self.trust.clone(),
                 binding: binding(),
                 capability_epoch: CapabilityEpoch(1),
@@ -658,6 +701,43 @@ async fn trust_matrix(context: &Context, server: &ServerEntry) -> Value {
         out[label] = listing(context, &target, b"/small", None, WALL, false)
             .await
             .0;
+    }
+    // WP11b: the certificate seam against a real server. First contact
+    // (unpinned) and a pin of another certificate (what a rotation or
+    // renewal looks like to the Driver) stop before USER/PASS and report the
+    // server's actual leaf with its facts; the exact pin reports a match.
+    let reported = [
+        ("first_contact_unpinned", FtpsTrust::Unpinned),
+        (
+            "rotated_certificate_changed",
+            FtpsTrust::PinnedLeafSha256([0x5a; 32]),
+        ),
+        (
+            "pinned_leaf_matched",
+            FtpsTrust::PinnedLeafSha256(context.pin),
+        ),
+    ];
+    for (label, trust) in reported {
+        for (mode, port) in [
+            ("explicit", Some(server.explicit)),
+            ("implicit", server.implicit),
+        ] {
+            let Some(port) = port else { continue };
+            let recorder = Arc::new(Recorder::default());
+            let mode_value = if mode == "explicit" {
+                FtpsMode::Explicit
+            } else {
+                FtpsMode::Implicit
+            };
+            let mut target = Target::new(context, LOOPBACK, port, mode_value);
+            target.trust = trust.clone();
+            target.reporter = Some(recorder.clone());
+            let mut result = listing(context, &target, b"/small", None, WALL, false)
+                .await
+                .0;
+            result["reported"] = recorder.json(&context.pin);
+            out[format!("{label}_{mode}")] = result;
+        }
     }
     out
 }

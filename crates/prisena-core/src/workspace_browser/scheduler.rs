@@ -771,7 +771,7 @@ impl Scheduler {
     /// applied to FTPS: one finite operation is one control connection, TLS
     /// handshake and sign-in, debited as one connection attempt at the
     /// Driver's Authenticate dispatch. A non-gesture launch leaves
-    /// `policy::ftps::FOREGROUND_LOGIN_RESERVE` attempts of the current
+    /// `policy::ftps::FOREGROUND_ATTEMPT_RESERVE` attempts of the current
     /// interval for explicit work. Only the request rate is debited here.
     pub fn admit_ftps_operation(
         &self,
@@ -783,13 +783,13 @@ impl Scheduler {
             account,
             class,
             now,
-            super::policy::ftps::FOREGROUND_LOGIN_RESERVE,
+            super::policy::ftps::FOREGROUND_ATTEMPT_RESERVE,
         )
     }
     /// The FTPS connection attempt itself, at the Driver's Authenticate
     /// dispatch (before DNS, TCP and TLS): it debits the Binding's shared
     /// budget, and a non-gesture class may not take the reserved attempts.
-    pub fn admit_ftps_login(
+    pub fn admit_ftps_attempt(
         &self,
         account: &Account,
         class: BrowserInterest,
@@ -799,7 +799,7 @@ impl Scheduler {
             account,
             class,
             now,
-            super::policy::ftps::FOREGROUND_LOGIN_RESERVE,
+            super::policy::ftps::FOREGROUND_ATTEMPT_RESERVE,
         )
     }
     /// The launch check shared by sources whose every finite operation

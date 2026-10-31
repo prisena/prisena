@@ -386,7 +386,7 @@ pub(crate) mod ftps {
     pub(crate) const BACKGROUND_CALIBRATION: Duration = Duration::from_secs(600);
     /// Connection attempts of each credential interval a background launch
     /// leaves free.
-    pub(crate) const FOREGROUND_LOGIN_RESERVE: u32 = 1;
+    pub(crate) const FOREGROUND_ATTEMPT_RESERVE: u32 = 1;
     /// Exponential recovery from the calibration floor stops growing here.
     pub(crate) const RECOVERY_CAP: Duration = Duration::from_secs(30 * 60);
     pub(crate) const ROOT_CHECK_WALL: Duration = Duration::from_secs(20);
