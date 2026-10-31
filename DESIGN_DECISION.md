@@ -21,7 +21,7 @@ Numbered navigation notices are not decision bodies.
 | HDFS source authority and revision validation (selected; qualification pending) | [HDFS remote reading](docs/HDFS_REMOTE_READING.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md); ordinary closed-file observed witness, private range validation, finite funding and actual drain/final publication fences; no atomic-read claim |
 | HDFS cipher admission (selected; qualification pending) | [Security](SECURITY.md#hdfs-keytab-input-and-planned-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md); 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256 block-token policy; coherent native qualification remains required |
 | HDFS pure Rust client and controlled server cohort (staged implementation) | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0232](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md); handoff decision, Connection/source/cipher qualification, dependencies, shared-client compatibility and native acceptance remain gated |
-| HDFS role activation, finite gates and the browse/Open path (decided; not implemented) | [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md), [Execution plan](docs/research/storage-browser-execution-plan-20261029.md), [Design research](docs/research/hdfs-browse-and-open-path-20261031.md) | [ADR-0245](docs/decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) (D-H1 to D-H16 under the owner's 2026-10-31 delegation: Stage C split into Host C1 and Reader C2 with activation by role, finite gate criteria, Host-only `getFileInfo`, token-free Host observations, one Host-level KDC budget per Binding, `readerRange` in declaration schema v12 via HD-14; refines ADR-0225 to ADR-0228 and cannot override ADR-0224, ADR-0230, ADR-0231, ADR-0232 or the #752 scope), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), [ADR-0232](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) |
+| HDFS role activation, finite gates and the browse/Open path (decided; not implemented) | [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md), [Execution plan](docs/research/storage-browser-execution-plan-20261029.md), [Design research](docs/research/hdfs-browse-and-open-path-20261031.md) | [ADR-0245](docs/decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) (D-H1 to D-H16 under the owner's 2026-10-31 delegation: Stage C split into Host C1 and Reader C2 with activation by role, finite gate criteria, Host-only `getFileInfo`, token-free Host observations, one Host-level KDC budget per Binding, `readerRange` in declaration schema v12 via HD-14, and no file-source storage in the Host graph (decision 17); refines ADR-0225 to ADR-0228, applies ADR-0224's checklist per role, and cannot override ADR-0224, ADR-0230, ADR-0231, ADR-0232 or the #752 scope), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), [ADR-0232](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) |
 | HDFS ordinary/GSS DataNode coexistence (policy accepted; implementation pending) | [Controlled DataNode](docs/HDFS_CONTROLLED_DATANODE.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md); separate listeners, server-only ordinary legacy permission, GSS READ_BLOCK-only, explicit mapping and shared lifecycle; no Prisena downgrade |
 | HDFS controlled Java maintenance (policy accepted; implementation pending) | [Controlled DataNode](docs/HDFS_CONTROLLED_DATANODE.md), [Build](docs/BUILD.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0231](docs/decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md); immutable Java base/paired module overlays/Hadoop unit, non-exporting metadata, operator updates/requalification and qualified whole-unit rollback; no shipping baseline or application activation |
 | Product, build selection and dependencies | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md) | [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md), [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md), [ADR-0184](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md), [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md), [ADR-0194](docs/decisions/0194-inventory-delta-provider-read-context-source.md) |
@@ -31,7 +31,7 @@ Numbered navigation notices are not decision bodies.
 | Credentials, settings and S3 access | [Credential Vault](docs/CREDENTIAL_VAULT.md), [S3 remote reading](docs/S3_REMOTE_READING.md), [Application Settings](docs/APPLICATION_SETTINGS.md) | [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md), [ADR-0053](docs/decisions/0053-persist-connections-and-issue-native-access-capabilities.md), [ADR-0054](docs/decisions/0054-guard-remote-objects-at-one-native-capability-boundary.md), [ADR-0102](docs/decisions/0102-adopt-application-settings-across-three-domains.md), [ADR-0176](docs/decisions/0176-support-a-persisted-high-refresh-preference-on-macos.md), [ADR-0183](docs/decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md) |
 | Storage Browser observation (v2 contract accepted; native integration pending) | [Architecture](docs/ARCHITECTURE.md#storage-browser), [Execution plan](docs/research/storage-browser-execution-plan-20261029.md), [Build](docs/BUILD.md#sftp-transport-dependency-wp10a) | [ADR-0238](docs/decisions/0238-revise-storage-browser-contract-v2.md), [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md), [ADR-0243](docs/decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md) (D9: window-only directories until measured demand, memory before disk; decided, not implemented), [ADR-0244](docs/decisions/0244-hint-remote-table-layouts-and-defer-catalogs.md) (D11: zero-request remote layout hints only; no remote table Open, copies or Catalogs; decided, not implemented), [ADR-0237](docs/decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md) (SFTP transport pin and authentication/trust boundary), [ADR-0014](docs/decisions/0014-use-workspace-roots-and-tab-local-navigation.md) |
 | SFTP Connections, credentials and host-key trust (implemented on the opt-in Storage Browser; native acceptance pending) | [SFTP Connections](docs/SFTP_CONNECTIONS.md), [Credential Vault](docs/CREDENTIAL_VAULT.md#sftp-native-credential-input--implemented-native-acceptance-pending), [Security](SECURITY.md#sftp-host-key-trust-and-credential-boundary-adr-0240) | [ADR-0240](docs/decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md) (owner D6: vault-static only, explicit first confirmation, changed key stops), [ADR-0237](docs/decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md), [ADR-0239](docs/decisions/0239-complete-storage-browser-native-integration-seams.md) |
-| FTPS Connections, password and certificate trust (implemented on the opt-in Storage Browser; native acceptance pending) | [FTPS Connections](docs/FTPS_CONNECTIONS.md), [Credential Vault](docs/CREDENTIAL_VAULT.md#ftps-native-password-input--implemented-native-acceptance-pending), [Security](SECURITY.md#ftps-certificate-trust-and-credential-boundary-adr-0241) | [ADR-0241](docs/decisions/0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md) (owner D7: TLS only, no downgrade, no plaintext or anonymous; leaf pin only, recommended default), [ADR-0239](docs/decisions/0239-complete-storage-browser-native-integration-seams.md) |
+| FTPS Connections, password and certificate trust (implemented on the opt-in Storage Browser; native acceptance pending) | [FTPS Connections](docs/FTPS_CONNECTIONS.md), [Credential Vault](docs/CREDENTIAL_VAULT.md#ftps-native-password-input--implemented-native-acceptance-pending), [Security](SECURITY.md#ftps-certificate-trust-and-credential-boundary-adr-0241) | [ADR-0241](docs/decisions/0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md) (owner D7: TLS only, no downgrade, no plaintext or anonymous; leaf pin only, a recommended default adopted under the owner's delegation of 2026-10-31), [ADR-0239](docs/decisions/0239-complete-storage-browser-native-integration-seams.md) |
 | FTPS browsing Driver (implemented; installed on the opt-in path by WP11b) | [Architecture](docs/ARCHITECTURE.md#ftp), [Security](SECURITY.md#ftps-browsing-boundary-adr-0236), [FTP spike harness](spikes/storage-browser-ftp/README.md) | [ADR-0236](docs/decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md) (supplemented by ADR-0241), [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md), [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md); TLS-only, no downgrade or LIST fallback |
 | SFTP/FTPS file reading through Host-captured copies (decided; not implemented) | [Execution plan](docs/research/storage-browser-execution-plan-20261029.md), [Design research](docs/research/storage-browser-sftp-ftps-reading-20261031.md) | [ADR-0242](docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md) (D10: one explicit captured-copy profile read by the Host, no Reader role; SFTP live reading deferred, FTPS live reading not qualified; refines ADR-0140 for this profile only), [ADR-0240](docs/decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md), [ADR-0241](docs/decisions/0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md), [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md) |
 | Capture, budgets and evidence | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0041](docs/decisions/0041-add-bounded-parquet-page-detail-evidence.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0193](docs/decisions/0193-allow-retained-byte-window-projections.md), [ADR-0050](docs/decisions/0050-publish-structure-snapshots-at-one-validated-boundary.md), [ADR-0051](docs/decisions/0051-freeze-format-native-structure-arenas-behind-a-capture-runtime.md), [ADR-0052](docs/decisions/0052-admit-structure-snapshots-through-a-versioned-budget-policy.md), [ADR-0191](docs/decisions/0191-share-bounded-json-allocation-admission.md), [ADR-0192](docs/decisions/0192-share-bounded-parquet-protocol-primitives.md), [ADR-0223](docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md) |
@@ -206,7 +206,8 @@ successor notes above and the owning contract before applying an older clause.
   SFTP variants, native password/OpenSSH-key sheets and a PSSH vault envelope,
   a local-only trust record with a trust epoch, native opaque host-key
   observations confirmed only in a native sheet, per-operation acquisition,
-  opt-in only; recommended defaults and D8 numbers await owner review.
+  opt-in only; recommended defaults and D8 numbers adopted under the owner's
+  delegation (2026-10-31), and WP-P measurement may revise the numbers.
 - [ADR-0244: Hint remote table layouts from observed listings; defer remote table Open, copies and Catalogs](docs/decisions/0244-hint-remote-table-layouts-and-defer-catalogs.md)
   — D11 under the owner's 2026-10-31 delegation: zero-request passive layout
   hints on S3, SFTP and FTPS listings, never a recognition candidate or Open
@@ -224,9 +225,10 @@ successor notes above and the owning contract before applying an older clause.
   split into Host C1 and Reader C2 with activation by role, finite criteria
   for gates without constructors, Host-only `getFileInfo`, one Host-level KDC
   budget per Binding, new defensive tests instead of rerunning the stopped
-  validation, token-free Host observations and `readerRange` in declaration
-  schema v12 (HD-14); cannot override ADR-0224/0230/0231/0232 or the #752
-  scope; not implemented.
+  validation, token-free Host observations, `readerRange` in declaration
+  schema v12 (HD-14) and no file-source storage in the Host graph (decision
+  17); cannot override ADR-0224/0230/0231/0232 or the #752 scope; status
+  prefaces on ADR-0224 to ADR-0228; not implemented.
 
 - [ADR-0232: Implement native HDFS with a controlled pure Rust client](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md)
   — owner-directed pure Rust client/authentication and staged application delivery;
@@ -244,30 +246,35 @@ successor notes above and the owning contract before applying an older clause.
   of the same binary for one reading Job, endpoint confinement before private
   supply, one shared aggregate and actual exit/reap receipt before publication.
   Partially refines ADR-0155/0167/0224/0226; implementation/native gates remain.
+  ADR-0245 (2026-10-31) refines its activation and gates (D-H1, D-H2).
 
 - [ADR-0227: Configure explicit HDFS Connections and file activation](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
   — selected recommendation under standing delegation: distinct configuration
   and mount variants, native keytab confirmation, scoped Check proofs, explicit
   extensionless Open As and fresh witness before Session reuse. Implementation,
   native configuration/UI and actual confinement handoff remain unfinished.
+  ADR-0245 (2026-10-31) refines its discovery, budget and Open choices.
 
 - [ADR-0226: Validate closed HDFS file witnesses before publication](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
   — selected recommendation under standing delegation: ordinary closed files,
   complete observed witnesses, private post-range validation and real drain/final
   fences under finite source authority. No atomic read/lease or all-mutation claim;
-  source and native qualification remain unfinished.
+  source and native qualification remain unfinished. ADR-0245 (2026-10-31)
+  takes Host observations without block tokens (D-H12).
 
 - [ADR-0225: Require AES256-SHA2 GSSAPI for the first HDFS cohort](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md)
   — selected recommendation under standing owner delegation: 20-only on each
   used network key role, standard Kerberos GSSAPI/auth-conf on both legs,
   phase-specific control/data checks and HmacSHA256/256-bit block-token keys.
   Exact implementation/cohort and native qualification remain unfinished.
+  ADR-0245 (2026-10-31) defines the pure Rust protection evidence (D-H8).
 
 - [ADR-0224: Use service-only GSSAPI for controlled HDFS](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md)
   — owner-accepted through the live 2026-10-27 reply for exact Host-acquired
   NN/DN service credentials and an operator-installed controlled DataNode
   cohort. Current proof is GSS-only; shared-client/upgrade validation, exact
   handoff decision, Connection/source/cipher qualification and native adoption remain open.
+  ADR-0245 (2026-10-31) applies its activation checklist per role, removing no item.
 
 - [ADR-0223: Admit explicit flat signed INT8 range reading](docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
   — one named checked range-reader addition; ordinary/captured/borrowed policies
@@ -394,10 +401,11 @@ successor notes above and the owning contract before applying an older clause.
   — owner-accepted D1: the native Driver/observation contract and the bounded
   observation wire protocol that later work packages implement.
 - [ADR-0243: Keep Storage Browser directories window-only until measured demand; index memory before disk](docs/decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)
-  — D9 under the owner's 2026-10-31 delegation: no index in v1; triggers
-  T1–T4 (a disk spill also needs T5 and a new record), remedies in the order
-  ordered paging, streaming passes, memory index, disk; the coordinator's
-  parity override; boundaries for any index; not implemented.
+  — D9 under the owner's 2026-10-31 delegation: no index in v1; gates by
+  remedy (ordered paging and streaming passes: T1 and T4; memory index: T1 to
+  T4; disk spill: T5, an existing memory index and a new record); the
+  coordinator's parity override for paging and the memory index; boundaries
+  for any index; not implemented.
 - [ADR-0018: Bind Tabs to Files and Execution Runs](docs/decisions/0018-bind-tabs-to-files-and-runs.md)
 - [ADR-0033: Use recursive directional Editor Groups](docs/decisions/0033-use-recursive-directional-editor-groups.md)
 - [ADR-0116: Open the Tab before reading its source](docs/decisions/0116-open-the-tab-before-reading-its-source.md)
@@ -525,6 +533,8 @@ successor notes above and the owning contract before applying an older clause.
 - [ADR-0070: Keep format extension static and Session-shaped](docs/decisions/0070-keep-format-extension-static-and-session-shaped.md)
 - [ADR-0139: Track Format Worker availability independently](docs/decisions/0139-track-format-worker-availability-independently.md)
 - [ADR-0140: Delegate Session source authority to Format Workers](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
+  — partially refined by ADR-0242 for the SFTP/FTPS captured-copy profile
+  (decided 2026-10-31, not yet implemented).
 - [ADR-0165: Deliver local sources to Workers as opened descriptors](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)
 - [ADR-0167: Confine each Worker process with a Seatbelt profile](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md)
 - [ADR-0141: Own Inspection Sessions in Format Workers](docs/decisions/0141-own-inspection-sessions-in-format-workers.md)
@@ -577,12 +587,12 @@ table plugins' metadata tables from the Query's planning P. ADR-0236
 records the owner-selected FTPS browsing trust boundary (WP11a), and
 [ADR-0237](docs/decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)
 pins the SFTP transport (russh 0.65.0) under the owner's D6 choice (WP10a).
-[ADR-0238](docs/decisions/0238-revise-storage-browser-contract-v2.md) amends the Storage Browser native/wire contract through coordinator CR-1, with D8 values proposed pending owner review.
+[ADR-0238](docs/decisions/0238-revise-storage-browser-contract-v2.md) amends the Storage Browser native/wire contract through coordinator CR-1; its D8 values were adopted under the owner's delegation (2026-10-31), and WP-P measurement may revise them.
 [ADR-0239](docs/decisions/0239-complete-storage-browser-native-integration-seams.md) records coordinator-approved CR-2: effective Slice narrowing, paid recognition, shared descriptor Open and deferred source preparation.
 [ADR-0240](docs/decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md) records the WP10b SFTP Connection, credential and host-key trust contract under the owner's D6 decision.
 [ADR-0241](docs/decisions/0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md) records the WP11b FTPS Connection, password and certificate trust contract under the owner's D7 decision.
 [ADR-0242](docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md) (D10, SFTP/FTPS reading through Host-captured copies), [ADR-0243](docs/decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md) (D9, window-only directories until measured demand, with the coordinator's parity override) and [ADR-0244](docs/decisions/0244-hint-remote-table-layouts-and-defer-catalogs.md) (D11, passive remote layout hints; no remote table Open, copies or Catalogs) were decided by the coordinator under the owner's 2026-10-31 delegation; none is implemented yet.
-[ADR-0245](docs/decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) records the HDFS track decisions D-H1 to D-H16 under the same delegation; it refines ADR-0225 to ADR-0228 without overriding the owner-accepted ADR-0224, ADR-0230, ADR-0231, ADR-0232 or the #752 scope, and is not implemented.
+[ADR-0245](docs/decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) records the HDFS track decisions D-H1 to D-H16 and the coordinator's Host dependency boundary (decision 17) under the same delegation; it refines ADR-0225 to ADR-0228 and applies ADR-0224's activation checklist per role without overriding the owner-accepted ADR-0224, ADR-0230, ADR-0231, ADR-0232 or the #752 scope. Status prefaces on ADR-0224 to ADR-0228 and on ADR-0140 (for ADR-0242) were added with these records; none is implemented.
 The next provisional unreserved record is **ADR-0246**; coordinate against current
 main and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)

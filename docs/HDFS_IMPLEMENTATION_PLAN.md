@@ -391,21 +391,22 @@ Credential residence and isolation are unchanged. The statement above that
 WP-H2 needs Stage C is refined to C1: WP-H2 needs C1 and the rest of Stage E,
 and WP-H3 is Stage F, C2 included.
 
-ADR-0224's activation prerequisites apply per role; none is removed:
+ADR-0224's activation prerequisites apply per role, and none is removed. The
+list matches ADR-0245 D-H1: the NameNode leg precedes the Host role, and the
+DataNode leg and the Reader's own supply precede the Reader role.
 
 | Prerequisite (ADR-0224) | Precedes | Part | Planned evidence |
 | --- | --- | --- | --- |
-| Missing, wrong, stale or expired credentials; service and endpoint refusals | Host role | C1 | T-N2, B-HD2, B-HD4 (HD-2, HD-3) |
-| Time anomalies | Host role | C1 | T-N1, T-N2, B-HD3, B-HD4 (HD-2) |
-| Downgrade; modified, replayed or reordered messages on the NameNode leg | Host role | C1 | T-N1, T-N4, B-HD2, B-HD3 (HD-2, HD-8 fixture) |
-| The same failures on the DataNode leg | Reader role | C2, Stage F | T-N5, B-HD32 (HD-11, HD-16) |
-| Lock and revocation | Host role | C1 | T-N3, B-HD5, B-HD15 (HD-1, HD-6) |
-| Two-identity isolation | Host role | C1 | T-N3, B-HD16 (HD-1, HD-6) |
-| Cancellation and actual stop/join | Host role; Reader role | C1; C2 | T-N3, B-HD5 (HD-1); B-HD35, B-HD41 (HD-12, HD-13) |
-| Private bounded transport | Reader role | C2 | B-HD33, B-HD36 (HD-13) |
-| Late supply | Reader role | C2 | B-HD34 (HD-12, HD-13) |
-| Immutable configuration and every GSS cleanup path | Both roles | C1; C2 | HD-1, HD-2; HD-12, HD-13 |
 | Completed source, cipher, Connection and handoff decisions; exact checked client, provider and server source and artifact cohort | Both roles | A, B | ADR-0225 to ADR-0228, ADR-0232, ADR-0245 (handoff #760 answered under D-H10); provider checks in HD-1 |
+| Immutable configuration and every GSS cleanup path | Each role, for its own legs | C1; C2 | HD-1, HD-2 (NameNode leg); HD-11, HD-12, HD-13 (DataNode leg and Reader) |
+| Missing, wrong, stale or expired credentials; service and endpoint refusals | Each role, for its own legs | C1; C2 | T-N2, B-HD2, B-HD4 (HD-2, HD-3); T-N5, B-HD32, B-HD34 (HD-11 to HD-13) |
+| Time anomalies | Each role, for its own legs | C1; C2 | T-N1, T-N2, B-HD3, B-HD4 (HD-2); T-N5, B-HD32 (HD-11) |
+| Downgrade; modified, replayed or reordered messages | Each role, for its own legs | C1; C2, Stage F | T-N1, T-N4, B-HD2, B-HD3 (HD-2, HD-8 fixture); T-N5, B-HD32 (HD-11, HD-16) |
+| Cancellation and actual stop/join | Each role, for its own legs | C1; C2 | T-N3, B-HD5 (HD-1); B-HD35, B-HD41 (HD-12, HD-13) |
+| Lock and revocation | Host role only | C1 | T-N3, B-HD5, B-HD15 (HD-1, HD-6) |
+| Two-identity isolation | Host role only | C1 | T-N3, B-HD16 (HD-1, HD-6) |
+| Private bounded transport | Reader role only | C2 | B-HD33, B-HD36 (HD-13) |
+| Late supply | Reader role only | C2 | B-HD34 (HD-12, HD-13) |
 
 Source quiescence, last-value release and actual Job account zero remain
 separate observations of the reading path (Stages D and F). ADR-0245 also

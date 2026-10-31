@@ -317,8 +317,8 @@ flowchart LR
 
 | 顺序 | 包 | 产出 | 前置 | fixture | 规模 |
 | --- | --- | --- | --- | --- | --- |
-| 1（可与 WP-H2 并行） | HD-11 | 新 crate `prisena-hdfs-dn`：DataTransferProtocol SASL（GSS）、READ_BLOCK、包解析、CRC32/CRC32C（手写表，不新增依赖）、来源指南的上限。把 RFC 4752 机制抽成 NN 与 DN 共用的模块，例如新 crate `prisena-hdfs-sasl`。带测试对端的单元测试，以及 ignored 的 fixture 读取 | HD-0 | 受控 DN overlay | L |
-| 2 | HD-10 | NN `getLocatedFileInfo`：有界组装后交给 `prisena-hdfs-file-observation::observe`。`prisena-core` 依赖 file-observation 与 mapped-storage（工作区内 crate）。Host 的 Activation/准备观察用 `needBlockToken=false`（D-H12），冻结 witness，并按 DataNodeMapping 得到数字形式的 DN 元组 | HD-4、HD-5 | 浏览 fixture | M |
+| 1（可与 WP-H2 并行） | HD-11 | 新 crate `prisena-hdfs-dn`：DataTransferProtocol SASL（GSS）、READ_BLOCK、包解析、CRC32/CRC32C（手写表，不新增依赖）、来源指南的上限。把 RFC 4752 机制抽成 NN 与 DN 共用的模块，例如新 crate `prisena-hdfs-sasl`。带测试对端的单元测试，以及 ignored 的 fixture 读取（入库说明：卡片与执行计划统一为不拆新 crate，把 `mechanism` 在 `prisena-hdfs-nn` 中公开为窄 API 模块，例如 `prisena_hdfs_nn::sasl`，理由是改动更小） | HD-0 | 受控 DN overlay | L |
+| 2 | HD-10 | NN `getLocatedFileInfo`：有界组装后交给 `prisena-hdfs-file-observation::observe`。`prisena-core` 依赖 file-observation 与 mapped-storage（工作区内 crate）。Host 的 Activation/准备观察用 `needBlockToken=false`（D-H12），冻结 witness，并按 DataNodeMapping 得到数字形式的 DN 元组（入库说明：按 [ADR-0245](../decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) 第 17 条，Host 不得依赖 `prisena-hdfs-mapped-storage`；HD-10 最多新增 `prisena-core → prisena-hdfs-file-observation` 一条边，前提是该 crate 只处理元数据、不读文件内容、不 mmap，并在同一 PR 中更新 `scripts/check-host-graph.sh`、通过 `bun run format-host:check`；否则不新增边） | HD-4、HD-5 | 浏览 fixture | M |
 | 3 | HD-12 | Reader producer：Hello 之后导入胶囊；ReaderFunding partition；初始 NN 观察与 Host witness 比较；按 range 读 DN；逐 range 的 NN fence；最终 fence；drain；报告 | HD-10、HD-11 | mock；ignored fixture | L |
 | 4 | HD-13 | Host 编排：准备、TGS 精确服务集、spawn、Hello、供给、SCM_RIGHTS grant 给 Worker、supervise、reap、最终回执；Worker 侧 partition 构造与供给准入（替换 `job.rs:1510-1516` 的拒绝）；回执先于发布 | HD-12 | 同上 | L |
 | 5 | HD-14 | Parquet `ReaderBacking` 的 range 通道变体，实现 `ParquetRandomAccess`；声明来源 `readerRange`（D-H13；入库说明：协调者改为由 HD-14 引入并把声明 schema 升到 v12，不与 WP12d 的 v11 同批）；Open Job 的预算与“observed-witness”出处标注 | HD-13 | 同上 | M |
@@ -404,7 +404,7 @@ flowchart LR
 ### 6.6 执行与评审规程
 
 1. **成形。** T-N1–T-N3 是普通 `cargo test` 单元测试，按表驱动编写；每个用例用文档注释写明目的，例如“ADR-0225: auth-conf 之后的未密封记录必须被拒绝”。
-2. **fixture 负向。** T-N4 由协调者在沙箱外运行，容器名与端口和 FTP/SFTP harness 不同（第 8 节）；只读日志计数，不保存密钥。
+2. **fixture 负向。** T-N4 由协调者在 Claude 命令沙箱之外运行，容器名与端口和 FTP/SFTP harness 不同（第 8 节）；只读日志计数，不保存密钥。
 3. **brief 开头的写法。** 给实现 Agent 的 brief，第一段固定写：
    > “本任务为 Prisena 自己的 HDFS 客户端增加防御性单元测试：确认它拒绝测试替身产生的畸形或被改动的输入。所有密钥都是测试内生成的虚构值；不访问任何外部主机；不使用真实凭证。”
 4. **评审。** 一个 PR 只加测试或拒绝路径。评审确认：没有网络代理，没有 fuzzer，没有引用旧草稿。
@@ -562,7 +562,7 @@ flowchart LR
 | `format_worker.proto`、`crates/prisena-format-worker-runtime/src/{job.rs,source_range.rs}`、`crates/prisena-plugin-sdk/src/range_*` | HD-12、HD-13、HD-14 | WP12d（capturedCopy 私有契约） | WP12 卡片已写明“与 HDFS worktree 串行，先合入者固定哈希” |
 | 插件声明 schema（`scripts/format-plugins.ts`、`plugins/formats/*/plugin.json`、生成文件） | HD-14（`readerRange`） | WP12d（v11 `capturedCopy`）、WP14 | 推荐 WP12d 的 v11 schema 同时加入枚举值 `readerRange`，只加 schema，不加任何插件声明；HD-14 再在 Parquet 中声明（D-H13）。入库说明：协调者改为由 HD-14 引入 `readerRange` 并升到 v12，排在 WP12d 的 v11 之后 |
 | `plugins/formats/parquet/native/src/source.rs` | HD-14 | WP12e（Parquet 的 capturedCopy） | 串行 |
-| `Cargo.toml`、`Cargo.lock` | HD-10（core 依赖两个工作区内 crate）、HD-11（新的工作区 crate） | WP12 | 同一时间只有一个改 lock 的 PR |
+| `Cargo.toml`、`Cargo.lock` | HD-10（入库说明：按 ADR-0245 第 17 条，最多新增对 `prisena-hdfs-file-observation` 的一条边，不依赖 `prisena-hdfs-mapped-storage`）、HD-11（新的工作区 crate） | WP12 | 同一时间只有一个改 lock 的 PR |
 | `docs/ARCHITECTURE.md`（HDFS 子节）、`docs/HDFS_*.md` | 全部 HD | — | HDFS 线自有 |
 | `docs/LOCAL_ACCEPTANCE.md`、`PRODUCT_MAP.md`、`README.md`、`SECURITY.md`、`CHANGELOG.md`、`DESIGN_DECISION.md` | HD-0、HD-6、HD-15、HD-16 | WP11b、WP12、WP13、WP14 | 只追加；冲突时拼接 |
 | ADR 编号 | HD-0 | 0241（FTPS）、0242（WP12）、0243（WP13）、0244（WP14） | 建议 HDFS 用 0245，由协调者确认（已确认：ADR-0245） |

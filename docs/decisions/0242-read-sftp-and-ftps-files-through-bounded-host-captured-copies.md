@@ -2,13 +2,14 @@
 
 - **Date:** 2026-10-31
 - **Status:** Accepted (owner delegation 2026-10-31)
-  - On 2026-10-31 the owner told the Storage Browser coordinator on
+  - On 2026-10-31 the owner wrote to the Storage Browser coordinator on
     [map #912](https://github.com/prisena/prisena/issues/912):
-    "全都排上，全都按你推荐的方式设计" (schedule all remaining work and design it as the
-    coordinator recommends).
-  - D10 (the SFTP/FTP read profile and credential delegation, previously
-    deferred) is therefore decided by this coordinator recommendation, as an
-    owner-delegated decision rather than an individual owner answer.
+    "全都排上，全都按你推荐的方式设计，有些任务可以并发去实行，直到做完".
+  - The coordinator reads this as delegating the deferred gates to its
+    recommendation. D10 (the SFTP/FTP read profile and credential delegation,
+    previously deferred) is therefore decided by the coordinator's
+    recommendation, as an owner-delegated decision rather than an individual
+    owner answer.
   - Every number marked *D8 proposal* is adopted under the same delegation and
     may be revised by WP-P measurement.
   - Nothing here is implemented or natively accepted.
@@ -23,7 +24,7 @@
     "the Worker … executes reads", and the corresponding SECURITY.md trust-model
     statement that each plugin's Worker owns source-body reads. Both are refined
     only for the captured-copy profile below. ADR-0140's body stays verbatim;
-    its implementation PR adds a status preface.
+    a status preface added with this record links here.
   - The
     [complete design](../research/storage-browser-complete-design-20261029.md)
     §2 list of approved remote read paths.
@@ -191,8 +192,9 @@ SSH or FTP login usually authorizes far more than reading: a shell or writes.
      - created with `O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC` and mode 0600;
      - a read-only twin is opened and its identity matched;
      - the name is unlinked before any byte is written, so a crash leaves no
-       named file;
-     - startup removes leftovers;
+       named file holding data;
+     - startup removes leftovers, such as a zero-length name left by a crash
+       between creation and unlink;
      - the Host closes its write descriptor before delivery and hands the
        read-only descriptor to the Worker as a Submit-owned right (ADR-0216).
    - **Release:** the Host releases the quota on the Worker's source-release
@@ -258,26 +260,26 @@ SSH or FTP login usually authorizes far more than reading: a shell or writes.
 
 ## Consequences
 
-- **Reachable now:** SFTP and FTPS Parquet files of at most 512 MiB can be
-  opened, previewed and queried.
-  - One Open Copy costs one sign-in and one sequential transfer.
-  - Preview and SQL then need no network, credential or attempt budget, and keep
-    working while the vault is locked.
-  - Open, Preview and SQL see exactly the same bytes.
-- **Not reachable:**
-  - Larger files are refused before any transfer; until R4, Prisena cannot
-    inspect them over these protocols.
-  - Server-side changes after a copy are not followed; Copy Again takes a new
-    copy.
+- **Reachable once implemented and accepted:** SFTP and FTPS Parquet files of
+  at most 512 MiB will open, preview and query.
+  - One Open Copy will cost one sign-in and one sequential transfer.
+  - Preview and SQL will then need no network, credential or attempt budget,
+    and will keep working while the vault is locked.
+  - Open, Preview and SQL will see exactly the same bytes.
+- **Still not reachable then:**
+  - Larger files will be refused before any transfer; until R4, Prisena will
+    not inspect them over these protocols.
+  - Server-side changes after a copy will not be followed; Copy Again takes a
+    new copy.
 - **Host role and disclosure:**
-  - The Host gains a bounded body-transfer role for these two protocols.
+  - The Host will gain a bounded body-transfer role for these two protocols.
     SECURITY.md, ARCHITECTURE.md, PLUGINS.md, the SFTP and FTPS Connection
     guides, CREDENTIAL_VAULT.md and PRODUCT_MAP.md must describe it, together
     with the temporary on-disk copy.
   - The Worker's network and confinement are unchanged.
-- **Visible to server administrators:** a copy updates the server file's atime
-  and appears in server transfer logs, like any download; browsing still opens
-  no file.
+- **Visible to server administrators:** a copy will update the server file's
+  atime and appear in server transfer logs, like any download; browsing still
+  opens no file.
 - **Unchanged rules elsewhere:** HDFS keeps its no-staging, Reader-role
   contract, and S3 keeps its conditional live reads and no-staging rule.
 - **Evidence required before any claim:**
@@ -294,7 +296,8 @@ SSH or FTP login usually authorizes far more than reading: a shell or writes.
   - Login credentials would enter a network-capable process that decodes
     untrusted files.
   - The Worker would need the protocol clients, which means extracting the
-    Drivers (about 20k lines including tests) into a Worker-linkable crate.
+    Drivers (about 25,000 lines including tests at `893bc680`) into a
+    Worker-linkable crate.
   - FTPS ranges stay infeasible, and every Job still signs in.
 - **A per-Job Reader role** (the HDFS model of ADR-0228). Rejected for v1:
   - Secrets would cross into another process.

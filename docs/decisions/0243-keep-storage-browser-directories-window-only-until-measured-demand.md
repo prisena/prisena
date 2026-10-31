@@ -2,12 +2,13 @@
 
 - **Date:** 2026-10-31
 - **Status:** Accepted (owner delegation 2026-10-31). On 2026-10-31 the owner
-  asked the coordinator to schedule all remaining Storage Browser work and to
-  decide the deferred gates (D9–D11) by its recommendation
-  ([map #912](https://github.com/prisena/prisena/issues/912)). This record is
-  that decision for D9. The coordinator adopted the recommendation and added
-  the parity override in decision 2. The D8 values cited here were adopted
-  under the same delegation; WP-P measurement may revise them.
+  wrote on [map #912](https://github.com/prisena/prisena/issues/912):
+  "全都排上，全都按你推荐的方式设计，有些任务可以并发去实行，直到做完". The
+  coordinator reads this as delegating the deferred gates D9–D11 to its
+  recommendation; this record is that decision for D9. The coordinator adopted
+  the recommendation and added the parity override in decision 2. The D8
+  values cited here were adopted under the same delegation; WP-P measurement
+  may revise them.
 - **Scope:** D9 / WP13 of the
   [execution plan](../research/storage-browser-execution-plan-20261029.md):
   whether, when and within which boundaries the Storage Browser may hold
@@ -45,10 +46,13 @@ one observation is:
 - Local: the first 10,000 entries in getattrlistbulk (hash) order.
 - AWS general buckets: about 20,000 keys in byte order, unless the user pages
   while the listing is still running.
-- SFTP and FTPS: about 20,000 entries in server order. The generic Slice's
-  4,096 requests and 64 MiB of source bytes would also stop an SFTP listing
-  near 400,000 entries. Pure-FTPd's default listing limit truncates at 2,000
-  entries on the server side.
+- SFTP and FTPS: about 20,000 entries in server order. Even without the
+  resident limit, the generic Slice would stop an SFTP listing near 200,000
+  entries: its 2,000-batch limit (`policy.rs:486`) is reached first, because an
+  SFTP batch never spans two READDIR replies and a reply holds about 100
+  entries (`driver/sftp/operation.rs:10`, `:1250`); the 4,096 requests and
+  64 MiB of source bytes would allow about 400,000. Pure-FTPd's default
+  listing limit truncates at 2,000 entries on the server side.
 - HDFS: 5,000 entries, under its own contract.
 
 The S3, SFTP and FTPS figures are inferred from the code and from the WP10a
@@ -96,37 +100,51 @@ This is an inference; a prototype measures it.
    - The Storage Browser writes no observed name, listing or index to disk.
    - Documentation states what large directories cannot do, using the per-source
      reach above.
-2. **Triggers.** WP13 implementation starts only when all of T1–T4 hold,
-   except under the parity override at the end of this clause:
+2. **Triggers, gated by remedy.** Each remedy of clause 3 starts only when its
+   own gate below holds. The triggers are:
    - **T1 (demand):** a recorded request on #912 or a sub-issue names the
      source kind, the directory's entry count above that source's reach, and a
      needed capability: revisiting a reclaimed range, a whole-directory order,
      complete name search or an exact count. The owner's native acceptance
      package includes a step that browses a directory of at least 100,000
      entries and records whether the disclosed coverage blocks the workflow.
-   - **T2 (no cheaper remedy):** the need cannot be met by the remedies in
-     clause 3.(a)–(b). Either the need is free scrolling over a complete order
+   - **T2 (no cheaper remedy):** the need cannot be met by remedies (a) and
+     (b) of clause 3. Either the need is free scrolling over a complete order
      of an unordered source, or WP-P measures one traversal of the reported
      directory class at more than 30 s (a proposal).
    - **T3 (feasible):** one valid operation can traverse the target directory.
      A RestartOnly source must finish within the index-build Slice under
      injected RTT. Resumable sources must finish within an overall build bound.
-     Both bounds are proposed in the design research and set by D8.
+     Both bounds, including a batch limit large enough for the directory (a
+     1M-entry SFTP traversal needs about 10,000 batches), are proposed in the
+     design research and set by D8.
    - **T4 (ready):** the new path is the default (WP-F merged), the target
      source has passed native acceptance, and the D8 values have been
      reviewed against the WP-P measurements and revised where they differ.
+   - **T5 (disk):** measured demand exceeds the memory quota that D8's
+     per-Root and process reservations can fund.
+
+   The gates:
+   - **(a) ordered paging (WP13-A) and (b) streaming passes (WP13-B):** T1 and
+     T4. T2 does not apply to them: they are the cheaper remedies it refers to.
+   - **(c) the memory index (WP13-C):** T1 to T4, where T2 means that (a) and
+     (b) are not enough.
+   - **(d) a disk spill (WP13-D):** T5, after (c) exists, and a new record that
+     satisfies clause 5.
    - **Parity override (coordinator, 2026-10-31):** if WP-P measures that, on
      any source, the new path reaches fewer entries of a directory than the
-     legacy path, or orders them worse, T1 counts as met for that source.
-     WP13-A and WP13-C then become candidate prerequisites of WP-F instead of
-     waiting for T4's WP-F condition. The gap must be closed, or explicitly
-     accepted on #912, before WP-F merges.
+     legacy path, or orders them worse, T1 counts as met for that source and
+     T4 no longer requires WP-F to be merged. The override applies only to (a)
+     and (c); the rest of their gates still applies (for (a), the rest of T4;
+     for (c), T2, T3 and the rest of T4). WP13-A and WP13-C then become
+     candidate prerequisites of WP-F, and the gap must be closed, or
+     explicitly accepted on #912, before WP-F merges.
 
    The coordinator decides under the standing delegation, using T1 records,
    WP-P measurements and acceptance results. It records a go or no-go with data
    links on #912 when WP-P publishes, when the owner acceptance package
-   completes, at CP3, and on every T1 report. The owner may override any of
-   these.
+   completes, when WP-F merges, and on every T1 report. The owner may override
+   any of these.
 3. **Remedy order once triggered.**
    - **(a)** For ordered, seekable sources, use on-demand forward paging that
      pauses at a batch boundary with a transferable continuation, and
@@ -136,9 +154,8 @@ This is an inference; a prototype measures it.
      streaming passes.
    - **(c)** For free scrolling over a complete order, or repeated queries, on
      unordered sources, use a session-owned in-memory index with a quota.
-   - **(d)** Spill to disk only when T5 holds: measured demand exceeds the
-     memory quota that D8's per-Root and process reservations can fund. A disk
-     spill needs a new ADR that satisfies clause 5.
+   - **(d)** Spill to disk only under T5 (clause 2). A disk spill needs a new
+     ADR that satisfies clause 5.
 4. **Boundaries for any index (memory or disk):**
    - **Activation and ownership.** An index is built only on an explicit
      per-directory native gesture. It is owned by its observation lease and
@@ -198,14 +215,14 @@ The WP13 cards become trigger-gated:
 - WP13-C: memory index, with its contract change request;
 - WP13-D: disk spill.
 
-Only documentation, one core regression test and the WP-P trigger measurements
-are scheduled now.
+Only documentation, one core regression test, the WP-P trigger measurements
+and an optional source-order disclosure (WP13-U) are scheduled now.
 
 The disk-first target of complete design §6.3 is replaced by the order in
 clause 3. The research document remains as history. If (c) is ever built, it
 needs a contract change request: a projection request, index status, size and
 time sorts, and an `IndexCapacity` limit reason. It also needs a D8 addition
-for the index-build Slice.
+for the index-build Slice, including its batch limit.
 
 ## Alternatives considered
 

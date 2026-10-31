@@ -11,7 +11,8 @@
   - The coordinator adopted the HDFS audit's recommendations D-H1 to D-H16 as
     recommended, with one change: under D-H13, `readerRange` enters the plugin
     declaration schema with HD-14 as schema v12, not together with WP12d's
-    schema v11.
+    schema v11. In review the coordinator added decision 17, the Host
+    dependency boundary.
   - **Not overridable here.** The owner personally accepted
     [ADR-0224](0224-use-service-only-gssapi-for-controlled-hdfs.md),
     [ADR-0230](0230-separate-legacy-and-gss-hdfs-datanode-listeners.md),
@@ -31,7 +32,9 @@
   that is Stages C, E and F of the
   [HDFS implementation plan](../HDFS_IMPLEMENTATION_PLAN.md). Stages G to I
   are only estimated. No third-party dependency, Tauri capability, CSP,
-  settings version, credential source or network reach is added.
+  settings version or credential source is added. Network reach stays the
+  configured endpoints, except that D-H6 lets the Host resolve configured host
+  names through the system resolver.
 - **Refines, within the delegation:**
   [ADR-0225](0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md)
   (D-H8), [ADR-0226](0226-validate-closed-hdfs-file-witnesses-before-publication.md)
@@ -39,9 +42,9 @@
   (D-H3 to D-H7, D-H11, D-H13, D-H16) and
   [ADR-0228](0228-isolate-hdfs-credentials-in-a-job-reader-role.md) (D-H1,
   D-H2). Those records were themselves selected under standing delegation.
-  Their bodies stay verbatim; HD-0 adds status prefaces where this record
-  refines them. ADR-0224's activation checklist is applied per role (D-H1);
-  none of its items is removed.
+  ADR-0224's activation checklist is applied per role (D-H1); none of its
+  items is removed. Their bodies stay verbatim; status prefaces on ADR-0224 to
+  ADR-0228, added with this record, link here.
 - **Related:**
   - HDFS route and credentials:
     [ADR-0220](0220-choose-checked-native-hdfs-and-bundled-kerberos.md),
@@ -104,18 +107,36 @@ have no decision.
 1. **D-H1 Split Stage C by role.**
    - **C1, Host credentials and protection:** native keytab and vault; Host
      KDC acquisition; NameNode GSS with auth-conf; Connection and Mounted Root
-     Checks; the per-Binding KDC budget; and the Host items of ADR-0224's
-     activation checklist: missing, wrong or expired identities, time
-     anomalies, downgrade, modified, replayed or reordered messages, lock and
-     revocation, cancellation and join, and isolation between two identities.
-   - **C2, Reader delivery and confinement,** merged into Stages D and F:
-     private supply after Hello, the ReaderFunding partition, Seatbelt
+     Checks; the per-Binding KDC budget.
+   - **C2, Reader delivery and confinement,** completed within Stages D and
+     F: private supply after Hello, the ReaderFunding partition, Seatbelt
      confinement with denial probes, late supply, the final receipt and reap.
+   - **ADR-0224's activation checklist applies per role; no item is
+     removed.** The [HDFS implementation plan](../HDFS_IMPLEMENTATION_PLAN.md)
+     holds the same list as a table.
+     - Before either role activates: the completed source, cipher, Connection
+       and handoff decisions, and the exact checked client, provider and
+       server source and artifact cohort.
+     - Before each role activates, for that role's own legs: immutable
+       configuration and every GSS cleanup path; missing, wrong, stale or
+       expired credentials with service and endpoint refusals; time anomalies;
+       downgrade and modified, replayed or reordered messages; cancellation
+       and actual stop and join. The NameNode leg precedes the Host role; the
+       DataNode leg and the Reader's own supply precede the Reader role.
+     - Before the Host role only: lock and revocation, and isolation between
+       two identities.
+     - Before the Reader role only: private bounded transport and late supply.
    - **Activation by role.** The Host role (Connection Check and browsing) may
      activate once C1 holds. The Reader role activates only once C2 and the
      relevant parts of Stage D hold. Credential residence and isolation
-     boundaries are unchanged.
-   - WP-H2 depends on C1 and the rest of Stage E, not on all of Stage C.
+     boundaries are unchanged. WP-H2 depends on C1 and the rest of Stage E,
+     not on all of Stage C.
+   - **Why this stays inside the delegation.** ADR-0224 places its checklist
+     in the implementation plan ("the implementation plan requires …") as the
+     gate before root dependency adoption or application activation. Applying
+     it per role changes when each item is checked, not whether it is: every
+     item still precedes the activation of the role it protects, and no
+     decision of ADR-0224 changes.
 2. **D-H2 Finite criteria for gates without constructors.** Such a gate may
    open only when all three hold:
    - its inputs come only from build-time pins (Tokio `=1.53.1` in the lock,
@@ -146,8 +167,10 @@ have no decision.
 4. **D-H4 Listing continuation and leaf failure reasons.**
    - v1 lists one directory per Slice. Cursors never cross Slices; the next
      Slice starts a new traversal. The per-directory limits stay 10,000
-     inspected and 5,000 visible entries; beyond them coverage is limited and
-     reported as `KnownTruncated` with a limit reason.
+     inspected and 5,000 visible entries. Beyond them the Pass stops with an
+     `Entries` (or `Requests`) limit reason and coverage is CoverageLimited, as
+     the Driver reports today; `KnownTruncated` stays reserved for omissions
+     known at the end of a listing, such as server-side truncation.
    - Range relisting stays NotQualified, and the completion basis stays
      `ServerReported`.
    - The NameNode leaf may change to distinguish at least `NotDirectory` (a
@@ -221,13 +244,17 @@ have no decision.
      inspected, reused or rerun. Their subject, the MIT C library with a JDK
      peer, was replaced by ADR-0232.
    - The assurance comes from the test design in §6 of the research note:
-     - T-N1, T-N2, T-N3 and T-N5 are in-process, deterministic unit tests with
-       fictitious keys. They check Prisena's own Rust state machines and
-       parsers against test doubles and confirm that malformed or altered
-       input is refused, the phase ends, and nothing is retried or leaked.
+     - T-N1, T-N2, T-N3 and the in-process DataNode subset of T-N5 are
+       deterministic unit tests with fictitious keys. They check Prisena's own
+       Rust state machines and parsers against test doubles and confirm that
+       malformed or altered input is refused, the phase ends, and nothing is
+       retried or leaked.
      - T-N4 runs negative cases on the owned fixture that change only server
        configuration, for example an integrity-only NameNode, a KDC without
        enctype 20, or a key-version rotation.
+     - The rest of T-N5 runs on the owned fixture or natively: the Reader's
+       confinement probes, and the source-change matrix applied to the
+       fixture's own test files.
    - Not used: network interception proxies, fuzzers run against any service,
      real credentials, third-party hosts, or any reference to the stopped
      draft. Test names, commits and briefs use defensive wording, with cases
@@ -237,24 +264,11 @@ have no decision.
      becomes a configuration check or a recorded residual risk.
    - This is neither a resumption nor a silent waiver under ADR-0232: new tests
      on the new subject provide the assurance.
-10. **D-H10 Issue records.** The coordinator applies these updates on GitHub
-    after this record merges; this change edits no issue.
-    - [#760](https://github.com/prisena/prisena/issues/760): answered by this
-      record with the research note's §5 (path), §6 (negative test design) and
-      §10 (B-HD acceptance and evidence categories); stop conditions in §12.
-      The repository's no-CI convention stays.
-    - [#804](https://github.com/prisena/prisena/issues/804): re-scoped to the
-      negative conformance of the pure Rust provider's NameNode and DataNode
-      GSS, with exits T-N1, T-N4 and T-N5; its MIT part is marked superseded
-      by ADR-0232.
-    - [#850](https://github.com/prisena/prisena/issues/850): closed, noting its
-      adoption through ADR-0232, #856 and #874.
-    - [#814](https://github.com/prisena/prisena/issues/814): exit becomes the
-      C1 items with B-HD1 to B-HD5, B-HD15 and B-HD20.
-    - [#813](https://github.com/prisena/prisena/issues/813): exit becomes C2,
-      that is B-HD33 to B-HD35 and B-HD41.
-    - [#788](https://github.com/prisena/prisena/issues/788): exit becomes HD-10,
-      HD-12 and HD-16 with B-HD30 and B-HD39.
+10. **D-H10 Realign the HDFS issue records.** After this record merges, the
+    coordinator updates the HDFS issues so that their scopes and exits match
+    this record and the C1/C2 split, and answers
+    [#760](https://github.com/prisena/prisena/issues/760) with it. The
+    execution plan lists the updates; this change edits no issue.
 11. **D-H11 HDFS on the legacy path stays saved but unavailable.** HDFS
     Connections and Mounts stay savable and editable, and keytab import works
     as merged in #871 and #877. Check, mount opening and browsing stay refused
@@ -287,62 +301,65 @@ have no decision.
     tracked in [#826](https://github.com/prisena/prisena/issues/826). Product
     documentation states that an operator-installed controlled Hadoop 3.5.0
     DataNode cohort is required and that restart and rolling upgrade are not
-    qualified.
-15. **D-H15 The native acceptance fixture.**
-    - Image: the cached `prisena-hdfs-proof:20261026-k761` (digest
-      `e888589115c8`, 1.46 GB) with Hadoop 3.5.0, Temurin 17.0.18+8 and the
-      Ubuntu package of MIT krb5kdc 1.20.1.
-    - Ports, published only on `127.0.0.1`: 18088/tcp for the KDC and 18020
-      for NameNode RPC. WP-H2 publishes no DataNode port; Stage F adds 19868,
-      the controlled DataNode's GSS port, mapped explicitly in DataNodeMapping.
-    - Identities: the fictitious realm `PRISENA.TEST` and principals `alice`,
-      `bob`, `nn/fixture.test` and `dn/fixture.test`, all enctype 20.
-    - Container `prisena-hdfs-acceptance` with 3 GiB, 2 CPUs and a 384 MiB
-      tmpfs. Keytabs go to a private temporary directory with mode 0600 and
-      are deleted after use; evidence keeps no key.
-    - Scope: evidence that the macOS application works against one owned
-      single-NameNode, single-DataNode Hadoop 3.5.0 cohort. It qualifies no
-      production, multi-DataNode or HA deployment. The image's apt inputs
-      float, so it is pinned by digest and is not a release artifact.
+    qualified. This stays inside the delegation: acceptance on the owned
+    fixture is evidence about the client and the Reader, not a product
+    capability or deployment claim, and the coexistence and runtime gates of
+    ADR-0224 and ADR-0231 still apply to deployment and to any support claim.
+15. **D-H15 Native acceptance runs on an owned loopback fixture.** It uses a
+    cached Hadoop 3.5.0 image pinned by digest, a fictitious realm and
+    principals, ports published only on loopback, and keytabs deleted after
+    use; evidence keeps no key. Its evidence covers the macOS application
+    against one owned single-NameNode, single-DataNode cohort. It qualifies no
+    production, multi-DataNode or HA deployment, and the image is not a
+    release artifact. The execution plan's HD-8 card holds the image, ports
+    and identities.
 16. **D-H16 No WP14 layout hints on HDFS in v1.** HDFS background recognition
     stays off. The question returns when HDFS has remote table Open and table
     plugins accept HDFS sources.
+17. **Keep file-source storage out of the Host graph (coordinator addition).**
+    - The Host (`prisena-core`) must not depend on
+      `prisena-hdfs-mapped-storage`: it contains `unsafe` mmap code and
+      belongs to file-source reading.
+    - HD-10 may add at most one new edge, `prisena-core` →
+      `prisena-hdfs-file-observation`, and only if that crate is engine-free
+      and handles metadata only (it reads no file content and maps no file),
+      and the same PR updates `scripts/check-host-graph.sh` with the reason
+      and passes `bun run format-host:check`.
+    - Otherwise HD-10 uses an implementation that adds no edge to the Host
+      graph.
 
 ## Consequences
 
-- **Path.** WP-H2 needs HD-0, HD-1 to HD-6 and the HD-8 fixture: nine PRs
-  plus the optional HD-9, with the critical path HD-0, HD-1, HD-5, HD-6. HD-7
-  follows WP-H2's native acceptance. WP-H3 needs HD-10 to HD-16: seven more
-  PRs; HD-11 can start alongside WP-H2. Stages G to I stay unscheduled
-  estimates.
-- **Owner evidence actions,** which are not decisions:
-  - prepare an isolated test vault and complete the positive keytab import,
-    replacement, vault read and restart checks deferred on 2026-10-28;
-  - run the WP-H2 checklist: B-HD1, B-HD6 to B-HD8, B-HD11, B-HD13 to B-HD18,
-    B-HD20, and B-HD10 after HD-7;
-  - run the WP-H3 (Stage F) checklist: B-HD33 to B-HD35, B-HD37 to B-HD41,
-    B-HD43.
-- **Disclosure.** Each Slice sends one AS-REQ that KDC operators can observe;
-  the NameNode audit records the principal's `getfileinfo` and `listStatus`;
-  Host name resolution exposes cluster host names to the resolver. The owning
-  guides state all three.
+- **Path.** WP-H2 depends only on C1 and the rest of Stage E, so the Reader
+  work (C2 and Stage F) proceeds beside it instead of ahead of it. Stages G to
+  I stay unscheduled estimates. The execution plan's HD cards hold the order,
+  sizes and checkpoints.
+- **Evidence.** Native acceptance stays the owner's evidence, not a decision.
+  The execution plan lists the owner's checklists, including the positive
+  keytab import checks deferred on 2026-10-28.
+- **Host boundary.** The Host will gain Host-only `getFileInfo` (D-H3),
+  token-free `getLocatedFileInfo` observations (D-H12) and bounded name
+  resolution (D-H6), and no file-source storage (decision 17).
+- **Disclosure.** Each Slice will send one AS-REQ that KDC operators can
+  observe; the NameNode audit will record the principal's `getfileinfo` and
+  `listStatus`; Host name resolution will expose cluster host names to the
+  resolver. HD-0 and HD-6 will state all three in the owning guides.
 - **Residual risks.** An issued service ticket stays valid until it expires,
   without server-side revocation (ADR-0224). GSS authenticates the service
   identity, not the remote binary. Tokio and allocator internals are not paid
   item by item (D-H2). DNS queries cannot be canceled; the pool only bounds
   their concurrency (D-H6).
-- **Documents.** This change updates the HDFS implementation plan (C1/C2 and
-  the role checklist), the execution plan, the decision index, the product map
-  and the changelog. HD-0 updates the HDFS remote reading, Connections,
-  Reader, accounting and controlled DataNode guides and adds the status
-  prefaces. Settings stay unchanged; a later HDFS settings change uses local
-  V9 and portable V8.
+- **Documents.** This change adds status prefaces to ADR-0224 to ADR-0228
+  and updates the HDFS implementation plan (C1/C2 and the role checklist), the
+  execution plan, the decision index, the product map and the changelog. HD-0
+  updates the HDFS remote reading, Connections, Reader, accounting and
+  controlled DataNode guides. Settings stay unchanged.
 
 ## Alternatives considered
 
 - **Keep the linear plan** (all of Stage C, the Reader included, and Stage D
   before Stage E). Rejected: unrelated Reader work blocks browsing, the
-  open-ended gates never end, and WP-H2 lands at least seven PRs later.
+  open-ended gates never end, and WP-H2 waits for the whole Reader stack.
 - **Exempt the whole activation checklist.** Rejected: it contradicts
   ADR-0224.
 - **Keep the open-ended qualification wording, or add constructors without
@@ -380,6 +397,8 @@ have no decision.
   behavior users already have.
 - **Let the Host take block tokens and discard them.** Rejected: the Host
   would briefly hold a bearer authorization it never needs.
+- **Let the Host keep witnesses in `prisena-hdfs-mapped-storage`.** Rejected:
+  it brings `unsafe` mmap file-source code into the Host graph (decision 17).
 - **Hard-code Parquet for HDFS in the Host, or reuse `remote`.** Rejected: the
   first breaks the plugin architecture; the second contradicts ADR-0227. Adding
   `readerRange` to WP12d's v11 was the audit's recommendation; the coordinator
@@ -407,4 +426,5 @@ have no decision.
 - #826 qualifies restart or rolling upgrade, or the owner asks for deployment
   qualification (D-H14).
 - HDFS gains remote table Open (D-H16).
+- HD-10 cannot keep its observation within decision 17's Host boundary.
 - The owner reopens any owner-accepted record named in the status.

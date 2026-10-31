@@ -2,13 +2,14 @@
 
 - **Date:** 2026-10-31
 - **Status:** Accepted (owner delegation 2026-10-31).
-  - On 2026-10-31 the owner told the coordinator, on the
-    [Storage Browser map #912](https://github.com/prisena/prisena/issues/912),
-    to schedule all remaining work and design it as the coordinator recommends.
-    That delegation covers the deferred gates D9–D11.
-  - This record decides D11 under that delegation.
+  - On 2026-10-31 the owner wrote on the
+    [Storage Browser map #912](https://github.com/prisena/prisena/issues/912):
+    "全都排上，全都按你推荐的方式设计，有些任务可以并发去实行，直到做完".
+  - The coordinator reads this as delegating the deferred gates D9–D11 to its
+    recommendation. This record decides D11 under that delegation.
   - Native acceptance stays the owner's evidence. It is not part of this
     decision.
+  - Nothing here is implemented or natively accepted.
 - **Scope:** [WP14](../research/storage-browser-execution-plan-20261029.md).
   It covers four things:
   - remote lakehouse markers on S3, SFTP and FTPS Storage Browser Roots;
@@ -68,7 +69,9 @@
 - Without remote table Open, a probe result cannot be acted on.
 
 **Copies and Catalogs are outside the plans.**
-- The execution plan and complete design exclude file copying.
+- The execution plan and complete design exclude user-managed downloads and
+  synchronization. ADR-0242 later adds only single-file captured copies, not
+  directory or table copies.
 - The S3 contract excludes full-object staging, persistent data caches and
   catalogs.
 - `AGENTS.md` and all four table plans keep remote stores and catalogs out of
@@ -195,23 +198,24 @@
 
 ## Consequences
 
-**Users.**
+**Users, once implemented.**
 - Expanding an S3, SFTP or FTPS directory whose listing shows `_delta_log/`,
-  `metadata/`, `schema/` or `.hoodie/` gives a quiet layout hint that says
+  `metadata/`, `schema/` or `.hoodie/` will show a quiet layout hint that says
   remote table reading is unavailable.
-- Collapsed directories, partial listings and unmatched kinds show nothing.
+- Collapsed directories, partial listings and unmatched kinds will show
+  nothing.
 
 **Risks.**
-- Generic markers (`metadata`, `schema`) can produce visible false hints that
-  the user cannot resolve by opening. The wording says "layout", not "table".
+- Generic markers (`metadata`, `schema`) will be able to produce visible false
+  hints that the user cannot resolve by opening. The wording says "layout", not "table".
 - Declaring stronger, multi-component markers would cut false hints but
   would disable passive evaluation for that rule.
 
 **Unchanged behavior.**
 - Parquet files inside an S3 table root stay individually openable as files,
   as today; that does not apply the table's log.
-- SFTP and FTPS file Open follows ADR-0242's captured copy (WP12), which
-  covers single files only.
+- SFTP and FTPS file Open will follow ADR-0242's captured copy (WP12) once
+  implemented; it covers single files only.
 
 **Implementation and acceptance.**
 - Implementation changes:

@@ -1,6 +1,12 @@
 # 通用存储浏览器：超大目录的有界索引（D9 / WP13）
 
-日期：2026-10-31。状态：**设计调研与推荐，已由协调者按 owner 授权委托（2026-10-31）采纳为 [ADR-0243](../decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)**；不是已实现能力、测量结论或 native 验收。协调者采纳时另加一条 parity 规则（ADR-0243 第 2 条；[执行计划](storage-browser-execution-plan-20261029.md)第 2 节补充（二））：WP-P 测出新路径在任何来源上可达的条目少于旧路径，或者排序不如旧路径时，视为 T1 已满足，WP13-A/WP13-C 成为 WP-F 的前置候选，差距须在 WP-F 之前补齐或明确接受。代码基线为 main `6b3373ea`（参考 worktree `sb-main-ro`）。本文补充[完整设计](storage-browser-complete-design-20261029.md) §6.2–6.3 与[执行计划](storage-browser-execution-plan-20261029.md) §2 的 D9、§4 的 WP13。文中“推断”指由代码或公开资料推出、尚未实测的结论。
+日期：2026-10-31。状态：**设计调研与推荐，已由协调者按 owner 授权委托（2026-10-31）采纳为 [ADR-0243](../decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)**；不是已实现能力、测量结论或 native 验收。协调者采纳时另加一条 parity 规则（ADR-0243 第 2 条；[执行计划](storage-browser-execution-plan-20261029.md)第 2 节补充（二））：WP-P 测出新路径在任何来源上可达的条目少于旧路径，或者排序不如旧路径时，视为 T1 已满足，WP13-A/WP13-C 成为 WP-F 的前置候选，差距须在 WP-F 之前补齐或明确接受。
+
+**入库说明（2026-10-31，评审修复）**：
+- [ADR-0243](../decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md) 按阶梯分门槛：WP13-A、WP13-B 只需要 T1 与 T4（T2 指的正是它们不够，所以不适用于它们）；WP13-C 需要 T1–T4，其中 T2 指 A、B 不够；WP13-D 需要 T5、已有 WP13-C 与新 ADR。parity 例外只适用于 WP13-A、WP13-C：T1 视为满足，T4 中“WP-F 已合并”一项不再要求，其余门槛照常。下文第 5.2 节的表述按此理解。
+- 第 5.2 节判定节点中的“CP3”在 ADR-0243 中改为“WP-F 合入时”，因为 WP-H2 已移出 CP3。
+- SFTP 的可达上限按代码改正为约 20 万项（第 2.3 节），索引构建 Slice 的提议补上了批次上限（第 6.1 节第 4 条）。
+- 执行计划把 WP13-C 的三段改称 WP13-Ca（CR）、WP13-Cb（核心）、WP13-Cc（前端），以免与 HDFS 的 Stage C1/C2 混淆；本文第 6.1 节的“WP13-C1”即 WP13-Ca。代码基线为 main `6b3373ea`（参考 worktree `sb-main-ro`）。本文补充[完整设计](storage-browser-complete-design-20261029.md) §6.2–6.3 与[执行计划](storage-browser-execution-plan-20261029.md) §2 的 D9、§4 的 WP13。文中“推断”指由代码或公开资料推出、尚未实测的结论。
 
 ## 0. 结论
 
@@ -81,7 +87,7 @@ D9 要回答：超大目录超出驻留窗口时，是否、何时、在什么�
 | S3 通用桶 | 按 key 的 UTF-8 无符号字节序；token 可以跨 Slice，也支持 StartAfter（`s3/mod.rs:652–666`）。但因 2.2 第 1 条，实际约到前 20,000 个 key 就进入 `CoverageLimited(memory limit)`；用户在列举进行中快速翻页才能越过（代码推断，WP13-M 实测）。WP9 的测量把 `logical_requests` 设为 1，绕开了这一点（`s3/tests/wp9.rs:183–185`）。 | 驻留内可以回看。窗口一旦被回收，返回 `retainedOnly`，尽管协议本身支持 StartAfter（refresh 已经在用它做窗口校准，`s3/refresh.rs:9–16`）。 | 源顺序就是按名字升序；没有降序，也不能按大小或时间排序。 | 没有子串搜索。服务端 `prefix` 可以做前缀查询，但现行契约不允许把 `name_filter` 当作 provider query。 | ListObjectsV2 没有目录总数（KeyCount 只是单页）。 |
 | S3 兼容端点 | 顺序与一致性为 Unknown，只能 `ForwardOnly`（`s3/mod.rs:652–666`）；约 20,000 项后受限。 | 只限驻留。 | 无。 | 无。 | 无。 |
 | HDFS | 按 Java 有符号字节序；每目录最多 5,000 可见、每次遍历最多检查 10,000（`contract.rs:2318–2319`；`HDFS_REMOTE_READING.md:94`）。`RestartOnly`，游标不出 Slice（`hdfs/mod.rs:517–520`；`HDFS_REMOTE_READING.md:104`）。 | 5,000 项内。 | 有符号字节序：中文名排在 ASCII 之前，不是按用户语言排序。 | 无（getListing 不带过滤）。 | `remainingEntries` 是 ServerReported 的剩余数，只在 Driver 内部使用，没有进入 wire。 |
-| SFTP v3 | 按服务器顺序；`RestartOnly`（`sftp/mod.rs:470–472`）。每次遍历都是新的 SSH 连接加登录，每个 Connection 每分钟最多 4 次。约 20,000 项后受限。即使没有驻留上限，通用 Slice 也会截止：1M 项约需 10,000 次 READDIR、读入 154.5 MB（WP10a 验证记录），超过 4,096 次请求和 64 MiB，约在 40 万项处停下（推断）。 | 驻留内可以回看；之外是 `retainedOnly`，只能“从头重列”。 | 无。 | 无。 | 无。 |
+| SFTP v3 | 按服务器顺序；`RestartOnly`（`sftp/mod.rs:470–472`）。每次遍历都是新的 SSH 连接加登录，每个 Connection 每分钟最多 4 次。约 20,000 项后受限。即使没有驻留上限，通用 Slice 也会截止：1M 项约需 10,000 次 READDIR、读入 154.5 MB（WP10a 验证记录）。入库修正：最先截住的是 2,000 批的上限（`policy.rs:486`）。SFTP 的一批不跨两个 READDIR 回复（`sftp/operation.rs:10`、`:1250`），每个回复约 100 项，所以约在 20 万项处停下；4,096 次请求和 64 MiB 要到约 40 万项才会截止（推断，WP13-M 第 3 项实测）。 | 驻留内可以回看；之外是 `retainedOnly`，只能“从头重列”。 | 无。 | 无。 | 无。 |
 | FTPS（MLSD） | 同 SFTP。`begin` 只接受从头开始的整目录列举（ARCHITECTURE FTP 一节）。Pure-FTPd 默认 `-L 2000:5`，会在 2,000 项处由服务端截断，状态为 `KnownTruncated`（`spikes/storage-browser-ftp/README.md:100–102`）。 | 同 SFTP。 | 无。 | 无。 | 无。 |
 
 结论：今天能做的是浏览 1M 项目录的前 5,000 至 20,000 项。哪一段可达由来源决定：有序源是名字最小的一段，无序源是服务端最先返回的一段。回看限于这一段内；排序、搜索和总数都没有。UI 如实写明了不完整。
@@ -167,7 +173,7 @@ D9 要回答：超大目录超出驻留窗口时，是否、何时、在什么�
 
    估算（推断，原型实测）：60 字节的名字，每行约 88 B 加排列数组 12 B，1M 行约 100 MB。
 4. **构建。** 一次完整 Pass 的批次写入正在构建的代次，不进驻留窗口；驻留窗口照常显示首屏和进度（“正在索引… N 项”）。
-   - RestartOnly 来源必须在一个“索引构建 Slice”内完成。这是 D8 的增补提议：wall 300 s，entries 等于行上限，源字节 512 MiB，16,384 次请求，保留字节等于索引配额。它仍是一个有限操作；SFTP/FTPS 只登录一次，照常计入每 Binding 的获取预算。
+   - RestartOnly 来源必须在一个“索引构建 Slice”内完成。这是 D8 的增补提议：wall 300 s，entries 等于行上限，源字节 512 MiB，16,384 次请求，批次上限足以覆盖目标目录（入库补充：SFTP 的一批不跨 READDIR 回复，1M 项至少约需 10,000 批，而通用 Slice 只有 2,000 批），保留字节等于索引配额。它仍是一个有限操作；SFTP/FTPS 只登录一次，照常计入每 Binding 的获取预算。
    - S3 与 Local 沿用可转移的续列，跨多个 Slice 构建。
    - 超出时间、请求、字节、配额或行数任一上限，状态为 `Partial{reason}`：已收集的部分照常可排序、可搜索，但明确标注“只覆盖 N 项”。
 5. **配额**（提议值，原型实测后修正）：

@@ -454,7 +454,8 @@ native password or OpenSSH-key entry into the vault, explicit host-key
 confirmation with a changed key stopping connections, the Mounted Root Check
 and budgeted read-only listing. On the legacy default, saved and imported SFTP
 rows stay read-only and every SFTP mutation or command is refused
-(owner-accepted 2026-10-31, #912). SFTP Open/Preview/SQL (WP12) is deferred and
+(owner-accepted 2026-10-31, #912). SFTP Open/Preview/SQL is decided as an
+explicit captured copy ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md), WP12) but not yet implemented, and
 native acceptance is pending; [SFTP Connections](SFTP_CONNECTIONS.md) owns the
 distinction.
 
@@ -469,8 +470,9 @@ one MLSD batch of a directory) and budgeted read-only listing at most as
 complete as the server reported. FTPS follows the three SFTP rules the owner accepted on
 2026-10-31: exponential recovery, 4 connection attempts per Connection per
 minute, and read-only rows on the legacy default. System-root or private-CA
-trust, FTPS Open/Preview/SQL (WP12) and native acceptance are deferred or
-pending; [FTPS Connections](FTPS_CONNECTIONS.md) owns the distinction.
+trust is deferred; FTPS Open/Preview/SQL is decided as an explicit captured
+copy (ADR-0242, WP12) but not yet implemented; native acceptance is pending;
+[FTPS Connections](FTPS_CONNECTIONS.md) owns the distinction.
 
 The owner's direct 2026-10-28 instruction selects pure Rust client/authentication and staged application implementation under [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md). It replaces the client/MIT direction of ADR-0220 while preserving its first-cohort requirements. Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. The pure non-secret contract leaf is implemented; application HDFS access is still unimplemented and unaccepted. [The excluded Docker proof](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md) passes its normal Linux authentication/read cohort, separately from macOS/app acceptance. The later [controlled Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md) also passes actual external AS/TGS and native reads with checked imports, explicit source inventories and retained owning payments; that excluded runtime remains separate. The application workspace now selects the same immutable controlled provider for `prisena-hdfs-auth`, with an independent locked interface harness and preserved existing dependency identities. Native keytab admission now calls this leaf; Host acquisition/Worker callers and HDFS access remain disabled.
 
@@ -542,8 +544,11 @@ The following are not current product capabilities or accepted guarantees:
   Storage Browser's resident window. Decided, not yet implemented (WP13,
   [ADR-0243](decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)):
   directories stay window-only and no index is built until recorded demand
-  and the record's other triggers hold; a memory index comes before any disk
-  spill, which needs its own record.
+  and the record's other triggers hold, or until WP-P measures the new
+  browsing path reaching fewer entries, or ordering them worse, than the
+  legacy path (the parity override, which can make ordered paging or a memory
+  index a prerequisite of the default switch). A memory index comes before any
+  disk spill, which needs its own record.
 - Remote table layouts, remote table Open and Catalogs. Decided, not yet
   implemented (WP14,
   [ADR-0244](decisions/0244-hint-remote-table-layouts-and-defer-catalogs.md)):

@@ -155,7 +155,7 @@ D10 的原问题见执行计划第 51 行：“SFTP/FTP 读取 profile 与凭证
 
 | 方案 | 凭证所在 | 主要问题 | 结论 |
 | --- | --- | --- | --- |
-| A：Worker 持委托凭证（S3 式，ADR-0140） | Format Worker | 登录凭证进入有 `system-network` 的解码进程；Worker 要链接 russh 和 FTPS 客户端，需要把 Driver 代码（含测试约 2 万行）从 `prisena-core` 抽成 leaf crate；FTPS 按 range 读不可行；每个 Job 一次登录 | 否决 |
+| A：Worker 持委托凭证（S3 式，ADR-0140） | Format Worker | 登录凭证进入有 `system-network` 的解码进程；Worker 要链接 russh 和 FTPS 客户端，需要把 Driver 代码（含测试约 2 万行；入库核对：`893bc680` 上约 2.5 万行）从 `prisena-core` 抽成 leaf crate；FTPS 按 range 读不可行；每个 Job 一次登录 | 否决 |
 | B：独立 Reader 角色（HDFS 式，ADR-0228） | 单 Job Reader 进程 | 秘密跨进程交付；FTPS 数据端口由 EPSV 动态给出，Seatbelt 只能放行“控制端 IP 加任意端口”，这一点也未资格化；依赖未完成的 Reader supply、cross-role funding 和 final receipt；Host 本来就持有全部秘密，安全增益只针对“攻破 body 传输中的协议客户端”，而浏览期间同样的协议客户端仍在 Host | v1 否决；触发条件见第 12 节 |
 | C：Host 实时 range 代理（经 range channel 给 Worker） | Host | Query 期间 Host 持续中转 body；range channel 尚未接入应用；每个 Job 一次登录；跨 Job 修订较弱；违反“Host 不中转 range”的方向（ADR-0140 取代了 ADR-0136 的 host-proxied 规则） | v1 否决 |
 | **D：Host 捕获副本 → Worker 本地描述符** | **Host** | 整文件传输；本地临时存储；需要新的来源形态 | **推荐** |
@@ -188,7 +188,7 @@ D10 的原问题见执行计划第 51 行：“SFTP/FTP 读取 profile 与凭证
 
 两个 profile：`sftp-captured-copy-v1` 与 `ftps-captured-copy-v1`。共同范围：
 
-- 只在 opt-in Storage Browser 路径上（`PRISENA_STORAGE_BROWSER=1`，WP-F 之后成为默认）提供；旧路径上的 SFTP/FTPS 行保持只读，不提供 Open。
+- 只在 opt-in Storage Browser 路径上（`PRISENA_STORAGE_BROWSER=1`，WP-F 之后成为默认）提供；旧路径上的 SFTP/FTPS 行保持只读，不提供 Open。入库说明：按协调者的裁定，WP-F 切换默认路径之后，SFTP/FTPS（连同 Open Copy）在默认路径上仍不开放，或放在单独的显式开关之后，直到 WP10b、WP11b 各自的 native 验收通过（执行计划的 WP-F 卡）。
 - 目标是已激活 Root 下的**一个普通文件**；选择意图只接受 `CurrentNameBinding`（打开此位置当前的对象）。`SameObservedObject` 一律拒绝：SFTP v3 没有对象身份，FTP 的 `unique` 只在浏览用的那条控制连接内有效。
 - 只有声明了 `capturedCopy` 来源的插件可以接收副本；v1 只有 Parquet 声明。目录与表（Delta/Iceberg/Hudi/Paimon）、Open As、断点续传、跨 Window 共享副本都不在范围内。
 - 前置条件：Connection 的 host key/证书 pin 已经确认，捕获不做首次接触；文件大小可知且不超过上限；能取得修改时间。
