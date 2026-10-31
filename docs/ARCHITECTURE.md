@@ -1660,6 +1660,31 @@ partial snapshot and bounded reset; an idle-pump test proves delivery rearming
 without busy waiting. All numbers are test-environment evidence. Owner native
 B20 and Local/S3 acceptance remain separate.
 
+**WP8 Local first-window re-measurement (2026-10-31, test environment).** The
+same `wp7_migration_comparison` command ran five times per state, outside the
+sandbox with real fseventsd, on macOS 27.0.1 (26A434), arm64, debug test build.
+The WP8 WIP before this fix (`0212386d`) awaited `FSEventStreamStart` in the
+first paid prepare. Temporary timing in the isolated child measured that call
+alone at 192–955 ms, followed by the first window about 5–7 ms later. The
+coordinator's earlier run of the same command recorded 429 ms. The fix runs
+Start beside the first scan (see the WP8 subsection below):
+
+| Local 10,000 | Old first 50 rows | New first 50 rows / browse phase | New heap peak | New peak paid reservation |
+| --- | --- | --- | --- | --- |
+| WP8 WIP, Start before scan | 1.05–1.52 ms | 203.04–206.08 / 202.27–205.25 ms | 437,529–497,209 B | 56,254,476–56,284,176 B |
+| WP8, Start beside scan | 1.07–3.35 ms | 5.71–10.32 / 4.95–8.39 ms | 437,932–557,328 B | 56,254,476–56,468,144 B |
+
+Ranges are over the five runs; heap baselines were 52,423/52,420 B. New-path
+counts after the fix ranged over 168–194 directory opens, 1–2 reads, 292–584
+entries and 25–29 stat calls, with 6 volume and 0 cached type queries.
+Before, they were 182–207, 1–2, 292–584, 27–31, 6 and 0; legacy was unchanged
+at 51/51/51/9/2/51. The spread follows read-ahead before the first display.
+The post-start re-baseline runs after this first-window interval. S3 is not
+affected by this fix (new first 50 rows: 335.06–338.61 ms for 500 keys and
+335.41–342.55 ms for 5,000). Logs are
+`target/wp8-checks/first-window/comparison-{before,after}-*.log`. This is not
+native application acceptance.
+
 ### Local
 
 WP4 implements the macOS `driver/local` adapter. WP7 now installs it through
@@ -1760,9 +1785,27 @@ Changed latency is not a measurement of natural, unflushed delivery latency.
 #### WP8 Local automatic calibration (2026-10-30 candidate)
 
 `driver/local/sync.rs` installs memory-only state; the first receipt-confirmed
-paid `prepare` starts one Root/subtree watcher before the initial directory
-stream. Startup failure does not prevent first-screen progress: the activated
-Root keeps budgeted calibration. `application.rs` drains one paid single-slot
+paid `prepare` admits one Root/subtree watcher and returns to the initial
+directory stream. Admission (its scheduler payment, LocalBudget reservations and
+single-watch claim) and any stop/join of a replaced watch stay in that paid
+prepare. `FSEventStreamStart` is a synchronous fseventsd IPC: in the test
+environment it took 192–955 ms alone and up to 2.3 s under the parallel suite,
+which had delayed the first window by the same amount. It now runs beside the
+first scan, in the task that owns the original payment, handoff and real
+`finish`; the pump never blocks on it. The first scan's rows are published as
+ordinary observation evidence, but an ordinary Local view does not become
+Observed (a tracking claim) until the started stream's post-start baseline
+completes. Until then it stays CatchingUp: an internal core control flag beside
+the CR-3 reason withholds Observed, with no new wire field. When Start returns
+true, the observed subtree is dirtied with CheckpointExpired, as for a
+replacement SinceNow stream. The pump hands that Root invalidation to the core
+before releasing the flag, so only a Pass begun after it can clear the views.
+That one bounded follow-up finds changes made after the first scan but before
+Start returned, which SinceNow never reports. Startup failure, including the
+unchanged startup-deadline fence, and network volumes keep CR-3's polling
+reasons and budgeted calibration; the activated Root still makes first-screen
+progress.
+`application.rs` drains one paid single-slot
 batch per pump turn, then the core's `local_hint` routes raw component paths to
 bounded current interests (including the containing listing). This creates no
 recursive source discovery. The Root/mount/native owner fence rejects retired
@@ -1822,9 +1865,10 @@ and periodic calibration cannot mint this credit or bypass quota, identity,
 requalification or receipt-confirmation fences. Before a replacement stream
 starts, the old control is stopped, the bounded handoff is drained and its task
 is joined; original payment remains until actual exit and last retained batch
-release. Only successful FSEvents startup clears the unavailable reason. A
-replacement SinceNow stream dirties the observed subtree with CheckpointExpired
-for a fresh bounded baseline; removing the notice does not assert caught-up.
+release. Only successful FSEvents startup clears the unavailable reason. Every
+successful SinceNow start, first or replacement, dirties the observed subtree
+with CheckpointExpired for a fresh bounded baseline; removing the notice does
+not assert caught-up, and the view stays CatchingUp until that baseline ends.
 A network volume remains polling when rechecked at activation. A new selection
 still has to pass its original RootHandle/identity admission.
 
@@ -1888,8 +1932,9 @@ watch task exits; successful real stream/platform evidence is recorded separatel
 Paid reservation is a policy envelope, distinct from observed heap and actual
 OS descriptor counts. Logs are `target/wp8-checks/million-memory*.log`.
 
-The ignored application latency test uses 30 uniquely named writes after
-successful watcher startup and the receipt-confirmed initial view. It times
+The ignored application latency test uses 30 uniquely named writes after the
+receipt-confirmed view is tracked: its first rows can precede watcher startup,
+so it waits for Observed after the post-start re-baseline. It times
 write syscall through the sink's core event **before Channel delivery**, without
 a per-write test flush (the normal adapter End flush remains enabled).
 Channel/WebView rendering is excluded.
@@ -1908,9 +1953,19 @@ they are not substituted for the coordinator's real-stream result. The record
 applies to the supplied WIP tests, not a claim that the new CR-3 activation
 recovery test or full UI latency was measured. The additional ignored
 `native_wp8_activation_retries_tracking_and_clears_polling_reason` exercises
-recovery with a synthetic initial failure and a real replacement stream, and
-needs its own outside-sandbox run. Native sleep/wake, network volumes and the
-owner workflow remain in
+recovery with a synthetic initial failure and a real replacement stream; its
+first outside-sandbox run is recorded below.
+
+After the first-window fix, **this worktree's outside-sandbox run on 2026-10-31**
+(macOS 27.0.1 (26A434), arm64, debug test build) produced:
+
+| Command | Test-environment result |
+| --- | --- |
+| `cargo test -p prisena-core --locked native_wp8_ -- --ignored --nocapture --test-threads=1` | All five passed, including `native_wp8_activation_retries_tracking_and_clears_polling_reason` and the new `native_wp8_held_watcher_start_rebaselines_after_stream_start`. That test held FSEventStreamStart. The first window arrived in 6.553 ms while held, and the view stayed CatchingUp. Exactly one bounded CheckpointExpired follow-up found a file written before Start returned. Real FSEvents → core event, n=30: **p95 73.140 ms**, min 47.708 ms, max 257.137 ms (an earlier run that day: p95 63.686 ms). |
+| `cargo test -p prisena-core --locked workspace_browser::driver::local::tests::native_ -- --ignored --nocapture --test-threads=1` | Both unchanged Driver tests passed; flush_ms=0.278. That capability test still subscribes before enumerating, so its first_window_ms=585.040 includes FSEventStreamStart. |
+| `cargo test -p prisena-core --locked --lib`, three consecutive runs | 847 passed, 0 failed, 25 ignored each time. Under that parallel load, the WP7 regressions `review_registry_read_failure_keeps_rows_and_publishes_recovery` and `review_unconfirmed_receipts_do_not_starve_another_window` got first rows in 5.6–8.3 ms; this was measured with temporary, uncommitted timing. Before the fix, FSEventStreamStart took 225–2,344 ms in that suite (median about 1.3 s), and one run in four failed the 2 s window. |
+
+Native sleep/wake, network volumes and the owner workflow remain in
 [Local Acceptance](LOCAL_ACCEPTANCE.md#storage-browser-wp8-local-auto-calibration--owner-smoke-pending).
 
 ### S3

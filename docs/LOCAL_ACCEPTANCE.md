@@ -136,8 +136,10 @@ macOS/硬件、APFS 是否区分大小写、网络卷类型、build selection、
    fixture：至少 10,001 个普通文件、子目录、大小写名字、NFC/NFD 名字和
    symlink；超大目录可使用 Architecture 的百万项测试命令生成并测量。
    新进程用 `PRISENA_STORAGE_BROWSER=1 bun run dev` 启动，从原生 picker 选择
-   fixture。确认观察回执后才启动 watcher/扫描。另启 legacy 默认进程作
-   对照；legacy 的刷新和默认选择不因 WP8 改变。
+   fixture。确认观察回执后才启动 watcher/扫描。首屏不等待 FSEvents 启动：
+   首批行可先出现并显示 “Catching up…”，watcher 启动后的一次有界重新校准
+   完成后才转为普通 Observed 状态；记录首屏时间和这一转换。另启 legacy
+   默认进程作对照；legacy 的刷新和默认选择不因 WP8 改变。
 2. **外部变化与身份（B03/B22）。** 在 Finder/另一个 Terminal 增删文件、
    将 `CaseName` 改为 `casename`，将 NFC 名字经临时名字改为 NFD；分别在
    大小写敏感/不敏感 APFS 上重复。无需手动刷新应看到实际新拼写，旧名字

@@ -1,5 +1,8 @@
 //! One lazy watcher per native owner/Root; no directory timers or source reads
 //! in the application pump. The single-slot handoff preserves original owners.
+//! FSEventStreamStart runs beside the first enumeration, never before it; a
+//! Local view makes no tracking claim until the started stream's re-baseline
+//! is in the core.
 use super::*;
 use crate::workspace_browser::policy::next_id;
 use crate::workspace_browser::scheduler::{Account, Reservation, Scheduler};
@@ -23,17 +26,36 @@ pub(crate) struct LocalSync {
     receiver: Mutex<mpsc::Receiver<ChangeHintBatch>>,
     sender: mpsc::Sender<ChangeHintBatch>,
     root: Mutex<Option<DirectoryBinding>>,
-    fallback: Arc<Mutex<Option<InvalidationReason>>>,
     wake_detector: Mutex<WakeDetector>,
     scheduler: Scheduler,
     wake: Arc<Notify>,
+    /// Test seam: the next startup waits here before FSEventStreamStart.
+    #[cfg(test)]
+    startup_gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
 }
 
+/// What the installed stream can support; the core alone decides Observed.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Tracking {
+    /// No stream has started since the latest attempt began.
+    #[default]
+    Unstarted,
+    /// FSEventStreamStart returned true; its re-baseline is not in the core.
+    Started,
+    /// The core holds that Root invalidation: only a Pass begun after it can
+    /// clear the observed views, so their dirty state now gates Observed.
+    Handed,
+}
+
+/// One lock for the feed mode and its pending Root invalidation: the pump can
+/// never see a started stream without also taking its re-baseline.
 #[derive(Default)]
 struct WatchStatus {
     attempted: bool,
     activation_retry: bool,
     polling: Option<BrowserQualificationReason>,
+    tracking: Tracking,
+    fallback: Option<InvalidationReason>,
 }
 impl WatchStatus {
     fn may_start(&self) -> bool {
@@ -50,18 +72,41 @@ impl WatchStatus {
         }
         self.attempted = true;
         self.activation_retry = false;
+        self.tracking = Tracking::Unstarted;
         if !local {
             self.polling = Some(BrowserQualificationReason::LocalNetworkVolumePolling);
+            self.fallback = Some(InvalidationReason::WatchUnavailable);
         }
         local
     }
     fn completed_start(&mut self, succeeded: bool) {
         self.activation_retry = false;
-        self.polling =
-            (!succeeded).then_some(BrowserQualificationReason::LocalWatchUnavailablePolling);
+        if succeeded {
+            self.polling = None;
+            self.tracking = Tracking::Started;
+            // SinceNow replays nothing from before Start returned true, such
+            // as a change after the first scan: one bounded re-baseline.
+            self.fallback = Some(InvalidationReason::CheckpointExpired);
+        } else {
+            self.failed();
+        }
     }
     fn failed(&mut self) {
         self.polling = Some(BrowserQualificationReason::LocalWatchUnavailablePolling);
+        self.tracking = Tracking::Unstarted;
+        self.fallback = Some(InvalidationReason::WatchUnavailable);
+    }
+    /// A disclosed polling mode makes no tracking claim; otherwise a view
+    /// waits until the started stream's re-baseline is in the core.
+    fn baseline_pending(&self) -> bool {
+        self.polling.is_none() && self.tracking != Tracking::Handed
+    }
+    fn take_fallback(&mut self) -> Option<InvalidationReason> {
+        let reason = self.fallback.take()?;
+        if self.tracking == Tracking::Started {
+            self.tracking = Tracking::Handed;
+        }
+        Some(reason)
     }
 }
 
@@ -76,13 +121,17 @@ impl LocalSync {
             receiver: Mutex::new(receiver),
             sender,
             root: Mutex::new(None),
-            fallback: Arc::new(Mutex::new(None)),
             wake_detector: Mutex::new(WakeDetector::new()),
             scheduler,
             wake,
+            #[cfg(test)]
+            startup_gate: Mutex::new(None),
         }
     }
 
+    /// Paid admission in this prepare; FSEventStreamStart, the handoff and
+    /// finish run in a task that owns the original payment until real exit.
+    /// The prepare (and the first window) never waits for fseventsd.
     pub(super) async fn start(&self, driver: &LocalDriver, request: &PreparationRequest) {
         let _starting = self.startup.lock().await;
         if !self
@@ -106,19 +155,13 @@ impl LocalSync {
         let root = directory.binding().clone();
         *self.root.lock().unwrap_or_else(|p| p.into_inner()) = Some(root.clone());
         let policy = self.scheduler.policy();
-        let retrying = self
-            .status
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .attempted;
         if !self
             .status
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .begin(directory.0.handle.volume().local)
         {
-            *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) =
-                Some(InvalidationReason::WatchUnavailable);
+            // A network volume recorded its polling reason and Root fallback.
             return;
         }
         // A native activation permits one new attempt. Stop/unblock and join
@@ -150,7 +193,7 @@ impl LocalSync {
             .try_recv()
             .is_ok()
         {}
-        let result = async {
+        let admitted = (|| {
             // Proposed D8 headroom, pending owner review: three callback queue
             // copies, two paid handoff batches, one spare + bounded binding and
             // startup/cleanup work. This is a reservation, not opaque CF heap.
@@ -175,8 +218,8 @@ impl LocalSync {
             )?;
             let control = driver.new_control(OperationId(next_id()?));
             control.wake_application(self.wake.clone());
-            let subscription = driver
-                .subscribe(
+            let startup = driver
+                .admit_hints(
                     ChangeHintRequest {
                         watch: control.shared_operation(),
                         scope: ChangeHintScope::Subtree {
@@ -189,68 +232,78 @@ impl LocalSync {
                     },
                     control.clone(),
                 )
-                .await
                 .map_err(|failure| failure.failure)?;
-            *self.control.lock().unwrap_or_else(|p| p.into_inner()) = Some(control);
-            self.status
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .completed_start(true);
-            if retrying {
-                *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) =
-                    Some(InvalidationReason::CheckpointExpired);
-            }
-            let sender = self.sender.clone();
-            let wake = self.wake.clone();
-            let fallback = self.fallback.clone();
-            let status = self.status.clone();
-            let runner = tokio::spawn(async move {
-                let payment_until_finish = payment;
-                let mut subscription = subscription;
-                loop {
-                    match subscription.next().await {
-                        ChangeHintStep::Batch(mut batch) => {
-                            batch.ownership = Box::new(HandoffOwner {
-                                original: batch.ownership,
-                                _watch: payment_until_finish.clone(),
-                            });
-                            // At most one queued and one blocked paid batch.
-                            // A stalled application then overflows the bounded
-                            // callback queue into one Root invalidation.
-                            if sender.send(batch).await.is_err() {
-                                break;
-                            }
-                            wake.notify_one();
-                        }
-                        ChangeHintStep::FlushCompleted { .. } => {
-                            // Receipt only; never advance applied coverage.
-                        }
-                        ChangeHintStep::Failed(_) => {
-                            status.lock().unwrap_or_else(|p| p.into_inner()).failed();
-                            *fallback.lock().unwrap_or_else(|p| p.into_inner()) =
-                                Some(InvalidationReason::WatchUnavailable);
-                            wake.notify_one();
-                            break;
-                        }
-                        ChangeHintStep::Stopped => break,
-                    }
-                }
-                subscription.finish().await;
-                wake.notify_one();
-            });
-            *self.runner.lock().unwrap_or_else(|p| p.into_inner()) = Some(runner);
-            Ok::<_, BrowserFailure>(())
-        }
-        .await;
-        if result.is_err() {
+            Ok::<_, BrowserFailure>((payment, control, startup))
+        })();
+        let Ok((payment, control, startup)) = admitted else {
             self.status
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .completed_start(false);
-            *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) =
-                Some(InvalidationReason::WatchUnavailable);
-        }
-        self.wake.notify_one();
+            self.wake.notify_one();
+            return;
+        };
+        // Stop requests reach the starting stream: Drop or a later rebinding
+        // fences it after Start returns, before any batch is handed off.
+        *self.control.lock().unwrap_or_else(|p| p.into_inner()) = Some(control);
+        #[cfg(test)]
+        let gate = self
+            .startup_gate
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        let sender = self.sender.clone();
+        let wake = self.wake.clone();
+        let status = self.status.clone();
+        let runner = tokio::spawn(async move {
+            let payment_until_finish = payment;
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
+            let Ok(mut subscription) = startup.start().await else {
+                status
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .completed_start(false);
+                wake.notify_one();
+                return;
+            };
+            status
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .completed_start(true);
+            wake.notify_one();
+            loop {
+                match subscription.next().await {
+                    ChangeHintStep::Batch(mut batch) => {
+                        batch.ownership = Box::new(HandoffOwner {
+                            original: batch.ownership,
+                            _watch: payment_until_finish.clone(),
+                        });
+                        // At most one queued and one blocked paid batch.
+                        // A stalled application then overflows the bounded
+                        // callback queue into one Root invalidation.
+                        if sender.send(batch).await.is_err() {
+                            break;
+                        }
+                        wake.notify_one();
+                    }
+                    ChangeHintStep::FlushCompleted { .. } => {
+                        // Receipt only; never advance applied coverage.
+                    }
+                    ChangeHintStep::Failed(_) => {
+                        status.lock().unwrap_or_else(|p| p.into_inner()).failed();
+                        wake.notify_one();
+                        break;
+                    }
+                    ChangeHintStep::Stopped => break,
+                }
+            }
+            subscription.finish().await;
+            wake.notify_one();
+        });
+        *self.runner.lock().unwrap_or_else(|p| p.into_inner()) = Some(runner);
     }
 
     pub fn polling_reason(&self) -> Option<BrowserQualificationReason> {
@@ -258,6 +311,14 @@ impl LocalSync {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .polling
+    }
+
+    /// CR-3's polling reason, and whether an ordinary view must still withhold
+    /// a tracking claim. Read after `fallback_hint`: a started stream reports
+    /// tracking only once its re-baseline invalidation is already in the core.
+    pub fn tracking(&self) -> (Option<BrowserQualificationReason>, bool) {
+        let status = self.status.lock().unwrap_or_else(|p| p.into_inner());
+        (status.polling, status.baseline_pending())
     }
 
     /// Native accepted activation only; passive observations and calibration
@@ -285,11 +346,9 @@ impl LocalSync {
             if runner.as_ref().is_some_and(|runner| runner.is_finished()) {
                 let mut status = self.status.lock().unwrap_or_else(|p| p.into_inner());
                 if status.polling.is_none() {
-                    // A stopped/panicked subscription is not a live feed.
-                    // Holding the runner lock excludes a replacement attempt.
+                    // A stopped/panicked startup or subscription is not a live
+                    // feed. Holding the runner lock excludes a replacement attempt.
                     status.failed();
-                    *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) =
-                        Some(InvalidationReason::WatchUnavailable);
                 }
             }
         }
@@ -299,11 +358,29 @@ impl LocalSync {
             .unwrap_or_else(|p| p.into_inner())
             .woke()
         {
-            if let Some(control) = &*self.control.lock().unwrap_or_else(|p| p.into_inner()) {
-                control.invalidate(InvalidationReason::Wake);
-            } else {
-                *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) =
-                    Some(InvalidationReason::Wake);
+            // A started stream coalesces Wake in its own queue. A starting,
+            // failed or stopped one cannot, so the Root marker goes to the core.
+            let started = self
+                .status
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .tracking
+                != Tracking::Unstarted;
+            let queued = started
+                && self
+                    .control
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .as_ref()
+                    .is_some_and(|control| {
+                        control.invalidate(InvalidationReason::Wake);
+                        true
+                    });
+            if !queued {
+                self.status
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .fallback = Some(InvalidationReason::Wake);
             }
         }
         self.receiver
@@ -313,20 +390,23 @@ impl LocalSync {
             .ok()
     }
 
+    /// One Root invalidation for the core; taking a started stream's marker
+    /// is what lets `tracking` stop withholding the tracking claim.
     pub fn fallback_hint(&self) -> Option<SubtreeHint> {
         let root = self
             .root
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clone()?;
+        let relative_path = HintPath::new(Vec::new(), self.bounds()).ok()?;
         let reason = self
-            .fallback
+            .status
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .take()?;
+            .take_fallback()?;
         Some(SubtreeHint {
             root,
-            relative_path: HintPath::new(Vec::new(), self.bounds()).ok()?,
+            relative_path,
             extent: HintInvalidationExtent::ObservedSubtree,
             reason,
             checkpoint: SourceCheckpoint::None,
@@ -340,13 +420,21 @@ impl LocalSync {
             let _ = control.request_flush(FlushId(id));
         }
     }
+    /// A started, still running stream; a stored control alone may be starting.
     #[cfg(test)]
     pub fn watching(&self) -> bool {
-        self.control
+        let tracking = self
+            .status
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .as_ref()
-            .is_some_and(watch::LocalHintControl::running)
+            .tracking;
+        tracking != Tracking::Unstarted
+            && self
+                .control
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .as_ref()
+                .is_some_and(watch::LocalHintControl::running)
     }
     /// Synthetic paid source packets enter the production one-slot handoff;
     /// the application still has to drain, route, reconcile and deliver them.
@@ -385,6 +473,14 @@ impl LocalSync {
         assert!(self.sender.send(batch).await.is_ok());
         self.wake.notify_one();
     }
+    /// Holds the next FSEventStreamStart until the sender fires or drops,
+    /// modelling a slow fseventsd IPC under load.
+    #[cfg(test)]
+    pub fn test_hold_startup(&self) -> tokio::sync::oneshot::Sender<()> {
+        let (release, gate) = tokio::sync::oneshot::channel();
+        *self.startup_gate.lock().unwrap_or_else(|p| p.into_inner()) = Some(gate);
+        release
+    }
     #[cfg(test)]
     pub fn test_polling(&self, reason: BrowserQualificationReason) {
         let mut status = self.status.lock().unwrap_or_else(|p| p.into_inner());
@@ -399,6 +495,8 @@ impl LocalSync {
             assert!(status.begin(true));
             status.completed_start(false);
         }
+        // A synthetic mode, not a source event: no Root marker for the core.
+        status.fallback = None;
     }
 }
 
@@ -527,6 +625,70 @@ mod tests {
         assert_eq!(
             status.polling,
             Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+        );
+    }
+
+    #[test]
+    fn fake_started_stream_withholds_tracking_until_its_rebaseline_is_handed() {
+        let mut status = WatchStatus::default();
+        assert!(
+            status.baseline_pending(),
+            "nothing tracks before an attempt"
+        );
+        assert!(status.begin(true));
+        assert!(status.baseline_pending() && status.take_fallback().is_none());
+        status.completed_start(true);
+        assert!(
+            status.baseline_pending(),
+            "started, but not yet in the core"
+        );
+        assert_eq!(
+            status.take_fallback(),
+            Some(InvalidationReason::CheckpointExpired)
+        );
+        assert!(!status.baseline_pending());
+        // Runtime loss discloses polling and dirties the Root for calibration.
+        status.failed();
+        assert!(!status.baseline_pending());
+        assert_eq!(
+            status.take_fallback(),
+            Some(InvalidationReason::WatchUnavailable)
+        );
+        // A retry keeps the disclosed reason until it succeeds, then waits for
+        // its own SinceNow re-baseline before tracking is claimed again.
+        status.activate();
+        assert!(status.begin(true));
+        assert_eq!(
+            status.polling,
+            Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+        );
+        assert!(!status.baseline_pending());
+        status.completed_start(true);
+        assert!(status.baseline_pending());
+        assert_eq!(
+            status.take_fallback(),
+            Some(InvalidationReason::CheckpointExpired)
+        );
+        assert!(!status.baseline_pending());
+    }
+
+    #[test]
+    fn fake_cr3_failed_or_network_start_hands_the_core_one_root_fallback() {
+        let mut failed = WatchStatus::default();
+        assert!(failed.begin(true));
+        failed.completed_start(false);
+        assert!(!failed.baseline_pending());
+        assert_eq!(
+            failed.take_fallback(),
+            Some(InvalidationReason::WatchUnavailable)
+        );
+        assert_eq!(failed.take_fallback(), None);
+        let mut network = WatchStatus::default();
+        assert!(!network.begin(false));
+        assert!(!network.baseline_pending());
+        assert_eq!(
+            network.take_fallback(),
+            Some(InvalidationReason::WatchUnavailable)
         );
     }
 

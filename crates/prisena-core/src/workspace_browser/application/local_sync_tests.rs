@@ -29,6 +29,8 @@ struct Feed {
     dirty_sequence: u64,
     complete_reason: Option<Option<BrowserQualificationReason>>,
     standalone_reason: Option<Option<BrowserQualificationReason>>,
+    /// Every delivered status, in order: freshness and navigation reason.
+    history: Vec<(BrowserFreshnessState, Option<BrowserQualificationReason>)>,
 }
 struct Harness {
     browser: Arc<ApplicationBrowser>,
@@ -89,15 +91,21 @@ impl Harness {
                     snapshot: BrowserSnapshot::Complete { .. }
                 } | BrowserEventBody::Patch { .. }
             );
-            let dirty_delivery = match &event.body {
+            let delivered = match &event.body {
                 BrowserEventBody::Snapshot {
                     snapshot: BrowserSnapshot::Complete { window },
                 } => Some(&window.status),
                 BrowserEventBody::Patch { patch } => Some(&patch.status),
                 BrowserEventBody::Status { status } => Some(&status.state),
                 _ => None,
+            };
+            if let Some(status) = delivered {
+                feed.history.push((
+                    status.freshness.state.clone(),
+                    status.navigation.qualification.reason,
+                ));
             }
-            .is_some_and(|s| {
+            let dirty_delivery = delivered.is_some_and(|s| {
                 matches!(
                     s.freshness.state,
                     BrowserFreshnessState::CatchingUp | BrowserFreshnessState::Stale
@@ -225,6 +233,37 @@ impl Harness {
         })
         .await
         .expect("new delivery through the application pump");
+    }
+    /// One explicit pump turn, then the lease's latest Pass (appended to
+    /// `passes` when new), whether it is still running, dirty count and gap.
+    fn turn(
+        &self,
+        view: &BrowserViewRef,
+        passes: &mut Vec<PassId>,
+    ) -> (bool, usize, Option<InvalidationReason>) {
+        self.browser.pump();
+        let view = self
+            .feed
+            .lock()
+            .unwrap()
+            .view
+            .clone()
+            .unwrap_or_else(|| view.clone());
+        let state = self.browser.state.lock().unwrap();
+        let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
+            panic!("local")
+        };
+        let (_, reconcile, _) = browser.view(&self.document.0, &view).unwrap();
+        if let Some(pass) = reconcile.enumeration
+            && passes.last() != Some(&pass)
+        {
+            passes.push(pass);
+        }
+        (
+            reconcile.pass.is_some(),
+            reconcile.dirty_count(),
+            reconcile.feed_gap,
+        )
     }
     async fn wait(&self, predicate: impl Fn(&Feed) -> bool) {
         tokio::time::timeout(Duration::from_secs(20), async {
@@ -522,6 +561,8 @@ async fn native_wp8_fsevents_adapter_latency() {
     );
     h.browser.confirm_receipt(&h.document, &view).unwrap();
     h.wait(|f| !f.entries.is_empty()).await;
+    // Rows no longer wait for FSEventStreamStart: measure from the tracked view.
+    wait_tracked(&h).await;
     {
         let state = h.browser.state.lock().unwrap();
         let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
@@ -667,6 +708,9 @@ async fn local_b31_idle_continuation_pays_beyond_watchers_until_last_owner() {
     )
     .await;
     let view = h.observe(false);
+    // FSEventStreamStart runs beside the scan; holding it keeps the admitted
+    // watch's reservation constant across the measurement, whatever its outcome.
+    let release = local_sync(&h).test_hold_startup();
     let scheduler = h.browser.runtime.scheduler.clone();
     // Always include an eight-FD watcher-like baseline, even when fseventsd
     // cannot start in a sandbox. A real watch's additional reservation, if
@@ -753,6 +797,7 @@ async fn local_b31_idle_continuation_pays_beyond_watchers_until_last_owner() {
         "no-stream counterexample must fail the new FD assertion"
     );
     drop(watcher_floor);
+    drop(release);
     h.browser.remove_root("root-test");
     tokio::time::timeout(Duration::from_secs(5), async {
         while scheduler.usage().file_descriptors > 0 {
@@ -772,7 +817,7 @@ async fn spelling_refresh(real_feed: bool) {
     h.start(false);
     h.wait(|f| f.entries.len() == 2).await;
     if real_feed {
-        assert_watching(&h);
+        wait_tracked(&h).await;
     }
     std::fs::rename(
         directory.path().join("CaseName"),
@@ -812,6 +857,19 @@ fn assert_watching(h: &Harness) {
         browser.driver().driver.sync().unwrap().watching(),
         "real FSEvents unavailable in this environment"
     );
+}
+
+/// The first rows may precede FSEventStreamStart. Observed without a polling
+/// reason follows only that stream's completed post-start re-baseline.
+async fn wait_tracked(h: &Harness) {
+    h.wait(|f| {
+        f.status.as_ref().is_some_and(|s| {
+            s.freshness.state == BrowserFreshnessState::Observed
+                && s.navigation.qualification.reason.is_none()
+        })
+    })
+    .await;
+    assert_watching(h);
 }
 
 fn local_sync(h: &Harness) -> Arc<super::super::driver::local::LocalSync> {
@@ -892,6 +950,9 @@ async fn native_wp8_activation_retries_tracking_and_clears_polling_reason() {
     let h = Harness::new(directory.path()).await;
     h.start(false);
     h.wait(|f| !f.entries.is_empty()).await;
+    // Let the initial startup finish before replacing it with a synthetic
+    // failure; a late real start would otherwise clear that reason.
+    wait_tracked(&h).await;
     let sync = local_sync(&h);
     sync.test_polling(BrowserQualificationReason::LocalWatchUnavailablePolling);
     h.browser.wake.notify_one();
@@ -919,6 +980,211 @@ async fn native_wp8_activation_retries_tracking_and_clears_polling_reason() {
     assert_watching(&h);
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum HeldStart {
+    /// Real fseventsd when reachable, otherwise the CR-3 fallback.
+    EitherOutcome,
+    /// Requires a real stream: the SinceNow re-baseline restores tracking.
+    Tracking,
+    /// Released after the first prepare's real startup deadline (1 s wall).
+    PastDeadline,
+}
+
+/// FSEventStreamStart is a synchronous fseventsd IPC (0.2–2.3 s under the
+/// parallel suite). Hold it: the first window must still arrive, without a
+/// tracking claim, and one bounded post-start calibration must find a change
+/// made after the first scan but before the SinceNow stream existed.
+async fn held_watcher_start(expect: HeldStart) {
+    let directory = fixture();
+    for n in 0..3 {
+        std::fs::write(directory.path().join(format!("before-{n}")), b"").unwrap();
+    }
+    // Keep periodic calibration out of the counted interval: only the
+    // post-start follow-up may begin another Pass.
+    let mut proposal = BrowserPolicy::proposed_v1(PolicyEpoch(1));
+    if let PolicyValue::Decided(limits) = &mut proposal.calibration {
+        limits.visible_interval = Duration::from_secs(600);
+    }
+    let wall = Duration::from_secs(1);
+    if expect == HeldStart::PastDeadline
+        && let PolicyValue::Decided(limits) = &mut proposal.slice
+    {
+        limits.wall = wall;
+    }
+    let policy = Policy::resolve(&proposal).unwrap();
+    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+    let h = Harness::using(
+        directory.path(),
+        ApplicationBrowser::with_runtime(Arc::new(Runtime {
+            scheduler: Scheduler::new(policy, clock.now()),
+            clock,
+        }))
+        .unwrap(),
+    )
+    .await;
+    let sync = local_sync(&h);
+    let release = sync.test_hold_startup();
+    let view = h.observe(false);
+    let started = Instant::now();
+    let mut passes = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let (running, _, _) = h.turn(&view, &mut passes);
+            if !running
+                && h.feed.lock().unwrap().status.as_ref().is_some_and(|s| {
+                    s.coverage.observed_entries == 3
+                        && matches!(
+                            s.coverage.traversal,
+                            BrowserTraversal::CompletedTraversal { .. }
+                        )
+                })
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("first window and End while FSEventStreamStart is held");
+    let first_window_ms = started.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(passes.len(), 1);
+    assert!(!sync.watching() && sync.polling_reason().is_none());
+    {
+        let feed = h.feed.lock().unwrap();
+        assert_eq!(feed.entries.len(), 3);
+        let status = feed.status.as_ref().unwrap();
+        assert_eq!(
+            status.freshness.state,
+            BrowserFreshnessState::CatchingUp,
+            "rows are observation evidence, not a tracked view"
+        );
+        assert_eq!(status.navigation.qualification.reason, None);
+    }
+    // After the first scan, before Start returns true: SinceNow never reports it.
+    std::fs::write(directory.path().join("between"), b"x").unwrap();
+    let held = Instant::now();
+    while held.elapsed() < Duration::from_millis(300)
+        || (expect == HeldStart::PastDeadline && started.elapsed() < wall + wall / 4)
+    {
+        h.turn(&view, &mut passes);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let held_history = {
+        let feed = h.feed.lock().unwrap();
+        assert_eq!(passes.len(), 1, "no follow-up while the watcher starts");
+        assert!(feed.entries.iter().all(|e| e.name.display != "between"));
+        assert_eq!(
+            feed.status.as_ref().unwrap().freshness.state,
+            BrowserFreshnessState::CatchingUp
+        );
+        feed.history.len()
+    };
+    release.send(()).unwrap();
+    let mut gaps = Vec::new();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let (running, dirty, gap) = h.turn(&view, &mut passes);
+            if let Some(gap) = gap
+                && gaps.last() != Some(&gap)
+            {
+                gaps.push(gap);
+            }
+            let (observed, reason, found) = {
+                let feed = h.feed.lock().unwrap();
+                let status = feed.status.as_ref().unwrap();
+                (
+                    status.freshness.state == BrowserFreshnessState::Observed,
+                    status.navigation.qualification.reason,
+                    feed.entries.iter().any(|e| e.name.display == "between"),
+                )
+            };
+            if observed && reason.is_none() {
+                // A tracking claim needs a started stream and a completed Pass
+                // that began after that stream's re-baseline invalidation.
+                assert!(sync.watching(), "tracking claimed without a stream");
+                assert!(
+                    passes.len() > 1 && !running && dirty == 0,
+                    "tracking claimed before the post-start baseline: {passes:?}"
+                );
+            }
+            if observed
+                && !running
+                && dirty == 0
+                && (sync.watching() || sync.polling_reason().is_some())
+                && found
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("one bounded post-start calibration observes the write");
+    assert_eq!(passes.len(), 2, "exactly one bounded follow-up: {passes:?}");
+    let feed = h.feed.lock().unwrap();
+    assert!(
+        feed.history[..held_history]
+            .iter()
+            .all(|(state, reason)| *state != BrowserFreshnessState::Observed || reason.is_some()),
+        "no tracking claim before startup: {:?}",
+        feed.history
+    );
+    let reason = feed
+        .status
+        .as_ref()
+        .unwrap()
+        .navigation
+        .qualification
+        .reason;
+    drop(feed);
+    match expect {
+        HeldStart::EitherOutcome => assert!(matches!(
+            reason,
+            None | Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+        )),
+        HeldStart::Tracking => {
+            assert_watching(&h);
+            assert_eq!(reason, None);
+            assert!(
+                gaps.contains(&InvalidationReason::CheckpointExpired),
+                "SinceNow re-baseline: {gaps:?}"
+            );
+        }
+        HeldStart::PastDeadline => {
+            // The original startup fence still fails late, unchanged CR-3.
+            assert!(!sync.watching());
+            assert_eq!(
+                reason,
+                Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+            );
+            assert!(
+                gaps.contains(&InvalidationReason::WatchUnavailable),
+                "{gaps:?}"
+            );
+        }
+    }
+    println!(
+        "WP8 held FSEventStreamStart: first_window_ms={first_window_ms:.3} while held; passes={} gaps={gaps:?} reason={reason:?}",
+        passes.len()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_wp8_held_watcher_start_does_not_delay_first_window() {
+    held_watcher_start(HeldStart::EitherOutcome).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_wp8_held_start_past_deadline_keeps_cr3_polling() {
+    held_watcher_start(HeldStart::PastDeadline).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real FSEvents startup after a held first window; platform evidence"]
+async fn native_wp8_held_watcher_start_rebaselines_after_stream_start() {
+    held_watcher_start(HeldStart::Tracking).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fake_changed_hint_b22_reconciles_actual_case_and_normalization_spelling() {
     spelling_refresh(false).await;
@@ -940,7 +1206,7 @@ async fn native_wp8_root_changed_refuses_replacement() {
     let h = Harness::new(&root).await;
     h.start(false);
     h.wait(|f| !f.entries.is_empty()).await;
-    assert_watching(&h);
+    wait_tracked(&h).await;
     std::fs::rename(&root, directory.path().join("moved")).unwrap();
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("item"), b"replacement").unwrap();

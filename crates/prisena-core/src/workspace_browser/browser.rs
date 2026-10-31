@@ -37,6 +37,9 @@ struct Root {
     state: BrowserRootState,
     _payment: Reservation,
     local_polling_reason: Option<BrowserQualificationReason>,
+    /// The installed Local watch has not yet handed this core its post-start
+    /// re-baseline, so an ordinary Local view must not claim it is tracked.
+    local_baseline_pending: bool,
 }
 struct Owner {
     native: NativeOwner,
@@ -176,10 +179,16 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         std::mem::take(&mut self.hint_flush_pending)
     }
     /// CR-3's current Local tracking mode is control state, not row evidence.
-    /// The installed Local adapter supplies it before each bounded pump turn.
-    pub fn set_local_polling_reason(&mut self, reason: Option<BrowserQualificationReason>) {
+    /// The installed Local adapter supplies it before each bounded pump turn,
+    /// after handing over any Root invalidation from that watch.
+    pub fn set_local_tracking(
+        &mut self,
+        reason: Option<BrowserQualificationReason>,
+        baseline_pending: bool,
+    ) {
         for root in &mut self.roots {
             root.local_polling_reason = reason;
+            root.local_baseline_pending = baseline_pending;
         }
     }
 
@@ -376,6 +385,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             state,
             _payment: payment,
             local_polling_reason: None,
+            local_baseline_pending: false,
         });
         Ok(())
     }
@@ -1121,6 +1131,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         });
         let root = registered_root.map_or(BrowserRootState::Released, |r| r.state.clone());
         let mut qualification = lease.traits.enumeration.qualification.clone();
+        let mut untracked = false;
         if lease.traits.endpoint == EndpointKind::LocalVolume {
             // Keep an observed network volume's reason, including mount
             // crossings. Otherwise disclose the installed Root watch's mode.
@@ -1133,6 +1144,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 qualification.server = BrowserQualificationState::Unknown;
                 qualification.application = BrowserQualificationState::NotQualified;
             }
+            // The first scan does not wait for FSEventStreamStart. Its rows are
+            // observations; Observed waits for the watch's post-start baseline.
+            untracked = qualification.reason.is_none()
+                && registered_root.is_some_and(|r| r.local_baseline_pending);
         }
         let freshness = if let Some(error) = &lease.pause {
             BrowserFreshnessState::Paused {
@@ -1149,7 +1164,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 BrowserFreshnessState::Stale
             }
         } else if lease.reconcile.applied.is_some() {
-            BrowserFreshnessState::Observed
+            if untracked {
+                BrowserFreshnessState::CatchingUp
+            } else {
+                BrowserFreshnessState::Observed
+            }
         } else {
             BrowserFreshnessState::Unobserved
         };
@@ -1397,6 +1416,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             registration,
             _payment: payment,
             local_polling_reason: None,
+            local_baseline_pending: false,
             state: if was_active {
                 BrowserRootState::Rebinding {
                     phase: BrowserRebindingPhase::AwaitingActivation,

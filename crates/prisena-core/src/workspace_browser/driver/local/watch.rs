@@ -576,6 +576,34 @@ impl ChangeHintSource for LocalDriver {
         request: ChangeHintRequest,
         control: LocalHintControl,
     ) -> PreparationResult<LocalHintSubscription> {
+        self.admit_hints(request, control)?.start().await
+    }
+}
+
+/// An admitted watch: every Driver check, LocalBudget reservation and the
+/// single-watch claim are already paid. It owns everything Stream::start
+/// needs, so the blocking fseventsd IPC can run beside the first enumeration.
+pub(crate) struct LocalHintStartup {
+    context: CallbackContext,
+    directory: Arc<BoundDirectory>,
+    payment: Arc<Payment>,
+    active: ActiveWatch,
+    latency: std::time::Duration,
+    clock: Arc<dyn BrowserClock>,
+    budget: Arc<LocalBudget>,
+    control: LocalHintControl,
+    request: ChangeHintRequest,
+    incarnation: u64,
+}
+
+impl LocalDriver {
+    /// Synchronous admission under the caller's paid prepare: `subscribe` is
+    /// exactly this followed by [`LocalHintStartup::start`].
+    pub(super) fn admit_hints(
+        &self,
+        request: ChangeHintRequest,
+        control: LocalHintControl,
+    ) -> PreparationResult<LocalHintStartup> {
         let attempt = (|| {
             control.shared.stop.check()?;
             let (binding, bounds) = match &request.scope {
@@ -680,14 +708,43 @@ impl ChangeHintSource for LocalDriver {
                 ));
             }
         };
-        let context = CallbackContext {
-            shared: Arc::clone(&control.shared),
-            root,
-            bounds,
-        };
+        Ok(LocalHintStartup {
+            context: CallbackContext {
+                shared: Arc::clone(&control.shared),
+                root,
+                bounds,
+            },
+            directory,
+            payment,
+            active,
+            latency: self.limits.watch_latency,
+            clock: Arc::clone(&self.clock),
+            budget: Arc::clone(&self.budget),
+            control,
+            request,
+            incarnation,
+        })
+    }
+}
+
+impl LocalHintStartup {
+    /// FSEventStreamStart on a blocking worker, then the same stop and
+    /// startup-deadline fences; every refusal clears the funded queue.
+    pub(super) async fn start(self) -> PreparationResult<LocalHintSubscription> {
+        let Self {
+            context,
+            directory,
+            payment,
+            active,
+            latency,
+            clock,
+            budget,
+            control,
+            request,
+            incarnation,
+        } = self;
         let stream_payment = Arc::clone(&payment);
         let checked = Arc::clone(&directory);
-        let latency = self.limits.watch_latency;
         let stream_result = tokio::task::spawn_blocking(move || {
             checked.validate()?;
             let stream = Stream::start(context, stream_payment, active, latency)?;
@@ -705,7 +762,7 @@ impl ChangeHintSource for LocalDriver {
             }
         };
         if let Err(error) = control.shared.stop.check().and_then(|()| {
-            if self.clock.now() >= request.startup_deadline {
+            if clock.now() >= request.startup_deadline {
                 Err(fail(BrowserErrorCode::OperationExpired))
             } else {
                 Ok(())
@@ -721,7 +778,7 @@ impl ChangeHintSource for LocalDriver {
             request,
             incarnation,
             directory,
-            budget: Arc::clone(&self.budget),
+            budget,
             payment,
             pending_completion: None,
         })

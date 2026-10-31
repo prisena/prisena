@@ -1152,7 +1152,10 @@ impl ApplicationBrowser {
                         if let Some(hint) = sync.fallback_hint() {
                             let _ = browser.local_hint(&hint, sync.bounds());
                         }
-                        browser.set_local_polling_reason(sync.polling_reason());
+                        // After the hand-off: a started watch stops withholding
+                        // tracking only once its re-baseline is in this core.
+                        let (reason, baseline_pending) = sync.tracking();
+                        browser.set_local_tracking(reason, baseline_pending);
                     }
                     let _ = with_engine!(engine, browser, browser.poll());
                     if let Engine::Local(browser) = engine

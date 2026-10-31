@@ -371,7 +371,8 @@ impl LocalDriver {
     }
 
     /// Memory-only installation. Receipt confirmation still precedes watcher
-    /// startup, which occurs in the first paid prepare before enumeration.
+    /// startup, which the first paid prepare admits and then runs beside the
+    /// initial enumeration rather than before it.
     pub fn enable_sync(
         &mut self,
         scheduler: crate::workspace_browser::scheduler::Scheduler,
