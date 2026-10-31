@@ -70,6 +70,7 @@ import {
   replaceBrowserConnectionRegistry,
   browserSftpHostKeyClear,
   browserSftpHostKeyConfirmation,
+  browserSftpConnectionCheck,
   browserSftpMountedRoot,
   browserSftpMountedRootCheck,
 } from "./browserFixtures";
@@ -316,6 +317,12 @@ export const inspectorApi = {
       );
       if (!connection || connection.connectionRevision !== request.connectionRevision) {
         throw new Error("Connection Revision is stale");
+      }
+      if (browserSftpConnectionCheck(request.connectionId)) {
+        return mockDelay({
+          requestId: request.requestId,
+          outcome: { availability: "ready", proof: "localConstructionOnly" },
+        }, 160);
       }
       browserS3Access(request.connectionId, request.connectionRevision);
       return mockDelay({

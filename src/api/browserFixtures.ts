@@ -150,14 +150,19 @@ export function browserS3Access(connectionId: string, revision?: string) {
   if (!connection || (revision !== undefined && connection.connectionRevision !== revision)) {
     throw new Error("Connection Revision is stale");
   }
-  if (connection.access.protocol !== "s3") throw new Error("HDFS operations are not implemented");
+  if (connection.access.protocol !== "s3") throw new Error(notS3(connection.access.protocol));
   return connection.access.config;
+}
+
+/** An S3-only command's refusal of another protocol, worded as natively. */
+function notS3(protocol: "hdfs" | "sftp"): string {
+  return protocol === "sftp" ? "unsupportedConnectionProtocol" : "HDFS operations are not implemented";
 }
 
 export function browserS3MountedScope(mountId: string, revision?: string) {
   const root = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === mountId);
   if (!root) throw new Error("Mounted Root is unknown");
-  if (root.root.protocol !== "s3") throw new Error("HDFS operations are not implemented");
+  if (root.root.protocol !== "s3") throw new Error(notS3(root.root.protocol));
   browserS3Access(root.connectionId, revision);
   return root.root.config;
 }
@@ -621,6 +626,18 @@ export function browserSftpHostKeyClear(request: SftpHostKeyClearRequest): void 
 }
 
 /**
+ * Whether a Connection Check is the preview's local-only SFTP check (WP10b):
+ * as natively, it reads nothing remote and is refused without the opt-in
+ * path. `false` for another protocol.
+ */
+export function browserSftpConnectionCheck(connectionId: string): boolean {
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === connectionId);
+  if (!connection || connection.access.protocol !== "sftp") return false;
+  if (!storageBrowserPreview()) throw new Error("unsupportedConnectionProtocol");
+  return true;
+}
+
+/**
  * An SFTP Mount opened in the Browser Mock: in the Storage Browser preview,
  * a remote-directory Root the preview lists (files never open from it, as
  * natively); elsewhere refused as natively without the opt-in path.
@@ -636,7 +653,9 @@ export function browserSftpMountedRoot(mountId: string): WorkspaceRoot | null {
   const { host, port, username } = connection.access.config;
   return {
     kind: "remoteDirectory",
-    rootId: `mock-sftp-root-${mountId}`,
+    // A Browser reference, as a native Root id is: the preview's Storage
+    // Browser lists it, as the opt-in path does natively.
+    rootId: `mock-sftp-root-${mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`,
     displayName: mounted.displayName,
     displayPath: `sftp://${username}@${host.includes(":") ? `[${host}]` : host}:${port}${mounted.root.config.absolutePath}`,
     remote: {
