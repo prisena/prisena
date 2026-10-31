@@ -17,8 +17,10 @@ use std::str::FromStr;
 
 /// The Driver's host bound (`credential::MAX_HOST`): a DNS name or literal.
 pub const MAX_SFTP_HOST_BYTES: usize = 253;
-/// The Driver's user bound (`credential::MAX_USERNAME`).
-pub const MAX_SFTP_USERNAME_BYTES: usize = 256;
+/// A user name's bound (WP10b review). Within the Driver's own 256-byte
+/// bound; covers POSIX account names (useradd's default limit is 32) and the
+/// `user@domain` and `DOMAIN\user` forms of directory-service accounts.
+pub const MAX_SFTP_USERNAME_BYTES: usize = 128;
 /// The Driver's prototype locator bound (`ProtocolLimits::max_path`).
 pub const MAX_SFTP_PATH_BYTES: usize = 4096;
 /// The proposed Browser locator depth (`BrowserPolicy` locators).
@@ -61,20 +63,88 @@ impl std::fmt::Display for SftpSettingsError {
     }
 }
 
-/// ASCII letters, digits, `.`, `-`, `_` and `:` (IPv6 literals without
-/// brackets), as the Driver admits; no scheme, user, port or path.
+/// A DNS name or IPv4 literal of ASCII letters, digits, `.`, `-` and `_`,
+/// or an IPv6 literal without brackets or zone (`fd00::1`): a host holding
+/// `:` must parse as one, so `name:port` is refused. No scheme, user, port
+/// or path; the Driver admits every value this accepts.
 pub fn valid_sftp_host(host: &str) -> bool {
-    !host.is_empty()
-        && host.len() <= MAX_SFTP_HOST_BYTES
-        && host
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b':'))
+    if host.is_empty() || host.len() > MAX_SFTP_HOST_BYTES {
+        return false;
+    }
+    if host.contains(':') {
+        return std::net::Ipv6Addr::from_str(host).is_ok();
+    }
+    host.bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
-fn valid_username(username: &str) -> bool {
+/// An SSH user name: 1–128 ASCII letters, digits and `.`, `_`, `-`, `@`, `\`,
+/// not starting with `-`. Basis: the POSIX portable character set of account
+/// names (`[A-Za-z0-9._-]`), plus `@` and `\` for the `user@domain` and
+/// `DOMAIN\user` forms OpenSSH (including OpenSSH for Windows) and managed
+/// SFTP services accept. RFC 4252 allows any UTF-8, but no character outside
+/// this set can reorder, hide or break the native sheet that names the user.
+pub fn valid_sftp_username(username: &str) -> bool {
     !username.is_empty()
         && username.len() <= MAX_SFTP_USERNAME_BYTES
-        && !username.chars().any(char::is_control)
+        && !username.starts_with('-')
+        && username.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'@' | b'\\')
+        })
+}
+
+/// Characters a native AppKit sheet could lay out as a new line, a reordered
+/// run or invisible text: Unicode general categories Cc (C0, DEL and C1,
+/// including U+0085), Zl and Zp (U+2028, U+2029) and Cf (bidi controls such as
+/// U+200E/U+200F, U+202A–U+202E and U+2066–U+2069, joiners, invisible
+/// operators, tags; the Unicode 15 table).
+pub fn is_unsafe_display_character(character: char) -> bool {
+    character.is_control()
+        || matches!(character, '\u{2028}' | '\u{2029}')
+        || matches!(character as u32,
+            0x00AD
+                | 0x0600..=0x0605
+                | 0x061C
+                | 0x06DD
+                | 0x070F
+                | 0x0890..=0x0891
+                | 0x08E2
+                | 0x180E
+                | 0x200B..=0x200F
+                | 0x202A..=0x202E
+                | 0x2060..=0x2064
+                | 0x2066..=0x206F
+                | 0xFEFF
+                | 0xFFF9..=0xFFFB
+                | 0x110BD
+                | 0x110CD
+                | 0x13430..=0x1343F
+                | 0x1BCA0..=0x1BCA3
+                | 0x1D173..=0x1D17A
+                | 0xE0001
+                | 0xE0020..=0xE007F)
+}
+
+/// An SFTP Connection's display name appears in native sheets beside native
+/// facts: it holds no character `is_unsafe_display_character` names. The
+/// common display-name bounds (non-empty, trimmed, 256 bytes) apply as well.
+pub fn valid_sftp_display_name(name: &str) -> bool {
+    !name.chars().any(is_unsafe_display_character)
+}
+
+/// Renderer- or settings-supplied text for a native sheet: every character
+/// `is_unsafe_display_character` names becomes a visible `\u{…}` escape, so
+/// even a value admitted before these rules cannot break or reorder a line.
+pub fn escape_for_native_display(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if is_unsafe_display_character(character) {
+            escaped.push_str(&format!("\\u{{{:04X}}}", character as u32));
+        } else {
+            escaped.push(character);
+        }
+    }
+    escaped
 }
 
 /// An absolute server path as the Driver's locator admission accepts it:
@@ -116,7 +186,7 @@ impl SftpConnectionSettingsV1 {
         if port == 0 {
             return Err(SftpSettingsError::Port);
         }
-        if !valid_username(username) {
+        if !valid_sftp_username(username) {
             return Err(SftpSettingsError::Username);
         }
         Ok(Self {
@@ -159,7 +229,10 @@ struct ConnectionDto {
     host: String,
     #[schemars(range(min = 1, max = 65535))]
     port: u16,
-    #[schemars(length(min = 1, max = 256))]
+    #[schemars(
+        length(min = 1, max = 128),
+        regex(pattern = r"^[A-Za-z0-9._@\\][A-Za-z0-9._@\\-]*$")
+    )]
     username: String,
     authentication: SftpAuthenticationMethodV1,
 }
@@ -384,7 +457,7 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(&settings).unwrap(), connection());
         let ipv6: SftpConnectionSettingsV1 = serde_json::from_value(
-            json!({"schemaVersion":1,"host":"fd00::1","port":2222,"username":"用户","authentication":"password"}),
+            json!({"schemaVersion":1,"host":"fd00::1","port":2222,"username":"DOMAIN\\user","authentication":"password"}),
         )
         .unwrap();
         assert!(ipv6.same_endpoint("fd00::1", 2222));
@@ -405,6 +478,8 @@ mod tests {
             "sftp://host",
             "host/path",
             "[fd00::1]",
+            "sftp.example.com:2222",
+            "fd00::1%en0",
         ] {
             assert!(refused("host", json!(host)), "{host}");
         }
@@ -414,6 +489,9 @@ mod tests {
         assert!(refused("port", json!(65536)));
         assert!(refused("username", json!("")));
         assert!(refused("username", json!("a\nb")));
+        for user in ["用户", "-oProxyCommand", "a b", "a\u{2028}b", "a\u{202E}b"] {
+            assert!(refused("username", json!(user)), "{user}");
+        }
         assert!(refused(
             "username",
             json!("u".repeat(MAX_SFTP_USERNAME_BYTES + 1))

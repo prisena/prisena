@@ -835,3 +835,45 @@ async fn the_mounted_root_check_lstats_the_path_in_its_parent_and_never_reads_fi
     .await
     .unwrap();
 }
+
+/// WP10b review: SFTP declares `PathResolvable` probes, and reconcile only
+/// probes `ExactName` sources. A calibration that finds a name gone
+/// withdraws it from its own completed listing; it never LSTATs the missing
+/// name (a probe could fail the whole Root's operation each minute).
+#[tokio::test]
+async fn an_sftp_calibration_withdraws_a_missing_name_without_probing_it() {
+    let f = fixture().await;
+    let (_, events) = f.gesture().await;
+    f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
+        .await;
+    f.confirm();
+    f.registry_changed().await;
+    let (view, events) = f.gesture().await;
+    f.pump_until(&events, completed).await;
+    f.settle().await;
+    f.server
+        .set_directory(b"/data", &[(b"sub", S_IFDIR | 0o755)]);
+    let before = f.server.requests.lock().unwrap().len();
+    let interval = f
+        .browser
+        .runtime
+        .scheduler
+        .policy()
+        .sftp_calibration_interval(BrowserInterest::VisibleDirectory);
+    f.clock
+        .0
+        .store(interval.as_millis() as u64 + 1, Ordering::Release);
+    f.pump_until(&events, |_| f.names(&view) == vec![b"sub".to_vec()])
+        .await;
+    f.settle().await;
+    let kinds: Vec<u8> = f.server.requests.lock().unwrap()[before..]
+        .iter()
+        .map(|(kind, _)| *kind)
+        .collect();
+    assert!(!kinds.is_empty(), "the calibration listed the directory");
+    assert!(
+        !kinds.contains(&FXP_LSTAT),
+        "reconcile probed a missing name: {kinds:?}"
+    );
+    f.browser.close();
+}

@@ -66,6 +66,9 @@ fn acquisition_failure(error: SftpAcquisitionError) -> BrowserFailure {
         // No connection while a current observation awaits the user (B14).
         SftpAcquisitionError::TrustUnresolved => BrowserErrorCode::TrustChanged,
         SftpAcquisitionError::CredentialUnavailable(_) => BrowserErrorCode::CredentialUnavailable,
+        SftpAcquisitionError::ObservationCapacity => {
+            return super::super::policy::limited(BrowserLimitReason::ResourceCapacity);
+        }
     })
 }
 
@@ -110,10 +113,12 @@ impl SftpBindingSource for ApplicationSftpSource {
             HostKeyDecision::CertificateRefused => SftpHostKeyObservationKind::CertificateRefused,
         };
         // An unnamed observation is not recorded; the operation still stopped.
+        // A stale Binding's report, or one a review already covers, is
+        // dropped by the store (the operation stopped either way).
         let Some(id) = SftpHostKeyObservations::mint_id() else {
             return;
         };
-        self.observations.record(SftpHostKeyObservation {
+        let _ = self.observations.record(SftpHostKeyObservation {
             id,
             connection_id: binding.connection.clone(),
             connection_revision: binding.revision.clone(),
@@ -438,7 +443,7 @@ pub async fn check_sftp_mounted_root(
     registry: &impl BrowserMountAccess,
     mount_id: &str,
     expected_connection_revision: &str,
-) -> Result<(u64, SftpMountedRootCheckOutcome), BrowserCommandRefusal> {
+) -> Result<SftpRootCheckReport, BrowserCommandRefusal> {
     let (mount, connection) = registry.configuration(mount_id).await?;
     if connection.connection_revision != expected_connection_revision {
         return Err(BrowserCommandRefusal::StaleDirectoryBinding);
@@ -460,15 +465,23 @@ pub async fn check_sftp_mounted_root(
         check: None,
         observations,
     };
-    let epoch = binding.trust_epoch;
-    let outcome = run_root_check(
-        &runtime,
-        source,
-        RusshTransport,
-        scope.absolute_path().as_bytes(),
-    )
-    .await?;
-    Ok((epoch, outcome))
+    let trust_epoch = binding.trust_epoch;
+    let absolute_path = scope.absolute_path().to_owned();
+    let outcome =
+        run_root_check(&runtime, source, RusshTransport, absolute_path.as_bytes()).await?;
+    Ok(SftpRootCheckReport {
+        trust_epoch,
+        absolute_path,
+        outcome,
+    })
+}
+
+/// What one Mounted Root Check examined and found: the Binding's trust epoch
+/// and the literal path, so a later edit cannot adopt the result.
+pub struct SftpRootCheckReport {
+    pub trust_epoch: u64,
+    pub absolute_path: String,
+    pub outcome: SftpMountedRootCheckOutcome,
 }
 
 /// One check operation through the core's own launch, authority, budget

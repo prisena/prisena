@@ -766,6 +766,30 @@ impl Scheduler {
         }
         self.admit_rate(account, class, false, now)
     }
+    /// The SFTP login itself, at the Driver's Authenticate dispatch: it
+    /// debits the Binding's shared budget, and a non-gesture class may not
+    /// take the `FOREGROUND_LOGIN_RESERVE` logins of the current interval
+    /// (WP10b review). The launch-time check above cannot hold this alone:
+    /// two background operations admitted in one pump would both pass it.
+    pub fn admit_sftp_login(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        now: Tick,
+    ) -> Result<(), BrowserFailure> {
+        let cap = self.0.policy.scheduler.credential_acquisitions_per_binding;
+        self.admit_rate_with_credential_cap(
+            account,
+            class,
+            true,
+            now,
+            if class == BrowserInterest::ForegroundDirect {
+                cap
+            } else {
+                cap.saturating_sub(super::policy::sftp::FOREGROUND_LOGIN_RESERVE)
+            },
+        )
+    }
     pub fn admit_s3_acquisition(
         &self,
         account: &Account,

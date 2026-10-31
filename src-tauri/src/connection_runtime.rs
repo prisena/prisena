@@ -187,6 +187,20 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
 }
 
 impl ApplicationRegistryState {
+    /// Refuse an SFTP target unless the opt-in Storage Browser runs (WP10b).
+    pub(crate) async fn refuse_sftp_without_browser(
+        &self,
+        target: SftpTarget<'_>,
+    ) -> Result<(), String> {
+        let enabled = prisena_core::workspace_browser::application::enabled();
+        if enabled {
+            return Ok(());
+        }
+        let runtime = self.runtime.lock().await;
+        let registry = ready_authority_ref(&runtime)?.snapshot();
+        sftp_gate(enabled, target.is_sftp(&registry))
+    }
+
     /// Explicit user-operation preflight; never prompt from Worker polling.
     pub(crate) async fn ensure_connection_credentials<R: Runtime>(
         &self,
@@ -771,10 +785,11 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
     host: State<'_, crate::SelectedHostState>,
     mutation: ConnectionMutationRequest,
 ) -> Result<ConnectionMutationOutcome, String> {
-    // Only the opt-in Storage Browser creates, edits or browses SFTP (WP10b).
-    if mutation.is_sftp() && !prisena_core::workspace_browser::application::enabled() {
-        return Err("unsupportedConnectionProtocol".to_owned());
-    }
+    // Only the opt-in Storage Browser creates, edits, renames or removes an
+    // SFTP Connection or Mount (WP10b).
+    state
+        .refuse_sftp_without_browser(SftpTarget::Mutation(&mutation))
+        .await?;
     let requires_native_static = mutation.requires_native_static_handoff();
     let intent = ConnectionChangeIntent::from(mutation);
     let (prepared, non_static_intent) = if requires_native_static {
@@ -900,9 +915,10 @@ pub(crate) async fn confirm_sftp_host_key<R: Runtime>(
     connection_id: String,
     observation_id: String,
 ) -> Result<SftpHostKeyConfirmationOutcome, String> {
-    if !prisena_core::workspace_browser::application::enabled() {
-        return Err("unsupportedConnectionProtocol".to_owned());
-    }
+    sftp_gate(
+        prisena_core::workspace_browser::application::enabled(),
+        true,
+    )?;
     let prepared = {
         let runtime = state.runtime.lock().await;
         ready_authority_ref(&runtime)?
@@ -950,9 +966,10 @@ pub(crate) async fn clear_sftp_host_key_observation(
     connection_id: String,
     observation_id: String,
 ) -> Result<(), String> {
-    if !prisena_core::workspace_browser::application::enabled() {
-        return Err("unsupportedConnectionProtocol".to_owned());
-    }
+    sftp_gate(
+        prisena_core::workspace_browser::application::enabled(),
+        true,
+    )?;
     {
         let mut runtime = state.runtime.lock().await;
         ready_authority(&mut runtime)?
@@ -989,21 +1006,57 @@ async fn publish_registry_change<R: Runtime>(
 }
 
 /// The SFTP host-key store's change hint (a key exchange observed, an
-/// observation confirmed or cleared). It never blocks the Driver's task: the
-/// event carries no document revision (0), and every Window rereads.
+/// observation confirmed or cleared, a throttled later match). The event
+/// carries no document revision (0); every Window rereads. Tauri runs Rust
+/// `listen` handlers synchronously inside `emit` (host.rs's registry
+/// listener briefly locks the windows map), so the emit itself is moved onto
+/// the async runtime: the Driver's operation task and a caller holding the
+/// registry lock only spawn.
 fn install_sftp_observation_notifier<R: Runtime>(
     app: &AppHandle<R>,
     authority: &ConnectionAuthority,
 ) {
     let handle = app.clone();
     authority.sftp_host_keys().set_notifier(Arc::new(move || {
-        let _ = handle.emit(
-            CONNECTION_REGISTRY_CHANGED_EVENT,
-            ConnectionRegistryChanged {
-                document_revision: 0,
-            },
-        );
+        let handle = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = handle.emit(
+                CONNECTION_REGISTRY_CHANGED_EVENT,
+                ConnectionRegistryChanged {
+                    document_revision: 0,
+                },
+            );
+        });
     }));
+}
+
+/// What an SFTP-gated entry acts on (WP10b review).
+pub(crate) enum SftpTarget<'a> {
+    Mutation(&'a ConnectionMutationRequest),
+    Connection(&'a str),
+}
+
+impl SftpTarget<'_> {
+    /// Whether the target is an SFTP Connection or Mount in `registry`.
+    pub(crate) fn is_sftp(&self, registry: &ConnectionRegistrySnapshot) -> bool {
+        match self {
+            Self::Mutation(mutation) => mutation.touches_sftp(registry),
+            Self::Connection(connection_id) => registry.connections.iter().any(|connection| {
+                connection.connection_id == *connection_id && connection.access.sftp().is_some()
+            }),
+        }
+    }
+}
+
+/// The opt-in gate, as a pure function of the frozen process mode: without
+/// the Storage Browser, saved SFTP rows stay read-only non-secret settings,
+/// and every change, credential, trust command or Check of one is refused.
+pub(crate) fn sftp_gate(browser_enabled: bool, targets_sftp: bool) -> Result<(), String> {
+    if targets_sftp && !browser_enabled {
+        Err("unsupportedConnectionProtocol".to_owned())
+    } else {
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -1015,6 +1068,9 @@ pub(crate) async fn check_connection<R: Runtime>(
     request_id: String,
 ) -> Result<ConnectionCheckResponse, String> {
     validate_request_id(&request_id)?;
+    state
+        .refuse_sftp_without_browser(SftpTarget::Connection(&connection_id))
+        .await?;
     state
         .ensure_connection_credentials(&owner_window, &connection_id)
         .await?;
@@ -1038,6 +1094,9 @@ pub(crate) async fn revoke_previous_connection_revisions(
     request_id: String,
 ) -> Result<ConnectionRevocationResponse, String> {
     validate_request_id(&request_id)?;
+    state
+        .refuse_sftp_without_browser(SftpTarget::Connection(&connection_id))
+        .await?;
     let mut runtime = state.runtime.lock().await;
     let authority = ready_authority(&mut runtime)?;
     let outcome = authority
@@ -1413,6 +1472,88 @@ mod tests {
     use super::*;
     use prisena_core::application_preferences::WorkerJobSetting;
     use prisena_core::connection_registry::PreferenceMutation;
+
+    /// WP10b review P2-4: without the opt-in Storage Browser, every entry
+    /// that changes, checks, trusts or uses an SFTP row is refused with
+    /// `unsupportedConnectionProtocol`; the same entries of an S3 row, and
+    /// every entry with the Storage Browser, pass the gate.
+    #[test]
+    fn without_the_storage_browser_every_sftp_entry_is_refused() {
+        let directory = tempfile::tempdir().unwrap();
+        let document = serde_json::json!({
+            "format":"prisena.application-settings","schemaVersion":7,"documentRevision":3,
+            "connections":[{
+                "connectionId":"connection.s3","displayName":"Warehouse","presentationOrder":0,
+                "connectionRevision":"revision.s3",
+                "access":{"protocol":"s3","config":{
+                    "endpoint":{"kind":"custom","baseUrl":"https://storage.example","signingRegion":"us-east-1","defaultBucketRegion":"us-east-1"},
+                    "addressing":"pathStyle","transport":"httpsSystemTrust"}},
+                "credentialBinding":{"bindingId":"binding.s3","source":{"kind":"vaultStatic"}}
+            },{
+                "connectionId":"connection.sftp","displayName":"Files","presentationOrder":1,
+                "connectionRevision":"revision.sftp",
+                "access":{"protocol":"sftp","config":{"schemaVersion":1,"host":"sftp.example.com","port":22,"username":"browse","authentication":"password"}},
+                "credentialBinding":{"bindingId":"binding.sftp","source":{"kind":"vaultStatic"}}
+            }],
+            "mountedRoots":[
+                {"mountId":"mount.s3","connectionId":"connection.s3","displayName":"Orders",
+                 "root":{"protocol":"s3","config":{"bucket":"warehouse","prefix":"orders","regionBinding":{"kind":"connectionDefault"}}}},
+                {"mountId":"mount.sftp","connectionId":"connection.sftp","displayName":"Raw",
+                 "root":{"protocol":"sftp","config":{"absolutePath":"/data/raw"}}}
+            ],
+            "connectionDeletionTombstones":[],"credentialCleanupTombstones":[]
+        });
+        std::fs::write(
+            directory.path().join("application-settings.json"),
+            serde_json::to_vec(&document).unwrap(),
+        )
+        .unwrap();
+        let prisena_core::application_settings::SettingsStartup::Ready(settings) =
+            NativeSettings::open(directory.path()).unwrap()
+        else {
+            panic!("ready settings");
+        };
+        let registry = ConnectionAuthority::new(settings).snapshot();
+        let mutation = |value: serde_json::Value| -> ConnectionMutationRequest {
+            serde_json::from_value(value).unwrap()
+        };
+        let config = serde_json::json!({"schemaVersion":1,"host":"sftp.example.com","port":22,"username":"browse","authentication":"password"});
+        let refused = |target: SftpTarget<'_>| {
+            let sftp = target.is_sftp(&registry);
+            assert!(sftp_gate(true, sftp).is_ok());
+            sftp_gate(false, sftp) == Err("unsupportedConnectionProtocol".to_owned())
+        };
+        // apply_connection_mutation: create, edit, rename, delete, mounts.
+        for value in [
+            serde_json::json!({"kind":"createSftpConnection","expectedDocumentRevision":3,"displayName":"New","presentationOrder":2,"config":config}),
+            serde_json::json!({"kind":"replaceSftpConnectionAccess","expectedDocumentRevision":3,"connectionId":"connection.sftp","expectedConnectionRevision":"revision.sftp","config":config}),
+            serde_json::json!({"kind":"updateConnectionPresentation","expectedDocumentRevision":3,"connectionId":"connection.sftp","displayName":"Renamed","presentationOrder":1}),
+            serde_json::json!({"kind":"deleteConnection","expectedDocumentRevision":3,"connectionId":"connection.sftp","expectedConnectionRevision":"revision.sftp"}),
+            serde_json::json!({"kind":"createSftpMountedRoot","expectedDocumentRevision":3,"connectionId":"connection.sftp","displayName":"More","root":{"absolutePath":"/more"}}),
+            serde_json::json!({"kind":"updateSftpMountedRoot","expectedDocumentRevision":3,"mountId":"mount.sftp","displayName":"Raw","root":{"absolutePath":"/other"}}),
+            serde_json::json!({"kind":"forgetMountedRoot","expectedDocumentRevision":3,"mountId":"mount.sftp"}),
+        ] {
+            let request = mutation(value.clone());
+            assert!(refused(SftpTarget::Mutation(&request)), "{value}");
+        }
+        // check_connection and revoke_previous_connection_revisions.
+        assert!(refused(SftpTarget::Connection("connection.sftp")));
+        // The SFTP-only commands (credentials, confirm/clear trust, Check
+        // Path, mounting) always target SFTP.
+        assert_eq!(
+            sftp_gate(false, true),
+            Err("unsupportedConnectionProtocol".to_owned())
+        );
+        // S3 rows are unaffected.
+        for value in [
+            serde_json::json!({"kind":"updateConnectionPresentation","expectedDocumentRevision":3,"connectionId":"connection.s3","displayName":"Renamed","presentationOrder":0}),
+            serde_json::json!({"kind":"forgetMountedRoot","expectedDocumentRevision":3,"mountId":"mount.s3"}),
+        ] {
+            let request = mutation(value.clone());
+            assert!(!refused(SftpTarget::Mutation(&request)), "{value}");
+        }
+        assert!(!refused(SftpTarget::Connection("connection.s3")));
+    }
 
     #[test]
     fn sftp_credential_and_trust_failures_use_fixed_safe_codes() {

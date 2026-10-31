@@ -770,14 +770,16 @@ pub enum ConnectionAuthorityError {
 impl ConnectionAuthority {
     /// Takes exclusive ownership of a supported, ready settings registry.
     pub fn new(settings: NativeSettings) -> Self {
-        Self {
+        let authority = Self {
             settings,
             revision_gates: HashMap::new(),
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: None,
             pending_worker_revision_fences: BTreeSet::new(),
             sftp_host_keys: SftpHostKeyObservations::new(),
-        }
+        };
+        authority.sync_sftp_host_keys();
+        authority
     }
 
     /// Takes ownership of settings plus the one concrete platform vault
@@ -786,14 +788,16 @@ impl ConnectionAuthority {
         settings: NativeSettings,
         native_credential_store: NativeCredentialStore,
     ) -> Self {
-        Self {
+        let authority = Self {
             settings,
             revision_gates: HashMap::new(),
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: Some(native_credential_store),
             pending_worker_revision_fences: BTreeSet::new(),
             sftp_host_keys: SftpHostKeyObservations::new(),
-        }
+        };
+        authority.sync_sftp_host_keys();
+        authority
     }
 
     /// Projects only committed non-secret configuration. This performs no
@@ -1036,6 +1040,7 @@ impl ConnectionAuthority {
                 self.revoke_all(connection_id);
             }
         }
+        self.sync_sftp_host_keys();
         Ok(self.snapshot())
     }
 
@@ -1043,6 +1048,17 @@ impl ConnectionAuthority {
     /// mutates settings here: it explicitly requests the later owner-Window
     /// native Sheet/vault workflow.
     pub fn apply(
+        &mut self,
+        intent: ConnectionChangeIntent,
+    ) -> Result<ConnectionMutationOutcome, ConnectionAuthorityError> {
+        let outcome = self.apply_unsynchronized(intent);
+        // A deleted Connection, a new Revision or Mount keeps no stale
+        // host-key observation (WP10b).
+        self.sync_sftp_host_keys();
+        outcome
+    }
+
+    fn apply_unsynchronized(
         &mut self,
         intent: ConnectionChangeIntent,
     ) -> Result<ConnectionMutationOutcome, ConnectionAuthorityError> {
@@ -1667,15 +1683,18 @@ impl ConnectionAuthority {
         prepared: PreparedNativeStaticChange,
         presenter: NativeStaticCredentialPresenter,
     ) -> Result<ConnectionMutationOutcome, ConnectionAuthorityError> {
-        self.stage_and_commit_native_static(
-            prepared.credential_kind,
-            prepared.expected_document_revision,
-            prepared.credential_binding_id,
-            prepared.mutation,
-            prepared.target,
-            presenter,
-        )
-        .await
+        let outcome = self
+            .stage_and_commit_native_static(
+                prepared.credential_kind,
+                prepared.expected_document_revision,
+                prepared.credential_binding_id,
+                prepared.mutation,
+                prepared.target,
+                presenter,
+            )
+            .await;
+        self.sync_sftp_host_keys();
+        outcome
     }
 
     /// Runs the complete native-static branch through the same preparation

@@ -2229,6 +2229,7 @@ fn is_valid_settings_document(document: &SettingsDocumentV7) -> bool {
     for connection in &document.connections {
         if !is_valid_registry_id(&connection.connection_id)
             || !is_valid_display_name(&connection.display_name)
+            || !is_valid_sftp_connection_name(&connection.access, &connection.display_name)
             || !is_valid_registry_id(&connection.connection_revision)
             || !revisions.insert(connection.connection_revision.as_str())
             || !is_valid_registry_id(&connection.credential_binding.binding_id)
@@ -2405,6 +2406,7 @@ fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV6) ->
     let mut total_mounted_roots = 0usize;
     for connection in &document.connections {
         if !is_valid_display_name(&connection.display_name)
+            || !is_valid_sftp_connection_name(&connection.access, &connection.display_name)
             || !match &connection.access {
                 ConnectionAccessV1::S3(config) => {
                     is_valid_endpoint(&config.endpoint, config.transport)
@@ -2433,6 +2435,13 @@ fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV6) ->
 
 fn is_valid_display_name(name: &str) -> bool {
     is_valid_bounded_text(name, MAX_DISPLAY_NAME_BYTES)
+}
+
+/// An SFTP Connection's name is shown in native sheets beside native facts:
+/// no line, paragraph, bidi or other format/control character (WP10b
+/// review). A local document or portable file carrying one is refused.
+fn is_valid_sftp_connection_name(access: &ConnectionAccessV1, name: &str) -> bool {
+    access.sftp().is_none() || crate::sftp_settings::valid_sftp_display_name(name)
 }
 
 fn is_valid_profile_name(name: &str) -> bool {

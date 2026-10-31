@@ -5848,6 +5848,10 @@ export interface SftpHostKeyTrustV1 {
  * via the `definition` "SftpMountedRootCheckResponse".
  */
 export interface SftpMountedRootCheckResponse {
+    /**
+     * The literal Mount path the check examined: a result describes only this path, not one the Mount was edited to while it ran.
+     */
+    readonly absolutePath: string;
     readonly connectionRevision: string;
     readonly mountId: string;
     readonly outcome: SftpMountedRootCheckOutcome;

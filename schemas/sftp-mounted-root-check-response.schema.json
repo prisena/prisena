@@ -304,6 +304,12 @@
   },
   "description": "The reply of `check_sftp_mounted_root` (opt-in Storage Browser only).",
   "properties": {
+    "absolutePath": {
+      "description": "The literal Mount path the check examined: a result describes only this path, not one the Mount was edited to while it ran.",
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+    },
     "connectionRevision": {
       "type": "string"
     },
@@ -325,6 +331,7 @@
     }
   },
   "required": [
+    "absolutePath",
     "connectionRevision",
     "mountId",
     "outcome",

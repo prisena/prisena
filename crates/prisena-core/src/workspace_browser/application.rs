@@ -145,7 +145,7 @@ pub use open::{BrowserOpenSource, open_refusal_code};
 // After `with_engine!`: macros are textually scoped.
 mod sftp_source;
 use sftp_source::ApplicationSftpSource;
-pub use sftp_source::check_sftp_mounted_root;
+pub use sftp_source::{SftpRootCheckReport, check_sftp_mounted_root};
 
 struct Subscription {
     view: BrowserViewRef,

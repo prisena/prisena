@@ -395,12 +395,25 @@ impl OperationAuthority for Authority {
         if now >= deadline {
             return Err(failure(BrowserErrorCode::EndpointUnavailable));
         }
-        self.scheduler.admit_rate(
-            &o.account,
-            o.class,
-            intent.action == AccessAction::Authenticate,
-            now,
-        )?;
+        let sftp_login = intent.action == AccessAction::Authenticate
+            && matches!(
+                s.completion_rule,
+                CompletionRule::QualifiedSource {
+                    profile: completion_profiles::SFTP_V3,
+                    ..
+                }
+            );
+        if sftp_login {
+            // Background SFTP logins leave the foreground reserve (WP10b).
+            self.scheduler.admit_sftp_login(&o.account, o.class, now)?;
+        } else {
+            self.scheduler.admit_rate(
+                &o.account,
+                o.class,
+                intent.action == AccessAction::Authenticate,
+                now,
+            )?;
+        }
         o.dispatched += 1;
         o.logical += u64::from(intent.attempt == 1);
         o.reserved_input = o.reserved_input.saturating_add(intent.reserved_input_bytes);

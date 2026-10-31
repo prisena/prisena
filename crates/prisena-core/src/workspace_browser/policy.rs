@@ -262,6 +262,18 @@ impl Policy {
         })
     }
 
+    /// SFTP recovery after `failures` consecutive failed operations (WP10b
+    /// review; D8 proposal pending owner review): exponential from the
+    /// interest's calibration floor, `min(floor × 2^(failures−1), max(floor,
+    /// 30 min))`, so a visible directory waits 60, 120, 240 s … up to 30 min;
+    /// one success resets it. Every attempt is a new connection and login.
+    pub fn sftp_recovery_interval(&self, interest: BrowserInterest, failures: u32) -> Duration {
+        let floor = self.sftp_calibration_interval(interest);
+        let cap = floor.max(sftp::RECOVERY_CAP);
+        let doublings = failures.saturating_sub(1).min(31);
+        floor.saturating_mul(1u32 << doublings).min(cap)
+    }
+
     /// The SFTP Mounted Root Check's finite operation: one connection and one
     /// LSTAT (one READDIR batch for `/`) inside the generic SFTP Slice.
     pub fn sftp_root_check_limits(&self) -> (SliceLimits, CleanupLimits) {
@@ -306,6 +318,8 @@ pub(crate) mod sftp {
     pub(crate) const BACKGROUND_CALIBRATION: Duration = Duration::from_secs(600);
     /// Logins of each credential interval a background launch leaves free.
     pub(crate) const FOREGROUND_LOGIN_RESERVE: u32 = 1;
+    /// Exponential recovery from the calibration floor stops growing here.
+    pub(crate) const RECOVERY_CAP: Duration = Duration::from_secs(30 * 60);
     pub(crate) const ROOT_CHECK_WALL: Duration = Duration::from_secs(20);
 }
 

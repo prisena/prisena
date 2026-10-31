@@ -1268,6 +1268,43 @@ impl ConnectionMutationRequest {
         )
     }
 
+    /// Whether this mutation creates, edits, renames or removes an SFTP
+    /// Connection or Mount, resolving referenced identities in `registry`.
+    /// Only the opt-in Storage Browser may make such a change (WP10b
+    /// review); an unknown identity is not SFTP (the mutation refuses it).
+    pub fn touches_sftp(
+        &self,
+        registry: &crate::connection_registry::ConnectionRegistrySnapshot,
+    ) -> bool {
+        let connection = |id: &str| {
+            registry.connections.iter().any(|connection| {
+                connection.connection_id == id && connection.access.sftp().is_some()
+            })
+        };
+        let mount = |id: &str| {
+            registry
+                .mounted_roots
+                .iter()
+                .any(|mounted| mounted.mount_id == id && mounted.root.sftp().is_some())
+        };
+        match self {
+            Self::CreateSftpConnection { .. }
+            | Self::ReplaceSftpConnectionAccess { .. }
+            | Self::CreateSftpMountedRoot { .. }
+            | Self::UpdateSftpMountedRoot { .. } => true,
+            Self::CreateHdfsConnection { .. } | Self::CreateConnection { .. } => false,
+            Self::ReplaceHdfsConnectionAccess { connection_id, .. }
+            | Self::UpdateConnectionPresentation { connection_id, .. }
+            | Self::ReplaceConnectionAccess { connection_id, .. }
+            | Self::DeleteConnection { connection_id, .. }
+            | Self::CreateHdfsMountedRoot { connection_id, .. }
+            | Self::CreateMountedRoot { connection_id, .. } => connection(connection_id),
+            Self::UpdateHdfsMountedRoot { mount_id, .. }
+            | Self::UpdateMountedRoot { mount_id, .. }
+            | Self::ForgetMountedRoot { mount_id, .. } => mount(mount_id),
+        }
+    }
+
     pub fn requires_native_static_handoff(&self) -> bool {
         matches!(
             self,
@@ -1862,6 +1899,10 @@ pub enum SftpMountedRootCheckOutcome {
 pub struct SftpMountedRootCheckResponse {
     pub request_id: String,
     pub mount_id: String,
+    /// The literal Mount path the check examined: a result describes only
+    /// this path, not one the Mount was edited to while it ran.
+    #[schemars(length(min = 1, max = 4096))]
+    pub absolute_path: String,
     pub connection_revision: String,
     /// The host-key trust epoch the check's Binding used (0: none trusted).
     #[schemars(range(min = 0, max = 9007199254740991u64))]

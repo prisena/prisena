@@ -663,9 +663,10 @@ pub(crate) async fn check_sftp_mounted_root<R: Runtime>(
     connection_revision: String,
     request_id: String,
 ) -> Result<SftpMountedRootCheckResponse, String> {
-    if !prisena_core::workspace_browser::application::enabled() {
-        return Err("unsupportedConnectionProtocol".to_owned());
-    }
+    crate::connection_runtime::sftp_gate(
+        prisena_core::workspace_browser::application::enabled(),
+        true,
+    )?;
     if !validate_request_id(&request_id) || mount_id.is_empty() || connection_revision.is_empty() {
         return Err("invalidRequest".to_owned());
     }
@@ -684,24 +685,24 @@ pub(crate) async fn check_sftp_mounted_root<R: Runtime>(
     registry
         .ensure_connection_credentials(&window, &connection.connection_id)
         .await?;
-    let (trust_epoch, outcome) =
-        prisena_core::workspace_browser::application::check_sftp_mounted_root(
-            registry.inner(),
-            &mount_id,
-            &connection_revision,
-        )
-        .await
-        .map_err(|refusal| match refusal {
-            prisena_core::workspace_browser::wire::BrowserCommandRefusal::StaleDirectoryBinding => {
-                "staleConnectionRevision".to_owned()
-            }
-            _ => "sftpMountedRootCheckUnavailable".to_owned(),
-        })?;
+    let report = prisena_core::workspace_browser::application::check_sftp_mounted_root(
+        registry.inner(),
+        &mount_id,
+        &connection_revision,
+    )
+    .await
+    .map_err(|refusal| match refusal {
+        prisena_core::workspace_browser::wire::BrowserCommandRefusal::StaleDirectoryBinding => {
+            "staleConnectionRevision".to_owned()
+        }
+        _ => "sftpMountedRootCheckUnavailable".to_owned(),
+    })?;
     Ok(SftpMountedRootCheckResponse {
         request_id,
         mount_id,
+        absolute_path: report.absolute_path,
         connection_revision,
-        trust_epoch,
-        outcome,
+        trust_epoch: report.trust_epoch,
+        outcome: report.outcome,
     })
 }

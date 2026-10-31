@@ -35,6 +35,9 @@ pub enum SftpAcquisitionError {
     TrustUnresolved,
     /// Missing, locked, unavailable or invalid vault material.
     CredentialUnavailable(ConnectionAvailability),
+    /// The host-key observation store could not keep this Connection's next
+    /// observation without evicting one under review: no connection (Limit).
+    ObservationCapacity,
 }
 
 /// One reserved acquisition, awaited without the registry lock.
@@ -146,6 +149,28 @@ impl ConnectionAuthority {
         Arc::clone(&self.sftp_host_keys)
     }
 
+    /// Tell the store each SFTP Connection's current Binding after a
+    /// committed change; it drops what no longer describes one.
+    pub(super) fn sync_sftp_host_keys(&self) {
+        let settings = self.settings.snapshot();
+        self.sftp_host_keys
+            .sync_current(settings.connections().iter().filter_map(|connection| {
+                connection.access.sftp().map(|_| {
+                    (
+                        connection.connection_id.clone(),
+                        connection.connection_revision.clone(),
+                        current_trust_epoch(connection),
+                    )
+                })
+            }));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replace_sftp_host_keys_for_test(&mut self, store: Arc<SftpHostKeyObservations>) {
+        self.sftp_host_keys = store;
+        self.sync_sftp_host_keys();
+    }
+
     /// Attach only observations about the Connection as it is now.
     pub(super) fn project_sftp_host_key(
         &self,
@@ -170,11 +195,8 @@ impl ConnectionAuthority {
             .map(|observation| observation.projection());
         projection.host_key_matched_at_unix_ms = (epoch != 0)
             .then(|| {
-                self.sftp_host_keys.matched_at(
-                    &connection.connection_id,
-                    &connection.connection_revision,
-                    epoch,
-                )
+                self.sftp_host_keys
+                    .matched_at(&connection.connection_id, epoch)
             })
             .flatten();
     }
@@ -229,6 +251,12 @@ impl ConnectionAuthority {
             })
         {
             return Err(SftpAcquisitionError::TrustUnresolved);
+        }
+        // Never connect when the observation this connection may produce
+        // could not be kept for review (WP10b; unreachable within the
+        // registry's 256 Connections, kept as a bound).
+        if !self.sftp_host_keys.can_record(&connection.connection_id) {
+            return Err(SftpAcquisitionError::ObservationCapacity);
         }
         let pin = match &connection.host_key_trust {
             Some(trust) => Some(
@@ -361,6 +389,7 @@ impl ConnectionAuthority {
         )?;
         self.sftp_host_keys
             .take(&prepared.connection_id, &observation.id);
+        self.sync_sftp_host_keys();
         let current = self.require_connection(&prepared.connection_id)?;
         Ok(applied(receipt, connection_target(current)))
     }

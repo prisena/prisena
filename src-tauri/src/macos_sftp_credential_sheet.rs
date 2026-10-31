@@ -57,7 +57,7 @@ pub(crate) fn native_sftp_credential_presenter<R: Runtime>(
                     SecretSheet {
                         title: "Store SFTP password",
                         message: format!(
-                            "Enter the password for {endpoint}. It is saved in Prisena's credential vault using its selected protection mode and never enters the Prisena web view."
+                            "{endpoint}\n\nEnter this account's password. It is saved in Prisena's credential vault using its selected protection mode and never enters the Prisena web view."
                         ),
                         label: "Password",
                     },
@@ -92,7 +92,7 @@ pub(crate) fn native_sftp_credential_presenter<R: Runtime>(
                         SecretSheet {
                             title: "Unlock SFTP private key",
                             message: format!(
-                                "The selected {} key for {endpoint} is protected. Enter its passphrase. The key and passphrase are checked on this Mac before they are saved in Prisena's credential vault and never enter the Prisena web view.",
+                                "{endpoint}\n\nThe selected {} key is protected. Enter its passphrase. The key and passphrase are checked on this Mac before they are saved in Prisena's credential vault and never enter the Prisena web view.",
                                 facts.algorithm
                             ),
                             label: "Passphrase",
@@ -134,15 +134,21 @@ fn presentation_error(error: NativeSftpCredentialError) -> NativeCredentialPrese
     }
 }
 
-/// `user@host:port`, with an IPv6 literal bracketed; validated non-secret
-/// configuration, shown so the user knows which account the secret is for.
+/// Which account the secret is for, as two labelled lines: the validated
+/// server first (`host:port`, an IPv6 literal bracketed), then the user from
+/// the Connection's settings, escaped so no line, paragraph, bidi or format
+/// character can forge or reorder the text (WP10b review).
 fn endpoint_text(prompt: &SftpCredentialPrompt) -> String {
     let host = if prompt.host.contains(':') {
         format!("[{}]", prompt.host)
     } else {
         prompt.host.clone()
     };
-    format!("{}@{host}:{}", prompt.username, prompt.port)
+    format!(
+        "Server: {host}:{}\nUser (from this Connection's settings): {}",
+        prompt.port,
+        prisena_core::sftp_settings::escape_for_native_display(&prompt.username)
+    )
 }
 
 struct SecretSheet {
@@ -228,7 +234,7 @@ async fn confirm_key_choice<R: Runtime>(
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let main_thread_window = owner_window.clone();
     let message = format!(
-        "Choose the OpenSSH private key for {endpoint}. Ed25519 and ECDSA keys are accepted; RSA, DSA, security-key and certificate keys are not. The key is checked on this Mac and saved in Prisena's credential vault using its selected protection mode. Its path and contents never enter the Prisena web view, and no SSH agent or default key is used."
+        "{endpoint}\n\nChoose this account's OpenSSH private key. Ed25519 and ECDSA keys are accepted; RSA, DSA, security-key and certificate keys are not. The key is checked on this Mac and saved in Prisena's credential vault using its selected protection mode. Its path and contents never enter the Prisena web view, and no SSH agent or default key is used."
     );
     owner_window
         .run_on_main_thread(move || {
@@ -464,18 +470,24 @@ mod tests {
     }
 
     #[test]
-    fn the_sheet_names_the_validated_account_with_bracketed_ipv6() {
-        let prompt = |host: &str| SftpCredentialPrompt {
+    fn the_sheet_names_the_validated_server_first_and_escapes_the_user() {
+        let prompt = |host: &str, username: &str| SftpCredentialPrompt {
             host: host.into(),
             port: 2222,
-            username: "browse".into(),
+            username: username.into(),
             method: SftpAuthenticationMethodV1::Password,
         };
         assert_eq!(
-            endpoint_text(&prompt("sftp.example.com")),
-            "browse@sftp.example.com:2222"
+            endpoint_text(&prompt("sftp.example.com", "browse")),
+            "Server: sftp.example.com:2222\nUser (from this Connection's settings): browse"
         );
-        assert_eq!(endpoint_text(&prompt("fd00::1")), "browse@[fd00::1]:2222");
+        assert!(
+            endpoint_text(&prompt("fd00::1", "browse")).starts_with("Server: [fd00::1]:2222\n")
+        );
+        // A value admitted before the user-name rules cannot add a line.
+        let forged = endpoint_text(&prompt("sftp.example.com", "deploy\u{2028}Server: evil:22"));
+        assert_eq!(forged.lines().count(), 2);
+        assert!(forged.ends_with("deploy\\u{2028}Server: evil:22"));
     }
 
     #[test]

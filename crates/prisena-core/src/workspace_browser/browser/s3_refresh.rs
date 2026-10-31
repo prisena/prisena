@@ -61,18 +61,18 @@ impl<D: NamespaceDriver> Lease<D> {
             policy.calibration_interval(self.interest)
         }
     }
-    /// SFTP recovery keeps the SFTP calibration floor: every attempt is a
-    /// new connection (and login), whatever failed (WP10b D8 proposal).
+    /// SFTP recovery backs off exponentially from its calibration floor,
+    /// whatever failed: every attempt is a new connection and login (WP10b
+    /// review; D8 proposal). Other sources keep their recovery rule.
     pub(super) fn recovery_interval(
         &self,
         policy: Policy,
         error: &BrowserFailure,
     ) -> std::time::Duration {
-        let interval = policy.recovery_interval(error, self.recovery_failures, self.interest);
         if self.traits.endpoint == EndpointKind::Sftp {
-            interval.max(policy.sftp_calibration_interval(self.interest))
+            policy.sftp_recovery_interval(self.interest, self.recovery_failures)
         } else {
-            interval
+            policy.recovery_interval(error, self.recovery_failures, self.interest)
         }
     }
     pub(super) fn checkpoint_payment(&self, payment: &Reservation) -> Option<Reservation> {

@@ -11,13 +11,26 @@
 //! current observation is unresolved, no new connection is attempted for that
 //! Connection (`blocking`): neither a retry nor an automatic refresh can pass
 //! a changed key. Nothing here is persisted; a restart forgets observations.
+//!
+//! The registry synchronizes the current Binding (Revision and trust epoch) of
+//! every SFTP Connection after each committed change. A report about any other
+//! Binding (a late operation of an older Revision or epoch, a deleted or
+//! replaced Connection) is dropped, and synchronization removes what no longer
+//! describes a current Binding. A changed key or a certificate stays under
+//! review until the user confirms or dismisses it: no later match or report
+//! replaces it, and capacity never evicts it.
 
 use schemars::JsonSchema;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// One actionable observation per Connection, bounded by the registry size.
 pub const MAX_SFTP_HOST_KEY_OBSERVATIONS: usize = 256;
+/// A later match of the same trusted key hints the Windows at most this
+/// often per Connection (D8 proposal, pending owner review): the trust
+/// panel's "last match" fact stays current without an event per refresh.
+pub const SFTP_MATCH_HINT_INTERVAL_MS: u64 = 60_000;
 const OBSERVATION_ID_PREFIX: &str = "sftp-host-key-observation-";
 
 /// The decisions that stop a connection before authentication.
@@ -30,6 +43,13 @@ pub enum SftpHostKeyObservationKind {
     Changed,
     /// The server presented an OpenSSH certificate; v1 trusts no CA.
     CertificateRefused,
+}
+
+impl SftpHostKeyObservationKind {
+    /// Only the user resolves it: confirmation or Dismiss.
+    fn under_review(self) -> bool {
+        matches!(self, Self::Changed | Self::CertificateRefused)
+    }
 }
 
 /// The facts the WebView may show; the reference is opaque and native-minted.
@@ -100,23 +120,81 @@ impl SftpHostKeyObservation {
     }
 }
 
+/// What `record` did with one report.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RecordOutcome {
+    /// Kept as the Connection's actionable observation.
+    Recorded,
+    /// A changed key or certificate of this Binding is still under review;
+    /// the report does not replace it.
+    UnderReview,
+    /// Not about a current Binding: dropped.
+    Stale,
+    /// No room without evicting an observation under review: refused.
+    Full,
+}
+
+struct Match {
+    connection_id: String,
+    trust_epoch: u64,
+    at_unix_ms: u64,
+    hinted_at_unix_ms: u64,
+}
+
 #[derive(Default)]
 struct State {
+    /// Each SFTP Connection's current (Revision, trust epoch).
+    current: HashMap<String, (String, u64)>,
     pending: Vec<SftpHostKeyObservation>,
-    /// (connection, revision, trust epoch, when) of the latest match.
-    matched: Vec<(String, String, u64, u64)>,
+    matched: Vec<Match>,
+}
+
+impl State {
+    fn is_current(&self, connection_id: &str, revision: &str, trust_epoch: u64) -> bool {
+        self.current
+            .get(connection_id)
+            .is_some_and(|(current, epoch)| current == revision && *epoch == trust_epoch)
+    }
+
+    /// The oldest observation that may leave at capacity: one no longer
+    /// about a current Binding, else a first contact (it recurs on the next
+    /// connection). Nothing under review of a current Binding ever leaves.
+    fn evictable(&self) -> Option<usize> {
+        self.pending
+            .iter()
+            .position(|pending| {
+                !self.is_current(
+                    &pending.connection_id,
+                    &pending.connection_revision,
+                    pending.trust_epoch,
+                )
+            })
+            .or_else(|| {
+                self.pending
+                    .iter()
+                    .position(|pending| !pending.kind.under_review())
+            })
+    }
 }
 
 /// The process-wide observation store; cheap to share with every Driver.
-#[derive(Default)]
 pub struct SftpHostKeyObservations {
     state: Mutex<State>,
     notifier: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    capacity: usize,
 }
 
 impl SftpHostKeyObservations {
     pub fn new() -> Arc<Self> {
-        Arc::new(Self::default())
+        Self::with_capacity(MAX_SFTP_HOST_KEY_OBSERVATIONS)
+    }
+
+    pub(crate) fn with_capacity(capacity: usize) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::default(),
+            notifier: Mutex::default(),
+            capacity,
+        })
     }
 
     /// The native shell's change hint (an event telling Windows to reread).
@@ -151,24 +229,94 @@ impl SftpHostKeyObservations {
         Some(format!("{OBSERVATION_ID_PREFIX}{}", hex::encode(random)))
     }
 
-    /// Keep the latest actionable observation of its Connection (replacing
-    /// an older one); the oldest other Connection's entry leaves at capacity.
-    pub(crate) fn record(&self, observation: SftpHostKeyObservation) {
-        {
-            let mut state = self.state();
-            state
-                .pending
-                .retain(|pending| pending.connection_id != observation.connection_id);
-            if state.pending.len() >= MAX_SFTP_HOST_KEY_OBSERVATIONS {
-                state.pending.remove(0);
-            }
-            state.pending.push(observation);
-        }
-        self.notify();
+    /// The registry's current SFTP Bindings (Connection, Revision, trust
+    /// epoch), after every committed change. Observations and matches of
+    /// anything else leave: a deleted or replaced (import, reset) Connection,
+    /// an older Revision or epoch. The registry's own change event already
+    /// tells Windows to reread, so this sends no hint.
+    pub(crate) fn sync_current(&self, current: impl IntoIterator<Item = (String, String, u64)>) {
+        let mut state = self.state();
+        state.current = current
+            .into_iter()
+            .map(|(connection, revision, epoch)| (connection, (revision, epoch)))
+            .collect();
+        let State {
+            current,
+            pending,
+            matched,
+        } = &mut *state;
+        pending.retain(|pending| {
+            current
+                .get(&pending.connection_id)
+                .is_some_and(|(revision, epoch)| {
+                    *revision == pending.connection_revision && *epoch == pending.trust_epoch
+                })
+        });
+        matched.retain(|matched| {
+            current
+                .get(&matched.connection_id)
+                .is_some_and(|(_, epoch)| *epoch == matched.trust_epoch)
+        });
     }
 
-    /// The trusted key matched: the Connection's observation at that epoch
-    /// is resolved by the server itself, and the match time is recorded.
+    /// Keep one actionable observation of a current Binding. A first contact
+    /// replaces the Connection's previous first contact; a changed key or
+    /// certificate under review is never replaced. At capacity the oldest
+    /// evictable observation leaves; when none may, the report is refused.
+    pub(crate) fn record(&self, observation: SftpHostKeyObservation) -> RecordOutcome {
+        let outcome = {
+            let mut state = self.state();
+            if !state.is_current(
+                &observation.connection_id,
+                &observation.connection_revision,
+                observation.trust_epoch,
+            ) {
+                return RecordOutcome::Stale;
+            }
+            match state
+                .pending
+                .iter()
+                .position(|pending| pending.connection_id == observation.connection_id)
+            {
+                Some(index) if state.pending[index].kind.under_review() => {
+                    return RecordOutcome::UnderReview;
+                }
+                Some(index) => {
+                    state.pending[index] = observation;
+                }
+                None => {
+                    if state.pending.len() >= self.capacity {
+                        let Some(index) = state.evictable() else {
+                            return RecordOutcome::Full;
+                        };
+                        state.pending.remove(index);
+                    }
+                    state.pending.push(observation);
+                }
+            }
+            RecordOutcome::Recorded
+        };
+        self.notify();
+        outcome
+    }
+
+    /// Whether a report about this Connection could be kept now. An
+    /// acquisition refuses (Limit) rather than connect when it could not.
+    pub(crate) fn can_record(&self, connection_id: &str) -> bool {
+        let state = self.state();
+        state.pending.len() < self.capacity
+            || state
+                .pending
+                .iter()
+                .any(|pending| pending.connection_id == connection_id)
+            || state.evictable().is_some()
+    }
+
+    /// The current trusted key matched. Only the time is recorded (per
+    /// Connection and trust epoch, so a same-endpoint access edit keeps it);
+    /// an observation under review stays until the user resolves it. The
+    /// first match, and later ones at most every
+    /// `SFTP_MATCH_HINT_INTERVAL_MS`, send the change hint.
     pub(crate) fn matched(
         &self,
         connection_id: &str,
@@ -176,37 +324,40 @@ impl SftpHostKeyObservations {
         trust_epoch: u64,
         at_unix_ms: u64,
     ) {
-        let changed = {
+        let hint = {
             let mut state = self.state();
-            let before = state.pending.len();
-            state.pending.retain(|pending| {
-                pending.connection_id != connection_id
-                    || pending.connection_revision != connection_revision
-                    || pending.trust_epoch != trust_epoch
-            });
-            let first = !state
-                .matched
-                .iter()
-                .any(|(connection, revision, epoch, _)| {
-                    connection == connection_id
-                        && revision == connection_revision
-                        && *epoch == trust_epoch
-                });
-            state
-                .matched
-                .retain(|(connection, ..)| connection != connection_id);
-            if state.matched.len() >= MAX_SFTP_HOST_KEY_OBSERVATIONS {
-                state.matched.remove(0);
+            if !state.is_current(connection_id, connection_revision, trust_epoch) {
+                return;
             }
-            state.matched.push((
-                connection_id.to_owned(),
-                connection_revision.to_owned(),
-                trust_epoch,
-                at_unix_ms,
-            ));
-            first || state.pending.len() != before
+            match state.matched.iter_mut().find(|matched| {
+                matched.connection_id == connection_id && matched.trust_epoch == trust_epoch
+            }) {
+                Some(matched) => {
+                    matched.at_unix_ms = matched.at_unix_ms.max(at_unix_ms);
+                    let due = at_unix_ms
+                        >= matched
+                            .hinted_at_unix_ms
+                            .saturating_add(SFTP_MATCH_HINT_INTERVAL_MS);
+                    if due {
+                        matched.hinted_at_unix_ms = at_unix_ms;
+                    }
+                    due
+                }
+                None => {
+                    state
+                        .matched
+                        .retain(|matched| matched.connection_id != connection_id);
+                    state.matched.push(Match {
+                        connection_id: connection_id.to_owned(),
+                        trust_epoch,
+                        at_unix_ms,
+                        hinted_at_unix_ms: at_unix_ms,
+                    });
+                    true
+                }
+            }
         };
-        if changed {
+        if hint {
             self.notify();
         }
     }
@@ -219,22 +370,15 @@ impl SftpHostKeyObservations {
             .cloned()
     }
 
-    /// When the current trusted key last matched in this process.
-    pub(crate) fn matched_at(
-        &self,
-        connection_id: &str,
-        connection_revision: &str,
-        trust_epoch: u64,
-    ) -> Option<u64> {
+    /// When the trusted key of this epoch last matched in this process.
+    pub(crate) fn matched_at(&self, connection_id: &str, trust_epoch: u64) -> Option<u64> {
         self.state()
             .matched
             .iter()
-            .find(|(connection, revision, epoch, _)| {
-                connection == connection_id
-                    && revision == connection_revision
-                    && *epoch == trust_epoch
+            .find(|matched| {
+                matched.connection_id == connection_id && matched.trust_epoch == trust_epoch
             })
-            .map(|(.., at)| *at)
+            .map(|matched| matched.at_unix_ms)
     }
 
     /// Remove exactly this reference of this Connection (confirm/clear).
@@ -286,18 +430,32 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_store_keeps_one_bounded_observation_per_connection_and_notifies() {
-        let store = SftpHostKeyObservations::new();
+    fn current(store: &SftpHostKeyObservations, bindings: &[(&str, u64)]) {
+        store.sync_current(
+            bindings
+                .iter()
+                .map(|(connection, epoch)| ((*connection).into(), "revision".into(), *epoch)),
+        );
+    }
+
+    fn counted(store: &SftpHostKeyObservations) -> Arc<AtomicUsize> {
         let notified = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&notified);
         store.set_notifier(Arc::new(move || {
             counter.fetch_add(1, Ordering::SeqCst);
         }));
+        notified
+    }
+
+    #[test]
+    fn the_store_keeps_one_observation_per_current_binding_and_notifies() {
+        let store = SftpHostKeyObservations::new();
+        let notified = counted(&store);
+        current(&store, &[("a", 0)]);
         let first = observation("a", SftpHostKeyObservationKind::FirstContact, 0);
-        store.record(first.clone());
+        assert_eq!(store.record(first.clone()), RecordOutcome::Recorded);
         let replacement = observation("a", SftpHostKeyObservationKind::FirstContact, 0);
-        store.record(replacement.clone());
+        assert_eq!(store.record(replacement.clone()), RecordOutcome::Recorded);
         assert_eq!(store.pending("a"), Some(replacement.clone()));
         assert!(
             store.take("a", &first.id).is_none(),
@@ -310,34 +468,139 @@ mod tests {
         assert_eq!(store.take("a", &replacement.id), Some(replacement));
         assert!(store.pending("a").is_none());
         assert_eq!(notified.load(Ordering::SeqCst), 3);
-        for index in 0..MAX_SFTP_HOST_KEY_OBSERVATIONS + 5 {
+        // Not a current Binding: an unknown Connection or another epoch.
+        assert_eq!(
             store.record(observation(
-                &format!("c{index}"),
-                SftpHostKeyObservationKind::Changed,
-                1,
-            ));
-        }
-        assert_eq!(store.state().pending.len(), MAX_SFTP_HOST_KEY_OBSERVATIONS);
-        assert!(store.pending("c0").is_none());
+                "b",
+                SftpHostKeyObservationKind::FirstContact,
+                0
+            )),
+            RecordOutcome::Stale
+        );
+        assert_eq!(
+            store.record(observation("a", SftpHostKeyObservationKind::Changed, 1)),
+            RecordOutcome::Stale
+        );
+        assert_eq!(notified.load(Ordering::SeqCst), 3);
         let id = SftpHostKeyObservations::mint_id().unwrap();
         assert_eq!(id.len(), OBSERVATION_ID_PREFIX.len() + 32);
     }
 
     #[test]
-    fn a_match_resolves_only_its_own_epoch_and_records_when() {
+    fn a_changed_key_or_certificate_stays_until_the_user_resolves_it() {
         let store = SftpHostKeyObservations::new();
-        let changed = observation("a", SftpHostKeyObservationKind::Changed, 2);
-        store.record(changed.clone());
+        current(&store, &[("a", 1), ("b", 0)]);
+        let changed = observation("a", SftpHostKeyObservationKind::Changed, 1);
+        assert_eq!(store.record(changed.clone()), RecordOutcome::Recorded);
+        // A later match of the trusted key (an operation acquired before the
+        // change was seen) and later reports never replace it.
         store.matched("a", "revision", 1, 10);
         assert_eq!(
-            store.pending("a"),
-            Some(changed),
-            "an older epoch's match does not resolve a newer observation"
+            store.record(observation("a", SftpHostKeyObservationKind::Changed, 1)),
+            RecordOutcome::UnderReview
         );
-        store.matched("a", "revision", 2, 11);
+        assert_eq!(store.pending("a"), Some(changed.clone()));
+        assert_eq!(store.matched_at("a", 1), Some(10));
+        let certificate = observation("b", SftpHostKeyObservationKind::CertificateRefused, 0);
+        assert_eq!(store.record(certificate.clone()), RecordOutcome::Recorded);
+        assert_eq!(
+            store.record(observation(
+                "b",
+                SftpHostKeyObservationKind::FirstContact,
+                0
+            )),
+            RecordOutcome::UnderReview
+        );
+        assert_eq!(store.take("a", &changed.id), Some(changed));
+        assert_eq!(store.pending("b"), Some(certificate));
+    }
+
+    #[test]
+    fn synchronization_drops_deleted_replaced_and_older_bindings() {
+        let store = SftpHostKeyObservations::new();
+        current(&store, &[("a", 1), ("b", 1), ("c", 0)]);
+        store.record(observation("a", SftpHostKeyObservationKind::Changed, 1));
+        store.record(observation("b", SftpHostKeyObservationKind::Changed, 1));
+        store.record(observation(
+            "c",
+            SftpHostKeyObservationKind::FirstContact,
+            0,
+        ));
+        store.matched("a", "revision", 1, 5);
+        store.matched("b", "revision", 1, 6);
+        // "a" was deleted, "b" confirmed a new key (epoch 2); "c" is unchanged.
+        current(&store, &[("b", 2), ("c", 0)]);
         assert!(store.pending("a").is_none());
-        assert_eq!(store.matched_at("a", "revision", 2), Some(11));
-        assert_eq!(store.matched_at("a", "revision", 1), None);
-        assert_eq!(store.matched_at("a", "other", 2), None);
+        assert!(store.pending("b").is_none());
+        assert!(store.pending("c").is_some());
+        assert_eq!(store.matched_at("a", 1), None);
+        assert_eq!(store.matched_at("b", 1), None);
+        // A same-endpoint access edit keeps the epoch: the match time stays.
+        store.matched("b", "revision", 2, 7);
+        store.sync_current([("b".to_owned(), "edited".to_owned(), 2)]);
+        assert_eq!(store.matched_at("b", 2), Some(7));
+        // A late report of the deleted or the edited-away Binding is stale.
+        assert_eq!(
+            store.record(observation("a", SftpHostKeyObservationKind::Changed, 1)),
+            RecordOutcome::Stale
+        );
+        assert_eq!(
+            store.record(observation("b", SftpHostKeyObservationKind::Changed, 2)),
+            RecordOutcome::Stale
+        );
+    }
+
+    #[test]
+    fn capacity_evicts_first_contacts_but_never_a_review_and_then_refuses() {
+        let store = SftpHostKeyObservations::with_capacity(2);
+        current(&store, &[("a", 1), ("b", 0), ("c", 1), ("d", 0)]);
+        store.record(observation("a", SftpHostKeyObservationKind::Changed, 1));
+        store.record(observation(
+            "b",
+            SftpHostKeyObservationKind::FirstContact,
+            0,
+        ));
+        assert!(store.can_record("c"));
+        assert_eq!(
+            store.record(observation("c", SftpHostKeyObservationKind::Changed, 1)),
+            RecordOutcome::Recorded
+        );
+        assert!(store.pending("b").is_none(), "the first contact left");
+        assert!(store.pending("a").is_some(), "the review stays");
+        assert!(!store.can_record("d"));
+        assert!(store.can_record("a"), "its own observation is replaceable");
+        assert_eq!(
+            store.record(observation(
+                "d",
+                SftpHostKeyObservationKind::FirstContact,
+                0
+            )),
+            RecordOutcome::Full
+        );
+        assert!(store.pending("a").is_some() && store.pending("c").is_some());
+    }
+
+    #[test]
+    fn a_later_match_reaches_the_last_match_fact_with_a_throttled_hint() {
+        let store = SftpHostKeyObservations::new();
+        let notified = counted(&store);
+        current(&store, &[("a", 1)]);
+        store.matched("a", "revision", 1, 1_000);
+        // Ten minutes of 60 s calibrations later, the key matches again.
+        store.matched("a", "revision", 1, 601_000);
+        assert_eq!(store.matched_at("a", 1), Some(601_000));
+        assert_eq!(
+            notified.load(Ordering::SeqCst),
+            2,
+            "no hint for the later match: the panel keeps saying the key last matched at 1_000"
+        );
+        // Within the hint interval the time is kept but no event is sent.
+        store.matched("a", "revision", 1, 630_000);
+        assert_eq!(store.matched_at("a", 1), Some(630_000));
+        assert_eq!(notified.load(Ordering::SeqCst), 2);
+        // An older epoch's or another Revision's match is not current.
+        store.matched("a", "revision", 0, 700_000);
+        store.matched("a", "other", 1, 700_000);
+        assert_eq!(store.matched_at("a", 1), Some(630_000));
     }
 }

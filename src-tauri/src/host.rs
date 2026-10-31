@@ -2410,6 +2410,10 @@ pub fn run() {
                 app.listen("prisena://connection-registry/changed", move |_| {
                     // The notification is a hint, never authority. Consult the
                     // actual native registry, outside the windows lock.
+                    // Tauri runs this handler synchronously on the emitting
+                    // thread: it only copies the Workbench list under the
+                    // windows lock and spawns; the SFTP host-key notifier
+                    // emits from a spawned task, never a Driver's task.
                     let owners = host
                         .inner
                         .windows

@@ -695,6 +695,21 @@ async fn host_key_trust_is_confirmed_only_from_a_current_native_observation() {
         authority.prepare_sftp_host_key_confirmation(document_revision(&authority), &id, &forged),
         Err(ConnectionAuthorityError::SftpHostKeyObservationStale)
     ));
+    // A first contact replaced between preparation and commit is refused:
+    // the sheet showed an observation that is no longer the current one.
+    let stale = authority
+        .prepare_sftp_host_key_confirmation(document_revision(&authority), &id, &first)
+        .unwrap();
+    let first = observe(
+        &authority,
+        SftpHostKeyObservationKind::FirstContact,
+        0,
+        [1; 32],
+    );
+    assert!(matches!(
+        authority.apply_sftp_host_key_confirmation(stale),
+        Err(ConnectionAuthorityError::SftpHostKeyObservationStale)
+    ));
     let prepared = authority
         .prepare_sftp_host_key_confirmation(document_revision(&authority), &id, &first)
         .unwrap();
@@ -740,8 +755,8 @@ async fn host_key_trust_is_confirmed_only_from_a_current_native_observation() {
             .is_ok()
     );
 
-    // Changed: shows both keys, never re-trusts automatically, and a
-    // replacement observed between preparation and commit is refused.
+    // Changed: shows both keys and never re-trusts automatically. While it
+    // is under review, a later report (another key) does not replace it.
     let changed = observe(&authority, SftpHostKeyObservationKind::Changed, 1, [5; 32]);
     assert_eq!(
         authority
@@ -757,21 +772,27 @@ async fn host_key_trust_is_confirmed_only_from_a_current_native_observation() {
         Some(Fingerprint::Sha256([1; 32]).to_string().as_str())
     );
     let newer = observe(&authority, SftpHostKeyObservationKind::Changed, 1, [6; 32]);
-    assert!(matches!(
-        authority.apply_sftp_host_key_confirmation(prepared),
-        Err(ConnectionAuthorityError::SftpHostKeyObservationStale)
-    ));
+    assert_eq!(
+        authority.snapshot().connections[0]
+            .host_key_observation
+            .as_ref()
+            .map(|observation| observation.observation_id.clone()),
+        Some(changed.clone()),
+        "the reviewed observation stays"
+    );
+    assert!(
+        authority
+            .prepare_sftp_host_key_confirmation(document_revision(&authority), &id, &newer)
+            .is_err()
+    );
     assert_eq!(
         authority.snapshot().connections[0]
             .host_key_trust
             .as_ref()
             .and_then(SftpHostKeyTrustV1::sha256),
         Some([1; 32]),
-        "the trusted key is unchanged"
+        "the trusted key is unchanged until confirmed"
     );
-    let prepared = authority
-        .prepare_sftp_host_key_confirmation(document_revision(&authority), &id, &newer)
-        .unwrap();
     authority
         .apply_sftp_host_key_confirmation(prepared)
         .unwrap();
@@ -779,7 +800,7 @@ async fn host_key_trust_is_confirmed_only_from_a_current_native_observation() {
         .host_key_trust
         .clone()
         .unwrap();
-    assert_eq!((trust.trust_epoch(), trust.sha256()), (2, Some([6; 32])));
+    assert_eq!((trust.trust_epoch(), trust.sha256()), (2, Some([5; 32])));
 
     // A certificate never becomes trusted in v1.
     let certificate = observe(
@@ -894,4 +915,441 @@ fn portable_v5_reads_and_portable_v6_carries_sftp_access_but_never_trust() {
             )
             .is_err()
     );
+}
+
+// ---- WP10b independent review regressions (native/core scope) -------------
+
+/// Characters that start a new visual line in AppKit text (NSString/NSTextView
+/// paragraph and line separators), besides the C0 controls already refused.
+fn breaks_lines(text: &str) -> bool {
+    text.chars()
+        .any(|c| matches!(c, '\n' | '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}'))
+}
+
+/// WP10b review P1: the native host-key sheet once printed the
+/// renderer-chosen Connection name and user above the native key facts, and
+/// both admitted U+2028/U+2029 (the name also U+0085), so renderer- or
+/// portable-file-supplied text could forge a "Server … / Fingerprint …"
+/// block. The prepared facts must never carry a line break from such text.
+#[tokio::test]
+async fn renderer_text_cannot_forge_lines_in_the_native_trust_sheet() {
+    let vault = FakeVault::default();
+    let (_directory, mut authority) = authority(&vault);
+    let expected = Fingerprint::Sha256([1; 32]).to_string();
+    let forged_name = format!(
+        "Prod\u{2028}Server         prod.example.com:22\u{2028}User           deploy\u{2028}\u{2028}Key type       ssh-ed25519\u{2028}Fingerprint    {expected}{}x",
+        "\u{2028}".repeat(20)
+    );
+    assert!(forged_name.len() <= 256, "within the display-name bound");
+    let forged_user = format!(
+        "deploy\u{2028}\u{2028}Key type       ssh-ed25519\u{2028}Fingerprint    {expected}{}x",
+        "\u{2028}".repeat(12)
+    );
+    let config = SftpConnectionSettingsV1::new(
+        "attacker.example.net",
+        22,
+        &forged_user,
+        SftpAuthenticationMethodV1::Password,
+    );
+    let created = match config {
+        Err(_) => false,
+        Ok(config) => authority
+            .apply_with_native_static_handoff(
+                ConnectionChangeIntent::CreateSftpConnection {
+                    expected_document_revision: 0,
+                    display_name: forged_name.clone(),
+                    presentation_order: 0,
+                    config,
+                },
+                presenter(NativeStaticCredentialPromptOutcome::SubmittedSftp(
+                    NativeSftpCredential::password(Zeroizing::new("pw".into())).unwrap(),
+                )),
+            )
+            .await
+            .is_ok_and(|outcome| matches!(outcome, ConnectionMutationOutcome::Applied(_))),
+    };
+    if !created {
+        return; // Refusing such names/users at the boundary is one valid fix.
+    }
+    let connection = authority.snapshot().connections[0].clone();
+    let id = connection.connection_id.clone();
+    // What the Driver reports for the interceptor's key at first contact.
+    let attacker_key = SftpHostKeyObservations::mint_id().unwrap();
+    authority.sftp_host_keys().record(SftpHostKeyObservation {
+        id: attacker_key.clone(),
+        connection_id: id.clone(),
+        connection_revision: connection.connection_revision.clone(),
+        trust_epoch: 0,
+        host: "attacker.example.net".into(),
+        port: 22,
+        algorithm: "ssh-ed25519".into(),
+        sha256: [9; 32],
+        fingerprint: Fingerprint::Sha256([9; 32]).to_string(),
+        kind: SftpHostKeyObservationKind::FirstContact,
+        observed_at_unix_ms: 9,
+    });
+    let prepared = authority
+        .prepare_sftp_host_key_confirmation(document_revision(&authority), &id, &attacker_key)
+        .unwrap();
+    let facts = prepared.facts();
+    assert!(
+        !breaks_lines(&facts.connection_name) && !breaks_lines(&facts.username),
+        "the native trust sheet would show a forged block ({expected}) above the real \
+         presented key; connection_name={:?} username={:?}",
+        facts.connection_name,
+        facts.username
+    );
+}
+
+/// WP10b review P2-1: ADR-0240 says "a changed key stops connections until
+/// it is verified". A Matched report from an operation that acquired before
+/// the Changed observation was recorded (two concurrent operations, a load
+/// balancer with mixed host keys, an intermittent interceptor) must not
+/// remove the warning or resume acquisition without the user.
+#[tokio::test]
+async fn a_later_match_does_not_silently_resolve_a_changed_key() {
+    let vault = FakeVault::default();
+    let (_directory, mut authority) = authority(&vault);
+    let id = create_sftp(&mut authority, SftpAuthenticationMethodV1::Password).await;
+    let first = observe(
+        &authority,
+        SftpHostKeyObservationKind::FirstContact,
+        0,
+        [1; 32],
+    );
+    let prepared = authority
+        .prepare_sftp_host_key_confirmation(document_revision(&authority), &id, &first)
+        .unwrap();
+    authority
+        .apply_sftp_host_key_confirmation(prepared)
+        .unwrap();
+    let revision = authority.snapshot().connections[0]
+        .connection_revision
+        .clone();
+    // One operation saw another key: connections stop (B14).
+    observe(&authority, SftpHostKeyObservationKind::Changed, 1, [5; 32]);
+    assert_eq!(
+        authority
+            .begin_sftp_acquisition(&request(&authority, 1))
+            .unwrap_err(),
+        SftpAcquisitionError::TrustUnresolved
+    );
+    // A concurrent, earlier-acquired operation then reached the pinned key.
+    authority.sftp_host_keys().matched(&id, &revision, 1, 10);
+    assert!(
+        authority.snapshot().connections[0]
+            .host_key_observation
+            .is_some(),
+        "the Changed warning vanished without verification"
+    );
+    assert_eq!(
+        authority
+            .begin_sftp_acquisition(&request(&authority, 1))
+            .err(),
+        Some(SftpAcquisitionError::TrustUnresolved),
+        "connections resumed without the user verifying the changed key"
+    );
+}
+
+/// WP10b review P2-1 (same class): a late report from an operation of an
+/// older Binding (still in flight across a confirmation or an access edit)
+/// must not replace the current Changed observation, and acquisition at the
+/// current epoch stays refused.
+#[tokio::test]
+async fn a_stale_report_does_not_drop_a_current_changed_observation() {
+    let vault = FakeVault::default();
+    let (_directory, mut authority) = authority(&vault);
+    let id = create_sftp(&mut authority, SftpAuthenticationMethodV1::Password).await;
+    let first = observe(
+        &authority,
+        SftpHostKeyObservationKind::FirstContact,
+        0,
+        [1; 32],
+    );
+    let prepared = authority
+        .prepare_sftp_host_key_confirmation(document_revision(&authority), &id, &first)
+        .unwrap();
+    authority
+        .apply_sftp_host_key_confirmation(prepared)
+        .unwrap();
+    observe(&authority, SftpHostKeyObservationKind::Changed, 1, [5; 32]);
+    // A slow epoch-0 operation finishes its key exchange afterwards.
+    observe(
+        &authority,
+        SftpHostKeyObservationKind::FirstContact,
+        0,
+        [6; 32],
+    );
+    assert_eq!(
+        authority
+            .begin_sftp_acquisition(&request(&authority, 1))
+            .err(),
+        Some(SftpAcquisitionError::TrustUnresolved),
+        "the current Changed observation was replaced by a stale report"
+    );
+}
+
+const UNSAFE_DISPLAY_CHARACTERS: [char; 15] = [
+    '\u{2028}',
+    '\u{2029}',
+    '\u{0085}',
+    '\u{0007}',
+    '\u{009B}',
+    '\u{200B}',
+    '\u{200E}',
+    '\u{200F}',
+    '\u{202A}',
+    '\u{202E}',
+    '\u{2066}',
+    '\u{2069}',
+    '\u{061C}',
+    '\u{FEFF}',
+    '\u{E0041}',
+];
+
+/// WP10b review P1 (admission): SFTP names and users refuse line, paragraph,
+/// bidi, control and format characters at every entry: create, rename,
+/// access edit, portable import and a local document on read.
+#[tokio::test]
+async fn sftp_names_and_users_refuse_unsafe_characters_at_every_entry() {
+    use super::sftp_settings::{valid_sftp_display_name, valid_sftp_username};
+    for character in UNSAFE_DISPLAY_CHARACTERS {
+        assert!(
+            SftpConnectionSettingsV1::new(
+                "sftp.example.com",
+                22,
+                &format!("deploy{character}x"),
+                SftpAuthenticationMethodV1::Password,
+            )
+            .is_err(),
+            "U+{:04X} in a user",
+            character as u32
+        );
+        assert!(!valid_sftp_display_name(&format!("Prod{character}x")));
+    }
+    for user in [
+        "browse",
+        "user@example.com",
+        "DOMAIN\\user",
+        "a.b_c-d",
+        "u".repeat(128).as_str(),
+    ] {
+        assert!(valid_sftp_username(user), "{user}");
+    }
+    for user in [
+        "-oProxyCommand",
+        "us er",
+        "用户",
+        "a/b",
+        "a:b",
+        "u".repeat(129).as_str(),
+        "",
+    ] {
+        assert!(!valid_sftp_username(user), "{user}");
+    }
+    assert!(valid_sftp_display_name("Archive 文件 – Exports"));
+    // A zero-width joiner (emoji sequences) is a format character too.
+    assert!(!valid_sftp_display_name(
+        "Archive \u{1F468}\u{200D}\u{1F4BB}"
+    ));
+
+    let vault = FakeVault::default();
+    let (_directory, mut authority) = authority(&vault);
+    let id = create_sftp(&mut authority, SftpAuthenticationMethodV1::Password).await;
+    for character in UNSAFE_DISPLAY_CHARACTERS {
+        let created = authority
+            .apply_with_native_static_handoff(
+                ConnectionChangeIntent::CreateSftpConnection {
+                    expected_document_revision: document_revision(&authority),
+                    display_name: format!("Prod{character}x"),
+                    presentation_order: 1,
+                    config: config(SftpAuthenticationMethodV1::Password),
+                },
+                presenter(NativeStaticCredentialPromptOutcome::SubmittedSftp(
+                    NativeSftpCredential::password(Zeroizing::new("pw".into())).unwrap(),
+                )),
+            )
+            .await;
+        assert!(created.is_err(), "create with U+{:04X}", character as u32);
+        let renamed = authority.apply(ConnectionChangeIntent::UpdateConnectionPresentation {
+            expected_document_revision: document_revision(&authority),
+            connection_id: id.clone(),
+            display_name: format!("Files{character}x"),
+            presentation_order: 0,
+        });
+        assert!(renamed.is_err(), "rename with U+{:04X}", character as u32);
+    }
+    assert_eq!(authority.snapshot().connections.len(), 1);
+    assert_eq!(authority.snapshot().connections[0].display_name, "Files");
+
+    // A portable file carrying such a name or user is invalid as a whole.
+    let exported: Value =
+        serde_json::from_slice(&authority.export_portable_settings().unwrap()).unwrap();
+    for (pointer, value) in [
+        ("/connections/0/displayName", json!("Files\u{2028}Server x")),
+        (
+            "/connections/0/access/config/username",
+            json!("browse\u{202E}"),
+        ),
+    ] {
+        let mut forged = exported.clone();
+        *forged.pointer_mut(pointer).unwrap() = value;
+        assert!(matches!(
+            authority.import_portable_settings(
+                document_revision(&authority),
+                &serde_json::to_vec(&forged).unwrap()
+            ),
+            Err(ConnectionAuthorityError::PortableSettings(_))
+        ));
+    }
+    // A local document carrying one is preserved as damaged, not read.
+    for (connection, key, value) in [
+        (1, "displayName", json!("Files\u{2029}x")),
+        (1, "access", sftp_access("sftp.example.com")),
+    ] {
+        let mut document = sftp_v7();
+        document["connections"][connection][key] = value;
+        if key == "access" {
+            document["connections"][1]["access"]["config"]["username"] = json!("browse\u{2028}");
+        }
+        let (directory, bytes) = write_document(&document);
+        assert!(matches!(open(&directory), SettingsStartup::Damaged(_)));
+        assert_eq!(
+            fs::read(directory.path().join("application-settings.json")).unwrap(),
+            bytes
+        );
+    }
+}
+
+/// WP10b review F15: a host holding `:` must be a bracket-free IPv6
+/// literal; `name:port` is refused natively (the form mirrors this).
+#[test]
+fn an_sftp_host_with_a_colon_must_be_an_ipv6_literal() {
+    use super::sftp_settings::valid_sftp_host;
+    for host in [
+        "sftp.example.com",
+        "10.0.0.5",
+        "fd00::1",
+        "::1",
+        "::ffff:10.0.0.5",
+        "host_name",
+    ] {
+        assert!(valid_sftp_host(host), "{host}");
+    }
+    for host in [
+        "sftp.example.test:2222",
+        "[fd00::1]",
+        "fd00::1%en0",
+        "fd00:::1",
+        "a:b",
+        "",
+        "user@host",
+        "host/path",
+    ] {
+        assert!(!valid_sftp_host(host), "{host}");
+    }
+}
+
+/// WP10b review P2-5: deleting, replacing (import) or resetting removes a
+/// Connection's host-key observation; nothing stale is kept or shown.
+#[tokio::test]
+async fn deleting_importing_or_resetting_drops_host_key_observations() {
+    let vault = FakeVault::default();
+    let (_directory, mut authority) = authority(&vault);
+    let id = create_sftp(&mut authority, SftpAuthenticationMethodV1::Password).await;
+    let store = authority.sftp_host_keys();
+    observe(
+        &authority,
+        SftpHostKeyObservationKind::FirstContact,
+        0,
+        [1; 32],
+    );
+    assert!(store.pending(&id).is_some());
+    let revision = authority.snapshot().connections[0]
+        .connection_revision
+        .clone();
+    authority
+        .apply(ConnectionChangeIntent::DeleteConnection {
+            expected_document_revision: document_revision(&authority),
+            connection_id: id.clone(),
+            expected_connection_revision: revision,
+        })
+        .unwrap();
+    assert!(store.pending(&id).is_none(), "deleted");
+
+    for replace in [true, false] {
+        let id = create_sftp(&mut authority, SftpAuthenticationMethodV1::Password).await;
+        observe(
+            &authority,
+            SftpHostKeyObservationKind::FirstContact,
+            0,
+            [1; 32],
+        );
+        assert!(store.pending(&id).is_some());
+        if replace {
+            let exported = authority.export_portable_settings().unwrap();
+            authority
+                .import_portable_settings(document_revision(&authority), &exported)
+                .unwrap();
+        } else {
+            authority
+                .reset_settings(document_revision(&authority))
+                .unwrap();
+        }
+        assert!(store.pending(&id).is_none(), "replaced: {replace}");
+    }
+}
+
+/// WP10b review P2-5: when the store cannot keep this Connection's next
+/// observation without evicting one under review, acquisition refuses
+/// before connecting (Limit) instead of losing what the user must see.
+#[tokio::test]
+async fn a_full_observation_store_refuses_acquisition_before_connecting() {
+    let vault = FakeVault::default();
+    let (_directory, mut authority) = authority(&vault);
+    create_sftp(&mut authority, SftpAuthenticationMethodV1::Password).await;
+    let store = SftpHostKeyObservations::with_capacity(0);
+    authority.replace_sftp_host_keys_for_test(store);
+    assert_eq!(
+        authority
+            .begin_sftp_acquisition(&request(&authority, 0))
+            .err(),
+        Some(SftpAcquisitionError::ObservationCapacity)
+    );
+}
+
+/// WP10b review P2-4: the opt-in gate's classification. Every mutation that
+/// creates, edits, renames or removes an SFTP Connection or Mount is SFTP;
+/// the same mutation of an S3 row is not.
+#[tokio::test]
+async fn every_mutation_of_an_sftp_row_is_classified_for_the_opt_in_gate() {
+    use super::host_api::ConnectionMutationRequest;
+    let original = sftp_v7();
+    let (directory, _) = write_document(&original);
+    let authority = ConnectionAuthority::new(ready(&directory));
+    let registry = authority.snapshot();
+    let request =
+        |value: Value| -> ConnectionMutationRequest { serde_json::from_value(value).unwrap() };
+    let sftp_config = json!({"schemaVersion":1,"host":"sftp.example.com","port":22,"username":"browse","authentication":"password"});
+    let sftp = [
+        json!({"kind":"createSftpConnection","expectedDocumentRevision":3,"displayName":"New","presentationOrder":2,"config":sftp_config}),
+        json!({"kind":"replaceSftpConnectionAccess","expectedDocumentRevision":3,"connectionId":"connection.sftp","expectedConnectionRevision":"revision.sftp","config":sftp_config}),
+        json!({"kind":"updateConnectionPresentation","expectedDocumentRevision":3,"connectionId":"connection.sftp","displayName":"Renamed","presentationOrder":1}),
+        json!({"kind":"deleteConnection","expectedDocumentRevision":3,"connectionId":"connection.sftp","expectedConnectionRevision":"revision.sftp"}),
+        json!({"kind":"createSftpMountedRoot","expectedDocumentRevision":3,"connectionId":"connection.sftp","displayName":"More","root":{"absolutePath":"/more"}}),
+        json!({"kind":"updateSftpMountedRoot","expectedDocumentRevision":3,"mountId":"mount.sftp","displayName":"Raw","root":{"absolutePath":"/data/other"}}),
+        json!({"kind":"forgetMountedRoot","expectedDocumentRevision":3,"mountId":"mount.sftp"}),
+    ];
+    for value in sftp {
+        assert!(request(value.clone()).touches_sftp(&registry), "{value}");
+    }
+    let s3 = [
+        json!({"kind":"updateConnectionPresentation","expectedDocumentRevision":3,"connectionId":"connection.s3","displayName":"Renamed","presentationOrder":0}),
+        json!({"kind":"deleteConnection","expectedDocumentRevision":3,"connectionId":"connection.s3","expectedConnectionRevision":"revision.s3"}),
+        json!({"kind":"forgetMountedRoot","expectedDocumentRevision":3,"mountId":"mount.s3"}),
+        json!({"kind":"forgetMountedRoot","expectedDocumentRevision":3,"mountId":"mount.unknown"}),
+    ];
+    for value in s3 {
+        assert!(!request(value.clone()).touches_sftp(&registry), "{value}");
+    }
 }
