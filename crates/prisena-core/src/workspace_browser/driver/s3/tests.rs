@@ -1,4 +1,5 @@
 mod native;
+mod wp9;
 
 use super::*;
 use std::collections::{HashMap, VecDeque};
@@ -28,6 +29,8 @@ fn policy() -> S3Policy {
         native_page_entries: 500,
         capability_epoch: CapabilityEpoch(1),
         policy_epoch: PolicyEpoch(1),
+        backoff_max: Duration::from_secs(60),
+        health_capacity: 256,
     }
 }
 
@@ -310,6 +313,8 @@ struct Gates {
     expired: AtomicBool,
     locked: AtomicBool,
     acquired: AtomicU64,
+    generation_expires: AtomicU64,
+    mixed_modes: AtomicBool,
 }
 
 struct FakeSource {
@@ -321,6 +326,27 @@ struct FakeSource {
 }
 
 impl LeaseSource for FakeSource {
+    fn accepts_acquisition(&self, mode: BrowserLeaseAcquisition) -> bool {
+        mode == self.acquisition
+            || (self.gates.mixed_modes.load(Ordering::Acquire)
+                && mode == BrowserLeaseAcquisition::FreshPerOperation)
+    }
+    async fn acquire_for(
+        &self,
+        mode: BrowserLeaseAcquisition,
+        cost: &mut WorkCost,
+    ) -> Result<AcquiredLease, BrowserFailure> {
+        let source = FakeSource {
+            client: self.client.clone(),
+            gates: self.gates.clone(),
+            acquisition: mode,
+            binding: self.binding.clone(),
+            endpoint: self.endpoint,
+        };
+        let lease = source.acquire().await?;
+        cost.authentications = u64::from(mode == BrowserLeaseAcquisition::FreshPerOperation);
+        Ok(lease)
+    }
     fn acquisition(&self) -> BrowserLeaseAcquisition {
         self.acquisition
     }
@@ -346,7 +372,10 @@ impl LeaseSource for FakeSource {
             client: Arc::clone(&self.client),
             generation: Generation {
                 id: GenerationId(generation),
-                expires: None,
+                expires: match self.gates.generation_expires.load(Ordering::Acquire) {
+                    0 => None,
+                    expiry => Some(Tick(expiry)),
+                },
             },
         })
     }
@@ -422,6 +451,7 @@ impl HttpTransport for FakeHttp {
             pause.notified().await;
         }
         Ok(HttpResponse {
+            retry_after: None,
             status: answer.status,
             length: answer.length,
             body: FakeBody {
@@ -445,6 +475,7 @@ impl RetainedOwnership for Reserved {
 }
 
 struct FakeAuthority {
+    on_admit: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     next: AtomicU64,
     registered: Mutex<HashMap<DispatchId, RegisteredTicket<DispatchTicket>>>,
     outcomes: Mutex<Vec<RequestOutcome>>,
@@ -454,6 +485,7 @@ struct FakeAuthority {
 impl FakeAuthority {
     fn new(now: Arc<AtomicU64>) -> Self {
         Self {
+            on_admit: Mutex::new(None),
             next: AtomicU64::new(1),
             registered: Mutex::new(HashMap::new()),
             outcomes: Mutex::new(Vec::new()),
@@ -512,6 +544,9 @@ impl OperationAuthority for FakeAuthority {
                 consumed: false,
             },
         );
+        if let Some(hook) = self.on_admit.lock().unwrap().take() {
+            hook();
+        }
         Ok(make())
     }
     fn complete_request(

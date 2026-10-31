@@ -436,6 +436,45 @@ impl ApplicationRegistryState {
             .map_err(|error| worker_credential_resolution_code(&error))
     }
 
+    /// The new Browser's first rebind acquisition also resolves outside the
+    /// registry mutex; legacy callers keep their existing entry point.
+    pub(crate) async fn acquire_browser_access_lease(
+        &self,
+        intent: prisena_core::connection_registry::AccessIntent,
+    ) -> Result<prisena_core::connection_registry::AccessLease, ConnectionAuthorityError> {
+        let resolution = {
+            let mut runtime = self.runtime.lock().await;
+            let authority = ready_authority(&mut runtime).map_err(|_| {
+                ConnectionAuthorityError::CredentialResolutionUnavailable {
+                    availability:
+                        prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                }
+            })?;
+            let source = authority.bind_session_source(intent)?;
+            authority.begin_reacquire_session(source.session_reacquire_intent())?
+        };
+        resolution.resolve().await
+    }
+
+    /// Browser D2 follows the Job's original-Binding acquisition pattern. Only
+    /// reservation holds the registry mutex; vault I/O never holds that lock.
+    pub(crate) async fn reacquire_access_lease(
+        &self,
+        intent: prisena_core::connection_registry::SessionAccessIntent,
+    ) -> Result<prisena_core::connection_registry::AccessLease, ConnectionAuthorityError> {
+        let resolution = {
+            let mut runtime = self.runtime.lock().await;
+            let authority = ready_authority(&mut runtime).map_err(|_| {
+                ConnectionAuthorityError::CredentialResolutionUnavailable {
+                    availability:
+                        prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                }
+            })?;
+            authority.begin_reacquire_session(intent)?
+        };
+        resolution.resolve().await
+    }
+
     pub(crate) async fn reconcile_credential_cleanup(
         &self,
     ) -> Result<Option<ConnectionRegistrySnapshot>, String> {

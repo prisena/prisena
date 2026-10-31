@@ -37,6 +37,12 @@ pub(super) fn observe(sequence: u64) -> serde_json::Value {
 #[derive(Clone)]
 struct NoRemoteAccess;
 impl BrowserMountAccess for NoRemoteAccess {
+    async fn reacquire(
+        &self,
+        _: crate::connection_registry::SessionAccessIntent,
+    ) -> Result<AccessLease, crate::connection_registry::ConnectionAuthorityError> {
+        panic!("canceled preparation must not acquire credentials")
+    }
     async fn configuration(
         &self,
         _: &str,

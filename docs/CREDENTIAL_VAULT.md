@@ -123,6 +123,34 @@ issued to a Worker or promise that all existing credential bytes are erased.
 Password changes, mode changes and reset follow the same non-disruptive rule.
 Tasks that have not acquired credentials yet must obey the current vault state.
 
+The opt-in Storage Browser (`PRISENA_STORAGE_BROWSER=1`) applies D2's
+**FreshPerOperation only to S3 background calibration**. Each calibration
+Slice obtains an AccessLease from its original Binding. Explicit expansion,
+paging and refresh keep the valid mounted Generation handed over by WP7;
+Open and independent Session/Run source admission keep their existing paths.
+Lock therefore pauses later background acquisition, with CredentialUnavailable
+in Status, retained rows and unchanged forward coverage. It does not prevent
+explicit browsing through an already issued, valid mount lease. A new/rebound
+mount still requires its own foreground acquisition.
+
+Background resolution never opens an unlock sheet. A native vault-change hint
+rereads protection state and wakes eligible calibration after unlock; bounded
+retry can recover if a hint is missed. Denied locked resolutions do not consume
+successful-acquisition quota. Background uses at most three of the proposed
+four Binding slots per minute; one remains for foreground acquisition, and
+quota-delayed continuations retain their original queue age and ownership.
+None of this renews a running Slice, recalls issued material or retroactively
+invalidates a dispatched S3 result at vault lock/natural expiry. Later dispatches
+still require a live Generation; revoke, owner release and operation deadlines
+retain their independent fences.
+
+Legacy remains the default and retains its mounted-root S3 Generation.
+Anonymous S3 operations do not need stored secrets. Independent Session/Run
+Bindings and their credential policy are unchanged. See the
+[S3 guide](S3_REMOTE_READING.md#opt-in-storage-browser-window-refresh-wp9) for
+window limits and recovery. This is implemented library/native wiring, with
+[owner application smoke still pending](LOCAL_ACCEPTANCE.md#storage-browser-wp9--s3-owner-smoke-pending).
+
 Changing the master password requires the current password. Switching from a
 master password to the public key requires the current password and explicit
 risk confirmation. Enabling a master password from public-key mode asks for a

@@ -295,17 +295,31 @@ fn build_http(
     transport: TransportSecurity,
     connect_timeout: Duration,
 ) -> Result<reqwest::Client, RemoteDiscoveryError> {
+    build_http_with_idle_limit(transport, connect_timeout, None)
+}
+
+fn build_http_with_idle_limit(
+    transport: TransportSecurity,
+    connect_timeout: Duration,
+    idle_limit: Option<usize>,
+) -> Result<reqwest::Client, RemoteDiscoveryError> {
     if connect_timeout.is_zero() {
         return Err(RemoteDiscoveryError::new(
             RemoteDiscoveryErrorCode::InvalidRequest,
         ));
     }
-    reqwest::Client::builder()
+    let builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .connect_timeout(connect_timeout)
         .timeout(REQUEST_TIMEOUT)
-        .https_only(transport != TransportSecurity::HttpCleartext)
+        .https_only(transport != TransportSecurity::HttpCleartext);
+    let builder = if let Some(limit) = idle_limit {
+        builder.pool_max_idle_per_host(limit)
+    } else {
+        builder
+    };
+    builder
         .build()
         .map_err(|_| RemoteDiscoveryError::new(RemoteDiscoveryErrorCode::EndpointUnavailable))
 }
@@ -411,7 +425,16 @@ impl S3DiscoveryClient {
         lease: std::sync::Arc<AccessLease>,
         connect_timeout: Duration,
     ) -> Result<Self, RemoteDiscoveryError> {
-        Self::access_lease_client(lease, None, connect_timeout)
+        lease.authorize_request().map_err(map_lease_error)?;
+        // D8 proposal, pending owner review: keep the WP5 one-connection
+        // keep-alive baseline as one idle socket, paid by the Browser Root.
+        // Active requests keep their separate finite-operation reservations.
+        let http = build_http_with_idle_limit(
+            lease.remote_material().transport,
+            connect_timeout,
+            Some(1),
+        )?;
+        Self::access_lease_client(lease, Some(http), connect_timeout)
     }
 
     pub(crate) fn connect_timeout(&self) -> Duration {

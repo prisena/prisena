@@ -307,7 +307,10 @@ impl Reconcile {
             || end.directory_epoch != pass.directory.directory_epoch
             || end.capability_epoch != pass.capability_epoch
             || end.scope != pass.scope
-            || traits.completion.value != Some(end.signal)
+            || (traits.completion.value != Some(end.signal)
+                && !(traits.endpoint == EndpointKind::S3GeneralBucket
+                    && matches!(end.scope, NativeScope::KeyRange { .. })
+                    && end.signal == CompletionSignal::BoundedResponseEnd))
         {
             return Err(failure(BrowserErrorCode::Protocol));
         }
@@ -319,8 +322,9 @@ impl Reconcile {
                         .locators
                         .metadata_bytes
                         .min(MAX_BROWSER_TEXT_BYTES)
-                || traits.enumeration.qualification.application
-                    != BrowserQualificationState::Supported)
+                || (traits.enumeration.qualification.application
+                    != BrowserQualificationState::Supported
+                    && traits.endpoint != EndpointKind::S3GeneralBucket))
         {
             return Err(failure(BrowserErrorCode::Protocol));
         }
@@ -329,10 +333,19 @@ impl Reconcile {
             .pass
             .as_ref()
             .ok_or_else(|| failure(BrowserErrorCode::ContinuationInvalid))?;
-        let Some(basis) = end.completed_basis() else {
+        let Some(mut basis) = end.completed_basis() else {
             self.partial(BrowserLimitReason::SourceFailure, true, now);
             return Ok(());
         };
+        // Validate the original Qualified scope/shape first. A declared AWS
+        // guarantee is still not application qualification: before native
+        // acceptance publish only the weaker server-reported membership.
+        if traits.endpoint == EndpointKind::S3GeneralBucket
+            && traits.enumeration.qualification.application != BrowserQualificationState::Supported
+            && matches!(basis, CompletenessBasis::Qualified { .. })
+        {
+            basis = CompletenessBasis::ServerReported;
+        }
         if self.saw_truncation
             || matches!(basis, CompletenessBasis::KnownTruncated)
             || self.coverage.unrepresentable_entries > 0

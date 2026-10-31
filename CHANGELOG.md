@@ -6,6 +6,30 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Enable WP9 S3 window calibration only on the opt-in path, with the review
+  repairs: D2 fresh acquisition is background-only; explicit gestures retain
+  WP7's valid mounted Generation. Reserve one of the existing four Binding
+  acquisition slots for foreground work, refund zero-authentication preparation
+  failures only in their original interval, and preserve unstarted work,
+  checkpoints and queue age across quota/lock/deadline refusal. Recover missing
+  forward Passes under restart budgets; publish parked forward coverage during
+  calibration and retain it at revoke/capability change. Final dispatch refusals
+  are not endpoint failures; bounded 429/503 bodies preserve Retry-After and
+  circuit classification. Shared health uses process-owned memory, while Root
+  pool and finite operations retain separate payments. Incrementally order S3
+  positives and skip already ordered projection sorts. Also disclose the WP7
+  AWS End repair: validate Qualified scope/profile first, then publish only
+  ServerReported until application qualification, rather than Protocol.
+  D8 cadence 30/60/120 s, three-failure circuit, 60 s backoff cap, 256 health
+  records, 128-byte Retry-After parsing and one idle pool connection remain
+  proposals pending owner review, based on the existing page/attempt, quota,
+  calibration, directory/reference and keep-alive baselines. Loopback sweeps
+  with 1/2/4/6/8 windows and 1,000/50,000 keys observe bounded background work,
+  fair delayed progress and one successful explicit Next after a full turn.
+  Shared reservation-deadline recovery also affects non-S3 budgeted sources;
+  ManualOnly still requires a gesture. Native acceptance remains pending;
+  default/legacy selection, contracts, dependencies and HDFS policy are unchanged.
+
 - Add the opt-in WP7 Local/S3 Storage Browser adapter with native owner/document
   retirement, per-lease Channels, receipt-confirmed deferred preparation,
   registry rebinding, paid recognition and shared descriptor-relative Browser

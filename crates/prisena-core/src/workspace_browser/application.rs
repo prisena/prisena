@@ -17,7 +17,7 @@ use super::scheduler::{Account, Reservation, Scheduler};
 use super::wire::*;
 use crate::connection_registry::AccessLease;
 mod s3_source;
-use s3_source::{MountCheck, MountFactory, MountedS3Source};
+use s3_source::{MountCheck, MountFactory, MountFailure, MountedS3Source};
 mod source;
 pub use source::BrowserMountAccess;
 mod wake;
@@ -587,7 +587,9 @@ impl ApplicationBrowser {
         lease: Arc<AccessLease>,
         version: u64,
     ) -> Result<String, BrowserCommandRefusal> {
-        self.install_s3_checked(document, root, lease, version, None)
+        // WP7 fixtures retain their explicit mounted-generation mode. Native
+        // always supplies an original-Binding resolver and selects D2.
+        self.install_s3_checked(document, root, lease, version, None, None)
     }
 
     fn install_s3_checked(
@@ -597,6 +599,7 @@ impl ApplicationBrowser {
         lease: Arc<AccessLease>,
         version: u64,
         check: Option<MountCheck>,
+        reacquire: Option<super::driver::s3::access::ReacquireLease>,
     ) -> Result<String, BrowserCommandRefusal> {
         let material = lease.remote_material();
         let binding = BindingRevision {
@@ -649,6 +652,8 @@ impl ApplicationBrowser {
             Some(lease),
             version,
             check,
+            reacquire,
+            false,
         )?;
         Ok(display_path)
     }
@@ -665,22 +670,46 @@ impl ApplicationBrowser {
         lease: Option<Arc<AccessLease>>,
         version: u64,
         check: Option<MountCheck>,
+        reacquire: Option<super::driver::s3::access::ReacquireLease>,
+        initial_is_fresh: bool,
     ) -> Result<(), BrowserCommandRefusal> {
         let policy = self.runtime.scheduler.policy();
         let root = directory.root.clone();
         let mount = directory.mount_epoch;
+        let scheduler = self.runtime.scheduler.clone();
+        let account = Account::observation(&directory, Some(&binding));
+        // Pre-reserve the Root's idle capacity before enqueueing operations.
+        // Otherwise full operation quotes could consume every Root FD/socket
+        // slot before the lazy pool can reserve its own. This creates no I/O.
+        let pool_payment = scheduler
+            .reserve(
+                account.clone(),
+                LiveResources {
+                    // D8 proposal: the WP5 single keep-alive baseline, bounded by
+                    // for_browser's one-idle-connection client configuration.
+                    sockets: 1,
+                    file_descriptors: 1,
+                    ..LiveResources::default()
+                },
+            )
+            .map_err(refusal)?;
         let source = MountedS3Source {
             binding: binding.clone(),
             endpoint,
             prefix,
             factory,
             check,
+            reacquire,
+            initial_is_fresh,
+            pool_reserve: Arc::new(move || {
+                Ok(Box::new(pool_payment.clone()) as Box<dyn RetainedOwnership>)
+            }),
             clock: self.runtime.clock.clone(),
             policy,
             ready: tokio::sync::OnceCell::new(),
         };
-        let scheduler = self.runtime.scheduler.clone();
-        let account = Account::observation(&directory, Some(&binding));
+        let acquisition = source.acquisition();
+        let automatic = source.reacquire.is_some();
         let driver = S3Driver::new(
             source,
             NativeHttp,
@@ -699,6 +728,15 @@ impl ApplicationBrowser {
                     .map(|payment| Box::new(payment) as Box<dyn RetainedOwnership>)
             }),
         )
+        .map_err(refusal)?
+        .share_endpoint_health({
+            let scheduler = self.runtime.scheduler.clone();
+            Arc::new(move |bytes| {
+                scheduler
+                    .reserve_shared_memory(bytes)
+                    .map(|payment| Box::new(payment) as Box<dyn RetainedOwnership>)
+            })
+        })
         .map_err(refusal)?;
         let mut browser = StorageBrowser::with_scheduler(
             Arc::new(WakeDriver {
@@ -712,14 +750,13 @@ impl ApplicationBrowser {
         browser
             .register_owner(document.0.clone())
             .map_err(refusal)?;
-        browser
-            .register_root(registration(
-                document,
-                root.clone(),
-                mount,
-                Some(binding.clone()),
-            ))
-            .map_err(refusal)?;
+        let mut root_registration =
+            registration(document, root.clone(), mount, Some(binding.clone()));
+        root_registration.acquisition = acquisition;
+        if automatic {
+            root_registration.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+        }
+        browser.register_root(root_registration).map_err(refusal)?;
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         current(&state, document)?;
         if state.preparation_version != version {
@@ -1197,24 +1234,6 @@ fn registration(
         calibration: BrowserCalibrationMode::ExplicitAndManualOnly,
         activated: true,
     }
-}
-
-/// The only browser S3 client construction site; the connector uses the
-/// original Slice connection allowance, without shortening the whole request.
-fn browsing_s3_source(
-    lease: Arc<AccessLease>,
-    binding: BindingRevision,
-    clock: Arc<dyn BrowserClock>,
-    policy: Policy,
-) -> Result<AccessLeaseSource, BrowserFailure> {
-    AccessLeaseSource::new(
-        lease,
-        binding,
-        clock,
-        Arc::new(|_| Box::pin(async { Err(failure(BrowserErrorCode::CredentialUnavailable)) })),
-        Some(BrowserLeaseAcquisition::MountedRootGeneration),
-        policy.slice.connect,
-    )
 }
 
 fn decode_command(

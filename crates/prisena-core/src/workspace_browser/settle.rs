@@ -55,6 +55,7 @@ pub(crate) struct Running<D: NamespaceDriver> {
     pub id: OperationId,
     pub pass: PassId,
     pub purpose: OperationPurpose,
+    pub unstarted: Arc<Mutex<Option<NamespaceWork<D::Continuation>>>>,
     pub stop: D::Stop,
     reason: Arc<Mutex<Option<StopReason>>>,
     pub messages: mpsc::Receiver<Message<D::Continuation>>,
@@ -64,6 +65,7 @@ pub(crate) struct Running<D: NamespaceDriver> {
     pub cleanup_deadline: Tick,
     pub terminal_received: bool,
     pub observation_transferred: bool,
+    pub transferred_live: Option<LiveResources>,
     pub projection: Arc<Mutex<ProjectionSettlement>>,
     /// A delivered batch/probe that the core did not commit poisons the
     /// operation's continuation: its cursor may already be past those rows.
@@ -126,7 +128,8 @@ pub(crate) struct Launch<D: NamespaceDriver> {
     pub clock: Arc<dyn BrowserClock>,
     pub policy: Policy,
     pub request: PreparationRequest,
-    pub work: NamespaceWork<D::Continuation>,
+    pub credential_debit: Option<Tick>,
+    pub work: Arc<Mutex<Option<NamespaceWork<D::Continuation>>>>,
     pub previous_payment: Option<Reservation>,
     pub payment: Reservation,
     pub reaper: Reaper,
@@ -144,6 +147,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         let id = self.request.id;
         let pass = self.request.pass;
         let purpose = self.request.purpose;
+        let unstarted = self.work.clone();
         let deadline = self.request.reservation_deadline;
         let cleanup_deadline = after(deadline, self.policy.cleanup.grace);
         let projection = Arc::new(Mutex::new(ProjectionSettlement::Refused));
@@ -155,6 +159,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             id,
             pass,
             purpose,
+            unstarted,
             stop: running_stop,
             reason: running_reason,
             messages: receiver,
@@ -164,6 +169,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             cleanup_deadline,
             terminal_received: false,
             observation_transferred: false,
+            transferred_live: None,
             projection,
             uncommitted_delivery: false,
             state: OperationState::Authorizing,
@@ -180,6 +186,23 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             .driver
             .prepare(self.request.clone(), stop.clone())
             .await;
+        if let Some(admitted_at) = self.credential_debit {
+            let authentications = match &prepared {
+                Ok(ready) => ready.preparation_cost.authentications,
+                Err(error) => error.cost.authentications,
+            };
+            if authentications == 0 {
+                self.reaper.0.refund_s3_acquisition(
+                    &super::scheduler::Account::directory(
+                        &self.request.directory,
+                        self.request.binding.as_ref(),
+                        self.request.pass,
+                    ),
+                    self.request.scheduling_class,
+                    admitted_at,
+                );
+            }
+        }
         let prepared = match prepared {
             Ok(prepared) => prepared,
             Err(error) => {
@@ -234,10 +257,13 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         let deadline = prepared.slice.deadline;
         let cleanup_deadline = prepared.slice.cleanup.deadline;
         let authority: Arc<dyn OperationAuthority> = self.authority.clone();
-        let mut operation = match self
-            .driver
-            .begin(prepared, self.work, stop.clone(), authority)
-        {
+        let work = self.work.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let Some(work) = work else {
+            self.preparation_failed(prepared.reject(failure(BrowserErrorCode::Protocol)), sender)
+                .await;
+            return;
+        };
+        let mut operation = match self.driver.begin(prepared, work, stop.clone(), authority) {
             Ok(operation) => operation,
             Err(error) => {
                 if let Some(retained) = error.retained.as_ref() {

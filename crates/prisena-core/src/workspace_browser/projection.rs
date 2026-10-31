@@ -54,6 +54,9 @@ pub(crate) struct WindowPage {
     pub next: Option<BrowserDisplayId>,
 }
 pub(crate) struct Projection {
+    raw_ordered: bool,
+    #[cfg(test)]
+    sort_runs: std::sync::atomic::AtomicUsize,
     pub directory: DirectoryBinding,
     pub rows: Vec<Resident>,
     negatives: Vec<Negative>,
@@ -110,6 +113,9 @@ pub(crate) fn row_bytes(row: &Resident) -> usize {
 impl Projection {
     pub fn new(directory: DirectoryBinding, policy: Policy) -> Self {
         Self {
+            raw_ordered: true,
+            #[cfg(test)]
+            sort_runs: std::sync::atomic::AtomicUsize::new(0),
             directory,
             rows: Vec::new(),
             negatives: Vec::new(),
@@ -476,7 +482,24 @@ impl Projection {
             self.rows
                 .try_reserve_exact(1)
                 .map_err(|_| limited(BrowserLimitReason::Bytes))?;
-            self.rows.push(row);
+            if self.raw_ordered
+                && row.native.key.comparator == BrowserComparator::Utf8UnsignedBytes
+                && matches!(
+                    row.native.key.facet,
+                    BrowserFacet::Object | BrowserFacet::Prefix
+                )
+            {
+                let at = self
+                    .rows
+                    .partition_point(|r| r.native.key.name.bytes() <= row.native.key.name.bytes());
+                self.rows.insert(at, row);
+            } else {
+                self.raw_ordered &= self
+                    .rows
+                    .last()
+                    .is_none_or(|r| r.native.key.name.bytes() <= row.native.key.name.bytes());
+                self.rows.push(row);
+            }
         }
         self.negatives.retain(|negative| negative.key != key);
         Ok(if index.is_some() {
@@ -596,16 +619,34 @@ impl Projection {
                         .is_none_or(|filter| r.wire.name.display.contains(filter))
             })
             .collect();
-        if query.sort == BrowserSort::NameWithinRetainedWindow {
-            visible.sort_by(|a, b| {
+        if query.sort == BrowserSort::NameWithinRetainedWindow
+            || visible.first().is_some_and(|r| {
+                r.native.key.comparator == BrowserComparator::Utf8UnsignedBytes
+                    && matches!(
+                        r.native.key.facet,
+                        BrowserFacet::Object | BrowserFacet::Prefix
+                    )
+            })
+        {
+            let compare = |a: &&Resident, b: &&Resident| {
                 a.native
                     .key
                     .comparator
                     .compare(a.native.key.name.bytes(), b.native.key.name.bytes())
                     .unwrap_or_else(|| a.native.key.name.bytes().cmp(b.native.key.name.bytes()))
-            });
+            };
+            if !visible.is_sorted_by(|a, b| compare(a, b) != std::cmp::Ordering::Greater) {
+                #[cfg(test)]
+                self.sort_runs
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                visible.sort_by(compare);
+            }
         }
         visible
+    }
+    #[cfg(test)]
+    pub fn sorting_runs(&self) -> usize {
+        self.sort_runs.load(std::sync::atomic::Ordering::Relaxed)
     }
     pub fn window_page(
         &self,

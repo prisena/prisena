@@ -102,6 +102,8 @@ struct Queued {
     since: Tick,
 }
 struct State {
+    shared_bytes: u64,
+    shared_records: usize,
     #[cfg(feature = "storage-browser-measurements")]
     peak_bytes: u64,
     held: Vec<Held>,
@@ -125,6 +127,31 @@ pub(crate) struct Reservation(Arc<Payment>);
 struct Payment {
     scheduler: Scheduler,
     id: u64,
+}
+/// Process-owned pure metadata, with no Window/Root or access authority.
+pub(crate) struct SharedMemory {
+    scheduler: Scheduler,
+    bytes: u64,
+}
+impl RetainedOwnership for SharedMemory {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources {
+            bytes: self.bytes,
+            ..LiveResources::default()
+        }
+    }
+}
+impl Drop for SharedMemory {
+    fn drop(&mut self) {
+        let mut state = self
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        state.shared_bytes -= self.bytes;
+        state.shared_records -= 1;
+    }
 }
 impl Drop for Payment {
     fn drop(&mut self) {
@@ -169,9 +196,11 @@ impl Reservation {
         state.held[index].resources = resources;
         #[cfg(feature = "storage-browser-measurements")]
         {
-            state.peak_bytes = state
-                .peak_bytes
-                .max(state.held.iter().map(|h| h.resources.bytes).sum());
+            state.peak_bytes = state.peak_bytes.max(
+                state
+                    .shared_bytes
+                    .saturating_add(state.held.iter().map(|h| h.resources.bytes).sum()),
+            );
         }
         Ok(())
     }
@@ -229,6 +258,30 @@ impl Reservation {
             held.quarantined = held.exceeded;
         }
     }
+    /// S3 has actually joined and retired authority. Its idle token contains
+    /// separately owned memory only; do not retain fictitious I/O permits and
+    /// starve calibration when all Root slots contain forward checkpoints.
+    pub fn finish_memory_transfer(&self, live: LiveResources) {
+        let mut state = self
+            .0
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(held) = state.held.iter_mut().find(|held| held.id == self.0.id)
+            && !held.exceeded
+            && fits(live, held.resources)
+            && live.tasks == 0
+            && live.sockets == 0
+            && live.file_descriptors == 0
+            && live.permits == 0
+        {
+            held.resources = live;
+            held.class = None;
+            held.quarantined = false;
+        }
+    }
     pub fn resources(&self) -> LiveResources {
         let state = self
             .0
@@ -255,6 +308,8 @@ impl Scheduler {
         Self(Arc::new(Inner {
             policy,
             state: Mutex::new(State {
+                shared_bytes: 0,
+                shared_records: 0,
                 #[cfg(feature = "storage-browser-measurements")]
                 peak_bytes: 0,
                 held: Vec::new(),
@@ -334,13 +389,41 @@ impl Scheduler {
     }
 
     pub fn usage(&self) -> LiveResources {
-        self.0
-            .state
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.held.iter().fold(
+            LiveResources {
+                bytes: state.shared_bytes,
+                ..LiveResources::default()
+            },
+            |a, h| add(a, h.resources),
+        )
+    }
+    pub fn reserve_shared_memory(&self, bytes: u64) -> Result<SharedMemory, BrowserFailure> {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let total = state
             .held
             .iter()
-            .fold(LiveResources::default(), |a, h| add(a, h.resources))
+            .fold(state.shared_bytes.saturating_add(bytes), |n, h| {
+                n.saturating_add(h.resources.bytes)
+            });
+        if total > self.0.policy.scheduler.process.bytes
+            || state.shared_records >= self.0.policy.projection.directories.count
+        {
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
+        }
+        state.shared_bytes = state
+            .shared_bytes
+            .checked_add(bytes)
+            .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
+        state.shared_records += 1;
+        #[cfg(feature = "storage-browser-measurements")]
+        {
+            state.peak_bytes = state.peak_bytes.max(total);
+        }
+        Ok(SharedMemory {
+            scheduler: self.clone(),
+            bytes,
+        })
     }
     pub fn quarantined(&self, account: &Account) -> bool {
         Self::paused(
@@ -381,7 +464,13 @@ impl Scheduler {
         {
             return false;
         }
-        let mut process = resources;
+        let mut process = add(
+            resources,
+            LiveResources {
+                bytes: state.shared_bytes,
+                ..LiveResources::default()
+            },
+        );
         let mut connection = resources;
         let mut root = resources;
         let mut pass = resources;
@@ -448,9 +537,11 @@ impl Scheduler {
         });
         #[cfg(feature = "storage-browser-measurements")]
         {
-            state.peak_bytes = state
-                .peak_bytes
-                .max(state.held.iter().map(|h| h.resources.bytes).sum());
+            state.peak_bytes = state.peak_bytes.max(
+                state
+                    .shared_bytes
+                    .saturating_add(state.held.iter().map(|h| h.resources.bytes).sum()),
+            );
         }
         Ok(Reservation(Arc::new(Payment {
             scheduler: self.clone(),
@@ -631,6 +722,99 @@ impl Scheduler {
         authentication: bool,
         now: Tick,
     ) -> Result<(), BrowserFailure> {
+        self.admit_rate_with_credential_cap(
+            account,
+            class,
+            authentication,
+            now,
+            self.0.policy.scheduler.credential_acquisitions_per_binding,
+        )
+    }
+    pub fn admit_s3_acquisition(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        now: Tick,
+    ) -> Result<(), BrowserFailure> {
+        let cap = self.0.policy.scheduler.credential_acquisitions_per_binding;
+        self.admit_rate_with_credential_cap(
+            account,
+            class,
+            true,
+            now,
+            if class == BrowserInterest::ForegroundDirect {
+                cap
+            } else {
+                cap.saturating_sub(1)
+            },
+        )
+    }
+    pub fn s3_acquisition_ready(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        now: Tick,
+    ) -> bool {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let cap = self
+            .0
+            .policy
+            .scheduler
+            .credential_acquisitions_per_binding
+            .saturating_sub(u32::from(class != BrowserInterest::ForegroundDirect));
+        let count = state
+            .credentials
+            .iter()
+            .find(|r| {
+                r.connection == account.connection && r.binding == account.binding && now < r.until
+            })
+            .map_or(0, |r| r.count);
+        count < cap
+            && !Self::paused(&state, account, self.0.policy)
+            && (now >= state.rate_end || self.rate_available(&state, account, class))
+    }
+    /// Only the original interval can receive a refund. A late preparation
+    /// failure must not subtract credit from a later minute/rate interval.
+    pub fn refund_s3_acquisition(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        admitted_at: Tick,
+    ) {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let millis = u64::try_from(self.0.policy.scheduler.credential_interval.as_millis())
+            .unwrap_or(u64::MAX);
+        if let Some(record) = state
+            .credentials
+            .iter_mut()
+            .find(|r| r.connection == account.connection && r.binding == account.binding)
+            && admitted_at < record.until
+            && admitted_at.0 >= record.until.0.saturating_sub(millis)
+        {
+            record.count = record.count.saturating_sub(1);
+        }
+        if admitted_at < state.rate_end
+            && admitted_at.0
+                >= state.rate_end.0.saturating_sub(
+                    u64::try_from(self.0.policy.scheduler.rate_interval.as_millis())
+                        .unwrap_or(u64::MAX),
+                )
+            && let Some(rate) = state
+                .rates
+                .iter_mut()
+                .find(|r| r.account == *account && r.class == class)
+        {
+            rate.requests = rate.requests.saturating_sub(1);
+        }
+    }
+    fn admit_rate_with_credential_cap(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        authentication: bool,
+        now: Tick,
+        credential_cap: u32,
+    ) -> Result<(), BrowserFailure> {
         let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         if now >= state.rate_end {
             state.rates.clear();
@@ -676,8 +860,7 @@ impl Scheduler {
         if connection >= cap
             || root >= cap
             || pass >= cap
-            || (authentication
-                && acquisitions >= self.0.policy.scheduler.credential_acquisitions_per_binding)
+            || (authentication && acquisitions >= credential_cap)
         {
             return Err(limited(BrowserLimitReason::Requests));
         }

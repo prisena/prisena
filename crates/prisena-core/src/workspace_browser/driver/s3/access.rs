@@ -32,6 +32,20 @@ pub(crate) trait LeaseSource: Send + Sync {
     fn endpoint(&self) -> EndpointKind;
     fn prefix(&self) -> &[u8];
     fn acquire(&self) -> impl Future<Output = Result<AcquiredLease, BrowserFailure>> + Send;
+    fn accepts_acquisition(&self, mode: BrowserLeaseAcquisition) -> bool {
+        mode == self.acquisition()
+    }
+    fn acquire_for(
+        &self,
+        mode: BrowserLeaseAcquisition,
+        cost: &mut WorkCost,
+    ) -> impl Future<Output = Result<AcquiredLease, BrowserFailure>> + Send {
+        async move {
+            let lease = self.acquire().await?;
+            cost.authentications = u64::from(mode == BrowserLeaseAcquisition::FreshPerOperation);
+            Ok(lease)
+        }
+    }
 }
 
 pub(crate) struct AccessLeaseSource {
@@ -42,11 +56,25 @@ pub(crate) struct AccessLeaseSource {
     acquisition: BrowserLeaseAcquisition,
     reacquire: ReacquireLease,
     clock: Arc<dyn BrowserClock>,
+    _pool_payment: Option<Box<dyn RetainedOwnership>>,
 }
 
 impl AccessLeaseSource {
-    /// D2's default. Transitional MountedRootGeneration is an explicit choice
-    /// and is exposed verbatim for BrowserFreshness.lease_acquisition.
+    pub(crate) fn retain_pool(mut self, payment: Box<dyn RetainedOwnership>) -> Self {
+        self._pool_payment = Some(payment);
+        self
+    }
+    pub(crate) fn initial(&self) -> Result<AcquiredLease, BrowserFailure> {
+        self.client
+            .authorize_browser_attempt()
+            .map_err(remote_failure)?;
+        Ok(AcquiredLease {
+            client: self.client.clone(),
+            generation: self.root_generation,
+        })
+    }
+    /// Standalone callers choose a default mode. Native browsing passes the
+    /// mounted mode and selects fresh acquisition only for background work.
     pub fn new(
         root: Arc<AccessLease>,
         binding: BindingRevision,
@@ -79,6 +107,7 @@ impl AccessLeaseSource {
             acquisition,
             reacquire,
             clock,
+            _pool_payment: None,
         })
     }
 }
@@ -104,6 +133,13 @@ fn freeze_generation(expires: Option<SystemTime>, now: Tick) -> Result<Generatio
 }
 
 impl LeaseSource for AccessLeaseSource {
+    fn accepts_acquisition(&self, mode: BrowserLeaseAcquisition) -> bool {
+        matches!(
+            mode,
+            BrowserLeaseAcquisition::MountedRootGeneration
+                | BrowserLeaseAcquisition::FreshPerOperation
+        )
+    }
     fn acquisition(&self) -> BrowserLeaseAcquisition {
         self.acquisition
     }
@@ -122,7 +158,15 @@ impl LeaseSource for AccessLeaseSource {
     }
 
     async fn acquire(&self) -> Result<AcquiredLease, BrowserFailure> {
-        if self.acquisition == BrowserLeaseAcquisition::MountedRootGeneration {
+        self.acquire_for(self.acquisition, &mut WorkCost::default())
+            .await
+    }
+    async fn acquire_for(
+        &self,
+        mode: BrowserLeaseAcquisition,
+        cost: &mut WorkCost,
+    ) -> Result<AcquiredLease, BrowserFailure> {
+        if mode == BrowserLeaseAcquisition::MountedRootGeneration {
             self.client
                 .authorize_browser_attempt()
                 .map_err(remote_failure)?;
@@ -132,6 +176,7 @@ impl LeaseSource for AccessLeaseSource {
             });
         }
         let lease = (self.reacquire)(self.root.session_reacquire_intent()).await?;
+        cost.authentications = 1;
         let original = self.root.remote_material();
         let fresh = lease.remote_material();
         if original.connection_id != fresh.connection_id
