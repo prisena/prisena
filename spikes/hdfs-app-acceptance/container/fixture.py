@@ -283,7 +283,7 @@ def core_site(protection):
     }
 
 
-def hdfs_site(ls_limit, controlled):
+def hdfs_site(ls_limit, controlled, stock_published=False):
     properties = {
         'dfs.namenode.rpc-address': f'127.0.0.1:{NN_PORT}',
         'dfs.namenode.rpc-bind-host': '0.0.0.0',
@@ -314,7 +314,9 @@ def hdfs_site(ls_limit, controlled):
         'dfs.datanode.round-robin-volume-choosing-policy.additional-available-space': '67108864',
         'dfs.datanode.kerberos.principal': PRINCIPALS['dn'],
         'dfs.datanode.keytab.file': str(KEYTABS / 'dn.keytab'),
-        'dfs.datanode.address': f'127.0.0.1:{DN_XFER}',
+        # Container loopback unless the read profile publishes the stock port for
+        # the Reader isolation probe; the NameNode advertises 127.0.0.1 either way.
+        'dfs.datanode.address': f'{"0.0.0.0" if stock_published else "127.0.0.1"}:{DN_XFER}',
         'dfs.datanode.ipc.address': f'127.0.0.1:{DN_IPC}',
         'dfs.datanode.https.address': f'127.0.0.1:{DN_HTTPS}',
         'dfs.datanode.http.internal-proxy.port': str(DN_PROXY),
@@ -403,7 +405,10 @@ def log4j(role):
             'log4j.appender.XCEIVER.filter.2=org.apache.log4j.varia.StringMatchFilter',
             'log4j.appender.XCEIVER.filter.2.StringToMatch=op: HDFS_',
             'log4j.appender.XCEIVER.filter.2.AcceptOnMatch=true',
-            'log4j.appender.XCEIVER.filter.3=org.apache.log4j.varia.DenyAllFilter',
+            'log4j.appender.XCEIVER.filter.3=org.apache.log4j.varia.StringMatchFilter',
+            'log4j.appender.XCEIVER.filter.3.StringToMatch=DataXceiver error processing',
+            'log4j.appender.XCEIVER.filter.3.AcceptOnMatch=true',
+            'log4j.appender.XCEIVER.filter.4=org.apache.log4j.varia.DenyAllFilter',
         ]
     return '\n'.join(lines) + '\n'
 
@@ -435,8 +440,9 @@ def save_switches(value):
 def write_role_conf(role, protection, ls_limit, controlled):
     directory = CONF / role
     directory.mkdir(mode=0o700, exist_ok=True)
+    stock = bool(profile().get('publishStockDataNode'))
     for name, properties in (('core-site.xml', core_site(protection)),
-                             ('hdfs-site.xml', hdfs_site(ls_limit, controlled and role == 'dn'))):
+                             ('hdfs-site.xml', hdfs_site(ls_limit, controlled and role == 'dn', stock))):
         replace_private(directory / name, xml(properties))
     password = (TLS / 'password').read_text().strip()
     server, client = ssl_files(password)
@@ -1376,27 +1382,35 @@ def parse_rpc(text):
 DN_TRACE = re.compile(r'src: /(?P<src>[0-9.]+):(?P<srcport>\d+), dest: /(?P<dest>[0-9.]+):(?P<destport>\d+)'
                       r'.*op: (?P<op>HDFS_[A-Z_]+)')
 DN_CLIENT = re.compile(r' at /(?P<ip>[0-9.]+):(?P<port>\d+)')
+DN_ERROR = re.compile(r'DataXceiver error processing \S+ operation\s+src: /(?P<src>[0-9.]+):\d+ '
+                      r'dst: /[0-9.]+:(?P<port>\d+)')
 
 
 def parse_dn(text):
-    """DataXceiver activity: clienttrace operations and connection-end events.
+    """DataXceiver activity: clienttrace operations, connection ends and errors.
 
     A clienttrace READ names the DataNode as src and the client as dest; other
-    operations name the client as src. A connection end carries the remote
-    address in its DataXceiver thread name; a connection start has none.
+    operations name the client as src, so the DataNode port tells the stock
+    (19866) and the controlled GSS (19868) listener apart. A stock connection
+    end carries the remote address in its DataXceiver thread name; the
+    controlled GSS worker threads are named prisena-transfer-N instead.
     """
     events = {}
     for line in text.splitlines():
         trace = DN_TRACE.search(line)
+        error = DN_ERROR.search(line)
         if trace:
             read = trace.group('op') == 'HDFS_READ'
             client = trace.group('dest') if read else trace.group('src')
             port = trace.group('srcport') if read else trace.group('destport')
             bump(events, '\t'.join(('clienttrace-' + trace.group('op'), ip_class(client), port)))
+        elif error:
+            bump(events, '\t'.join(('xceiver-error', ip_class(error.group('src')), error.group('port'))))
         elif 'Number of active connections' in line:
             if re.search(r'\S:Number of active connections', line):
                 client = DN_CLIENT.search(line)
-                bump(events, '\t'.join(('connection-end', ip_class(client.group('ip')) if client
+                kind = 'gss-connection-end' if '[prisena-transfer-' in line else 'connection-end'
+                bump(events, '\t'.join((kind, ip_class(client.group('ip')) if client
                                          else 'unattributed', '')))
             else:
                 bump(events, '\t'.join(('connection-start', 'unattributed', '')))

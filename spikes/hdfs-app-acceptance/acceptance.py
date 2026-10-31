@@ -153,7 +153,10 @@ def save_json(path, value):
 
 
 def port_free(port):
+    """No listener on 127.0.0.1:port. SO_REUSEADDR ignores TIME_WAIT left by
+    Docker Desktop's forwarder after earlier probe connections."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind(('127.0.0.1', port))
             return True
@@ -197,7 +200,7 @@ def repository_input(cohort, name):
     return path
 
 
-def stage_inputs(snapshot, profile, ls_limit, run_id):
+def stage_inputs(snapshot, profile, ls_limit, run_id, publish_stock):
     manifest = {}
     input_dirs(snapshot)
     for relative in CONTAINER_FILES:
@@ -210,7 +213,7 @@ def stage_inputs(snapshot, profile, ls_limit, run_id):
                  'classpath': normal['hadoop']['classpath'], 'jarsSha256': normal['hadoop']['jarsSha256']}
     write_input(snapshot / 'hadoop-classpath.json', json.dumps(classpath, indent=1).encode(), manifest,
                 'hadoop-classpath.json')
-    chosen = {'profile': profile, 'lsLimit': ls_limit, 'runId': run_id}
+    chosen = {'profile': profile, 'lsLimit': ls_limit, 'runId': run_id, 'publishStockDataNode': publish_stock}
     write_input(snapshot / 'profile.json', json.dumps(chosen).encode(), manifest, 'profile.json')
     if profile == 'read':
         stage_controlled(snapshot / 'controlled-dn', normal, manifest)
@@ -532,7 +535,9 @@ def cmd_up(args, docker):
     image = json.loads(docker.output(['image', 'inspect', IMAGE]))[0]
     check(image['Id'] == IMAGE and image['Os'] == 'linux' and image['Architecture'] == 'arm64',
           'cached image identity differs')
-    ports = [KDC_PORT, NN_PORT] + ([GSS_PORT] if args.profile == 'read' else [])
+    check(not args.publish_stock_dn or args.profile == 'read', '--publish-stock-dn applies to the read profile only')
+    ports = ([KDC_PORT, NN_PORT] + ([GSS_PORT] if args.profile == 'read' else [])
+             + ([DN_XFER] if args.publish_stock_dn else []))
     busy = [p for p in ports if not port_free(p)]
     check(not busy, f'127.0.0.1 ports already in use: {busy}')
     state.mkdir(mode=0o700)
@@ -541,7 +546,7 @@ def cmd_up(args, docker):
     for name in ('keytabs', 'observations'):
         (state / name).mkdir(mode=0o700)
     run_id = time.strftime('%Y%m%d-%H%M%S') + '-' + secrets.token_hex(3)
-    manifest = stage_inputs(state / 'input', args.profile, args.ls_limit, run_id)
+    manifest = stage_inputs(state / 'input', args.profile, args.ls_limit, run_id, args.publish_stock_dn)
     publish = []
     for port in ports:
         publish += ['-p', f'127.0.0.1:{port}:{port}/tcp']
@@ -599,7 +604,8 @@ def cmd_verify(args, docker, quiet=False):
     report = {'checkedAt': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
     bindings = current['HostConfig']['PortBindings']
     report['portBindings'] = {k: [b['HostIp'] + ':' + b['HostPort'] for b in v] for k, v in bindings.items()}
-    report['tcp'] = {str(p): tcp_open(p) for p in [KDC_PORT, NN_PORT] + ([GSS_PORT] if profile == 'read' else [])}
+    published = [int(k.split('/')[0]) for k in bindings]
+    report['tcp'] = {str(p): tcp_open(p) for p in published if p != DN_XFER}
     report['kdcProbe'] = kdc_probe(KDC_PORT)
     report['nameNodeProbe'] = nn_probe(NN_PORT)
     before = time.time()
@@ -627,6 +633,8 @@ def cmd_verify(args, docker, quiet=False):
         'seedChecks': seed['checks'],
         'noVolumeMounts': all(m['Type'] in ('bind', 'tmpfs') for m in mounts),
     }
+    if DN_XFER in published:
+        summary['stockDataNodePublishedForIsolationProbe'] = True
     if profile == 'read':
         summary['hostReachesGssPort'] = report['tcp'][str(GSS_PORT)]
         summary['controlledDataNodeClassesEqualQualified'] = bool(
@@ -686,6 +694,10 @@ def cmd_down(args, docker):
                                          for m in current['Mounts']]
         if current['State']['Running']:
             docker.run(['stop', '--time', '30', NAME], timeout=90)
+        stopped = docker.inspect()
+        report['containerExitCode'] = stopped['State']['ExitCode']
+        logs = docker.run(['logs', '--tail', '2', NAME], timeout=30)
+        report['lastServeLines'] = (logs.stdout + logs.stderr).decode('utf-8', 'replace').strip().splitlines()[-2:]
         docker.run(['rm', NAME], timeout=60)
     leftovers = docker.output(['ps', '-a', '--filter', f'name=^/{NAME}$', '--format', '{{.ID}}']).strip()
     labelled = docker.output(['ps', '-a', '--filter', f'label={LABEL}', '--format', '{{.ID}}']).strip()
@@ -705,7 +717,12 @@ def cmd_down(args, docker):
         shutil.rmtree(state)
     report['stateAbsent'] = not state.exists() and not state.is_symlink()
     report['keytabsDeleted'] = report['stateAbsent']
-    report['portsFree'] = {str(p): port_free(p) for p in (KDC_PORT, NN_PORT, GSS_PORT)}
+    deadline = time.monotonic() + 20
+    while True:
+        report['portsFree'] = {str(p): port_free(p) for p in (KDC_PORT, NN_PORT, GSS_PORT, DN_XFER)}
+        if all(report['portsFree'].values()) or time.monotonic() > deadline:
+            break
+        time.sleep(1)
     report['clean'] = (report['containerAbsent'] and report['labelledVolumesAbsent'] and report['stateAbsent']
                        and all(report['portsFree'].values()))
     info(json.dumps(report, indent=1))
@@ -720,6 +737,9 @@ def main():
     up = commands.add_parser('up', help='start, seed and verify the fixture; export the two client keytabs')
     up.add_argument('--profile', choices=('browse', 'read'), default='browse')
     up.add_argument('--ls-limit', type=int, default=7, help='NameNode dfs.ls.limit (default 7)')
+    up.add_argument('--publish-stock-dn', action='store_true',
+                    help='read profile only: also publish the stock DataNode port 127.0.0.1:19866, so a Reader '
+                         'isolation probe (B-HD33) is refused by the Reader rather than by an unreachable port')
     commands.add_parser('verify', help='host reachability, clock skew, seed and service checks')
     commands.add_parser('status', help='container, service and switch state plus connection settings')
     offer = commands.add_parser('kdc-offer', help='credential-free AS-REQ: which enctypes the KDC offers a client')
