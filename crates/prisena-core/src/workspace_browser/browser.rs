@@ -2465,8 +2465,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         {
             return None;
         }
+        // Only checkpointed (non-S3) continuations own their reservation.
+        self.leases[i].continuation.as_ref()?._payment.as_ref()?;
         let continuation = self.leases[i].continuation.take()?;
-        Some((continuation.value, continuation._payment))
+        Some((continuation.value, continuation._payment?))
     }
 }
 impl<D: NamespaceDriver> Drop for StorageBrowser<D> {
