@@ -227,7 +227,15 @@ async fn scenario(scenario: Scenario, run: usize) -> Value {
                 seen = Some(begun.elapsed().as_secs_f64() * 1000.0);
                 break;
             }
-            tokio::time::sleep(Duration::from_micros(500)).await;
+            // Reading the resident projection takes the core's state lock and
+            // walks every row: poll it at 10 ms so the observer does not starve
+            // the pump (a 0.5 ms poll of 4,000 rows hid most probes).
+            tokio::time::sleep(if scenario.resident {
+                Duration::from_millis(10)
+            } else {
+                Duration::from_micros(500)
+            })
+            .await;
         }
         match seen {
             Some(ms) => latencies.push(ms),
@@ -309,4 +317,186 @@ async fn wpp_fsevents_latency() {
     ];
     all.extend(records.iter().cloned());
     write_raw("fsevents", &all);
+}
+
+/// Diagnosis for the large-directory misses: one probe per directory size,
+/// printing the core's projection and Pass state while it waits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "WP-P diagnosis: real fseventsd; prints core state per 100 ms"]
+async fn wpp_fsevents_probe_diagnosis() {
+    let burst = std::env::var("PRISENA_WPP_DIAG_BURST")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(1);
+    for base in [40usize, 400, 2000, 4000] {
+        let directory = checks_dir().join(format!("fsevents-diag-{base}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        for n in 0..base {
+            std::fs::write(directory.join(format!("base-{n:05}")), b"base").unwrap();
+        }
+        let directory = directory.canonicalize().unwrap();
+        let browser = service();
+        let client = Client::new(browser.clone());
+        browser.select_root(&client.document, "root-test").unwrap();
+        browser
+            .install_local(
+                &client.document,
+                "root-test",
+                directory.clone(),
+                browser.preparation_version(),
+            )
+            .await
+            .unwrap();
+        let view = client.observe_root(50);
+        browser.start();
+        let tracked = client
+            .wait(&view, Duration::from_secs(30), |f| {
+                f.status.as_ref().is_some_and(|s| {
+                    s.freshness.state == BrowserFreshnessState::Observed
+                        && s.navigation.qualification.reason.is_none()
+                })
+            })
+            .await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let state_line = |client: &Client| {
+            let current = client.current(&view);
+            let state = client.browser.state.lock().unwrap();
+            let Some(Engine::Local(b)) = state.engine.as_ref() else {
+                return String::new();
+            };
+            let (projection, reconcile, _) = b.view(&client.document.0, &current).unwrap();
+            format!(
+                "rows={} probe={} dirty={} pass={} enumeration={:?} observed={} traversal={:?} progress={:?} running={}",
+                projection.rows.len(),
+                projection
+                    .rows
+                    .iter()
+                    .any(|r| r.wire.name.display == "probe-x"),
+                reconcile.dirty_count(),
+                reconcile.pass.is_some(),
+                reconcile.enumeration,
+                reconcile.coverage.observed_entries,
+                reconcile.coverage.traversal,
+                reconcile.coverage.progress,
+                b.stats().running,
+            )
+        };
+        println!(
+            "WPP_DIAG base={base} tracked={tracked:?} before: {}",
+            state_line(&client)
+        );
+        let begun = Instant::now();
+        // A burst of earlier creations, 50 ms apart, before the timed probe.
+        for n in 0..burst.saturating_sub(1) {
+            std::fs::write(directory.join(format!("burst-{n:03}")), b"burst").unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        std::fs::write(directory.join("probe-x"), b"probe").unwrap();
+        let mut seen = None;
+        for tick in 0..60 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let line = state_line(&client);
+            if tick % 5 == 0 || line.contains("probe=true") {
+                println!(
+                    "WPP_DIAG base={base} t={}ms {line}",
+                    begun.elapsed().as_millis()
+                );
+            }
+            if line.contains("probe=true") {
+                seen = Some(begun.elapsed().as_millis());
+                break;
+            }
+        }
+        println!(
+            "WPP_DIAG base={base} seen={seen:?} status={:?}",
+            client.feed(&view, |f| f
+                .status
+                .as_ref()
+                .map(|s| (s.freshness.state.clone(), s.coverage.traversal.clone())))
+        );
+        browser.close();
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}
+
+/// Diagnosis: the latency scenario's probe sequence on a 4,000-entry
+/// directory, printing the core state whenever a probe is not seen in 3 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "WP-P diagnosis: real fseventsd; sequential probes in a 4k directory"]
+async fn wpp_fsevents_sequence_diagnosis() {
+    let base = 4000;
+    let directory = checks_dir().join(format!("fsevents-seq-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    for n in 0..base {
+        std::fs::write(directory.join(format!("base-{n:05}")), b"base").unwrap();
+    }
+    let directory = directory.canonicalize().unwrap();
+    let browser = service();
+    let client = Client::new(browser.clone());
+    browser.select_root(&client.document, "root-test").unwrap();
+    browser
+        .install_local(
+            &client.document,
+            "root-test",
+            directory.clone(),
+            browser.preparation_version(),
+        )
+        .await
+        .unwrap();
+    let view = client.observe_root(50);
+    browser.start();
+    client
+        .wait(&view, Duration::from_secs(30), |f| {
+            f.status.as_ref().is_some_and(|s| {
+                s.freshness.state == BrowserFreshnessState::Observed
+                    && s.navigation.qualification.reason.is_none()
+            })
+        })
+        .await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let state_line = |client: &Client| {
+        let current = client.current(&view);
+        let state = client.browser.state.lock().unwrap();
+        let Some(Engine::Local(b)) = state.engine.as_ref() else {
+            return String::new();
+        };
+        let (projection, reconcile, watermark) = b.view(&client.document.0, &current).unwrap();
+        format!(
+            "wm={watermark:?} events={} rows={} dirty={} pass={} observed={} traversal={:?} progress={:?} running={} pause={:?}",
+            client.feed(&view, |f| f.events),
+            projection.rows.len(),
+            reconcile.dirty_count(),
+            reconcile.pass.is_some(),
+            reconcile.coverage.observed_entries,
+            reconcile.coverage.traversal,
+            reconcile.coverage.progress,
+            b.stats().running,
+            client.feed(&view, |f| f
+                .status
+                .as_ref()
+                .map(|s| s.freshness.state.clone())),
+        )
+    };
+    for probe in 0..12 {
+        let name = format!("probe-{probe:03}");
+        let begun = Instant::now();
+        std::fs::write(directory.join(&name), b"probe").unwrap();
+        let mut seen = None;
+        while begun.elapsed() < Duration::from_secs(3) {
+            if resident(&client, &view, &name) {
+                seen = Some(begun.elapsed().as_millis());
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        println!(
+            "WPP_SEQ probe={probe} seen={seen:?} {}",
+            state_line(&client)
+        );
+        tokio::time::sleep(Duration::from_millis(10 + (probe as u64 * 37) % 50)).await;
+    }
+    browser.close();
+    let _ = std::fs::remove_dir_all(&directory);
 }

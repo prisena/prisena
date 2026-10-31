@@ -65,7 +65,7 @@ impl<D: NamespaceDriver> Lease<D> {
     }
     /// SFTP recovery backs off exponentially from its calibration floor,
     /// whatever failed: every attempt is a new connection and login (WP10b
-    /// review; D8 proposal). Other sources keep their recovery rule.
+    /// review; D8 value, adopted 2026-10-31). Other sources keep their recovery rule.
     pub(super) fn recovery_interval(
         &self,
         policy: Policy,

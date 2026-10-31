@@ -577,7 +577,14 @@ impl BrowserPolicy {
             foreground_direct: fairness(4, 100, 512),
             visible_directory: fairness(2, 1000, 256),
             expanded_directory: fairness(1, 2000, 128),
-            background_calibration: fairness(1, 30_000, 32),
+            // WP-P: Local dirty follow-ups and calibration rescans run in this
+            // class, and every `getattrlistbulk` refill is one admitted
+            // request (~15 per 4,000 entries). At 32 per 1 s window a burst of
+            // changes in a 4,000-entry directory cut a rescan with
+            // Limit(Requests); the no-progress rule then froze the live view
+            // (release build, 4 of 40 changes shown). 512 covers a 10,000-entry
+            // rescan per 100 ms dirty interval; one permit still serializes.
+            background_calibration: fairness(1, 30_000, 512),
             // WP-P (storage-browser-performance-20261031.md): at 16 per 1 s
             // window the default 50-row window took 3.2–4.4 s to recognize
             // (legacy: 2–8 ms) and a 500-row window about 31 s. 256 admits a

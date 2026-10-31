@@ -1336,7 +1336,10 @@ parents and independently rechecks locator depth. CapabilityFinding makes the
 core re-read the directory's complete SourceTraits and apply the reported
 qualifications. A different Binding is refused. Any field change, excluding
 the Driver's epoch, advances the core registry epoch and retires the old Pass
-and continuation. This includes Local lookup/identity facts learned at prepare
+and continuation. A finding delivered mid-operation that changes the epoch also
+stops that operation and queues a fresh Pass of the same purpose under the
+adopted epoch (WP-P): its later batches carry the old epoch, and refusing them
+had paused every first Local child observation on ContinuationInvalid. This includes Local lookup/identity facts learned at prepare
 on a different volume. New evidence may replace old-epoch rows; old evidence is
 never relabelled. Local reports a delivered finding once, retaining the finish
 fallback only when no finding was delivered. RawName exposes backing capacity.
@@ -1368,6 +1371,12 @@ to its effective limits. Values are **adopted under the owner's delegated author
 Root/Local baselines; the name `proposed_v1` is historical. ADR-0238 records every group and distinguishes measured
 facts from chosen headroom/cadences; [WP-P](research/storage-browser-performance-20261031.md) re-measures them before the default switch. UI demand remains default 50 / maximum
 500. HDFS's original aggregate ceilings and separate D3 gate remain in force.
+WP-P adjusted two scheduler class rates from measurement:
+`background_recognition` 16 → 256 and `background_calibration` 32 → 512
+requests per 1 s interval (a 50-row window took 3–4 s to recognize, and Local
+rescans cut by the class rate froze the live view through the no-progress
+rule); the remaining findings are recorded as cards in
+[WP-P](research/storage-browser-performance-20261031.md).
 
 
 Observation leases reserve fixed binding/control state, then grow their original
@@ -1427,7 +1436,11 @@ valid. Inner request sequences advance only when the core recorded the request;
 an encoding refusal cannot permanently desynchronize later commands.
 `application/wake.rs` forwards Driver results unchanged and sends
 a coalesced wake notification; the policy-derived timer is a progress fallback,
-not a source-calibration timer. Every turn that delivers events coalesces one
+not a source-calibration timer. Each core runner (`settle::Launch`) also
+notifies the installed pump (`StorageBrowser::set_wake`) after its Ready, Step,
+Paused, Finished or PreparationFailed message is in the channel: a Driver-side
+notification alone can precede the enqueue and leave that handoff to the
+fallback timer (WP-P measured S3 first windows of ~225 ms instead of ~125 ms). Every turn that delivers events coalesces one
 immediate next wake; an idle turn does not wake itself. Each bounded turn yields,
 so segmented snapshots do not wait one timer interval per event. Control,
 confirmation and description commands use Tauri's async dispatch attribute:

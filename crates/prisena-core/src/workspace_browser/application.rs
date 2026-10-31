@@ -721,7 +721,7 @@ impl ApplicationBrowser {
             .reserve(
                 account.clone(),
                 LiveResources {
-                    // D8 proposal: the WP5 single keep-alive baseline, bounded by
+                    // D8 value (adopted 2026-10-31): the WP5 single keep-alive baseline, bounded by
                     // for_browser's one-idle-connection client configuration.
                     sockets: 1,
                     file_descriptors: 1,

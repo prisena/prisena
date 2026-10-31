@@ -2168,3 +2168,31 @@ async fn core_adopts_cross_volume_traits_after_local_finding() {
     assert_eq!(browser.stats().running, 0);
     assert_eq!(browser.view_traits(&owner, &view).unwrap(), &adopted);
 }
+
+/// WP-P guard: every `getattrlistbulk` refill of a Local rescan is one
+/// admitted BackgroundCalibration request. With the 32 KiB buffer and the
+/// fixture's 20-byte names a refill held 315 entries (measured), so a rescan
+/// at the 10,000-entry ceiling is 32 requests and dirty follow-ups run at most
+/// once per `local_dirty_interval`. The class rate must cover that, or a
+/// burst of changes cuts rescans with Limit(Requests) and the no-progress rule
+/// freezes the live view (measured at 32/s: 4 of 40 changes shown).
+#[test]
+fn local_rescans_fit_the_background_calibration_rate() {
+    let policy = crate::workspace_browser::policy::Policy::resolve(&BrowserPolicy::proposed_v1(
+        PolicyEpoch(1),
+    ))
+    .unwrap();
+    let entries_per_refill = 315;
+    let refills = baseline::LOCAL_SCANNED_PER_DIRECTORY.div_ceil(entries_per_refill) as u128;
+    let rescans_per_interval =
+        policy.scheduler.rate_interval.as_millis() / policy.local_dirty_interval().as_millis();
+    assert!(
+        u128::from(
+            policy
+                .scheduler
+                .background_calibration
+                .requests_per_interval
+        ) >= refills * rescans_per_interval,
+        "a ceiling-sized rescan per dirty interval must fit the class rate"
+    );
+}
