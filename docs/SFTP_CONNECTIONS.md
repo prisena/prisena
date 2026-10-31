@@ -157,8 +157,9 @@ or trust epoch fences the Root into Rebinding. SFTP v3 cannot continue a
 listing across connections, so every calibration is a new finite operation
 with a new connection and login and a RestartOnly pass. Calibration is
 `BudgetedWhileActivated` with SFTP floors (D8 proposals pending owner review):
-visible and foreground 60 s, expanded 300 s, other interests 600 s; recovery
-backoff never retries sooner than the same floor. Each login debits the
+visible and foreground 60 s, expanded 300 s, other interests 600 s. After a
+failed operation, recovery waits at least the same floor; a launch the login
+budget refuses waits for the 60 s credential interval. Each login debits the
 Binding's shared budget (four per minute, ADR-0238): the Driver's Authenticate
 dispatch debits it, a launch debits only the request rate, and a non-gesture
 launch leaves one login of the current interval for explicit work.
