@@ -13,12 +13,11 @@
 //! local-only settings state and never part of a portable document.
 
 use crate::sftp_settings::{
-    MAX_TRUST_EPOCH, is_unsafe_display_character, valid_sftp_display_name, valid_sftp_host,
-    valid_sftp_username,
+    MAX_TRUST_EPOCH, valid_sftp_display_name, valid_sftp_host, valid_sftp_username,
 };
 use crate::workspace_browser::driver::ftp::{
     CertificateFacts, MAX_ALTERNATIVE_NAME_BYTES, MAX_ALTERNATIVE_NAMES, MAX_NAME_TEXT_BYTES,
-    TRUNCATED,
+    TRUNCATED, is_safe_certificate_text,
 };
 use schemars::{JsonSchema, r#gen::SchemaGenerator, schema::Schema};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -308,8 +307,12 @@ pub fn parse_certificate_fingerprint(text: &str) -> Option<[u8; 32]> {
     (certificate_fingerprint(sha256) == text).then_some(sha256)
 }
 
+/// Certificate text is server-chosen: the record admits only the one safe
+/// form the Driver's reader produces (printable ASCII, single interior
+/// spaces, RFC 4514 and `\u{…}` escapes; WP11b review P1-2), so the trust
+/// panel and the native sheet show exactly what was confirmed.
 fn valid_certificate_text(text: &str, limit: usize) -> bool {
-    !text.is_empty() && text.len() <= limit && !text.chars().any(is_unsafe_display_character)
+    text.len() <= limit && is_safe_certificate_text(text)
 }
 
 fn valid_certificate_time(text: &str) -> bool {
@@ -417,12 +420,15 @@ impl FtpsCertificateFactsV1 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FactsDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = 527))]
+    #[schemars(length(min = 1, max = 527), regex(pattern = r"^[!-~]+(?: [!-~]+)*$"))]
     subject: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = 527))]
+    #[schemars(length(min = 1, max = 527), regex(pattern = r"^[!-~]+(?: [!-~]+)*$"))]
     issuer: Option<String>,
-    #[schemars(length(max = 16), inner(length(min = 1, max = 315)))]
+    #[schemars(
+        length(max = 16),
+        inner(length(min = 1, max = 315), regex(pattern = r"^[!-~]+(?: [!-~]+)*$"))
+    )]
     subject_alternative_names: Vec<String>,
     unshown_alternative_names: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -779,6 +785,29 @@ mod tests {
             json!("CN=a\u{2028}Fingerprint 00")
         ));
         assert!(refused(&["facts", "subject"], json!("")));
+        // Only the reader's escaped form (WP11b review P1-2): no raw
+        // non-ASCII, other spaces, runs of spaces or stray backslashes.
+        for subject in [
+            "CN=a  b",
+            "CN=a\u{00A0}b",
+            "CN=é",
+            "CN=a\\",
+            " CN=a",
+            "CN=a ",
+        ] {
+            assert!(
+                refused(&["facts", "subject"], json!(subject)),
+                "{subject:?}"
+            );
+        }
+        assert!(refused(
+            &["facts", "subjectAlternativeNames"],
+            json!(["DNS:a\u{2028}b"])
+        ));
+        assert!(!refused(
+            &["facts", "subject"],
+            json!("CN=a\\, O=b\\u{00E9}")
+        ));
         assert!(refused(
             &["facts", "issuer"],
             json!("x".repeat(MAX_CERTIFICATE_NAME_BYTES + 1))

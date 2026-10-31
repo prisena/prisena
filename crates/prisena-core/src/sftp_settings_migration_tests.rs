@@ -1090,7 +1090,19 @@ async fn a_stale_report_does_not_drop_a_current_changed_observation() {
     );
 }
 
-const UNSAFE_DISPLAY_CHARACTERS: [char; 15] = [
+/// Since the WP11b review (P1-2, shared with FTPS) also every space
+/// separator other than U+0020 and every default-ignorable code point.
+const UNSAFE_DISPLAY_CHARACTERS: [char; 25] = [
+    '\u{00A0}',
+    '\u{1680}',
+    '\u{202F}',
+    '\u{034F}',
+    '\u{1160}',
+    '\u{180B}',
+    '\u{FE00}',
+    '\u{FFA0}',
+    '\u{E01EF}',
+    '\u{3164}',
     '\u{2028}',
     '\u{2029}',
     '\u{0085}',

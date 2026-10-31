@@ -1543,6 +1543,12 @@ impl prisena_core::workspace_browser::application::BrowserMountAccess
     > {
         self.acquire_ftps_material(request).await
     }
+    async fn admit_ftps_first_contact(
+        &self,
+        request: prisena_core::connection_registry::ftps_access::FtpsBindingRequest,
+    ) -> Result<(), prisena_core::connection_registry::ftps_access::FtpsAcquisitionError> {
+        self.admit_ftps_first_contact(request).await
+    }
     async fn ftps_certificates(
         &self,
     ) -> Option<Arc<prisena_core::ftps_certificate::FtpsCertificateObservations>> {

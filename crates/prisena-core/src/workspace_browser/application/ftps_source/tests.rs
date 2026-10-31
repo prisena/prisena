@@ -28,10 +28,11 @@ impl BrowserClock for Clock {
 }
 
 /// The Tauri adapter's shape: reserve under the registry lock, resolve the
-/// vault outside it.
+/// vault outside it. `secret_reads` counts every vault read for a password.
 #[derive(Clone)]
 struct Registry {
     authority: Arc<Mutex<ConnectionAuthority>>,
+    secret_reads: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl BrowserMountAccess for Registry {
@@ -75,7 +76,17 @@ impl BrowserMountAccess for Registry {
             .lock()
             .unwrap()
             .begin_ftps_acquisition(&request)?;
+        self.secret_reads.fetch_add(1, Ordering::SeqCst);
         resolution.resolve().await
+    }
+    async fn admit_ftps_first_contact(
+        &self,
+        request: FtpsBindingRequest,
+    ) -> Result<(), FtpsAcquisitionError> {
+        self.authority
+            .lock()
+            .unwrap()
+            .admit_ftps_first_contact(&request)
     }
     async fn ftps_certificates(&self) -> Option<Arc<FtpsCertificateObservations>> {
         Some(self.authority.lock().unwrap().ftps_certificates())
@@ -155,6 +166,7 @@ async fn fixture_with(script: Script) -> Fixture {
         vault,
         registry: Registry {
             authority: Arc::new(Mutex::new(authority)),
+            secret_reads: Arc::default(),
         },
         server,
         _process: process,
@@ -845,31 +857,33 @@ async fn ftps_open_is_refused_and_the_status_discloses_per_operation_acquisition
 async fn check(f: &Fixture, runtime: &Runtime) -> FtpsMountedRootCheckOutcome {
     let (_, connection) = f.registry.configuration(&f.mount_id).await.unwrap();
     let facts = ftps_binding(&connection).unwrap();
-    let source = ApplicationFtpsSource {
-        binding: facts.binding.clone(),
-        pin: facts.pin,
-        acquire: registry_acquire(&f.registry),
-        check: None,
-    };
+    let source = ftps_source(&f.registry, &facts, None);
     let observations = f.registry.ftps_certificates().await.unwrap();
     run_ftps_root_check(runtime, &facts, source, observations, b"/data")
         .await
         .unwrap()
 }
 
-/// The Mounted Root Check lists the Mount path once with MLSD (first batch
-/// only), reads no file, and classifies every outcome; each check is one
-/// connection attempt on the Binding's shared budget.
+/// The Mounted Root Check types the Mount path once with MLST, lists it
+/// once with MLSD (first batch only), reads no file, and classifies every
+/// outcome; each check is one connection attempt on the Binding's shared
+/// budget.
 #[tokio::test]
 async fn the_mounted_root_check_lists_the_path_once_and_classifies_every_outcome() {
     let f = fixture().await;
     let runtime = f.browser.runtime.clone();
     // First contact: refused before USER/PASS, and the certificate awaits.
     let outcome = check(&f, &runtime).await;
-    assert!(matches!(
-        outcome,
-        FtpsMountedRootCheckOutcome::Refused { ref issue } if issue.code == BrowserErrorCode::TrustChanged
-    ));
+    assert!(
+        matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::CertificateObserved,
+                ref issue,
+            } if issue.code == BrowserErrorCode::TrustChanged
+        ),
+        "{outcome:?}"
+    );
     assert!(!f.server.sent_credentials());
     assert!(f.observation().is_some());
     f.confirm();
@@ -879,16 +893,18 @@ async fn the_mounted_root_check_lists_the_path_once_and_classifies_every_outcome
         FtpsMountedRootCheckOutcome::Directory {
             completeness: FtpsRootListingCompleteness::ServerReported,
             entries: 2,
+            omitted_names: 0,
+            server_truncated: false,
         }
     );
     let commands = f.server.commands()[before..].to_vec();
     assert_eq!(
         commands
             .iter()
-            .filter(|line| line.starts_with("MLSD"))
+            .filter(|line| line.starts_with("MLST") || line.starts_with("MLSD"))
             .collect::<Vec<_>>(),
-        ["MLSD /data"],
-        "one MLSD of the Mount path itself"
+        ["MLST /data", "MLSD /data"],
+        "one MLST, then one MLSD of the Mount path itself"
     );
     assert!(
         !commands
@@ -896,7 +912,7 @@ async fn the_mounted_root_check_lists_the_path_once_and_classifies_every_outcome
             .any(|line| line.starts_with("RETR") || line.starts_with("LIST")),
         "no file is read"
     );
-    // 550 is a missing path, a non-directory or a refusal alike.
+    // 550 to MLSD (a directory MLST typed but cannot list) proves nothing.
     f.server
         .update(|script| script.mlsd_refusal = Some(b"550 No such directory\r\n"));
     assert!(matches!(
@@ -913,10 +929,17 @@ async fn the_mounted_root_check_lists_the_path_once_and_classifies_every_outcome
     ));
     assert_eq!(f.connects(), connects + 1, "the fourth attempt connected");
     let connects = f.connects();
-    assert!(matches!(
-        check(&f, &runtime).await,
-        FtpsMountedRootCheckOutcome::Refused { ref issue } if issue.code == BrowserErrorCode::Limit
-    ));
+    let refused = check(&f, &runtime).await;
+    assert!(
+        matches!(
+            refused,
+            FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::AttemptBudget,
+                ref issue,
+            } if issue.code == BrowserErrorCode::Limit
+        ),
+        "{refused:?}"
+    );
     assert_eq!(f.connects(), connects);
 
     // The next minute: a long listing reports only its first batch, and a
@@ -930,7 +953,10 @@ async fn the_mounted_root_check_lists_the_path_once_and_classifies_every_outcome
         check(&f, &runtime).await,
         FtpsMountedRootCheckOutcome::Directory {
             completeness: FtpsRootListingCompleteness::FirstBatchOnly,
-            entries: 500,
+            // The first batch and the look-ahead name that proves more follow.
+            entries: 501,
+            omitted_names: 0,
+            server_truncated: false,
         }
     );
     f.server.update(|script| {
@@ -943,6 +969,8 @@ async fn the_mounted_root_check_lists_the_path_once_and_classifies_every_outcome
         FtpsMountedRootCheckOutcome::Directory {
             completeness: FtpsRootListingCompleteness::KnownTruncated,
             entries: 1,
+            omitted_names: 0,
+            server_truncated: true,
         }
     );
     f.server
@@ -999,20 +1027,19 @@ async fn the_mounted_root_check_lists_the_path_once_and_classifies_every_outcome
     .unwrap();
 }
 
-// ------------------------------------------------- WP11b review repros
+// ------------------------------------------------------------------------
+// WP11b review fixes (both independent reviews). Each test names the
+// review_ reproduction it replaces; see the WP11b fix report.
+// ------------------------------------------------------------------------
 
-/// review_ (WP11b review, finding: data-connection decisions): with the
-/// control certificate confirmed, a data connection that presents another
-/// certificate is recorded as a confirmable "certificate changed" for the
-/// control endpoint (host and control port), after USER/PASS were sent on the
-/// verified control connection. Check Path answers `refused/trustChanged`,
-/// which the UI words as "stopped at the server's certificate, before the
-/// user name or password was sent", and the native sheet says only AUTH TLS
-/// and the ClientHello were sent. Confirming it pins a certificate the
-/// control connection never presented: the next control handshake is then
-/// itself a change.
+/// P1-1 (was `review_a_data_connection_certificate_becomes_a_confirmable_control_endpoint_change`):
+/// with the control certificate trusted, a data connection that presents
+/// another certificate is a NotQualified endpoint, never a confirmable
+/// change of the control endpoint: USER/PASS went over the verified control
+/// connection, nothing on the data connection was used, and no observation
+/// or later rebinding follows.
 #[tokio::test]
-async fn review_a_data_connection_certificate_becomes_a_confirmable_control_endpoint_change() {
+async fn a_data_connection_certificate_is_never_a_control_endpoint_change() {
     let f = fixture_with(Script {
         require_session_reuse: false,
         ..Script::default()
@@ -1022,141 +1049,150 @@ async fn review_a_data_connection_certificate_becomes_a_confirmable_control_endp
     let _ = check(&f, &runtime).await;
     f.confirm();
     let control = certificate_fingerprint(sha256(f.server.leaf().as_ref()));
-    let data = certificate_fingerprint(sha256(f.server.review_rotate_data_certificate().as_ref()));
+    let data = certificate_fingerprint(sha256(f.server.rotate_data_certificate().as_ref()));
+    assert_ne!(control, data);
     let sign_ins = f.sign_ins();
     let outcome = check(&f, &runtime).await;
-    let signed_in_before_the_stop = f.sign_ins() > sign_ins;
-    let observation = f.observation();
-    let summary = observation.as_ref().map(|observation| {
-        (
-            observation.kind,
-            observation.host.clone(),
-            observation.port,
-            observation.fingerprint == data,
-        )
-    });
-    // What confirming that observation does to the next connection.
-    let mut after_confirm = None;
-    if observation
-        .as_ref()
-        .is_some_and(|observation| observation.fingerprint == data)
-    {
-        f.confirm();
-        let next = check(&f, &runtime).await;
-        after_confirm = Some((
-            next,
-            f.observation()
-                .map(|observation| (observation.kind, observation.fingerprint == control)),
-        ));
-    }
-    eprintln!(
-        "review: outcome={outcome:?} signed_in_before_the_stop={signed_in_before_the_stop} \
-         observation (kind, host, port, is_data_certificate)={summary:?} control_port={} \
-         after confirming it: {after_confirm:?}",
-        f.server.addr.port()
+    assert!(
+        matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::NotQualified {
+                finding: FtpsQualificationFinding::DataCertificateMismatch,
+                ref issue,
+            } if issue.qualification_reason == Some(BrowserQualificationReason::TlsListingNotQualified)
+        ),
+        "{outcome:?}"
     );
     assert!(
-        observation
-            .as_ref()
-            .is_none_or(|observation| observation.fingerprint != data),
-        "a data-connection certificate became a confirmable change of the control endpoint: \
-         {summary:?}; signed in before the stop: {signed_in_before_the_stop}; after confirming: \
-         {after_confirm:?}"
+        f.sign_ins() > sign_ins,
+        "USER/PASS went over the verified control connection first"
+    );
+    assert!(
+        f.observation().is_none(),
+        "a data-connection certificate never becomes an observation"
+    );
+    assert_eq!(
+        f.connection().certificate_trust.unwrap().fingerprint(),
+        control,
+        "the trusted control certificate is unchanged"
     );
 }
 
-/// review_ (WP11b review, finding: Matched before proof): a peer that
-/// presents the confirmed certificate's public DER without its key fails the
-/// handshake signature, yet the reporter already recorded a match: "Last
-/// match" moves forward, and the Explorer pauses as TrustChanged ("the
-/// server's certificate needs review in Connections") with no observation to
-/// review.
+/// P2-1 (was `review_a_peer_without_the_pinned_key_updates_last_match_and_leaves_nothing_to_review`):
+/// a peer presenting the trusted certificate's public DER without its key
+/// fails the handshake signature before any decision: Last match does not
+/// move, nothing is recorded for review, nothing secret is sent, and Check
+/// Path says the server did not prove it holds the key.
 #[tokio::test]
-async fn review_a_peer_without_the_pinned_key_updates_last_match_and_leaves_nothing_to_review() {
-    use crate::workspace_browser::driver::ftp::tests_support::{
-        review_pki, review_resolver_acceptor,
-    };
+async fn a_peer_without_the_pinned_key_leaves_last_match_and_nothing_to_review() {
+    use crate::workspace_browser::driver::ftp::tests_support::{keyless_acceptor, pki};
     let f = fixture().await;
     let _ = f.trusted().await;
     f.settle().await;
     let before = f.connection().certificate_matched_at_unix_ms;
+    assert!(before.is_some());
     tokio::time::sleep(Duration::from_millis(5)).await;
     let pinned = f.server.leaf();
-    let impostor = review_pki();
-    f.server.review_set_identity(
-        review_resolver_acceptor(vec![pinned.clone()], &impostor.key),
+    let impostor = pki();
+    f.server.serve_identity(
+        keyless_acceptor(vec![pinned.clone()], &impostor.key),
         pinned,
     );
     let sign_ins = f.sign_ins();
     let (_, events) = f.gesture().await;
     f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
         .await;
-    let after = f.connection().certificate_matched_at_unix_ms;
-    let observation = f.observation();
-    eprintln!(
-        "review: Explorer paused TrustChanged; last match before={before:?} after={after:?}; \
-         observation to review={:?}; credentials sent={}",
-        observation.as_ref().map(|observation| observation.kind),
-        f.sign_ins() > sign_ins
-    );
+    f.settle().await;
     assert_eq!(
         f.sign_ins(),
         sign_ins,
         "nothing secret reached the impostor"
     );
-    assert!(
-        after == before || observation.is_some(),
-        "a handshake that never proved the pinned key moved Last match ({before:?} -> {after:?}) \
-         and paused as TrustChanged with nothing to review"
+    assert_eq!(
+        f.connection().certificate_matched_at_unix_ms,
+        before,
+        "an unproven handshake never moves Last match"
     );
+    assert!(f.observation().is_none(), "nothing awaits review");
+    f.browser.close();
+    let runtime = f.browser.runtime.clone();
+    f.clock.0.store(60_001, Ordering::Release);
+    let outcome = check(&f, &runtime).await;
+    assert!(
+        matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::CertificateKeyNotProven,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert!(f.observation().is_none());
 }
 
-// ---------------------------------------------------------------------------
-// WP11b independent review (frontend/wire/UX/docs reviewer) reproductions.
-// ---------------------------------------------------------------------------
-
-/// Review F1: the Check Path panel words `knownTruncated` as "the server said
-/// it truncated the listing, or some names could not be represented"
-/// (`connections.ftp.check.knownTruncated`, FTPS_CONNECTIONS.md, ADR-0241
-/// item 10), and `serverReported` as "this is what the server reported".
-/// The check reads the Driver's raw end basis and ignores its omissions, so a
-/// listing in which one name could not be represented (it holds `/`) is
-/// reported as a complete server report of one name.
+/// P2-1: a certificate webpki cannot verify a handshake with (here an X.509
+/// v1 leaf) is never offered for confirmation, so it can never be trusted
+/// and then fail every later handshake.
 #[tokio::test]
-async fn review_root_check_with_an_unrepresentable_name_is_not_server_reported() {
+async fn a_certificate_that_cannot_verify_a_handshake_is_never_offered() {
+    use crate::workspace_browser::driver::ftp::tests_support::{keyless_acceptor, v1_leaf};
+    let f = fixture().await;
+    let legacy = v1_leaf();
+    f.server.serve_identity(
+        keyless_acceptor(vec![legacy.leaf.clone()], &legacy.key),
+        legacy.leaf.clone(),
+    );
+    let runtime = f.browser.runtime.clone();
+    let outcome = check(&f, &runtime).await;
+    assert!(
+        matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::CertificateUnusable,
+                ref issue,
+            } if issue.code == BrowserErrorCode::TrustChanged
+        ),
+        "{outcome:?}"
+    );
+    assert!(f.observation().is_none(), "nothing is offered to confirm");
+    assert!(!f.server.sent_credentials());
+}
+
+/// F1 (was `review_root_check_with_an_unrepresentable_name_is_not_server_reported`):
+/// the check uses the Browser's completion rule, omissions included: a name
+/// Prisena cannot represent makes a legal end KnownTruncated, and the reply
+/// says it was Prisena's omission, not the server's notice.
+#[tokio::test]
+async fn a_root_check_with_an_unrepresentable_name_is_known_truncated() {
     let f = fixture().await;
     let runtime = f.browser.runtime.clone();
-    // First contact (one attempt), then the confirmation.
     assert!(matches!(
         check(&f, &runtime).await,
-        FtpsMountedRootCheckOutcome::Refused { ref issue } if issue.code == BrowserErrorCode::TrustChanged
+        FtpsMountedRootCheckOutcome::Refused { ref issue, .. } if issue.code == BrowserErrorCode::TrustChanged
     ));
     f.confirm();
     f.server.update(|script| {
         script.listing = b"type=file;size=1; a.txt\r\ntype=file;size=1; b/c.txt\r\n".to_vec();
     });
-    let outcome = check(&f, &runtime).await;
     assert_eq!(
-        outcome,
+        check(&f, &runtime).await,
         FtpsMountedRootCheckOutcome::Directory {
             completeness: FtpsRootListingCompleteness::KnownTruncated,
             entries: 1,
-        },
-        "a listing with a name the client could not represent must not read as \
-         'this is what the server reported' (got {outcome:?})"
+            omitted_names: 1,
+            server_truncated: false,
+        }
     );
 }
 
-/// Review F2: FTPS's Explorer wording for truncation
-/// (`storageBrowser.issue.ftpsServerTruncated`, `summary.ftpsTruncated`) keys
-/// off `completedTraversal` + `knownTruncated`, which the core never
-/// publishes: any omission ends the Pass as `Partial { ServerTruncation }`,
-/// shown as "listing stopped early (the server truncated the listing)". A
-/// clean 226 listing whose only problem is a line the client skipped (no
-/// facts/name separator) is not a server truncation; the contract even has
-/// `UnrepresentableEntries` for client-side omissions.
+/// F2 (was `review_a_client_skipped_ftps_line_is_not_reported_as_server_truncation`):
+/// a clean 226 listing whose only problem is a line the client skipped ends
+/// the Pass as `Partial { UnrepresentableEntries }`, not as a server
+/// truncation (the shared core fix; ServerTruncation stays for the server's
+/// own notice).
 #[tokio::test]
-async fn review_a_client_skipped_ftps_line_is_not_reported_as_server_truncation() {
+async fn a_client_skipped_ftps_line_is_not_reported_as_server_truncation() {
     let f = fixture().await;
     let (_, events) = f.trusted().await;
     f.pump_until(
@@ -1174,11 +1210,7 @@ async fn review_a_client_skipped_ftps_line_is_not_reported_as_server_truncation(
         events.iter().any(|event| {
             status(event).is_some_and(|status| {
                 status.coverage.client_skipped_entries > 0
-                    && matches!(
-                        status.coverage.traversal,
-                        BrowserTraversal::Partial { .. }
-                            | BrowserTraversal::CompletedTraversal { .. }
-                    )
+                    && matches!(status.coverage.traversal, BrowserTraversal::Partial { .. })
             })
         })
     })
@@ -1195,36 +1227,32 @@ async fn review_a_client_skipped_ftps_line_is_not_reported_as_server_truncation(
         })
         .unwrap();
     f.browser.close();
-    assert_ne!(
+    assert_eq!(
         traversal,
         BrowserTraversal::Partial {
-            reason: BrowserLimitReason::ServerTruncation,
+            reason: BrowserLimitReason::UnrepresentableEntries,
             restart_required: true,
-        },
-        "the server sent no truncation notice; the Explorer would say \
-         'the server truncated the listing'"
+        }
     );
 }
 
-/// Review F3 (measurement): the Explorer words every FTPS `unknownCause` as
-/// "the server answered 550, which FTP uses for a missing path and a refused
-/// one alike" (`storageBrowser.issue.ftpsServerStatus`). Native also pauses a
-/// Root with `UnknownCause` when the registry no longer has its Mount (it was
-/// forgotten or its Connection deleted in another Window; host.rs registry
-/// listener -> `registry_unavailable`): no FTP reply was involved at all.
+/// F3 (measurement kept as a regression, was
+/// `review_a_lost_mount_pauses_an_ftps_root_as_unknown_cause_without_any_reply`):
+/// native pauses an FTPS Root with UnknownCause when the registry lost its
+/// Mount, with no FTP reply involved, so the Explorer's wording for
+/// `unknownCause` must not assert a 550 (Bun covers the words).
 #[tokio::test]
-async fn review_a_lost_mount_pauses_an_ftps_root_as_unknown_cause_without_any_reply() {
+async fn a_lost_mount_pauses_an_ftps_root_as_unknown_cause_without_any_reply() {
     let f = fixture().await;
     let (_, events) = f.trusted().await;
     f.pump_until(&events, listed).await;
     f.settle().await;
-    // The default script never answers 550 (no `mlsd_refusal`): every
-    // listing so far ended with 226.
     assert!(
-        f.server
+        !f.server
             .commands()
             .iter()
-            .any(|line| line.starts_with("MLSD"))
+            .any(|line| line.starts_with("550")),
+        "the server never answered 550"
     );
     f.browser.registry_unavailable(&f.root_id);
     f.pump_until(&events, |events| {
@@ -1238,45 +1266,106 @@ async fn review_a_lost_mount_pauses_an_ftps_root_as_unknown_cause_without_any_re
     f.browser.close();
 }
 
-/// Review F8/F9 (measurement): a Connection whose vault password is missing
-/// (a portable import mints missing Bindings; the vault may be unlocked)
-/// cannot reach the server's certificate: acquisition reads the vault before
-/// any connection. Check Path reports `credentialUnavailable`, worded by the
-/// panel as "Unlock the credential vault and check again", and
-/// LOCAL_ACCEPTANCE step 8's "every FTPS Connection must confirm its
-/// certificate again" cannot happen until the password is re-entered.
+/// P2-6 with F8/F9 (measurement rewritten to lock the fix, was
+/// `review_a_missing_password_stops_check_path_before_first_contact`):
+/// first contact reads no password, so a missing password (a portable
+/// import, a reset vault) or a locked vault no longer hides the server's
+/// certificate; once it is confirmed, the missing password is named as
+/// such, before any connection.
 #[tokio::test]
-async fn review_a_missing_password_stops_check_path_before_first_contact() {
+async fn first_contact_reads_no_password_and_then_names_a_missing_one() {
     let f = fixture().await;
     f.vault.items.lock().unwrap().clear();
-    assert!(
-        !f.vault.locked.load(Ordering::SeqCst),
-        "the vault is unlocked"
-    );
+    f.vault.locked.store(true, Ordering::SeqCst);
     let runtime = f.browser.runtime.clone();
     let outcome = check(&f, &runtime).await;
     assert!(
         matches!(
             outcome,
-            FtpsMountedRootCheckOutcome::Refused { ref issue }
-                if issue.code == BrowserErrorCode::CredentialUnavailable
+            FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::CertificateObserved,
+                ..
+            }
         ),
         "{outcome:?}"
     );
-    assert_eq!(f.connects(), 0, "nothing connected");
-    assert!(f.observation().is_none(), "no certificate to confirm");
+    assert_eq!(f.registry.secret_reads.load(Ordering::SeqCst), 0);
+    assert_eq!(f.connects(), 1);
+    assert!(f.observation().is_some(), "the certificate awaits review");
+    f.confirm();
+    // Pinned now: the locked vault is named, before any connection.
+    let outcome = check(&f, &runtime).await;
+    assert!(
+        matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::VaultLocked,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    // Unlocked but still without a password: Edit Access is the remedy.
+    f.vault.locked.store(false, Ordering::SeqCst);
+    let outcome = check(&f, &runtime).await;
+    assert!(
+        matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::PasswordUnavailable,
+                ref issue,
+            } if issue.code == BrowserErrorCode::CredentialUnavailable
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(f.connects(), 1, "neither refusal connected");
+    assert_eq!(f.registry.secret_reads.load(Ordering::SeqCst), 2);
 }
 
-/// Review F1b: `firstBatchOnly` is worded "Only the first batch of {count}
-/// names was read; more names followed it." (success tone) and documented as
-/// "more names followed the first batch". The check maps *any* failure after
-/// a published batch to it (`DriverStep::Failed(_) if listed`). A listing of
-/// exactly one batch (500 names) whose data connection then ends with a bare
-/// TCP FIN and no TLS close_notify — the truncation ADR-0236 refuses to call
-/// complete — is reported as a successful first batch with more names after
-/// it, which nothing observed.
+/// P2-6 in the Explorer: a Root without a trusted certificate reaches the
+/// server's certificate with the vault locked, reading no password.
 #[tokio::test]
-async fn review_root_check_unauthenticated_end_after_a_full_batch_is_not_first_batch_only() {
+async fn a_locked_vault_does_not_hide_a_first_contact_certificate() {
+    let f = fixture().await;
+    f.vault.locked.store(true, Ordering::SeqCst);
+    let (_, events) = f.gesture().await;
+    f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
+        .await;
+    assert!(f.observation().is_some());
+    assert_eq!(f.registry.secret_reads.load(Ordering::SeqCst), 0);
+    assert!(!f.server.sent_credentials());
+    f.browser.close();
+}
+
+/// F5(c): a pending observation stops the check before any connection,
+/// worded as "awaiting review", not as a stop at the certificate.
+#[tokio::test]
+async fn a_pending_certificate_review_stops_the_check_before_any_connection() {
+    let f = fixture().await;
+    let runtime = f.browser.runtime.clone();
+    let _ = check(&f, &runtime).await;
+    let connects = f.connects();
+    let outcome = check(&f, &runtime).await;
+    assert!(
+        matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::CertificateAwaitingReview,
+                ref issue,
+            } if issue.code == BrowserErrorCode::TrustChanged
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(f.connects(), connects, "no connection while a review waits");
+}
+
+/// F1b (was `review_root_check_unauthenticated_end_after_a_full_batch_is_not_first_batch_only`):
+/// a data connection that ends without TLS `close_notify` (the truncation
+/// ADR-0236 refuses to call complete) is an interrupted listing, never a
+/// successful first batch, whether it comes after a full batch or within
+/// the first one; FirstBatchOnly stays for the check's own limit.
+#[tokio::test]
+async fn an_unauthenticated_end_is_an_interrupted_listing_never_a_first_batch() {
     use crate::workspace_browser::driver::ftp::tests_support::DataEndMode;
     let f = fixture().await;
     let runtime = f.browser.runtime.clone();
@@ -1291,13 +1380,102 @@ async fn review_root_check_unauthenticated_end_after_a_full_batch_is_not_first_b
     });
     let outcome = check(&f, &runtime).await;
     assert!(
-        !matches!(
+        matches!(
             outcome,
-            FtpsMountedRootCheckOutcome::Directory {
-                completeness: FtpsRootListingCompleteness::FirstBatchOnly,
-                ..
-            }
+            FtpsMountedRootCheckOutcome::Interrupted { entries: 500, .. }
         ),
-        "an unauthenticated end after exactly one batch is not 'more names followed it' (got {outcome:?})"
+        "{outcome:?}"
     );
+    f.server.update(|script| {
+        script.listing = b"type=file;size=1; a.txt\r\n".to_vec();
+    });
+    let outcome = check(&f, &runtime).await;
+    assert!(
+        matches!(
+            outcome,
+            FtpsMountedRootCheckOutcome::Interrupted { entries: 0, .. }
+        ),
+        "within the first batch too, never 'stopped before the path': {outcome:?}"
+    );
+}
+
+/// MLST (the coordinator's ruling on deviation 4): the check types the Mount
+/// path first and keeps the entry kind; a non-directory is never listed, a
+/// 550 stays indeterminate, and a server that cannot answer MLST is listed
+/// as before.
+#[tokio::test]
+async fn mlst_types_the_mount_path_before_it_is_listed() {
+    let f = fixture().await;
+    let runtime = f.browser.runtime.clone();
+    let _ = check(&f, &runtime).await;
+    f.confirm();
+    let mlsd = |f: &Fixture| {
+        f.server
+            .commands()
+            .iter()
+            .filter(|line| line.starts_with("MLSD"))
+            .count()
+    };
+    let cases: [(&[u8], Option<BrowserEntryKind>); 3] = [
+        (
+            b"250-Listing /data\r\n type=file;size=12;modify=20261029101112; /data\r\n250 End\r\n",
+            Some(BrowserEntryKind::File),
+        ),
+        (
+            b"250-Listing /data\r\n type=OS.unix=slink:/elsewhere;unique=1; /data\r\n250 End\r\n",
+            Some(BrowserEntryKind::Symlink),
+        ),
+        (
+            b"250-Listing /data\r\n type=OS.unix=chr-5/1; /data\r\n250 End\r\n",
+            Some(BrowserEntryKind::Unsupported),
+        ),
+    ];
+    for (reply, kind) in cases {
+        let listed_before = mlsd(&f);
+        f.server.update(|script| script.mlst_reply = reply.to_vec());
+        let outcome = check(&f, &runtime).await;
+        assert_eq!(
+            outcome,
+            FtpsMountedRootCheckOutcome::NotDirectory {
+                entry_kind: kind.unwrap()
+            }
+        );
+        assert_eq!(mlsd(&f), listed_before, "a non-directory is never listed");
+    }
+    f.clock.0.store(60_001, Ordering::Release);
+    // 550: missing and refused alike; nothing is listed.
+    let listed_before = mlsd(&f);
+    f.server
+        .update(|script| script.mlst_reply = b"550 No such file or directory\r\n".to_vec());
+    assert!(matches!(
+        check(&f, &runtime).await,
+        FtpsMountedRootCheckOutcome::Indeterminate { ref issue } if issue.code == BrowserErrorCode::UnknownCause
+    ));
+    assert_eq!(mlsd(&f), listed_before);
+    // `cdir` naming the path itself is a directory.
+    f.server.update(|script| {
+        script.mlst_reply = b"250-Listing /data\r\n type=cdir; /data\r\n250 End\r\n".to_vec();
+    });
+    assert!(matches!(
+        check(&f, &runtime).await,
+        FtpsMountedRootCheckOutcome::Directory {
+            completeness: FtpsRootListingCompleteness::ServerReported,
+            ..
+        }
+    ));
+    // MLST refused although advertised: the listing decides, as before.
+    f.server
+        .update(|script| script.mlst_reply = b"502 Command not implemented\r\n".to_vec());
+    assert!(matches!(
+        check(&f, &runtime).await,
+        FtpsMountedRootCheckOutcome::Directory { entries: 2, .. }
+    ));
+    // An unreadable fact line is no answer either.
+    f.server.update(|script| {
+        script.mlst_reply = b"250-Listing\r\nno fact line\r\n250 End\r\n".to_vec()
+    });
+    assert!(matches!(
+        check(&f, &runtime).await,
+        FtpsMountedRootCheckOutcome::Directory { entries: 2, .. }
+    ));
 }

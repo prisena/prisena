@@ -1050,8 +1050,28 @@ async fn a_later_match_or_a_stale_report_never_resolves_a_changed_certificate() 
     );
 }
 
-const UNSAFE_DISPLAY_CHARACTERS: [char; 8] = [
-    '\u{2028}', '\u{2029}', '\u{0085}', '\u{0007}', '\u{009B}', '\u{200B}', '\u{202E}', '\u{FEFF}',
+/// Line, paragraph, control and format characters (WP10b review), and
+/// since the WP11b review (P1-2) every space separator other than U+0020 and
+/// every default-ignorable code point.
+const UNSAFE_DISPLAY_CHARACTERS: [char; 18] = [
+    '\u{2028}',
+    '\u{2029}',
+    '\u{0085}',
+    '\u{0007}',
+    '\u{009B}',
+    '\u{200B}',
+    '\u{202E}',
+    '\u{FEFF}',
+    '\u{00A0}',
+    '\u{2007}',
+    '\u{3000}',
+    '\u{034F}',
+    '\u{115F}',
+    '\u{3164}',
+    '\u{FE0F}',
+    '\u{FFA0}',
+    '\u{17B4}',
+    '\u{E0100}',
 ];
 
 /// The WP10b review rule for FTPS: names and users refuse line, paragraph,

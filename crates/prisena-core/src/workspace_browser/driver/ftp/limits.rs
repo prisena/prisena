@@ -157,6 +157,14 @@ impl FtpProtocolLimits {
 
     /// Fixed buffers one operation owns while it streams: the control reply
     /// buffer and the data line buffer.
+    /// The Mounted Root Check's Driver: control replies may carry one MLST
+    /// fact line, which repeats the Mount path, so they are bounded like an
+    /// MLSD line (the reply buffer grows with them; the total stays).
+    pub(crate) fn for_mlst_probe(mut self) -> Self {
+        self.reply_line_bytes = self.reply_line_bytes.max(self.mlsd_line_bytes);
+        self
+    }
+
     pub(crate) fn fixed_buffer_bytes(&self) -> u64 {
         (reply_buffer_capacity(self) + self.data_buffer_bytes) as u64
     }

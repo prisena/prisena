@@ -70,6 +70,22 @@ pub trait BrowserMountAccess: Clone + Send + Sync + 'static {
         }
     }
     /// FTPS: the process-wide native certificate observation store.
+    /// First contact (no trusted certificate): admission without any vault
+    /// read (WP11b review P2-6).
+    fn admit_ftps_first_contact(
+        &self,
+        _request: crate::connection_registry::ftps_access::FtpsBindingRequest,
+    ) -> impl std::future::Future<
+        Output = Result<(), crate::connection_registry::ftps_access::FtpsAcquisitionError>,
+    > + Send {
+        async {
+            Err(
+                crate::connection_registry::ftps_access::FtpsAcquisitionError::CredentialUnavailable(
+                    ConnectionAvailability::Unavailable,
+                ),
+            )
+        }
+    }
     fn ftps_certificates(
         &self,
     ) -> impl std::future::Future<

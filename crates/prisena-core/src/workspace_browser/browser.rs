@@ -2259,6 +2259,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     lease
                         .reconcile
                         .batch_basis(&batch.basis, &batch.scope, batch.omissions)?;
+                let source_truncated = matches!(batch.basis, CompletenessBasis::KnownTruncated);
                 let count = batch.entries.len();
                 let pass_id = pass.id;
                 let reclaimable = lease
@@ -2290,6 +2291,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 lease
                     .reconcile
                     .batch(&batch.evidence, &batch.scope, count, batch.omissions);
+                if source_truncated {
+                    lease.reconcile.server_truncation();
+                }
                 lease.reconcile.range_evidence(
                     &basis,
                     &batch.evidence,

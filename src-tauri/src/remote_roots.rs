@@ -747,9 +747,13 @@ async fn open_ftps_mounted_root<R: Runtime>(
         access.port(),
         root.absolute_path()
     );
-    registry
-        .ensure_connection_credentials(window, &connection.connection_id)
-        .await?;
+    // A first contact reads no password (WP11b review P2-6): no unlock
+    // sheet before the certificate is trusted.
+    if ftps_needs_password(&connection) {
+        registry
+            .ensure_connection_credentials(window, &connection.connection_id)
+            .await?;
+    }
     state.bind_browser_remote_workspace(
         window.app_handle(),
         window.label(),
@@ -811,10 +815,13 @@ pub(crate) async fn check_ftps_mounted_root<R: Runtime>(
         return Err("staleConnectionRevision".to_owned());
     }
     // An explicit user operation may unlock the vault; the check's own
-    // acquisition never prompts.
-    registry
-        .ensure_connection_credentials(&window, &connection.connection_id)
-        .await?;
+    // acquisition never prompts. A first contact reads no password (WP11b
+    // review P2-6), so it never asks to unlock either.
+    if ftps_needs_password(&connection) {
+        registry
+            .ensure_connection_credentials(&window, &connection.connection_id)
+            .await?;
+    }
     let report = prisena_core::workspace_browser::application::check_ftps_mounted_root(
         registry.inner(),
         &mount_id,
@@ -835,6 +842,14 @@ pub(crate) async fn check_ftps_mounted_root<R: Runtime>(
         trust_epoch: report.trust_epoch,
         outcome: report.outcome,
     })
+}
+
+/// Only a Connection with a trusted certificate signs in, so only then may
+/// an explicit FTPS operation ask to unlock the vault.
+fn ftps_needs_password(
+    connection: &prisena_core::connection_registry::ConnectionProjection,
+) -> bool {
+    connection.certificate_trust.is_some()
 }
 
 #[cfg(test)]

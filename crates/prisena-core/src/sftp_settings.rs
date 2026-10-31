@@ -97,32 +97,76 @@ pub fn valid_sftp_username(username: &str) -> bool {
 /// run or invisible text: Unicode general categories Cc (C0, DEL and C1,
 /// including U+0085), Zl and Zp (U+2028, U+2029) and Cf (bidi controls such as
 /// U+200E/U+200F, U+202A–U+202E and U+2066–U+2069, joiners, invisible
-/// operators, tags; the Unicode 15 table).
+/// operators, tags; the Unicode 15 table), every space separator other than
+/// U+0020 (Zs: U+00A0 NO-BREAK SPACE and the typographic spaces, which a
+/// sheet lays out or wraps like a space but nobody can tell apart from one),
+/// and every Default_Ignorable_Code_Point (U+034F, the Hangul fillers,
+/// variation selectors and the like, which render as nothing; WP11b review
+/// P1-2/P2-3). Combining marks (Mn) of real scripts stay allowed: they are
+/// visible, ordinary parts of names in many languages.
 pub fn is_unsafe_display_character(character: char) -> bool {
     character.is_control()
         || matches!(character, '\u{2028}' | '\u{2029}')
-        || matches!(character as u32,
-            0x00AD
-                | 0x0600..=0x0605
-                | 0x061C
-                | 0x06DD
-                | 0x070F
-                | 0x0890..=0x0891
-                | 0x08E2
-                | 0x180E
-                | 0x200B..=0x200F
-                | 0x202A..=0x202E
-                | 0x2060..=0x2064
-                | 0x2066..=0x206F
-                | 0xFEFF
-                | 0xFFF9..=0xFFFB
-                | 0x110BD
-                | 0x110CD
-                | 0x13430..=0x1343F
-                | 0x1BCA0..=0x1BCA3
-                | 0x1D173..=0x1D17A
-                | 0xE0001
-                | 0xE0020..=0xE007F)
+        || is_format_character(character)
+        || is_space_other_than_space(character)
+        || is_default_ignorable(character)
+}
+
+/// Unicode general category Cf (the Unicode 15 table).
+fn is_format_character(character: char) -> bool {
+    matches!(character as u32,
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F)
+}
+
+/// Unicode general category Zs, except U+0020 SPACE itself.
+fn is_space_other_than_space(character: char) -> bool {
+    matches!(
+        character as u32,
+        0x00A0 | 0x1680 | 0x2000..=0x200A | 0x202F | 0x205F | 0x3000
+    )
+}
+
+/// Unicode's Default_Ignorable_Code_Point property (DerivedCoreProperties,
+/// Unicode 15.1): code points a renderer shows as nothing.
+fn is_default_ignorable(character: char) -> bool {
+    matches!(character as u32,
+        0x00AD
+            | 0x034F
+            | 0x061C
+            | 0x115F..=0x1160
+            | 0x17B4..=0x17B5
+            | 0x180B..=0x180F
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x206F
+            | 0x3164
+            | 0xFE00..=0xFE0F
+            | 0xFEFF
+            | 0xFFA0
+            | 0xFFF0..=0xFFF8
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0000..=0xE0FFF)
 }
 
 /// An SFTP Connection's display name appears in native sheets beside native
@@ -133,16 +177,24 @@ pub fn valid_sftp_display_name(name: &str) -> bool {
 }
 
 /// Renderer- or settings-supplied text for a native sheet: every character
-/// `is_unsafe_display_character` names becomes a visible `\u{…}` escape, so
-/// even a value admitted before these rules cannot break or reorder a line.
+/// `is_unsafe_display_character` names, and every space that is leading,
+/// trailing or part of a run, becomes a visible `\u{…}` escape, so even a
+/// value admitted before these rules cannot break, pad or reorder a line.
 pub fn escape_for_native_display(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
-    for character in text.chars() {
-        if is_unsafe_display_character(character) {
+    let mut previous: Option<char> = None;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        let next = characters.peek().copied();
+        let lone_space = character == ' '
+            && previous.is_some_and(|c| c != ' ')
+            && next.is_some_and(|c| c != ' ');
+        if is_unsafe_display_character(character) || (character == ' ' && !lone_space) {
             escaped.push_str(&format!("\\u{{{:04X}}}", character as u32));
         } else {
             escaped.push(character);
         }
+        previous = Some(character);
     }
     escaped
 }
@@ -439,6 +491,57 @@ impl JsonSchema for SftpHostKeyTrustV1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// WP11b review P1-2 (renderer text, shared with FTPS): every space
+    /// separator other than U+0020 and every default-ignorable code point is
+    /// unsafe, combining marks of real scripts are not, and native display
+    /// escapes unsafe characters plus leading, trailing and repeated spaces.
+    #[test]
+    fn renderer_text_refuses_invisible_spaces_and_escapes_padding() {
+        for unsafe_character in [
+            '\u{00A0}',
+            '\u{1680}',
+            '\u{2000}',
+            '\u{200A}',
+            '\u{202F}',
+            '\u{205F}',
+            '\u{3000}',
+            '\u{034F}',
+            '\u{115F}',
+            '\u{1160}',
+            '\u{17B4}',
+            '\u{17B5}',
+            '\u{180B}',
+            '\u{180F}',
+            '\u{3164}',
+            '\u{FE00}',
+            '\u{FE0F}',
+            '\u{FFA0}',
+            '\u{E0100}',
+            '\u{E01EF}',
+            '\u{2028}',
+            '\u{202E}',
+            '\u{0007}',
+        ] {
+            assert!(
+                is_unsafe_display_character(unsafe_character),
+                "U+{:04X}",
+                unsafe_character as u32
+            );
+            assert!(!valid_sftp_display_name(&format!("a{unsafe_character}b")));
+        }
+        // Visible marks of real scripts and ordinary text stay allowed.
+        for name in ["Café", "Cafe\u{0301}", "नमस्ते", "Prod files", "東京"] {
+            assert!(valid_sftp_display_name(name), "{name}");
+        }
+        assert_eq!(escape_for_native_display("Prod files"), "Prod files");
+        assert_eq!(escape_for_native_display("a  b"), "a\\u{0020}\\u{0020}b");
+        assert_eq!(escape_for_native_display(" a "), "\\u{0020}a\\u{0020}");
+        assert_eq!(escape_for_native_display("a\u{00A0}b"), "a\\u{00A0}b");
+        assert_eq!(escape_for_native_display("a\u{3164}b"), "a\\u{3164}b");
+        assert_eq!(escape_for_native_display("Cafe\u{0301}"), "Cafe\u{0301}");
+    }
+
     use serde_json::json;
 
     fn connection() -> serde_json::Value {

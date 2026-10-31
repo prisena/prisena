@@ -2051,12 +2051,15 @@ pub enum SftpHostKeyConfirmationOutcome {
 #[serde(rename_all = "camelCase")]
 pub enum FtpsRootListingCompleteness {
     /// The listing ended legally within the first batch (TLS `close_notify`
-    /// on the data connection, then 226/250): what the server reported.
+    /// on the data connection, then 226/250) and every name was kept: what
+    /// the server reported.
     ServerReported,
-    /// It ended legally, but the server said it truncated the listing, or
-    /// some names could not be represented.
+    /// It ended legally, but the server's reply said it truncated the
+    /// listing, or Prisena omitted names it cannot represent or lines it
+    /// cannot read (`serverTruncated`, `omittedNames` say which).
     KnownTruncated,
-    /// Only the first batch was read; more names followed it.
+    /// Prisena stopped at its own first-batch limit while the listing was
+    /// still running normally: more names followed.
     FirstBatchOnly,
 }
 
@@ -2071,13 +2074,65 @@ pub enum FtpsQualificationFinding {
     TlsRefused,
     /// The server refused `PBSZ 0`/`PROT P` before sign-in.
     DataProtectionRefused,
+    /// A data connection presented another certificate than the trusted one
+    /// the control connection verified, or could not prove its key (WP11b
+    /// review P1-1). `USER`/`PASS` had gone over the verified control
+    /// connection; nothing received on the data connection was used.
+    DataCertificateMismatch,
 }
 
-/// What one FTPS Mounted Root Check observed: one bounded MLSD of the Mount
-/// path itself (its first batch), no file content. FTP cannot tell a file
-/// from a missing or forbidden path with MLSD (each answers 550), has no
-/// cross-connection object identity, and cannot prove an intermediate
-/// directory is not replaced later.
+/// Why an FTPS Mounted Root Check stopped before it listed the path: one
+/// closed reason per wording (WP11b review F4, F5, F9, P2-1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FtpsCheckRefusalCause {
+    /// The control connection's certificate (a first contact or a change)
+    /// was refused and recorded for review, before `USER`/`PASS`.
+    CertificateObserved,
+    /// A certificate already awaits review: no connection was made.
+    CertificateAwaitingReview,
+    /// The handshake signature did not verify with the presented
+    /// certificate's key: the server did not prove it holds the private key.
+    CertificateKeyNotProven,
+    /// The presented certificate cannot verify a handshake signature at all
+    /// (for example an X.509 v1 certificate), so it could never be trusted.
+    CertificateUnusable,
+    /// The vault holds no usable password for this Connection.
+    PasswordUnavailable,
+    /// The credential vault is locked.
+    VaultLocked,
+    /// The server refused the user name or password.
+    SignInRefused,
+    /// The server could not be reached, or answered with a transient
+    /// (4xx) reply.
+    EndpointUnavailable,
+    /// This Connection used its connection attempts for this minute.
+    AttemptBudget,
+    /// This Connection reached its request rate for this minute.
+    RequestRate,
+    /// Prisena's own capacity (concurrent work, memory, sockets) was full.
+    Capacity,
+    /// The server's replies exceeded Prisena's protocol input limits.
+    ProtocolLimit,
+    /// The certificate observation store is full of observations under
+    /// review, so no new one could be kept.
+    ObservationCapacity,
+    /// The check's time limit ran out.
+    TimedOut,
+    /// The Connection changed while the check ran.
+    ConnectionChanged,
+    /// The server refused a request the check needs (a passive data
+    /// connection, the listing command).
+    RequestRefused,
+    /// Any other failure (a protocol error).
+    Other,
+}
+
+/// What one FTPS Mounted Root Check observed: an MLST of the Mount path,
+/// then (for a directory) one bounded MLSD of its first batch; no file
+/// content. FTP answers 550 for a missing and a refused path alike, has no
+/// cross-connection object identity, and a string path cannot prove that
+/// an intermediate directory is not replaced later.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FtpsMountedRootCheckOutcome {
@@ -2085,12 +2140,33 @@ pub enum FtpsMountedRootCheckOutcome {
     #[serde(rename_all = "camelCase")]
     Directory {
         completeness: FtpsRootListingCompleteness,
-        /// Names in the first batch (not shown, only counted).
+        /// Names listed (not shown, only counted).
         #[schemars(range(min = 0, max = 1000000))]
         entries: u32,
+        /// Names Prisena cannot represent or lines it cannot read, omitted.
+        #[schemars(range(min = 0, max = 1000000))]
+        omitted_names: u32,
+        /// The server's completion reply said it truncated the listing.
+        server_truncated: bool,
     },
-    /// The server refused to list the path: 550 covers a missing path, a
-    /// non-directory and a refusal alike, so nothing is proven.
+    /// MLST named the path as something other than a directory (the type
+    /// fact as the server states it); it was not listed.
+    #[serde(rename_all = "camelCase")]
+    NotDirectory {
+        entry_kind: crate::workspace_browser::wire::BrowserEntryKind,
+    },
+    /// The listing started but did not end legally (no authenticated end of
+    /// the data connection, or a failed transfer): what arrived may be
+    /// incomplete, so nothing about the directory's contents is claimed.
+    #[serde(rename_all = "camelCase")]
+    Interrupted {
+        /// Names received in completed batches before the failure.
+        #[schemars(range(min = 0, max = 1000000))]
+        entries: u32,
+        issue: crate::workspace_browser::wire::BrowserIssue,
+    },
+    /// The server refused to type or list the path: 550 covers a missing
+    /// path and a refused one alike, so nothing is proven.
     #[serde(rename_all = "camelCase")]
     Indeterminate {
         issue: crate::workspace_browser::wire::BrowserIssue,
@@ -2101,11 +2177,10 @@ pub enum FtpsMountedRootCheckOutcome {
         finding: FtpsQualificationFinding,
         issue: crate::workspace_browser::wire::BrowserIssue,
     },
-    /// The check stopped before the path: certificate (before `USER`/`PASS`),
-    /// credential, sign-in, endpoint, timeout or the connection-attempt
-    /// budget. A certificate it observed awaits confirmation.
+    /// The check stopped before it reached the path.
     #[serde(rename_all = "camelCase")]
     Refused {
+        cause: FtpsCheckRefusalCause,
         issue: crate::workspace_browser::wire::BrowserIssue,
     },
 }

@@ -6,8 +6,10 @@
 //! vault password from the original Binding (recommended default, as for
 //! SFTP) and opens one control connection (plus its data connection), which
 //! it settles and closes: nothing secret is retained for the Mount's
-//! lifetime. A locked vault therefore refuses every later FTPS operation,
-//! gestures included, as CredentialUnavailable until unlock. A changed
+//! lifetime. A locked vault therefore refuses every later pinned FTPS
+//! operation, gestures included, as CredentialUnavailable until unlock. A
+//! first contact (no trusted certificate) reads no password at all (WP11b
+//! review P2-6): its verifier refuses every control certificate. A changed
 //! Revision, Mount scope or certificate trust epoch fences the Root into
 //! Rebinding (AwaitingActivation, D4); the next gesture installs the new
 //! Binding with the new pin. FTP resolves string paths on the server and has
@@ -17,22 +19,26 @@
 
 use super::super::authority::Authority;
 use super::super::driver::ftp::{
-    CertificateDecision, FtpCredentialSource, FtpCredentials, FtpDriver, FtpDriverConfig,
-    FtpProtocolLimits, FtpQualificationFinding, FtpsCertificateReporter, FtpsEndpoint, FtpsMode,
-    FtpsTrust, ObservedCertificate, PassivePolicy, TlsProfile,
+    CertificateDecision, FtpCredentialSource, FtpCredentials, FtpDetail, FtpDriver,
+    FtpDriverConfig, FtpError, FtpProtocolLimits, FtpQualificationFinding, FtpStep,
+    FtpsCertificateReporter, FtpsEndpoint, FtpsMode, FtpsTrust, ObservedCertificate, PassivePolicy,
+    RootProbe, TlsProfile,
 };
 use super::super::settle::{Launch, Message, Reaper, retain_preparation_failure};
 use super::*;
 use crate::connection_registry::ftps_access::{
     FtpsAcquiredMaterial, FtpsAcquisitionError, FtpsBindingRequest,
 };
-use crate::connection_registry::{ConnectionProjection, MountedRootProjection};
+use crate::connection_registry::{
+    ConnectionAvailability, ConnectionProjection, MountedRootProjection,
+};
 use crate::ftps_certificate::{
     FtpsCertificateObservation, FtpsCertificateObservationKind, FtpsCertificateObservations,
 };
 use crate::ftps_settings::{FtpsCertificateFactsV1, FtpsModeV1, certificate_fingerprint};
 use crate::host_api::{
-    FtpsMountedRootCheckOutcome, FtpsQualificationFinding, FtpsRootListingCompleteness,
+    FtpsCheckRefusalCause, FtpsMountedRootCheckOutcome, FtpsQualificationFinding,
+    FtpsRootListingCompleteness,
 };
 use std::{future::Future, pin::Pin};
 
@@ -50,14 +56,42 @@ pub(super) type FtpsAcquire = Arc<
         + Sync,
 >;
 
+pub(super) type FtpsAdmit = Arc<
+    dyn Fn(
+            FtpsBindingRequest,
+        ) -> Pin<Box<dyn Future<Output = Result<(), FtpsAcquisitionError>> + Send>>
+        + Send
+        + Sync,
+>;
+
 /// The Driver's original-Binding credential source for one installed Root.
 pub(crate) struct ApplicationFtpsSource {
     binding: BindingRevision,
     /// The pin this Root's Driver applies (None: first contact).
     pin: Option<[u8; 32]>,
     acquire: FtpsAcquire,
+    /// First contact's admission: no vault read (WP11b review P2-6).
+    admit: FtpsAdmit,
     /// The mounted configuration is still current (None: a Mounted Root Check).
     check: Option<MountCheck>,
+    /// The last refusal, which the Mounted Root Check words precisely.
+    refusal: Arc<std::sync::Mutex<Option<FtpsAcquisitionError>>>,
+}
+
+impl ApplicationFtpsSource {
+    fn request(binding: &BindingRevision) -> FtpsBindingRequest {
+        FtpsBindingRequest {
+            connection_id: binding.connection.clone(),
+            connection_revision: binding.revision.clone(),
+            credential_binding_id: binding.binding.clone(),
+            trust_epoch: binding.trust_epoch,
+        }
+    }
+
+    fn refused(&self, error: FtpsAcquisitionError) -> BrowserFailure {
+        *self.refusal.lock().unwrap_or_else(|p| p.into_inner()) = Some(error);
+        acquisition_failure(error)
+    }
 }
 
 fn unix_ms() -> u64 {
@@ -82,6 +116,19 @@ fn acquisition_failure(error: FtpsAcquisitionError) -> BrowserFailure {
 }
 
 impl FtpCredentialSource for ApplicationFtpsSource {
+    async fn admit_first_contact(&self, binding: &BindingRevision) -> Result<(), BrowserFailure> {
+        // Only a Root built without a pin is ever unpinned.
+        if *binding != self.binding || self.pin.is_some() {
+            return Err(failure(BrowserErrorCode::ContinuationInvalid));
+        }
+        if let Some(check) = &self.check {
+            check().await?;
+        }
+        (self.admit)(Self::request(binding))
+            .await
+            .map_err(|error| self.refused(error))
+    }
+
     async fn acquire(&self, binding: &BindingRevision) -> Result<FtpCredentials, BrowserFailure> {
         if *binding != self.binding {
             return Err(failure(BrowserErrorCode::ContinuationInvalid));
@@ -89,14 +136,9 @@ impl FtpCredentialSource for ApplicationFtpsSource {
         if let Some(check) = &self.check {
             check().await?;
         }
-        let material = (self.acquire)(FtpsBindingRequest {
-            connection_id: binding.connection.clone(),
-            connection_revision: binding.revision.clone(),
-            credential_binding_id: binding.binding.clone(),
-            trust_epoch: binding.trust_epoch,
-        })
-        .await
-        .map_err(acquisition_failure)?;
+        let material = (self.acquire)(Self::request(binding))
+            .await
+            .map_err(|error| self.refused(error))?;
         // The registry's pin of this trust epoch is the one the Driver was
         // built with; anything else is a configuration change (D4).
         if material.pin != self.pin {
@@ -199,6 +241,30 @@ fn registry_acquire(registry: &impl BrowserMountAccess) -> FtpsAcquire {
     })
 }
 
+fn registry_admit(registry: &impl BrowserMountAccess) -> FtpsAdmit {
+    let registry = registry.clone();
+    Arc::new(move |request| {
+        let registry = registry.clone();
+        Box::pin(async move { registry.admit_ftps_first_contact(request).await })
+    })
+}
+
+/// The original-Binding source of one Root or one Mounted Root Check.
+fn ftps_source(
+    registry: &impl BrowserMountAccess,
+    facts: &FtpsBindingFacts,
+    check: Option<MountCheck>,
+) -> ApplicationFtpsSource {
+    ApplicationFtpsSource {
+        binding: facts.binding.clone(),
+        pin: facts.pin,
+        acquire: registry_acquire(registry),
+        admit: registry_admit(registry),
+        check,
+        refusal: Arc::default(),
+    }
+}
+
 fn display_path(connection: &ConnectionProjection, mount: &MountedRootProjection) -> String {
     let (Some(access), Some(root)) = (connection.access.ftps(), mount.root.ftps()) else {
         return mount.display_name.clone();
@@ -218,12 +284,14 @@ fn display_path(connection: &ConnectionProjection, mount: &MountedRootProjection
 
 /// One Driver for one Binding: the configured endpoint and mode, the pin of
 /// its trust epoch (or the unpinned first-contact mode) and the reporter.
+/// A Mounted Root Check's Driver also types the path with MLST first.
 fn ftps_driver(
     facts: &FtpsBindingFacts,
     source: ApplicationFtpsSource,
     observations: Arc<FtpsCertificateObservations>,
     policy: &Policy,
     clock: Arc<dyn BrowserClock>,
+    root_check: bool,
 ) -> Result<FtpDriver<ApplicationFtpsSource>, BrowserFailure> {
     let mode = match facts.mode {
         FtpsModeV1::Explicit => FtpsMode::Explicit,
@@ -233,6 +301,11 @@ fn ftps_driver(
         .map_err(|_| failure(BrowserErrorCode::UnsupportedPath))?;
     let limits = FtpProtocolLimits::from_policy(policy)
         .map_err(|_| super::super::policy::limited(BrowserLimitReason::ProtocolInput))?;
+    let limits = if root_check {
+        limits.for_mlst_probe()
+    } else {
+        limits
+    };
     let max_operations = MAX_OPERATIONS_PER_BINDING
         .min(usize::try_from(policy.scheduler.per_connection.permits).unwrap_or(usize::MAX))
         .min(usize::try_from(policy.scheduler.per_connection.sockets / 2).unwrap_or(usize::MAX))
@@ -245,6 +318,7 @@ fn ftps_driver(
     });
     FtpDriver::new(
         FtpDriverConfig {
+            mlst_root_probe: root_check,
             endpoint,
             trust: facts
                 .pin
@@ -345,19 +419,15 @@ impl ApplicationBrowser {
             .await
             .ok_or_else(|| unavailable(BrowserErrorCode::CredentialUnavailable))?;
         permit.check()?;
-        let source = ApplicationFtpsSource {
-            binding: facts.binding.clone(),
-            pin: facts.pin,
-            acquire: registry_acquire(registry),
-            check: Some(self.ftps_mount_check(
-                registry.clone(),
-                document.clone(),
-                root_id.clone(),
-                mount.clone(),
-                facts.clone(),
-                version,
-            )),
-        };
+        let check = self.ftps_mount_check(
+            registry.clone(),
+            document.clone(),
+            root_id.clone(),
+            mount.clone(),
+            facts.clone(),
+            version,
+        );
+        let source = ftps_source(registry, &facts, Some(check));
         self.install_ftps(
             &document,
             &root_id,
@@ -412,6 +482,7 @@ impl ApplicationBrowser {
             observations,
             &policy,
             self.runtime.clock.clone(),
+            false,
         )
         .map_err(refusal)?;
         let mut browser = StorageBrowser::with_scheduler(
@@ -467,12 +538,12 @@ fn command_failure(refusal: BrowserCommandRefusal) -> BrowserFailure {
 }
 
 /// The FTPS Mounted Root Check (WP11b): one finite, budgeted Driver
-/// operation outside any Window. It opens one control connection and lists
-/// the Mount path itself with MLSD, stopping after the first batch; it reads
-/// no file content and counts one connection attempt, like any FTPS
-/// operation. A certificate it observes is reported for explicit
-/// confirmation. A directory result is at most server-reported: FTP cannot
-/// tell a file from a missing or forbidden path with MLSD (each answers 550),
+/// operation outside any Window. It opens one control connection, types the
+/// Mount path with MLST and, for a directory, lists it with MLSD, stopping
+/// after the first batch; it reads no file content and counts one connection
+/// attempt, like any FTPS operation. A control certificate it observes is
+/// reported for explicit confirmation. A directory result is at most
+/// server-reported: FTP answers 550 for a missing and a refused path alike,
 /// has no cross-connection object identity, and a string path cannot prove
 /// that no intermediate directory is replaced later.
 pub async fn check_ftps_mounted_root(
@@ -492,12 +563,7 @@ pub async fn check_ftps_mounted_root(
         .await
         .ok_or_else(|| unavailable(BrowserErrorCode::CredentialUnavailable))?;
     let runtime = Runtime::shared()?;
-    let source = ApplicationFtpsSource {
-        binding: facts.binding.clone(),
-        pin: facts.pin,
-        acquire: registry_acquire(registry),
-        check: None,
-    };
+    let source = ftps_source(registry, &facts, None);
     let trust_epoch = facts.binding.trust_epoch;
     let absolute_path = scope.absolute_path().to_owned();
     let outcome = run_ftps_root_check(
@@ -529,9 +595,218 @@ fn qualification(finding: Option<FtpQualificationFinding>) -> FtpsQualificationF
         Some(FtpQualificationFinding::DataProtectionRefused) => {
             FtpsQualificationFinding::DataProtectionRefused
         }
+        Some(FtpQualificationFinding::DataCertificateMismatch) => {
+            FtpsQualificationFinding::DataCertificateMismatch
+        }
         Some(FtpQualificationFinding::MachineListingUnavailable) | None => {
             FtpsQualificationFinding::MachineListingUnavailable
         }
+    }
+}
+
+/// The check's own first-batch limits stopped a listing that was still
+/// running normally (WP11b review F1b): never a Driver failure.
+fn stopped_at_own_limit(detail: Option<FtpError>) -> bool {
+    matches!(
+        detail.map(|error| error.detail),
+        Some(FtpDetail::Limit(
+            BrowserLimitReason::Entries | BrowserLimitReason::Requests | BrowserLimitReason::Bytes
+        ))
+    )
+}
+
+/// The failure came from the listing itself: MLSD had been answered with a
+/// preliminary reply and its data connection or completion failed.
+fn failed_while_listing(detail: Option<FtpError>) -> bool {
+    matches!(
+        detail.map(|error| error.detail),
+        Some(
+            FtpDetail::DataEnd(_)
+                | FtpDetail::Reply {
+                    step: FtpStep::Completion,
+                    ..
+                }
+                | FtpDetail::Io {
+                    step: FtpStep::Data | FtpStep::Completion,
+                    ..
+                }
+                | FtpDetail::Timeout(FtpStep::Data | FtpStep::Completion)
+                | FtpDetail::ControlClosed(FtpStep::Completion)
+                | FtpDetail::ReplyBound {
+                    step: FtpStep::Completion,
+                    ..
+                }
+        )
+    )
+}
+
+/// One reason per wording for a check that stopped before the path.
+fn refusal_cause(
+    error: &BrowserFailure,
+    detail: Option<FtpError>,
+    acquisition: Option<FtpsAcquisitionError>,
+    attempts_exhausted: bool,
+) -> FtpsCheckRefusalCause {
+    use FtpsCheckRefusalCause as Cause;
+    match acquisition {
+        Some(FtpsAcquisitionError::TrustUnresolved) => return Cause::CertificateAwaitingReview,
+        Some(FtpsAcquisitionError::CredentialUnavailable(ConnectionAvailability::Locked)) => {
+            return Cause::VaultLocked;
+        }
+        Some(FtpsAcquisitionError::CredentialUnavailable(_)) => return Cause::PasswordUnavailable,
+        Some(FtpsAcquisitionError::ObservationCapacity) => return Cause::ObservationCapacity,
+        Some(FtpsAcquisitionError::ConfigurationChanged) => return Cause::ConnectionChanged,
+        None => {}
+    }
+    match detail.map(|error| error.detail) {
+        Some(FtpDetail::Certificate(_)) => return Cause::CertificateObserved,
+        Some(FtpDetail::CertificateKeyNotProven(_)) => return Cause::CertificateKeyNotProven,
+        Some(FtpDetail::CertificateUnusable(_)) => return Cause::CertificateUnusable,
+        Some(
+            FtpDetail::CredentialNotRepresentable
+            | FtpDetail::Reply {
+                step: FtpStep::User | FtpStep::Pass,
+                ..
+            },
+        ) => return Cause::SignInRefused,
+        Some(
+            FtpDetail::Limit(BrowserLimitReason::ProtocolInput | BrowserLimitReason::Bytes)
+            | FtpDetail::ReplyBound { .. },
+        ) => return Cause::ProtocolLimit,
+        Some(FtpDetail::OperationExpired) => return Cause::TimedOut,
+        _ => {}
+    }
+    match error.code {
+        BrowserErrorCode::TrustChanged => Cause::CertificateObserved,
+        BrowserErrorCode::CredentialUnavailable => Cause::PasswordUnavailable,
+        BrowserErrorCode::Unauthorized => Cause::SignInRefused,
+        BrowserErrorCode::EndpointUnavailable => Cause::EndpointUnavailable,
+        BrowserErrorCode::OperationExpired => Cause::TimedOut,
+        BrowserErrorCode::ContinuationInvalid => Cause::ConnectionChanged,
+        BrowserErrorCode::UnsupportedPath => Cause::RequestRefused,
+        BrowserErrorCode::Limit => match error.limiting_axis {
+            Some(BrowserLimitReason::Requests) if attempts_exhausted => Cause::AttemptBudget,
+            Some(BrowserLimitReason::Requests) => Cause::RequestRate,
+            Some(BrowserLimitReason::Bytes | BrowserLimitReason::ProtocolInput) => {
+                Cause::ProtocolLimit
+            }
+            Some(BrowserLimitReason::Deadline) => Cause::TimedOut,
+            _ => Cause::Capacity,
+        },
+        _ => Cause::Other,
+    }
+}
+
+fn count(value: u64) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+/// What the check observed, in the order of evidence: a legal end, the MLST
+/// type, the check's own limit after a listed batch, a failure while
+/// listing, a 550, a qualification finding, then why it stopped earlier.
+struct CheckObservation {
+    end: Option<EnumerationEndEvidence>,
+    probe: Option<RootProbe>,
+    failure: Option<BrowserFailure>,
+    detail: Option<FtpError>,
+    finding: Option<FtpQualificationFinding>,
+    acquisition: Option<FtpsAcquisitionError>,
+    attempts_exhausted: bool,
+    listed: bool,
+    entries: u32,
+    omitted: u64,
+}
+
+fn classify_root_check(observed: CheckObservation) -> FtpsMountedRootCheckOutcome {
+    let CheckObservation {
+        end,
+        probe,
+        failure: failed,
+        detail,
+        finding,
+        acquisition,
+        attempts_exhausted,
+        listed,
+        entries,
+        omitted,
+    } = observed;
+    // The same completion rule as the Browser, omissions included (F1).
+    if let Some(end) = end {
+        return match end.completed_basis() {
+            Some(basis) => FtpsMountedRootCheckOutcome::Directory {
+                completeness: match basis {
+                    CompletenessBasis::KnownTruncated => {
+                        FtpsRootListingCompleteness::KnownTruncated
+                    }
+                    _ => FtpsRootListingCompleteness::ServerReported,
+                },
+                entries,
+                omitted_names: count(
+                    end.omissions
+                        .unrepresentable
+                        .saturating_add(end.omissions.client_skipped),
+                ),
+                server_truncated: end.omissions.known_truncated,
+            },
+            None => FtpsMountedRootCheckOutcome::Interrupted {
+                entries,
+                issue: issue(failure(BrowserErrorCode::Protocol)),
+            },
+        };
+    }
+    if let Some(RootProbe::NotDirectory(entry_kind)) = probe {
+        return FtpsMountedRootCheckOutcome::NotDirectory { entry_kind };
+    }
+    let Some(error) = failed else {
+        // No terminal and no end: the runner stopped at the check's own
+        // batch boundary while the listing ran on.
+        return if listed {
+            FtpsMountedRootCheckOutcome::Directory {
+                completeness: FtpsRootListingCompleteness::FirstBatchOnly,
+                entries,
+                omitted_names: count(omitted),
+                server_truncated: false,
+            }
+        } else {
+            FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::Other,
+                issue: issue(failure(BrowserErrorCode::UnknownCause)),
+            }
+        };
+    };
+    if listed && stopped_at_own_limit(detail) {
+        return FtpsMountedRootCheckOutcome::Directory {
+            completeness: FtpsRootListingCompleteness::FirstBatchOnly,
+            entries,
+            omitted_names: count(omitted),
+            server_truncated: false,
+        };
+    }
+    if listed || failed_while_listing(detail) {
+        return FtpsMountedRootCheckOutcome::Interrupted {
+            entries,
+            issue: issue(error),
+        };
+    }
+    if error.qualification_reason.is_some() {
+        return FtpsMountedRootCheckOutcome::NotQualified {
+            finding: qualification(finding),
+            issue: issue(error),
+        };
+    }
+    // 550 (missing or refused) and 530 to MLST or MLSD are the server's
+    // answer about this path: no proof either way.
+    if matches!(
+        error.code,
+        BrowserErrorCode::UnknownCause | BrowserErrorCode::PermissionDenied
+    ) {
+        return FtpsMountedRootCheckOutcome::Indeterminate {
+            issue: issue(error),
+        };
+    }
+    FtpsMountedRootCheckOutcome::Refused {
+        cause: refusal_cause(&error, detail, acquisition, attempts_exhausted),
+        issue: issue(error),
     }
 }
 
@@ -547,8 +822,9 @@ async fn run_ftps_root_check(
     let policy = runtime.scheduler.policy();
     let clock = runtime.clock.clone();
     let binding = facts.binding.clone();
+    let refusals = Arc::clone(&source.refusal);
     let driver = Arc::new(
-        ftps_driver(facts, source, observations, &policy, clock.clone()).map_err(refusal)?,
+        ftps_driver(facts, source, observations, &policy, clock.clone(), true).map_err(refusal)?,
     );
     let owner = NativeOwner {
         window: OwnerId(next_id().map_err(refusal)?),
@@ -587,19 +863,24 @@ async fn run_ftps_root_check(
         reservation_deadline: super::super::policy::after(clock.now(), limits.wall),
     };
     let account = Account::directory(&directory, Some(&binding), pass);
-    // A refused admission (the Binding's connection-attempt budget,
-    // capacity) is an ordinary outcome the panel shows; nothing was sent.
+    // A refused admission (the Binding's connection-attempt budget or
+    // request rate, capacity) is an ordinary outcome the panel shows;
+    // nothing was sent.
     if let Err(error) = runtime.scheduler.admit_ftps_operation(
         &account,
         BrowserInterest::ForegroundDirect,
         clock.now(),
     ) {
+        let attempts_exhausted = runtime
+            .scheduler
+            .fresh_connection_attempts_exhausted(&account, clock.now());
         return Ok(FtpsMountedRootCheckOutcome::Refused {
+            cause: refusal_cause(&error, None, None, attempts_exhausted),
             issue: issue(error),
         });
     }
     let payment = match runtime.scheduler.reserve(
-        account,
+        account.clone(),
         LiveResources {
             bytes: limits.retained_bytes,
             tasks: policy.scheduler.per_pass.tasks,
@@ -611,6 +892,7 @@ async fn run_ftps_root_check(
         Ok(payment) => payment,
         Err(error) => {
             return Ok(FtpsMountedRootCheckOutcome::Refused {
+                cause: FtpsCheckRefusalCause::Capacity,
                 issue: issue(error),
             });
         }
@@ -622,7 +904,7 @@ async fn run_ftps_root_check(
     let mut running = Launch {
         driver: driver.clone(),
         authority: authority.clone(),
-        clock,
+        clock: clock.clone(),
         policy,
         request,
         credential_debit: None,
@@ -634,70 +916,34 @@ async fn run_ftps_root_check(
         reaper: reaper.clone(),
     }
     .spawn();
-    let mut outcome = None;
+    let mut end = None;
+    let mut failed = None;
     let mut entries = 0u32;
+    let mut omitted = 0u64;
     let mut listed = false;
     while let Some(message) = running.messages.recv().await {
         match message {
             Message::Ready { .. } | Message::Paused { .. } => {}
             Message::Step { step, resume } => {
-                let finding = match step {
+                match step {
                     DriverStep::Batch(batch) => {
                         listed = true;
                         entries = entries
                             .saturating_add(u32::try_from(batch.entries.len()).unwrap_or(u32::MAX));
-                        None
+                        omitted = omitted
+                            .saturating_add(batch.omissions.unrepresentable)
+                            .saturating_add(batch.omissions.client_skipped);
                     }
-                    // The listing ended legally (close_notify, then 226/250)
-                    // within the first batch.
-                    DriverStep::End(end) => Some(FtpsMountedRootCheckOutcome::Directory {
-                        completeness: match end.basis {
-                            CompletenessBasis::KnownTruncated => {
-                                FtpsRootListingCompleteness::KnownTruncated
-                            }
-                            _ => FtpsRootListingCompleteness::ServerReported,
-                        },
-                        entries,
-                    }),
-                    // The first batch arrived; the check stops after it.
-                    DriverStep::Failed(_) if listed => {
-                        Some(FtpsMountedRootCheckOutcome::Directory {
-                            completeness: FtpsRootListingCompleteness::FirstBatchOnly,
-                            entries,
-                        })
+                    DriverStep::End(evidence) => end = Some(evidence),
+                    DriverStep::Failed(error) => {
+                        failed.get_or_insert(error);
                     }
-                    DriverStep::Failed(error) if error.qualification_reason.is_some() => {
-                        Some(FtpsMountedRootCheckOutcome::NotQualified {
-                            finding: qualification(driver.qualification_finding()),
-                            issue: issue(error),
-                        })
-                    }
-                    // 550 (missing, not a directory or refused) and 530 are
-                    // the server's answer to listing this path: no proof.
-                    DriverStep::Failed(error)
-                        if matches!(
-                            error.code,
-                            BrowserErrorCode::UnknownCause | BrowserErrorCode::PermissionDenied
-                        ) =>
-                    {
-                        Some(FtpsMountedRootCheckOutcome::Indeterminate {
-                            issue: issue(error),
-                        })
-                    }
-                    DriverStep::Failed(error) => Some(FtpsMountedRootCheckOutcome::Refused {
-                        issue: issue(error),
-                    }),
-                    _ => None,
-                };
-                if let Some(finding) = finding {
-                    outcome.get_or_insert(finding);
+                    _ => {}
                 }
                 let _ = resume.send(());
             }
             Message::PreparationFailed(mut error) => {
-                outcome.get_or_insert(FtpsMountedRootCheckOutcome::Refused {
-                    issue: issue(error.failure.clone()),
-                });
+                failed.get_or_insert(error.failure.clone());
                 retain_preparation_failure(&mut error, payment.clone(), &reaper, &authority);
                 break;
             }
@@ -721,17 +967,20 @@ async fn run_ftps_root_check(
     if authority.cost(id).is_some() && authority.retire(id).is_err() {
         payment.quarantine();
     }
-    // The operation stopped at its one-batch boundary before any end: the
-    // server listed a directory, but only the first batch was read.
-    Ok(outcome.unwrap_or(if listed {
-        FtpsMountedRootCheckOutcome::Directory {
-            completeness: FtpsRootListingCompleteness::FirstBatchOnly,
-            entries,
-        }
-    } else {
-        FtpsMountedRootCheckOutcome::Refused {
-            issue: issue(failure(BrowserErrorCode::UnknownCause)),
-        }
+    let acquisition = *refusals.lock().unwrap_or_else(|p| p.into_inner());
+    Ok(classify_root_check(CheckObservation {
+        end,
+        probe: driver.root_probe(),
+        failure: failed,
+        detail: driver.last_failure(),
+        finding: driver.qualification_finding(),
+        acquisition,
+        attempts_exhausted: runtime
+            .scheduler
+            .fresh_connection_attempts_exhausted(&account, clock.now()),
+        listed,
+        entries,
+        omitted,
     }))
 }
 

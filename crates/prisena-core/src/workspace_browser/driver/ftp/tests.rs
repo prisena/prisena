@@ -113,6 +113,9 @@ pub(super) struct StaticCredentials {
     pub user: Vec<u8>,
     pub password: Vec<u8>,
     pub available: bool,
+    /// Every `acquire` (a secret read) and `admit_first_contact` call.
+    pub acquisitions: Arc<std::sync::atomic::AtomicUsize>,
+    pub first_contact_admissions: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl StaticCredentials {
@@ -121,12 +124,30 @@ impl StaticCredentials {
             user: b"spike".to_vec(),
             password: password.to_vec(),
             available: true,
+            acquisitions: Arc::default(),
+            first_contact_admissions: Arc::default(),
         }
     }
 }
 
 impl FtpCredentialSource for StaticCredentials {
+    async fn admit_first_contact(&self, binding: &BindingRevision) -> Result<(), BrowserFailure> {
+        self.first_contact_admissions
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if binding != &super::tests::binding() {
+            return Err(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
+                code: BrowserErrorCode::ContinuationInvalid,
+                limiting_axis: None,
+            });
+        }
+        Ok(())
+    }
+
     async fn acquire(&self, binding: &BindingRevision) -> Result<FtpCredentials, BrowserFailure> {
+        self.acquisitions
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if !self.available || binding != &super::tests::binding() {
             return Err(BrowserFailure {
                 qualification_reason: None,
@@ -455,6 +476,7 @@ pub(super) async fn setup(script: Script, config: Config) -> Fixture {
         .unwrap_or_else(|| FtpsTrust::Roots(vec![server.pki.ca.clone()]));
     let driver = FtpDriver::new(
         FtpDriverConfig {
+            mlst_root_probe: false,
             endpoint,
             reporter: None,
             trust,
@@ -978,6 +1000,7 @@ async fn untrusted_certificates_fail_before_credentials_and_await_repair() {
         endpoint.tls_name = ServerName::try_from("pinned.invalid").unwrap().to_owned();
         let driver = FtpDriver::new(
             FtpDriverConfig {
+                mlst_root_probe: false,
                 endpoint,
                 reporter: None,
                 trust: FtpsTrust::PinnedLeafSha256(pin),
@@ -1033,6 +1056,16 @@ async fn reporting_fixture(
     trust: impl FnOnce(&FakeServer) -> FtpsTrust,
     reports: Arc<RecordedCertificates>,
 ) -> Fixture {
+    reporting_fixture_with(script, trust, reports, StaticCredentials::new(PASSWORD)).await
+}
+
+/// `reporting_fixture` with the caller's credential source (its counters).
+async fn reporting_fixture_with(
+    script: Script,
+    trust: impl FnOnce(&FakeServer) -> FtpsTrust,
+    reports: Arc<RecordedCertificates>,
+    credentials: StaticCredentials,
+) -> Fixture {
     let mode = if script.implicit {
         FtpsMode::Implicit
     } else {
@@ -1044,6 +1077,7 @@ async fn reporting_fixture(
     let endpoint = FtpsEndpoint::new("127.0.0.1", server.addr.port(), mode).unwrap();
     let driver = FtpDriver::new(
         FtpDriverConfig {
+            mlst_root_probe: false,
             endpoint,
             reporter: Some(reports),
             trust,
@@ -1054,7 +1088,7 @@ async fn reporting_fixture(
             max_operations: 1,
             tls: TlsProfile::default(),
         },
-        StaticCredentials::new(PASSWORD),
+        credentials,
         Arc::clone(&clock),
     )
     .unwrap();
@@ -1070,8 +1104,11 @@ async fn reporting_fixture(
 
 /// WP11b first contact and certificate change: the leaf is refused at the
 /// control handshake and reported with its exact pin and readable facts,
-/// before `USER`/`PASS`. Only `AUTH TLS` (explicit) and the TLS ClientHello
-/// reached the server; a resumed data connection reports nothing more.
+/// before `USER`/`PASS`, once its handshake signature verified. Only `AUTH
+/// TLS` (explicit) and the TLS ClientHello reached the server as commands
+/// (the server never completed its handshake); first contact acquired no
+/// credential (WP11b review P2-6); a resumed data connection reports
+/// nothing more.
 #[tokio::test]
 async fn first_contact_and_changed_certificates_are_reported_before_any_credential() {
     for implicit in [false, true] {
@@ -1080,8 +1117,18 @@ async fn first_contact_and_changed_certificates_are_reported_before_any_credenti
             ..Script::default()
         };
         let reports = Arc::new(RecordedCertificates::default());
-        let fixture =
-            reporting_fixture(script.clone(), |_| FtpsTrust::Unpinned, reports.clone()).await;
+        let credentials = StaticCredentials::new(PASSWORD);
+        let (acquisitions, admissions) = (
+            Arc::clone(&credentials.acquisitions),
+            Arc::clone(&credentials.first_contact_admissions),
+        );
+        let fixture = reporting_fixture_with(
+            script.clone(),
+            |_| FtpsTrust::Unpinned,
+            reports.clone(),
+            credentials,
+        )
+        .await;
         let leaf = sha256(fixture.server.pki.leaf.as_ref());
         let run = list(&fixture, 1).await;
         assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::TrustChanged));
@@ -1093,6 +1140,16 @@ async fn first_contact_and_changed_certificates_are_reported_before_any_credenti
         assert_eq!(run.settlement.facts.cost.authentications, 0);
         let expected: &[&str] = if implicit { &[] } else { &["AUTH TLS"] };
         assert_eq!(fixture.server.commands(), expected, "implicit={implicit}");
+        assert_eq!(
+            acquisitions.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "first contact never reads a credential"
+        );
+        assert_eq!(
+            admissions.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "first contact is admitted without a secret"
+        );
         assert_eq!(
             reports.decisions(),
             [(CertificateDecision::FirstContact, leaf)]
@@ -1858,6 +1915,7 @@ fn named_fixture(server: FakeServer, resolve: ResolveFn) -> Fixture {
     endpoint.tls_name = ServerName::try_from("localhost").unwrap().to_owned();
     let driver = FtpDriver::new(
         FtpDriverConfig {
+            mlst_root_probe: false,
             endpoint,
             reporter: None,
             trust: FtpsTrust::Roots(vec![server.pki.ca.clone()]),
@@ -2470,6 +2528,7 @@ async fn credential_failures_are_classified_before_any_network_work() {
     let epoch = fixture.driver.capability_epoch();
     let unavailable = FtpDriver::new(
         FtpDriverConfig {
+            mlst_root_probe: false,
             endpoint: FtpsEndpoint::new(
                 "127.0.0.1",
                 fixture.server.addr.port(),
@@ -2504,6 +2563,7 @@ async fn credential_failures_are_classified_before_any_network_work() {
     assert_eq!(unavailable.shared.permits.available_permits(), 1);
     let injected = FtpDriver::new(
         FtpDriverConfig {
+            mlst_root_probe: false,
             endpoint: FtpsEndpoint::new(
                 "127.0.0.1",
                 fixture.server.addr.port(),
@@ -2715,15 +2775,18 @@ fn certificate_roots_must_parse() {
     assert!(tls::base_config(&FtpsTrust::Roots(Vec::new()), TlsProfile::default(), None).is_err());
 }
 
-// ------------------------------------------------- WP11b review repros
+// ------------------------------------------------------------------------
+// WP11b review fixes. Each test names the review_ reproduction it replaces.
+// ------------------------------------------------------------------------
 
-/// review_ (WP11b review, finding: data-connection decisions): a data
-/// connection whose full handshake presents another certificate than the
-/// pinned control leaf goes to the same reporter as a control decision, as
-/// `Changed`, after USER/PASS were already sent on the verified control
-/// connection. The reporter has no way to tell the two apart.
+/// P1-1 (was `review_a_data_connection_certificate_is_reported_like_a_control_change`):
+/// a data connection whose full handshake presents another certificate
+/// than the pinned control leaf is never reported (the reporter sees only
+/// the control connection's Matched) and fails as a NotQualified endpoint
+/// with its own finding, after USER/PASS went over the verified control
+/// connection.
 #[tokio::test]
-async fn review_a_data_connection_certificate_is_reported_like_a_control_change() {
+async fn a_data_connection_certificate_is_never_reported_and_is_not_qualified() {
     let reports = Arc::new(RecordedCertificates::default());
     let fixture = reporting_fixture(
         Script {
@@ -2735,42 +2798,40 @@ async fn review_a_data_connection_certificate_is_reported_like_a_control_change(
     )
     .await;
     let control = sha256(fixture.server.pki.leaf.as_ref());
-    let data = sha256(fixture.server.review_rotate_data_certificate().as_ref());
+    let data = sha256(fixture.server.rotate_data_certificate().as_ref());
+    assert_ne!(control, data);
     let run = list(&fixture, 1).await;
-    let decisions = reports.decisions();
-    eprintln!(
-        "review: terminal={:?} detail={:?} credentials_sent={} decisions={decisions:?}",
+    assert_eq!(
         run.terminal.failure(),
-        run.facts.failure.map(|failure| failure.detail),
-        fixture.server.sent_credentials(),
+        Some(BrowserErrorCode::UnsupportedPath)
     );
-    assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::TrustChanged));
-    assert!(matches!(
+    assert_eq!(
         run.facts.failure.unwrap().detail,
-        FtpDetail::Certificate(FtpStep::DataTls)
-    ));
+        FtpDetail::DataCertificateMismatch
+    );
+    assert_eq!(
+        fixture.driver.qualification_finding(),
+        Some(FtpQualificationFinding::DataCertificateMismatch)
+    );
     assert!(
         fixture.server.sent_credentials(),
         "USER/PASS already went over the verified control connection"
     );
     assert_eq!(
-        decisions.first(),
-        Some(&(CertificateDecision::Matched, control))
+        reports.decisions(),
+        [(CertificateDecision::Matched, control)],
+        "only the control connection reports"
     );
-    assert!(
-        !decisions.contains(&(CertificateDecision::Changed, data)),
-        "the data connection's certificate is reported as a control-endpoint change: {decisions:?}"
-    );
+    assert_released(&fixture, &run).await;
 }
 
-/// review_ (WP11b review, finding: Matched before proof): the leaf verifier
-/// reports `Matched` before rustls checks the handshake signature, so a peer
-/// that presents the pinned certificate's public DER without holding its
-/// key is reported as a match although the handshake then fails
-/// (`InvalidCertificate(BadSignature)`, which `tls_failure` classifies as
-/// TrustChanged).
+/// P2-1 (was `review_a_pinned_leaf_without_its_key_is_reported_as_matched`):
+/// a peer that presents the pinned certificate's DER without holding its
+/// key fails the handshake signature before any decision: nothing is
+/// reported, nothing secret is sent, and the failure says the key was not
+/// proven.
 #[tokio::test]
-async fn review_a_pinned_leaf_without_its_key_is_reported_as_matched() {
+async fn a_pinned_leaf_without_its_key_is_never_reported_as_matched() {
     let reports = Arc::new(RecordedCertificates::default());
     let fixture = reporting_fixture(
         Script::default(),
@@ -2780,57 +2841,48 @@ async fn review_a_pinned_leaf_without_its_key_is_reported_as_matched() {
     .await;
     let pinned = fixture.server.pki.leaf.clone();
     let impostor = super::test_pki::pki();
-    fixture.server.review_set_identity(
-        fake_server::review_resolver_acceptor(vec![pinned.clone()], &impostor.key),
-        pinned.clone(),
+    fixture.server.serve_identity(
+        fake_server::keyless_acceptor(vec![pinned.clone()], &impostor.key),
+        pinned,
     );
     let run = list(&fixture, 1).await;
-    let decisions = reports.decisions();
-    eprintln!(
-        "review: terminal={:?} detail={:?} credentials_sent={} decisions={decisions:?}",
-        run.terminal.failure(),
-        run.facts.failure.map(|failure| failure.detail),
-        fixture.server.sent_credentials(),
-    );
     assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::TrustChanged));
-    assert!(!fixture.server.sent_credentials());
-    assert!(
-        !decisions.contains(&(CertificateDecision::Matched, sha256(pinned.as_ref()))),
-        "Matched was reported for a handshake that never proved the pinned key: {decisions:?}"
+    assert_eq!(
+        run.facts.failure.unwrap().detail,
+        FtpDetail::CertificateKeyNotProven(FtpStep::ControlTls)
     );
+    assert!(!fixture.server.sent_credentials());
+    assert_eq!(reports.decisions(), [], "no decision without proof of key");
+    assert_released(&fixture, &run).await;
 }
 
-/// review_ (WP11b review, finding: confirmable but unusable leaf): an X.509
-/// v1 leaf is read by the display reader and offered as a first contact,
-/// but once pinned every handshake fails: the pin matches (reported as
-/// Matched), then webpki refuses to parse the v1 certificate for the
-/// signature check, which surfaces as TrustChanged with nothing to review.
+/// P2-1 (was `review_a_confirmable_v1_certificate_never_completes_a_handshake`):
+/// an X.509 v1 leaf, which webpki cannot use to verify a handshake, is never
+/// offered as a first contact (so it can never be pinned and then fail every
+/// handshake), and a pin of it refuses the same way without a Matched report.
 #[tokio::test]
-async fn review_a_confirmable_v1_certificate_never_completes_a_handshake() {
-    let legacy = super::test_pki::review_v1_leaf();
+async fn a_certificate_that_cannot_verify_a_handshake_is_never_offered_or_matched() {
+    let legacy = super::test_pki::v1_leaf();
     let serve_legacy = |server: &FakeServer| {
-        server.review_set_identity(
-            fake_server::review_resolver_acceptor(vec![legacy.leaf.clone()], &legacy.key),
+        server.serve_identity(
+            fake_server::keyless_acceptor(vec![legacy.leaf.clone()], &legacy.key),
             legacy.leaf.clone(),
         );
     };
-    let pin = sha256(legacy.leaf.as_ref());
     let first = Arc::new(RecordedCertificates::default());
     let fixture =
         reporting_fixture(Script::default(), |_| FtpsTrust::Unpinned, first.clone()).await;
     serve_legacy(&fixture.server);
     let run = list(&fixture, 1).await;
     assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::TrustChanged));
-    let offered = first
-        .decisions()
-        .contains(&(CertificateDecision::FirstContact, pin));
-    let subject = first
-        .0
-        .lock()
-        .unwrap()
-        .first()
-        .and_then(|(observed, _)| observed.facts.subject.clone());
+    assert_eq!(
+        run.facts.failure.unwrap().detail,
+        FtpDetail::CertificateUnusable(FtpStep::ControlTls)
+    );
+    assert_eq!(first.decisions(), [], "never offered for confirmation");
+    assert_released(&fixture, &run).await;
 
+    let pin = sha256(legacy.leaf.as_ref());
     let after = Arc::new(RecordedCertificates::default());
     let pinned = reporting_fixture(
         Script::default(),
@@ -2840,17 +2892,121 @@ async fn review_a_confirmable_v1_certificate_never_completes_a_handshake() {
     .await;
     serve_legacy(&pinned.server);
     let run = list(&pinned, 2).await;
-    eprintln!(
-        "review: first contact offered={offered} subject={subject:?}; pinned terminal={:?} detail={:?} decisions={:?} credentials_sent={}",
-        run.terminal.failure(),
-        run.facts.failure.map(|failure| failure.detail),
+    assert_eq!(
+        run.facts.failure.unwrap().detail,
+        FtpDetail::CertificateUnusable(FtpStep::ControlTls)
+    );
+    assert_eq!(
         after.decisions(),
-        pinned.server.sent_credentials(),
+        [],
+        "no Matched before a verified signature"
     );
+    assert!(!pinned.server.sent_credentials());
+    assert_released(&pinned, &run).await;
+}
+
+/// The MLST probe of the Mounted Root Check's Driver (WP11b review ruling on
+/// deviation 4): a directory is listed, a non-directory never is, and its
+/// entry kind is kept; Browser Drivers never probe.
+#[tokio::test]
+async fn the_check_driver_types_the_path_with_mlst_before_listing() {
+    let probe = |mlst: &'static [u8]| async move {
+        let fixture = setup(
+            Script {
+                mlst_reply: mlst.to_vec(),
+                ..Script::default()
+            },
+            Config::default(),
+        )
+        .await;
+        let driver = FtpDriver::new(
+            FtpDriverConfig {
+                mlst_root_probe: true,
+                endpoint: FtpsEndpoint::new(
+                    "127.0.0.1",
+                    fixture.server.addr.port(),
+                    FtpsMode::Explicit,
+                )
+                .unwrap(),
+                trust: FtpsTrust::Roots(vec![fixture.server.pki.ca.clone()]),
+                reporter: None,
+                binding: binding(),
+                capability_epoch: CapabilityEpoch(1),
+                limits: FtpProtocolLimits::prototype().for_mlst_probe(),
+                passive: PassivePolicy::EpsvThenPasv,
+                max_operations: 1,
+                tls: TlsProfile::default(),
+            },
+            StaticCredentials::new(PASSWORD),
+            Arc::clone(&fixture.clock),
+        )
+        .unwrap();
+        let fixture = Fixture { driver, ..fixture };
+        let run = list(&fixture, 1).await;
+        let commands = fixture.server.commands();
+        (run, fixture.driver.root_probe(), commands)
+    };
+    let (run, probe_result, commands) =
+        probe(b"250-Listing /dir\r\n type=dir;perm=el; /dir\r\n250 End\r\n").await;
+    assert!(matches!(run.terminal, Terminal::End(_)));
+    assert_eq!(probe_result, Some(RootProbe::Directory));
+    assert!(commands.iter().any(|line| line == "MLST /dir"));
+    assert!(commands.iter().any(|line| line == "MLSD /dir"));
+    let (run, probe_result, commands) =
+        probe(b"250-Listing /dir\r\n type=file;size=3; /dir\r\n250 End\r\n").await;
+    assert_eq!(run.facts.failure.unwrap().detail, FtpDetail::NotDirectory);
+    assert_eq!(
+        probe_result,
+        Some(RootProbe::NotDirectory(BrowserEntryKind::File))
+    );
+    assert!(!commands.iter().any(|line| line.starts_with("MLSD")));
+    let (run, probe_result, _) = probe(b"550 No such file\r\n").await;
+    assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::UnknownCause));
+    assert_eq!(probe_result, None);
+    let (run, probe_result, _) = probe(b"502 Not implemented\r\n").await;
+    assert!(matches!(run.terminal, Terminal::End(_)));
+    assert_eq!(probe_result, Some(RootProbe::Unavailable));
+    // A Browser Driver never sends MLST.
+    let browser = setup(Script::default(), Config::default()).await;
+    let _ = list(&browser, 1).await;
     assert!(
-        !offered || matches!(run.terminal, Terminal::End(_)),
-        "a v1 leaf (subject {subject:?}) is offered for confirmation, but once pinned every handshake fails as {:?} after reporting {:?}",
-        run.terminal.failure(),
-        after.decisions()
+        !browser
+            .server
+            .commands()
+            .iter()
+            .any(|line| line.starts_with("MLST"))
     );
+}
+
+/// The MLST fact line is parsed with the MLSD fact rules; the pathname is
+/// never used, and an unreadable line is no answer.
+#[test]
+fn mlst_fact_lines_name_the_type_and_nothing_else() {
+    let limits = FtpProtocolLimits::prototype();
+    let kind = |text: &[u8]| super::mlsd::mlst_kind(text, &limits);
+    assert_eq!(kind(b"250-x\n type=dir; /a b\n250 End"), Some(None));
+    assert_eq!(kind(b"250-x\n type=cdir; /a\n250 End"), Some(None));
+    assert_eq!(
+        kind(b"250-x\n type=file;size=1; /a\n250 End"),
+        Some(Some(BrowserEntryKind::File))
+    );
+    assert_eq!(
+        kind(b"250-x\n Type=OS.unix=symlink; /a\n250 End"),
+        Some(Some(BrowserEntryKind::Symlink))
+    );
+    assert_eq!(
+        kind(b"250-x\n size=1; /a\n250 End"),
+        Some(Some(BrowserEntryKind::Unknown)),
+        "no type fact"
+    );
+    for unreadable in [
+        &b"250 End"[..],
+        b"250-x\ntype=dir; /a\n250 End",
+        b"250-x\n  type=dir; /a\n250 End",
+        b"250-x\n type=dir\n250 End",
+        b"250-x\n type=dir; \n250 End",
+        b"250-x\n type; /a\n250 End",
+    ] {
+        assert_eq!(kind(unreadable), None, "{unreadable:?}");
+    }
 }

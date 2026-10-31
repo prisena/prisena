@@ -157,10 +157,10 @@ pub(crate) fn pki() -> TestPki {
     TestPki { ca, leaf, key }
 }
 
-/// review_: a self-signed X.509 **v1** leaf (no version field and no
-/// extensions), as `openssl x509 -req` without an extension file still
-/// produces. Its DER is well formed; webpki only parses v3 certificates.
-pub(crate) fn review_v1_leaf() -> TestPki {
+/// A self-signed X.509 **v1** leaf (no version field and no extensions), as
+/// `openssl x509 -req` without an extension file still produces. Its DER is
+/// well formed; webpki only parses v3 certificates (WP11b review P2-1).
+pub(crate) fn v1_leaf() -> TestPki {
     let key = ed25519_key();
     let signer = signing_key(&key);
     let algorithm = sequence(&[&oid(ED25519)]);

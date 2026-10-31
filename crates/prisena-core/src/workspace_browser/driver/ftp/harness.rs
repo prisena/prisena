@@ -249,6 +249,7 @@ impl Target {
         let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
         let driver = FtpDriver::new(
             FtpDriverConfig {
+                mlst_root_probe: false,
                 endpoint: self.endpoint(),
                 reporter: self.reporter.clone(),
                 trust: self.trust.clone(),
@@ -462,10 +463,14 @@ async fn raw_transfer(
     let deadline = Tick(clock.now().0 + 120_000);
     let guard = Guard::operation(&stop, &clock, deadline);
     let limits = FtpProtocolLimits::prototype();
-    let base = tls::base_config(&target.trust, target.tls, None).expect("TLS configuration");
-    let config = tls::operation_config(&base, target.tls);
+    let (base, leaf) =
+        tls::base_config(&target.trust, target.tls, None).expect("TLS configuration");
+    let config = tls::operation_config(&base, target.tls, leaf.as_ref());
     let mut record = EstablishRecord::default();
-    let credentials = FtpCredentials::new(b"spike".to_vec(), context.password.clone());
+    let credentials = Some(FtpCredentials::new(
+        b"spike".to_vec(),
+        context.password.clone(),
+    ));
     // Harness targets are IP literals; the Driver resolves host names itself.
     let address = std::net::SocketAddr::new(target.host.parse().expect("IP literal"), target.port);
     let started = Instant::now();

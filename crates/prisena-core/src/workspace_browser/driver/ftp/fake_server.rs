@@ -34,6 +34,8 @@ pub(crate) struct Script {
     pub pass_reply: &'static [u8],
     pub password: &'static [u8],
     pub feat_reply: Vec<u8>,
+    /// The whole reply to `MLST <path>` (the Mounted Root Check's probe).
+    pub mlst_reply: Vec<u8>,
     /// Replaces the MLSD preliminary reply; no data connection is used.
     pub mlsd_refusal: Option<&'static [u8]>,
     pub epsv: bool,
@@ -64,6 +66,8 @@ impl Default for Script {
             pass_reply: b"230 logged in\r\n",
             password: PASSWORD,
             feat_reply: b"211-Features:\r\n EPSV\r\n MLST type*;size*;modify*;unique*;\r\n PBSZ\r\n PROT\r\n211 End\r\n"
+                .to_vec(),
+            mlst_reply: b"250-Listing /data\r\n type=dir;perm=el;modify=20261029101112; /data\r\n250 End\r\n"
                 .to_vec(),
             mlsd_refusal: None,
             epsv: true,
@@ -98,15 +102,15 @@ struct Control {
     script: Mutex<Script>,
     identity: Mutex<(TlsAcceptor, CertificateDer<'static>)>,
     unreachable: AtomicBool,
-    /// review_: when set, data connections use this TLS identity instead of
-    /// the control connection's.
-    review_data_identity: Mutex<Option<TlsAcceptor>>,
+    /// When set, data connections use this TLS identity instead of the
+    /// control connection's (WP11b review P1-1).
+    data_identity: Mutex<Option<TlsAcceptor>>,
 }
 
-/// review_: serves exactly `chain` with `key`, skipping rustls' own
-/// certificate/key consistency check (a v1 leaf, or a pinned leaf presented
-/// by a peer that does not hold its key).
-pub(crate) fn review_resolver_acceptor(
+/// Serves exactly `chain` with `key`, skipping rustls' own certificate/key
+/// consistency check: a v1 leaf, or a pinned leaf presented by a peer that
+/// does not hold its key (WP11b review P2-1).
+pub(crate) fn keyless_acceptor(
     chain: Vec<CertificateDer<'static>>,
     key: &rustls::pki_types::PrivatePkcs8KeyDer<'static>,
 ) -> TlsAcceptor {
@@ -165,17 +169,17 @@ impl FakeServer {
         self.control.identity.lock().unwrap().1.clone()
     }
 
-    /// review_: later control connections present `acceptor`'s identity,
-    /// announced as `leaf`.
-    pub(crate) fn review_set_identity(&self, acceptor: TlsAcceptor, leaf: CertificateDer<'static>) {
+    /// Later control connections present `acceptor`'s identity, announced
+    /// as `leaf`.
+    pub(crate) fn serve_identity(&self, acceptor: TlsAcceptor, leaf: CertificateDer<'static>) {
         *self.control.identity.lock().unwrap() = (acceptor, leaf);
     }
 
-    /// review_: later data connections present a fresh certificate (not the
-    /// control connection's); returns it.
-    pub(crate) fn review_rotate_data_certificate(&self) -> CertificateDer<'static> {
+    /// Later data connections present a fresh certificate (not the control
+    /// connection's); returns it.
+    pub(crate) fn rotate_data_certificate(&self) -> CertificateDer<'static> {
         let pki = pki();
-        *self.control.review_data_identity.lock().unwrap() = Some(acceptor(&pki));
+        *self.control.data_identity.lock().unwrap() = Some(acceptor(&pki));
         pki.leaf
     }
 
@@ -233,7 +237,7 @@ pub(crate) async fn start(script: Script) -> FakeServer {
         script: Mutex::new(script),
         identity: Mutex::new((acceptor(&pki), pki.leaf.clone())),
         unreachable: AtomicBool::new(false),
-        review_data_identity: Mutex::new(None),
+        data_identity: Mutex::new(None),
     });
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -256,7 +260,7 @@ pub(crate) async fn start(script: Script) -> FakeServer {
             let script = task_control.script.lock().unwrap().clone();
             let acceptor = task_control.identity.lock().unwrap().0.clone();
             let data_acceptor = task_control
-                .review_data_identity
+                .data_identity
                 .lock()
                 .unwrap()
                 .clone()
@@ -381,6 +385,7 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
             "USER" => out.write_all(b"331 password please\r\n").await?,
             "PASS" => out.write_all(script.pass_reply).await?,
             "FEAT" => out.write_all(&script.feat_reply).await?,
+            "MLST" => out.write_all(&script.mlst_reply).await?,
             "NOOP" => out.write_all(b"200 NOOP ok\r\n").await?,
             "QUIT" => {
                 out.write_all(b"221 bye\r\n").await?;

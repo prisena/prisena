@@ -3825,6 +3825,112 @@ async fn rereview_new_incarnation_identity_supplement_must_not_retire_its_child(
     );
 }
 
+/// WP11b review F2 (shared core): on every source, a name the client could
+/// not represent or a line it could not parse ends the Pass as
+/// `UnrepresentableEntries`; only the source's own notice (a truncation
+/// basis, server-reported skips) is a `ServerTruncation`, which also wins
+/// when both happen. S3, Local and SFTP report client omissions; HDFS
+/// reports none, so its coverage is unchanged. Scheduling is unchanged too:
+/// both reasons are coverage-limited.
+#[test]
+fn client_omissions_are_unrepresentable_entries_and_only_server_notices_truncate() {
+    let unrepresentable = OmissionCounts {
+        unrepresentable: 1,
+        ..OmissionCounts::default()
+    };
+    let skipped = OmissionCounts {
+        client_skipped: 2,
+        ..OmissionCounts::default()
+    };
+    let server_skipped = OmissionCounts {
+        server_skipped: Some(1),
+        ..OmissionCounts::default()
+    };
+    let noticed = OmissionCounts {
+        known_truncated: true,
+        ..OmissionCounts::default()
+    };
+    let both = OmissionCounts {
+        unrepresentable: 1,
+        known_truncated: true,
+        ..OmissionCounts::default()
+    };
+    let cases = [
+        (
+            unrepresentable,
+            CompletenessBasis::ServerReported,
+            BrowserLimitReason::UnrepresentableEntries,
+        ),
+        (
+            skipped,
+            CompletenessBasis::ServerReported,
+            BrowserLimitReason::UnrepresentableEntries,
+        ),
+        (
+            server_skipped,
+            CompletenessBasis::ServerReported,
+            BrowserLimitReason::ServerTruncation,
+        ),
+        (
+            noticed,
+            CompletenessBasis::KnownTruncated,
+            BrowserLimitReason::ServerTruncation,
+        ),
+        (
+            both,
+            CompletenessBasis::KnownTruncated,
+            BrowserLimitReason::ServerTruncation,
+        ),
+    ];
+    for endpoint in [
+        EndpointKind::LocalVolume,
+        EndpointKind::S3GeneralBucket,
+        EndpointKind::S3DirectoryBucket,
+        EndpointKind::S3Compatible,
+        EndpointKind::Hdfs,
+        EndpointKind::Sftp,
+        EndpointKind::Ftps,
+    ] {
+        for (omissions, basis, expected) in cases.clone() {
+            let directory = directory();
+            let policy = Policy::resolve(&fixture_policy()).unwrap();
+            let mut projection = Projection::new(directory.clone(), policy);
+            let mut reconcile = Reconcile::new(policy);
+            reconcile
+                .begin(pass(&directory, 1, 2), &projection)
+                .unwrap();
+            let mut traits = traits();
+            traits.endpoint = endpoint;
+            reconcile.batch(
+                &evidence(&directory, 3, 4),
+                &NativeScope::Directory,
+                1,
+                omissions,
+            );
+            let mut evidence = end(&directory, 1, basis.clone());
+            evidence.omissions = omissions;
+            reconcile
+                .end(evidence, &mut projection, &traits, Tick(21))
+                .unwrap();
+            assert_eq!(
+                reconcile.coverage.traversal,
+                BrowserTraversal::Partial {
+                    reason: expected,
+                    restart_required: true,
+                },
+                "{endpoint:?} {omissions:?}"
+            );
+            assert!(
+                matches!(
+                    reconcile.coverage.progress,
+                    BrowserProgress::CoverageLimited { reason, .. } if reason == expected
+                ),
+                "{endpoint:?}: both reasons keep the coverage-limited schedule"
+            );
+        }
+    }
+}
+
 #[test]
 fn rereview_unknown_completion_is_not_evidence_of_server_truncation() {
     let directory = directory();
@@ -5947,10 +6053,12 @@ async fn review_p1_probe_settlement_cannot_erase_enumeration_omissions() {
         coverage.unrepresentable_entries, 1,
         "probe's empty omission report is not the enumeration total"
     );
+    // A name the client could not represent is its own limit, never a
+    // server truncation (WP11b review F2, the shared core fix).
     assert!(matches!(
         coverage.traversal,
         BrowserTraversal::Partial {
-            reason: BrowserLimitReason::ServerTruncation,
+            reason: BrowserLimitReason::UnrepresentableEntries,
             ..
         }
     ));
@@ -6716,10 +6824,14 @@ fn ftps_recovery_backs_off_exponentially_from_the_calibration_floor() {
     );
     let (check, _) = p.ftps_root_check_limits();
     assert_eq!(check.wall, Duration::from_secs(20));
-    assert_eq!(check.entries, p.projection.native_batch.count as u64);
+    assert_eq!(
+        check.entries,
+        p.projection.native_batch.count as u64 + 1,
+        "one batch plus a look-ahead name (WP11b review F1b)"
+    );
     assert_eq!(
         check.batches, 2,
-        "the end after one short window is observable"
+        "how the listing goes on after one full window is observable"
     );
 }
 

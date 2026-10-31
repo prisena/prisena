@@ -569,6 +569,22 @@ impl ApplicationRegistryState {
         resolution.resolve().await
     }
 
+    /// First contact (no trusted certificate): the registry's Binding and
+    /// trust checks without any vault read (WP11b review P2-6).
+    pub(crate) async fn admit_ftps_first_contact(
+        &self,
+        request: prisena_core::connection_registry::ftps_access::FtpsBindingRequest,
+    ) -> Result<(), prisena_core::connection_registry::ftps_access::FtpsAcquisitionError> {
+        let runtime = self.runtime.lock().await;
+        ready_authority_ref(&runtime)
+            .map_err(|_| {
+                prisena_core::connection_registry::ftps_access::FtpsAcquisitionError::CredentialUnavailable(
+                    prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                )
+            })?
+            .admit_ftps_first_contact(&request)
+    }
+
     /// The process-wide native FTPS certificate observation store.
     pub(crate) async fn ftps_certificates(
         &self,

@@ -802,6 +802,19 @@ impl Scheduler {
             super::policy::ftps::FOREGROUND_ATTEMPT_RESERVE,
         )
     }
+    /// Whether the Binding has used every connection attempt of its current
+    /// interval (read only). The FTPS Mounted Root Check uses it to word a
+    /// `Requests` refusal as the attempt budget rather than the request rate.
+    pub fn fresh_connection_attempts_exhausted(&self, account: &Account, now: Tick) -> bool {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state
+            .credentials
+            .iter()
+            .find(|r| {
+                r.connection == account.connection && r.binding == account.binding && now < r.until
+            })
+            .is_some_and(|r| r.count >= self.0.policy.scheduler.credential_acquisitions_per_binding)
+    }
     /// The launch check shared by sources whose every finite operation
     /// connects and signs in again (SFTP, FTPS): the Binding's attempts used
     /// in the current interval plus the background `reserve` must stay below

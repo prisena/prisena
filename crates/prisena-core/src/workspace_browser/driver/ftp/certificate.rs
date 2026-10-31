@@ -11,11 +11,15 @@
 //! dependency is added, ADR-0236): it refuses input above
 //! [`MAX_CERTIFICATE_DER_BYTES`], walks the certificate's fixed structure
 //! with single-byte tags and definite lengths only (no recursion beyond that
-//! structure), caps every rendered string and list, and escapes every
-//! character a native sheet could lay out as a line break, a reordered run or
-//! invisible text. A malformed or unusual field is simply absent; it never
-//! fails the pin or the connection.
+//! structure) and caps every rendered string and list. Every string the
+//! server chose leaves here in one safe form ([`escape`], WP11b review P1-2,
+//! P2-2 and P2-3): printable ASCII and single interior spaces only, with
+//! RFC 4514 escapes inside distinguished names, so the observation, the
+//! trust record, the trust panel and the native sheet all show the same text
+//! and none of it can lay out as another line, row or name. A malformed or
+//! unusual field is simply absent; it never fails the pin or the connection.
 
+use std::fmt::Write as _;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// Larger end-entity certificates show their fingerprint only. rustls itself
@@ -27,8 +31,9 @@ pub(crate) const MAX_NAME_TEXT_BYTES: usize = 512;
 pub(crate) const MAX_ALTERNATIVE_NAMES: usize = 16;
 /// One rendered alternative name (`DNS:` plus a 253-byte name, or a URI cut short).
 pub(crate) const MAX_ALTERNATIVE_NAME_BYTES: usize = 300;
-/// Marks a rendered value that was cut at its bound.
-pub(crate) const TRUNCATED: &str = "… (truncated)";
+/// Marks a rendered value that was cut at its bound (ASCII, like the
+/// escaped text it ends).
+pub(crate) const TRUNCATED: &str = "... (truncated)";
 /// Attribute-value pairs of one name rendered at most.
 const MAX_NAME_ATTRIBUTES: usize = 32;
 /// Alternative-name entries examined at most (shown or counted).
@@ -315,7 +320,7 @@ fn directory_string(tag: u8, value: &[u8]) -> String {
         _ => None,
     };
     match text {
-        Some(text) => crate::sftp_settings::escape_for_native_display(&text),
+        Some(text) => escape(&text, Text::AttributeValue),
         None => {
             let shown = value.len().min(64);
             let mut text = format!("#{}", hex::encode(&value[..shown]));
@@ -386,7 +391,108 @@ fn alternative_names(extensions_field: &[u8], facts: &mut CertificateFacts) {
 fn ascii(bytes: &[u8]) -> Option<String> {
     bytes
         .is_ascii()
-        .then(|| crate::sftp_settings::escape_for_native_display(&String::from_utf8_lossy(bytes)))
+        .then(|| escape(&String::from_utf8_lossy(bytes), Text::Plain))
+}
+
+/// Where a string the server chose is shown.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Text {
+    /// A distinguished-name attribute value: RFC 4514 escapes as well.
+    AttributeValue,
+    /// A subject alternative name.
+    Plain,
+}
+
+/// Escaped text never needs more than this before it is cut at its bound.
+const MAX_ESCAPED_BYTES: usize = MAX_NAME_TEXT_BYTES + 16;
+
+/// Server-chosen certificate text in its one safe form (WP11b review P1-2,
+/// P2-2, P2-3), which the observation, the trust record, the trust panel and
+/// the native sheet all show:
+///
+/// - printable ASCII (U+0021–U+007E) stays, except `\`, shown as `\\`;
+/// - a space stays only alone between two other characters; a leading or
+///   trailing space and every space of a run becomes `\u{0020}`;
+/// - every other character (control, format, combining and invisible
+///   characters, other spaces, and any non-ASCII letter) becomes `\u{…}`
+///   with its code point in uppercase hexadecimal;
+/// - in a distinguished-name attribute value, RFC 4514's specials `,` `+`
+///   `"` `<` `>` `;` and a leading `#` are backslash-escaped too, so one value
+///   can never read as more relative distinguished names.
+///
+/// A certificate name is ASCII or punycode in practice, so nothing readable
+/// is lost; anything else is still shown, visibly. Escaping stops a little
+/// past the longest shown name; [`bounded`] then cuts and marks it.
+fn escape(text: &str, context: Text) -> String {
+    let mut out = String::with_capacity(text.len().min(MAX_ESCAPED_BYTES));
+    let mut previous: Option<char> = None;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        if out.len() > MAX_ESCAPED_BYTES {
+            break;
+        }
+        let next = characters.peek().copied();
+        match character {
+            '\\' => out.push_str("\\\\"),
+            ',' | '+' | '"' | '<' | '>' | ';' if context == Text::AttributeValue => {
+                out.push('\\');
+                out.push(character);
+            }
+            '#' if context == Text::AttributeValue && previous.is_none() => out.push_str("\\#"),
+            ' ' if previous.is_some_and(|c| c != ' ') && next.is_some_and(|c| c != ' ') => {
+                out.push(' ');
+            }
+            '!'..='~' => out.push(character),
+            other => {
+                let _ = write!(out, "\\u{{{:04X}}}", u32::from(other));
+            }
+        }
+        previous = Some(character);
+    }
+    out
+}
+
+/// Whether `text` is in the form [`escape`] (and [`bounded`]) produce:
+/// printable ASCII and single interior spaces only, every backslash opening
+/// one escape. The certificate-trust record admits no other text.
+pub(crate) fn is_safe_certificate_text(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.first().is_none_or(|byte| *byte == b' ')
+        || bytes.last() == Some(&b' ')
+        || text.contains("  ")
+    {
+        return false;
+    }
+    let mut index = 0;
+    while index < bytes.len() {
+        index += match bytes[index] {
+            b'\\' => match escape_length(&bytes[index..]) {
+                Some(length) => length,
+                None => return false,
+            },
+            0x20..=0x7e => 1,
+            _ => return false,
+        };
+    }
+    true
+}
+
+/// The length of the escape at the start of `rest`: `\\`, an RFC 4514
+/// special, or `\u{…}` with one to six hexadecimal digits.
+fn escape_length(rest: &[u8]) -> Option<usize> {
+    match rest {
+        [b'\\', b'u', b'{', tail @ ..] => {
+            let close = tail.iter().position(|byte| *byte == b'}')?;
+            ((1..=6).contains(&close) && tail[..close].iter().all(u8::is_ascii_hexdigit))
+                .then_some(close + 4)
+        }
+        [
+            b'\\',
+            b'\\' | b',' | b'+' | b'"' | b'<' | b'>' | b';' | b'#',
+            ..,
+        ] => Some(2),
+        _ => None,
+    }
 }
 
 fn ip_address(bytes: &[u8]) -> Option<String> {
@@ -401,15 +507,24 @@ fn ip_address(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// Cuts at a character boundary and marks the cut, so a value is never
-/// silently shortened.
+/// Cuts before the first escape or character that would pass `limit` and
+/// marks the cut, so a value is never silently shortened and never ends in
+/// half an escape.
 fn bounded(text: String, limit: usize) -> String {
     if text.len() <= limit {
         return text;
     }
-    let mut end = limit;
-    while !text.is_char_boundary(end) {
-        end -= 1;
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    while end < bytes.len() {
+        let unit = match bytes[end] {
+            b'\\' => escape_length(&bytes[end..]).unwrap_or(1),
+            _ => text[end..].chars().next().map_or(1, char::len_utf8),
+        };
+        if end + unit > limit {
+            break;
+        }
+        end += unit;
     }
     format!("{}{TRUNCATED}", &text[..end])
 }
@@ -537,10 +652,90 @@ mod tests {
             read.subject.as_deref(),
             Some("C=US, O=Ex\\u{2028}ample\\u{202E}, 1.2.3.4=x, CN=ftp, OU=#0102")
         );
-        assert_eq!(read.issuer.as_deref(), Some("CN=Cé"));
+        assert_eq!(read.issuer.as_deref(), Some("CN=C\\u{00E9}"));
         assert_eq!(read.not_before.as_deref(), Some("2049-12-31T23:59:59Z"));
         assert_eq!(read.not_after.as_deref(), Some("2050-01-01T00:00:00Z"));
         assert!(read.alternative_names.is_empty());
+    }
+
+    #[test]
+    fn server_text_keeps_printable_ascii_and_single_interior_spaces_only() {
+        let value = |text: &str| escape(text, Text::AttributeValue);
+        let plain = |text: &str| escape(text, Text::Plain);
+        assert_eq!(value("ftp.example.com"), "ftp.example.com");
+        assert_eq!(value("Example Bank"), "Example Bank");
+        // Leading, trailing and repeated spaces are escaped, never laid out.
+        assert_eq!(value(" a"), "\\u{0020}a");
+        assert_eq!(value("a "), "a\\u{0020}");
+        assert_eq!(value("a  b"), "a\\u{0020}\\u{0020}b");
+        assert_eq!(value(" "), "\\u{0020}");
+        // Other spaces, controls, format, combining and non-ASCII characters.
+        assert_eq!(value("a\u{00A0}b"), "a\\u{00A0}b");
+        assert_eq!(value("a\tb\nc"), "a\\u{0009}b\\u{000A}c");
+        assert_eq!(value("a\u{202E}b"), "a\\u{202E}b");
+        assert_eq!(value("e\u{0301}"), "e\\u{0301}");
+        assert_eq!(value("\u{1F600}"), "\\u{1F600}");
+        // A space between an escape and a letter stays single and interior.
+        assert_eq!(value("a \u{00A0} b"), "a \\u{00A0} b");
+        // A literal backslash can never pass for an escape.
+        assert_eq!(value("x\\u{41}"), "x\\\\u{41}");
+        assert_eq!(plain("x\\u{41}"), "x\\\\u{41}");
+        // RFC 4514 specials and a leading '#', in attribute values only.
+        assert_eq!(value("a,b+c\"d<e>f;g"), r#"a\,b\+c\"d\<e\>f\;g"#);
+        assert_eq!(value("#tag"), "\\#tag");
+        assert_eq!(value("a#b"), "a#b");
+        assert_eq!(plain("a,b#c"), "a,b#c");
+        for text in [
+            "a  b",
+            " lead",
+            "trail ",
+            "x\u{00A0}\u{2028}\u{FEFF}y",
+            "#, \\ +;",
+            "\u{115F}\u{3164}\u{2800}\u{E0100}",
+            "plain",
+        ] {
+            assert!(is_safe_certificate_text(&value(text)), "{text:?}");
+            assert!(is_safe_certificate_text(&plain(text)), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_escaped_form_is_safe_certificate_text() {
+        for unsafe_text in [
+            "",
+            " a",
+            "a ",
+            "a  b",
+            "a\u{00A0}b",
+            "a\tb",
+            "é",
+            "a\\",
+            "a\\x",
+            "a\\u{}",
+            "a\\u{1234567}",
+            "a\\u{12G4}",
+            "a\\u{1234",
+        ] {
+            assert!(!is_safe_certificate_text(unsafe_text), "{unsafe_text:?}");
+        }
+        for safe in ["CN=a\\, O=b", "a\\u{0020}b", "#0102", "x\\\\y", TRUNCATED] {
+            assert!(is_safe_certificate_text(safe), "{safe:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_never_ends_inside_an_escape_and_is_always_marked() {
+        let escaped = escape(&"\u{00E9}".repeat(100), Text::Plain);
+        for limit in 0..40 {
+            let shown = bounded(escaped.clone(), limit);
+            assert!(shown.ends_with(TRUNCATED), "{limit}: {shown:?}");
+            let kept = &shown[..shown.len() - TRUNCATED.len()];
+            assert!(kept.len() <= limit);
+            assert_eq!(kept.len() % "\\u{00E9}".len(), 0, "{limit}: {kept:?}");
+            assert!(kept.is_empty() || is_safe_certificate_text(kept));
+        }
+        let short = escape("ok", Text::Plain);
+        assert_eq!(bounded(short.clone(), 10), short);
     }
 
     #[test]
@@ -625,12 +820,12 @@ mod tests {
         assert_eq!(dotted(&[0x2a, 0x80]), None, "an unfinished zero arc");
     }
 
-    /// review_ (WP11b review, finding: DN rendering): attribute values are
-    /// joined with `, ` and `+` and `=` without escaping (RFC 4514 escapes
-    /// `,`, `+`, `"`, `\`, `<`, `>`, `;`), so one CN value renders exactly
-    /// like a name with more relative distinguished names.
+    /// WP11b review P2-2 (was `review_an_attribute_value_cannot_pass_for_more_relative_distinguished_names`):
+    /// attribute values are escaped as RFC 4514 requires (`,` `+` `"` `\`
+    /// `<` `>` `;`, a leading `#`), so one CN value can never render like a
+    /// name with more relative distinguished names.
     #[test]
-    fn review_an_attribute_value_cannot_pass_for_more_relative_distinguished_names() {
+    fn an_attribute_value_cannot_pass_for_more_relative_distinguished_names() {
         let validity = validity(b"260101000000Z", b"20270101000000Z");
         let one = sequence(&[&rdn(
             &[0x55, 0x04, 0x03],
@@ -644,21 +839,26 @@ mod tests {
         ]);
         let one = facts(&certificate(&one, &validity, &one, &[])).subject;
         let three = facts(&certificate(&three, &validity, &three, &[])).subject;
-        eprintln!("review: one attribute renders {one:?}; three RDNs render {three:?}");
         assert_ne!(
             one, three,
             "a single CN value is indistinguishable from a three-RDN subject"
         );
+        assert_eq!(
+            one.as_deref(),
+            Some("CN=ftp.example.com\\, O=Example Bank\\, C=US")
+        );
+        assert_eq!(
+            three.as_deref(),
+            Some("CN=ftp.example.com, O=Example Bank, C=US")
+        );
     }
 
-    /// review_ (WP11b review, finding: invisible/combining characters): the
-    /// shared native-display rule escapes Cc, Zl, Zp and a Cf table, but not
-    /// invisible or combining characters of other categories. Server-chosen
-    /// certificate text keeps them raw in the observation, the trust record
-    /// and the native sheet (it also passes `FtpsCertificateFactsV1`
-    /// admission, which uses the same rule).
+    /// WP11b review P2-3 (was `review_invisible_and_combining_characters_are_escaped_for_native_display`):
+    /// server-chosen certificate text keeps only printable ASCII, so
+    /// invisible, blank and combining characters of every category reach
+    /// the observation, the trust record and the native sheet escaped.
     #[test]
-    fn review_invisible_and_combining_characters_are_escaped_for_native_display() {
+    fn invisible_and_combining_characters_are_escaped_for_native_display() {
         let validity = validity(b"260101000000Z", b"20270101000000Z");
         let mut unescaped = Vec::new();
         for (label, character) in [
@@ -684,23 +884,18 @@ mod tests {
                 unescaped.push(label);
             }
         }
-        eprintln!("review: raw in a rendered subject: {unescaped:#?}");
         assert!(
             unescaped.is_empty(),
             "invisible or combining characters reach the native sheet unescaped: {unescaped:?}"
         );
     }
 
-    /// review_ (WP11b review, finding: server text forges fact rows): a
-    /// certificate subject may carry a long run of plain spaces and U+00A0
-    /// NO-BREAK SPACEs. Neither is refused or escaped by the reader or by the
-    /// trust record's admission, so the subject reaches the native sheet as
-    /// is; in its wrapping 11 pt monospaced text view the spaces hang at the
-    /// end of the Subject row and the rest lays out as a complete two-row
-    /// "Fingerprint    SHA-256 …" block (target/wp11b-review/wrap_probe.log
-    /// shows AppKit's own layout of exactly this text).
+    /// WP11b review P1-2 (was `review_a_subject_cannot_carry_a_fake_fingerprint_block_into_the_trust_record`):
+    /// a subject padded with a run of plain spaces and U+00A0 NO-BREAK SPACEs
+    /// (which a wrapping sheet laid out as a forged "Fingerprint" block)
+    /// reaches the trust record with every such space escaped.
     #[test]
-    fn review_a_subject_cannot_carry_a_fake_fingerprint_block_into_the_trust_record() {
+    fn a_subject_cannot_carry_a_fake_fingerprint_block_into_the_trust_record() {
         let half = |byte: &str| vec![byte; 16].join(":");
         let forged = format!(
             "ftp.example.com{}Fingerprint    SHA-256 {} {}{}",
@@ -714,12 +909,7 @@ mod tests {
         let read = facts(&certificate(&subject, &validity, &subject, &[]));
         let stored = crate::ftps_settings::FtpsCertificateFactsV1::from_observed(&read);
         let kept = stored.subject().unwrap_or_default().to_owned();
-        eprintln!(
-            "review: stored subject ({} bytes) keeps the space run: {}, keeps U+00A0: {}",
-            kept.len(),
-            kept.contains(&" ".repeat(120)),
-            kept.contains('\u{00A0}')
-        );
+        assert!(is_safe_certificate_text(&kept), "{kept:?}");
         assert!(
             !kept.contains(&" ".repeat(16)) && !kept.contains('\u{00A0}'),
             "the trust record keeps a subject laid out as a forged fingerprint block: {kept:?}"

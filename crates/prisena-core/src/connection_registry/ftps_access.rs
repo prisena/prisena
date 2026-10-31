@@ -5,8 +5,12 @@
 //! SFTP): `begin_ftps_acquisition` checks the exact Binding under the
 //! registry lock, then `resolve` reads the vault outside it. No secret is
 //! retained for a Mount's lifetime, so a locked vault refuses every later
-//! FTPS operation (gestures and background alike) as CredentialUnavailable,
-//! while an operation that already acquired its password finishes. Trust
+//! pinned FTPS operation (gestures and background alike) as
+//! CredentialUnavailable, while an operation that already acquired its
+//! password finishes. A first contact (no trusted certificate yet) reads no
+//! secret at all (WP11b review P2-6): `admit_ftps_first_contact` checks the
+//! same Binding and trust facts, so a locked vault or a missing password
+//! does not stop it from showing the server's certificate. Trust
 //! transitions take only an opaque native observation reference from the
 //! WebView; the pinned certificate always comes from the native observation.
 
@@ -274,6 +278,20 @@ impl ConnectionAuthority {
             username: access.username().to_owned(),
             pin,
         })
+    }
+
+    /// First contact: the same Binding, trust and observation-capacity
+    /// checks as `begin_ftps_acquisition`, with no vault access. Only a
+    /// Connection without a trusted certificate is admitted.
+    pub fn admit_ftps_first_contact(
+        &self,
+        request: &FtpsBindingRequest,
+    ) -> Result<(), FtpsAcquisitionError> {
+        let resolution = self.begin_ftps_acquisition(request)?;
+        if resolution.pin.is_some() {
+            return Err(FtpsAcquisitionError::ConfigurationChanged);
+        }
+        Ok(())
     }
 
     fn confirmable_certificate(

@@ -41,7 +41,9 @@ use super::transfer::{
     AbortFacts, ControlPhase, ListingCommand, ListingTransfer, TransferFacts, WindowCaps,
     WindowEnd, open_listing, send_abort, sentinel,
 };
-use super::{FtpContinuation, FtpGrant, FtpQualificationFinding, ResolveFn, Shared, tls};
+use super::{
+    FtpContinuation, FtpGrant, FtpQualificationFinding, ResolveFn, RootProbe, Shared, tls,
+};
 use crate::workspace_browser::contract::{
     AccessAction, BatchDemand, BrowserFailure, CleanupAction, CleanupTicket, CompletenessBasis,
     CompletionDecision, CompletionSignal, DirectoryObservation, DispatchTicket, DriverSettlement,
@@ -354,6 +356,9 @@ fn finding_of(error: &FtpError) -> Option<FtpQualificationFinding> {
         | FtpDetail::MachineListingNotAdvertised => {
             Some(FtpQualificationFinding::MachineListingUnavailable)
         }
+        FtpDetail::DataCertificateMismatch => {
+            Some(FtpQualificationFinding::DataCertificateMismatch)
+        }
         _ => None,
     }
 }
@@ -499,6 +504,7 @@ impl FtpOperation {
             TerminalStep::Stopped
         } else {
             self.record(|facts| facts.failure = Some(error));
+            self.shared.record_failure(error);
             {
                 let mut failure = error.browser_failure();
                 failure.omissions = omissions(
@@ -600,7 +606,8 @@ impl FtpOperation {
                 return Err(self.terminal(error, None, ControlPhase::Idle));
             }
         };
-        let config = tls::operation_config(&shared.base_tls, shared.tls_profile);
+        let config =
+            tls::operation_config(&shared.base_tls, shared.tls_profile, shared.leaf.as_ref());
         let mut record = EstablishRecord::default();
         let established = ControlSession::establish(
             &shared.endpoint,
@@ -660,6 +667,65 @@ impl FtpOperation {
             }
             let _ = self.complete(auth, Err(error.browser_failure()), auth_cost);
             return Err(self.terminal(error, Some(control), phase));
+        }
+        // The Mounted Root Check's Driver types the Mount path with MLST
+        // before listing it, within the same control setup (WP11b review).
+        let advertised_mlst = feat.is_ok_and(|feat| feat.mlst);
+        if shared.mlst_root_probe {
+            let probe = if advertised_mlst {
+                control.set_read_budget(self.source_left());
+                let reply = control.mlst(&self.slice.directory.locator, &guard).await;
+                let mlst_bytes = control.take_source_bytes();
+                auth_cost.source_bytes += mlst_bytes;
+                auth_cost.logical_requests += 1;
+                self.control_bytes += mlst_bytes;
+                match reply {
+                    Ok(reply) if reply.code == 250 => {
+                        match super::mlsd::mlst_kind(&reply.text, &limits) {
+                            Some(None) => Ok(RootProbe::Directory),
+                            Some(Some(kind)) => Ok(RootProbe::NotDirectory(kind)),
+                            None => Ok(RootProbe::Unavailable),
+                        }
+                    }
+                    // Not implemented although advertised, or refused as a
+                    // syntax error: no answer, so the listing decides.
+                    Ok(reply) if matches!(reply.code, 500 | 501 | 502 | 504) => {
+                        Ok(RootProbe::Unavailable)
+                    }
+                    // 550 (missing, refused or anything else) and every other
+                    // reply: the server's answer about this path.
+                    Ok(reply) => Err((
+                        FtpError::reply(FtpStep::Mlst, reply.code),
+                        ControlPhase::Idle,
+                    )),
+                    Err(error) => {
+                        let phase = after_control_error(&error, ControlPhase::AwaitingReply);
+                        Err((error, phase))
+                    }
+                }
+            } else {
+                Ok(RootProbe::Unavailable)
+            };
+            let refusal = match probe {
+                Ok(probe) => {
+                    shared.record_probe(probe);
+                    match probe {
+                        RootProbe::NotDirectory(_) => Some((
+                            FtpError::new(
+                                BrowserErrorCode::UnsupportedPath,
+                                FtpDetail::NotDirectory,
+                            ),
+                            ControlPhase::Idle,
+                        )),
+                        RootProbe::Directory | RootProbe::Unavailable => None,
+                    }
+                }
+                Err(refused) => Some(refused),
+            };
+            if let Some((error, phase)) = refusal {
+                let _ = self.complete(auth, Err(error.browser_failure()), auth_cost);
+                return Err(self.terminal(error, Some(control), phase));
+            }
         }
         if let Err(error) = self.complete(auth, Ok(()), auth_cost) {
             return Err(self.terminal(error, Some(control), ControlPhase::Idle));
