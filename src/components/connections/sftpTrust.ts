@@ -1,4 +1,5 @@
 import type {
+  BrowserEntryKind,
   ConnectionProjection,
   SftpHostKeyObservationProjection,
   SftpHostKeyTrustV1,
@@ -31,7 +32,11 @@ export type SftpTrustState =
 export function sftpTrustState(connection: ConnectionProjection): SftpTrustState | null {
   if (connection.access.protocol !== "sftp") return null;
   const { host, port } = connection.access.config;
-  const trust = connection.hostKeyTrust;
+  // A trust record of another endpoint is never this server's trusted key
+  // (the registry decoder refuses one; this stays defensive).
+  const trust = connection.hostKeyTrust?.host === host && connection.hostKeyTrust.port === port
+    ? connection.hostKeyTrust
+    : undefined;
   const epoch = trust?.trustEpoch ?? 0;
   const observation = connection.hostKeyObservation;
   const current = observation
@@ -96,6 +101,8 @@ export interface SftpRootCheckPresentation {
   message: MessageKey;
   /** How the server answered, when it did: `lstat` or `opendir`. */
   proof?: MessageKey;
+  /** What the server reported instead of a directory. */
+  entryKind?: BrowserEntryKind;
 }
 
 /**
@@ -110,7 +117,16 @@ export function sftpRootCheckPresentation(outcome: SftpMountedRootCheckOutcome):
     case "directory":
       return { tone: "success", message: "connections.sftp.check.directory", proof: proof(outcome.proof) };
     case "notDirectory":
-      return { tone: "error", message: "connections.sftp.check.notDirectory", proof: proof(outcome.proof) };
+      // LSTAT does not follow a link: the server follows it when it lists
+      // the path, and Prisena does not verify where it points.
+      return outcome.entryKind === "symlink"
+        ? { tone: "warning", message: "connections.sftp.check.symlink", proof: proof(outcome.proof), entryKind: outcome.entryKind }
+        : {
+            tone: "error",
+            message: outcome.entryKind === "file" ? "connections.sftp.check.file" : "connections.sftp.check.otherKind",
+            proof: proof(outcome.proof),
+            entryKind: outcome.entryKind,
+          };
     case "indeterminate":
       return {
         tone: "warning",

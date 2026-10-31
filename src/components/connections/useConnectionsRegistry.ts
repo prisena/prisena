@@ -16,6 +16,7 @@ import { errorMessage } from "../../shared/errors";
 import {
   applyConnectionMutationAndRefresh,
   connectionMutationFailureKey,
+  sftpCheckFailureKey,
 } from "./connectionMutations";
 import { confirmableObservation, sftpTrustState } from "./sftpTrust";
 import {
@@ -182,6 +183,16 @@ export function useConnectionsRegistry({
     return id;
   }, []);
 
+  /**
+   * A task's end: the current task finishes; one the user navigated away
+   * from releases the sidebar only while it still holds it (WP10b review).
+   */
+  const settleTask = useCallback((task: string) => {
+    dispatch(activeTask.current === task
+      ? { type: "operation/finished" }
+      : { type: "operation/abandoned", owner: task });
+  }, []);
+
   const applyMutation = useCallback<ConnectionsActions["applyMutation"]>(
     async (mutation, next) => {
       dispatch({ type: "operation/started", operation: `mutation:${mutation.kind}` });
@@ -241,17 +252,17 @@ export function useConnectionsRegistry({
 
   const checkConnection = useCallback(async (subject: ConnectionProjection) => {
     const requestId = claimTask("connection-check");
-    dispatch({
-      type: "operation/started",
-      operation: `check:${subject.connectionId}`,
-    });
+    dispatch({ type: "operation/started", operation: `check:${subject.connectionId}`, owner: requestId });
     try {
       const response = await inspectorApi.checkConnection({
         connectionId: subject.connectionId,
         connectionRevision: subject.connectionRevision,
         requestId,
       });
-      if (activeTask.current !== response.requestId) return;
+      if (activeTask.current !== response.requestId) {
+        dispatch({ type: "operation/abandoned", owner: requestId });
+        return;
+      }
       dispatch({
         type: "check/recorded",
         connectionId: subject.connectionId,
@@ -262,31 +273,31 @@ export function useConnectionsRegistry({
       });
       dispatch({
         type: "notice/shown",
-        message: t(connectionCheckNoticeKey(response.outcome.availability)),
+        message: t(connectionCheckNoticeKey(response.outcome.availability, subject.access.protocol)),
       });
     } catch (error) {
       if (activeTask.current === requestId) {
-        dispatch({ type: "operation/failed", message: errorMessage(error) });
+        const key = connectionMutationFailureKey(errorMessage(error));
+        dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
         return;
       }
     }
-    if (activeTask.current === requestId) dispatch({ type: "operation/finished" });
-  }, [claimTask, t]);
+    settleTask(requestId);
+  }, [claimTask, settleTask, t]);
 
   const revokePrevious = useCallback(async (subject: ConnectionProjection) => {
     const requestId = claimTask("connection-revoke");
-    dispatch({
-      type: "operation/started",
-      operation: `revoke:${subject.connectionId}`,
-      keepNotice: true,
-    });
+    dispatch({ type: "operation/started", operation: `revoke:${subject.connectionId}`, keepNotice: true, owner: requestId });
     try {
       const response = await inspectorApi.revokePreviousConnectionRevisions({
         connectionId: subject.connectionId,
         currentConnectionRevision: subject.connectionRevision,
         requestId,
       });
-      if (activeTask.current !== response.requestId) return;
+      if (activeTask.current !== response.requestId) {
+        dispatch({ type: "operation/abandoned", owner: requestId });
+        return;
+      }
       dispatch({
         type: "notice/shown",
         message: t("connections.revoked", {
@@ -295,12 +306,13 @@ export function useConnectionsRegistry({
       });
     } catch (error) {
       if (activeTask.current === requestId) {
-        dispatch({ type: "operation/failed", message: errorMessage(error) });
+        const key = connectionMutationFailureKey(errorMessage(error));
+        dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
         return;
       }
     }
-    if (activeTask.current === requestId) dispatch({ type: "operation/finished" });
-  }, [claimTask, t]);
+    settleTask(requestId);
+  }, [claimTask, settleTask, t]);
 
   const discoverBuckets = useCallback(async (
     subject: ConnectionProjection,
@@ -370,11 +382,7 @@ export function useConnectionsRegistry({
     const requestId = `mounted-root-check.${taskSequence.current}`;
     const taskId = `mounted-root-task.${taskSequence.current}`;
     activeTask.current = taskId;
-    dispatch({
-      type: "operation/started",
-      operation: `root-check:${mountedRoot.mountId}`,
-      keepNotice: true,
-    });
+    dispatch({ type: "operation/started", operation: `root-check:${mountedRoot.mountId}`, keepNotice: true, owner: taskId });
     try {
       const response = await inspectorApi.checkMountedRoot({
         mountId: mountedRoot.mountId,
@@ -382,7 +390,10 @@ export function useConnectionsRegistry({
         requestId,
         taskId,
       });
-      if (activeTask.current !== response.taskId) return;
+      if (activeTask.current !== response.taskId) {
+        dispatch({ type: "operation/abandoned", owner: taskId });
+        return;
+      }
       dispatch({
         type: "root-check/recorded",
         mountId: mountedRoot.mountId,
@@ -394,8 +405,8 @@ export function useConnectionsRegistry({
         return;
       }
     }
-    if (activeTask.current === taskId) dispatch({ type: "operation/finished" });
-  }, [t]);
+    settleTask(taskId);
+  }, [settleTask, t]);
 
   const openMountedRoot = useCallback(async (mountId: string) => {
     dispatch({ type: "operation/started", operation: `open:${mountId}`, keepNotice: true });
@@ -411,7 +422,8 @@ export function useConnectionsRegistry({
           : t("connections.openRequestedWindow"),
       });
     } catch (error) {
-      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      const key = connectionMutationFailureKey(errorMessage(error));
+      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
       return;
     }
     dispatch({ type: "operation/finished" });
@@ -469,40 +481,38 @@ export function useConnectionsRegistry({
     subject: ConnectionProjection,
   ) => {
     const requestId = claimTask("sftp-mounted-root-check");
-    dispatch({
-      type: "operation/started",
-      operation: `root-check:${mountedRoot.mountId}`,
-      keepNotice: true,
-    });
+    dispatch({ type: "operation/started", operation: `root-check:${mountedRoot.mountId}`, keepNotice: true, owner: requestId });
     try {
       const response = await inspectorApi.checkSftpMountedRoot({
         mountId: mountedRoot.mountId,
         connectionRevision: subject.connectionRevision,
         requestId,
       });
-      if (activeTask.current !== response.requestId) return;
+      if (activeTask.current !== response.requestId) {
+        dispatch({ type: "operation/abandoned", owner: requestId });
+        return;
+      }
       dispatch({
         type: "sftp-root-check/recorded",
         mountId: mountedRoot.mountId,
         record: {
           connectionRevision: response.connectionRevision,
           trustEpoch: response.trustEpoch,
+          absolutePath: response.absolutePath,
           outcome: response.outcome,
         },
       });
     } catch (error) {
       if (activeTask.current === requestId) {
-        const key = connectionMutationFailureKey(errorMessage(error));
-        dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+        dispatch({ type: "operation/failed", message: t(sftpCheckFailureKey(errorMessage(error))) });
         return;
       }
     }
-    if (activeTask.current === requestId) {
-      dispatch({ type: "operation/finished" });
-      // A first-contact or changed key it observed is now in the registry.
-      void refresh();
-    }
-  }, [claimTask, refresh, t]);
+    const current = activeTask.current === requestId;
+    settleTask(requestId);
+    // A first-contact or changed key it observed is now in the registry.
+    if (current) void refresh();
+  }, [claimTask, refresh, settleTask, t]);
 
   const exportSettings = useCallback(async () => {
     dispatch({ type: "operation/started", operation: "export-settings" });

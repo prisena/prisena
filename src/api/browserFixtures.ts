@@ -105,8 +105,12 @@ export let browserConnectionRegistry: ConnectionRegistrySnapshot = {
  * Connection that has seen the server once and awaits fingerprint
  * confirmation. Presentation only: no native sheet, vault or SSH runs.
  */
-if (typeof window !== "undefined"
-  && new URLSearchParams(window.location?.search ?? "").get("storageBrowser") === "mock") {
+function storageBrowserPreview(): boolean {
+  return typeof window !== "undefined"
+    && new URLSearchParams(window.location?.search ?? "").get("storageBrowser") === "mock";
+}
+
+if (storageBrowserPreview()) {
   browserConnectionRegistry = {
     ...browserConnectionRegistry,
     connections: [...browserConnectionRegistry.connections, {
@@ -616,6 +620,35 @@ export function browserSftpHostKeyClear(request: SftpHostKeyClearRequest): void 
   browserConnectionRegistry = next;
 }
 
+/**
+ * An SFTP Mount opened in the Browser Mock: in the Storage Browser preview,
+ * a remote-directory Root the preview lists (files never open from it, as
+ * natively); elsewhere refused as natively without the opt-in path.
+ * `null` when the Mount is not SFTP.
+ */
+export function browserSftpMountedRoot(mountId: string): WorkspaceRoot | null {
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === mountId);
+  if (!mounted || mounted.root.protocol !== "sftp") return null;
+  const connection = browserSftpConnection(mounted.connectionId);
+  if (!storageBrowserPreview() || connection.access.protocol !== "sftp") {
+    throw new Error("unsupportedConnectionProtocol");
+  }
+  const { host, port, username } = connection.access.config;
+  return {
+    kind: "remoteDirectory",
+    rootId: `mock-sftp-root-${mountId}`,
+    displayName: mounted.displayName,
+    displayPath: `sftp://${username}@${host.includes(":") ? `[${host}]` : host}:${port}${mounted.root.config.absolutePath}`,
+    remote: {
+      mountId,
+      connectionId: connection.connectionId,
+      connectionName: connection.displayName,
+      connectionRevision: connection.connectionRevision,
+      transport: "sshPinnedHostKey",
+    },
+  };
+}
+
 /** The preview's Mounted Root Check: an unresolved key stops it, as natively. */
 export function browserSftpMountedRootCheck(request: SftpMountedRootCheckRequest): SftpMountedRootCheckResponse {
   const mounted = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === request.mountId);
@@ -626,6 +659,7 @@ export function browserSftpMountedRootCheck(request: SftpMountedRootCheckRequest
   return {
     requestId: request.requestId,
     mountId: request.mountId,
+    absolutePath: mounted.root.config.absolutePath,
     connectionRevision: request.connectionRevision,
     trustEpoch: connection.hostKeyTrust?.trustEpoch ?? 0,
     outcome: trusted

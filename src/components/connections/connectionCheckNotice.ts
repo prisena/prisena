@@ -1,4 +1,4 @@
-import type { ConnectionAvailability } from "../../api";
+import type { ConnectionAvailability, ConnectionProjection } from "../../api";
 import type { MessageKey } from "../../i18n";
 
 /** A completed local Check is successful only when credentials are ready. */
@@ -13,6 +13,14 @@ const checkNotices = {
   revoked: "connections.checkRevoked",
 } satisfies Record<ConnectionAvailability, MessageKey>;
 
-export function connectionCheckNoticeKey(availability: ConnectionAvailability): MessageKey {
+/**
+ * The notice for a completed Check. An SFTP Check is local only: it reads
+ * the vault envelope and a key's header, and connects to no server (WP10b).
+ */
+export function connectionCheckNoticeKey(
+  availability: ConnectionAvailability,
+  protocol?: ConnectionProjection["access"]["protocol"],
+): MessageKey {
+  if (protocol === "sftp" && availability === "ready") return "connections.sftp.checkLocalOnly";
   return checkNotices[availability];
 }

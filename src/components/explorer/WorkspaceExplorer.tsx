@@ -49,6 +49,7 @@ import { storageBrowserPreviewPort } from "../../workbench/storageBrowserMock";
 import { nativeStorageBrowserEnabled, nativeStorageBrowserPort, subscribeNativeBrowserMode } from "../../api/nativeInspectorApi";
 import type { StorageBrowserPort } from "../../workbench/storageBrowserCommands";
 import { StorageBrowserRootSection } from "./StorageBrowserTree";
+import { rootKindLabel } from "./storageBrowserRows";
 
 type EntryOpenMode = "focusOrOpen" | "fresh";
 type ActivateExplorerEntry = (
@@ -95,6 +96,11 @@ interface WorkspaceExplorerProps {
    * projection's file rows are shown but not activatable.
    */
   onOpenStorageSelection?(selection: BrowserOpenSelection): void;
+  /**
+   * Shows this Window's Connections view: a Storage Browser fact that a
+   * locked credential vault stops offers it, as the place to unlock.
+   */
+  onShowConnections?(): void;
 }
 
 /**
@@ -217,6 +223,7 @@ export function WorkspaceExplorer({
   onEntryDragEnd,
   onOpenConnection,
   onOpenStorageSelection,
+  onShowConnections,
 }: WorkspaceExplorerProps) {
   const { t } = useI18n();
   const showContextMenu = useContextMenu();
@@ -396,6 +403,7 @@ export function WorkspaceExplorer({
             onToggle={() => setRootExpanded((current) => !current)}
             onRemove={() => void removeRoot(root)}
             onOpenSelection={onOpenStorageSelection}
+            onShowConnections={onShowConnections}
           />
         ) : root ? (
           <WorkspaceRootSection
@@ -560,9 +568,7 @@ function WorkspaceRootSection({
             <strong>{root.displayName}</strong>
           </span>
         </button>
-        <span className="workspace-explorer-root__kind">
-          {t(root.kind === "remoteDirectory" ? "explorer.sftp" : root.kind === "objectStore" ? "explorer.remote" : "explorer.local")}
-        </span>
+        <span className="workspace-explorer-root__kind">{t(rootKindLabel(root))}</span>
         <div className="workspace-explorer-root__actions">
           <button
             type="button"

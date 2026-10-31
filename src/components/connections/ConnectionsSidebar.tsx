@@ -568,7 +568,9 @@ function ConnectionDetail({
 }) {
   const { t } = useI18n();
   const sftp = connection.access.protocol === "sftp";
-  // Only the opt-in Storage Browser has an SFTP Driver (WP10b).
+  // Only the opt-in Storage Browser has an SFTP Driver (WP10b). Without it a
+  // saved SFTP row is read-only: native refuses every change to it.
+  const readOnly = sftp && !sftpAvailable;
   const remoteOperations = connection.access.protocol === "s3" || (sftp && sftpAvailable);
   const mountedRoots = registry.mountedRoots.filter(
     (root) => root.connectionId === connection.connectionId,
@@ -581,10 +583,10 @@ function ConnectionDetail({
     <div className="connections-sidebar__route">
       <RouteHeader title={connection.displayName} onBack={onBack} actions={(
         <ConnectionsActionMenu label={t("connections.connectionActions")} disabled={busy !== null}>
-          <DropdownMenuItem className="connections-action-menu__item" onSelect={onRename}>{t("connections.rename")}</DropdownMenuItem>
-          <DropdownMenuItem className="connections-action-menu__item" onSelect={onRevoke}>{t("connections.revokePrevious")}</DropdownMenuItem>
+          <DropdownMenuItem disabled={readOnly} className="connections-action-menu__item" onSelect={onRename}>{t("connections.rename")}</DropdownMenuItem>
+          <DropdownMenuItem disabled={readOnly} className="connections-action-menu__item" onSelect={onRevoke}>{t("connections.revokePrevious")}</DropdownMenuItem>
           <DropdownMenuSeparator className="connections-action-menu__separator" />
-          <DropdownMenuItem className="connections-action-menu__item is-danger" onSelect={onDelete}>{t("connections.delete")}</DropdownMenuItem>
+          <DropdownMenuItem disabled={readOnly} className="connections-action-menu__item is-danger" onSelect={onDelete}>{t("connections.delete")}</DropdownMenuItem>
         </ConnectionsActionMenu>
       )} />
       {connection.access.protocol === "s3" && connection.access.config.transport === "httpCleartext" && (
@@ -623,7 +625,7 @@ function ConnectionDetail({
         <button type="button" disabled={busy !== null || !remoteOperations} onClick={onCheck}>
           {busy === `check:${connection.connectionId}` ? t("connections.checking") : t("connections.check")}
         </button>
-        <button type="button" disabled={busy !== null} onClick={onEditAccess}>{t("connections.editAccess")}</button>
+        <button type="button" disabled={busy !== null || readOnly} onClick={onEditAccess}>{t("connections.editAccess")}</button>
       </div>
 
       <details className="connections-sidebar__technical">
@@ -638,7 +640,7 @@ function ConnectionDetail({
           <strong>{t("connections.mountedRoots")}</strong>
           <span>{t("connections.mountedRootsHelp")}</span>
         </div>
-        <button type="button" disabled={busy !== null || mountedRoots.length >= 32 || registry.mountedRoots.length >= 1024} onClick={onMount}>{t("connections.addMount")}</button>
+        <button type="button" disabled={busy !== null || readOnly || mountedRoots.length >= 32 || registry.mountedRoots.length >= 1024} onClick={onMount}>{t("connections.addMount")}</button>
       </div>
       {mountedRoots.length === 0 ? (
         <p className="connections-sidebar__empty-copy">{t("connections.noMounts")}</p>
@@ -653,7 +655,7 @@ function ConnectionDetail({
           </header>
           {connection.access.protocol === "s3" && root.root.protocol === "s3" && rootChecks[root.mountId] && <p>{rootChecks[root.mountId]}</p>}
           {sftp && root.root.protocol === "sftp" && (() => {
-            const record = currentSftpRootCheck(sftpRootChecks[root.mountId], connection);
+            const record = currentSftpRootCheck(sftpRootChecks[root.mountId], connection, root);
             return record ? <SftpRootCheckResult record={record} /> : null;
           })()}
           <div className="connections-sidebar__actions connections-sidebar__mount-actions">
@@ -667,9 +669,9 @@ function ConnectionDetail({
             </button>
             <ConnectionsActionMenu label={`${t("connections.pathActions")} · ${root.displayName}`} disabled={busy !== null}>
               <DropdownMenuItem disabled={!remoteOperations || root.root.protocol !== connection.access.protocol} className="connections-action-menu__item" onSelect={() => onCheckRoot(root)}>{t("connections.checkRoot")}</DropdownMenuItem>
-              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => onEditMount(root.mountId)}>{t("connections.edit")}</DropdownMenuItem>
+              <DropdownMenuItem disabled={readOnly} className="connections-action-menu__item" onSelect={() => onEditMount(root.mountId)}>{t("connections.edit")}</DropdownMenuItem>
               <DropdownMenuSeparator className="connections-action-menu__separator" />
-              <DropdownMenuItem className="connections-action-menu__item is-danger" onSelect={() => onForgetMount(root.mountId)}>{t("connections.forget")}</DropdownMenuItem>
+              <DropdownMenuItem disabled={readOnly} className="connections-action-menu__item is-danger" onSelect={() => onForgetMount(root.mountId)}>{t("connections.forget")}</DropdownMenuItem>
             </ConnectionsActionMenu>
           </div>
         </article>

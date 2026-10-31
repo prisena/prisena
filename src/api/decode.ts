@@ -16,6 +16,7 @@ import type {
   ConnectionCheckResponse,
   ConnectionMutationOutcome,
   ConnectionRegistryRuntimeProjection,
+  ConnectionRegistrySnapshot,
   ConnectionRevocationResponse,
   CredentialVaultOutcome,
   CredentialVaultProjection,
@@ -88,8 +89,9 @@ export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
       if ((root.kind === "objectStore" || root.kind === "remoteDirectory") !== (root.remote !== undefined)) {
         refuse("Workspace Root", "carries Connection facts exactly when it is mounted from a Connection");
       }
-      // Only an SFTP Root (opt-in Storage Browser) uses a pinned SSH host key.
-      if ((root.kind === "remoteDirectory") !== (root.remote?.transport === "sshPinnedHostKey")) {
+      // The transport names the protocol (an SSH host key is SFTP, a remote
+      // directory); an object store is reached over HTTP(S) only.
+      if (root.remote?.transport === "sshPinnedHostKey" && root.kind !== "remoteDirectory") {
         refuse("Workspace Root", "pairs its kind and transport inconsistently");
       }
     },
@@ -250,8 +252,41 @@ export function decodeCredentialVaultOutcome(value: unknown): CredentialVaultOut
 // Connections and Settings documents
 // ---------------------------------------------------------------------------
 
+/**
+ * SFTP host-key facts the schema cannot tie to their Connection (WP10b
+ * review): only an SFTP Connection carries them, and a trust record or an
+ * observation names that Connection's own current endpoint.
+ */
+function checkSftpHostKeyFacts(registry: ConnectionRegistrySnapshot, subject: string): void {
+  for (const connection of registry.connections) {
+    const trust = connection.hostKeyTrust;
+    const observation = connection.hostKeyObservation;
+    const matched = connection.hostKeyMatchedAtUnixMs;
+    if (connection.access.protocol !== "sftp") {
+      if (trust !== undefined || observation !== undefined || matched !== undefined) {
+        refuse(subject, "carries SFTP host-key facts on another protocol");
+      }
+      continue;
+    }
+    const { host, port } = connection.access.config;
+    if (trust !== undefined && (trust.host !== host || trust.port !== port)) {
+      refuse(subject, "carries a host-key trust record of another endpoint");
+    }
+    if (observation !== undefined && (observation.host !== host || observation.port !== port)) {
+      refuse(subject, "carries a host-key observation of another endpoint");
+    }
+    if (matched !== undefined && trust === undefined) {
+      refuse(subject, "carries a host-key match without a trusted key");
+    }
+  }
+}
+
 export function decodeConnectionRegistryRuntime(value: unknown): ConnectionRegistryRuntimeProjection {
-  return validateWire(value, validateConnectionRegistryRuntimeProjection, "Native Connection registry");
+  return validateWire(value, validateConnectionRegistryRuntimeProjection, "Native Connection registry", {
+    check: (runtime) => {
+      if (runtime.status === "ready") checkSftpHostKeyFacts(runtime.registry, "Native Connection registry");
+    },
+  });
 }
 
 export function decodePortableSettingsExportResult(value: unknown): PortableSettingsExportResponse {
@@ -259,15 +294,27 @@ export function decodePortableSettingsExportResult(value: unknown): PortableSett
 }
 
 export function decodeRegistryReplacementResult(value: unknown): RegistryReplacementResponse {
-  return validateWire(value, validateRegistryReplacementResponse, "Native settings replacement result");
+  return validateWire(value, validateRegistryReplacementResponse, "Native settings replacement result", {
+    check: (result) => checkSftpHostKeyFacts(result.registry, "Native settings replacement result"),
+  });
 }
 
 export function decodeConnectionMutationOutcome(value: unknown): ConnectionMutationOutcome {
   return validateWire(value, validateConnectionMutationOutcome, "Native Connection mutation outcome");
 }
 
-export function decodeSftpHostKeyConfirmationOutcome(value: unknown): SftpHostKeyConfirmationOutcome {
-  return validateWire(value, validateSftpHostKeyConfirmationOutcome, "Native SFTP host-key confirmation");
+export function decodeSftpHostKeyConfirmationOutcome(
+  value: unknown,
+  expected: { connectionId: string },
+): SftpHostKeyConfirmationOutcome {
+  return validateWire(value, validateSftpHostKeyConfirmationOutcome, "Native SFTP host-key confirmation", {
+    check: (outcome) => {
+      if (outcome.kind === "confirmed"
+        && (outcome.target.kind !== "connection" || outcome.target.connectionId !== expected.connectionId)) {
+        refuse("Native SFTP host-key confirmation", "does not answer the request");
+      }
+    },
+  });
 }
 
 export function decodeSftpMountedRootCheckResponse(

@@ -17,15 +17,64 @@ const encoder = new TextEncoder();
 const utf8Bytes = (value: string) => encoder.encode(value).length;
 
 /**
- * The native admission rules, checked before the native sheet opens so a
- * typo is reported here. Native validation remains the authority.
+ * The native admission rules (`sftp_settings.rs`), checked before the native
+ * sheet opens so a typo is reported here. Native validation remains the
+ * authority.
+ *
+ * A host is a DNS name of letters, digits, '.', '-' and '_', or an IPv6
+ * literal without brackets or a zone: a ':' admits nothing else, so
+ * `name:port` is refused (WP10b review).
  */
 export function validSftpHost(host: string): boolean {
-  return host.length > 0 && host.length <= 253 && /^[A-Za-z0-9._:-]+$/.test(host);
+  if (host.length === 0 || host.length > 253) return false;
+  if (host.includes(":")) return validIpv6Literal(host);
+  return /^[A-Za-z0-9._-]+$/.test(host);
 }
+
+/**
+ * An IPv6 literal as Rust's `Ipv6Addr::from_str` reads it: eight groups of
+ * one to four hex digits, one `::` for a run of zero groups, and optionally
+ * a dotted IPv4 address as the last two groups. No brackets, no zone id.
+ */
+export function validIpv6Literal(text: string): boolean {
+  const halves = text.split("::");
+  if (halves.length > 2) return false;
+  const groups = halves.flatMap((half) => half === "" ? [] : half.split(":"));
+  const last = groups.length - 1;
+  // An IPv4 address ends the literal: the last group of a non-empty last half.
+  const ipv4 = last >= 0 && halves[halves.length - 1] !== "" && groups[last].includes(".");
+  let count = 0;
+  for (const [index, group] of groups.entries()) {
+    if (ipv4 && index === last) {
+      if (!validIpv4Literal(group)) return false;
+      count += 2;
+    } else if (/^[0-9A-Fa-f]{1,4}$/.test(group)) {
+      count += 1;
+    } else {
+      // Also an empty group: a stray single ':'.
+      return false;
+    }
+  }
+  return halves.length === 2 ? count <= 7 : count === 8;
+}
+
+function validIpv4Literal(text: string): boolean {
+  const octets = text.split(".");
+  return octets.length === 4 && octets.every((octet) => /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(octet));
+}
+
+/** At most 128 ASCII letters, digits, '.', '_', '-', '@' and '\\', not starting with '-'. */
 export function validSftpUsername(username: string): boolean {
-  // A control character is refused natively; so is an empty or oversized name.
-  return username.length > 0 && utf8Bytes(username) <= 256 && !/[\u0000-\u001f\u007f-\u009f]/.test(username);
+  return username.length > 0 && username.length <= 128 && /^[A-Za-z0-9._@\\][A-Za-z0-9._@\\-]*$/.test(username);
+}
+
+/**
+ * An SFTP Connection's name, shown in the native trust and credential
+ * sheets: at most 256 UTF-8 bytes and no control, invisible formatting or
+ * line/paragraph separator character, so it cannot forge or hide a line.
+ */
+export function validSftpDisplayName(name: string): boolean {
+  return name.length > 0 && utf8Bytes(name) <= 256 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name);
 }
 export function validSftpPort(port: number): boolean {
   return Number.isInteger(port) && port >= 1 && port <= 65535;
@@ -69,7 +118,7 @@ export function SftpConnectionForm({ mode, basis, displayName: initialName = "",
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || stale) return;
-    if ((mode === "create" && (displayName.length === 0 || utf8Bytes(displayName) > 256))
+    if ((mode === "create" && !validSftpDisplayName(displayName))
       || !validSftpHost(host) || !validSftpPort(port) || !validSftpUsername(username)) {
       setFailure(t("connections.sftp.bounds"));
       return;
@@ -100,7 +149,7 @@ export function SftpConnectionForm({ mode, basis, displayName: initialName = "",
         </div>
         <p className="connections-sidebar__empty-copy">{t("connections.sftp.hostHelp")}</p>
         <Field label={t("connections.sftp.username")}>
-          <input required maxLength={256} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          <input required maxLength={128} autoCapitalize="none" autoCorrect="off" spellCheck={false}
             value={username} onChange={(event) => setUsername(event.target.value)} />
         </Field>
         <fieldset className="connections-sidebar__hdfs-group" data-sftp-authentication={authentication}>

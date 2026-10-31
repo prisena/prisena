@@ -385,6 +385,9 @@ function InspectorWorkbenchLayout({
   const openFromConnection = useCallback(() => {
     setConnectionPickerRequest((current) => current + 1);
   }, []);
+  // A Storage Browser fact that a locked vault stops shows Connections, where
+  // the vault is unlocked; a Window without the Activity Bar has no such view.
+  const showConnections = useCallback(() => selectActivity("connections"), [selectActivity]);
   const toggleExplorer = useCallback(() => {
     const regionId = findWorkbenchViewRegion(dockLayout, "workspaceExplorer");
     if (!regionId) return;
@@ -637,6 +640,7 @@ function InspectorWorkbenchLayout({
                   onLoadEntries={workspaceActions.loadWorkspaceEntries}
                   onActivateEntry={workspaceActions.activateWorkspaceEntry}
                   onOpenStorageSelection={workspaceActions.activateBrowserSelection}
+                  onShowConnections={capabilities.activityBar ? showConnections : undefined}
                   onRemoveRoot={workspaceActions.removeWorkspaceRoot}
                   onEntryDragStart={dragProjection.start}
                   onEntryDragEnd={dragProjection.finish}

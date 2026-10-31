@@ -29,9 +29,13 @@ import {
   flattenStorageBrowser,
   instantIso,
   noticeFact,
+  rootKindLabel,
   rootSummaryFacts,
+  storageBrowserOpensFiles,
+  storageBrowserProtocol,
   STORAGE_BROWSER_ROW_HEIGHT,
   type StorageBrowserFact,
+  type StorageBrowserProtocol,
   type StorageBrowserTreeRow,
 } from "./storageBrowserRows";
 
@@ -86,7 +90,10 @@ function sameLocalDay(left: number, right: number) {
  * same header grammar as the Workspace Root, a one-line summary of what is
  * shown, and a virtualized tree of the retained windows. Opening a file is
  * the separate source-admission path's: a row hands `onOpenSelection` an
- * intention, and without it file rows are not activatable.
+ * intention, and without it file rows are not activatable. A source that
+ * cannot open files yet (SFTP, WP12) is never handed `onOpenSelection`.
+ * `onShowConnections` shows the Window's Connections view, where a locked
+ * vault is unlocked; a fact a locked vault stops offers it.
  */
 export function StorageBrowserRootSection({
   root,
@@ -96,6 +103,7 @@ export function StorageBrowserRootSection({
   onToggle,
   onRemove,
   onOpenSelection,
+  onShowConnections,
 }: {
   root: WorkspaceRootBinding;
   browser: StorageBrowserHandle;
@@ -104,13 +112,15 @@ export function StorageBrowserRootSection({
   onToggle(): void;
   onRemove(): void;
   onOpenSelection?(selection: BrowserOpenSelection): void;
+  onShowConnections?(): void;
 }) {
   const { t, formats } = useI18n();
+  const protocol = storageBrowserProtocol(root);
   const rootDirectory = browser.snapshot.directories.get(STORAGE_BROWSER_ROOT);
   const notice = browser.snapshot.notice;
   const summary = notice
     ? formatStorageBrowserFact(noticeFact(notice), t, formats)
-    : rootSummaryFacts(rootDirectory, root.kind === "remoteDirectory" ? "sftp" : undefined)
+    : rootSummaryFacts(rootDirectory, protocol)
       .map((fact) => formatStorageBrowserFact(fact, t, formats)).join(" · ");
   const busy = rootDirectory?.phase === "observing"
     || (rootDirectory?.projection ? projectionStaleness(rootDirectory.projection) !== null : false);
@@ -139,9 +149,7 @@ export function StorageBrowserRootSection({
             <strong>{root.displayName}</strong>
           </span>
         </button>
-        <span className="workspace-explorer-root__kind">
-          {t(root.kind === "remoteDirectory" ? "explorer.sftp" : root.kind === "objectStore" ? "explorer.remote" : "explorer.local")}
-        </span>
+        <span className="workspace-explorer-root__kind">{t(rootKindLabel(root))}</span>
         <div className="workspace-explorer-root__actions">
           <button
             type="button"
@@ -175,7 +183,9 @@ export function StorageBrowserRootSection({
             browser={browser}
             presentation={presentation}
             rootRemoving={root.removing}
-            onOpenSelection={onOpenSelection}
+            protocol={protocol}
+            onOpenSelection={storageBrowserOpensFiles(root) ? onOpenSelection : undefined}
+            onShowConnections={onShowConnections}
           />
         </div>
       )}
@@ -187,12 +197,16 @@ function StorageBrowserTree({
   browser,
   presentation,
   rootRemoving,
+  protocol,
   onOpenSelection,
+  onShowConnections,
 }: {
   browser: StorageBrowserHandle;
   presentation: StorageBrowserTreePresentation;
   rootRemoving: boolean;
+  protocol: StorageBrowserProtocol | undefined;
   onOpenSelection?(selection: BrowserOpenSelection): void;
+  onShowConnections?(): void;
 }) {
   const { t, formats } = useI18n();
   const showContextMenu = useContextMenu();
@@ -201,7 +215,11 @@ function StorageBrowserTree({
   const viewportRef = useRef<HTMLDivElement>(null);
   const { height: viewportHeight } = useObservedSize(viewportRef);
   const snapshot = browser.snapshot;
-  const rows = useMemo(() => flattenStorageBrowser(snapshot), [snapshot]);
+  const canShowConnections = onShowConnections !== undefined;
+  const rows = useMemo(
+    () => flattenStorageBrowser(snapshot, 1, { protocol, canShowConnections }),
+    [canShowConnections, protocol, snapshot],
+  );
   const geometry = useMemo(() => rowGeometry(rows), [rows]);
   const rowIndex = useMemo(() => new Map(rows.map((row, index) => [row.key, index])), [rows]);
   const activeIndex = activeRowKey === null ? -1 : rowIndex.get(activeRowKey) ?? -1;
@@ -412,6 +430,7 @@ function StorageBrowserTree({
       case "showEarlier": browser.showEarlier(row.directoryKey); break;
       case "retry": browser.retry(row.directoryKey); break;
       case "reconnect": browser.reconnect(); break;
+      case "openConnections": onShowConnections?.(); break;
     }
   };
 

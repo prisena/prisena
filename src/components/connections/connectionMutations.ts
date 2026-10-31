@@ -4,6 +4,7 @@ import {
   type ConnectionMutationOutcome,
   type ConnectionRegistryRuntime,
 } from "../../api";
+import type { MessageKey } from "../../i18n";
 import { errorMessage } from "../../shared/errors";
 
 /**
@@ -74,6 +75,11 @@ const mutationFailures = {
   sftpHostKeySheetUnavailable: "connections.sftp.error.sheetUnavailable",
   sftpMountedRootCheckUnavailable: "connections.sftp.error.checkUnavailable",
   unsupportedConnectionProtocol: "connections.unsupportedProtocol",
+  vaultCanceled: "connections.vaultCanceled",
+  staleConnectionRevision: "connections.staleConnectionRevision",
+  unknownMountedRoot: "connections.unknownMountedRoot",
+  unknownConnection: "connections.unknownConnection",
+  invalidRequest: "connections.invalidRequest",
   vaultSheetUnavailable: "connections.vaultSheetUnavailable",
   vaultCompensationFailed: "connections.vaultCompensationFailed",
   vaultBusy: "connections.vaultBusy",
@@ -92,4 +98,15 @@ export function connectionMutationFailureKey(message: string): ConnectionMutatio
   return Object.hasOwn(mutationFailures, message)
     ? mutationFailures[message as keyof typeof mutationFailures]
     : null;
+}
+
+/**
+ * A failed SFTP Check Path in words (WP10b review): every code the command
+ * returns has copy, and anything else reads as a generic failure rather than
+ * a raw wire code.
+ */
+export function sftpCheckFailureKey(message: string): MessageKey {
+  // The explicit check's own unlock sheet was canceled: nothing was checked.
+  if (message === "vaultCanceled") return "connections.sftp.check.unlockCanceled";
+  return connectionMutationFailureKey(message) ?? "connections.sftp.error.checkUnavailable";
 }

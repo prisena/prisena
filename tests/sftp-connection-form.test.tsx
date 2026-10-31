@@ -8,10 +8,13 @@ import { ConnectionAccessForm } from "../src/components/connections/ConnectionsS
 import {
   SftpConnectionForm,
   SftpMountForm,
+  validIpv6Literal,
   validSftpAbsolutePath,
+  validSftpDisplayName,
   validSftpHost,
   validSftpUsername,
 } from "../src/components/connections/SftpConnectionForm";
+import { messages as en } from "../src/i18n";
 import { SftpTrustPanel } from "../src/components/connections/SftpTrustPanel";
 import { englishMarkup as render } from "./markupQueries";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
@@ -63,10 +66,14 @@ test("submitting keeps the exact spelling and refuses values native admission wo
     await dom.input(inputNamed(dom.container, "SSH user name"), "browse\u0007");
     await submit(dom.container);
     expect(drafts).toHaveLength(1);
-    expect(dom.container.querySelector('[role="alert"]')?.textContent).toContain("without control characters");
+    expect(dom.container.querySelector('[role="alert"]')?.textContent).toContain("128 ASCII letters");
     expect(document.activeElement === dom.container.querySelector('[role="alert"]')).toBe(true);
     await dom.input(inputNamed(dom.container, "SSH user name"), "browse");
     await dom.input(inputNamed(dom.container, "Server host or IP address"), "user@host");
+    await submit(dom.container);
+    expect(drafts).toHaveLength(1);
+    // A port typed into the host field is refused here, as natively.
+    await dom.input(inputNamed(dom.container, "Server host or IP address"), "sftp.example.test:2222");
     await submit(dom.container);
     expect(drafts).toHaveLength(1);
     await dom.input(inputNamed(dom.container, "Server host or IP address"), "sftp.example.test");
@@ -122,8 +129,6 @@ test("a mounted path is literal, absolute and never normalized", async () => {
   expect(validSftpHost("sftp.example.test")).toBe(true);
   expect(validSftpHost("fd00::1")).toBe(true);
   for (const host of ["", "[fd00::1]", "user@host", "host/path", "h".repeat(254)]) expect(validSftpHost(host)).toBe(false);
-  expect(validSftpUsername("用户")).toBe(true);
-  expect(validSftpUsername("u".repeat(257))).toBe(false);
   const drafts: { draft: SftpMountFormDraft; mountId?: string }[] = [];
   const root = { mountId: "mount.sftp", connectionId: "connection.sftp", displayName: "Exports",
     root: { protocol: "sftp" as const, config: { absolutePath: "/srv/%2e%2e/exports" } } };
@@ -139,6 +144,44 @@ test("a mounted path is literal, absolute and never normalized", async () => {
     expect(drafts).toHaveLength(1);
     expect(dom.container.querySelector('[role="alert"]')?.textContent).toContain("no trailing slash");
   } finally { await dom.dispose(); }
+});
+
+test("a host with a colon is an IPv6 literal, never a name with a port (WP10b review F15)", () => {
+  // Mirrors native valid_sftp_host: a ':' admits an unbracketed IPv6 literal
+  // as Rust's Ipv6Addr reads it, and nothing else; brackets and zones are refused.
+  expect(validSftpHost("sftp.example.test:2222")).toBe(false);
+  expect(validSftpHost("192.0.2.10:22")).toBe(false);
+  for (const literal of ["::", "::1", "fd00::1", "1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7::", "::ffff:192.0.2.1", "1:2:3:4:5:6:1.2.3.4"]) {
+    expect(validIpv6Literal(literal)).toBe(true);
+    expect(validSftpHost(literal)).toBe(true);
+  }
+  for (const literal of ["fd00::1%en0", "[fd00::1]", "1::2::3", "1:::2", "1:", ":1:2:3:4:5:6:7", "1:2:3:4:5:6:7",
+    "::1:2:3:4:5:6:7:8", "1:2:3:4:5:6::1.2.3.4", "1.2.3.4::", "::ffff:01.2.3.4", "::ffff:256.2.3.4", "12345::"]) {
+    expect(validIpv6Literal(literal)).toBe(false);
+    expect(validSftpHost(literal)).toBe(false);
+  }
+});
+
+test("user names and Connection names refuse what could forge a native sheet line (WP10b review P1-1)", () => {
+  expect(validSftpUsername("browse")).toBe(true);
+  expect(validSftpUsername("DOMAIN\\user.name@example-1")).toBe(true);
+  expect(validSftpUsername("u".repeat(128))).toBe(true);
+  for (const username of ["", "u".repeat(129), "用户", "-oProxyCommand", "browse\u0007", "browse\u2028x", "browse\u202ex", "two words"]) {
+    expect(validSftpUsername(username)).toBe(false);
+  }
+  expect(validSftpDisplayName("Archive 文件 – Exports")).toBe(true);
+  for (const name of ["", "a".repeat(257), "Archive\nServer: evil", "Archive\u2028", "Archive\u202eevil", "Archive\u200d"]) {
+    expect(validSftpDisplayName(name)).toBe(false);
+  }
+});
+
+test("the SFTP Edit Access notice does not borrow S3's retained-access promise (WP10b review F10)", () => {
+  // SFTP acquires per operation and rechecks the Binding each time: an edit
+  // starts rebinding open Roots at once; only issued material finishes.
+  const message = en["connections.sftp.replaceCredentialMessage"];
+  expect(message).not.toMatch(/keeps its original access/);
+  expect(message).toMatch(/rebinding at once/);
+  expect(message).toMatch(/only operations that already read the previous credential finish/);
 });
 
 test("the trust panel confirms only through the native reference and explains a certificate", async () => {
@@ -159,7 +202,10 @@ test("the trust panel confirms only through the native reference and explains a 
   expect(first).toContain('data-sftp-trust="firstContact"');
   expect(first).toContain(presented.fingerprint);
   expect(first).toContain("Verify fingerprint…");
-  expect(first).toContain("stopped before sending anything");
+  // The SSH identification and key exchange were sent; no user name or credential was.
+  expect(first).not.toContain("before sending anything");
+  expect(first).toContain("no user name or credential was sent");
+  expect(first).toContain("The native sheet shows what Prisena itself observed");
 
   const changed = render(<SftpTrustPanel connection={{ ...base, hostKeyTrust: trusted,
     hostKeyObservation: { ...presented, kind: "changed", trustEpoch: 1 } }} busy={false} onConfirm={() => {}} onDismiss={() => {}} />);

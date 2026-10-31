@@ -70,6 +70,7 @@ import {
   replaceBrowserConnectionRegistry,
   browserSftpHostKeyClear,
   browserSftpHostKeyConfirmation,
+  browserSftpMountedRoot,
   browserSftpMountedRootCheck,
 } from "./browserFixtures";
 import { invoke } from "@tauri-apps/api/core";
@@ -374,6 +375,12 @@ export const inspectorApi = {
       throw new Error("Mounted Root identity is required");
     }
     if (!isTauri()) {
+      const sftp = browserSftpMountedRoot(mountId);
+      if (sftp) {
+        browserWorkspaceRoots.add(sftp.rootId);
+        browserMountedWorkspaceRoots.set(sftp.rootId, sftp);
+        return mockDelay({ kind: "boundCaller", root: sftp }, 220);
+      }
       browserS3MountedScope(mountId);
       const root: WorkspaceRoot = {
         kind: "objectStore",
@@ -640,7 +647,7 @@ export const inspectorApi = {
       expectedDocumentRevision: request.expectedDocumentRevision,
       connectionId: request.connectionId,
       observationId: request.observationId,
-    }));
+    }), request);
   },
 
   /** Dismiss an SFTP host-key observation without trusting its key. */

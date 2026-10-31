@@ -11,6 +11,7 @@ import {
 import {
   applyConnectionMutationAndRefresh,
   connectionMutationFailureKey,
+  sftpCheckFailureKey,
 } from "../src/components/connections/connectionMutations";
 import { connectionCheckNoticeKey } from "../src/components/connections/connectionCheckNotice";
 import { messages as en } from "../src/i18n";
@@ -72,6 +73,35 @@ describe("Connections Activity", () => {
       expect(message).toContain("Remote access was not tested");
     }
   });
+
+  test("a ready SFTP Check says it stayed on this Mac and claims no signer or transport (WP10b review F3)", () => {
+    // The SFTP Check only decodes the vault envelope and a key header
+    // (localConstructionOnly); it connects to no server.
+    const message = en[connectionCheckNoticeKey("ready", "sftp")];
+    expect(message).not.toMatch(/signer|transport construction/);
+    expect(message).toContain("Checked on this Mac only");
+    expect(message).toContain("did not connect to the server");
+    expect(message).toContain("Check Path");
+    // S3 keeps its own construction notice; every other availability is shared.
+    expect(connectionCheckNoticeKey("ready", "s3")).toBe("connections.checkLocalOnly");
+    expect(connectionCheckNoticeKey("locked", "sftp")).toBe("connections.checkLocked");
+  });
+
+  test("every code an SFTP Check Path returns reads as words, never as the code (WP10b review F11)", () => {
+    // vaultCanceled: the explicit check's own unlock sheet was canceled.
+    for (const code of ["vaultCanceled", "staleConnectionRevision", "unknownMountedRoot", "invalidRequest", "unknownConnection"]) {
+      const key = connectionMutationFailureKey(code);
+      expect({ code, key }).not.toEqual({ code, key: null });
+      const shown = en[sftpCheckFailureKey(code)];
+      expect(shown).not.toContain(code);
+      expect(shown.length).toBeGreaterThan(20);
+    }
+    expect(sftpCheckFailureKey("vaultCanceled")).toBe("connections.sftp.check.unlockCanceled");
+    // Anything else falls back to a generic failure.
+    expect(sftpCheckFailureKey("someFutureNativeCode")).toBe("connections.sftp.error.checkUnavailable");
+    expect(en[sftpCheckFailureKey("someFutureNativeCode")]).not.toContain("someFutureNativeCode");
+  });
+
   test("defaults to the local vault and keeps all secret input native", () => {
     const form = render(
       <ConnectionAccessForm documentRevision={0} mode="create" busy={false} onCancel={() => {}} onSubmit={() => {}} />,
