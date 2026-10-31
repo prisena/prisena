@@ -1654,6 +1654,7 @@ def tcp_open(port):
 def selftest():
     """Every negative switch once, observed from inside the container, then restored."""
     alice_keytab = KEYTABS / 'alice.keytab'
+    original_ls_limit = str(switches().get('lsLimit', 7))
     results = {}
     start = file_size(WATCHED_LOGS['kdc'])
     results['baselineKinit'] = kinit(alice_keytab, PRINCIPALS['alice'])
@@ -1689,6 +1690,8 @@ def selftest():
     results['lsLimit1000MixedBatches'] = [b['size'] for b in batches(ALICE_ROOT + '/mixed')]
     run_switch(['ls-limit', '7'])
     results['lsLimit7MixedBatches'] = [b['size'] for b in batches(ALICE_ROOT + '/mixed')]
+    if original_ls_limit != '7':
+        run_switch(['ls-limit', original_ls_limit])
     results['passed'] = (
         results['baselineKinit']['exit'] == 0 and results['noEnctype20Kinit']['exit'] != 0
         and results['afterRestoreKinit']['exit'] == 0

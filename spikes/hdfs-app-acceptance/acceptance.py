@@ -708,6 +708,8 @@ def cmd_down(args, docker):
         owned_state(state)
         if args.keep_observations:
             target = Path(args.keep_observations).absolute()
+            check(not target.exists() and not target.is_symlink(),
+                  f'{target} already exists; choose a new directory for the observations')
             target.mkdir(mode=0o700)
             for name in ('ready.json', 'fixture.json'):
                 if (state / name).exists():
