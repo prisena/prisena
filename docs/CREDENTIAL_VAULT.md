@@ -48,6 +48,44 @@ qualification, bounded DNS/Root composition and native credential acceptance
 remain required; the opaque process qualification has no caller constructor.
 See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
 
+## SFTP native credential input — implemented, native acceptance pending
+
+[ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md)
+implements the owner's D6 decision on the opt-in Storage Browser path
+(`PRISENA_STORAGE_BROWSER=1`): an SFTP Connection is always `vaultStatic`, and
+its secret is a password or an OpenSSH private key with an optional passphrase.
+No ssh-agent, `~/.ssh/config`, default key, system Keychain item or environment
+variable is read. Create or replace opens owner-Window native sheets that name
+the validated `user@host:port`: a secure password field, or a confirmation
+sheet, a native file picker and an optional passphrase sheet. The key file is
+read once through the existing no-follow standalone-file policy (regular,
+64 B–16 KiB, metadata unchanged before, during and after the bounded read) and
+must be UTF-8. The WP10a Driver's admission runs before staging: Ed25519 and
+ECDSA only, bcrypt-pbkdf at most 128 rounds, a protected key trial-decrypted so
+a wrong passphrase is refused before the vault. Fixed safe codes report
+failures; no path, key text, passphrase or provider error reaches the WebView.
+
+The vault stores a distinct **PSSH version 1** envelope: the magic `PSSH`,
+version 1, a kind byte (1 password, 2 private key), the secret length and the
+passphrase length as big-endian `u32` (`u32::MAX` when absent), then the secret
+and passphrase bytes. The largest envelope is 14 + 16384 + 4096 = 20494 bytes,
+within the unchanged 64 KiB payload limit. Reading checks the envelope against
+the configured method; PSKC (S3) and PSHK (HDFS) decoders refuse it and the
+PSSH decoder refuses theirs. Every SFTP access edit stages a new Binding.
+Owners are zeroizing; no byte-erasure promise follows.
+
+Each SFTP Browser operation acquires its material from the original Binding
+(recommended default, owner may change): the registry checks the exact
+Connection, Revision, Binding and host-key trust epoch under its lock, then
+reads the vault outside it, never opening an unlock sheet. Nothing is retained
+for a Mount's lifetime, so while the vault is locked every new SFTP operation,
+gestures included, is refused as unavailable credentials until unlock; material
+already issued to an operation finishes it. This differs from S3, whose
+gestures reuse the mounted AccessLease Generation. The SFTP Connection Check
+only decodes the envelope and admits a key's header (`localConstructionOnly`).
+Host-key trust records are non-secret settings, not vault records
+([SFTP Connections](SFTP_CONNECTIONS.md#host-key-trust)).
+
 ## Using saved credentials
 
 Create or edit a Connection and select **Saved credential · local vault**. Save
@@ -230,11 +268,13 @@ collecting passwords, creating credentials or proving cryptographic behavior.
 ## Existing installations
 
 The vault migration introduced in local schema V4 admits `vaultStatic` and
-`anonymous` for S3. Current local V6 / portable V5 wraps access/root by protocol;
+`anonymous` for S3. Current local V7 / portable V6 wraps access/root by protocol;
 HDFS configuration requires vault-static metadata and now has a PSHK secret
-kind with native keytab import. Runtime KDC acquisition remains unconnected. Valid local V5-to-V6 migration
-preserves existing Binding IDs, preferences and cleanup obligations; it does not
-rerun credential retirement or demand re-entry merely because the envelope changed.
+kind with native keytab import. Runtime KDC acquisition remains unconnected.
+SFTP configuration (V7/V6) is always vault-static with a PSSH secret. Valid
+local V5-to-V6 and V6-to-V7 migrations preserve existing Binding IDs,
+preferences and cleanup obligations; they do not rerun credential retirement or
+demand re-entry merely because the envelope changed.
 
 Older pre-vault settings retain their non-secret Connections, Mounts and preferences. Previous
 Keychain, environment-only and named Profile connections become vault-backed

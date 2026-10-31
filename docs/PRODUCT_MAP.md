@@ -435,8 +435,8 @@ editing a Connection does not silently retarget existing work. Remote body reads
 remain contained Worker operations. See [S3 remote reading](S3_REMOTE_READING.md)
 for the implemented slice and its separate release gates.
 
-Settings now writes local V6 and portable V5 with explicit S3/HDFS access and
-mounted-root variants. Legacy S3 records keep IDs, Bindings, fields, all
+Settings now writes local V7 and portable V6 with explicit S3/HDFS/SFTP access
+and mounted-root variants. Legacy S3 records keep IDs, Bindings, fields, all
 preferences and cleanup obligations without a startup rewrite; portable import
 still mints fresh local identities and requires native credential re-entry.
 Saved HDFS configuration displays an unchecked protocol summary. Access commands
@@ -447,6 +447,15 @@ basis silently. Authentication Check, directory browsing and application
 Parquet Open/Preview/SQL remain unfinished. Native credential interaction and
 HDFS access acceptance remain separate from source implementation;
 [HDFS Connections](HDFS_CONNECTIONS.md) owns the distinction.
+
+SFTP Connections (WP10b, [ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md))
+exist only on the opt-in Storage Browser path (`PRISENA_STORAGE_BROWSER=1`):
+native password or OpenSSH-key entry into the vault, explicit host-key
+confirmation with a changed key stopping connections, the Mounted Root Check
+and budgeted read-only listing. The legacy default preserves saved SFTP
+settings and refuses SFTP actions. SFTP Open/Preview/SQL (WP12) is deferred and
+native acceptance is pending; [SFTP Connections](SFTP_CONNECTIONS.md) owns the
+distinction.
 
 The owner's direct 2026-10-28 instruction selects pure Rust client/authentication and staged application implementation under [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md). It replaces the client/MIT direction of ADR-0220 while preserving its first-cohort requirements. Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. The pure non-secret contract leaf is implemented; application HDFS access is still unimplemented and unaccepted. [The excluded Docker proof](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md) passes its normal Linux authentication/read cohort, separately from macOS/app acceptance. The later [controlled Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md) also passes actual external AS/TGS and native reads with checked imports, explicit source inventories and retained owning payments; that excluded runtime remains separate. The application workspace now selects the same immutable controlled provider for `prisena-hdfs-auth`, with an independent locked interface harness and preserved existing dependency identities. Native keytab admission now calls this leaf; Host acquisition/Worker callers and HDFS access remain disabled.
 

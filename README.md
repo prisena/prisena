@@ -136,7 +136,8 @@ window while reporting totals from the completed execution.
 
 ## Saved credentials
 
-Connections collect S3 credentials in a native input window. A shared local
+Connections collect S3 credentials in a native input window (SFTP passwords and
+OpenSSH keys on the opt-in Storage Browser path likewise). A shared local
 SQLCipher vault uses a master password by default, requested on first use after
 restart or manual lock. Local inspection needs no password. You may explicitly
 skip the master password and use the public default key; anyone who obtains that
@@ -342,6 +343,9 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
 - Current product support is local-only. S3-compatible Connections remain a
   development capability with separate native, credential, and distribution
   acceptance gates; see [remote-reading status](docs/S3_REMOTE_READING.md).
+  SFTP Connections and browsing exist only on the opt-in Storage Browser path
+  (`PRISENA_STORAGE_BROWSER=1`), cannot open files yet and await native
+  acceptance; see [SFTP Connections](docs/SFTP_CONNECTIONS.md).
 - Open Tabs, Sessions, Roots and Run history are held in memory and are not
   restored after quitting. The Tool layout and its sizes, the main window's
   frame and view choices such as the Quick Look's colouring are remembered

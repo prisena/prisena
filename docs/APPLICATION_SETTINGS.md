@@ -1,7 +1,7 @@
 # Application Settings contract
 
-This is the current non-secret settings contract as of 2026-10-28. The native
-writer uses local schema **V6** and portable schema **V5**. Settings ownership,
+This is the current non-secret settings contract as of 2026-10-31. The native
+writer uses local schema **V7** and portable schema **V6**. Settings ownership,
 validation, commit and effect timing are implemented; the native full engine-option
 inventory remains unavailable, as distinguished below. Historical schema-v2/v3
 execution steps, window acceptance and the earlier plan are preserved in the
@@ -20,10 +20,15 @@ replaces legacy credential sources while preserving non-secret configuration.
 [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
 and [HDFS Connections](HDFS_CONNECTIONS.md) now have a non-secret settings slice.
 Each Connection has an `access` value and each Mount has a `root` value. Both
-closed unions carry explicit `protocol` (`s3` or `hdfs`) and `config` fields. S3 keeps its
+closed unions carry explicit `protocol` (`s3`, `hdfs` or `sftp`) and `config` fields. S3 keeps its
 endpoint/addressing/transport and bucket/prefix/region fields inside its own
 variant. HDFS uses validated explicit realm/principal/endpoint mappings and a
-literal absolute path; no S3 field is reinterpreted as an HDFS path.
+literal absolute path; no S3 field is reinterpreted as an HDFS path. SFTP
+(V7/V6, [SFTP Connections](SFTP_CONNECTIONS.md)) stores host, port, user name
+and authentication method, and one literal absolute path per Mount; a local
+SFTP Connection may also carry one host-key trust record (endpoint, algorithm,
+SHA-256 pin, trust epoch and confirmation time). Only the opt-in Storage
+Browser creates or edits SFTP; the legacy path preserves and displays it.
 
 Local V5 and portable V4 S3 data migrate structurally to these variants. Local
 restore preserves valid vault Bindings; portable import mints fresh local
@@ -298,7 +303,7 @@ usage, operation class/permits, mixed Job sizes and the other admission limits;
 
 Missing resource keys in older local/portable documents resolve to null without
 writing a migration; committing null removes their override. Those resource keys
-did not change the then-current local V5/portable V4 envelope. Current V6/V5
+did not change the then-current local V5/portable V4 envelope. Current V7/V6
 protocol wrapping preserves their values. The Worker Job catalog and build identity change;
 new/old Worker declarations do not interoperate merely because keys default.
 
@@ -333,20 +338,25 @@ that format's compiled plugins, and its capability matrix shows Open, Metadata
 Preview, Data Preview, Query and Generate for each; absent capability controls
 stay explained.
 
-## Local V6 document and storage
+## Local V7 document and storage
 
 `prisena-core::application_settings::NativeSettings` owns the strict JSON document
 in the application-config directory. Its envelope is `prisena.application-settings`
-with `schemaVersion: 6`, monotonic `documentRevision`, `connections`,
+with `schemaVersion: 7`, monotonic `documentRevision`, `connections`,
 `mountedRoots`, `connectionDeletionTombstones`, `credentialCleanupTombstones`
 and optional `appearance`, `queryEngine`, `openBudget`, `evidence`, `workerJobs`
 and `pluginDefaults` sections. Objects reject unknown fields, except
 `pluginDefaults`, a map keyed by format identity. Connection/Mount
 field grammars and tombstone referential constraints are specified in
 [S3 remote reading](S3_REMOTE_READING.md#durable-connection-and-mount-records)
-and [HDFS Connections](HDFS_CONNECTIONS.md#configuration-and-durable-identity).
+and [HDFS Connections](HDFS_CONNECTIONS.md#configuration-and-durable-identity)
+and [SFTP Connections](SFTP_CONNECTIONS.md#configuration-and-durable-identity).
 The common Connection IDs/Revisions/Binding and Mount IDs stay outside the
 protocol-specific `access`/`root` config. A Mount must use its Connection's protocol.
+An SFTP Connection's optional `hostKeyTrust` must name its own endpoint; it
+changes only through the native confirmation's OCC mutation (Connection
+Revision, current epoch and endpoint unchanged, epoch + 1), and an access edit
+to another host or port drops it.
 
 The document has an 8 MiB serialized bound, at most 256 Connections, 32 Mounts per
 Connection, 1024 total Mounts and 256 combined tombstones. Native storage owns:
@@ -362,7 +372,7 @@ Connection, 1024 total Mounts and 256 combined tombstones. Native storage owns:
   recovery-required and commit-indeterminate states.
 
 Two absent mirrors mean first run. A readable supported older schema is migrated
-in memory; V6 is written at the next durable mutation, not automatically on read.
+in memory; V7 is written at the next durable mutation, not automatically on read.
 Recovery preserves the selected revision, verifies that the primary identity has
 not changed, quarantines an unreadable primary and restores the verified backup.
 An indeterminate post-commit failure freezes later writes and remote authority
@@ -374,19 +384,21 @@ per-domain reset is one typed mutation. Explicit whole-document reset uses
 ConnectionAuthority's replacement/revocation/tombstone workflow, not deletion of
 files or uncoordinated credential destruction.
 
-## Migration and portable V5 exchange
+## Migration and portable V6 exchange
 
 | Read schema | Current migration behavior |
 | --- | --- |
-| Local V1 | Validate its strict registry-only shape, add preference sections through V2 and Worker Job fields through V3, retain the existing legacy-credential retirement and wrap S3 records into V6. |
+| Local V1 | Validate its strict registry-only shape, add preference sections through V2 and Worker Job fields through V3, retain the existing legacy-credential retirement and wrap S3 records into V7. |
 | Local V2/V3 | Preserve non-secret configuration and preferences; convert retired credential sources through the vault migration. |
-| Local V4 | Preserve vault/anonymous records, IDs, Bindings, preferences and cleanup obligations while wrapping S3 access/roots into V6. The explicit legacy debug-V4 shape retains its legacy-credential path and plugin default. |
-| Local V5 | Wrap the strict flat S3 records into V6; preserve every ID, existing Binding, preference section and tombstone. Do not rerun credential retirement. |
-| Local V6 | Read the current strict protocol-qualified shape. |
+| Local V4 | Preserve vault/anonymous records, IDs, Bindings, preferences and cleanup obligations while wrapping S3 access/roots into V7. The explicit legacy debug-V4 shape retains its legacy-credential path and plugin default. |
+| Local V5 | Wrap the strict flat S3 records into V7; preserve every ID, existing Binding, preference section and tombstone. Do not rerun credential retirement. |
+| Local V6 | Lossless: V6 is V7's shape without SFTP variants or trust records. A V6 mirror carrying either was written by no released build and is preserved as damaged, never read. |
+| Local V7 | Read the current strict protocol-qualified shape. |
 | Future/invalid local schema | Preserve bytes and report unsupported/damaged state. Never reinterpret as an older document. |
-| Portable V1–V3 | Validate, retain the existing preference migration, and wrap S3 access/roots into portable V5. |
-| Portable V4 | Structurally wrap flat S3 access/roots into V5, preserving desired configuration and preferences. |
-| Portable V5 | Read current credential-free desired configuration; validate each Mount's protocol against its Connection. |
+| Portable V1–V3 | Validate, retain the existing preference migration, and wrap S3 access/roots into portable V6. |
+| Portable V4 | Structurally wrap flat S3 access/roots into V6, preserving desired configuration and preferences. |
+| Portable V5 | Lossless: V5 is V6's shape without SFTP; a V5 document carrying SFTP is invalid. |
+| Portable V6 | Read current credential-free desired configuration; validate each Mount's protocol against its Connection. |
 
 The pre-vault legacy Keychain/environment/profile Connections retain their non-secret settings
 but receive new missing vault Bindings and require credential re-entry. Anonymous
@@ -395,12 +407,14 @@ old cleanup/deletion obligations. Migration never reads, transfers or deletes
 actual Keychain items or external AWS files. This is deliberately not a
 byte-for-byte credential-record migration. [Credential Vault](CREDENTIAL_VAULT.md)
 owns the replacement backend and its independent protection/recovery behavior.
-The new structural V5-to-V6 migration leaves valid local vault Bindings intact.
+The structural V5-to-V6 and V6-to-V7 migrations leave valid local vault Bindings intact.
 
-Portable export uses `prisena.portable-connection-settings`, `schemaVersion: 5`.
+Portable export uses `prisena.portable-connection-settings`, `schemaVersion: 6`.
 It includes non-secret desired Connection/Mount configuration and preference
 sections, but excludes local IDs/Revisions, credential sources/Bindings,
-tombstones and every secret/runtime identity. Import is an atomic desired-state
+tombstones, SFTP host-key trust records and every secret/runtime identity; a
+portable document has no trust field, so another Mac confirms each SFTP host
+key again (recommended default). Import is an atomic desired-state
 replacement with expected document revision. It mints fresh Connection, Revision,
 Binding and Mount IDs, gives imported Connections missing vault-static Bindings,
 and requires explicit credential binding before remote use. Removed Connections
@@ -493,8 +507,8 @@ single-window broadcast is not native persistence or cross-Window evidence.
 ## Validation, acceptance and rollback
 
 Required automated coverage includes strict current/legacy/future documents,
-real V1 migration, legacy credential retirement, V4/V5→V6 preservation, portable
-V1–V5 exchange, protocol/root coherence, default/reset rules, OCC conflicts, mirror failure/recovery,
+real V1 migration, legacy credential retirement, V4/V5/V6→V7 preservation, portable
+V1–V6 exchange, SFTP field bounds and trust-record OCC, protocol/root coherence, default/reset rules, OCC conflicts, mirror failure/recovery,
 Connection/Mount/tombstone limits, every Worker setting boundary and cross-field
 constraint, a saved Run Evidence pair the current constraint refuses,
 per-producer acknowledgements and drain-down, frozen Job/call/Run

@@ -275,6 +275,69 @@ Record failures and service/profile limitations separately from completed
 checks. D8 values remain “提议值，待 owner 复核”; owner native B20 and S3 service
 qualification remain pending until this workflow is actually executed.
 
+## SFTP Connections WP10b — owner smoke pending
+
+This is a checklist, **not native acceptance**. Rust tests cover the settings
+migrations, PSSH envelope, trust transitions and application browsing over the
+WP10a scripted transport and a fake vault; Bun tests cover the form, trust
+panel and check presentation; the Browser Mock preview (`?storageBrowser=mock`)
+renders them without native sheets, vault or SSH. None of these qualifies the
+App/Worker pair, a real server or the native sheets. Record the exact commit,
+macOS version, build selection and pair identity. Run a fresh process with
+`PRISENA_STORAGE_BROWSER=1 bun run dev` and no `PRISENA_STORAGE_BROWSER_LEGACY`.
+
+Use a disposable OpenSSH server you control (for example the WP10a container
+harness under `spikes/storage-browser-sftp/`), a disposable account with a
+synthetic Ed25519 key (one passphrase-protected copy) and a synthetic password,
+and an isolated master-password vault. Read the server's host-key fingerprint
+out of band (`ssh-keygen -lf` on its public host key) before starting. Never
+publish keys, passwords or vault files in evidence.
+
+1. **Legacy path.** Without the opt-in variable, confirm Connections offers no
+   SFTP protocol, a saved SFTP Connection (from an opt-in run) is shown
+   read-only with the opt-in notice, and Check, trust and Open are unavailable.
+2. **Credential import.** With the opt-in, create an SFTP Connection with the
+   private-key method. The native sheet names `user@host:port`; choose the
+   protected key, enter a wrong passphrase (expect `sftpPassphraseIncorrect`,
+   nothing saved), then the right one. Repeat with an RSA key, a symlink, a
+   file over 16 KiB and a file modified while selected (expect the fixed safe
+   messages). Edit Access to the password method and enter the password in its
+   sheet. Confirm the WebView never shows a path, key text or secret field and
+   that Check Connection reports local construction only.
+3. **First contact (B14).** Add a Mount and choose Check Path. Expect a refused
+   result at the host key, the trust panel showing host:port, algorithm and the
+   `SHA256:` fingerprint, and the server log showing no authentication attempt.
+   Compare the fingerprint, choose **Verify fingerprint…**, verify the native
+   sheet's facts, press Return (cancels; nothing trusted), then confirm with
+   the button. Check Path again: directory with the LSTAT proof and limits.
+4. **Browse.** Open the Mount; the Explorer shows **SFTP**, the summary says each
+   refresh signs in again and same-name replacements are not detected. Expand
+   folders, page a large directory, change names on the server and watch the
+   budgeted refresh (no faster than the proposed 60 s visible cadence; count
+   logins in the server log, at most four per minute per Binding with one left
+   for explicit work). Opening a file must be refused.
+5. **Changed key (B14).** Replace the server's host key. The next refresh or
+   gesture must stop without authenticating, the panel must show the trusted
+   and presented fingerprints side by side, and further gestures, refreshes and
+   time passing must not reconnect. Dismiss once (the next gesture connects,
+   stops again), then **Compare and replace…** in the native sheet; the Root
+   shows configuration changed and reconnects only on the next gesture.
+   Present an OpenSSH host certificate and confirm it can only be dismissed.
+6. **Vault lock.** While browsing, lock the vault: the next SFTP operation,
+   including an explicit gesture, pauses as credential unavailable with rows
+   kept and no sheet; unlock and confirm work resumes without a new gesture.
+7. **Disconnect recovery.** Stop the server or drop its port: expect an
+   endpoint-unavailable pause with rows kept and no retry sooner than the
+   floor; restore it and confirm recovery without a gesture.
+8. **Presentation.** Check the Connections form, trust panel and check result
+   and the Explorer in system, light and dark appearance, in the 400×270
+   minimum window, and by keyboard only (visible focus, labels, Return/Escape
+   in the native sheets, VoiceOver names for the trust facts).
+
+Record failures and server limitations separately. D8 values remain
+“提议值，待 owner 复核”; native SFTP acceptance remains pending until this
+workflow is actually executed.
+
 ## Delta/Iceberg ordinary local read-only verification — f985
 
 The [scoped native record](research/delta-iceberg-local-read-only-native-verification-20261027.md) completes the finite ordinary

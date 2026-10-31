@@ -2414,9 +2414,49 @@ performance acceptance remain unverified here.
 
 ### SFTP
 
-The current RootSource has no SFTP path, and nothing calls the WP10a Driver
-(`workspace_browser/driver/sftp/`, crate-private); WP10b owns the Connection
-variant, vault envelope, host-key trust record, UI and integration. D6 route B
+WP10b ([ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md),
+[SFTP Connections](SFTP_CONNECTIONS.md)) wires the crate-private Driver on the
+opt-in path only (`PRISENA_STORAGE_BROWSER=1`); native acceptance is pending.
+The legacy path has no SFTP RootSource: SFTP mutations, Check, trust commands
+and mounts refuse there as `unsupportedConnectionProtocol`.
+
+- **Root.** `open_mounted_root` binds `RootSource::BrowserRemote` (summary kind
+  `remoteDirectory`, transport `sshPinnedHostKey`): registry facts only, no
+  client, lease or secret. `BrowserRootSource::Sftp` carries recognition
+  declarations; the legacy listing, recognition and Open paths refuse it.
+- **Source.** `application/sftp_source.rs` installs one `StorageBrowser` over
+  `SftpDriver<ApplicationSftpSource, RusshTransport>` per Root
+  (`FreshPerOperation`, `BudgetedWhileActivated`). `ApplicationSftpSource`
+  implements `SftpBindingSource`: `acquire` first runs the MountCheck (live
+  Revision, Mount scope and trust epoch; a change fences the Root into
+  Rebinding), then `BrowserMountAccess::acquire_sftp`, which reserves under the
+  registry lock (`begin_sftp_acquisition`: exact Connection, Revision, Binding,
+  epoch, and no current unresolved observation) and reads the PSSH envelope
+  outside it, never prompting. `report_host_key` records natively in
+  `sftp_host_key::SftpHostKeyObservations` (bounded, unpersisted, opaque
+  references); its change hint emits the registry-changed event without
+  blocking. The registry listener passes each Connection's trust epoch to
+  `registry_configuration`; a new epoch is a configuration change (D4).
+- **Budget.** `policy::sftp` holds D8 proposals: calibration floors (visible
+  60 s, expanded 300 s, other 600 s), recovery backoff floored at the same
+  interval (`Lease::recovery_interval`), a one-login foreground reserve and the
+  Mounted Root Check's 20 s / one-batch cap. `Scheduler::admit_sftp_operation`
+  debits only the request rate at launch, refusing a non-gesture launch that
+  would take the reserved login; the Driver's Authenticate dispatch debits the
+  Binding's four-per-minute login budget once per connection.
+- **Check.** `check_sftp_mounted_root` runs one Driver operation through the
+  core's `Launch`, `Authority`, reservation and `Reaper` outside any Window:
+  a `PathResolvable` LSTAT of the mount path in its parent, or one
+  OPENDIR/READDIR batch for `/`. An LSTAT/OPENDIR refusal STATUS
+  (UnknownCause/PermissionDenied) is `indeterminate`; connection-phase
+  failures and a refused admission are `refused`.
+- **Commands.** `confirm_sftp_host_key` (native sheet, frozen facts, OCC
+  commit with epoch + 1), `clear_sftp_host_key_observation` (no trust; fences
+  the Connection's Roots), `check_sftp_mounted_root`; SFTP mutations reuse
+  `apply_connection_mutation` with the native SFTP credential sheet. Browser
+  Open refuses SFTP rows; recognition uses declaration hints only.
+
+Driver behavior, unchanged from WP10a: D6 route B
 ([ADR-0237](decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)):
 russh 0.65.0 with only `ring` (defaults, `rsa`, compression and aws-lc off)
 carries Prisena's bounded SFTP v3 browse codec (INIT, OPENDIR, READDIR, CLOSE,

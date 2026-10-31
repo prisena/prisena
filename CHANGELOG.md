@@ -6,6 +6,25 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add SFTP Connections on the opt-in Storage Browser path (WP10b, ADR-0240,
+  owner D6): local settings V7 / portable V6 with an `sftp` access and Mount
+  variant; owner-Window native sheets for a password or an OpenSSH key
+  (bounded no-follow read, optional passphrase, Driver admission and trial
+  decryption before the vault) stored as a distinct PSSH v1 envelope; a
+  local-only host-key trust record with a trust epoch; native opaque
+  observations of first contact, changed keys and certificates, confirmed only
+  in a native sheet that defaults to cancel (certificates never); a strict stop
+  while an observation is unresolved; trust-epoch rebinding (D4); per-operation
+  vault acquisition (a locked vault pauses new SFTP operations, gestures
+  included); the SFTP Mounted Root Check (LSTAT in the parent, or one
+  OPENDIR/READDIR batch for `/`, at most server-reported); the Connections
+  form, trust panel and check result; the Explorer's SFTP label and summary
+  disclosures. D8 proposals pending owner review: SFTP calibration floors
+  60/300/600 s, recovery floored at the same interval, one-login foreground
+  reserve, a 20 s / one-batch check cap, 256 observations, a 64 B key-file
+  minimum. The legacy default preserves saved SFTP settings and refuses SFTP
+  actions; SFTP Open/Preview/SQL (WP12) and native acceptance remain pending.
+
 - Enable bounded Local auto calibration only on the opt-in Storage Browser
   path: lazy FSEvents startup beside the first scan, a paid single-slot handoff,
   observed-interest routing, RootChanged refusal, wake/gap invalidation and

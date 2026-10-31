@@ -635,6 +635,56 @@ The container harness is protocol-library evidence for vsftpd, Pure-FTPd and
 ProFTPD only. Native acceptance, the trust UI and its change notices are WP11b
 release gates.
 
+## SFTP host-key trust and credential boundary (ADR-0240)
+
+[ADR-0240](docs/decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md)
+implements the owner's D6 decision on the opt-in Storage Browser path only
+(`PRISENA_STORAGE_BROWSER=1`); the default path refuses every SFTP action.
+Native acceptance is pending: everything below is source behavior with
+in-crate tests over fakes ([SFTP Connections](docs/SFTP_CONNECTIONS.md)).
+
+- Threats it addresses: an on-path party presenting its own host key to
+  harvest a password or a key signature; a renderer (or injected script)
+  supplying a fingerprint, key, endpoint or secret; retries, refreshes or
+  background calibration silently passing a changed key; a stale confirmation
+  sheet trusting a key that no longer belongs to the Connection; secrets
+  outliving their operation; a hostile key file (symlink swap, growth, RSA or
+  an unbounded key derivation).
+- Secrets enter only through owner-Window native sheets: a secure password
+  field, or a native file picker with one bounded no-follow read of a regular
+  file whose metadata stays unchanged, plus an optional passphrase sheet. The
+  Driver's admission (Ed25519/ECDSA only, bounded bcrypt-pbkdf, trial
+  decryption) runs before the vault. The PSSH envelope is distinct from PSKC
+  and PSHK. No ssh-agent, `~/.ssh/config`, default key, Keychain item or
+  environment variable is read. No secret, key path, key text, passphrase,
+  provider handle or native cursor enters a WebView type, log or error text.
+- The server's key is compared with the Connection's pinned SHA-256 key
+  before authentication. First contact, a changed key and certificates stop
+  with nothing sent and become native observations under opaque random
+  references. While one is unresolved, acquisition refuses before connecting.
+  The WebView can only name a reference; the native sheet shows frozen native
+  facts (for a change, the trusted and the presented key), defaults to cancel,
+  and the commit rechecks the document revision, observation, Connection
+  Revision, endpoint and trust epoch. A certificate is never confirmable; no
+  key is ever re-trusted automatically. A new trust epoch rebinds Roots (D4).
+- Each finite operation acquires its material from the original Binding, and
+  nothing is kept for a Mount's lifetime; a locked vault refuses later SFTP
+  operations while issued material finishes its operation. Each connection's
+  login debits the Binding's four-per-minute budget once (account-lockout
+  protection); background work leaves one login of each interval for
+  explicit work.
+- Trust records are local, non-secret settings; portable export never carries
+  them, so another Mac re-verifies. Observations are memory-only.
+
+Known limits: the trust record pins one key per endpoint, with no CA,
+known_hosts import or key rotation announcement; a first-contact confirmation
+is only as good as the user's out-of-band fingerprint comparison; SFTP v3
+has no object identity, so same-name replacement is undetectable and a
+client-side LSTAT cannot prove intermediate directories are not replaced;
+listings are at most server-reported; secret copies inside russh, ring or
+the kernel are not erased on demand; `ssh-key 0.7.0-rc.11` is a prerelease
+(ADR-0237). Native interaction, vault and trust acceptance are release gates.
+
 ## Existing controls
 
 Native pickers, canonicalization, bounded Workspace discovery, read-only SQL,
