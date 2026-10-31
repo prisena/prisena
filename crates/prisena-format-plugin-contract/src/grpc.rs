@@ -586,8 +586,7 @@ mod tests {
                     content_sha256: vec![0xff; 32],
                     server_modified_unix_seconds: Some(i64::MIN),
                     server_modified_nanoseconds: u32::MAX,
-                    server_modified_precision: wire::CapturedCopyTimePrecision::Nanoseconds
-                        as i32,
+                    server_modified_precision: wire::CapturedCopyTimePrecision::Nanoseconds as i32,
                     capture_started_unix_millis: Some(u64::MAX),
                     capture_completed_unix_millis: Some(u64::MAX),
                     checks: vec![

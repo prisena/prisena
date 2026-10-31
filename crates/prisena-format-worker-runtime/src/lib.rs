@@ -52,6 +52,10 @@ pub use local_tree::{
 };
 pub use native::{NativeWorkerProcessConfig, NativeWorkerProcessError, run_native_worker_process};
 pub use payload::AdapterPayload;
+pub use prisena_format_plugin_contract::captured_copy::{
+    CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyModifiedTime, CapturedCopyProtocol,
+    CapturedCopyProvenance, CapturedCopyTimePrecision,
+};
 pub use prisena_format_plugin_contract::worker_diagnostics::Stage as DiagnosticStage;
 pub use sandbox::{Confinement, confine_process, scratch_directory};
 pub use source::{

@@ -296,18 +296,17 @@ impl CapturedCopyProvenance {
             Ok(wire::CapturedCopyProtocol::Ftps) => CapturedCopyProtocol::Ftps,
             _ => return Err(Error::Protocol),
         };
-        let precision = match wire::CapturedCopyTimePrecision::try_from(
-            wire.server_modified_precision,
-        ) {
-            Ok(wire::CapturedCopyTimePrecision::Seconds) => CapturedCopyTimePrecision::Seconds,
-            Ok(wire::CapturedCopyTimePrecision::Milliseconds) => {
-                CapturedCopyTimePrecision::Milliseconds
-            }
-            Ok(wire::CapturedCopyTimePrecision::Nanoseconds) => {
-                CapturedCopyTimePrecision::Nanoseconds
-            }
-            _ => return Err(Error::ServerModified),
-        };
+        let precision =
+            match wire::CapturedCopyTimePrecision::try_from(wire.server_modified_precision) {
+                Ok(wire::CapturedCopyTimePrecision::Seconds) => CapturedCopyTimePrecision::Seconds,
+                Ok(wire::CapturedCopyTimePrecision::Milliseconds) => {
+                    CapturedCopyTimePrecision::Milliseconds
+                }
+                Ok(wire::CapturedCopyTimePrecision::Nanoseconds) => {
+                    CapturedCopyTimePrecision::Nanoseconds
+                }
+                _ => return Err(Error::ServerModified),
+            };
         let length_basis = match wire::CapturedCopyLengthBasis::try_from(wire.length_basis) {
             Ok(wire::CapturedCopyLengthBasis::Exact) => CapturedCopyLengthBasis::Exact,
             Ok(wire::CapturedCopyLengthBasis::StreamEnd) => CapturedCopyLengthBasis::StreamEnd,
@@ -402,7 +401,10 @@ fn valid_endpoint_display(value: &str) -> bool {
         && (1..=5).contains(&port.len())
         && port.bytes().all(|byte| byte.is_ascii_digit())
         && port.parse::<u32>().is_ok_and(|port| port <= 65_535);
-    let host = match host.strip_prefix('[').and_then(|host| host.strip_suffix(']')) {
+    let host = match host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+    {
         Some(literal) => literal.parse::<Ipv6Addr>().is_ok(),
         None => {
             !host.is_empty()
@@ -607,7 +609,11 @@ mod tests {
         use CapturedCopyTimePrecision::{Milliseconds, Nanoseconds, Seconds};
         for accepted in [
             modified(MIN_CAPTURED_COPY_MODIFIED_UNIX_SECONDS, 0, Seconds),
-            modified(MAX_CAPTURED_COPY_MODIFIED_UNIX_SECONDS, 999_000_000, Milliseconds),
+            modified(
+                MAX_CAPTURED_COPY_MODIFIED_UNIX_SECONDS,
+                999_000_000,
+                Milliseconds,
+            ),
             modified(0, 999_999_999, Nanoseconds),
         ] {
             assert_eq!(accepted.validate(), Ok(()));
@@ -660,14 +666,16 @@ mod tests {
             SizeAndModifiedTimeUnchanged, UniqueFactUnchanged,
         };
         use CapturedCopyProvenanceError as Error;
-        let sftp_with = |checks: Vec<CapturedCopyCheck>| CapturedCopyProvenance {
-            checks,
-            ..sftp()
-        };
+        let sftp_with =
+            |checks: Vec<CapturedCopyCheck>| CapturedCopyProvenance { checks, ..sftp() };
         for refused in [
             Vec::new(),
             vec![SizeAndModifiedTimeUnchanged, OpenHandleAgreed],
-            vec![OpenHandleAgreed, SizeAndModifiedTimeUnchanged, EndOfFileAtSize],
+            vec![
+                OpenHandleAgreed,
+                SizeAndModifiedTimeUnchanged,
+                EndOfFileAtSize,
+            ],
             vec![
                 SizeAndModifiedTimeUnchanged,
                 OpenHandleAgreed,
@@ -683,10 +691,8 @@ mod tests {
         ] {
             assert_eq!(sftp_with(refused).validate(), Err(Error::Checks));
         }
-        let ftps_with = |checks: Vec<CapturedCopyCheck>| CapturedCopyProvenance {
-            checks,
-            ..ftps()
-        };
+        let ftps_with =
+            |checks: Vec<CapturedCopyCheck>| CapturedCopyProvenance { checks, ..ftps() };
         assert_eq!(
             ftps_with(vec![SizeAndModifiedTimeUnchanged, AuthenticatedStreamEnd]).validate(),
             Ok(())
@@ -736,8 +742,14 @@ mod tests {
             |wire| wire.server_modified_unix_seconds = None,
             Error::ServerModified,
         );
-        refused(|wire| wire.server_modified_precision = 0, Error::ServerModified);
-        refused(|wire| wire.capture_started_unix_millis = None, Error::CaptureTime);
+        refused(
+            |wire| wire.server_modified_precision = 0,
+            Error::ServerModified,
+        );
+        refused(
+            |wire| wire.capture_started_unix_millis = None,
+            Error::CaptureTime,
+        );
         refused(
             |wire| wire.capture_completed_unix_millis = None,
             Error::CaptureTime,
