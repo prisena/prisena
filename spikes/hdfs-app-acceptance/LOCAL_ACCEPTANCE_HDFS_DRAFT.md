@@ -160,7 +160,7 @@ explicit action, no fallback, and bounded KDC/NameNode counts in `diff`.
 | --- | --- | --- |
 | `ctl nn-protection integrity` (restore `privacy`) | protection: no auth-conf offered | `kdc` issues AS/TGS normally; `rpc` shows the connection but no `auth-conf` QoP |
 | `ctl kdc-no-enctype20 alice` (restore `kdc-restore`) | enctype policy: 20 required | `kdc-offer alice` prints `[]`; the KDC answers PREAUTH_REQUIRED with no usable enctype, not ETYPE_NOSUPP; no request lists another enctype |
-| Connection SPN `nn/wrong.test@PRISENA.TEST` (no switch) | wrong service principal | TGS_REQ ends S_PRINCIPAL_UNKNOWN; no second SPN is tried |
+| Connection SPN `nn/wrong.test@PRISENA.TEST` (no switch) | wrong service principal | TGS_REQ logged `LOOKING_UP_SERVER` (S_PRINCIPAL_UNKNOWN); no second SPN is tried |
 | `ctl kvno-rotate alice` (restore `kdc-restore`) | authentication; pauses automatic work | exactly one PREAUTH_FAILED per explicit attempt |
 | `ctl kdc stop` (restore `kdc start`) | KDC unavailable; backoff | no `external` NameNode connection |
 | `ctl ticket-lifetime alice 60` (optional; restore `kdc-restore`) | Generation expiry → Partial (B-HD12) | TGT and service ticket end after 60 s |

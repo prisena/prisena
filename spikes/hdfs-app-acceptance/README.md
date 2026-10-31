@@ -26,6 +26,12 @@ Both use only the cached image `prisena-hdfs-proof:20261026-k761`
 Ubuntu 24.04, Hadoop 3.5.0, Temurin 17.0.18+8, MIT krb5kdc 1.20.1); `--pull
 never` is always passed. No Cargo build is involved.
 
+`up --profile read --publish-stock-dn` also publishes the stock DataNode
+transfer port `127.0.0.1:19866`. Use it only for the Reader isolation probe
+(B-HD33): with the advertised endpoint actually reachable from the Mac, a
+refused connection shows the Reader's confinement rather than an unpublished
+port.
+
 The `read` profile rebuilds the controlled DataNode inside the container with
 the image's own `javac`/`jar`, from the reviewed sources of
 [`spikes/hdfs-jdk-metadata`](../hdfs-jdk-metadata/README.md) and
@@ -53,9 +59,10 @@ key, kvno 1, and require pre-authentication.
 | `dn/fixture.test@PRISENA.TEST` | DataNode service (stock and GSS listeners) | never |
 | `HTTP/fixture.test@PRISENA.TEST` | SPNEGO for the unpublished secure HTTPS endpoints Hadoop requires | never |
 
-The HTTP principal is the one addition to the card's four: a Kerberos NameNode
-and DataNode refuse to start their (unpublished, container-loopback) HTTPS
-servers without a SPNEGO principal and keytab.
+The HTTP principal is the one addition to the card's four. A Kerberos
+NameNode refuses to start its HTTPS server without a SPNEGO principal and
+keytab (the dual-listener normal cohort's case C), and the DataNode's HTTPS
+server uses the same pair; both servers stay on container loopback.
 
 The application Connection uses exactly these non-secret values, which `up`
 and `status` also print:
@@ -105,13 +112,15 @@ it.
 
 ```sh
 A=spikes/hdfs-app-acceptance/acceptance.py
-python3 -I -B $A up --profile browse        # or: --profile read; optional --ls-limit N
+python3 -I -B $A up --profile browse        # or: --profile read [--publish-stock-dn]; optional --ls-limit N
 python3 -I -B $A verify                     # reachability, clock skew, seed, services
 python3 -I -B $A status                     # services, listeners, switches, settings
+python3 -I -B $A kdc-offer alice            # enctypes the KDC offers alice (credential-free)
 python3 -I -B $A observe mark before        # before an app action
 python3 -I -B $A observe diff before        # what happened since (or: diff before after)
 python3 -I -B $A ctl ls-limit 1000          # server-side switches, below
 python3 -I -B $A mutate dir-to-file         # namespace transitions, below
+python3 -I -B $A selftest                   # every switch once, inside the container
 python3 -I -B $A down                       # remove container and private state
 ```
 
