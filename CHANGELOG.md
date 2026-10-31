@@ -35,6 +35,22 @@ interfaces are still experimental.
     (`up`, `check`, `rotate`, `status`, `down`) with its own names and port
     and a Docker preflight; the harness entrypoint can now run again on
     `docker start`, keeping its accounts and a rotated host key.
+- Record the HDFS track decisions as ADR-0245, adopted by the coordinator under
+  the owner's 2026-10-31 delegation (#912). Documentation only; nothing is
+  implemented or natively accepted, and no issue is edited by this change.
+  - D-H1 to D-H16 as recommended, with one change: `readerRange` enters the
+    plugin declaration schema with HD-14 as v12, not with WP12d's v11.
+  - Stage C splits into Host C1 and Reader C2; the Host role (Check and
+    browsing) activates after C1, the Reader role after C2. Open-ended gates
+    get finite criteria; the stopped 2026-10-27 validation stays stopped and
+    new in-process defensive tests provide the assurance.
+  - The owner-accepted ADR-0224, ADR-0230, ADR-0231, ADR-0232 and the #752
+    scope are unchanged.
+  - The HDFS research note is added under `docs/research/`; the execution plan
+    replaces the HDFS placeholder with HD-0 to HD-16 (WP-H2 = HD-1 to HD-6,
+    WP-H3 = HD-10 to HD-16); the HDFS implementation plan records the C1/C2
+    split and the per-role activation checklist.
+
 - Record the Storage Browser wave 4 designs that the coordinator decided under
   the owner's 2026-10-31 delegation (#912). Documentation only; nothing is
   implemented or natively accepted.

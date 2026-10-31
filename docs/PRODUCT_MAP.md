@@ -551,6 +551,17 @@ The following are not current product capabilities or accepted guarantees:
   no Open. Remote table Open, directory or table download copies and Catalog
   integration (Hive Metastore, Glue, Iceberg REST, Unity) are not adopted; a
   future Catalog needs its own record satisfying C1–C6.
+- HDFS Check, browsing and opening one Parquet file. Decided, not yet
+  implemented
+  ([ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md),
+  under the owner's 2026-10-31 delegation): Check and browsing run in the Host
+  on the opt-in path once the Host credential and protection gates (Stage C1)
+  hold; opening one Parquet file then goes through the per-Job Reader once its
+  gates (C2, Stage F) hold. On the legacy path, HDFS rows stay saved but
+  unavailable. Opening needs an operator-installed controlled Hadoop 3.5.0
+  DataNode cohort, whose restart and rolling upgrade are not qualified
+  ([#826](https://github.com/prisena/prisena/issues/826)). HDFS Preview and SQL
+  (Stages G and H) remain unscheduled.
 
 Cancellation and cross-Session/plugin concurrency are implemented. They remain
 bounded by per-plugin policy and cooperative dependency behavior; the default
