@@ -489,6 +489,11 @@ impl BrowserPolicy {
         // ~2.1 s Pure-FTPd / ~30 s ProFTPD / ~11 MB RSS. Adopted 45 s
         // wall and 32 MiB paid ownership headroom, not an RSS bound. 1M/500
         // gives 2000 batches; 4096 request/attempt caps are adopted headroom.
+        // WP-P measured that one Slice reaches fewer entries than 1M: an SFTP
+        // batch is one READDIR reply (100 names on OpenSSH), so 2000 batches
+        // stop at 200k (the 45 s wall at ~167k with +100 ms RTT), and 1M
+        // listings carry 155-211 MB, so 64 MiB stops FTPS at ~320k-430k
+        // (docs/research/storage-browser-performance-20261031.md, C7).
         let slice = SliceLimits {
             logical_requests: 4096,
             physical_attempts: 4096,

@@ -8,7 +8,29 @@
 - 数值来源：[ADR-0238 D8](../decisions/0238-revise-storage-browser-contract-v2.md)、`crates/prisena-core/src/workspace_browser/policy.rs`、[ARCHITECTURE](../ARCHITECTURE.md) 的 Storage Browser 各子节、[SFTP](../SFTP_CONNECTIONS.md) 与 [FTPS](../FTPS_CONNECTIONS.md) 连接指南。
 - 代码基线：main `893bc680`（WP11b 合并后）加本分支 `sb/wpp-performance`。
 
-<!-- WPP-SUMMARY -->
+## 摘要
+
+**测了什么**：Local 1k/100k/1M 与 S3（loopback 兼容端点）的新旧对照（首屏、Open 前识别、翻页、刷新、展开、内存、调用与请求数）；WP9 窗口刷新的请求缩放（核心层）；FSEvents 事件到核心发布的时延（含两种持续写入负载）；空闲 60 s 的 CPU 与唤醒；Local/S3 100k/1M 的可达范围与排序；SFTP 1M、FTPS 100k/1M 在 0/25/50/100 ms 注入 RTT 下的 Driver 遍历。
+
+**主要数字**（中位数或范围，详见各节）：
+
+| 项 | 旧路径 | 新路径 |
+| --- | --- | --- |
+| Local 首屏（1k/100k/1M） | 1.5–2.0 ms | 5.4–7.0 ms |
+| Local 翻页 / 展开 | 0.1 / 0.4–0.9 ms | 2.9–3.1 / 5.8–6.2 ms（展开在 6.1 修复后） |
+| Local 1M 内存（物理占用峰值） | 3.9 MB | 14 MB（100k 与 1M 相同） |
+| 识别首屏 50 行（Open 前） | 2–3 ms | Local 0.27–0.70 s、S3 10–69 ms（调整前 2.9–4.3 s） |
+| S3 首屏（唤醒修复后） | 121–157 ms | 123–158 ms |
+| WP9 每轮请求 | — | min(窗口数, 3)，与 1k/100k/1M 无关 |
+| FSEvents p95（目标 < 1 s） | 无实时更新 | 40 项 37 ms；200 次/秒改写 51 ms；4,000 项 163–239 ms；子目录 1,000 次/秒写入 2 次中 1 次冻结 |
+| 空闲 | 约 0 | 约 29 次唤醒/秒、0.2–2.2 s CPU/分钟 |
+| 可达范围（1M） | Local 5,000、S3 20,000 | Local 10,000、S3 全部（2,001 次 LIST，驻留恒为 20,000 行） |
+| SFTP 1M 全遍历（预读 4） | — | 3.6 / 80.2 / 141.0 / 269.1 s（0/25/50/100 ms），约 29 MB |
+| FTPS 1M 全遍历 | — | Pure-FTPd 2.1 / 3.1 / 4.2 / 7.4 s；ProFTPD 30.5–34.4 s（服务端限速）；约 12.6 MB |
+
+**缺陷与调整**：修复两个代码缺陷——Local 子目录首次展开停在 `ContinuationInvalid`（6.1）、运行器先唤醒后入队使泵退回 100 ms 兜底（6.2，S3 首屏偶发 +100 ms）；按测量调整两个 D8 值——`background_recognition` 16 → 256 次/秒（6.3）、`background_calibration` 32 → 512 次/秒（6.4，同时修复 Local 实时视图冻结）。另有七张卡片 C1–C7（6.5）。
+
+**对切换的判断**（第 12 节）：性能本身不再阻断切换；切换前须处理或明确接受 C1（超过扫描上限的 Local 目录刷新被拒）、C6（高频写入下实时视图冻结）、C4（空闲能耗）与 C2（S3 兼容端点页内顺序）。WebView 渲染与原生验收不在本文范围内。
 
 ## 1. 环境
 
@@ -29,7 +51,8 @@
 | 2（`runs/`，00:57–01:18） | 识别调整后 S3/Local 对照、可达范围（失败后重测）、S3 核心层、空闲 | 5–84 | 其他 Agent 大量构建，01:01 时 1 分钟负载 83.9；本文只采用其中与负载无关的计数（请求数、可达量、空闲进程自身的 CPU 与唤醒）和 S3 空闲 |
 | 3（`runs3/`，01:21–01:40） | 唤醒修复后 S3/Local 对照、可达范围、Local 空闲（含/不含识别） | 3.2–10.9 | 主要数据 |
 | FSEvents（`runs-fsevents3/`，06:12–06:20） | 校准速率调整后的全部场景 2 次 | 2.3–3.6 | 结束时 fseventsd 因写入负载约 2 个核心 |
-| SFTP（`sftp-rtt/`） | 1M、预读 4/8、0/25/50/100 ms | 见该目录 `load-*.txt` | 时延由注入的 RTT 主导 |
+| SFTP（`sftp-rtt/`，06:22–06:35） | 1M、预读 4/8、0/25/50/100 ms | 2.0–7.6 | 时延由注入的 RTT 主导 |
+| FTPS（`ftp-rtt/`，06:36–06:40） | 100k/1M、Pure-FTPd/ProFTPD、0/25/50/100 ms | 4.6–5.5 | 时延由 RTT 与服务端主导 |
 
 测量期间没有其他 Agent 在本 worktree 构建；`pgrep -x cargo/rustc` 记录了其他 worktree 的构建进程数。
 
@@ -87,7 +110,7 @@
 | S3 核心层可达量与缩放 | `runs/s3-core-*.log`（`WPP_S3_CORE_*` 行） |
 | SFTP/FTPS | `sftp-rtt/`、`ftp-rtt/` |
 
-复现命令见第 10 节。
+复现命令见第 13 节。
 
 ## 4. 结果：Local
 
@@ -174,9 +197,7 @@
 | 100,000 | 122–140 | 124–139 | 42–69 | 9.8–17.3 | 2.01 |
 | 1,000,000 | 121–124 | 123–127 | 54–57 | 9.8–26.6 | 2.02 |
 
-新路径 S3 首屏与旧路径持平（9/9 次不再出现 +100 ms 的峰），识别在前向预取期间也降到 42–57 ms：此前每次识别交接都可能等一个兜底周期。
-
-<!-- WPP-S3-MORE -->
+新路径 S3 首屏与旧路径持平（9/9 次不再出现 +100 ms 的峰），识别在前向预取期间也降到 42–69 ms：此前每次识别交接都可能等一个兜底周期。
 
 ## 6. 发现的缺陷、修复与卡片
 
@@ -218,8 +239,7 @@
 | **C4** 空闲成本 | P1（能耗） | 见 7.2：空闲 60 s 内 Local 1k 目录 2.2 s CPU/分钟、约 29 次中断唤醒/秒、12.8 万次目录打开/分钟；S3 仅泵本身 0.2 s CPU/分钟、约 29 次唤醒/秒；旧路径约 0 | `application.rs` `start()` 的 100 ms 兜底计时器（每回合还 spawn 一次 `recognize_next`）；`browser.rs` `schedule_next` 对已跟踪的 Local 视图仍按 5/15/60 s 校准；`projection.rs` 重新观察同一行时新建 `BrowserEntry` 且 `recognition: Unknown`，每次校准都触发重新识别（Explorer 的格式标记会闪烁） | (a) 核心给出最近的截止时间，泵睡到那时（或无工作时退避到 ≥1 s）；(b) FSEvents 正在跟踪时 Local 校准改为慢速兜底（建议 60/300/600 s，轮询模式保留 5/15/60 s），需代码区分跟踪状态；(c) 原生项未变（身份、大小、mtime、类型相同）时保留识别结果，需对 EntryWitness 键语义作裁决 |
 | **C5** S3 显式刷新与预取的请求量 | P2 | 大前缀首屏后预取 10 个额外 500 项页；显式刷新从头重列 5,500 项（11 次 LIST），旧路径刷新 1 次 50 键 LIST。一个对照场景新路径 22 次请求、旧路径 14 次 | `browser.rs` `observe` 对显式刷新排 `InitialEnumeration`（`deferred_refresh` 对 S3 显式刷新也是如此）；首个 Slice 被 S3 Driver 按整片预付（`driver/s3/mod.rs` 的 `reservation`，`retained_bytes` 32 MiB）收窄到 11 页 = 5,500 项，runner 不等 UI 推进就取完这 11 页 | 显式刷新只重列可见窗口（与 WP9 窗口校准同一机制），前向 Pass 在用户推进时再续；预取页数作为 D8 值（建议 2 页） |
 | **C6** 无进展规则误伤脏重扫与速率拒绝 | P1（稳健性） | 6.4 的冻结根因：中断的脏重扫（`pass_progress <= progress_peak`）与速率拒绝（`Limit(Requests)`）都被计为无进展，`restart_attempts` 为 1 即 `ProgressLimited`，之后没有任何自动恢复；超过上限的大目录同样落入 `coverageLimited` 后不再校准（C1）。512 次/秒只消除了常见名字长度下的触发条件 | `reconcile.rs` `finished_slice`、`can_restart`；`policy.rs` `restart_attempts: 1` | 已完成过一次完整遍历的目录，其脏重扫不参与无进展计数，或以新的峰值重新计；速率拒绝按 `rate_interval` 退避重试，不改变 progress |
-
-<!-- WPP-CARDS -->
+| **C7** SFTP/FTPS 一个 Slice 的实际可达量低于 D8 推导 | P3（WP13 输入） | `policy.rs` 的注释按“1M/500 = 2,000 批”推导一个 Slice 可覆盖 100 万项。实测 SFTP 一批是一个 READDIR 回复（OpenSSH 每次 100 个名字，1M 为 10,001 批），2,000 批在 20 万项处截断，+100 ms RTT 时 45 s 墙钟在约 16.7 万项处先到；1M 列举的源字节 SFTP 154.5 MB、FTPS 155 MB（Pure-FTPd）/211 MB（ProFTPD），64 MiB 在约 43 万 / 32 万项处截断（第 9 节） | `policy.rs` 通用 `SliceLimits`（`batches: 2000`、`source_bytes: 64 MiB`）；`driver/sftp/operation.rs` 的批不跨 READDIR 回复 | 若要求一个 Slice 覆盖 1M：SFTP 把相邻回复合并成最多 500 项一批（或批数 ≥ 10,001、请求 ≥ 10,007），源字节 ≥ 256 MiB；否则把“一个 Slice 约 20 万（SFTP）/ 32–43 万（FTPS）项”记为实际上界。宜与 WP13 的有界索引一并裁决 |
 
 ## 7. 结果：FSEvents 与空闲
 
@@ -246,8 +266,6 @@
 - **超过扫描上限**：20,000 项目录里新建的文件不出现，视图也不进入已跟踪状态（`coverageLimited`）；旧路径根本没有实时更新，所以不是倒退，但应在 UI 中说明（与 C1 相关）。
 - WebView 渲染不在其中（2.8）：上表止于 Host 内 sink 应用事件；一次 50 行窗口的 Patch 约 1–3 KB JSON。
 
-
-
 ### 7.2 空闲校准的 CPU 与唤醒（60 s 空闲窗口，release）
 
 | 队列 | CPU（ms/分钟） | 中断唤醒/s | 上下文切换/s | 空闲期间的本地调用 | S3 请求 |
@@ -267,8 +285,6 @@
 - **驻留越多空转越贵**：1M 目录驻留 10,000 行时，即使没有任何 I/O，泵与核心每回合的工作也有 0.7–1.1 s CPU/分钟。
 - **超过上限的目录显示 paused**：1M 目录首个 Pass 到上限后，下一次自动校准被 `can_restart` 拒绝，视图状态变为 `paused`（`limit`，`awaitCapacityOrScopeChange`），即使用户什么也没做（与 C1 同源）。
 - 这些都归入卡片 C4（及 C1）；它们不影响功能正确性，但新路径在空闲时持续耗电，旧路径不会。
-
-<!-- WPP-IDLE-MORE -->
 
 ## 8. 大目录的可达范围与排序：新旧对照（WP13 输入）
 
@@ -303,13 +319,49 @@
 | Local | **不倒退**：可达范围 5,000 → 10,000；两者都不能到达末尾、都按 APFS 哈希序显示、都不排序。新路径对超出上限明确显示 `coverageLimited`，旧路径只给 `truncated`。缺陷：超过上限的目录里显式刷新被拒绝（卡片 C1） | 可达性不阻断切换；C1 须先修 |
 | S3 通用桶/兼容端点 | **可达性改善**：旧路径止于 20,000，新路径可逐窗口到达末尾；内存不随推进增长（驻留 20,000 行）。**顺序部分倒退**：兼容端点每个 500 项页内 CommonPrefixes 排在 Contents 之后（旧路径每页排序）；AWS 通用桶在核心里按字节序合并，不受影响（卡片 C2） | C2 是可见的顺序差异，建议切换前处理或明确接受 |
 | HDFS | 旧路径没有 HDFS 浏览；新路径按 HDFS 契约 5,000 项（未接入应用，未测） | 不涉及 |
-| SFTP/FTPS | 旧路径只读不可浏览；新路径见第 9 节 | 不涉及 Local/S3 的切换 |
-
-<!-- WPP-REACH-MORE -->
+| SFTP/FTPS | 旧路径没有 SFTP/FTPS。新路径 Driver 单遍：1M 在 0–100 ms RTT 下 SFTP 3.6–269 s（预读 4）、FTPS 2.1–34 s，内存 13–29 MB；一个生产 Slice 约 20 万项（SFTP）/ 32–43 万项（FTPS），之后从头重列（C7）。应用层未测（9.3） | 不涉及 Local/S3 的切换；SFTP/FTPS 的默认启用另需应用层测量 |
 
 ## 9. SFTP/FTPS
 
-<!-- WPP-SFTP -->
+### 9.1 SFTP：1M 目录、注入 RTT
+
+正式 SFTP Driver（russh + 自有 v3 编解码）对 OpenSSH 10.3p1 容器的单遍列举；netem 加在服务端容器出口，即 RTT 增加相应毫秒数。harness 的 Slice 放宽到 400 s / 200 万项 / 20 万请求，以测完整遍历；每次 READDIR 返回 100 个名字，1M 共 10,007 个请求。`target/wpp-checks/sftp-rtt/`。
+
+| 注入 RTT | 预读 4：全遍历 | 预读 4：首批 | 预读 8：全遍历 | 预读 8：首批 | 峰值 RSS |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 3.6 s | 33 ms | 3.4 s | 21 ms | 28–29 MB |
+| +25 ms | 80.2 s | 392 ms | 40.9 s | 338 ms | 29 MB |
+| +50 ms | 141.0 s | 606 ms | 72.4 s | 591 ms | 29 MB |
+| +100 ms | 269.1 s | 1,083 ms | 134.6 s | 1,091 ms | 29 MB |
+
+- 全遍历时间 ≈ 请求数 / 预读 × RTT：预读加倍，时间减半；内存与 RTT 无关（约 29 MB，含测试进程）。
+- **按 D8 的生产 Slice 换算一遍能列多少**（45 s、4,096 请求、2,000 批、64 MiB 源字节、预读 4）：SFTP Driver 的一批就是一个 READDIR 回复（`driver/sftp/operation.rs` 不跨回复合并；OpenSSH 每次 100 个名字），所以 2,000 批上限在 **20 万项**处最先生效，0/+25/+50 ms 时分别约 0.7/16/28 s 到达；+100 ms 时 45 s 墙钟先到，约 **16.7 万项**。4,096 请求（约 41 万项）与 64 MiB 源字节（每项约 154.5 B，约 43 万项）都更晚。D8 注释按每批 500 项推导的“一个 Slice 覆盖 100 万项”对 SFTP 不成立（卡片 C7）。
+- SFTP 的目录句柄只在同一连接内有效（`ConnectionHandle`），新的操作重新登录、从头列举，所以这就是一次校准能观察到的范围；显示仍受驻留 20,000 行约束。首个窗口在 0.4–1.1 s 内到达（+25–100 ms），约 11 个 RTT。
+- 建议：保留预读 4（D8 已采纳的较低并发，与服务端资源有关）；若要在高延迟链路上覆盖更多项，可把 SFTP 的预读改为 8（同样内存、时间减半），但这会把服务端并发翻倍，需 owner 裁决。
+
+### 9.2 FTPS：注入 RTT
+
+正式 FTPS Driver（显式 TLS、MLSD、EPSV）对 harness 的 Pure-FTPd（`pure-ftpd-raised` 配置）与 ProFTPD 容器各做一次完整列举（`container_perf_pass`：Slice 墙钟 300 s，项数与源字节不设上限，以测完整遍历）；延迟由共享服务端容器网络命名空间的 sidecar 以 netem 加在服务端出口。release 测试二进制，每格 1 次，`target/wpp-checks/ftp-rtt/`；load average 4.6–5.5（06:36–06:40）。
+
+全遍历时间（括号内为首批时间）：
+
+| 服务端 | 目录项 | 0 ms | +25 ms | +50 ms | +100 ms |
+| --- | --- | --- | --- | --- | --- |
+| Pure-FTPd | 100,000 | 0.26 s（14 ms） | 0.92 s（426 ms） | 1.79 s（786 ms） | 2.56 s（1,583 ms） |
+| Pure-FTPd | 1,000,000 | 2.05 s（19 ms） | 3.05 s（435 ms） | 4.15 s（844 ms） | 7.37 s（1,613 ms） |
+| ProFTPD | 100,000 | 3.06 s（73 ms） | 3.56 s（494 ms） | 4.16 s（915 ms） | 6.34 s（1,830 ms） |
+| ProFTPD | 1,000,000 | 30.5 s（67 ms） | 31.0 s（564 ms） | 31.4 s（980 ms） | 34.4 s（1,833 ms） |
+
+每次列举一次登录、2 次逻辑请求，全部以 `226` 与 TLS close_notify 合法结束（`ServerReported`）；1M 为 977 批（harness 每批约 1,024 项，生产每批最多 500 项），单批最大保留约 204 KiB；峰值 RSS 12.3–12.7 MB（整个测试进程），与规模和 RTT 无关。
+
+- FTPS 列举是一个数据连接上的流：RTT 只作用于建立阶段（首批约 16–18 个 RTT：TCP、AUTH TLS、TLS 1.3、登录、PBSZ/PROT、EPSV、数据连接及其恢复的 TLS 会话）与 TCP 窗口爬升，不像 SFTP 每 100 项一个往返。+100 ms 时 Pure-FTPd 的 1M 只需 7.4 s（SFTP 预读 4 为 269 s）。
+- ProFTPD 的 1M 约 30–34 s 且几乎不随 RTT 变化，客户端 CPU 只有 0.7–1.0 s：瓶颈在服务端生成 MLSD（约 3.3 万项/秒）。
+- 首批时间 FTPS 高于 SFTP（+100 ms：1.6–1.8 s 对 1.1 s），因为控制与数据连接各有一次 TLS 握手。
+- **按 D8 的生产 Slice 换算一遍能列多少**：FTPS 的 MLSD 不可续（`NonResumableStream`），通用 Slice 的 64 MiB 源字节先于 100 万项与 2,000 批生效：Pure-FTPd 每项约 155 B，约 **43 万项**；ProFTPD 每项约 211 B，约 **32 万项**。45 s 墙钟在实测速率下不会先到（ProFTPD 约 10 s 读完 32 万项）。D8 注释里“一个 Slice 覆盖 100 万项”的推导对 FTPS 同样不成立（卡片 C7）。
+
+### 9.3 SFTP/FTPS 的应用层测量方法（本轮未做）
+
+应用层首屏与校准需要 SFTP/FTPS Connection 设置、vault 凭证与已确认的主机密钥/证书指纹；本轮只测 Driver 单遍。下一轮建议：用 harness 的容器与一次性凭证，按 2.1 的子进程方式驱动 `ApplicationBrowser` 的 SFTP/FTPS 引擎，测首屏、窗口推进、校准节奏（60/300/600 s 下限）对登录配额的消耗，以及 RTT 下的首屏；S3 的请求归属方法同样适用（容器侧日志或连接计数）。
 
 ## 10. 与 D8 数值和计划目标的对照
 
@@ -331,7 +383,7 @@
 | `restart_attempts` | 1 | 一次中断的脏重扫即冻结 | 由 C6 处理计数方式；数值本身保持 |
 | S3 校准节奏与配额 | 30/60/120 s；每 Binding 每分钟 4 次，后台 3 次 | 16 个窗口 6 个配额分钟轮完 | 保持；UI 不应暗示更快的新鲜度 |
 | S3 前向 Slice | 由 32 MiB `retained_bytes` 预付收窄 | 首屏后预取 11 页（5,500 项） | 建议预取页数单列为 D8 值（C5） |
-| Slice（SFTP/FTPS） | 45 s、4,096 请求、100 万项、预读 4 / 8 MiB | 见第 9 节 | 见第 9 节 |
+| Slice（SFTP/FTPS） | 45 s、4,096 请求、2,000 批、100 万项、64 MiB 源字节；SFTP 预读 4 / 8 MiB | 一个 Slice 实际约 20 万项（SFTP，批数上限；+100 ms 时墙钟约 16.7 万）、32–43 万项（FTPS，源字节上限）；内存 13–29 MB | 数值可保持；“一个 Slice 覆盖 100 万项”的注释推导不成立，按 C7 调整或记为实际上界（WP13 裁决） |
 
 ## 11. 建议的数值调整（附数据）
 
@@ -339,10 +391,10 @@
 
 | 值 | 原值 | 新值 | 依据 |
 | --- | --- | --- | --- |
-| `scheduler.background_recognition.requests_per_interval` | 16 | 256 | 50 行识别：Local 4.34/3.29/3.20 s → 0.27/0.48/0.70 s；S3 2.9 s → 11 ms（唤醒修复后 10–57 ms） |
+| `scheduler.background_recognition.requests_per_interval` | 16 | 256 | 50 行识别：Local 4.34/3.29/3.20 s → 0.27/0.48/0.70 s；S3 2.9 s → 11 ms（唤醒修复后 10–69 ms） |
 | `scheduler.background_calibration.requests_per_interval` | 32 | 512 | 4,000 项目录 36/40、40/40 未见 → 0/80；40 项改写负载 p95 336–443 ms → 51 ms；子目录高频写一次 p95 685 ms → 50 ms（另一次仍冻结，C6） |
 
-建议但未改（需要代码或裁决）：Local 跟踪时的校准节奏 60/300/600 s（C4）；泵空闲时按截止时间睡眠（C4）；S3 首个 Slice 的预取页数 2（C5）；显式刷新绕过 `limited_scope_requalification_interval`（C1）。其余 D8 值保持。
+建议但未改（需要代码或裁决）：Local 跟踪时的校准节奏 60/300/600 s（C4）；泵空闲时按截止时间睡眠（C4）；S3 首个 Slice 的预取页数 2（C5）；显式刷新绕过 `limited_scope_requalification_interval`（C1）；SFTP/FTPS 一个 Slice 的批数与源字节上界（C7；若要覆盖 1M，SFTP 批数 ≥ 10,001 或合并回复、源字节 ≥ 256 MiB）。SFTP 预读保持 4（+25–100 ms 下改为 8 可把全遍历时间减半，内存不变，但服务端并发翻倍，需 owner 裁决）。其余 D8 值保持。
 
 ## 12. 切换默认路径的性能条件：逐条判断
 
@@ -360,8 +412,9 @@
 | WP9 每轮请求 ∝ 窗口数 | **满足** | 与目录规模无关 |
 | 大目录可达范围 | **满足（不倒退）** | Local 5,000 → 10,000；S3 20,000 → 全部 |
 | 显示顺序 | **S3 兼容端点部分倒退** | 页内目录行位置（C2）；Local 两者同为未排序 |
+| SFTP/FTPS 高延迟链路（不属于本次切换） | **Driver 层可用** | 首批 0.3–1.8 s（+25–100 ms）；1M 全遍历 SFTP 41–269 s、FTPS 3–34 s；一个 Slice 约 20 万 / 32–43 万项（C7）；应用层未测 |
 
-**总体**：本分支的三项修复与两项数值调整之后，性能本身不再阻断切换；仍需在切换前处理或明确接受的是 C1（大目录刷新）、C6（高频写入下的冻结）与 C4（空闲能耗），以及 C2（S3 兼容端点页内顺序）。这些都需要协调者安排或裁决；WebView 渲染与原生验收仍须另做。
+**总体**：本分支的两项代码修复（6.1、6.2）与两项数值调整（6.3、6.4，后者同时修复了 Local 实时视图冻结）之后，性能本身不再阻断切换；仍需在切换前处理或明确接受的是 C1（大目录刷新）、C6（高频写入下的冻结）与 C4（空闲能耗），以及 C2（S3 兼容端点页内顺序）。这些都需要协调者安排或裁决；WebView 渲染与原生验收仍须另做。
 
 ## 13. 复现
 
@@ -379,8 +432,18 @@ cargo test -p prisena-core --locked --release wpp_fsevents_latency -- --ignored 
 cargo test -p prisena-core --locked --release wpp_s3_core -- --ignored --nocapture
 # SFTP：1M、预读 4/8、注入 RTT
 cd spikes/storage-browser-sftp && SB_LIST_NETEM_MS="0 25 50 100" SB_LIST_DIRS=d1m SB_LIST_READAHEADS="4 8" SB_LIST_WALL_SECONDS=400 ./run.sh --driver --only list
+# FTPS：100k/1M、注入 RTT（BIN 为 `cargo test -p prisena-core --locked --release --no-run` 打印的测试二进制）
+cd spikes/storage-browser-ftp && python3 -I harness/run.py up && mkdir -p ../../target/wpp-checks/ftp-rtt
+docker run --rm --net=container:prisena-ftp-spike-proftpd --cap-add NET_ADMIN \
+  --entrypoint tc prisena-sftp-spike:openssh-10.3p1 qdisc add dev eth0 root netem delay 50ms
+PRISENA_FTP_HARNESS_CONFIG=$PWD/work/config.json PRISENA_FTP_HARNESS_OUT=$PWD/../../target/wpp-checks/ftp-rtt/proftpd-n1m-rtt50.json \
+  PRISENA_FTP_HARNESS_SERVER=proftpd PRISENA_FTP_HARNESS_PATH=/n1m \
+  "$BIN" --ignored --exact workspace_browser::driver::ftp::harness::container_perf_pass --test-threads=1
+docker run --rm --net=container:prisena-ftp-spike-proftpd --cap-add NET_ADMIN \
+  --entrypoint tc prisena-sftp-spike:openssh-10.3p1 qdisc del dev eth0 root
+python3 -I harness/run.py down
 ```
 
-环境变量：`PRISENA_WPP_SIZES`、`PRISENA_WPP_RUNS`、`PRISENA_WPP_IDLE_SECONDS`、`PRISENA_WPP_S3_KEYS`、`PRISENA_WPP_SCENARIOS`。诊断：`wpp_fsevents_probe_diagnosis`、`wpp_fsevents_sequence_diagnosis`。测完删除 `target/wpp-checks/fixtures.noindex/`（百万项目录）。
+FTPS 的完整循环（两个服务端 × 两个目录 × 四个 RTT，`/usr/bin/time -l` 记 RSS）在本 worktree 的 `target/wpp-checks/ftp-rtt.sh`，不提交；sidecar 镜像由 SFTP harness 构建。
 
-<!-- WPP-RESULTS -->
+环境变量：`PRISENA_WPP_SIZES`、`PRISENA_WPP_RUNS`、`PRISENA_WPP_IDLE_SECONDS`、`PRISENA_WPP_S3_KEYS`、`PRISENA_WPP_SCENARIOS`。诊断：`wpp_fsevents_probe_diagnosis`、`wpp_fsevents_sequence_diagnosis`。测完删除 `target/wpp-checks/fixtures.noindex/`（百万项目录）。

@@ -10,8 +10,8 @@ interfaces are still experimental.
   default switch (`docs/research/storage-browser-performance-20261031.md`):
   legacy RootSource versus the opt-in adapter for Local (1k/100k/1M) and
   loopback S3, FSEvents latency under write load, idle CPU/wakeups, large
-  directory reach and order, S3 window-refresh scaling and SFTP RTT passes.
-  Test-environment evidence, not native acceptance.
+  directory reach and order, S3 window-refresh scaling and SFTP/FTPS 1M
+  passes at injected RTT. Test-environment evidence, not native acceptance.
   - Fix: the first observation of every Local child directory (Expand) no
     longer pauses on `continuationInvalid`; a CapabilityFinding the core
     adopts now stops that operation and restarts a fresh Pass under the new
