@@ -5,6 +5,7 @@
 
 pub mod application_preferences;
 pub mod application_settings;
+pub(crate) mod captured_copy;
 pub mod connection_registry;
 /// Native FTPS certificate observations awaiting explicit confirmation (WP11b).
 pub mod ftps_certificate;
