@@ -12,6 +12,7 @@ import type {
 } from "../../types";
 import { useI18n } from "../../i18n";
 import { Field, FormActions, RouteHeader } from "./ConnectionFormParts";
+import { validMountDisplayName, validSheetDisplayName } from "./displayText";
 
 const encoder = new TextEncoder();
 const utf8Bytes = (value: string) => encoder.encode(value).length;
@@ -70,11 +71,13 @@ export function validSftpUsername(username: string): boolean {
 
 /**
  * An SFTP Connection's name, shown in the native trust and credential
- * sheets: at most 256 UTF-8 bytes and no control, invisible formatting or
- * line/paragraph separator character, so it cannot forge or hide a line.
+ * sheets: native's full rule (WP11b review F11) — 1–256 UTF-8 bytes, no
+ * leading or trailing space, and no control, format, line/paragraph
+ * separator, non-ordinary space or default-ignorable character, so it can
+ * neither forge, pad nor hide a line.
  */
 export function validSftpDisplayName(name: string): boolean {
-  return name.length > 0 && utf8Bytes(name) <= 256 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name);
+  return validSheetDisplayName(name);
 }
 export function validSftpPort(port: number): boolean {
   return Number.isInteger(port) && port >= 1 && port <= 65535;
@@ -118,8 +121,11 @@ export function SftpConnectionForm({ mode, basis, displayName: initialName = "",
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || stale) return;
-    if ((mode === "create" && !validSftpDisplayName(displayName))
-      || !validSftpHost(host) || !validSftpPort(port) || !validSftpUsername(username)) {
+    if (mode === "create" && !validSftpDisplayName(displayName)) {
+      setFailure(t("connections.form.nameRefused"));
+      return;
+    }
+    if (!validSftpHost(host) || !validSftpPort(port) || !validSftpUsername(username)) {
       setFailure(t("connections.sftp.bounds"));
       return;
     }
@@ -206,7 +212,11 @@ export function SftpMountForm({ basis, mountedRoot, busy, onCancel, onSubmit }: 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || stale) return;
-    if (displayName.length === 0 || utf8Bytes(displayName) > 256 || !validSftpAbsolutePath(absolutePath)) {
+    if (!validMountDisplayName(displayName)) {
+      setFailure(t("connections.form.mountNameRefused"));
+      return;
+    }
+    if (!validSftpAbsolutePath(absolutePath)) {
       setFailure(t("connections.sftp.pathBounds"));
       return;
     }

@@ -13,7 +13,8 @@ import type {
 import { useI18n } from "../../i18n";
 import { Field, FormActions, RouteHeader } from "./ConnectionFormParts";
 import { validSftpDisplayName, validSftpHost, validSftpPort, validSftpUsername } from "./SftpConnectionForm";
-import { ftpsSentBeforeTrustKey } from "./ftpsTrust";
+import { validMountDisplayName } from "./displayText";
+import { ftpsFormSentBeforeTrustKey } from "./ftpsTrust";
 
 const encoder = new TextEncoder();
 const utf8Bytes = (value: string) => encoder.encode(value).length;
@@ -69,7 +70,10 @@ export function validFtpsUsername(username: string): boolean {
   return validSftpUsername(username) && !anonymousFtpsUsername(username);
 }
 
-/** An FTPS Connection's name follows the SFTP rule: it is shown in native sheets. */
+/**
+ * An FTPS Connection's name follows the SFTP rule, native's full rule (WP11b
+ * review F11): it is shown in native sheets.
+ */
 export function validFtpsDisplayName(name: string): boolean {
   return validSftpDisplayName(name);
 }
@@ -125,12 +129,15 @@ export function FtpsConnectionForm({ mode, basis, displayName: initialName = "",
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || stale) return;
+    if (mode === "create" && !validFtpsDisplayName(displayName)) {
+      setFailure(t("connections.form.nameRefused"));
+      return;
+    }
     if (anonymousFtpsUsername(username)) {
       setFailure(t("connections.ftp.anonymousRefused"));
       return;
     }
-    if ((mode === "create" && !validFtpsDisplayName(displayName))
-      || !validFtpsHost(host) || !validFtpsPort(port) || !validFtpsUsername(username)) {
+    if (!validFtpsHost(host) || !validFtpsPort(port) || !validFtpsUsername(username)) {
       setFailure(t("connections.ftp.bounds"));
       return;
     }
@@ -188,7 +195,7 @@ export function FtpsConnectionForm({ mode, basis, displayName: initialName = "",
       <div className="connections-sidebar__notice">
         <strong>{t("connections.ftp.certificateTitle")}</strong>
         <span>{t(endpointChanged ? "connections.ftp.certificateEndpointChanged" : "connections.ftp.certificateMessage")}</span>
-        <span>{t(ftpsSentBeforeTrustKey(tlsMode))}</span>
+        <span>{t(ftpsFormSentBeforeTrustKey(tlsMode))}</span>
       </div>
       <FormFailure message={failure} focusRef={failureRef} />
       <FormActions busy={busy} submitDisabled={stale} onCancel={onCancel}
@@ -219,7 +226,11 @@ export function FtpsMountForm({ basis, mountedRoot, busy, onCancel, onSubmit }: 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || stale) return;
-    if (displayName.length === 0 || utf8Bytes(displayName) > 256 || !validFtpsAbsolutePath(absolutePath)) {
+    if (!validMountDisplayName(displayName)) {
+      setFailure(t("connections.form.mountNameRefused"));
+      return;
+    }
+    if (!validFtpsAbsolutePath(absolutePath)) {
       setFailure(t("connections.ftp.pathBounds"));
       return;
     }

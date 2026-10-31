@@ -446,7 +446,16 @@ export function directoryFacts(directory: StorageBrowserDirectory, shown: number
   // A listing that stopped where its next page can continue is ordinary
   // paging: its Show more row says so, with the reason as its description.
   const more = Boolean(projection.view && status.navigation.next);
-  if (traversal.kind === "partial" && (traversal.restartRequired || !more)) {
+  if (traversal.kind === "partial" && traversal.reason === "unrepresentableEntries") {
+    // The listing ended; only names the client could not represent or read
+    // are missing (WP11b review F2: the core no longer calls this a server
+    // truncation). The counts follow as their own facts.
+    add("traversal", {
+      tone: "warning",
+      message: "storageBrowser.namesOmitted",
+      params: { count: count(shown) },
+    });
+  } else if (traversal.kind === "partial" && (traversal.restartRequired || !more)) {
     add("traversal", {
       tone: "warning",
       message: traversal.restartRequired ? "storageBrowser.partialRestart" : "storageBrowser.partial",
@@ -667,36 +676,39 @@ const SFTP_DETAIL_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
 /**
  * How complete an FTPS listing is, in FTPS's words: an authenticated end
  * (TLS close_notify, then 226/250) is only what the server reported, so the
- * Explorer mirrors it; a truncation notice is the server's own admission.
+ * Explorer mirrors it. A truncation notice or an omitted name never ends a
+ * Pass as completed (the core reports it as Partial), so only the server
+ * report has FTPS words here.
  */
 function ftpsCompletenessMessage(
   basis: Extract<BrowserCoverage["traversal"], { kind: "completedTraversal" }>["basis"],
 ): MessageKey {
-  switch (basis.kind) {
-    case "serverReported": return "storageBrowser.summary.ftpsServerReported";
-    case "knownTruncated": return "storageBrowser.summary.ftpsTruncated";
-    default: return completenessMessage(basis);
-  }
+  return basis.kind === "serverReported" ? "storageBrowser.summary.ftpsServerReported" : completenessMessage(basis);
 }
 
 /**
  * FTPS's own words for facts the generic tables word for every source
- * (WP11b, the WP10b review rule): a certificate that needs review (never
- * "changed": native reports a first contact and an unresolved observation
- * alike as trustChanged), FTP's 550 that cannot tell a missing path from a
- * refused one, the per-Connection connection-attempt budget behind a limit,
- * and the v1 policy's NotQualified reasons (no MLSD; TLS or data-channel
- * protection refused before sign-in). Applied to every fact of an FTPS
- * Root, details included.
+ * (WP11b, the WP10b review rule and its review fixes): a certificate that
+ * could not be verified (true for a first contact, a change, a key that was
+ * not proven and an unusable certificate alike; never "changed"), an
+ * unknown cause that never claims a 550 happened, the per-Connection
+ * connection-attempt budget behind a limit, the v1 policy's NotQualified
+ * reasons (no MLSD; TLS, data-channel protection or a data certificate),
+ * and FTPS's truncation and omitted-name endings. Applied to every fact of
+ * an FTPS Root, details included.
  */
 export function ftpsFact(fact: StorageBrowserFact): StorageBrowserFact {
   const qualified = FTPS_QUALIFICATION_REASONS[fact.message];
   if (qualified) {
     return { ...fact, message: "storageBrowser.issue.ftpsNotQualified", params: { reason: { kind: "message", key: qualified } } };
   }
-  const message = FTPS_FACT_MESSAGES[fact.message] ?? fact.message;
   const reason = fact.params?.reason;
   const issue = reason?.kind === "message" ? reason.key : undefined;
+  // A server truncation notice ends a legal FTPS listing; it never "stopped early".
+  if (fact.message === "storageBrowser.partialRestart" && issue === "storageBrowser.limit.serverTruncation") {
+    return { ...fact, message: "storageBrowser.issue.ftpsServerTruncated", params: { count: fact.params?.count ?? { kind: "count", value: 0 } } };
+  }
+  const message = FTPS_FACT_MESSAGES[fact.message] ?? fact.message;
   const reasonKey = issue ? FTPS_ISSUE_MESSAGES[issue] ?? FTPS_QUALIFICATION_REASONS[issue] : undefined;
   // A limit names the attempt budget even where a refused gesture's
   // recovery would only say to refresh.
@@ -717,14 +729,19 @@ const FTPS_ISSUE_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
   "storageBrowser.issue.unknownCause": "storageBrowser.issue.ftpsServerStatus",
 };
 
-/** The two v1 FTPS NotQualified reasons the contract carries, as phrases. */
+/**
+ * The two v1 FTPS NotQualified reasons the contract carries, as phrases.
+ * The TLS one covers AUTH TLS, PBSZ/PROT P and a mismatched data
+ * certificate alike (separating them needs a contract change); Check Path
+ * tells which.
+ */
 const FTPS_QUALIFICATION_REASONS: Partial<Record<MessageKey, MessageKey>> = {
   "storageBrowser.qualification.machineListingUnavailable": "storageBrowser.issue.ftpsNoMachineListing",
   "storageBrowser.qualification.tlsListingNotQualified": "storageBrowser.issue.ftpsTlsRefused",
 };
 
 const FTPS_FACT_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
-  "storageBrowser.serverTruncated": "storageBrowser.issue.ftpsServerTruncated",
+  "storageBrowser.namesOmitted": "storageBrowser.issue.ftpsNamesOmitted",
 };
 
 const FTPS_DETAIL_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {

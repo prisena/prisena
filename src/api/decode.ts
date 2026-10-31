@@ -401,8 +401,30 @@ export function decodeFtpsMountedRootCheckResponse(
         || response.connectionRevision !== expected.connectionRevision) {
         refuse("Native FTPS Mounted Root Check", "does not answer the request");
       }
+      checkFtpsRootCheckOutcome(response.outcome);
     },
   });
+}
+
+/**
+ * What the schema cannot state about an FTPS check result (WP11b review):
+ * a server report omits nothing and carries no truncation notice, a known
+ * truncation names at least one of them, the check's own first-batch limit
+ * is never a server notice, and a directory is never "not a directory".
+ */
+function checkFtpsRootCheckOutcome(outcome: FtpsMountedRootCheckResponse["outcome"]): void {
+  const subject = "Native FTPS Mounted Root Check";
+  if (outcome.kind === "notDirectory" && outcome.entryKind === "directory") {
+    refuse(subject, "names a directory as not a directory");
+  }
+  if (outcome.kind !== "directory") return;
+  const omitted = outcome.omittedNames > 0;
+  const incoherent = outcome.completeness === "serverReported"
+    ? omitted || outcome.serverTruncated
+    : outcome.completeness === "knownTruncated"
+      ? !omitted && !outcome.serverTruncated
+      : outcome.serverTruncated;
+  if (incoherent) refuse(subject, "reports a completeness its omissions contradict");
 }
 
 export function decodeConnectionCheckResponse(

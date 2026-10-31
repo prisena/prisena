@@ -347,7 +347,7 @@ describe("an FTPS Root in the Explorer (WP11b)", () => {
         },
       }))));
       const text = view.text();
-      expect(text).toContain("Paused: the server's certificate needs review in Connections.");
+      expect(text).toContain("Paused: the server's certificate could not be verified; review it in Connections.");
       expect(text).not.toContain("identity changed");
       expect(text).not.toMatch(/certificate changed/i);
       expect(text).toContain("Paused: credentials are locked.");
@@ -366,7 +366,7 @@ describe("an FTPS Root in the Explorer (WP11b)", () => {
           code: "unsupportedPath", recovery: "terminal", message: "UnsupportedPath", qualificationReason: "tlsListingNotQualified",
         } },
       }))));
-      expect(view.text()).toContain("Paused: the server refused TLS (AUTH TLS) or data-channel protection (PBSZ/PROT P) before sign-in.");
+      expect(view.text()).toContain("Paused: the server refused TLS (AUTH TLS) or data-channel protection (PBSZ/PROT P), or a data connection presented another certificate than the trusted one; Check Path in Connections tells which.");
     } finally { await view.dom.dispose(); }
   });
 });

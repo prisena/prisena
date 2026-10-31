@@ -4,9 +4,10 @@ import { ftpsRootCheckPresentation } from "./ftpsTrust";
 
 /**
  * One FTPS Mounted Root Check (WP11b) with the protocol's limits beside it:
- * a directory is at most what the server reported, nothing was read, FTP
- * string paths cannot prove an intermediate directory is not replaced, and
- * FTP has no object identity across connections.
+ * a directory is at most what the server reported, a listing without an
+ * authenticated end is never a success, nothing was read, FTP string paths
+ * cannot prove an intermediate directory is not replaced, and FTP has no
+ * object identity across connections.
  */
 export function FtpsRootCheckResult({ record }: { record: FtpsRootCheckRecord }) {
   const { t, formats } = useI18n();
@@ -18,6 +19,11 @@ export function FtpsRootCheckResult({ record }: { record: FtpsRootCheckRecord })
       {presentation.completeness && presentation.entries !== undefined && (
         <span>{t(presentation.completeness, { count: formats.number(presentation.entries) })}</span>
       )}
+      {presentation.truncation?.map((key) => (
+        <span key={key} data-ftps-truncation={key}>
+          {t(key, { count: formats.number(presentation.omittedNames ?? 0) })}
+        </span>
+      ))}
       <small>{t("connections.ftp.check.limits")}</small>
     </div>
   );

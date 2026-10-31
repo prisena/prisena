@@ -7,7 +7,7 @@ import type {
   MountedRootProjection,
 } from "../../api";
 import type { FtpsMountedRootCheckOutcome, SftpMountedRootCheckOutcome } from "../../api/types";
-import { ftpsTrustBlocksConnections, ftpsTrustState } from "./ftpsTrust";
+import { ftpsCheckAwaitsCertificateReview, ftpsTrustBlocksConnections, ftpsTrustState } from "./ftpsTrust";
 import { sftpTrustBlocksConnections, sftpTrustState } from "./sftpTrust";
 
 /**
@@ -291,7 +291,10 @@ export function currentFtpsRootCheck(
     || record.trustEpoch !== epoch
     || mountedRoot.connectionId !== connection.connectionId
     || record.absolutePath !== path) return null;
-  if (record.outcome.kind === "refused" && record.outcome.issue.code === "trustChanged"
+  // A stop at (or before) a certificate under review is retired once that
+  // review is gone; a key that was not proven or an unusable certificate
+  // left nothing to review and stays until the Binding changes.
+  if (ftpsCheckAwaitsCertificateReview(record.outcome)
     && !ftpsTrustBlocksConnections(ftpsTrustState(connection))) return null;
   return record;
 }

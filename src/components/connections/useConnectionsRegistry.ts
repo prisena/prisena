@@ -15,10 +15,11 @@ import { useI18n } from "../../i18n";
 import { errorMessage } from "../../shared/errors";
 import {
   applyConnectionMutationAndRefresh,
-  connectionMutationFailureKey,
+  connectionFailureMessageKey,
   ftpsCheckFailureKey,
   ftpsTrustFailureKey,
   sftpCheckFailureKey,
+  type ConnectionFailureSubject,
 } from "./connectionMutations";
 import { confirmableCertificate, ftpsTrustState } from "./ftpsTrust";
 import { confirmableObservation, sftpTrustState } from "./sftpTrust";
@@ -104,6 +105,33 @@ export interface ConnectionsActions {
  * Both are refs: they are read and written inside async work that must not
  * re-run when they change, which is exactly what a ref is for.
  */
+/** The protocol a mutation is about, for a refusal's words (WP11b review). */
+function mutationSubject(mutation: ConnectionMutation, state: ConnectionsState): ConnectionFailureSubject | undefined {
+  switch (mutation.kind) {
+    case "createConnection": return "s3";
+    case "createHdfsConnection": return "hdfs";
+    case "createSftpConnection": return "sftp";
+    case "createFtpsConnection": return "ftps";
+    default: break;
+  }
+  const registry = readyRegistry(state);
+  if (!registry) return undefined;
+  if ("connectionId" in mutation) {
+    return registry.connections.find((item) => item.connectionId === mutation.connectionId)?.access.protocol;
+  }
+  if ("mountId" in mutation) return mountSubject(mutation.mountId, state);
+  return undefined;
+}
+
+/** The protocol of a mounted path's Connection. */
+function mountSubject(mountId: string, state: ConnectionsState): ConnectionFailureSubject | undefined {
+  const registry = readyRegistry(state);
+  const mounted = registry?.mountedRoots.find((item) => item.mountId === mountId);
+  return mounted
+    ? registry?.connections.find((item) => item.connectionId === mounted.connectionId)?.access.protocol
+    : undefined;
+}
+
 export function useConnectionsRegistry({
   canBindRootHere,
   onOpenMountedRoot,
@@ -119,6 +147,9 @@ export function useConnectionsRegistry({
   const [state, dispatch] = useReducer(connectionsReducer, initialConnectionsState);
   const stateRef = useRef(state);
   stateRef.current = state;
+  // Stable callbacks word failures with the current catalog.
+  const tRef = useRef(t);
+  tRef.current = t;
   const taskSequence = useRef(0);
   const activeTask = useRef<string | null>(null);
   const refreshSequence = useRef(0);
@@ -147,7 +178,7 @@ export function useConnectionsRegistry({
       }
     } catch (error) {
       if (refreshSequence.current !== sequence) return;
-      dispatch({ type: "registry/unavailable", message: errorMessage(error) });
+      dispatch({ type: "registry/unavailable", message: tRef.current(connectionFailureMessageKey(errorMessage(error))) });
     }
   }, []);
 
@@ -163,13 +194,13 @@ export function useConnectionsRegistry({
       void connectConnectionRegistryChanges((change) => {
         void refresh(change.documentRevision);
       }).then(registered).catch((error) => {
-        dispatch({ type: "operation/failed", message: errorMessage(error) });
+        dispatch({ type: "operation/failed", message: tRef.current(connectionFailureMessageKey(errorMessage(error))) });
       });
       void connectCredentialVaultChanges((change) => {
         dispatch({ type: "credentials/changed", invalidateChecks: change.invalidateChecks });
         void refresh();
       }).then(registered).catch((error) => {
-        if (!disposed) dispatch({ type: "operation/failed", message: errorMessage(error) });
+        if (!disposed) dispatch({ type: "operation/failed", message: tRef.current(connectionFailureMessageKey(errorMessage(error))) });
       });
     }
     return () => {
@@ -213,10 +244,9 @@ export function useConnectionsRegistry({
           if (result.runtime) {
             dispatch({ type: "registry/loaded", runtime: result.runtime });
           }
-          const key = connectionMutationFailureKey(result.message);
           dispatch({
             type: "operation/failed",
-            message: key ? t(key) : result.message,
+            message: t(connectionFailureMessageKey(result.message, mutationSubject(mutation, stateRef.current))),
           });
           return;
         }
@@ -254,7 +284,7 @@ export function useConnectionsRegistry({
         dispatch({ type: "notice/shown", message: t("connections.recovered") });
       }
     } catch (error) {
-      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      dispatch({ type: "operation/failed", message: t(connectionFailureMessageKey(errorMessage(error))) });
       void refresh();
       return;
     }
@@ -288,8 +318,7 @@ export function useConnectionsRegistry({
       });
     } catch (error) {
       if (activeTask.current === requestId) {
-        const key = connectionMutationFailureKey(errorMessage(error));
-        dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+        dispatch({ type: "operation/failed", message: t(connectionFailureMessageKey(errorMessage(error), subject.access.protocol)) });
         return;
       }
     }
@@ -317,8 +346,7 @@ export function useConnectionsRegistry({
       });
     } catch (error) {
       if (activeTask.current === requestId) {
-        const key = connectionMutationFailureKey(errorMessage(error));
-        dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+        dispatch({ type: "operation/failed", message: t(connectionFailureMessageKey(errorMessage(error), subject.access.protocol)) });
         return;
       }
     }
@@ -433,8 +461,10 @@ export function useConnectionsRegistry({
           : t("connections.openRequestedWindow"),
       });
     } catch (error) {
-      const key = connectionMutationFailureKey(errorMessage(error));
-      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+      dispatch({
+        type: "operation/failed",
+        message: t(connectionFailureMessageKey(errorMessage(error), mountSubject(mountId, stateRef.current))),
+      });
       return;
     }
     dispatch({ type: "operation/finished" });
@@ -458,8 +488,7 @@ export function useConnectionsRegistry({
           : "connections.sftp.trust.canceledNotice"),
       });
     } catch (error) {
-      const key = connectionMutationFailureKey(errorMessage(error));
-      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+      dispatch({ type: "operation/failed", message: t(connectionFailureMessageKey(errorMessage(error), subject.access.protocol)) });
       void refresh();
       return;
     }
@@ -478,8 +507,7 @@ export function useConnectionsRegistry({
       });
       dispatch({ type: "notice/shown", message: t("connections.sftp.trust.clearedNotice") });
     } catch (error) {
-      const key = connectionMutationFailureKey(errorMessage(error));
-      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+      dispatch({ type: "operation/failed", message: t(connectionFailureMessageKey(errorMessage(error), subject.access.protocol)) });
       void refresh();
       return;
     }
@@ -619,7 +647,7 @@ export function useConnectionsRegistry({
           : t("connections.exported", { revision: result.documentRevision }),
       });
     } catch (error) {
-      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      dispatch({ type: "operation/failed", message: t(connectionFailureMessageKey(errorMessage(error))) });
       return;
     }
     dispatch({ type: "operation/finished" });
@@ -649,7 +677,7 @@ export function useConnectionsRegistry({
         });
       }
     } catch (error) {
-      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      dispatch({ type: "operation/failed", message: t(connectionFailureMessageKey(errorMessage(error))) });
       void refresh();
       return;
     }
@@ -676,7 +704,7 @@ export function useConnectionsRegistry({
           : t("connections.noChanges"),
       });
     } catch (error) {
-      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      dispatch({ type: "operation/failed", message: t(connectionFailureMessageKey(errorMessage(error))) });
       void refresh();
       return;
     }

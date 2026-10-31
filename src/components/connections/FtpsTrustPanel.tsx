@@ -10,6 +10,7 @@ import {
   FTPS_TRUST_MESSAGES,
   ftpsEndpointLabel,
   ftpsModeKey,
+  ftpsSentBeforeTrustKey,
   ftpsTrustState,
   type FtpsTrustState,
 } from "./ftpsTrust";
@@ -47,9 +48,12 @@ export function FtpsTrustPanel({ connection, busy, onConfirm, onDismiss }: {
       </div>
       <div className={`connections-sidebar__notice${tone}`} role={tone ? "status" : undefined}>
         <span>{t(FTPS_TRUST_DETAILS[state.kind])}</span>
+        {(state.kind === "firstContact" || state.kind === "changed") && (
+          <span data-ftps-sent-before-trust={mode}>{t(ftpsSentBeforeTrustKey(mode))}</span>
+        )}
       </div>
       <dl className="connections-sidebar__definition">
-        <div><dt>{t("connections.ftp.trust.server")}</dt><dd>{ftpsEndpointLabel(host, port)}</dd></div>
+        <div><dt>{t("connections.ftp.trust.server")}</dt><dd className="connections-sidebar__long-value">{ftpsEndpointLabel(host, port)}</dd></div>
         <div><dt>{t("connections.ftp.mode")}</dt><dd>{t(ftpsModeKey(mode))}</dd></div>
         <TrustFacts state={state} />
       </dl>
@@ -94,7 +98,7 @@ function TrustedCertificate({ trust }: { trust: FtpsCertificateTrustV1 }) {
   const { t } = useI18n();
   return <>
     <div data-ftps-certificate="trusted"><dt>{t("connections.ftp.trust.trustedCertificate")}</dt><dd>
-      <span>{t("connections.ftp.trust.sha256")}</span><br /><span>{trust.fingerprint}</span>
+      <span>{t("connections.ftp.trust.sha256")}</span><br /><span className="connections-sidebar__long-value">{trust.fingerprint}</span>
     </dd></div>
     <CertificateFacts facts={trust.facts} />
     <div><dt>{t("connections.ftp.trust.confirmedAt")}</dt><dd><Instant unixMs={trust.confirmedAtUnixMs} /></dd></div>
@@ -105,7 +109,7 @@ function PresentedCertificate({ observation }: { observation: FtpsCertificateObs
   const { t } = useI18n();
   return <>
     <div data-ftps-certificate="presented"><dt>{t("connections.ftp.trust.presentedCertificate")}</dt><dd>
-      <span>{t("connections.ftp.trust.sha256")}</span><br /><span>{observation.fingerprint}</span>
+      <span>{t("connections.ftp.trust.sha256")}</span><br /><span className="connections-sidebar__long-value">{observation.fingerprint}</span>
     </dd></div>
     <CertificateFacts facts={observation.facts} />
     <div><dt>{t("connections.ftp.trust.observedAt")}</dt><dd><Instant unixMs={observation.observedAtUnixMs} /></dd></div>

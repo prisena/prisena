@@ -42,7 +42,7 @@ export function SftpTrustPanel({ connection, busy, onConfirm, onDismiss }: {
         <span>{t(SFTP_TRUST_DETAILS[state.kind])}</span>
       </div>
       <dl className="connections-sidebar__definition">
-        <div><dt>{t("connections.sftp.trust.server")}</dt><dd>{sftpEndpointLabel(host, port)}</dd></div>
+        <div><dt>{t("connections.sftp.trust.server")}</dt><dd className="connections-sidebar__long-value">{sftpEndpointLabel(host, port)}</dd></div>
         <TrustFacts state={state} />
       </dl>
       {(state.kind === "firstContact" || state.kind === "changed" || state.kind === "certificateRefused") && (
@@ -90,7 +90,7 @@ function TrustedKey({ trust }: { trust: SftpHostKeyTrustV1 }) {
   const { t } = useI18n();
   return <>
     <div data-sftp-key="trusted"><dt>{t("connections.sftp.trust.trustedKey")}</dt><dd>
-      <span>{trust.algorithm}</span><br /><span>{trust.fingerprint}</span>
+      <span>{trust.algorithm}</span><br /><span className="connections-sidebar__long-value">{trust.fingerprint}</span>
     </dd></div>
     <div><dt>{t("connections.sftp.trust.confirmedAt")}</dt><dd><Instant unixMs={trust.confirmedAtUnixMs} /></dd></div>
   </>;
@@ -100,7 +100,7 @@ function PresentedKey({ observation }: { observation: SftpHostKeyObservationProj
   const { t } = useI18n();
   return <>
     <div data-sftp-key="presented"><dt>{t("connections.sftp.trust.presentedKey")}</dt><dd>
-      <span>{observation.algorithm}</span><br /><span>{observation.fingerprint}</span>
+      <span>{observation.algorithm}</span><br /><span className="connections-sidebar__long-value">{observation.fingerprint}</span>
     </dd></div>
     <div><dt>{t("connections.sftp.trust.observedAt")}</dt><dd><Instant unixMs={observation.observedAtUnixMs} /></dd></div>
   </>;

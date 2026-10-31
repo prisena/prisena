@@ -721,8 +721,10 @@ test("an FTPS Mount opens in the Browser Mock as natively, and its trust command
     expect((await inspectorApi.checkConnection(check)).outcome).toEqual({ availability: "ready", proof: "localConstructionOnly" });
     // An unresolved first contact stops Check Path at the certificate.
     const rootCheck = { mountId: "mount.ftps.mock", connectionRevision: connection.connectionRevision, requestId: "ftps-check.1" };
-    expect((await inspectorApi.checkFtpsMountedRoot(rootCheck)).outcome)
-      .toEqual({ kind: "refused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } });
+    expect((await inspectorApi.checkFtpsMountedRoot(rootCheck)).outcome).toEqual({
+      kind: "refused", cause: "certificateAwaitingReview",
+      issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" },
+    });
     // Confirmation names only the opaque reference; a stale one is refused.
     const revision = cloneBrowserConnectionRegistry().documentRevision;
     await expect(inspectorApi.confirmFtpsCertificate({

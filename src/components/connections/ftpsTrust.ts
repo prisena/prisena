@@ -83,9 +83,18 @@ export function ftpsModeKey(mode: FtpsModeV1): MessageKey {
   return mode === "implicit" ? "connections.ftp.modeImplicit" : "connections.ftp.modeExplicit";
 }
 
-/** What reaches the server before its certificate is checked, in this mode. */
+/**
+ * What reached the server before its certificate was checked, in this mode
+ * (WP11b review F5/P2-5): for a control connection's first contact or change
+ * only, never for a data connection.
+ */
 export function ftpsSentBeforeTrustKey(mode: FtpsModeV1): MessageKey {
   return mode === "implicit" ? "connections.ftp.sentBeforeTrustImplicit" : "connections.ftp.sentBeforeTrustExplicit";
+}
+
+/** The same facts as `ftpsSentBeforeTrustKey`, for a form that is not yet connected. */
+export function ftpsFormSentBeforeTrustKey(mode: FtpsModeV1): MessageKey {
+  return mode === "implicit" ? "connections.ftp.sentBeforeTrustFormImplicit" : "connections.ftp.sentBeforeTrustFormExplicit";
 }
 
 /** `host:port`, with an IPv6 literal bracketed. */
@@ -103,15 +112,21 @@ export function ftpsLocationLabel(connection: ConnectionProjection, absolutePath
 export interface FtpsRootCheckPresentation {
   tone: "success" | "warning" | "error";
   message: MessageKey;
-  /** How complete the listing it saw was, for a directory. */
+  /** How much of a listing it saw (directory or interrupted listing). */
   completeness?: MessageKey;
-  /** Names the first batch held, for a directory (counted, never shown). */
+  /** Names it saw, for a listing (counted, never shown). */
   entries?: number;
+  /** Why a known truncation is not a complete server report, one key each. */
+  truncation?: MessageKey[];
+  /** Names Prisena omitted, when a known truncation names them. */
+  omittedNames?: number;
 }
 
 /**
- * One FTPS Mounted Root Check outcome in words. A directory is at most what
- * the server reported; 550 and a refusal prove nothing either way.
+ * One FTPS Mounted Root Check outcome in words (WP11b; review fixes F1, F1b,
+ * F4, F5, F9, P1-1, P2-1). A directory is at most what the server reported;
+ * a listing without an authenticated end is never a success; 550 proves
+ * nothing either way; every refusal names its own cause.
  */
 export function ftpsRootCheckPresentation(outcome: FtpsMountedRootCheckOutcome): FtpsRootCheckPresentation {
   switch (outcome.kind) {
@@ -121,13 +136,34 @@ export function ftpsRootCheckPresentation(outcome: FtpsMountedRootCheckOutcome):
           return { tone: "success", message: "connections.ftp.check.directory",
             completeness: "connections.ftp.check.serverReported", entries: outcome.entries };
         case "knownTruncated":
-          return { tone: "warning", message: "connections.ftp.check.directory",
-            completeness: "connections.ftp.check.knownTruncated", entries: outcome.entries };
+          return {
+            tone: "warning",
+            message: "connections.ftp.check.directory",
+            completeness: "connections.ftp.check.knownTruncated",
+            entries: outcome.entries,
+            truncation: [
+              ...(outcome.serverTruncated ? ["connections.ftp.check.truncatedByServer" as const] : []),
+              ...(outcome.omittedNames > 0 ? ["connections.ftp.check.namesOmitted" as const] : []),
+            ],
+            omittedNames: outcome.omittedNames,
+          };
         case "firstBatchOnly":
-          return { tone: "success", message: "connections.ftp.check.directory",
-            completeness: "connections.ftp.check.firstBatchOnly", entries: outcome.entries };
+          return {
+            tone: "success",
+            message: "connections.ftp.check.directory",
+            completeness: "connections.ftp.check.firstBatchOnly",
+            entries: outcome.entries,
+            ...(outcome.omittedNames > 0
+              ? { truncation: ["connections.ftp.check.namesOmitted" as const], omittedNames: outcome.omittedNames }
+              : {}),
+          };
       }
       break;
+    case "notDirectory":
+      return { tone: "warning", message: FTPS_NOT_DIRECTORY_MESSAGES[outcome.entryKind] };
+    case "interrupted":
+      return { tone: "warning", message: "connections.ftp.check.interrupted",
+        completeness: "connections.ftp.check.interruptedCount", entries: outcome.entries };
     case "indeterminate":
       return {
         tone: "warning",
@@ -138,27 +174,54 @@ export function ftpsRootCheckPresentation(outcome: FtpsMountedRootCheckOutcome):
     case "notQualified":
       return { tone: "error", message: FTPS_FINDING_MESSAGES[outcome.finding] };
     case "refused":
-      return { tone: "warning", message: ftpsRefusalMessage(outcome.issue.code) };
+      return { tone: "warning", message: FTPS_REFUSAL_MESSAGES[outcome.cause] };
   }
-  return { tone: "warning", message: "connections.ftp.check.refused" };
+  return { tone: "warning", message: "connections.ftp.check.refused.other" };
 }
+
+const FTPS_NOT_DIRECTORY_MESSAGES = {
+  file: "connections.ftp.check.notDirectory.file",
+  symlink: "connections.ftp.check.notDirectory.symlink",
+  unsupported: "connections.ftp.check.notDirectory.other",
+  unknown: "connections.ftp.check.notDirectory.unknown",
+  prefix: "connections.ftp.check.notDirectory.other",
+  // A directory is never reported as not one; worded like any other type.
+  directory: "connections.ftp.check.notDirectory.other",
+} as const satisfies Record<Extract<FtpsMountedRootCheckOutcome, { kind: "notDirectory" }>["entryKind"], MessageKey>;
 
 const FTPS_FINDING_MESSAGES = {
   machineListingUnavailable: "connections.ftp.check.machineListingUnavailable",
   tlsRefused: "connections.ftp.check.tlsRefused",
   dataProtectionRefused: "connections.ftp.check.dataProtectionRefused",
+  dataCertificateMismatch: "connections.ftp.check.dataCertificateMismatch",
 } as const satisfies Record<Extract<FtpsMountedRootCheckOutcome, { kind: "notQualified" }>["finding"], MessageKey>;
 
-function ftpsRefusalMessage(code: string): MessageKey {
-  switch (code) {
-    case "trustChanged": return "connections.ftp.check.refusedTrust";
-    case "credentialUnavailable": return "connections.ftp.check.refusedCredential";
-    case "unauthorized": return "connections.ftp.check.refusedLogin";
-    case "endpointUnavailable": return "connections.ftp.check.refusedEndpoint";
-    case "limit": return "connections.ftp.check.refusedBudget";
-    case "operationExpired": return "connections.ftp.check.refusedTimeout";
-    case "continuationInvalid": return "connections.ftp.check.refusedChanged";
-    case "unsupportedPath": return "connections.ftp.check.refusedRequest";
-    default: return "connections.ftp.check.refused";
-  }
+/** One sentence per refusal cause; only the attempt budget names "4 per minute". */
+export const FTPS_REFUSAL_MESSAGES = {
+  certificateObserved: "connections.ftp.check.refused.certificateObserved",
+  certificateAwaitingReview: "connections.ftp.check.refused.certificateAwaitingReview",
+  certificateKeyNotProven: "connections.ftp.check.refused.certificateKeyNotProven",
+  certificateUnusable: "connections.ftp.check.refused.certificateUnusable",
+  passwordUnavailable: "connections.ftp.check.refused.passwordUnavailable",
+  vaultLocked: "connections.ftp.check.refused.vaultLocked",
+  signInRefused: "connections.ftp.check.refused.signInRefused",
+  endpointUnavailable: "connections.ftp.check.refused.endpointUnavailable",
+  attemptBudget: "connections.ftp.check.refused.attemptBudget",
+  requestRate: "connections.ftp.check.refused.requestRate",
+  capacity: "connections.ftp.check.refused.capacity",
+  protocolLimit: "connections.ftp.check.refused.protocolLimit",
+  observationCapacity: "connections.ftp.check.refused.observationCapacity",
+  timedOut: "connections.ftp.check.refused.timedOut",
+  connectionChanged: "connections.ftp.check.refused.connectionChanged",
+  requestRefused: "connections.ftp.check.refused.requestRefused",
+  other: "connections.ftp.check.refused.other",
+} as const satisfies Record<Extract<FtpsMountedRootCheckOutcome, { kind: "refused" }>["cause"], MessageKey>;
+
+/**
+ * A refusal at the control connection's certificate that left (or found) an
+ * observation for review: retired once that review is gone.
+ */
+export function ftpsCheckAwaitsCertificateReview(outcome: FtpsMountedRootCheckOutcome): boolean {
+  return outcome.kind === "refused"
+    && (outcome.cause === "certificateObserved" || outcome.cause === "certificateAwaitingReview");
 }

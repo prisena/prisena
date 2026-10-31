@@ -330,12 +330,13 @@ describe("an FTPS Root's own words (WP11b)", () => {
       { protocol: "ftps", canShowConnections });
 
   test("a first contact or a pending review reads as a certificate to review, never a changed identity", () => {
-    // Native reports a first contact and an unresolved observation alike as
-    // trustChanged (ftps_source.rs acquisition_failure).
+    // Native reports a first contact, an unresolved observation, an unproven
+    // key and an unusable certificate alike as trustChanged (WP11b review
+    // P2-1): the words hold for all four.
     const fact = ftpsFact(pausedFact("trustChanged", "awaitTrustRepair", undefined, "budgetedWhileActivated"));
     expect(reasonKey(fact)).toBe("storageBrowser.issue.ftpsCertificateReview");
     expect(catalog[reasonKey(fact)]).not.toMatch(/changed/);
-    expect(catalog[reasonKey(fact)]).toMatch(/needs review in Connections/);
+    expect(catalog[reasonKey(fact)]).toMatch(/could not be verified; review it in Connections/);
     expect(fact.detail?.message).toBe("storageBrowser.recovery.ftpsCertificateReview");
     const reviewing = status({
       root: { kind: "paused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } },
@@ -349,10 +350,11 @@ describe("an FTPS Root's own words (WP11b)", () => {
     expect(sftpRoot.kind === "note" ? reasonKey(sftpRoot.fact) : null).toBe("storageBrowser.issue.sftpHostKeyReview");
   });
 
-  test("550 reads as FTP's ambiguity, and a limit names the connection-attempt budget", () => {
+  test("an unknown cause names 550's ambiguity among its causes, and a limit names the connection-attempt budget", () => {
     const unknown = ftpsFact(pausedFact("unknownCause", "budgetedPermissionRecheck", undefined, "budgetedWhileActivated"));
     expect(reasonKey(unknown)).toBe("storageBrowser.issue.ftpsServerStatus");
     expect(catalog["storageBrowser.issue.ftpsServerStatus"]).toMatch(/550/);
+    expect(catalog["storageBrowser.issue.ftpsServerStatus"]).toMatch(/the cause is not known/);
     expect(ftpsFact(pausedFact("limit", "awaitCapacityOrScopeChange", undefined, "budgetedWhileActivated")).detail?.message)
       .toBe("storageBrowser.recovery.ftpsAttempts");
     expect(ftpsFact(failureFact({ kind: "refused", refusal: { kind: "unavailable", issue: {
@@ -377,17 +379,27 @@ describe("an FTPS Root's own words (WP11b)", () => {
     expect(catalog["storageBrowser.issue.ftpsNoMachineListing"]).toMatch(/never parses LIST/);
     expect(catalog["storageBrowser.issue.ftpsTlsRefused"]).toMatch(/AUTH TLS/);
     expect(catalog["storageBrowser.issue.ftpsTlsRefused"]).toMatch(/PBSZ\/PROT P/);
+    expect(catalog["storageBrowser.issue.ftpsTlsRefused"]).toMatch(/a data connection presented another certificate/);
     // Another source keeps the generic qualification sentences.
     expect(pausedFact("unsupportedPath", "terminal", "tlsListingNotQualified").params?.reason)
       .toEqual({ kind: "message", key: "storageBrowser.qualification.tlsListingNotQualified" });
   });
 
-  test("a server truncation notice and a normal end read as what the server reported", () => {
+  test("a server truncation notice, an omitted name and a normal end each read as what happened (F2)", () => {
+    // The core ends a server notice as Partial{serverTruncation} and a client
+    // omission as Partial{unrepresentableEntries} (never completed).
     const truncated = status({ coverage: { ...status().coverage, traversal: {
-      kind: "completedTraversal", basis: { kind: "knownTruncated" },
+      kind: "partial", reason: "serverTruncation", restartRequired: true,
     } } });
     expect(rowsOf(truncated).some((row) => row.kind === "note" && row.fact.message === "storageBrowser.issue.ftpsServerTruncated"))
       .toBe(true);
+    const omitted = status({ coverage: { ...status().coverage, unrepresentableEntries: 1, traversal: {
+      kind: "partial", reason: "unrepresentableEntries", restartRequired: true,
+    } } });
+    const notes = rowsOf(omitted).filter((row) => row.kind === "note").map((row) => row.kind === "note" ? row.fact.message : null);
+    expect(notes).toContain("storageBrowser.issue.ftpsNamesOmitted");
+    expect(notes).toContain("storageBrowser.unrepresentable");
+    expect(notes).not.toContain("storageBrowser.issue.ftpsServerTruncated");
     const projection = (state: BrowserViewStatus) => snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], state))))
       .directories.get(STORAGE_BROWSER_ROOT);
     const fresh = status({ freshness: { ...status().freshness, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" } });
@@ -398,8 +410,9 @@ describe("an FTPS Root's own words (WP11b)", () => {
       "storageBrowser.summary.ftpsNoIdentity",
       "storageBrowser.summary.ftpsNoOpen",
     ]);
-    expect(rootSummaryFacts(projection({ ...fresh, coverage: truncated.coverage }), "ftps")[1].message)
-      .toBe("storageBrowser.summary.ftpsTruncated");
+    // A Partial ending claims no completeness in the summary at all.
+    expect(rootSummaryFacts(projection({ ...fresh, coverage: truncated.coverage }), "ftps").map((fact) => fact.message))
+      .not.toContain("storageBrowser.summary.ftpsServerReported");
     expect(catalog["storageBrowser.summary.ftpsServerReported"]).toMatch(/mirrors what the server last reported/);
     expect(catalog["storageBrowser.summary.ftpsPerOperation"]).toMatch(/TLS connection/);
     // An SFTP Root keeps its own summary.

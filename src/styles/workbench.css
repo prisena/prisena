@@ -144,7 +144,18 @@
 .connections-sidebar__definition > div { min-width: 0; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 7px; padding: 6px 7px; }
 .connections-sidebar__definition > div + div { border-top: 1px solid var(--border-subtle); }
 .connections-sidebar__definition dt { color: var(--text-faint); font-size: 11px; }
-.connections-sidebar__definition dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--text-secondary); font: 11px/1.4 var(--font-mono); }
+.connections-sidebar__definition dd { min-width: 0; margin: 0; overflow-wrap: break-word; word-break: normal; color: var(--text-secondary); font: 11px/1.4 var(--font-mono); }
+/* Ordinary words wrap only at spaces; only long machine strings (a
+ * fingerprint, an endpoint, a path) may break anywhere (WP11b review F13). */
+.connections-sidebar__long-value { overflow-wrap: anywhere; }
+/* The trust panels: one container with the sidebar's own vertical rhythm,
+ * whose label/value rows stack once the value column would get too narrow
+ * for words to wrap at spaces (WP11b review F12/F13). */
+.connections-sidebar__trust { min-width: 0; display: grid; gap: 8px; container-name: connections-trust; container-type: inline-size; }
+.connections-sidebar__trust > .connections-sidebar__empty-copy { line-height: 1.45; }
+@container connections-trust (max-width: 230px) {
+  .connections-sidebar__trust .connections-sidebar__definition > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
 .connections-sidebar__actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .connections-sidebar__actions > button,
 .connections-sidebar__section-heading > button,

@@ -148,7 +148,7 @@ describe("a task the user navigated away from", () => {
       expect(view().state.busy).toBeNull();
       expect(view().state.ftpsRootChecks[FTPS_MOUNT]).toEqual({
         connectionRevision: "revision.tasks.ftps.1", trustEpoch: 1, absolutePath: "/pub/outbox",
-        outcome: { kind: "directory", completeness: "serverReported", entries: 12 },
+        outcome: { kind: "directory", completeness: "serverReported", entries: 12, omittedNames: 0, serverTruncated: false },
       });
       expect(view().state.sftpRootChecks[FTPS_MOUNT]).toBeUndefined();
     });

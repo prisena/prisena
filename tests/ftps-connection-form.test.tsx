@@ -52,8 +52,10 @@ test("the FTPS form has no password, file or fingerprint field and says what rea
   expect(markup).toContain("Native password entry");
   expect(markup).toContain("Every access edit enters a new password");
   expect(markup).toContain("Enter password and save");
-  // Explicit mode: AUTH TLS and the ClientHello; never "nothing was sent".
-  expect(markup).toContain("explicit FTPS sends only AUTH TLS and the TLS ClientHello; USER and PASS are never sent");
+  // Explicit mode: AUTH TLS, the ClientHello and maybe a TLS 1.3
+  // compatibility CCS (WP11b review F5); never "nothing was sent".
+  expect(markup).toContain("Prisena sends AUTH TLS and the TLS ClientHello, and with TLS 1.3 possibly a compatibility ChangeCipherSpec");
+  expect(markup).toContain("The user name and password are never sent.");
   expect(markup).not.toMatch(/nothing was sent/i);
   // TLS only: no plaintext or anonymous choice exists.
   expect(markup).not.toMatch(/value="(plain|ftp|anonymous)"/);
@@ -70,7 +72,7 @@ test("the mode selects its default port only while the port is still the previou
     expect(port()).toBe("21");
     await dom.click(dom.container.querySelector<HTMLInputElement>('input[value="implicit"]')!);
     expect(port()).toBe("990");
-    expect(dom.container.textContent).toContain("implicit FTPS sends only the TLS ClientHello");
+    expect(dom.container.textContent).toContain("Prisena sends the TLS ClientHello, and with TLS 1.3 possibly a compatibility ChangeCipherSpec");
     await dom.click(dom.container.querySelector<HTMLInputElement>('input[value="explicit"]')!);
     expect(port()).toBe("21");
     // A port the user chose stays when the mode changes.
@@ -243,7 +245,8 @@ test("the trust panel shows the certificate's facts verbatim and confirms only t
   expect(first).toContain("Until 2027-01-01T00:00:00Z");
   expect(first).toContain("Explicit FTPS (AUTH TLS)");
   expect(first).toContain("Verify certificate…");
-  expect(first).toContain("no user name or password was sent");
+  expect(first).toContain("The user name and password were never sent.");
+  expect(first).toContain('data-ftps-sent-before-trust="explicit"');
   expect(first).not.toMatch(/nothing was sent/i);
   expect(first).toContain("The native sheet shows what Prisena itself observed");
   expect(first).toContain("does not check them");
@@ -285,11 +288,23 @@ test("a Check result names its completeness and always shows FTP's limits", () =
   const record = (outcome: Parameters<typeof FtpsRootCheckResult>[0]["record"]["outcome"]) => render(<FtpsRootCheckResult record={{
     connectionRevision: "revision.ftps.1", trustEpoch: 1, absolutePath: "/pub/outbox", outcome,
   }} />);
-  const reported = record({ kind: "directory", completeness: "serverReported", entries: 1234 });
+  const reported = record({ kind: "directory", completeness: "serverReported", entries: 1234, omittedNames: 0, serverTruncated: false });
   expect(reported).toContain('data-ftps-root-check="directory"');
   expect(reported).toContain("1,234 names");
   expect(reported).toContain(en["connections.ftp.check.limits"].slice(0, 30));
-  expect(record({ kind: "directory", completeness: "firstBatchOnly", entries: 500 })).toContain("Only the first batch of 500 names");
+  expect(record({ kind: "directory", completeness: "firstBatchOnly", entries: 501, omittedNames: 0, serverTruncated: false }))
+    .toContain("Only the first 501 names were read; more names followed them.");
+  // A known truncation names both of its causes, each in its own line (F1).
+  const truncated = record({ kind: "directory", completeness: "knownTruncated", entries: 7, omittedNames: 2, serverTruncated: true });
+  expect(truncated).toContain("completion reply said it truncated the listing.");
+  expect(truncated).toContain("Prisena omitted names it cannot represent or lines it cannot read: 2.");
+  expect(truncated).toContain("is-warning");
+  // An interrupted listing is a warning that claims nothing about the contents (F1b).
+  const interrupted = record({ kind: "interrupted", entries: 0, issue: { code: "protocol", recovery: "explicitRetry", message: "Protocol" } });
+  expect(interrupted).toContain('data-ftps-root-check="interrupted"');
+  expect(interrupted).toContain("may be incomplete");
+  expect(interrupted).toContain("is-warning");
+  expect(record({ kind: "notDirectory", entryKind: "symlink" })).toContain("Prisena does not verify where it points");
   const indeterminate = record({ kind: "indeterminate", issue: { code: "unknownCause", recovery: "budgetedPermissionRecheck", message: "550" } });
   expect(indeterminate).toContain("550");
   expect(indeterminate).toContain("No file content was read");

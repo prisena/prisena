@@ -26,7 +26,9 @@ import { connectionCheckNoticeKey } from "../src/components/connections/connecti
 import { connectionMutationFailureKey, ftpsCheckFailureKey, ftpsTrustFailureKey } from "../src/components/connections/connectionMutations";
 import {
   confirmableCertificate,
+  FTPS_REFUSAL_MESSAGES,
   ftpsEndpointLabel,
+  ftpsFormSentBeforeTrustKey,
   ftpsLocationLabel,
   ftpsModeKey,
   ftpsRootCheckPresentation,
@@ -162,20 +164,27 @@ describe("FTPS trust state", () => {
   });
 });
 
-describe("what reaches the server before its certificate is trusted (the WP10b review rule)", () => {
-  test("explicit sends AUTH TLS and the ClientHello, implicit only the ClientHello, never USER/PASS", () => {
-    expect(en[ftpsSentBeforeTrustKey("explicit")]).toMatch(/AUTH TLS and the TLS ClientHello/);
-    expect(en[ftpsSentBeforeTrustKey("implicit")]).toMatch(/only the TLS ClientHello/);
+describe("what reaches the server before its certificate is trusted (WP10b review rule, WP11b review F5/P2-5)", () => {
+  test("explicit sent AUTH TLS and the ClientHello, implicit the ClientHello, maybe a TLS 1.3 compatibility CCS, never USER/PASS", () => {
+    expect(en[ftpsSentBeforeTrustKey("explicit")]).toBe("Before checking the certificate, Prisena sent AUTH TLS and the TLS ClientHello, and with TLS 1.3 possibly a compatibility ChangeCipherSpec; it then closed the connection, without guaranteeing a TLS alert. The user name and password were never sent.");
+    expect(en[ftpsSentBeforeTrustKey("implicit")]).toBe("Before checking the certificate, Prisena sent the TLS ClientHello, and with TLS 1.3 possibly a compatibility ChangeCipherSpec; it then closed the connection, without guaranteeing a TLS alert. The user name and password were never sent.");
     expect(en[ftpsSentBeforeTrustKey("implicit")]).not.toMatch(/AUTH TLS/);
+    expect(en[ftpsFormSentBeforeTrustKey("explicit")]).toMatch(/AUTH TLS and the TLS ClientHello, and with TLS 1\.3 possibly a compatibility ChangeCipherSpec/);
+    expect(en[ftpsFormSentBeforeTrustKey("implicit")]).not.toMatch(/AUTH TLS/);
     for (const key of [
       ftpsSentBeforeTrustKey("explicit"), ftpsSentBeforeTrustKey("implicit"),
+      ftpsFormSentBeforeTrustKey("explicit"), ftpsFormSentBeforeTrustKey("implicit"),
       "connections.ftp.trust.firstContactDetail", "connections.ftp.trust.untrustedDetail",
-      "connections.ftp.check.refusedTrust", "connections.ftp.certificateMessage",
+      "connections.ftp.check.refused.certificateObserved", "connections.ftp.certificateMessage",
       "connections.ftp.certificateEndpointChanged", "connections.ftp.trust.changedDetail",
     ] as const) {
       expect(en[key]).not.toMatch(/nothing was sent|before sending anything|before anything is sent/i);
+      // Never "only the ClientHello": TLS 1.3 also sends a compatibility CCS.
+      expect(en[key]).not.toMatch(/(sent|sends) only (AUTH TLS and )?the TLS ClientHello/);
+      // A refusal closes the connection; an alert is not guaranteed.
+      expect(en[key]).not.toMatch(/then only the refusal alert/);
     }
-    expect(en["connections.ftp.check.refusedTrust"]).toMatch(/before the user name or password was sent/);
+    expect(en["connections.ftp.check.refused.certificateObserved"]).toMatch(/before the user name or password was sent/);
   });
 
   test("the transport label does not claim a certificate was confirmed", () => {
@@ -185,19 +194,65 @@ describe("what reaches the server before its certificate is trusted (the WP10b r
 });
 
 describe("FTPS Mounted Root Check presentation", () => {
+  const directory = (
+    completeness: "serverReported" | "knownTruncated" | "firstBatchOnly",
+    entries: number,
+    omittedNames = 0,
+    serverTruncated = false,
+  ): FtpsMountedRootCheckOutcome => ({ kind: "directory", completeness, entries, omittedNames, serverTruncated });
+
   test("a directory states how much of its listing was seen, never more than the server reported", () => {
-    expect(ftpsRootCheckPresentation({ kind: "directory", completeness: "serverReported", entries: 3 })).toEqual({
+    expect(ftpsRootCheckPresentation(directory("serverReported", 3))).toEqual({
       tone: "success", message: "connections.ftp.check.directory",
       completeness: "connections.ftp.check.serverReported", entries: 3,
     });
-    expect(ftpsRootCheckPresentation({ kind: "directory", completeness: "knownTruncated", entries: 2000 })).toEqual({
-      tone: "warning", message: "connections.ftp.check.directory",
-      completeness: "connections.ftp.check.knownTruncated", entries: 2000,
-    });
-    expect(ftpsRootCheckPresentation({ kind: "directory", completeness: "firstBatchOnly", entries: 500 }).completeness)
-      .toBe("connections.ftp.check.firstBatchOnly");
     expect(en["connections.ftp.check.serverReported"]).toMatch(/close_notify/);
     expect(en["connections.ftp.check.serverReported"]).not.toMatch(/complete\b/);
+  });
+
+  test("a known truncation says whether the server noticed it, Prisena omitted names, or both (F1)", () => {
+    expect(ftpsRootCheckPresentation(directory("knownTruncated", 2000, 0, true))).toEqual({
+      tone: "warning", message: "connections.ftp.check.directory",
+      completeness: "connections.ftp.check.knownTruncated", entries: 2000,
+      truncation: ["connections.ftp.check.truncatedByServer"], omittedNames: 0,
+    });
+    expect(ftpsRootCheckPresentation(directory("knownTruncated", 1, 1)).truncation)
+      .toEqual(["connections.ftp.check.namesOmitted"]);
+    expect(ftpsRootCheckPresentation(directory("knownTruncated", 7, 2, true)).truncation)
+      .toEqual(["connections.ftp.check.truncatedByServer", "connections.ftp.check.namesOmitted"]);
+    expect(en["connections.ftp.check.truncatedByServer"]).toMatch(/server's completion reply said it truncated/);
+    expect(en["connections.ftp.check.namesOmitted"]).toMatch(/Prisena omitted names it cannot represent or lines it cannot read: \{count\}/);
+    expect(en["connections.ftp.check.knownTruncated"]).not.toMatch(/or some names could not be represented/);
+  });
+
+  test("first-batch-only is the check's own limit, worded without batches (F1b)", () => {
+    const presentation = ftpsRootCheckPresentation(directory("firstBatchOnly", 501));
+    expect(presentation.completeness).toBe("connections.ftp.check.firstBatchOnly");
+    expect(en["connections.ftp.check.firstBatchOnly"]).toBe("Only the first {count} names were read; more names followed them.");
+    expect(ftpsRootCheckPresentation(directory("firstBatchOnly", 501, 3)).truncation)
+      .toEqual(["connections.ftp.check.namesOmitted"]);
+  });
+
+  test("an interrupted listing is never a success and never 'stopped before the path' (F1b)", () => {
+    const presentation = ftpsRootCheckPresentation({ kind: "interrupted", entries: 500, issue: issue("protocol") });
+    expect(presentation.tone).toBe("warning");
+    expect(presentation.message).toBe("connections.ftp.check.interrupted");
+    expect(presentation.completeness).toBe("connections.ftp.check.interruptedCount");
+    expect(presentation.entries).toBe(500);
+    expect(en["connections.ftp.check.interrupted"]).toMatch(/did not end with an authenticated end/);
+    expect(en["connections.ftp.check.interrupted"]).toMatch(/may be incomplete/);
+    expect(en["connections.ftp.check.interrupted"]).not.toMatch(/before reaching the path/);
+  });
+
+  test("MLST keeps the entry kind of a path that is not a directory", () => {
+    const shown = (entryKind: Extract<FtpsMountedRootCheckOutcome, { kind: "notDirectory" }>["entryKind"]) =>
+      ftpsRootCheckPresentation({ kind: "notDirectory", entryKind }).message;
+    expect(shown("file")).toBe("connections.ftp.check.notDirectory.file");
+    expect(shown("symlink")).toBe("connections.ftp.check.notDirectory.symlink");
+    expect(shown("unsupported")).toBe("connections.ftp.check.notDirectory.other");
+    expect(shown("unknown")).toBe("connections.ftp.check.notDirectory.unknown");
+    expect(en["connections.ftp.check.notDirectory.symlink"]).toMatch(/the server reports links its own way, and Prisena does not verify where it points/);
+    expect(en["connections.ftp.check.notDirectory.file"]).toMatch(/MLST names this path as a file/);
   });
 
   test("550 proves nothing, and a refused permission says so", () => {
@@ -209,37 +264,45 @@ describe("FTPS Mounted Root Check presentation", () => {
       .toBe("connections.ftp.check.permissionDenied");
   });
 
-  test("each NotQualified finding has its own words (TLS and PROT are told apart here)", () => {
+  test("each NotQualified finding has its own words (TLS, PROT and the data certificate are told apart here)", () => {
     const shown = (finding: Extract<FtpsMountedRootCheckOutcome, { kind: "notQualified" }>["finding"]) =>
       ftpsRootCheckPresentation({ kind: "notQualified", finding, issue: issue("unsupportedPath") });
     expect(shown("machineListingUnavailable").message).toBe("connections.ftp.check.machineListingUnavailable");
     expect(shown("tlsRefused").message).toBe("connections.ftp.check.tlsRefused");
     expect(shown("dataProtectionRefused").message).toBe("connections.ftp.check.dataProtectionRefused");
+    expect(shown("dataCertificateMismatch").message).toBe("connections.ftp.check.dataCertificateMismatch");
     expect(shown("tlsRefused").tone).toBe("error");
     expect(en["connections.ftp.check.machineListingUnavailable"]).toMatch(/MLSD/);
     expect(en["connections.ftp.check.machineListingUnavailable"]).toMatch(/never parses LIST/);
     expect(en["connections.ftp.check.tlsRefused"]).toMatch(/never falls back to plaintext/);
     expect(en["connections.ftp.check.dataProtectionRefused"]).toMatch(/PBSZ 0 \/ PROT P/);
+    // P1-1: USER/PASS had gone over the verified control connection.
+    const data = en["connections.ftp.check.dataCertificateMismatch"];
+    expect(data).toMatch(/had already gone over the verified control connection/);
+    expect(data).toMatch(/nothing received on the data connection was used/);
+    expect(data).not.toMatch(/before the user name or password was sent/);
   });
 
-  test("every refusal code reads as its own sentence and anything else as a generic stop", () => {
-    for (const [code, message] of [
-      ["trustChanged", "connections.ftp.check.refusedTrust"],
-      ["credentialUnavailable", "connections.ftp.check.refusedCredential"],
-      ["unauthorized", "connections.ftp.check.refusedLogin"],
-      ["endpointUnavailable", "connections.ftp.check.refusedEndpoint"],
-      ["limit", "connections.ftp.check.refusedBudget"],
-      ["operationExpired", "connections.ftp.check.refusedTimeout"],
-      ["continuationInvalid", "connections.ftp.check.refusedChanged"],
-      ["unsupportedPath", "connections.ftp.check.refusedRequest"],
-      ["protocol", "connections.ftp.check.refused"],
-    ] as const) {
-      const presentation = ftpsRootCheckPresentation({ kind: "refused", issue: issue(code) });
-      expect(presentation.message).toBe(message);
+  test("every refusal cause reads as its own sentence; only the attempt budget names 4 per minute (F4, F5, F9, P2-1)", () => {
+    const causes = Object.keys(FTPS_REFUSAL_MESSAGES) as (keyof typeof FTPS_REFUSAL_MESSAGES)[];
+    expect(causes.length).toBe(17);
+    const sentences = new Set<string>();
+    for (const cause of causes) {
+      const presentation = ftpsRootCheckPresentation({ kind: "refused", cause, issue: issue("limit") });
+      expect(presentation.message).toBe(FTPS_REFUSAL_MESSAGES[cause]);
       expect(presentation.completeness).toBeUndefined();
+      sentences.add(en[presentation.message]);
+      if (cause !== "attemptBudget") expect(en[presentation.message]).not.toMatch(/4 connection attempts/);
     }
-    expect(en["connections.ftp.check.refusedBudget"]).toMatch(/4 connection attempts/);
-    expect(en["connections.ftp.check.refusedBudget"]).not.toMatch(/sign-in budget|login/i);
+    expect(sentences.size).toBe(causes.length);
+    expect(en[FTPS_REFUSAL_MESSAGES.attemptBudget]).toMatch(/4 connection attempts for this minute/);
+    expect(en[FTPS_REFUSAL_MESSAGES.certificateAwaitingReview]).toBe("A certificate awaits review, so the server was not contacted. Review it above.");
+    expect(en[FTPS_REFUSAL_MESSAGES.passwordUnavailable]).toBe("This Connection has no usable password. Use Edit Access to enter it.");
+    expect(en[FTPS_REFUSAL_MESSAGES.vaultLocked]).toMatch(/Unlock it/);
+    expect(en[FTPS_REFUSAL_MESSAGES.certificateKeyNotProven]).toMatch(/did not prove that it holds the certificate's private key/);
+    expect(en[FTPS_REFUSAL_MESSAGES.certificateUnusable]).toMatch(/X\.509 v1/);
+    expect(en[FTPS_REFUSAL_MESSAGES.endpointUnavailable]).toMatch(/temporary \(4xx\) reply/);
+    expect(en[FTPS_REFUSAL_MESSAGES.certificateAwaitingReview]).not.toMatch(/stopped at the server's certificate/);
   });
 
   test("the limits beside every result disclose FTP's path, completeness and identity limits", () => {
@@ -254,7 +317,7 @@ describe("FTPS Mounted Root Check presentation", () => {
 describe("an FTPS Check describes only the Revision, trust epoch, Mount and path it used", () => {
   const record: FtpsRootCheckRecord = {
     connectionRevision: "revision.ftps.1", trustEpoch: 1, absolutePath: "/pub/outbox",
-    outcome: { kind: "directory", completeness: "serverReported", entries: 3 },
+    outcome: { kind: "directory", completeness: "serverReported", entries: 3, omittedNames: 0, serverTruncated: false },
   };
 
   test("any other Revision, epoch, Connection or path retires it", () => {
@@ -270,12 +333,21 @@ describe("an FTPS Check describes only the Revision, trust epoch, Mount and path
   });
 
   test("a stop at the certificate is retired once its review is gone", () => {
-    const stopped: FtpsRootCheckRecord = {
+    const certificate = { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } as const;
+    for (const cause of ["certificateObserved", "certificateAwaitingReview"] as const) {
+      const stopped: FtpsRootCheckRecord = {
+        connectionRevision: "revision.ftps.1", trustEpoch: 0, absolutePath: "/pub/outbox",
+        outcome: { kind: "refused", cause, issue: certificate },
+      };
+      expect(currentFtpsRootCheck(stopped, ftps({ certificateObservation: observation("firstContact", 0) }), mount())).toBe(stopped);
+      expect(currentFtpsRootCheck(stopped, ftps(), mount())).toBeNull();
+    }
+    // A key that was not proven left nothing to review: it stays for its Binding.
+    const unproven: FtpsRootCheckRecord = {
       connectionRevision: "revision.ftps.1", trustEpoch: 0, absolutePath: "/pub/outbox",
-      outcome: { kind: "refused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } },
+      outcome: { kind: "refused", cause: "certificateKeyNotProven", issue: certificate },
     };
-    expect(currentFtpsRootCheck(stopped, ftps({ certificateObservation: observation("firstContact", 0) }), mount())).toBe(stopped);
-    expect(currentFtpsRootCheck(stopped, ftps(), mount())).toBeNull();
+    expect(currentFtpsRootCheck(unproven, ftps(), mount())).toBe(unproven);
   });
 
   test("the reducer records checks and forgets them with credentials or a replaced registry", () => {
@@ -364,10 +436,10 @@ describe("FTPS wire decoding", () => {
     const request = { mountId: "mount.ftps", connectionRevision: "revision.ftps.1", requestId: "ftps-check.1" };
     const reply = {
       ...request, absolutePath: "/pub/outbox", trustEpoch: 1,
-      outcome: { kind: "directory", completeness: "serverReported", entries: 3 },
+      outcome: { kind: "directory", completeness: "serverReported", entries: 3, omittedNames: 0, serverTruncated: false },
     };
     expect(decodeFtpsMountedRootCheckResponse(reply, request).outcome)
-      .toEqual({ kind: "directory", completeness: "serverReported", entries: 3 });
+      .toEqual({ kind: "directory", completeness: "serverReported", entries: 3, omittedNames: 0, serverTruncated: false });
     expect(() => decodeFtpsMountedRootCheckResponse({ ...reply, requestId: "other" }, request)).toThrow(/does not answer/);
     expect(() => decodeFtpsMountedRootCheckResponse({ ...reply, mountId: "mount.other" }, request)).toThrow(/does not answer/);
     expect(() => decodeFtpsMountedRootCheckResponse({ ...reply, connectionRevision: "revision.ftps.2" }, request)).toThrow();
@@ -376,6 +448,35 @@ describe("FTPS wire decoding", () => {
     expect(() => decodeFtpsMountedRootCheckResponse({
       ...reply, outcome: { kind: "notQualified", finding: "listFallback", issue: issue("unsupportedPath") },
     }, request)).toThrow();
+  });
+
+  test("a check result's completeness agrees with its omissions, and a directory is never 'not a directory'", () => {
+    const request = { mountId: "mount.ftps", connectionRevision: "revision.ftps.1", requestId: "ftps-check.1" };
+    const reply = (outcome: unknown) => ({ ...request, absolutePath: "/pub/outbox", trustEpoch: 1, outcome });
+    const directory = (completeness: string, omittedNames: number, serverTruncated: boolean) =>
+      reply({ kind: "directory", completeness, entries: 3, omittedNames, serverTruncated });
+    for (const [completeness, omitted, truncated] of [
+      ["serverReported", 1, false], ["serverReported", 0, true],
+      ["knownTruncated", 0, false], ["firstBatchOnly", 0, true],
+    ] as const) {
+      expect(() => decodeFtpsMountedRootCheckResponse(directory(completeness, omitted, truncated), request))
+        .toThrow(/omissions contradict/);
+    }
+    for (const [completeness, omitted, truncated] of [
+      ["serverReported", 0, false], ["knownTruncated", 1, false], ["knownTruncated", 0, true],
+      ["knownTruncated", 2, true], ["firstBatchOnly", 4, false],
+    ] as const) {
+      expect(decodeFtpsMountedRootCheckResponse(directory(completeness, omitted, truncated), request).outcome.kind)
+        .toBe("directory");
+    }
+    expect(() => decodeFtpsMountedRootCheckResponse(reply({ kind: "notDirectory", entryKind: "directory" }), request))
+      .toThrow(/directory as not a directory/);
+    expect(decodeFtpsMountedRootCheckResponse(reply({ kind: "notDirectory", entryKind: "symlink" }), request).outcome)
+      .toEqual({ kind: "notDirectory", entryKind: "symlink" });
+    expect(decodeFtpsMountedRootCheckResponse(reply({ kind: "interrupted", entries: 0, issue: issue("protocol") }), request).outcome.kind)
+      .toBe("interrupted");
+    expect(() => decodeFtpsMountedRootCheckResponse(reply({ kind: "refused", issue: issue("limit") }), request)).toThrow();
+    expect(() => decodeFtpsMountedRootCheckResponse(reply({ kind: "refused", cause: "budget", issue: issue("limit") }), request)).toThrow();
   });
 });
 
@@ -393,7 +494,10 @@ describe("FTPS failures and Checks in words", () => {
     expect(ftpsCheckFailureKey("vaultCanceled")).toBe("connections.ftp.check.unlockCanceled");
     expect(ftpsCheckFailureKey("someFutureNativeCode")).toBe("connections.ftp.error.checkUnavailable");
     expect(en["connections.ftp.error.passwordUnrepresentable"]).toMatch(/line break or NUL/);
-    expect(en["connections.unsupportedProtocol"]).toMatch(/FTPS/);
+    // An FTPS refusal for want of the opt-in path names FTPS, not SFTP too.
+    expect(ftpsCheckFailureKey("unsupportedConnectionProtocol")).toBe("connections.unsupportedProtocolFtps");
+    expect(en["connections.unsupportedProtocolFtps"]).toMatch(/^FTPS needs the opt-in Storage Browser/);
+    expect(en["connections.unsupportedProtocolFtps"]).not.toMatch(/SFTP/);
   });
 
   test("a failed certificate confirmation or dismissal never shows a wire code", () => {
@@ -406,9 +510,10 @@ describe("FTPS failures and Checks in words", () => {
       expect(shown).not.toContain(code);
       expect(shown.length).toBeGreaterThan(20);
     }
-    // The document changed before the commit, so nothing was trusted.
-    expect(ftpsTrustFailureKey("staleSettingsDocumentRevision")).toBe("connections.ftp.error.documentChanged");
-    expect(en["connections.ftp.error.documentChanged"]).toContain("Nothing was trusted");
+    // The document changed before the commit, so this action changed nothing
+    // (the shared table's words, WP11b review F10).
+    expect(ftpsTrustFailureKey("staleSettingsDocumentRevision")).toBe("connections.staleSettingsDocument");
+    expect(en["connections.staleSettingsDocument"]).toContain("This action changed nothing");
     // Anything unknown may follow a committed record: point at the panel, claim nothing.
     expect(ftpsTrustFailureKey("someFutureNativeCode")).toBe("connections.ftp.error.trustActionFailed");
     expect(en["connections.ftp.error.trustActionFailed"]).not.toMatch(/nothing/i);

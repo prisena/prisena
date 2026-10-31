@@ -862,23 +862,75 @@ export function browserFtpsMountedRoot(mountId: string): WorkspaceRoot | null {
   };
 }
 
-/** The preview's FTPS Mounted Root Check: an unresolved certificate stops it, as natively. */
+/**
+ * The preview outcome a screenshot asks for with `&ftpsCheck=`, else none
+ * (presentation only; native decides every outcome).
+ */
+function previewFtpsCheckOutcome(): FtpsMountedRootCheckResponse["outcome"] | null {
+  if (typeof window === "undefined") return null;
+  const requested = new URLSearchParams(window.location?.search ?? "").get("ftpsCheck");
+  switch (requested) {
+    case "truncated":
+      return { kind: "directory", completeness: "knownTruncated", entries: 12, omittedNames: 1, serverTruncated: true };
+    case "firstBatch":
+      return { kind: "directory", completeness: "firstBatchOnly", entries: 501, omittedNames: 0, serverTruncated: false };
+    case "interrupted":
+      return { kind: "interrupted", entries: 0,
+        issue: { code: "protocol", recovery: "explicitRetry", message: "Protocol" } };
+    case "notDirectory":
+      return { kind: "notDirectory", entryKind: "file" };
+    case "dataCertificate":
+      return { kind: "notQualified", finding: "dataCertificateMismatch",
+        issue: { code: "unsupportedPath", recovery: "explicitRetry", message: "UnsupportedPath",
+          qualificationReason: "tlsListingNotQualified" } };
+    case "keyNotProven":
+      return { kind: "refused", cause: "certificateKeyNotProven",
+        issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } };
+    case "budget":
+      return { kind: "refused", cause: "attemptBudget",
+        issue: { code: "limit", recovery: "awaitCapacityOrScopeChange", message: "Limit" } };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The preview's FTPS Mounted Root Check: an unresolved certificate stops
+ * it at the control connection (or before it, while a review waits), and a
+ * trusted one lists the path as at most what the server reported, as
+ * natively.
+ */
 export function browserFtpsMountedRootCheck(request: FtpsMountedRootCheckRequest): FtpsMountedRootCheckResponse {
   const mounted = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === request.mountId);
   if (!mounted || mounted.root.protocol !== "ftps") throw new Error("FTPS Mounted Root is unknown");
   const connection = browserFtpsConnection(mounted.connectionId);
   if (connection.connectionRevision !== request.connectionRevision) throw new Error("staleConnectionRevision");
   const trusted = connection.certificateTrust !== undefined && connection.certificateObservation === undefined;
+  const issue = { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } as const;
   return {
     requestId: request.requestId,
     mountId: request.mountId,
     absolutePath: mounted.root.config.absolutePath,
     connectionRevision: request.connectionRevision,
     trustEpoch: connection.certificateTrust?.trustEpoch ?? 0,
-    outcome: trusted
-      ? { kind: "directory", completeness: "serverReported", entries: 12 }
-      : { kind: "refused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } },
+    outcome: !trusted
+      ? { kind: "refused", cause: connection.certificateObservation ? "certificateAwaitingReview" : "certificateObserved", issue }
+      : previewFtpsCheckOutcome()
+        ?? { kind: "directory", completeness: "serverReported", entries: 12, omittedNames: 0, serverTruncated: false },
   };
+}
+
+/**
+ * The preview's trust state of an FTPS Root it lists (WP11b review):
+ * whether that Root's Connection trusts its certificate with nothing to
+ * review. `null` for a Root that is not one of the preview's FTPS Mounts.
+ */
+export function browserFtpsRootTrusted(rootId: string): boolean | null {
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) =>
+    item.root.protocol === "ftps" && rootId === `mock-ftps-root-${item.mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`);
+  if (!mounted) return null;
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === mounted.connectionId);
+  return connection?.certificateTrust !== undefined && connection.certificateObservation === undefined;
 }
 
 /** Bumps and returns `browserBucketCursorSequence`. */
