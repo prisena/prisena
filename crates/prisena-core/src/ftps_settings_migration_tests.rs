@@ -1271,28 +1271,39 @@ fn every_mutation_of_an_ftps_row_is_classified_for_the_opt_in_gate() {
     ));
 }
 
-/// WP11b review F11 (measurement): the FTPS form mirrors only the
-/// unsafe-character name rule (`validFtpsDisplayName`), not the common
-/// trimmed-name rule (`is_valid_bounded_text`: `value.trim() == value`). A
-/// name with a trailing space passes the form; native preparation refuses it
-/// before the password sheet (`prepare_native_static_change` ends with
-/// `validate_mutation`) as a settings error, which
-/// `safe_registry_mutation_error` words as the generic
-/// `connectionMutationFailed` ("The Connection change failed and no success
-/// was published.") instead of the form's own bounds sentence.
+/// WP11b review F11 (measurement rewritten to lock the fix, was
+/// `review_a_name_the_form_admits_is_refused_natively_as_a_generic_failure`):
+/// native stays the authority for the whole name rule and refuses, before
+/// any password sheet, every name the SFTP and FTPS forms now refuse first
+/// with their own sentence (Bun covers the forms): a leading or trailing
+/// space, and since the P1-2 ruling a space other than U+0020 or a
+/// default-ignorable code point. A name with a combining mark stays valid.
 #[test]
-fn review_a_name_the_form_admits_is_refused_natively_as_a_generic_failure() {
+fn native_refuses_before_the_sheet_every_name_the_form_now_refuses_first() {
     let vault = FakeVault::default();
     let (_directory, authority) = authority(&vault);
-    let prepared =
+    let prepare = |name: &str| {
         authority.prepare_native_static_change(ConnectionChangeIntent::CreateFtpsConnection {
             expected_document_revision: authority.snapshot().document_revision,
-            display_name: "Exports ".into(),
+            display_name: name.into(),
             presentation_order: 0,
             config: ftps_config(HOST, 21),
-        });
+        })
+    };
+    for name in [
+        "Exports ",
+        " Exports",
+        "Ex\u{00A0}ports",
+        "Ex\u{3164}ports",
+        "Ex\u{FE0F}ports",
+    ] {
+        assert!(
+            matches!(prepare(name), Err(ConnectionAuthorityError::Settings(_))),
+            "native refuses {name:?} before the sheet"
+        );
+    }
     assert!(
-        matches!(prepared, Err(ConnectionAuthorityError::Settings(_))),
-        "native refuses the trailing space before the sheet, as a settings error"
+        prepare("Cafe\u{0301} exports").is_ok(),
+        "a combining mark of a real script is a valid name"
     );
 }
