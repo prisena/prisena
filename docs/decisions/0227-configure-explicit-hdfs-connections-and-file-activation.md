@@ -1,3 +1,5 @@
+> **Execution refinements, 2026-10-31:** [ADR-0245](0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md), decided under the owner's 2026-10-31 delegation and not yet implemented, refines this record's Connection, discovery and Open choices: Host-only `getFileInfo` (D-H3), one directory per Slice (D-H4), one Host-level KDC budget per Binding with `AuthPaused` (D-H5), bounded host-name resolution (D-H6), ordered KDC failover (D-H7), legacy-path HDFS rows kept saved but unavailable (D-H11), Open applicability declared as `readerRange` (D-H13) and no layout hints (D-H16). The body below is unchanged.
+
 # ADR-0227: Configure explicit HDFS Connections and file activation
 
 - **Date:** 2026-10-27

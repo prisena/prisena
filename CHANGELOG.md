@@ -35,6 +35,47 @@ interfaces are still experimental.
     (`up`, `check`, `rotate`, `status`, `down`) with its own names and port
     and a Docker preflight; the harness entrypoint can now run again on
     `docker start`, keeping its accounts and a rotated host key.
+- Record the HDFS track decisions as ADR-0245, adopted by the coordinator under
+  the owner's 2026-10-31 delegation (#912). Documentation only; nothing is
+  implemented or natively accepted, and no issue is edited by this change.
+  - D-H1 to D-H16 as recommended, with one change: `readerRange` enters the
+    plugin declaration schema with HD-14 as v12, not with WP12d's v11. The
+    coordinator added decision 17: the Host must not depend on
+    `prisena-hdfs-mapped-storage`, and HD-10 may add at most an edge to
+    `prisena-hdfs-file-observation`, with the Host graph gate updated.
+  - Stage C splits into Host C1 and Reader C2; the Host role (Check and
+    browsing) activates after C1, the Reader role after C2. Open-ended gates
+    get finite criteria; the stopped 2026-10-27 validation stays stopped and
+    new in-process defensive tests provide the assurance.
+  - The owner-accepted ADR-0224, ADR-0230, ADR-0231, ADR-0232 and the #752
+    scope are unchanged; ADR-0224 to ADR-0228 gain status prefaces that link
+    ADR-0245, with their bodies untouched.
+  - The HDFS research note is added under `docs/research/`; the execution plan
+    replaces the HDFS placeholder with HD-0 to HD-16 (WP-H2 = HD-1 to HD-6,
+    WP-H3 = HD-10 to HD-16); the HDFS implementation plan records the C1/C2
+    split and the per-role activation checklist.
+
+- Record the Storage Browser wave 4 designs that the coordinator decided under
+  the owner's 2026-10-31 delegation (#912). Documentation only; nothing is
+  implemented or natively accepted.
+  - ADR-0242 (D10): SFTP and FTPS files are read through bounded Host-captured
+    copies; no Reader role; live SFTP reading deferred, live FTPS reading not
+    qualified. ADR-0140 gains a status preface for this profile.
+  - ADR-0243 (D9): directories stay window-only until measured demand, with
+    gates by remedy (ordered paging and streaming passes need T1 and T4, the
+    memory index T1 to T4, a disk spill T5 and a new record), plus a parity
+    override that can make WP13-A/WP13-C prerequisites of the default switch.
+  - ADR-0244 (D11): passive, zero-request remote layout hints; no remote table
+    Open, copies or Catalogs; C1–C6 for any future Catalog.
+  - Their design research is added under `docs/research/`; the execution plan
+    gains wave 4 (default-switch line WP-P → owner acceptance package → WP-F →
+    WP-L, WP12, WP13, WP14 and the HDFS track), the new cards, shared-file
+    rules and checkpoints CP4/CP5. WP-F is gated on the Local/S3 acceptance
+    only; SFTP/FTPS stay off the default path until their own native
+    acceptance passes, and WP-F will record the change in a short ADR.
+  - The decision index records the D8 values and recommended defaults as
+    adopted under the delegation, with WP-P measurement able to revise them.
+
 - Add FTPS Connections on the opt-in Storage Browser path (WP11b, ADR-0241).
   Owner decisions: D7 (credentials only over verified TLS, no downgrade, no
   plaintext FTP, no anonymous profile), the 2026-10-30 rule that the UI shows

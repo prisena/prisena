@@ -1,3 +1,5 @@
+> **Pure Rust protection evidence, 2026-10-31:** [ADR-0245](0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) (D-H8), decided under the owner's 2026-10-31 delegation and not yet implemented, defines the evidence of actual protection for the pure Rust mechanism as its state-machine postconditions with negative tests, in place of the MIT-style context inquiry. Its D-H9 provides this record's required negative tests through new in-process defensive tests and fixture configuration cases. The 20-only and auth-conf policy is unchanged.
+
 > **Later server-only coexistence boundary, 2026-10-27:** [ADR-0230](0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) records the owner's explicit permission for a separate Prisena GSS-only READ_BLOCK listener beside the ordinary Hadoop legacy endpoint. Prisena's20-only dual-privacy, exact endpoint/service and fatal/no-fallback rules survive. The historical GSS-only proof does not qualify the new listeners; their implementation/native gates remain open. The complete earlier file below is preserved verbatim.
 
 # ADR-0225: Require AES256-SHA2 GSSAPI for the first HDFS cohort

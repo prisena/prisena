@@ -370,6 +370,55 @@ WP-H2 enables browsing at the Stage E merge point and also needs WP7, WP-H1 and
 Stage C; its browser acceptance adds to Stage E's exit evidence and does not
 replace it. These prerequisites change no stage's completion status.
 
+### Stage C split by role — decided 2026-10-31, not implemented
+
+[ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md)
+(D-H1, accepted under the owner's 2026-10-31 delegation) splits Stage C by
+role. The stage table above keeps its original wording; this split refines how
+its gates apply. Nothing in this subsection is implemented or natively
+accepted, and no stage's completion status changes.
+
+- **C1, Host credentials and protection:** native keytab and vault; Host KDC
+  acquisition; NameNode GSS with auth-conf; Connection and Mounted Root
+  Checks; the per-Binding KDC budget (ADR-0245 D-H5).
+- **C2, Reader delivery and confinement:** private supply after Hello, the
+  ReaderFunding partition, Seatbelt confinement with denial probes, late
+  supply, the final receipt and reap. C2 is completed within Stages D and F.
+
+The Host role (Connection Check and browsing) may activate once C1 holds. The
+Reader role activates only once C2 and the relevant Stage D parts hold.
+Credential residence and isolation are unchanged. The statement above that
+WP-H2 needs Stage C is refined to C1: WP-H2 needs C1 and the rest of Stage E,
+and WP-H3 is Stage F, C2 included.
+
+ADR-0224's activation prerequisites apply per role, and none is removed. The
+list matches ADR-0245 D-H1: the NameNode leg precedes the Host role, and the
+DataNode leg and the Reader's own supply precede the Reader role.
+
+| Prerequisite (ADR-0224) | Precedes | Part | Planned evidence |
+| --- | --- | --- | --- |
+| Completed source, cipher, Connection and handoff decisions; exact checked client, provider and server source and artifact cohort | Both roles | A, B | ADR-0225 to ADR-0228, ADR-0232, ADR-0245 (handoff #760 answered under D-H10); provider checks in HD-1 |
+| Immutable configuration and every GSS cleanup path | Each role, for its own legs | C1; C2 | HD-1, HD-2 (NameNode leg); HD-11, HD-12, HD-13 (DataNode leg and Reader) |
+| Missing, wrong, stale or expired credentials; service and endpoint refusals | Each role, for its own legs | C1; C2 | T-N2, B-HD2, B-HD4 (HD-2, HD-3); T-N5, B-HD32, B-HD34 (HD-11 to HD-13) |
+| Time anomalies | Each role, for its own legs | C1; C2 | T-N1, T-N2, B-HD3, B-HD4 (HD-2); T-N5, B-HD32 (HD-11) |
+| Downgrade; modified, replayed or reordered messages | Each role, for its own legs | C1; C2, Stage F | T-N1, T-N4, B-HD2, B-HD3 (HD-2, HD-8 fixture); T-N5, B-HD32 (HD-11, HD-16) |
+| Cancellation and actual stop/join | Each role, for its own legs | C1; C2 | T-N3, B-HD5 (HD-1); B-HD35, B-HD41 (HD-12, HD-13) |
+| Lock and revocation | Host role only | C1 | T-N3, B-HD5, B-HD15 (HD-1, HD-6) |
+| Two-identity isolation | Host role only | C1 | T-N3, B-HD16 (HD-1, HD-6) |
+| Private bounded transport | Reader role only | C2 | B-HD33, B-HD36 (HD-13) |
+| Late supply | Reader role only | C2 | B-HD34 (HD-12, HD-13) |
+
+Source quiescence, last-value release and actual Job account zero remain
+separate observations of the reading path (Stages D and F). ADR-0245 also
+replaces the open-ended qualification wording of gates without constructors
+with finite criteria (D-H2), and keeps the 2026-10-27 stopped validation
+stopped while new in-process defensive tests and fixture configuration cases
+provide the assurance (D-H9). The work is scheduled as HD-0 to HD-16 in the
+[storage browser execution plan](research/storage-browser-execution-plan-20261029.md)
+(WP-H2 = HD-1 to HD-6; WP-H3 = HD-10 to HD-16). The
+[HDFS browse and Open path research](research/hdfs-browse-and-open-path-20261031.md)
+holds the audit, the T-N test design and the B-HD acceptance IDs.
+
 Root application dependency selection may proceed only after the selected
 policies and the required B–D source/credential/protection qualification gates
 pass. Keep manifests, locks, inventories, exact patches and owning build/source
@@ -577,3 +626,21 @@ remains unrun; HDFS Check/browse/Open/Preview/SQL remain unavailable.
 The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. The recommended algorithm policy is selected in ADR-0225; exact coherent 20-only/GSS qualification remains open. The source contract is selected in ADR-0226, with exact source/mutation/bounds/drain qualification open. Connection policy is selected in ADR-0227 with implementation/native gates open. ADR-0228 selects the Reader role and final-receipt boundary under standing recommendation delegation, with role/acquisition/private transport/shared funding/native implementation still open. Handoff/native #760 remains open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. Protocol-qualified HDFS settings, inline editors, native keytab/vault input and the controlled authentication dependency are implemented, with native credential acceptance still pending. No HDFS browse/Open/Preview/SQL path or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.
 
 The separately authorized [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) server boundary now has excluded framing/lifecycle/receiver prerequisites and an actual two-TCP source derivative with passing compiler controls. Its first source-bound normal NN/DN/shared-storage/ordinary-client/GSS cohort passes, with the exact limits recorded above. Its separate finite ordinary TCP-reuse case also passes; broader ordinary load, native NN20, full shared-resource lifecycle and rollout remain unqualified in [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826). Prisena's20-only no-fallback contract and all earlier credential/source/Reader/native gates survive.
+
+**2026-10-31: decided, not implemented.** [ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md)
+records the HDFS track decisions D-H1 to D-H16 under the owner's 2026-10-31
+delegation: the C1/C2 split and role activation (see "Stage C split by role"
+above), finite gate criteria, Host-only `getFileInfo`, one directory per
+Slice, one Host-level KDC budget per Binding with `AuthPaused`, bounded
+host-name resolution, ordered KDC failover, protection evidence from the pure
+Rust state machine, new defensive tests in place of the stopped validation,
+legacy HDFS rows kept saved but unavailable, Host observations without block
+tokens, `readerRange` in plugin declaration schema v12 (HD-14), #826 kept off
+the application acceptance path on the owned fixture, the acceptance fixture
+and no layout hints. The owner-accepted ADR-0224, ADR-0230, ADR-0231, ADR-0232
+and the #752 scope are unchanged. These are decisions only: no C1 or C2 item,
+no Stage C, E or F exit and no application HDFS path is complete, and HDFS
+Check, browse, Open, Preview and SQL remain unavailable. The
+[research note](research/hdfs-browse-and-open-path-20261031.md) and the HD
+cards of the [storage browser execution plan](research/storage-browser-execution-plan-20261029.md)
+hold the path and evidence plan; the D-H10 issue updates follow after merge.

@@ -1,5 +1,7 @@
 # ADR-0140: Delegate Session source authority to Format Workers
 
+> **Partial refinement for SFTP/FTPS captured copies, 2026-10-31:** [ADR-0242](0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md) refines this record's rule that the Worker executes Session reads, for the SFTP/FTPS captured-copy profile only: the Host transfers one file into a Session-bound local copy and the Worker reads only that copy's descriptor. ADR-0242 is decided under the owner's 2026-10-31 delegation but not yet implemented. The body below is unchanged.
+
 > [!WARNING]
 > **PFO1 transport premise partially superseded by
 > [ADR-0142](0142-run-worker-operations-as-asynchronous-jobs.md).**

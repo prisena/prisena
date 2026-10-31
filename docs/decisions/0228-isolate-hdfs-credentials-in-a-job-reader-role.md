@@ -1,3 +1,5 @@
+> **Role activation and finite gates, 2026-10-31:** [ADR-0245](0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) (D-H1, D-H2), decided under the owner's 2026-10-31 delegation and not yet implemented, activates the Host role after Stage C1 and the Reader role after Stage C2, and gives the Reader's gates without constructors finite completion criteria. The Reader boundary is unchanged.
+
 > **Pure Rust client successor, 2026-10-28:** [ADR-0232](0232-implement-native-hdfs-with-controlled-pure-rust.md) replaces the client/provider and MIT-specific delivery/loading direction under the owner's direct pure Rust application instruction. First-cohort scope, native keytab/vault, Host-only acquisition, exact service-only Reader, protection, source/funding and actual publication gates survive. The original record below is preserved byte for byte; application dependency selection and native acceptance remain separate.
 
 # ADR-0228: Isolate HDFS credentials in a Job Reader role
