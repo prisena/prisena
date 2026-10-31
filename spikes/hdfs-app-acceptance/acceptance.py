@@ -356,15 +356,18 @@ def der_children(content):
     return children
 
 
-def kdc_probe(port):
-    """One credential-free AS-REQ for a non-existent probe principal over TCP.
+def kdc_probe(port, client=PROBE_PRINCIPAL):
+    """One credential-free AS-REQ (no pre-authentication) over TCP.
 
-    A KRB-ERROR (C_PRINCIPAL_UNKNOWN) proves the published port reaches the
-    fixture KDC and carries the KDC clock (stime/susec) for the skew check.
+    For the non-existent probe principal, a KRB-ERROR (C_PRINCIPAL_UNKNOWN)
+    proves the published port reaches the fixture KDC and carries the KDC clock
+    (stime/susec) for the skew check. For a real client principal the KDC
+    answers PREAUTH_REQUIRED and its PA-ETYPE-INFO2 lists the enctypes it
+    would accept for that principal; no key or ticket is involved.
     """
     body = der_seq(
         ctx(0, der(0x03, b'\x00\x00\x00\x00\x00')),
-        ctx(1, principal_name(1, [PROBE_PRINCIPAL])),
+        ctx(1, principal_name(1, [client])),
         ctx(2, der_string(REALM)),
         ctx(3, principal_name(2, ['krbtgt', REALM])),
         ctx(5, der(0x18, b'20370913024805Z')),
@@ -393,7 +396,19 @@ def kdc_probe(port):
     error_code = int.from_bytes(fields[6], 'big', signed=True)
     kdc_time = calendar.timegm(time.strptime(stime, '%Y%m%d%H%M%SZ')) + susec / 1e6
     midpoint = (sent + received) / 2
+    offered = None
+    if 12 in fields:
+        offered = []
+        _, method_data, _ = der_read(fields[12], 0)
+        for _, pa_data in der_children(method_data):
+            parts = {t - 0xA0: der_children(v)[0][1] for t, v in der_children(pa_data)}
+            if int.from_bytes(parts[1], 'big', signed=True) == 19:
+                _, entries, _ = der_read(parts[2], 0)
+                for _, entry in der_children(entries):
+                    items = {t - 0xA0: der_children(v)[0][1] for t, v in der_children(entry)}
+                    offered.append(int.from_bytes(items[0], 'big', signed=True))
     return {'errorCode': error_code, 'clientPrincipalUnknown': error_code == 6,
+            'preauthRequired': error_code == 25, 'etypeInfo2Enctypes': offered,
             'kdcTime': stime, 'skewSeconds': round(kdc_time - midpoint, 3),
             'roundTripMillis': round((received - sent) * 1000, 1)}
 
@@ -625,6 +640,16 @@ def cmd_verify(args, docker, quiet=False):
     return report
 
 
+def cmd_kdc_offer(args, docker):
+    check(docker.inspect() is not None, f'{NAME} is not running')
+    principal = args.principal
+    check(principal in ('alice', 'bob'), 'kdc-offer accepts alice or bob')
+    result = kdc_probe(KDC_PORT, principal)
+    result['principal'] = f'{principal}@{REALM}'
+    info(json.dumps(result, indent=1))
+    return 0
+
+
 def cmd_status(args, docker):
     current = docker.inspect()
     if current is None:
@@ -697,6 +722,8 @@ def main():
     up.add_argument('--ls-limit', type=int, default=7, help='NameNode dfs.ls.limit (default 7)')
     commands.add_parser('verify', help='host reachability, clock skew, seed and service checks')
     commands.add_parser('status', help='container, service and switch state plus connection settings')
+    offer = commands.add_parser('kdc-offer', help='credential-free AS-REQ: which enctypes the KDC offers a client')
+    offer.add_argument('principal', choices=('alice', 'bob'))
     for name, help_text in (('observe', 'mark LABEL | diff FROM [TO] | atime-selftest | dn-selftest | probe'),
                             ('ctl', 'server-side switches: nn-protection | ls-limit | kdc | kdc-no-enctype20 | '
                                     'kvno-rotate | ticket-lifetime | kdc-restore'),
@@ -717,6 +744,8 @@ def main():
             return 0 if cmd_verify(args, docker)['summary']['passed'] else 1
         if args.command == 'status':
             return cmd_status(args, docker)
+        if args.command == 'kdc-offer':
+            return cmd_kdc_offer(args, docker)
         if args.command == 'down':
             return cmd_down(args, docker)
         return passthrough(args, docker, args.command)
