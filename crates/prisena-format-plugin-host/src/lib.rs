@@ -14,6 +14,7 @@
 
 mod availability;
 mod candidate_fs;
+mod captured_copy;
 #[cfg(target_os = "macos")]
 pub use candidate_fs::root_handle;
 mod description;
@@ -38,6 +39,7 @@ pub use availability::{
     AvailabilityError, AvailabilityErrorCode, FormatCapabilitySupervisor, PluginOpener,
     ReadyWorker, ValidatedOperationSelection, WorkerAvailabilityRequest,
 };
+pub use captured_copy::captured_copy_descriptor_is_delivery_ready;
 pub use description::{WorkerDescription, describe_worker_binary, worker_executable_beside};
 pub use descriptor_lane::{open_selected_standalone_file, open_without_links};
 pub use file_read_lease::{

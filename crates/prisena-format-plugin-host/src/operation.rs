@@ -237,6 +237,9 @@ pub struct HostJobResult {
 impl PreparedHostJob {
     /// Attach the exact locally opened source without sending it to the Worker.
     /// A prepared local Open cannot be submitted without this original owner.
+    /// A captured copy (ADR-0242) attaches its read-only twin the same way;
+    /// it must be the unnamed regular file of exactly the length its grant
+    /// states, with no writable access.
     pub fn with_source_descriptor(
         mut self,
         descriptor: File,
@@ -244,14 +247,23 @@ impl PreparedHostJob {
         if self.source_lease_policy.is_some() {
             return Err(WorkerConnectionError::InvalidRequest);
         }
-        if !matches!(
-            self.request
-                .source_authority
-                .as_ref()
-                .and_then(|source| source.scope.as_ref()),
-            Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(_))
-        ) {
-            return Err(WorkerConnectionError::InvalidRequest);
+        match self
+            .request
+            .source_authority
+            .as_ref()
+            .and_then(|source| source.scope.as_ref())
+        {
+            Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(_)) => {}
+            Some(
+                prisena_format_plugin_contract::grpc_wire::source_authority::Scope::CapturedCopy(
+                    copy,
+                ),
+            ) => {
+                if !crate::captured_copy_descriptor_is_delivery_ready(&descriptor, copy.size) {
+                    return Err(WorkerConnectionError::InvalidRequest);
+                }
+            }
+            _ => return Err(WorkerConnectionError::InvalidRequest),
         }
         let descriptors = self
             .descriptors
@@ -958,17 +970,15 @@ impl WorkerConnection {
         }
         // Ticket size is included in every preflight bound, but minting one
         // creates no Worker right. Raw pre-delivered tickets are not accepted.
-        if let Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
-            local,
-        )) = request
+        if let Some(ticket) = request
             .source_authority
             .as_mut()
-            .and_then(|source| source.scope.as_mut())
+            .and_then(source_descriptor_ticket_mut)
         {
-            if local.descriptor_ticket.is_some() {
+            if ticket.is_some() {
                 return Err(WorkerConnectionError::InvalidRequest);
             }
-            local.descriptor_ticket = Some(
+            *ticket = Some(
                 crate::descriptor_lane::mint_ticket()
                     .map_err(|_| WorkerConnectionError::ProtocolFailure)?,
             );
@@ -999,6 +1009,31 @@ impl WorkerConnection {
             .declarations
             .get(&request.operation_key)
             .ok_or(WorkerConnectionError::InvalidRequest)?;
+        // A captured copy (ADR-0242) reaches only an Open that declares it,
+        // with provenance its Worker accepts: an undeclared plugin is refused
+        // here, before any right is attached or sent.
+        if let Some(
+            prisena_format_plugin_contract::grpc_wire::source_authority::Scope::CapturedCopy(copy),
+        ) = request
+            .source_authority
+            .as_ref()
+            .and_then(|source| source.scope.as_ref())
+        {
+            if declaration.class != OperationClassV1::Open
+                || !declaration.required_authority.contains(
+                    &prisena_format_plugin_contract::OperationAuthorityKindV1::CapturedCopyRead,
+                )
+            {
+                return Err(WorkerConnectionError::PermissionDenied);
+            }
+            if prisena_format_plugin_contract::captured_copy::CapturedCopyProvenance::from_wire(
+                copy,
+            )
+            .is_err()
+            {
+                return Err(WorkerConnectionError::InvalidRequest);
+            }
+        }
         match (declaration.class, request.output_authority.as_ref()) {
             (OperationClassV1::Generation, Some(authority))
                 if valid_output_authority(
@@ -1154,13 +1189,7 @@ impl WorkerConnection {
             .request
             .source_authority
             .as_ref()
-            .and_then(|source| source.scope.as_ref())
-            .and_then(|scope| match scope {
-                prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
-                    local,
-                ) => local.descriptor_ticket.as_deref(),
-                _ => None,
-            });
+            .and_then(source_descriptor_ticket);
         let output_ticket = prepared
             .request
             .output_authority
@@ -2489,6 +2518,27 @@ fn decode_ack(acknowledgement: ControlAck) -> Result<AckDisposition, WorkerConne
         .ok()
         .filter(|disposition| *disposition != AckDisposition::Unspecified)
         .ok_or(WorkerConnectionError::ProtocolFailure)
+}
+
+/// The descriptor ticket a source grant names: a local file or table root,
+/// or a captured copy (ADR-0242). A remote grant delivers no descriptor.
+fn source_descriptor_ticket(source: &SourceAuthority) -> Option<&str> {
+    use prisena_format_plugin_contract::grpc_wire::source_authority::Scope;
+    match source.scope.as_ref()? {
+        Scope::Local(local) => local.descriptor_ticket.as_deref(),
+        Scope::CapturedCopy(copy) => copy.descriptor_ticket.as_deref(),
+        Scope::Remote(_) => None,
+    }
+}
+
+/// Where a descriptor-delivering grant states its ticket.
+fn source_descriptor_ticket_mut(source: &mut SourceAuthority) -> Option<&mut Option<String>> {
+    use prisena_format_plugin_contract::grpc_wire::source_authority::Scope;
+    match source.scope.as_mut()? {
+        Scope::Local(local) => Some(&mut local.descriptor_ticket),
+        Scope::CapturedCopy(copy) => Some(&mut copy.descriptor_ticket),
+        Scope::Remote(_) => None,
+    }
 }
 
 fn streams_are_distinct(left: &StdUnixStream, right: &StdUnixStream) -> io::Result<bool> {
@@ -4075,6 +4125,259 @@ mod tests {
         drop(file);
         assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
         assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+        assert!(connection.is_live());
+    }
+
+    /// A connection whose Open does or does not declare captured copies
+    /// (ADR-0242), its fake Worker answering every submit with `script`.
+    fn captured_copy_connection(declares: bool, script: JobScript) -> WorkerConnection {
+        let (mut connection, server) = fake_worker_connection();
+        let mut open = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        })
+        .operations
+        .into_iter()
+        .find(|operation| operation.operation_key == "lifecycle.open")
+        .unwrap();
+        if declares {
+            open.required_authority
+                .push(prisena_format_plugin_contract::OperationAuthorityKindV1::CapturedCopyRead);
+        }
+        Arc::get_mut(&mut connection.inner)
+            .unwrap()
+            .declarations
+            .insert(open.operation_key.clone(), open);
+        *server.job_script.lock().unwrap() = Some(script);
+        connection
+    }
+
+    fn captured_copy_request(size: u64) -> HostJobRequest {
+        use prisena_format_plugin_contract::captured_copy::{
+            CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyModifiedTime,
+            CapturedCopyProtocol, CapturedCopyProvenance, CapturedCopyTimePrecision,
+        };
+        let provenance = CapturedCopyProvenance {
+            protocol: CapturedCopyProtocol::Sftp,
+            endpoint_display: "files.example.test:22".into(),
+            path_display: "/data/orders.parquet".into(),
+            size,
+            content_sha256: [0x11; 32],
+            server_modified: CapturedCopyModifiedTime {
+                unix_seconds: 1_793_000_000,
+                nanoseconds: 0,
+                precision: CapturedCopyTimePrecision::Seconds,
+            },
+            capture_started_unix_millis: 1_793_000_100_000,
+            capture_completed_unix_millis: 1_793_000_100_250,
+            checks: vec![
+                CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+                CapturedCopyCheck::OpenHandleAgreed,
+                CapturedCopyCheck::EndOfFileAtSize,
+            ],
+            length_basis: CapturedCopyLengthBasis::Exact,
+        };
+        HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: OwnerReference {
+                kind: OwnerKind::Open as i32,
+                window_id: Some("window-1".into()),
+                owner_id: Some("open-copy".into()),
+            },
+            session_id: None,
+            private_request: b"{}".to_vec(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(SourceAuthority {
+                source_reference: Some("source-copy".into()),
+                scope: Some(
+                    prisena_format_plugin_contract::grpc_wire::source_authority::Scope::CapturedCopy(
+                        Box::new(provenance.to_wire().unwrap()),
+                    ),
+                ),
+            }),
+            output_authority: None,
+        }
+    }
+
+    fn copy_scope(
+        request: &mut SubmitJobRequest,
+    ) -> &mut prisena_format_plugin_contract::grpc_wire::CapturedCopySourceAuthority {
+        match request
+            .source_authority
+            .as_mut()
+            .and_then(|source| source.scope.as_mut())
+        {
+            Some(
+                prisena_format_plugin_contract::grpc_wire::source_authority::Scope::CapturedCopy(
+                    copy,
+                ),
+            ) => copy,
+            _ => panic!("captured copy fixture"),
+        }
+    }
+
+    /// A read-only twin of a copy whose name is already gone.
+    fn unnamed_copy(bytes: &[u8]) -> File {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("copy");
+        std::fs::write(&path, bytes).unwrap();
+        let copy = File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        copy
+    }
+
+    /// B-R25: a captured copy reaches only an Open that declares it, with
+    /// provenance its Worker accepts and a ticket only the Host mints.
+    #[test]
+    fn a_captured_copy_is_prepared_only_for_a_declaring_open() {
+        let undeclared = captured_copy_connection(false, Arc::new(|_| Vec::new()));
+        assert_eq!(
+            undeclared.prepare_job(captured_copy_request(4)).err(),
+            Some(WorkerConnectionError::PermissionDenied)
+        );
+        let connection = captured_copy_connection(true, Arc::new(|_| Vec::new()));
+        let mut prepared = connection.prepare_job(captured_copy_request(4)).unwrap();
+        let ticket = copy_scope(&mut prepared.request)
+            .descriptor_ticket
+            .clone()
+            .unwrap();
+        assert!(prisena_format_plugin_contract::grpc::valid_descriptor_ticket(&ticket));
+        let mut preset = captured_copy_request(4);
+        if let Some(
+            prisena_format_plugin_contract::grpc_wire::source_authority::Scope::CapturedCopy(copy),
+        ) = preset
+            .source_authority
+            .as_mut()
+            .and_then(|source| source.scope.as_mut())
+        {
+            copy.descriptor_ticket = Some("a".repeat(32));
+        }
+        assert_eq!(
+            connection.prepare_job(preset).err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        let mut misstated = captured_copy_request(4);
+        if let Some(
+            prisena_format_plugin_contract::grpc_wire::source_authority::Scope::CapturedCopy(copy),
+        ) = misstated
+            .source_authority
+            .as_mut()
+            .and_then(|source| source.scope.as_mut())
+        {
+            copy.endpoint_display = Some("user@files.example.test:22".into());
+        }
+        assert_eq!(
+            connection.prepare_job(misstated).err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        assert!(connection.is_live() && undeclared.is_live());
+    }
+
+    #[test]
+    fn a_captured_copy_attaches_only_its_unnamed_read_only_twin() {
+        let connection = captured_copy_connection(true, Arc::new(|_| Vec::new()));
+        let directory = tempfile::tempdir().unwrap();
+        let named_path = directory.path().join("named");
+        std::fs::write(&named_path, b"copy").unwrap();
+        let named = File::open(&named_path).unwrap();
+        let writable_path = directory.path().join("writable");
+        std::fs::write(&writable_path, b"copy").unwrap();
+        let writable = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&writable_path)
+            .unwrap();
+        std::fs::remove_file(&writable_path).unwrap();
+        for (descriptor, size) in [
+            (named, 4),
+            (writable, 4),
+            (unnamed_copy(b"copy"), 5),
+            (File::open(directory.path()).unwrap(), 0),
+        ] {
+            let prepared = connection.prepare_job(captured_copy_request(size)).unwrap();
+            assert_eq!(
+                prepared.with_source_descriptor(descriptor).err(),
+                Some(WorkerConnectionError::InvalidRequest)
+            );
+        }
+        assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+        let prepared = connection
+            .prepare_job(captured_copy_request(4))
+            .unwrap()
+            .with_source_descriptor(unnamed_copy(b"copy"))
+            .unwrap();
+        assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 1);
+        drop(prepared);
+        assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+    }
+
+    /// The copy's read-only right travels as a Submit-owned right under the
+    /// ticket its grant names (ADR-0216); the Host keeps no alias after it.
+    #[test]
+    fn a_submitted_captured_copy_delivers_its_read_only_right_under_its_ticket() {
+        use std::os::fd::AsFd;
+        use std::os::unix::fs::MetadataExt;
+        let connection = captured_copy_connection(
+            true,
+            Arc::new(|request| {
+                vec![
+                    channel_answer(request.request, Some("job-copy")),
+                    channel_snapshot("job-copy"),
+                ]
+            }),
+        );
+        let (host, receiver) = StdUnixDatagram::pair().unwrap();
+        receiver.set_nonblocking(true).unwrap();
+        connection.attach_descriptor_lane(host);
+        let copy = unnamed_copy(b"copied");
+        let identity = copy.metadata().unwrap();
+        let mut prepared = connection
+            .prepare_job(captured_copy_request(6))
+            .unwrap()
+            .with_source_descriptor(copy)
+            .unwrap();
+        let ticket = copy_scope(&mut prepared.request)
+            .descriptor_ticket
+            .clone()
+            .unwrap();
+        let job = connection.submit_on_channel(&prepared).unwrap();
+        assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+        let mut payload = [0_u8; 64];
+        let mut space = [std::mem::MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(2))];
+        let mut control = rustix::net::RecvAncillaryBuffer::new(&mut space);
+        let received = rustix::net::recvmsg(
+            &receiver,
+            &mut [std::io::IoSliceMut::new(&mut payload)],
+            &mut control,
+            rustix::net::RecvFlags::DONTWAIT,
+        )
+        .unwrap();
+        assert_eq!(&payload[..received.bytes], ticket.as_bytes());
+        let rights = control
+            .drain()
+            .flat_map(|message| match message {
+                rustix::net::RecvAncillaryMessage::ScmRights(rights) => rights.collect::<Vec<_>>(),
+                _ => Vec::new(),
+            })
+            .collect::<Vec<_>>();
+        let [right] = rights.as_slice() else {
+            panic!("one right per grant");
+        };
+        let delivered = File::from(right.as_fd().try_clone_to_owned().unwrap());
+        let metadata = delivered.metadata().unwrap();
+        assert_eq!(
+            (metadata.dev(), metadata.ino()),
+            (identity.dev(), identity.ino())
+        );
+        assert!(crate::captured_copy_descriptor_is_delivery_ready(
+            &delivered, 6
+        ));
+        assert_eq!(
+            receiver.recv(&mut [0; 64]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(job);
         assert!(connection.is_live());
     }
 

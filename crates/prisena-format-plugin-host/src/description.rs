@@ -401,6 +401,17 @@ fn admit_plugin(
     {
         return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
     }
+    // A captured copy is one regular file (ADR-0242): a directory target's
+    // plugin cannot declare it for any operation.
+    if plugin.target_shape == InspectionTargetShapeV1::Directory
+        && plugin.operation_catalog.operations.iter().any(|operation| {
+            operation
+                .required_authority
+                .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+        })
+    {
+        return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
+    }
     let recognition = compile_plugin_recognition(
         &plugin.format_id,
         source_modes(&plugin.operation_catalog, plugin.target_shape),
@@ -420,7 +431,8 @@ fn admit_plugin(
 }
 
 /// How a recognized source can be opened, from the authority the plugin's
-/// Open operations declare: local descriptors and/or the remote proxy.
+/// Open operations declare: local descriptors, the remote proxy and, for a
+/// file target only, a Host-captured copy (ADR-0242).
 fn source_modes(catalog: &OperationCatalogV1, shape: InspectionTargetShapeV1) -> Vec<SourceMode> {
     let authority = catalog
         .operations
@@ -438,6 +450,11 @@ fn source_modes(catalog: &OperationCatalogV1, shape: InspectionTargetShapeV1) ->
     }
     if authority.contains(&OperationAuthorityKindV1::RemoteRead) {
         modes.push(SourceMode::RemoteProxy);
+    }
+    if shape == InspectionTargetShapeV1::File
+        && authority.contains(&OperationAuthorityKindV1::CapturedCopyRead)
+    {
+        modes.push(SourceMode::CapturedCopy);
     }
     modes
 }
@@ -915,6 +932,111 @@ pub(crate) mod tests {
             panic!("the local-only plugin was refused");
         };
         assert_eq!(plugin.recognition.source_modes, [SourceMode::LocalFd]);
+    }
+
+    /// A plugin whose Open declares `capturedCopy` gains the captured-copy
+    /// mode for its file targets; a directory target's plugin that declares
+    /// it for any operation is refused at admission (ADR-0242).
+    #[test]
+    fn a_captured_copy_mode_needs_a_declared_file_target() {
+        use prisena_format_plugin_contract::{
+            DirectoryRecognitionV1, RecognitionMarkerKindV1, RecognitionMarkerV1,
+        };
+        let declaring = |id: &str| {
+            let mut plugin = plugin_description(id);
+            for operation in &mut plugin.operation_catalog.operations {
+                if matches!(
+                    operation.class,
+                    OperationClassV1::Open
+                        | OperationClassV1::LiveRead
+                        | OperationClassV1::EngineExecution
+                ) {
+                    operation
+                        .required_authority
+                        .push(OperationAuthorityKindV1::CapturedCopyRead);
+                }
+            }
+            plugin
+        };
+        let copy = admit_plugin(&declaring("parquet"), &platform()).unwrap();
+        assert_eq!(
+            copy.recognition.source_modes,
+            [
+                SourceMode::LocalFd,
+                SourceMode::RemoteProxy,
+                SourceMode::CapturedCopy
+            ]
+        );
+        // Only the copy itself: no local or remote source is implied.
+        let mut copy_only = declaring("parquet-copy");
+        for operation in &mut copy_only.operation_catalog.operations {
+            if !operation.required_authority.is_empty()
+                && operation.class != OperationClassV1::Generation
+            {
+                operation.required_authority = vec![OperationAuthorityKindV1::CapturedCopyRead];
+            }
+        }
+        assert_eq!(
+            admit_plugin(&copy_only, &platform())
+                .unwrap()
+                .recognition
+                .source_modes,
+            [SourceMode::CapturedCopy]
+        );
+        let undeclared = admit_plugin(&plugin_description("parquet-plain"), &platform()).unwrap();
+        assert!(
+            !undeclared
+                .recognition
+                .source_modes
+                .contains(&SourceMode::CapturedCopy)
+        );
+        let mut directory = declaring("directory-copy");
+        directory.target_shape = InspectionTargetShapeV1::Directory;
+        directory.recognition = PluginRecognitionV1 {
+            extensions: Vec::new(),
+            magic_start_hex: None,
+            magic_end_hex: None,
+            magic_extensionless: false,
+            directory: Some(DirectoryRecognitionV1 {
+                markers: vec![RecognitionMarkerV1 {
+                    path: "meta".into(),
+                    kind: RecognitionMarkerKindV1::Directory,
+                }],
+            }),
+        };
+        for operation in &mut directory.operation_catalog.operations {
+            if operation.class == OperationClassV1::Open {
+                operation.required_authority = vec![
+                    OperationAuthorityKindV1::LocalDirectoryRead,
+                    OperationAuthorityKindV1::CapturedCopyRead,
+                ];
+            }
+        }
+        assert!(matches!(
+            admit_plugin(&directory, &platform()),
+            Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule)
+        ));
+        // The same directory plugin without the copy is admitted.
+        for operation in &mut directory.operation_catalog.operations {
+            operation
+                .required_authority
+                .retain(|authority| *authority != OperationAuthorityKindV1::CapturedCopyRead);
+        }
+        admit_plugin(&directory, &platform()).unwrap();
+        // Recognition offers copies of declaring plugins' files only.
+        let undeclared =
+            crate::recognition::RecognitionCatalog::new(vec![undeclared.recognition.clone()]);
+        assert!(
+            undeclared
+                .extensions_for_source_mode(SourceMode::CapturedCopy)
+                .is_empty()
+        );
+        let declared = crate::recognition::RecognitionCatalog::new(vec![copy.recognition]);
+        let extensions = declared.extensions_for_source_mode(SourceMode::CapturedCopy);
+        assert_eq!(
+            extensions["parquet"].iter().collect::<Vec<_>>(),
+            [".parquet", ".pq"]
+        );
     }
 
     #[test]
