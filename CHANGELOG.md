@@ -6,6 +6,35 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add one owner run-sheet to Local Acceptance for the six pending Storage
+  Browser native smokes (WP3, WP7, WP8, WP9, WP10b, WP11b; #912). Every step
+  is tagged Must (native-only) or Extended (with the tests or harness records
+  that already cover it), giving three tracks: the WP-F gate (about 2 h), all
+  Must steps (about 3½ h) and everything (about 7¼ h). Preparation runs the
+  app under a separate identifier (`./run-dev.sh --config
+  '{"identifier":"app.prisena.owner-session"}'`) with directory and `lsof`
+  checks before the first start, after it and before the import and
+  **Reset all…** blocks, saves and restores the `prisena` defaults domain
+  (window frame) that the identifier does not separate, and keeps a guarded
+  fallback. It gives the S3 Connections' Transport and regions, a Web
+  Inspector reload with a restart fallback, `--count` on every fixture rule
+  and a fixture reset before Must steps, clipboard and FTPS-harness hazards,
+  and a teardown that runs from the repository root with Prisena quit. A
+  result checklist goes back to #912. Two existing steps are corrected: WP7
+  step 4's slow server must echo `EncodingType=url`, which the opt-in S3
+  Driver requires, and WP10b step 1 names the actual Connections buttons. No
+  native run is claimed.
+  - `spikes/storage-browser-s3-fixture/`: a standard-library S3-compatible
+    loopback endpoint with a runtime control API (failure rules where the
+    newest matching rule wins and only applied rules spend their count, held
+    responses, `Retry-After` forms, malformed, oversized and chunked bodies,
+    encoding cases, outage, a TLS-handshake stall port, object edits and a
+    request log without header values; JSON-only, Origin-free control
+    POSTs); `verify.py` passed all 31 checks and always cleans up.
+  - `spikes/storage-browser-sftp/serve.sh`: a session-long SFTP server
+    (`up`, `check`, `rotate`, `status`, `down`) with its own names and port
+    and a Docker preflight; the harness entrypoint can now run again on
+    `docker start`, keeping its accounts and a rotated host key.
 - Add FTPS Connections on the opt-in Storage Browser path (WP11b, ADR-0241).
   Owner decisions: D7 (credentials only over verified TLS, no downgrade, no
   plaintext FTP, no anonymous profile), the 2026-10-30 rule that the UI shows
