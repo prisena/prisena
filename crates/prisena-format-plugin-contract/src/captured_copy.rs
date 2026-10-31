@@ -1,0 +1,754 @@
+//! The captured-copy source (ADR-0242): a complete local copy of one SFTP or
+//! FTPS file that the Host transferred, delivered to a Worker as a read-only
+//! descriptor with bounded, non-secret provenance.
+//!
+//! [`CapturedCopyProvenance`] is the one validated form of that provenance.
+//! The Host states it on the private wire through
+//! [`CapturedCopyProvenance::to_wire`], and the Worker accepts it only through
+//! [`CapturedCopyProvenance::from_wire`]; both apply
+//! [`CapturedCopyProvenance::validate`], so neither side carries a value the
+//! other refuses. It names no credential, pin, user name, endpoint authority
+//! or local path: the endpoint and the server path are display text that
+//! nothing resolves, and the copy itself has no name.
+//!
+//! Every check it records is observational. None proves that the server file
+//! was unchanged during the transfer, that it still equals the copy, or that
+//! any snapshot of it exists: the copy's own identity is its content digest.
+
+use std::fmt;
+use std::net::Ipv6Addr;
+
+use crate::grpc::wire;
+
+/// The longest server host a Connection admits: a DNS name or an address.
+pub const MAX_CAPTURED_COPY_HOST_BYTES: usize = 253;
+/// `host:port`: the host (an IPv6 literal in brackets), a colon and a port
+/// of at most five digits.
+pub const MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES: usize = MAX_CAPTURED_COPY_HOST_BYTES + 6;
+/// The Browser's display ceiling for one raw server name of at most 4,096
+/// bytes, which the display of an absolute server path also keeps.
+pub const MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES: usize = 16_384;
+/// A copy is one regular file, whose length is an `off_t`.
+pub const MAX_CAPTURED_COPY_BYTES: u64 = i64::MAX as u64;
+/// 0001-01-01T00:00:00Z, the earliest RFC 3659 time-val.
+pub const MIN_CAPTURED_COPY_MODIFIED_UNIX_SECONDS: i64 = -62_135_596_800;
+/// 9999-12-31T23:59:59Z, the latest RFC 3659 time-val.
+pub const MAX_CAPTURED_COPY_MODIFIED_UNIX_SECONDS: i64 = 253_402_300_799;
+/// 9999-12-31T23:59:59.999Z.
+pub const MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS: u64 = 253_402_300_799_999;
+/// The digest of a copy's content.
+pub const CAPTURED_COPY_SHA256_BYTES: usize = 32;
+
+/// The protocol a copy was transferred over.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum CapturedCopyProtocol {
+    Sftp,
+    Ftps,
+}
+
+/// The precision a server states a modification time with.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum CapturedCopyTimePrecision {
+    Seconds,
+    Milliseconds,
+    Nanoseconds,
+}
+
+/// The server's modification time of the copied file, as observed unchanged
+/// across the transfer.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct CapturedCopyModifiedTime {
+    pub unix_seconds: i64,
+    /// The sub-second part, below one second and zero beyond its precision.
+    pub nanoseconds: u32,
+    pub precision: CapturedCopyTimePrecision,
+}
+
+/// One observational check the capture passed, in wire order.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum CapturedCopyCheck {
+    /// A regular file of the same size and modification time before and
+    /// after the transfer.
+    SizeAndModifiedTimeUnchanged,
+    /// SFTP: the open handle's attributes agreed with the name's when
+    /// opened, at every periodic check and after the transfer.
+    OpenHandleAgreed,
+    /// SFTP: a read at the stated size returned end of file.
+    EndOfFileAtSize,
+    /// FTPS: TLS close_notify, then end of stream, then a 226 or 250 reply.
+    AuthenticatedStreamEnd,
+    /// FTPS: the server's `unique` fact was equal before and after.
+    UniqueFactUnchanged,
+}
+
+/// What a copy's length rests on.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum CapturedCopyLengthBasis {
+    /// The server stated the exact length before the transfer.
+    Exact,
+    /// FTPS without SIZE: the authenticated end of the data stream.
+    StreamEnd,
+}
+
+/// The provenance field a refused value names; never the value itself.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum CapturedCopyProvenanceError {
+    Protocol,
+    EndpointDisplay,
+    PathDisplay,
+    Size,
+    ContentSha256,
+    ServerModified,
+    CaptureTime,
+    Checks,
+    LengthBasis,
+}
+
+impl CapturedCopyProvenanceError {
+    /// A safe subject for a bounded failure or diagnostic.
+    pub const fn subject(self) -> &'static str {
+        match self {
+            Self::Protocol => "protocol",
+            Self::EndpointDisplay => "endpoint-display",
+            Self::PathDisplay => "path-display",
+            Self::Size => "size",
+            Self::ContentSha256 => "content-sha256",
+            Self::ServerModified => "server-modified",
+            Self::CaptureTime => "capture-time",
+            Self::Checks => "checks",
+            Self::LengthBasis => "length-basis",
+        }
+    }
+}
+
+impl fmt::Display for CapturedCopyProvenanceError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "invalid captured copy {}", self.subject())
+    }
+}
+
+impl std::error::Error for CapturedCopyProvenanceError {}
+
+/// The bounded, non-secret provenance of one captured copy.
+#[derive(Clone, Eq, PartialEq)]
+pub struct CapturedCopyProvenance {
+    pub protocol: CapturedCopyProtocol,
+    /// `host:port`, for display only.
+    pub endpoint_display: String,
+    /// The absolute server path the copy was read from, for display only.
+    pub path_display: String,
+    /// The copy's exact length in bytes.
+    pub size: u64,
+    /// SHA-256 over every byte of the copy, in offset order.
+    pub content_sha256: [u8; CAPTURED_COPY_SHA256_BYTES],
+    pub server_modified: CapturedCopyModifiedTime,
+    /// When the Host began and completed the capture (Unix milliseconds).
+    /// The Host derives the completion from the start and its monotonic
+    /// elapsed time, so a wall-clock step never puts it before the start.
+    pub capture_started_unix_millis: u64,
+    pub capture_completed_unix_millis: u64,
+    /// The checks the capture passed: distinct, in ascending order, exactly
+    /// the protocol's required checks plus any optional one it performed.
+    pub checks: Vec<CapturedCopyCheck>,
+    pub length_basis: CapturedCopyLengthBasis,
+}
+
+impl CapturedCopyProvenance {
+    /// Check every bound and every cross-field rule. SFTP v3 states whole
+    /// seconds in 32 bits and an exact size, and its copies pass the size and
+    /// time, open-handle and end-of-file checks. FTPS copies pass the size and
+    /// time and authenticated-stream checks, plus the `unique` check when the
+    /// server stated that fact, and may rest on the authenticated stream end.
+    pub fn validate(&self) -> Result<(), CapturedCopyProvenanceError> {
+        use CapturedCopyCheck as Check;
+        use CapturedCopyProvenanceError as Error;
+        if !valid_endpoint_display(&self.endpoint_display) {
+            return Err(Error::EndpointDisplay);
+        }
+        if !valid_path_display(&self.path_display) {
+            return Err(Error::PathDisplay);
+        }
+        if self.size > MAX_CAPTURED_COPY_BYTES {
+            return Err(Error::Size);
+        }
+        let modified = self.server_modified;
+        let sub_second = match modified.precision {
+            CapturedCopyTimePrecision::Seconds => modified.nanoseconds == 0,
+            CapturedCopyTimePrecision::Milliseconds => modified.nanoseconds % 1_000_000 == 0,
+            CapturedCopyTimePrecision::Nanoseconds => true,
+        };
+        if !(MIN_CAPTURED_COPY_MODIFIED_UNIX_SECONDS..=MAX_CAPTURED_COPY_MODIFIED_UNIX_SECONDS)
+            .contains(&modified.unix_seconds)
+            || modified.nanoseconds >= 1_000_000_000
+            || !sub_second
+        {
+            return Err(Error::ServerModified);
+        }
+        if self.capture_started_unix_millis > self.capture_completed_unix_millis
+            || self.capture_completed_unix_millis > MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS
+        {
+            return Err(Error::CaptureTime);
+        }
+        if self.checks.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(Error::Checks);
+        }
+        let (required, optional): (&[Check], &[Check]) = match self.protocol {
+            CapturedCopyProtocol::Sftp => (
+                &[
+                    Check::SizeAndModifiedTimeUnchanged,
+                    Check::OpenHandleAgreed,
+                    Check::EndOfFileAtSize,
+                ],
+                &[],
+            ),
+            CapturedCopyProtocol::Ftps => (
+                &[
+                    Check::SizeAndModifiedTimeUnchanged,
+                    Check::AuthenticatedStreamEnd,
+                ],
+                &[Check::UniqueFactUnchanged],
+            ),
+        };
+        if !required.iter().all(|check| self.checks.contains(check))
+            || !self
+                .checks
+                .iter()
+                .all(|check| required.contains(check) || optional.contains(check))
+        {
+            return Err(Error::Checks);
+        }
+        match self.protocol {
+            CapturedCopyProtocol::Sftp => {
+                if modified.precision != CapturedCopyTimePrecision::Seconds
+                    || !(0..=i64::from(u32::MAX)).contains(&modified.unix_seconds)
+                {
+                    return Err(Error::ServerModified);
+                }
+                if self.length_basis != CapturedCopyLengthBasis::Exact {
+                    return Err(Error::LengthBasis);
+                }
+            }
+            CapturedCopyProtocol::Ftps => {}
+        }
+        Ok(())
+    }
+
+    /// The copy's content digest as lowercase hexadecimal.
+    pub fn content_sha256_hex(&self) -> String {
+        hex(&self.content_sha256)
+    }
+
+    /// The copy's Revision, `sha256:<hex>`: an identity of the copy's bytes,
+    /// never of the server file.
+    pub fn content_revision(&self) -> String {
+        format!("sha256:{}", self.content_sha256_hex())
+    }
+
+    /// This provenance as the private wire states it, with no ticket: the
+    /// Host mints the descriptor ticket when it prepares the Submit.
+    pub fn to_wire(
+        &self,
+    ) -> Result<wire::CapturedCopySourceAuthority, CapturedCopyProvenanceError> {
+        self.validate()?;
+        Ok(wire::CapturedCopySourceAuthority {
+            descriptor_ticket: None,
+            protocol: match self.protocol {
+                CapturedCopyProtocol::Sftp => wire::CapturedCopyProtocol::Sftp,
+                CapturedCopyProtocol::Ftps => wire::CapturedCopyProtocol::Ftps,
+            } as i32,
+            endpoint_display: Some(self.endpoint_display.clone()),
+            path_display: Some(self.path_display.clone()),
+            size: self.size,
+            content_sha256: self.content_sha256.to_vec(),
+            server_modified_unix_seconds: Some(self.server_modified.unix_seconds),
+            server_modified_nanoseconds: self.server_modified.nanoseconds,
+            server_modified_precision: match self.server_modified.precision {
+                CapturedCopyTimePrecision::Seconds => wire::CapturedCopyTimePrecision::Seconds,
+                CapturedCopyTimePrecision::Milliseconds => {
+                    wire::CapturedCopyTimePrecision::Milliseconds
+                }
+                CapturedCopyTimePrecision::Nanoseconds => {
+                    wire::CapturedCopyTimePrecision::Nanoseconds
+                }
+            } as i32,
+            capture_started_unix_millis: Some(self.capture_started_unix_millis),
+            capture_completed_unix_millis: Some(self.capture_completed_unix_millis),
+            checks: self
+                .checks
+                .iter()
+                .map(|check| wire_check(*check) as i32)
+                .collect(),
+            length_basis: match self.length_basis {
+                CapturedCopyLengthBasis::Exact => wire::CapturedCopyLengthBasis::Exact,
+                CapturedCopyLengthBasis::StreamEnd => wire::CapturedCopyLengthBasis::StreamEnd,
+            } as i32,
+        })
+    }
+
+    /// Decode and validate the provenance of a private grant. The descriptor
+    /// ticket is the receiver's to check and claim; it is not provenance.
+    pub fn from_wire(
+        wire: &wire::CapturedCopySourceAuthority,
+    ) -> Result<Self, CapturedCopyProvenanceError> {
+        use CapturedCopyProvenanceError as Error;
+        let protocol = match wire::CapturedCopyProtocol::try_from(wire.protocol) {
+            Ok(wire::CapturedCopyProtocol::Sftp) => CapturedCopyProtocol::Sftp,
+            Ok(wire::CapturedCopyProtocol::Ftps) => CapturedCopyProtocol::Ftps,
+            _ => return Err(Error::Protocol),
+        };
+        let precision = match wire::CapturedCopyTimePrecision::try_from(
+            wire.server_modified_precision,
+        ) {
+            Ok(wire::CapturedCopyTimePrecision::Seconds) => CapturedCopyTimePrecision::Seconds,
+            Ok(wire::CapturedCopyTimePrecision::Milliseconds) => {
+                CapturedCopyTimePrecision::Milliseconds
+            }
+            Ok(wire::CapturedCopyTimePrecision::Nanoseconds) => {
+                CapturedCopyTimePrecision::Nanoseconds
+            }
+            _ => return Err(Error::ServerModified),
+        };
+        let length_basis = match wire::CapturedCopyLengthBasis::try_from(wire.length_basis) {
+            Ok(wire::CapturedCopyLengthBasis::Exact) => CapturedCopyLengthBasis::Exact,
+            Ok(wire::CapturedCopyLengthBasis::StreamEnd) => CapturedCopyLengthBasis::StreamEnd,
+            _ => return Err(Error::LengthBasis),
+        };
+        let checks = wire
+            .checks
+            .iter()
+            .map(|check| match wire::CapturedCopyCheck::try_from(*check) {
+                Ok(wire::CapturedCopyCheck::SizeAndModifiedTimeUnchanged) => {
+                    Ok(CapturedCopyCheck::SizeAndModifiedTimeUnchanged)
+                }
+                Ok(wire::CapturedCopyCheck::OpenHandleAgreed) => {
+                    Ok(CapturedCopyCheck::OpenHandleAgreed)
+                }
+                Ok(wire::CapturedCopyCheck::EndOfFileAtSize) => {
+                    Ok(CapturedCopyCheck::EndOfFileAtSize)
+                }
+                Ok(wire::CapturedCopyCheck::AuthenticatedStreamEnd) => {
+                    Ok(CapturedCopyCheck::AuthenticatedStreamEnd)
+                }
+                Ok(wire::CapturedCopyCheck::UniqueFactUnchanged) => {
+                    Ok(CapturedCopyCheck::UniqueFactUnchanged)
+                }
+                _ => Err(Error::Checks),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let provenance = Self {
+            protocol,
+            endpoint_display: wire
+                .endpoint_display
+                .clone()
+                .ok_or(Error::EndpointDisplay)?,
+            path_display: wire.path_display.clone().ok_or(Error::PathDisplay)?,
+            size: wire.size,
+            content_sha256: wire
+                .content_sha256
+                .as_slice()
+                .try_into()
+                .map_err(|_| Error::ContentSha256)?,
+            server_modified: CapturedCopyModifiedTime {
+                unix_seconds: wire
+                    .server_modified_unix_seconds
+                    .ok_or(Error::ServerModified)?,
+                nanoseconds: wire.server_modified_nanoseconds,
+                precision,
+            },
+            capture_started_unix_millis: wire
+                .capture_started_unix_millis
+                .ok_or(Error::CaptureTime)?,
+            capture_completed_unix_millis: wire
+                .capture_completed_unix_millis
+                .ok_or(Error::CaptureTime)?,
+            checks,
+            length_basis,
+        };
+        provenance.validate()?;
+        Ok(provenance)
+    }
+}
+
+fn wire_check(check: CapturedCopyCheck) -> wire::CapturedCopyCheck {
+    match check {
+        CapturedCopyCheck::SizeAndModifiedTimeUnchanged => {
+            wire::CapturedCopyCheck::SizeAndModifiedTimeUnchanged
+        }
+        CapturedCopyCheck::OpenHandleAgreed => wire::CapturedCopyCheck::OpenHandleAgreed,
+        CapturedCopyCheck::EndOfFileAtSize => wire::CapturedCopyCheck::EndOfFileAtSize,
+        CapturedCopyCheck::AuthenticatedStreamEnd => {
+            wire::CapturedCopyCheck::AuthenticatedStreamEnd
+        }
+        CapturedCopyCheck::UniqueFactUnchanged => wire::CapturedCopyCheck::UniqueFactUnchanged,
+    }
+}
+
+// Server endpoints and paths are display text that diagnostics never carry.
+impl fmt::Debug for CapturedCopyProvenance {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("CapturedCopyProvenance([REDACTED])")
+    }
+}
+
+/// `host:port`: a DNS name or IPv4 literal of ASCII letters, digits, `.`,
+/// `-` and `_`, or a bracketed IPv6 literal without a zone, then a decimal
+/// port in 1–65535 without leading zeros. No scheme, user, path or
+/// whitespace, so it can name no account and no local file.
+fn valid_endpoint_display(value: &str) -> bool {
+    let Some((host, port)) = value.rsplit_once(':') else {
+        return false;
+    };
+    let port = !port.starts_with('0')
+        && (1..=5).contains(&port.len())
+        && port.bytes().all(|byte| byte.is_ascii_digit())
+        && port.parse::<u32>().is_ok_and(|port| port <= 65_535);
+    let host = match host.strip_prefix('[').and_then(|host| host.strip_suffix(']')) {
+        Some(literal) => literal.parse::<Ipv6Addr>().is_ok(),
+        None => {
+            !host.is_empty()
+                && host.len() <= MAX_CAPTURED_COPY_HOST_BYTES
+                && host
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+        }
+    };
+    value.len() <= MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES && host && port
+}
+
+/// An absolute server path's display: `/` first, no NUL, within the bound.
+fn valid_path_display(value: &str) -> bool {
+    value.starts_with('/')
+        && value.len() <= MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES
+        && !value.contains('\0')
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write;
+        write!(&mut text, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message;
+
+    fn sftp() -> CapturedCopyProvenance {
+        CapturedCopyProvenance {
+            protocol: CapturedCopyProtocol::Sftp,
+            endpoint_display: "files.example.test:22".into(),
+            path_display: "/data/orders.parquet".into(),
+            size: 4_096,
+            content_sha256: [0xab; 32],
+            server_modified: CapturedCopyModifiedTime {
+                unix_seconds: 1_793_000_000,
+                nanoseconds: 0,
+                precision: CapturedCopyTimePrecision::Seconds,
+            },
+            capture_started_unix_millis: 1_793_000_100_000,
+            capture_completed_unix_millis: 1_793_000_100_250,
+            checks: vec![
+                CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+                CapturedCopyCheck::OpenHandleAgreed,
+                CapturedCopyCheck::EndOfFileAtSize,
+            ],
+            length_basis: CapturedCopyLengthBasis::Exact,
+        }
+    }
+
+    fn ftps() -> CapturedCopyProvenance {
+        CapturedCopyProvenance {
+            protocol: CapturedCopyProtocol::Ftps,
+            endpoint_display: "[fd00::1]:990".into(),
+            path_display: "/pub/orders.parquet".into(),
+            server_modified: CapturedCopyModifiedTime {
+                unix_seconds: 1_793_000_000,
+                nanoseconds: 123_000_000,
+                precision: CapturedCopyTimePrecision::Milliseconds,
+            },
+            checks: vec![
+                CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+                CapturedCopyCheck::AuthenticatedStreamEnd,
+                CapturedCopyCheck::UniqueFactUnchanged,
+            ],
+            length_basis: CapturedCopyLengthBasis::StreamEnd,
+            ..sftp()
+        }
+    }
+
+    fn round_trip(provenance: &CapturedCopyProvenance) -> CapturedCopyProvenance {
+        let mut wire = provenance.to_wire().unwrap();
+        wire.descriptor_ticket = Some("a".repeat(crate::grpc::DESCRIPTOR_TICKET_BYTES));
+        let source = wire::SourceAuthority {
+            source_reference: Some("source-copy".into()),
+            scope: Some(wire::source_authority::Scope::CapturedCopy(Box::new(wire))),
+        };
+        let decoded = wire::SourceAuthority::decode(source.encode_to_vec().as_slice()).unwrap();
+        let Some(wire::source_authority::Scope::CapturedCopy(copy)) = decoded.scope else {
+            panic!("decoded captured copy");
+        };
+        assert_eq!(
+            copy.descriptor_ticket.as_deref(),
+            Some("a".repeat(32).as_str())
+        );
+        CapturedCopyProvenance::from_wire(&copy).unwrap()
+    }
+
+    #[test]
+    fn provenance_round_trips_the_private_wire_for_both_protocols() {
+        for provenance in [sftp(), ftps()] {
+            provenance.validate().unwrap();
+            assert_eq!(round_trip(&provenance), provenance);
+        }
+        let provenance = sftp();
+        assert_eq!(provenance.content_sha256_hex(), "ab".repeat(32));
+        assert_eq!(
+            provenance.content_revision(),
+            format!("sha256:{}", "ab".repeat(32))
+        );
+        // A grant states no ticket until the Host prepares its Submit.
+        assert!(provenance.to_wire().unwrap().descriptor_ticket.is_none());
+    }
+
+    #[test]
+    fn provenance_and_its_grant_never_reach_debug_output() {
+        let mut provenance = sftp();
+        provenance.endpoint_display = "endpoint-sentinel:22".into();
+        provenance.path_display = "/path-sentinel".into();
+        let mut wire = provenance.to_wire().unwrap();
+        wire.descriptor_ticket = Some("f".repeat(32));
+        let source = wire::SourceAuthority {
+            source_reference: Some("source-copy".into()),
+            scope: Some(wire::source_authority::Scope::CapturedCopy(Box::new(wire))),
+        };
+        for debug in [format!("{provenance:?}"), format!("{source:?}")] {
+            assert!(!debug.contains("sentinel"), "{debug}");
+            assert!(!debug.contains(&"f".repeat(32)), "{debug}");
+        }
+        assert!(format!("{source:?}").contains("CapturedCopySourceAuthority([REDACTED])"));
+    }
+
+    #[test]
+    fn display_fields_are_bounded_and_name_no_account_or_local_file() {
+        use CapturedCopyProvenanceError as Error;
+        let endpoint = |value: String| CapturedCopyProvenance {
+            endpoint_display: value,
+            ..sftp()
+        };
+        let widest_host = "h".repeat(MAX_CAPTURED_COPY_HOST_BYTES);
+        let widest = format!("{widest_host}:65535");
+        assert_eq!(widest.len(), MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES);
+        for accepted in [
+            widest,
+            "127.0.0.1:1".into(),
+            "files_1.example-test:2222".into(),
+            "[::1]:22".into(),
+            "[fd00::1]:990".into(),
+        ] {
+            assert_eq!(endpoint(accepted.clone()).validate(), Ok(()), "{accepted}");
+        }
+        for refused in [
+            format!("h{widest_host}:22"),
+            String::new(),
+            "files.example.test".into(),
+            "files.example.test:".into(),
+            "files.example.test:0".into(),
+            "files.example.test:022".into(),
+            "files.example.test:65536".into(),
+            "files.example.test:123456".into(),
+            ":22".into(),
+            "user@files.example.test:22".into(),
+            "sftp://files.example.test:22".into(),
+            "files.example.test/data:22".into(),
+            "files example:22".into(),
+            "fd00::1:22".into(),
+            "[fd00::1%en0]:22".into(),
+            "[files.example.test]:22".into(),
+            "/Users/someone/copy.parquet:22".into(),
+        ] {
+            assert_eq!(
+                endpoint(refused.clone()).validate(),
+                Err(Error::EndpointDisplay),
+                "{refused}"
+            );
+        }
+        let path = |value: String| CapturedCopyProvenance {
+            path_display: value,
+            ..sftp()
+        };
+        let widest = format!("/{}", "p".repeat(MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES - 1));
+        assert_eq!(path(widest.clone()).validate(), Ok(()));
+        assert_eq!(path("/".into()).validate(), Ok(()));
+        assert_eq!(path("/名前/\u{fffd}.parquet".into()).validate(), Ok(()));
+        for refused in [
+            format!("{widest}p"),
+            String::new(),
+            "relative/orders.parquet".into(),
+            "/nul\0byte".into(),
+        ] {
+            assert_eq!(path(refused).validate(), Err(Error::PathDisplay));
+        }
+    }
+
+    #[test]
+    fn times_digest_and_size_are_bounded() {
+        use CapturedCopyProvenanceError as Error;
+        let modified = |unix_seconds: i64, nanoseconds: u32, precision| CapturedCopyProvenance {
+            server_modified: CapturedCopyModifiedTime {
+                unix_seconds,
+                nanoseconds,
+                precision,
+            },
+            ..ftps()
+        };
+        use CapturedCopyTimePrecision::{Milliseconds, Nanoseconds, Seconds};
+        for accepted in [
+            modified(MIN_CAPTURED_COPY_MODIFIED_UNIX_SECONDS, 0, Seconds),
+            modified(MAX_CAPTURED_COPY_MODIFIED_UNIX_SECONDS, 999_000_000, Milliseconds),
+            modified(0, 999_999_999, Nanoseconds),
+        ] {
+            assert_eq!(accepted.validate(), Ok(()));
+        }
+        for refused in [
+            modified(MIN_CAPTURED_COPY_MODIFIED_UNIX_SECONDS - 1, 0, Seconds),
+            modified(MAX_CAPTURED_COPY_MODIFIED_UNIX_SECONDS + 1, 0, Seconds),
+            modified(0, 1_000_000_000, Nanoseconds),
+            modified(0, 1, Seconds),
+            modified(0, 1_000, Milliseconds),
+        ] {
+            assert_eq!(refused.validate(), Err(Error::ServerModified));
+        }
+        let captured = |started: u64, completed: u64| CapturedCopyProvenance {
+            capture_started_unix_millis: started,
+            capture_completed_unix_millis: completed,
+            ..sftp()
+        };
+        assert_eq!(captured(5, 5).validate(), Ok(()));
+        assert_eq!(
+            captured(0, MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS).validate(),
+            Ok(())
+        );
+        assert_eq!(captured(6, 5).validate(), Err(Error::CaptureTime));
+        assert_eq!(
+            captured(0, MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS + 1).validate(),
+            Err(Error::CaptureTime)
+        );
+        let sized = |size: u64| CapturedCopyProvenance { size, ..sftp() };
+        assert_eq!(sized(0).validate(), Ok(()));
+        assert_eq!(sized(MAX_CAPTURED_COPY_BYTES).validate(), Ok(()));
+        assert_eq!(
+            sized(MAX_CAPTURED_COPY_BYTES + 1).validate(),
+            Err(Error::Size)
+        );
+        for digest in [Vec::new(), vec![0; 31], vec![0; 33]] {
+            let mut wire = sftp().to_wire().unwrap();
+            wire.content_sha256 = digest;
+            assert_eq!(
+                CapturedCopyProvenance::from_wire(&wire),
+                Err(Error::ContentSha256)
+            );
+        }
+    }
+
+    #[test]
+    fn checks_and_basis_must_match_the_protocol() {
+        use CapturedCopyCheck::{
+            AuthenticatedStreamEnd, EndOfFileAtSize, OpenHandleAgreed,
+            SizeAndModifiedTimeUnchanged, UniqueFactUnchanged,
+        };
+        use CapturedCopyProvenanceError as Error;
+        let sftp_with = |checks: Vec<CapturedCopyCheck>| CapturedCopyProvenance {
+            checks,
+            ..sftp()
+        };
+        for refused in [
+            Vec::new(),
+            vec![SizeAndModifiedTimeUnchanged, OpenHandleAgreed],
+            vec![OpenHandleAgreed, SizeAndModifiedTimeUnchanged, EndOfFileAtSize],
+            vec![
+                SizeAndModifiedTimeUnchanged,
+                OpenHandleAgreed,
+                OpenHandleAgreed,
+                EndOfFileAtSize,
+            ],
+            vec![
+                SizeAndModifiedTimeUnchanged,
+                OpenHandleAgreed,
+                EndOfFileAtSize,
+                UniqueFactUnchanged,
+            ],
+        ] {
+            assert_eq!(sftp_with(refused).validate(), Err(Error::Checks));
+        }
+        let ftps_with = |checks: Vec<CapturedCopyCheck>| CapturedCopyProvenance {
+            checks,
+            ..ftps()
+        };
+        assert_eq!(
+            ftps_with(vec![SizeAndModifiedTimeUnchanged, AuthenticatedStreamEnd]).validate(),
+            Ok(())
+        );
+        assert_eq!(
+            ftps_with(vec![
+                SizeAndModifiedTimeUnchanged,
+                EndOfFileAtSize,
+                AuthenticatedStreamEnd
+            ])
+            .validate(),
+            Err(Error::Checks)
+        );
+        assert_eq!(
+            ftps_with(vec![SizeAndModifiedTimeUnchanged, UniqueFactUnchanged]).validate(),
+            Err(Error::Checks)
+        );
+        // SFTP v3 states whole seconds in 32 bits and an exact size.
+        let mut stream_end = sftp();
+        stream_end.length_basis = CapturedCopyLengthBasis::StreamEnd;
+        assert_eq!(stream_end.validate(), Err(Error::LengthBasis));
+        let mut milliseconds = sftp();
+        milliseconds.server_modified.precision = CapturedCopyTimePrecision::Milliseconds;
+        assert_eq!(milliseconds.validate(), Err(Error::ServerModified));
+        let mut wide = sftp();
+        wide.server_modified.unix_seconds = i64::from(u32::MAX) + 1;
+        assert_eq!(wide.validate(), Err(Error::ServerModified));
+        let mut negative = sftp();
+        negative.server_modified.unix_seconds = -1;
+        assert_eq!(negative.validate(), Err(Error::ServerModified));
+    }
+
+    #[test]
+    fn unspecified_or_missing_wire_fields_are_refused_by_name() {
+        use CapturedCopyProvenanceError as Error;
+        let valid = sftp().to_wire().unwrap();
+        let refused = |change: fn(&mut wire::CapturedCopySourceAuthority), expected| {
+            let mut wire = valid.clone();
+            change(&mut wire);
+            assert_eq!(CapturedCopyProvenance::from_wire(&wire), Err(expected));
+        };
+        refused(|wire| wire.protocol = 0, Error::Protocol);
+        refused(|wire| wire.protocol = 99, Error::Protocol);
+        refused(|wire| wire.endpoint_display = None, Error::EndpointDisplay);
+        refused(|wire| wire.path_display = None, Error::PathDisplay);
+        refused(
+            |wire| wire.server_modified_unix_seconds = None,
+            Error::ServerModified,
+        );
+        refused(|wire| wire.server_modified_precision = 0, Error::ServerModified);
+        refused(|wire| wire.capture_started_unix_millis = None, Error::CaptureTime);
+        refused(
+            |wire| wire.capture_completed_unix_millis = None,
+            Error::CaptureTime,
+        );
+        refused(|wire| wire.checks.push(0), Error::Checks);
+        refused(|wire| wire.checks.push(99), Error::Checks);
+        refused(|wire| wire.length_basis = 0, Error::LengthBasis);
+        assert_eq!(Error::PathDisplay.subject(), "path-display");
+        assert_eq!(
+            Error::EndpointDisplay.to_string(),
+            "invalid captured copy endpoint-display"
+        );
+    }
+}

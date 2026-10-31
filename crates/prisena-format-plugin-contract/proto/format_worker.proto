@@ -198,11 +198,92 @@ message RemoteSourceAuthority {
   optional string selected_key = 12;
 }
 
+// The protocol a captured copy was transferred over (ADR-0242).
+enum CapturedCopyProtocol {
+  CAPTURED_COPY_PROTOCOL_UNSPECIFIED = 0;
+  CAPTURED_COPY_PROTOCOL_SFTP = 1;
+  CAPTURED_COPY_PROTOCOL_FTPS = 2;
+}
+
+// The precision a server states a modification time with: SFTP v3
+// attributes carry whole seconds; an FTP `modify` fact a fraction of at most
+// three digits (milliseconds) or more (nanoseconds).
+enum CapturedCopyTimePrecision {
+  CAPTURED_COPY_TIME_PRECISION_UNSPECIFIED = 0;
+  CAPTURED_COPY_TIME_PRECISION_SECONDS = 1;
+  CAPTURED_COPY_TIME_PRECISION_MILLISECONDS = 2;
+  CAPTURED_COPY_TIME_PRECISION_NANOSECONDS = 3;
+}
+
+// What a captured copy's length rests on.
+enum CapturedCopyLengthBasis {
+  CAPTURED_COPY_LENGTH_BASIS_UNSPECIFIED = 0;
+  // The server stated the exact length before the transfer (SFTP attributes,
+  // FTP SIZE), and the copy holds exactly that many bytes.
+  CAPTURED_COPY_LENGTH_BASIS_EXACT = 1;
+  // FTPS without SIZE: the authenticated end of the data stream.
+  CAPTURED_COPY_LENGTH_BASIS_STREAM_END = 2;
+}
+
+// One observational check a captured copy passed. No check proves that the
+// server file was unchanged during the transfer or still equals the copy.
+enum CapturedCopyCheck {
+  CAPTURED_COPY_CHECK_UNSPECIFIED = 0;
+  // The server reported a regular file of the same size and modification
+  // time before and after the transfer.
+  CAPTURED_COPY_CHECK_SIZE_AND_MODIFIED_TIME_UNCHANGED = 1;
+  // SFTP: the open handle's attributes (FSTAT) agreed with the name's
+  // (LSTAT) when opened, at every periodic check and after the transfer.
+  CAPTURED_COPY_CHECK_OPEN_HANDLE_AGREED = 2;
+  // SFTP: a read at the stated size returned end of file.
+  CAPTURED_COPY_CHECK_END_OF_FILE_AT_SIZE = 3;
+  // FTPS: the data connection ended with TLS close_notify, then end of
+  // stream, then a 226 or 250 reply.
+  CAPTURED_COPY_CHECK_AUTHENTICATED_STREAM_END = 4;
+  // FTPS: the server's `unique` fact was present and equal before and after
+  // the transfer, on one control connection.
+  CAPTURED_COPY_CHECK_UNIQUE_FACT_UNCHANGED = 5;
+}
+
+// Native-only grant of one Host-captured copy (ADR-0242): the read-only
+// descriptor of a complete, unnamed local copy of one SFTP or FTPS file, and
+// bounded non-secret provenance for display. It carries no credential, pin,
+// user name, endpoint authority or local path: the Worker reads only the
+// descriptor, whose every writable alias the Host closed before delivery.
+message CapturedCopySourceAuthority {
+  // The ticket of the copy's read-only descriptor the Host sent on the
+  // descriptor lane for this grant.
+  optional string descriptor_ticket = 1;
+  CapturedCopyProtocol protocol = 2;
+  // The server as `host:port`, for display only.
+  optional string endpoint_display = 3;
+  // The absolute server path the copy was read from, for display only.
+  optional string path_display = 4;
+  // The copy's exact length in bytes.
+  uint64 size = 5;
+  // SHA-256 over every byte of the copy in offset order: 32 bytes.
+  bytes content_sha256 = 6;
+  // The server's modification time of the file, observed unchanged across
+  // the transfer: whole seconds since the Unix epoch, the sub-second part
+  // and the precision the server states it with.
+  optional int64 server_modified_unix_seconds = 7;
+  uint32 server_modified_nanoseconds = 8;
+  CapturedCopyTimePrecision server_modified_precision = 9;
+  // When the Host began and completed the capture, in milliseconds since
+  // the Unix epoch. The completion is never before the start.
+  optional uint64 capture_started_unix_millis = 10;
+  optional uint64 capture_completed_unix_millis = 11;
+  // The checks the capture passed: distinct, in ascending order.
+  repeated CapturedCopyCheck checks = 12;
+  CapturedCopyLengthBasis length_basis = 13;
+}
+
 message SourceAuthority {
   optional string source_reference = 1;
   oneof scope {
     LocalSourceAuthority local = 2;
     RemoteSourceAuthority remote = 3;
+    CapturedCopySourceAuthority captured_copy = 4;
   }
 }
 

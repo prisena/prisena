@@ -162,6 +162,9 @@ pub enum OperationAuthorityKindV1 {
     LocalDirectoryRead,
     RemoteRead,
     OutputTransaction,
+    /// Read one Host-captured copy of a remote file through its delivered
+    /// read-only descriptor (ADR-0242). A file target's declaration only.
+    CapturedCopyRead,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -494,6 +497,7 @@ fn valid_authority_closure(
         OperationAuthorityKindV1::LocalFileRead,
         OperationAuthorityKindV1::LocalDirectoryRead,
         OperationAuthorityKindV1::RemoteRead,
+        OperationAuthorityKindV1::CapturedCopyRead,
     ];
     match class {
         OperationClassV1::Open | OperationClassV1::LiveRead => {
@@ -602,6 +606,7 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("retained-projection-bulk-admission", "v3"),
         named_revision("session-source-authority-and-job-credentials", "v1"),
         named_revision("declared-local-file-read-lease-admission", "v1"),
+        named_revision("captured-copy-read-only-unnamed-descriptor-source", "v1"),
         named_revision(
             "submit-owned-descriptor-rights-and-rejected-claim-release",
             "v1",
@@ -945,9 +950,31 @@ mod tests {
             .all(|field| message_fields["SubmitJobRequest"].contains(field))
         );
         assert!(
-            ["source_reference", "local", "remote"]
+            ["source_reference", "local", "remote", "captured_copy"]
                 .into_iter()
                 .all(|field| message_fields["SourceAuthority"].contains(field))
+        );
+        // A captured copy names its ticket and display provenance only: no
+        // credential, pin, user, endpoint authority or local path (ADR-0242).
+        assert_eq!(
+            message_fields["CapturedCopySourceAuthority"],
+            [
+                "descriptor_ticket",
+                "protocol",
+                "endpoint_display",
+                "path_display",
+                "size",
+                "content_sha256",
+                "server_modified_unix_seconds",
+                "server_modified_nanoseconds",
+                "server_modified_precision",
+                "capture_started_unix_millis",
+                "capture_completed_unix_millis",
+                "checks",
+                "length_basis",
+            ]
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
         );
         assert!(
             [
@@ -1122,6 +1149,77 @@ mod tests {
                 .unwrap_err()
                 .code,
             OperationCatalogErrorCodeV1::InvalidAuthorityClosure
+        );
+    }
+
+    #[test]
+    fn captured_copy_read_is_a_source_authority_of_reading_operations_only() {
+        let policy = managed_operation_protocol_policy_v1();
+        let identity = managed_operation_contract_identity_v1(&platform());
+        let mut catalog = lifecycle_test_operation_catalog_v1(&platform());
+        for operation in &mut catalog.operations {
+            if matches!(
+                operation.class,
+                OperationClassV1::Open
+                    | OperationClassV1::LiveRead
+                    | OperationClassV1::EngineExecution
+            ) {
+                operation
+                    .required_authority
+                    .push(OperationAuthorityKindV1::CapturedCopyRead);
+            }
+        }
+        validate_operation_catalog_v1(&catalog, &identity, &policy).unwrap();
+        let only_copy = |class: OperationClassV1| {
+            let mut catalog = catalog.clone();
+            let operation = catalog
+                .operations
+                .iter_mut()
+                .find(|operation| operation.class == class)
+                .unwrap();
+            operation.required_authority = vec![OperationAuthorityKindV1::CapturedCopyRead];
+            catalog
+        };
+        for class in [
+            OperationClassV1::Open,
+            OperationClassV1::LiveRead,
+            OperationClassV1::EngineExecution,
+        ] {
+            validate_operation_catalog_v1(&only_copy(class), &identity, &policy).unwrap();
+        }
+        for class in [
+            OperationClassV1::RetainedProjection,
+            OperationClassV1::Generation,
+        ] {
+            assert_eq!(
+                validate_operation_catalog_v1(&only_copy(class), &identity, &policy)
+                    .unwrap_err()
+                    .code,
+                OperationCatalogErrorCodeV1::InvalidAuthorityClosure,
+                "{class:?}"
+            );
+        }
+        // A file read lease admits a standalone local file and nothing else.
+        let mut leased = only_copy(OperationClassV1::Open);
+        let open = leased
+            .operations
+            .iter_mut()
+            .find(|operation| operation.class == OperationClassV1::Open)
+            .unwrap();
+        open.local_file_read_lease = Some(LocalFileReadLeasePolicyV1 {
+            mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 20,
+            absent_suffixes: Vec::new(),
+        });
+        assert_eq!(
+            validate_operation_catalog_v1(&leased, &identity, &policy)
+                .unwrap_err()
+                .subject,
+            "local-file-read-lease"
+        );
+        assert_eq!(
+            serde_json::to_value(OperationAuthorityKindV1::CapturedCopyRead).unwrap(),
+            "capturedCopyRead"
         );
     }
 
