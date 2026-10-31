@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import platform
+import shutil
 import signal
 import socket
 import ssl
@@ -73,7 +74,17 @@ class Fixture:
                 return
             except OSError:
                 time.sleep(0.1)
+        self.process.kill()
+        self.process.wait(5)
         raise SystemExit("fixture did not start: " + "".join(self.stderr[-20:]))
+
+    def raw_control(self, method, path, body=None, headers=None):
+        connection = http.client.HTTPConnection(HOST, self.control_port, timeout=30)
+        connection.request(method, path, body=body, headers=headers or {})
+        response = connection.getresponse()
+        status, data = response.status, response.read()
+        connection.close()
+        return status, data
 
     def _drain(self):
         for line in self.process.stderr:
@@ -131,8 +142,19 @@ def expected_names():
 
 def run(args):
     work = pathlib.Path(tempfile.mkdtemp(prefix="s3-fixture-verify-"))
-    log_path = work / "requests.jsonl"
-    fx = Fixture(args.port, args.control_port, args.stall_port, log_path)
+    fx = None
+    try:
+        fx = Fixture(args.port, args.control_port, args.stall_port, work / "requests.jsonl")
+        return checks(args, fx, work / "requests.jsonl")
+    finally:
+        # Whatever happened, no fixture keeps listening and no scratch stays.
+        if fx is not None and fx.process.poll() is None:
+            fx.process.kill()
+            fx.process.wait(10)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def checks(args, fx, log_path):
     results = []
 
     def check(name, function):
@@ -472,6 +494,54 @@ def run(args):
                 f"the fixture logged {stall[0]['received']} B of ClientHello and the client's close; "
                 f"the S3 port kept answering ({after:.3f} s)")
 
+    def precedence():
+        lines = []
+        first = fx.rule(kind="status", code=429)
+        second = fx.rule(kind="status", code=429, retry_after="soon")
+        status, headers, _, _ = fx.get(query("owner", prefix="meta/"))
+        rules = fx.control("GET", "/state")["rules"]
+        assert second["replaced"] == [first["id"]] and len(rules) == 1, (second, rules)
+        assert status == 429 and headers.get("retry-after") == "soon", (status, headers)
+        lines.append("the same family and scope replaces (429 then 429 + Retry-After soon: one rule, soon sent)")
+        fx.control("POST", "/rules/clear", {})
+        fx.rule(kind="hold-headers", seconds=2)
+        fx.rule(kind="hold-body", seconds=1, count=1)
+        sock = socket.create_connection((HOST, fx.port), timeout=10)
+        started = time.monotonic()
+        sock.sendall(f"GET {query('owner', prefix='meta/')} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        first_byte = sock.recv(1)
+        first_at = time.monotonic() - started
+        while sock.recv(65536):
+            pass
+        sock.close()
+        assert first_byte == b"H" and first_at < 0.5, first_at
+        lines.append(f"newest response kind wins (hold-body over an older hold-headers; status line after {first_at:.3f} s)")
+        fx.control("POST", "/rules/clear", {})
+        older = fx.rule(kind="status", code=503, prefix="big/", count=1)
+        newer = fx.rule(kind="status", code=401, count=1)
+        assert newer["shadows"] == [older["id"]], newer
+        codes = [fx.get(query("owner", prefix="big/", **{"max-keys": "1"}))[0] for _ in range(3)]
+        assert codes == [401, 503, 200], codes
+        lines.append("a shadowed rule keeps its count: big/ answered 401, then 503, then 200")
+        fx.control("POST", "/rules/clear", {})
+        fx.rule(kind="chunked", chunk=1000)
+        replaced = fx.rule(kind="chunked", chunk=2000)
+        assert len(fx.control("GET", "/state")["rules"]) == 1 and replaced["replaced"]
+        lines.append("a repeated modifier replaces the earlier one")
+        return "; ".join(lines)
+
+    def control_hardening():
+        status, body = fx.raw_control("GET", "/log?since=abc")
+        assert status == 400 and b"integers" in body, (status, body)
+        status, _ = fx.raw_control("POST", "/rules/clear", body="{}", headers={"Content-Type": "text/plain"})
+        assert status == 415, status
+        status, _ = fx.raw_control("POST", "/outage", body='{"on": true}', headers={
+            "Content-Type": "application/json", "Origin": "http://example.test"})
+        assert status == 403, status
+        state = fx.control("GET", "/state")
+        assert state["outage"] is False and fx.get(query("owner", prefix="meta/"))[0] == 200
+        return "non-integer since/limit -> 400; non-JSON POST -> 415; POST with an Origin -> 403; state unchanged"
+
     def cli():
         state = json.loads(subprocess.run(
             [sys.executable, "-I", str(FIXTURE), "ctl", "--control-port", str(fx.control_port), "state"],
@@ -500,7 +570,8 @@ def run(args):
         ("status-and-retry-after", status_cases), ("malformed-bodies", malformed), ("oversized", oversized),
         ("chunked-page", chunked_page), ("no-encoding-echo", no_echo), ("bad-encoding", bad_encoding),
         ("raw-bytes", raw_bytes), ("truncate-body", truncate_body), ("page-cap", page_cap),
-        ("outage-and-restore", outage), ("tls-handshake-stall", tls_stall), ("ctl-cli", cli),
+        ("outage-and-restore", outage), ("tls-handshake-stall", tls_stall), ("rule-precedence", precedence),
+        ("control-api-hardening", control_hardening), ("ctl-cli", cli),
     ):
         check(name, function)
 
@@ -532,9 +603,6 @@ def run(args):
         "failed": sum(not r["ok"] for r in results),
         "checks": results,
     }
-    for path in (log_path,):
-        path.unlink(missing_ok=True)
-    work.rmdir()
     if args.out:
         pathlib.Path(args.out).write_text(json.dumps(record, indent=2) + "\n")
     print(f"{record['passed']} passed, {record['failed']} failed")

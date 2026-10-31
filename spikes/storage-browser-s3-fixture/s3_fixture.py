@@ -183,6 +183,25 @@ class Rule:
     def describe(self):
         return {**self.spec, "id": self.id, "remaining": self.remaining}
 
+    @property
+    def family(self):
+        """Rules of one family compete: every response kind is one family,
+        each modifier is its own."""
+        kind = self.spec["kind"]
+        return "response" if kind in RESPONSE_KINDS else kind
+
+    @property
+    def scope(self):
+        return (self.spec.get("op", "list"), self.spec.get("bucket"), self.spec.get("prefix"))
+
+    def overlaps(self, other):
+        (op, bucket, prefix), (other_op, other_bucket, other_prefix) = self.scope, other.scope
+        if op != other_op and "any" not in (op, other_op):
+            return False
+        if bucket and other_bucket and bucket != other_bucket:
+            return False
+        return not prefix or not other_prefix or prefix.startswith(other_prefix) or other_prefix.startswith(prefix)
+
 
 class State:
     def __init__(self, log_path, wp3_delay):
@@ -200,7 +219,7 @@ class State:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self.log_file = open(log_path, "a", encoding="utf-8")
         self.versions = {}
-        self.data_server = None
+        self.closed = False
 
     # -- request log ---------------------------------------------------
     def record(self, entry):
@@ -210,23 +229,38 @@ class State:
             self.entries.append(entry)
             if len(self.entries) > LOG_MEMORY:
                 del self.entries[: len(self.entries) - LOG_MEMORY]
-            self.log_file.write(json.dumps(entry, ensure_ascii=True) + "\n")
-            self.log_file.flush()
+            if not self.closed:
+                self.log_file.write(json.dumps(entry, ensure_ascii=True) + "\n")
+                self.log_file.flush()
             return entry
 
     def finish(self, entry, **fields):
         with self.lock:
             entry.update(fields)
-            self.log_file.write(json.dumps({"seq": entry["seq"], "done": fields}) + "\n")
-            self.log_file.flush()
+            if not self.closed:
+                self.log_file.write(json.dumps({"seq": entry["seq"], "done": fields}) + "\n")
+                self.log_file.flush()
+
+    def close(self):
+        """Stops log writes first, so a handler released at shutdown cannot
+        write to a closed file."""
+        with self.lock:
+            self.closed = True
+            self.log_file.close()
 
     # -- rules ---------------------------------------------------------
     def add_rule(self, spec):
+        """The newest rule wins: a rule of the same family and the same
+        scope (op, bucket, prefix) is replaced, and an older overlapping one
+        of the same family stays but is shadowed where both match."""
         with self.lock:
             rule = Rule(self.next_rule, spec)
             self.next_rule += 1
+            replaced = [r.id for r in self.rules if r.family == rule.family and r.scope == rule.scope]
+            self.rules = [r for r in self.rules if r.id not in replaced]
+            shadows = [r.id for r in self.rules if r.family == rule.family and r.overlaps(rule)]
             self.rules.append(rule)
-            return rule.describe()
+            return {**rule.describe(), "replaced": replaced, "shadows": shadows}
 
     def clear_rules(self):
         with self.lock:
@@ -235,22 +269,20 @@ class State:
             return removed
 
     def plan(self, op, bucket, prefix):
-        """Consumes the matching rules: one response rule (the first) and
-        every matching modifier."""
+        """Applies, newest first, one matching rule per family (one response
+        kind and each modifier). Only an applied rule spends its count; a
+        shadowed rule is left as it was."""
         plan = {}
         names = []
         with self.lock:
-            for rule in list(self.rules):
+            for rule in reversed(list(self.rules)):
                 if not rule.matches(op, bucket, prefix):
                     continue
-                kind = rule.spec["kind"]
-                if kind in RESPONSE_KINDS:
-                    if "response" in plan:
-                        continue
-                    plan["response"] = rule.spec
-                else:
-                    plan.setdefault(kind, rule.spec)
-                names.append(f"{kind}#{rule.id}")
+                family = rule.family
+                if family in plan:
+                    continue
+                plan[family] = rule.spec
+                names.append(f"{rule.spec['kind']}#{rule.id}")
                 if rule.remaining is not None:
                     rule.remaining -= 1
                     if rule.remaining == 0:
@@ -831,7 +863,12 @@ class ControlHandler(BaseHTTPRequestHandler):
         data = self.server.data
         path, _, query = self.path.partition("?")
         params = urllib.parse.parse_qs(query)
-        since = int(params.get("since", ["0"])[0])
+        try:
+            since = int(params.get("since", ["0"])[0])
+            limit = int(params.get("limit", ["200"])[0])
+        except ValueError:
+            self.reply(400, {"error": "since and limit must be integers"})
+            return
         if path == "/state":
             with state.lock:
                 self.reply(200, {
@@ -842,7 +879,6 @@ class ControlHandler(BaseHTTPRequestHandler):
                     "log": str(state.log_path),
                 })
         elif path == "/log":
-            limit = int(params.get("limit", ["200"])[0])
             with state.lock:
                 entries = [e for e in state.entries if e["seq"] > since][:limit]
             self.reply(200, {"entries": entries})
@@ -854,6 +890,15 @@ class ControlHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         state = self.server.state
         data = self.server.data
+        # A web page can send a simple cross-site POST to a loopback port;
+        # requiring JSON forces a CORS preflight it cannot pass, and a
+        # browser always names its Origin. `ctl` sends neither problem.
+        if self.headers.get("Origin") is not None:
+            self.reply(403, {"error": "requests from a browser origin are refused"})
+            return
+        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+            self.reply(415, {"error": "the control API takes Content-Type: application/json"})
+            return
         try:
             request = self.body()
             if self.path == "/rules":
@@ -916,7 +961,7 @@ def serve(args):
             stall.close()
         if not data.outage:
             data.stop()
-        state.log_file.close()
+        state.close()
 
 
 def call(args, method, path, payload=None):

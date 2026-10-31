@@ -23,7 +23,24 @@ IMAGE="prisena-sftp-owner:openssh-10.3p1"
 VOLUME="prisena-sftp-owner-data"
 # Docker Desktop ships its credential helpers beside the CLI.
 export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"
-DOCKER="$(command -v docker)"
+DOCKER="$(command -v docker || true)"
+
+usage() {
+    cat >&2 <<'EOF'
+usage: ./serve.sh up [--port N]          build the image, generate work/, start the server, seed /data
+       ./serve.sh check                  one scripted SFTP session with the unprotected test key
+       ./serve.sh rotate                 replace the host keys (WP10b step 7); prints the new fingerprints
+       ./serve.sh status
+       ./serve.sh down [--remove-image]  remove the container, the volume and work/ (and the image)
+EOF
+}
+
+require_docker() {
+    if [ -z "$DOCKER" ] || ! "$DOCKER" version --format '{{.Server.Version}}' >/dev/null 2>&1; then
+        echo "Docker is not available: start Docker Desktop, then retry. Nothing was changed." >&2
+        exit 1
+    fi
+}
 
 known_hosts() {
     local port="$1" key
@@ -50,6 +67,7 @@ up() {
         esac
         shift
     done
+    require_docker
     if [ -n "$("$DOCKER" ps -aq --filter "name=^/${NAME}\$")" ]; then
         echo "$NAME already exists; run ./serve.sh down first" >&2
         exit 1
@@ -91,18 +109,30 @@ up() {
     local _
     for _ in $(seq 60); do
         if "$DOCKER" exec "$NAME" id browse >/dev/null 2>&1; then break; fi
+        if [ "$("$DOCKER" inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" != "true" ]; then break; fi
         sleep 0.5
     done
+    if ! "$DOCKER" exec "$NAME" id browse >/dev/null 2>&1; then
+        echo "the server did not start; its log ends with:" >&2
+        "$DOCKER" logs --tail 30 "$NAME" >&2 || true
+        echo "run ./serve.sh down before trying again" >&2
+        exit 1
+    fi
     if ! "$DOCKER" exec "$NAME" test -d /data/small; then
         echo "seeding /data (100,000 and 1,000,000-entry directories take a while)..." >&2
         "$DOCKER" exec "$NAME" chmod 1777 /data
         "$DOCKER" exec -u browse "$NAME" python3 /opt/harness/fixtures.py > "$WORK/fixtures.json"
     fi
     known_hosts "$port"
+    local ready=0
     for _ in $(seq 60); do
-        if ssh-keyscan -T 2 -p "$port" 127.0.0.1 2>/dev/null | grep -q ssh-ed25519; then break; fi
+        if ssh-keyscan -T 2 -p "$port" 127.0.0.1 2>/dev/null | grep -q ssh-ed25519; then ready=1; break; fi
         sleep 0.5
     done
+    if [ "$ready" != 1 ]; then
+        echo "sshd did not answer on 127.0.0.1:$port; see docker logs $NAME" >&2
+        exit 1
+    fi
     cat <<EOF
 SFTP server up: host 127.0.0.1, port $port, user browse
   private key (passphrase-protected): $WORK/client/id_ed25519
@@ -161,9 +191,9 @@ command="${1:-}"
 [ $# -gt 0 ] && shift
 case "$command" in
     up) up "$@" ;;
-    check) check ;;
-    rotate) rotate ;;
-    status) status ;;
-    down) down "$@" ;;
-    *) sed -n '2,15p' "$0" >&2; exit 2 ;;
+    check) require_docker; check ;;
+    rotate) require_docker; rotate ;;
+    status) require_docker; status ;;
+    down) require_docker; down "$@" ;;
+    *) usage; exit 2 ;;
 esac

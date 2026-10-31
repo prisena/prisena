@@ -23,16 +23,25 @@ python3 -I s3_fixture.py ctl state   # from another terminal, while it runs
 `serve` stays in the foreground; Ctrl-C or `kill` stops it. Options:
 `--port`, `--control-port`, `--stall-port` (0 disables it), `--log` (JSON
 lines, default `work/requests.jsonl`, ignored by Git) and `--wp3-delay`
-(default 10 s). Each request prints one line when it arrives and one when it
-ends, so a held or slow listing shows up at once in the terminal.
+(default 10 s). Each request prints an arrival line (`#N GET list …`) and
+later its own completion line (`#N -> 200 … ok`). A held or slow listing
+shows up at once; its completion line still appears after the client has
+gone, because `ok` means the fixture finished writing, not that the client
+read the answer. A second instance on other ports (for example
+`serve --port 19094 --control-port 19095 --stall-port 0 --log
+work/requests-2.jsonl`) gives a second endpoint whose rules are separate.
 
 ## Prisena Connections
 
-| Purpose | Connection | Mount |
-| --- | --- | --- |
-| WP3, WP7 step 4 | **Custom S3-compatible**, `http://127.0.0.1:19084`, **Anonymous**, **Path style**, region `us-east-1` | bucket `wp3`, empty prefix |
-| WP7 steps 5 and 7, WP9 | the same endpoint with a saved credential holding synthetic values (any value is accepted) | bucket `owner`, empty prefix |
-| Connect deadline (WP9 step 4) | the same, with `https://127.0.0.1:19086` | bucket `owner` |
+Every Connection is **Custom S3-compatible** with **Signing region** and
+**Default bucket region** `us-east-1` and **Path style**. The Base URL's scheme
+must match the **Transport** (the form starts at **HTTPS · system trust**).
+
+| Purpose | Base URL and Transport | Credential | Mount |
+| --- | --- | --- | --- |
+| WP3, WP7 step 4 | `http://127.0.0.1:19084`, **HTTP · cleartext** | **Anonymous** | bucket `wp3`, empty prefix |
+| WP7 steps 5 and 7, WP9 | `http://127.0.0.1:19084`, **HTTP · cleartext** | a saved credential holding synthetic values (any value is accepted) | bucket `owner`, empty prefix |
+| Connect deadline (WP9 step 4) | `https://127.0.0.1:19086`, **HTTPS · system trust** | as above | bucket `owner` |
 
 The stall port accepts TCP and reads, but never answers: an `https://`
 Connection to it never finishes its TLS handshake, so the client's
@@ -82,8 +91,14 @@ The same operations are JSON over HTTP on the control port (`GET /state`,
 
 A rule applies to matching LIST requests (`--op head` or `--op any` widens
 it) until `--count` runs out or `clear`. `--bucket` and `--prefix` (the
-request's prefix starts with it) narrow it. Of the matching rules, the first
-response kind applies together with every matching modifier.
+request's prefix starts with it) narrow it. Every response kind forms one
+family and each modifier its own; for a request, the newest matching rule of
+each family applies, and only an applied rule spends its count. Adding a rule
+replaces an existing one of the same family and the same scope (op, bucket,
+prefix); `add` reports what it `replaced` and which older overlapping rules it
+`shadows`. Give temporary rules a `--count`, and reset with `clear`, `release`
+and `outage off` before a step that needs a normal endpoint: `state` then
+shows `"rules": []`, `"outage": false` and `"held": 0`.
 
 | Kind | Options | Response |
 | --- | --- | --- |
@@ -119,7 +134,14 @@ common prefixes and truncation it answered, then status, bytes, milliseconds
 and outcome (`ok`, `held-released`, `held-elapsed`, `client-closed`). Stall
 connections are recorded as `stall-connect` with the bytes received and how
 they ended. `ctl mark` before a step and `ctl stats --since` after it give the
-LIST count of that step.
+LIST count of that step. The file keeps appending across runs, and each run
+starts with a `serve on …` mark and sequence number 1; the in-memory log that
+`ctl log` reads holds the current run's last 200,000 records.
+
+The control port answers only `127.0.0.1`. It refuses a POST that does not
+send `Content-Type: application/json` (415) or that names an `Origin` (403),
+so a web page cannot change rules through a cross-site request, and answers
+400 with a reason to a non-integer `since` or `limit`.
 
 ## Verification
 
@@ -133,11 +155,16 @@ edits, the `wp3` delay, both holds with timing, three 503s then 200, each
 `Retry-After` form, 403 and 401, all malformed variants, oversized with and
 without `Content-Length`, a chunked page identical to the plain one, the
 missing echo, broken escapes, raw bytes, a truncated body, `page-cap`, outage
-and restore, the TLS-handshake stall, the `ctl` command line and shutdown.
+and restore, the TLS-handshake stall, rule precedence (replacement, the
+newest rule winning, a shadowed rule keeping its count), the control API's
+400/415/403 answers, the `ctl` command line and shutdown. It always stops its
+fixture and removes its scratch directory, even when a check fails.
 
 The recorded run is
 [`results/20261101-verify-macos-arm64.json`](results/20261101-verify-macos-arm64.json):
-29 of 29 checks passed on macOS 27.0.1 arm64 with Python 3.12.10, in 11 s.
+31 of 31 checks passed on macOS 27.0.1 arm64 with Python 3.12.10, in 12 s,
+run outside the sandbox; no fixture process, listener on 19184–19186 or scratch
+directory remained.
 It shows the fixture's behavior to a standard client, not the application's
 handling of it; that is what the owner smokes record.
 
