@@ -24,6 +24,8 @@ import type {
   RegistryReplacementResponse,
   RemoteDiscoveryOperation,
   RemoteReadSummary,
+  SftpHostKeyConfirmationOutcome,
+  SftpMountedRootCheckResponse,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
   WorkspaceRootSummary,
@@ -40,6 +42,8 @@ import {
   validateMountedRootCheckResponse,
   validatePortableSettingsExportResponse,
   validateRegistryReplacementResponse,
+  validateSftpHostKeyConfirmationOutcome,
+  validateSftpMountedRootCheckResponse,
   validateWorkspaceEntryPage,
   validateWorkspaceEntryRecognitionBatch,
   validateWorkspaceRootSummary,
@@ -81,8 +85,12 @@ function checkReadSummary(
 export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
   return validateWire(value, validateWorkspaceRootSummary, "Workspace Root", {
     check: (root) => {
-      if ((root.kind === "objectStore") !== (root.remote !== undefined)) {
-        refuse("Workspace Root", "carries Connection facts exactly when it is an object store");
+      if ((root.kind === "objectStore" || root.kind === "remoteDirectory") !== (root.remote !== undefined)) {
+        refuse("Workspace Root", "carries Connection facts exactly when it is mounted from a Connection");
+      }
+      // Only an SFTP Root (opt-in Storage Browser) uses a pinned SSH host key.
+      if ((root.kind === "remoteDirectory") !== (root.remote?.transport === "sshPinnedHostKey")) {
+        refuse("Workspace Root", "pairs its kind and transport inconsistently");
       }
     },
   });
@@ -256,6 +264,25 @@ export function decodeRegistryReplacementResult(value: unknown): RegistryReplace
 
 export function decodeConnectionMutationOutcome(value: unknown): ConnectionMutationOutcome {
   return validateWire(value, validateConnectionMutationOutcome, "Native Connection mutation outcome");
+}
+
+export function decodeSftpHostKeyConfirmationOutcome(value: unknown): SftpHostKeyConfirmationOutcome {
+  return validateWire(value, validateSftpHostKeyConfirmationOutcome, "Native SFTP host-key confirmation");
+}
+
+export function decodeSftpMountedRootCheckResponse(
+  value: unknown,
+  expected: { mountId: string; connectionRevision: string; requestId: string },
+): SftpMountedRootCheckResponse {
+  return validateWire(value, validateSftpMountedRootCheckResponse, "Native SFTP Mounted Root Check", {
+    check: (response) => {
+      if (response.requestId !== expected.requestId
+        || response.mountId !== expected.mountId
+        || response.connectionRevision !== expected.connectionRevision) {
+        refuse("Native SFTP Mounted Root Check", "does not answer the request");
+      }
+    },
+  });
 }
 
 export function decodeConnectionCheckResponse(

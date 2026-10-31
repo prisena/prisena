@@ -168,7 +168,7 @@ export type SourceAccess =
       connectionId: string;
       connectionName: string;
       connectionRevision: string;
-      transport: "httpsSystemTrust" | "httpCleartext";
+      transport: import("./generated/wire/types").RemoteRootTransport;
       guardStrength: RemoteGuardStrength;
       revisionFingerprint: string;
       httpWarning: boolean;
@@ -1508,6 +1508,21 @@ export interface HdfsMountFormDraft {
   protocol: "hdfs";
   mutation: Extract<import("./generated/wire/types").ConnectionMutationRequest,
     { kind: "createHdfsMountedRoot" | "updateHdfsMountedRoot" }>;
+}
+/** Non-secret SFTP form state (WP10b). Native sheets collect and admit the secret. */
+type SftpCreateConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "createSftpConnection" }>;
+type SftpReplaceConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "replaceSftpConnectionAccess" }>;
+export type SftpConnectionFormBasis = Omit<SftpCreateConnectionMutation, "config" | "displayName">
+  | Omit<SftpReplaceConnectionMutation, "config">;
+export interface SftpConnectionFormDraft {
+  protocol: "sftp";
+  mutation: SftpCreateConnectionMutation | SftpReplaceConnectionMutation;
+}
+export type SftpMountFormBasis = HdfsMountFormBasis;
+export interface SftpMountFormDraft {
+  protocol: "sftp";
+  mutation: Extract<import("./generated/wire/types").ConnectionMutationRequest,
+    { kind: "createSftpMountedRoot" | "updateSftpMountedRoot" }>;
 }
 export interface HdfsEndpointFormRow {
   id: number;

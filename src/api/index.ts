@@ -36,6 +36,8 @@ import {
   decodeMountedRootCheckResponse,
   decodePortableSettingsExportResult,
   decodeRegistryReplacementResult,
+  decodeSftpHostKeyConfirmationOutcome,
+  decodeSftpMountedRootCheckResponse,
   requiredNonNegativeInteger,
   validateAwsBucketRegionResolutionRequest,
   validateBucketDiscoveryRequest,
@@ -66,6 +68,9 @@ import {
   nextBrowserWorkspaceCursor,
   nextBrowserWorkspaceGeneration,
   replaceBrowserConnectionRegistry,
+  browserSftpHostKeyClear,
+  browserSftpHostKeyConfirmation,
+  browserSftpMountedRootCheck,
 } from "./browserFixtures";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -113,6 +118,11 @@ import type {
   PickResult,
   PortableSettingsExportResult,
   RegistryReplacementResult,
+  SftpHostKeyClearRequest,
+  SftpHostKeyConfirmationOutcome,
+  SftpHostKeyConfirmationRequest,
+  SftpMountedRootCheckRequest,
+  SftpMountedRootCheckResponse,
   WorkspaceRootPickResult,
 } from "./types";
 
@@ -610,6 +620,57 @@ export const inspectorApi = {
       }),
       request,
     );
+  },
+
+  /**
+   * Ask the native shell to show one SFTP host-key observation in its own
+   * sheet and, on explicit confirmation there, trust that key (WP10b). The
+   * Browser Mock only simulates the outcome; it proves no native behavior.
+   */
+  async confirmSftpHostKey(
+    request: SftpHostKeyConfirmationRequest,
+  ): Promise<SftpHostKeyConfirmationOutcome> {
+    if (!Number.isSafeInteger(request.expectedDocumentRevision)
+      || request.expectedDocumentRevision < 0
+      || !request.connectionId || !request.observationId) {
+      throw new Error("SFTP host-key confirmation request is invalid");
+    }
+    if (!isTauri()) return mockDelay(browserSftpHostKeyConfirmation(request), 160);
+    return decodeSftpHostKeyConfirmationOutcome(await invoke<unknown>("confirm_sftp_host_key", {
+      expectedDocumentRevision: request.expectedDocumentRevision,
+      connectionId: request.connectionId,
+      observationId: request.observationId,
+    }));
+  },
+
+  /** Dismiss an SFTP host-key observation without trusting its key. */
+  async clearSftpHostKeyObservation(request: SftpHostKeyClearRequest): Promise<void> {
+    if (!request.connectionId || !request.observationId) {
+      throw new Error("SFTP host-key observation request is invalid");
+    }
+    if (!isTauri()) {
+      browserSftpHostKeyClear(request);
+      return mockDelay(undefined, 120);
+    }
+    await invoke<unknown>("clear_sftp_host_key_observation", {
+      connectionId: request.connectionId,
+      observationId: request.observationId,
+    });
+  },
+
+  /** The SFTP Mounted Root Check (opt-in Storage Browser only). */
+  async checkSftpMountedRoot(
+    request: SftpMountedRootCheckRequest,
+  ): Promise<SftpMountedRootCheckResponse> {
+    if (!request.mountId || !request.connectionRevision || !request.requestId) {
+      throw new Error("SFTP Mounted Root Check request is invalid");
+    }
+    if (!isTauri()) return mockDelay(browserSftpMountedRootCheck(request), 200);
+    return decodeSftpMountedRootCheckResponse(await invoke<unknown>("check_sftp_mounted_root", {
+      mountId: request.mountId,
+      connectionRevision: request.connectionRevision,
+      requestId: request.requestId,
+    }), request);
   },
 
   async listWorkspaceEntries(

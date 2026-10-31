@@ -41,6 +41,9 @@ export type {
   RegistryReplacementResponse as RegistryReplacementResult,
   Addressing as ConnectionAddressing,
   TransportSecurity as ConnectionTransport,
+  SftpHostKeyConfirmationOutcome,
+  SftpMountedRootCheckOutcome,
+  SftpMountedRootCheckResponse,
 } from "../generated/wire/types";
 
 export interface Page<T> {
@@ -109,5 +112,29 @@ export interface ConnectionCheckRequest {
 export interface ConnectionRevocationRequest {
   connectionId: string;
   currentConnectionRevision: string;
+  requestId: string;
+}
+
+/**
+ * `confirm_sftp_host_key` arguments: only the opaque native observation
+ * reference and the revision it was read at. The key, fingerprint and
+ * endpoint come from the native observation, never from this request.
+ */
+export interface SftpHostKeyConfirmationRequest {
+  expectedDocumentRevision: number;
+  connectionId: string;
+  observationId: string;
+}
+
+/** `clear_sftp_host_key_observation` arguments. */
+export interface SftpHostKeyClearRequest {
+  connectionId: string;
+  observationId: string;
+}
+
+/** `check_sftp_mounted_root` arguments. */
+export interface SftpMountedRootCheckRequest {
+  mountId: string;
+  connectionRevision: string;
   requestId: string;
 }

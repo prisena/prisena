@@ -481,7 +481,10 @@ function completenessMessage(
  * there is more, how complete it is, how it stays current and the last
  * calibration's scope and time. Empty until the Root has a view.
  */
-export function rootSummaryFacts(directory: StorageBrowserDirectory | undefined): StorageBrowserFact[] {
+export function rootSummaryFacts(
+  directory: StorageBrowserDirectory | undefined,
+  protocol?: "sftp",
+): StorageBrowserFact[] {
   const projection = directory?.projection;
   const status = projection?.status;
   if (!projection?.view || !status) return [];
@@ -500,6 +503,15 @@ export function rootSummaryFacts(directory: StorageBrowserDirectory | undefined)
   }
   if (status.freshness.leaseAcquisition === "mountedRootGeneration") {
     facts.push({ tone: "info", message: "storageBrowser.summary.mountedCredentials" });
+  }
+  // SFTP v3 (WP10b): every refresh is a new SSH login with the vault's
+  // credential, and the protocol has no object identity, so a same-name
+  // replacement between checks is not detected.
+  if (protocol === "sftp") {
+    if (status.freshness.leaseAcquisition === "freshPerOperation") {
+      facts.push({ tone: "info", message: "storageBrowser.summary.sftpPerOperation" });
+    }
+    facts.push({ tone: "info", message: "storageBrowser.summary.sftpNoIdentity" });
   }
   const calibration = status.freshness.lastCalibration;
   if (calibration) {

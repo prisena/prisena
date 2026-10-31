@@ -164,6 +164,21 @@ describe("the Root summary", () => {
     expect(summary(status())).toEqual(["storageBrowser.summary.shown", "storageBrowser.summary.serverReported"]);
   });
 
+  test("an SFTP Root discloses per-operation sign-in and the absence of object identity (WP10b)", () => {
+    const projection = (state: BrowserViewStatus) => snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], state))))
+      .directories.get(STORAGE_BROWSER_ROOT);
+    const sftp = status({ freshness: { ...status().freshness, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" } });
+    expect(rootSummaryFacts(projection(sftp), "sftp").map((fact) => fact.message)).toEqual([
+      "storageBrowser.summary.shown",
+      "storageBrowser.summary.serverReported",
+      "storageBrowser.summary.sftpPerOperation",
+      "storageBrowser.summary.sftpNoIdentity",
+    ]);
+    // Another source with the same freshness says nothing about SFTP.
+    expect(rootSummaryFacts(projection(sftp)).map((fact) => fact.message))
+      .toEqual(["storageBrowser.summary.shown", "storageBrowser.summary.serverReported"]);
+  });
+
   test("manual calibration and refused commands do not promise automatic retries", () => {
     expect(pausedFact("endpointUnavailable", "boundedBackoff", undefined, "explicitAndManualOnly").detail?.message)
       .toBe("storageBrowser.recovery.explicitRetry");

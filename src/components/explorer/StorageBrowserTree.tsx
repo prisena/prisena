@@ -110,7 +110,8 @@ export function StorageBrowserRootSection({
   const notice = browser.snapshot.notice;
   const summary = notice
     ? formatStorageBrowserFact(noticeFact(notice), t, formats)
-    : rootSummaryFacts(rootDirectory).map((fact) => formatStorageBrowserFact(fact, t, formats)).join(" · ");
+    : rootSummaryFacts(rootDirectory, root.kind === "remoteDirectory" ? "sftp" : undefined)
+      .map((fact) => formatStorageBrowserFact(fact, t, formats)).join(" · ");
   const busy = rootDirectory?.phase === "observing"
     || (rootDirectory?.projection ? projectionStaleness(rootDirectory.projection) !== null : false);
 
@@ -139,7 +140,7 @@ export function StorageBrowserRootSection({
           </span>
         </button>
         <span className="workspace-explorer-root__kind">
-          {t(root.kind === "objectStore" ? "explorer.remote" : "explorer.local")}
+          {t(root.kind === "remoteDirectory" ? "explorer.sftp" : root.kind === "objectStore" ? "explorer.remote" : "explorer.local")}
         </span>
         <div className="workspace-explorer-root__actions">
           <button

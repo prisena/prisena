@@ -17,6 +17,7 @@ import {
   applyConnectionMutationAndRefresh,
   connectionMutationFailureKey,
 } from "./connectionMutations";
+import { confirmableObservation, sftpTrustState } from "./sftpTrust";
 import {
   connectionsReducer,
   discoveryOutlivedItsConnection,
@@ -55,6 +56,14 @@ export interface ConnectionsActions {
     subject: ConnectionProjection,
   ): Promise<void>;
   openMountedRoot(mountId: string): Promise<void>;
+  /** Show the native SFTP host-key sheet for the current observation. */
+  confirmSftpHostKey(subject: ConnectionProjection): Promise<void>;
+  /** Dismiss the current SFTP host-key observation without trusting it. */
+  clearSftpHostKeyObservation(subject: ConnectionProjection): Promise<void>;
+  checkSftpMountedRoot(
+    mountedRoot: MountedRootProjection,
+    subject: ConnectionProjection,
+  ): Promise<void>;
   exportSettings(): Promise<void>;
   importSettings(): Promise<void>;
   resetSettings(): Promise<void>;
@@ -408,6 +417,93 @@ export function useConnectionsRegistry({
     dispatch({ type: "operation/finished" });
   }, [canBindRootHere, onOpenMountedRoot, t]);
 
+  const confirmSftpHostKey = useCallback(async (subject: ConnectionProjection) => {
+    const registry = readyRegistry(stateRef.current);
+    const observation = confirmableObservation(sftpTrustState(subject));
+    if (!registry || !observation) return;
+    dispatch({ type: "operation/started", operation: `trust:${subject.connectionId}` });
+    try {
+      const outcome = await inspectorApi.confirmSftpHostKey({
+        expectedDocumentRevision: registry.documentRevision,
+        connectionId: subject.connectionId,
+        observationId: observation.observationId,
+      });
+      dispatch({
+        type: "notice/shown",
+        message: t(outcome.kind === "confirmed"
+          ? "connections.sftp.trust.confirmedNotice"
+          : "connections.sftp.trust.canceledNotice"),
+      });
+    } catch (error) {
+      const key = connectionMutationFailureKey(errorMessage(error));
+      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+      void refresh();
+      return;
+    }
+    await refresh();
+    dispatch({ type: "operation/finished" });
+  }, [refresh, t]);
+
+  const clearSftpHostKeyObservation = useCallback(async (subject: ConnectionProjection) => {
+    const observation = subject.hostKeyObservation;
+    if (!observation) return;
+    dispatch({ type: "operation/started", operation: `trust-clear:${subject.connectionId}` });
+    try {
+      await inspectorApi.clearSftpHostKeyObservation({
+        connectionId: subject.connectionId,
+        observationId: observation.observationId,
+      });
+      dispatch({ type: "notice/shown", message: t("connections.sftp.trust.clearedNotice") });
+    } catch (error) {
+      const key = connectionMutationFailureKey(errorMessage(error));
+      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+      void refresh();
+      return;
+    }
+    await refresh();
+    dispatch({ type: "operation/finished" });
+  }, [refresh, t]);
+
+  const checkSftpMountedRoot = useCallback(async (
+    mountedRoot: MountedRootProjection,
+    subject: ConnectionProjection,
+  ) => {
+    const requestId = claimTask("sftp-mounted-root-check");
+    dispatch({
+      type: "operation/started",
+      operation: `root-check:${mountedRoot.mountId}`,
+      keepNotice: true,
+    });
+    try {
+      const response = await inspectorApi.checkSftpMountedRoot({
+        mountId: mountedRoot.mountId,
+        connectionRevision: subject.connectionRevision,
+        requestId,
+      });
+      if (activeTask.current !== response.requestId) return;
+      dispatch({
+        type: "sftp-root-check/recorded",
+        mountId: mountedRoot.mountId,
+        record: {
+          connectionRevision: response.connectionRevision,
+          trustEpoch: response.trustEpoch,
+          outcome: response.outcome,
+        },
+      });
+    } catch (error) {
+      if (activeTask.current === requestId) {
+        const key = connectionMutationFailureKey(errorMessage(error));
+        dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+        return;
+      }
+    }
+    if (activeTask.current === requestId) {
+      dispatch({ type: "operation/finished" });
+      // A first-contact or changed key it observed is now in the registry.
+      void refresh();
+    }
+  }, [claimTask, refresh, t]);
+
   const exportSettings = useCallback(async () => {
     dispatch({ type: "operation/started", operation: "export-settings" });
     try {
@@ -497,6 +593,9 @@ export function useConnectionsRegistry({
       discoverBuckets,
       checkMountedRoot,
       openMountedRoot,
+      confirmSftpHostKey,
+      clearSftpHostKeyObservation,
+      checkSftpMountedRoot,
       exportSettings,
       importSettings,
       resetSettings,

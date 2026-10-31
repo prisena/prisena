@@ -114,7 +114,9 @@ export function revisionInputRows(
       // trust is simply what the transport was.
       value: remote.httpWarning
         ? { kind: "status", label: t("source.httpCleartext"), tone: "warning" }
-        : { kind: "text", value: t("connections.httpsSystemTrust") },
+        : { kind: "text", value: t(remote.transport === "sshPinnedHostKey"
+          ? "connections.sftp.transportPinned"
+          : "connections.httpsSystemTrust") },
     },
   ];
 }

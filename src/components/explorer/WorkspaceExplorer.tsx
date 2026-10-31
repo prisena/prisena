@@ -561,7 +561,7 @@ function WorkspaceRootSection({
           </span>
         </button>
         <span className="workspace-explorer-root__kind">
-          {t(root.kind === "objectStore" ? "explorer.remote" : "explorer.local")}
+          {t(root.kind === "remoteDirectory" ? "explorer.sftp" : root.kind === "objectStore" ? "explorer.remote" : "explorer.local")}
         </span>
         <div className="workspace-explorer-root__actions">
           <button

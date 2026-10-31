@@ -5,6 +5,7 @@ import type {
   ConnectionRegistryRuntime,
   ConnectionRegistrySnapshot,
 } from "../../api";
+import type { SftpMountedRootCheckOutcome } from "../../api/types";
 
 /**
  * Where the Connections sidebar is, what it is waiting on, and what it last
@@ -58,6 +59,16 @@ export interface ConnectionCheckRecord {
   availability: ConnectionAvailability;
 }
 
+/**
+ * One SFTP Mounted Root Check (WP10b), with the Revision and host-key trust
+ * epoch its Binding used: it describes nothing once either has changed.
+ */
+export interface SftpRootCheckRecord {
+  connectionRevision: string;
+  trustEpoch: number;
+  outcome: SftpMountedRootCheckOutcome;
+}
+
 export interface ConnectionsState {
   runtime: ConnectionRegistryRuntime | null;
   route: ConnectionsRoute;
@@ -69,6 +80,8 @@ export interface ConnectionsState {
   checks: Record<string, ConnectionCheckRecord>;
   /** Reachability last observed per mounted root, keyed by mount id. */
   rootChecks: Record<string, string>;
+  /** SFTP Mounted Root Checks, keyed by mount id. */
+  sftpRootChecks: Record<string, SftpRootCheckRecord>;
   discovery: DiscoveryState;
 }
 
@@ -80,6 +93,7 @@ export const initialConnectionsState: ConnectionsState = {
   failure: null,
   checks: {},
   rootChecks: {},
+  sftpRootChecks: {},
   discovery: { kind: "idle" },
 };
 
@@ -97,6 +111,7 @@ export type ConnectionsAction =
   | { type: "registry/replaced"; registry: ConnectionRegistrySnapshot; route: ConnectionsRoute }
   | { type: "check/recorded"; connectionId: string; record: ConnectionCheckRecord }
   | { type: "root-check/recorded"; mountId: string; label: string }
+  | { type: "sftp-root-check/recorded"; mountId: string; record: SftpRootCheckRecord }
   | { type: "discovery/set"; discovery: DiscoveryState };
 
 export function connectionsReducer(
@@ -140,7 +155,7 @@ export function connectionsReducer(
       if (action.invalidateChecks === false) return state;
       // An earlier successful check must not outlive a protection change.
       // Keep in-flight tasks and failures; only their old presentation expires.
-      return { ...state, checks: {}, rootChecks: {}, notice: null };
+      return { ...state, checks: {}, rootChecks: {}, sftpRootChecks: {}, notice: null };
 
     case "registry/loaded":
       return { ...state, runtime: reconcile(state, action.runtime), failure: null };
@@ -157,6 +172,7 @@ export function connectionsReducer(
         route: action.route,
         checks: {},
         rootChecks: {},
+        sftpRootChecks: {},
         discovery: { kind: "idle" },
       };
 
@@ -172,9 +188,30 @@ export function connectionsReducer(
         rootChecks: { ...state.rootChecks, [action.mountId]: action.label },
       };
 
+    case "sftp-root-check/recorded":
+      return {
+        ...state,
+        sftpRootChecks: { ...state.sftpRootChecks, [action.mountId]: action.record },
+      };
+
     case "discovery/set":
       return { ...state, discovery: action.discovery };
   }
+}
+
+/**
+ * The SFTP Mounted Root Check still describing this Connection: the same
+ * Revision and host-key trust epoch. An older check is not shown.
+ */
+export function currentSftpRootCheck(
+  record: SftpRootCheckRecord | undefined,
+  connection: ConnectionProjection,
+): SftpRootCheckRecord | null {
+  if (!record) return null;
+  const epoch = connection.hostKeyTrust?.trustEpoch ?? 0;
+  return record.connectionRevision === connection.connectionRevision && record.trustEpoch === epoch
+    ? record
+    : null;
 }
 
 /**
