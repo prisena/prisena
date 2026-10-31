@@ -1947,6 +1947,140 @@ async fn cr1_probe_result_keeps_its_original_payment_after_finish() {
     assert_eq!(driver.budget.snapshot().0, baseline);
 }
 
+/// WP-P regression: an unprepared child declares unknown volume traits, so
+/// its first prepare always reports a finding. The core adopts it and retires
+/// that Pass; it must restart under the adopted epoch rather than refuse the
+/// operation's next batch and pause the first Expand on ContinuationInvalid.
+#[tokio::test]
+async fn core_first_child_observation_restarts_after_adopted_finding() {
+    use crate::workspace_browser::browser::{Command, RootRegistration, StorageBrowser};
+    let temp = temp();
+    std::fs::create_dir(temp.path().join("child")).unwrap();
+    for name in ["a", "b", "c"] {
+        std::fs::write(temp.path().join("child").join(name), b"x").unwrap();
+    }
+    let driver = Arc::new(driver(temp.path()).await);
+    let owner = driver.owner.clone();
+    let root_id = driver.root_id.clone();
+    let mut browser = StorageBrowser::new(
+        driver.clone(),
+        driver.clock.clone(),
+        BrowserPolicy::proposed_v1(PolicyEpoch(1)),
+    )
+    .unwrap();
+    browser.register_owner(owner.clone()).unwrap();
+    browser
+        .register_root(RootRegistration {
+            window: owner.window,
+            root: root_id.clone(),
+            mount_epoch: driver.mount,
+            locator: Vec::new(),
+            binding: None,
+            acquisition: BrowserLeaseAcquisition::NoCredential,
+            calibration: BrowserCalibrationMode::ExplicitAndManualOnly,
+            activated: true,
+        })
+        .unwrap();
+    let observe = |sequence, directory| {
+        Command::Observe(Box::new(BrowserObserveRequest {
+            request_sequence: sequence,
+            existing: None,
+            root: root_id.clone(),
+            directory,
+            interest: BrowserInterest::ForegroundDirect,
+            activation: BrowserActivationIntent::ActivateForBrowsing,
+            query: BrowserQuery {
+                sort: BrowserSort::SourceOrder,
+                name_filter: None,
+            },
+            freshness: BrowserFreshnessDemand::CachedAllowed,
+            window_rows: 50,
+            pins: BrowserPins {
+                focus: None,
+                selected: Vec::new(),
+                expanded: Vec::new(),
+                range: None,
+            },
+        }))
+    };
+    let observed = |receipt| match receipt {
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Observed { view },
+            ..
+        } => view,
+        other => panic!("observation refused: {other:?}"),
+    };
+    let root = observed(browser.command(&owner, observe(1, BrowserDirectoryRef::Root)));
+    let mut child_row = None;
+    for _ in 0..2000 {
+        browser.poll().unwrap();
+        child_row = browser
+            .view(&owner, &root)
+            .unwrap()
+            .0
+            .rows
+            .iter()
+            .find_map(|row| {
+                (row.wire.name.display == "child")
+                    .then_some(row.wire.directory_binding_epoch)
+                    .flatten()
+                    .map(|epoch| (row.wire.display_id.clone(), epoch))
+            });
+        if child_row.is_some() && browser.stats().running == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let (display_id, epoch) = child_row.expect("navigable child row");
+    let child = observed(browser.command(
+        &owner,
+        observe(
+            2,
+            BrowserDirectoryRef::Entry {
+                view: root,
+                display_id,
+                directory_binding_epoch: Some(epoch),
+            },
+        ),
+    ));
+    let before = browser.view_traits(&owner, &child).unwrap().epoch;
+    for _ in 0..2000 {
+        browser.poll().unwrap();
+        let (projection, reconcile, _) = browser.view(&owner, &child).unwrap();
+        if projection.rows.len() == 3
+            && matches!(
+                reconcile.coverage.traversal,
+                BrowserTraversal::CompletedTraversal { .. }
+            )
+            && browser.stats().running == 0
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let (projection, reconcile, _) = browser.view(&owner, &child).unwrap();
+    assert_ne!(
+        browser.view_traits(&owner, &child).unwrap().epoch,
+        before,
+        "the child's first prepare reports and the core adopts a finding"
+    );
+    assert!(
+        matches!(
+            reconcile.coverage.traversal,
+            BrowserTraversal::CompletedTraversal { .. }
+        ),
+        "first child observation restarted and completed: {:?}",
+        reconcile.coverage
+    );
+    let mut names: Vec<_> = projection
+        .rows
+        .iter()
+        .map(|row| row.wire.name.display.clone())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["a", "b", "c"]);
+}
+
 #[tokio::test]
 async fn core_adopts_cross_volume_traits_after_local_finding() {
     use crate::workspace_browser::browser::{Command, RootRegistration, StorageBrowser};

@@ -487,6 +487,9 @@ async fn wp7_migration_comparison() {
 #[path = "measurements.rs"]
 mod measurements;
 
+/// WP-P performance/parity evidence (ignored; see the module documentation).
+mod wpp;
+
 #[tokio::test]
 async fn b23_b24_inflight_s3_close_and_revoke_do_not_publish_late_rows() {
     for revoke in [false, true] {
