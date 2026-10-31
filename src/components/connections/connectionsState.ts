@@ -6,7 +6,8 @@ import type {
   ConnectionRegistrySnapshot,
   MountedRootProjection,
 } from "../../api";
-import type { SftpMountedRootCheckOutcome } from "../../api/types";
+import type { FtpsMountedRootCheckOutcome, SftpMountedRootCheckOutcome } from "../../api/types";
+import { ftpsTrustBlocksConnections, ftpsTrustState } from "./ftpsTrust";
 import { sftpTrustBlocksConnections, sftpTrustState } from "./sftpTrust";
 
 /**
@@ -73,6 +74,18 @@ export interface SftpRootCheckRecord {
   outcome: SftpMountedRootCheckOutcome;
 }
 
+/**
+ * One FTPS Mounted Root Check (WP11b), with the Revision and certificate
+ * trust epoch its Binding used and the literal path it examined: it
+ * describes nothing once any of them has changed.
+ */
+export interface FtpsRootCheckRecord {
+  connectionRevision: string;
+  trustEpoch: number;
+  absolutePath: string;
+  outcome: FtpsMountedRootCheckOutcome;
+}
+
 export interface ConnectionsState {
   runtime: ConnectionRegistryRuntime | null;
   route: ConnectionsRoute;
@@ -91,6 +104,8 @@ export interface ConnectionsState {
   rootChecks: Record<string, string>;
   /** SFTP Mounted Root Checks, keyed by mount id. */
   sftpRootChecks: Record<string, SftpRootCheckRecord>;
+  /** FTPS Mounted Root Checks, keyed by mount id. */
+  ftpsRootChecks: Record<string, FtpsRootCheckRecord>;
   discovery: DiscoveryState;
 }
 
@@ -104,6 +119,7 @@ export const initialConnectionsState: ConnectionsState = {
   checks: {},
   rootChecks: {},
   sftpRootChecks: {},
+  ftpsRootChecks: {},
   discovery: { kind: "idle" },
 };
 
@@ -128,6 +144,7 @@ export type ConnectionsAction =
   | { type: "check/recorded"; connectionId: string; record: ConnectionCheckRecord }
   | { type: "root-check/recorded"; mountId: string; label: string }
   | { type: "sftp-root-check/recorded"; mountId: string; record: SftpRootCheckRecord }
+  | { type: "ftps-root-check/recorded"; mountId: string; record: FtpsRootCheckRecord }
   | { type: "discovery/set"; discovery: DiscoveryState };
 
 export function connectionsReducer(
@@ -177,7 +194,7 @@ export function connectionsReducer(
       if (action.invalidateChecks === false) return state;
       // An earlier successful check must not outlive a protection change.
       // Keep in-flight tasks and failures; only their old presentation expires.
-      return { ...state, checks: {}, rootChecks: {}, sftpRootChecks: {}, notice: null };
+      return { ...state, checks: {}, rootChecks: {}, sftpRootChecks: {}, ftpsRootChecks: {}, notice: null };
 
     case "registry/loaded":
       return { ...state, runtime: reconcile(state, action.runtime), failure: null };
@@ -195,6 +212,7 @@ export function connectionsReducer(
         checks: {},
         rootChecks: {},
         sftpRootChecks: {},
+        ftpsRootChecks: {},
         discovery: { kind: "idle" },
       };
 
@@ -214,6 +232,12 @@ export function connectionsReducer(
       return {
         ...state,
         sftpRootChecks: { ...state.sftpRootChecks, [action.mountId]: action.record },
+      };
+
+    case "ftps-root-check/recorded":
+      return {
+        ...state,
+        ftpsRootChecks: { ...state.ftpsRootChecks, [action.mountId]: action.record },
       };
 
     case "discovery/set":
@@ -241,6 +265,34 @@ export function currentSftpRootCheck(
     || record.absolutePath !== path) return null;
   if (record.outcome.kind === "refused" && record.outcome.issue.code === "trustChanged"
     && !sftpTrustBlocksConnections(sftpTrustState(connection))) return null;
+  return record;
+}
+
+/**
+ * The FTPS Mounted Root Check still describing this Mount: the same
+ * Revision, certificate trust epoch and literal path (a Mount edit keeps the
+ * Revision). A stop at the certificate describes a review that is gone once
+ * it was confirmed or dismissed. Anything older is not shown.
+ */
+export function currentFtpsRootCheck(
+  record: FtpsRootCheckRecord | undefined,
+  connection: ConnectionProjection,
+  mountedRoot: MountedRootProjection,
+): FtpsRootCheckRecord | null {
+  if (!record) return null;
+  const trust = connection.access.protocol === "ftps"
+    && connection.certificateTrust?.host === connection.access.config.host
+    && connection.certificateTrust.port === connection.access.config.port
+    ? connection.certificateTrust
+    : undefined;
+  const epoch = trust?.trustEpoch ?? 0;
+  const path = mountedRoot.root.protocol === "ftps" ? mountedRoot.root.config.absolutePath : null;
+  if (record.connectionRevision !== connection.connectionRevision
+    || record.trustEpoch !== epoch
+    || mountedRoot.connectionId !== connection.connectionId
+    || record.absolutePath !== path) return null;
+  if (record.outcome.kind === "refused" && record.outcome.issue.code === "trustChanged"
+    && !ftpsTrustBlocksConnections(ftpsTrustState(connection))) return null;
   return record;
 }
 

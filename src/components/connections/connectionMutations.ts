@@ -74,6 +74,10 @@ const mutationFailures = {
   sftpHostKeyNotConfirmable: "connections.sftp.error.notConfirmable",
   sftpHostKeySheetUnavailable: "connections.sftp.error.sheetUnavailable",
   sftpMountedRootCheckUnavailable: "connections.sftp.error.checkUnavailable",
+  ftpsPasswordUnrepresentable: "connections.ftp.error.passwordUnrepresentable",
+  ftpsCertificateObservationStale: "connections.ftp.error.observationStale",
+  ftpsCertificateSheetUnavailable: "connections.ftp.error.sheetUnavailable",
+  ftpsMountedRootCheckUnavailable: "connections.ftp.error.checkUnavailable",
   unsupportedConnectionProtocol: "connections.unsupportedProtocol",
   vaultCanceled: "connections.vaultCanceled",
   staleConnectionRevision: "connections.staleConnectionRevision",
@@ -109,4 +113,15 @@ export function sftpCheckFailureKey(message: string): MessageKey {
   // The explicit check's own unlock sheet was canceled: nothing was checked.
   if (message === "vaultCanceled") return "connections.sftp.check.unlockCanceled";
   return connectionMutationFailureKey(message) ?? "connections.sftp.error.checkUnavailable";
+}
+
+/**
+ * A failed FTPS Check Path in words (WP11b, the WP10b review rule): every
+ * code the command returns has copy, and anything else reads as a generic
+ * failure rather than a raw wire code.
+ */
+export function ftpsCheckFailureKey(message: string): MessageKey {
+  // The explicit check's own unlock sheet was canceled: nothing was checked.
+  if (message === "vaultCanceled") return "connections.ftp.check.unlockCanceled";
+  return connectionMutationFailureKey(message) ?? "connections.ftp.error.checkUnavailable";
 }

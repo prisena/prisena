@@ -20,6 +20,8 @@ import type {
   ConnectionRevocationResponse,
   CredentialVaultOutcome,
   CredentialVaultProjection,
+  FtpsCertificateConfirmationOutcome,
+  FtpsMountedRootCheckResponse,
   MountedRootCheckResponse,
   PortableSettingsExportResponse,
   RegistryReplacementResponse,
@@ -40,6 +42,8 @@ import {
   validateConnectionRevocationResponse,
   validateCredentialVaultOutcome,
   validateCredentialVaultProjection,
+  validateFtpsCertificateConfirmationOutcome,
+  validateFtpsMountedRootCheckResponse,
   validateMountedRootCheckResponse,
   validatePortableSettingsExportResponse,
   validateRegistryReplacementResponse,
@@ -89,9 +93,12 @@ export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
       if ((root.kind === "objectStore" || root.kind === "remoteDirectory") !== (root.remote !== undefined)) {
         refuse("Workspace Root", "carries Connection facts exactly when it is mounted from a Connection");
       }
-      // The transport names the protocol (an SSH host key is SFTP, a remote
-      // directory); an object store is reached over HTTP(S) only.
-      if (root.remote?.transport === "sshPinnedHostKey" && root.kind !== "remoteDirectory") {
+      // The transport names the protocol (an SSH host key is SFTP, a pinned
+      // FTPS certificate is FTPS, both remote directories); an object store
+      // is reached over HTTP(S) only.
+      const remoteDirectoryTransport = root.remote?.transport === "sshPinnedHostKey"
+        || root.remote?.transport === "ftpsPinnedCertificate";
+      if (remoteDirectoryTransport && root.kind !== "remoteDirectory") {
         refuse("Workspace Root", "pairs its kind and transport inconsistently");
       }
     },
@@ -281,10 +288,47 @@ function checkSftpHostKeyFacts(registry: ConnectionRegistrySnapshot, subject: st
   }
 }
 
+/**
+ * FTPS certificate facts the schema cannot tie to their Connection (WP11b,
+ * the WP10b review rule): only an FTPS Connection carries them, a trust
+ * record or an observation names that Connection's own current endpoint, and
+ * a match needs a trusted certificate. An observation of another trust epoch
+ * is not refused here: the trust panel ignores it as stale.
+ */
+function checkFtpsCertificateFacts(registry: ConnectionRegistrySnapshot, subject: string): void {
+  for (const connection of registry.connections) {
+    const trust = connection.certificateTrust;
+    const observation = connection.certificateObservation;
+    const matched = connection.certificateMatchedAtUnixMs;
+    if (connection.access.protocol !== "ftps") {
+      if (trust !== undefined || observation !== undefined || matched !== undefined) {
+        refuse(subject, "carries FTPS certificate facts on another protocol");
+      }
+      continue;
+    }
+    const { host, port } = connection.access.config;
+    if (trust !== undefined && (trust.host !== host || trust.port !== port)) {
+      refuse(subject, "carries a certificate trust record of another endpoint");
+    }
+    if (observation !== undefined && (observation.host !== host || observation.port !== port)) {
+      refuse(subject, "carries a certificate observation of another endpoint");
+    }
+    if (matched !== undefined && trust === undefined) {
+      refuse(subject, "carries a certificate match without a trusted certificate");
+    }
+  }
+}
+
+/** Both protocols' trust facts, held to their own Connection. */
+function checkTrustFacts(registry: ConnectionRegistrySnapshot, subject: string): void {
+  checkSftpHostKeyFacts(registry, subject);
+  checkFtpsCertificateFacts(registry, subject);
+}
+
 export function decodeConnectionRegistryRuntime(value: unknown): ConnectionRegistryRuntimeProjection {
   return validateWire(value, validateConnectionRegistryRuntimeProjection, "Native Connection registry", {
     check: (runtime) => {
-      if (runtime.status === "ready") checkSftpHostKeyFacts(runtime.registry, "Native Connection registry");
+      if (runtime.status === "ready") checkTrustFacts(runtime.registry, "Native Connection registry");
     },
   });
 }
@@ -295,7 +339,7 @@ export function decodePortableSettingsExportResult(value: unknown): PortableSett
 
 export function decodeRegistryReplacementResult(value: unknown): RegistryReplacementResponse {
   return validateWire(value, validateRegistryReplacementResponse, "Native settings replacement result", {
-    check: (result) => checkSftpHostKeyFacts(result.registry, "Native settings replacement result"),
+    check: (result) => checkTrustFacts(result.registry, "Native settings replacement result"),
   });
 }
 
@@ -327,6 +371,35 @@ export function decodeSftpMountedRootCheckResponse(
         || response.mountId !== expected.mountId
         || response.connectionRevision !== expected.connectionRevision) {
         refuse("Native SFTP Mounted Root Check", "does not answer the request");
+      }
+    },
+  });
+}
+
+export function decodeFtpsCertificateConfirmationOutcome(
+  value: unknown,
+  expected: { connectionId: string },
+): FtpsCertificateConfirmationOutcome {
+  return validateWire(value, validateFtpsCertificateConfirmationOutcome, "Native FTPS certificate confirmation", {
+    check: (outcome) => {
+      if (outcome.kind === "confirmed"
+        && (outcome.target.kind !== "connection" || outcome.target.connectionId !== expected.connectionId)) {
+        refuse("Native FTPS certificate confirmation", "does not answer the request");
+      }
+    },
+  });
+}
+
+export function decodeFtpsMountedRootCheckResponse(
+  value: unknown,
+  expected: { mountId: string; connectionRevision: string; requestId: string },
+): FtpsMountedRootCheckResponse {
+  return validateWire(value, validateFtpsMountedRootCheckResponse, "Native FTPS Mounted Root Check", {
+    check: (response) => {
+      if (response.requestId !== expected.requestId
+        || response.mountId !== expected.mountId
+        || response.connectionRevision !== expected.connectionRevision) {
+        refuse("Native FTPS Mounted Root Check", "does not answer the request");
       }
     },
   });

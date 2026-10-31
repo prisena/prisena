@@ -678,6 +678,101 @@ test("an SFTP Mount opens in the Browser Mock as natively, never as another prot
   }
 });
 
+test("an FTPS Mount opens in the Browser Mock as natively, and its trust commands name only references (WP11b)", async () => {
+  const previous = cloneBrowserConnectionRegistry();
+  const connection: ConnectionProjection = {
+    connectionId: "connection.ftps.mock", connectionRevision: "revision.ftps.mock", displayName: "Partner",
+    presentationOrder: 1, credentialBindingId: "binding.ftps.mock", credentialSource: { kind: "vaultStatic" },
+    availability: "unchecked",
+    access: { protocol: "ftps", config: {
+      schemaVersion: 1, host: "ftp.example.test", port: 990, mode: "implicit", username: "partner",
+    } },
+    certificateObservation: {
+      observationId: `ftps-certificate-observation-${"0".repeat(31)}7`, kind: "firstContact", host: "ftp.example.test",
+      port: 990, fingerprint: Array.from({ length: 32 }, () => "CD").join(":"),
+      facts: { subjectAlternativeNames: [], unshownAlternativeNames: 0 }, trustEpoch: 0, observedAtUnixMs: 1,
+    },
+  };
+  replaceBrowserConnectionRegistry({
+    ...previous, connections: [...previous.connections, connection], mountedRoots: [...previous.mountedRoots, {
+      mountId: "mount.ftps.mock", connectionId: connection.connectionId, displayName: "Outbox",
+      root: { protocol: "ftps", config: { absolutePath: "/pub/outbox" } },
+    }],
+  });
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const check = { connectionId: connection.connectionId, connectionRevision: connection.connectionRevision, requestId: "request.ftps.mock" };
+  try {
+    // Without the opt-in path, refused as natively; never another protocol's error.
+    let message = "";
+    try { await inspectorApi.openMountedRoot("mount.ftps.mock"); } catch (error) { message = String(error); }
+    expect(message).toContain("unsupportedConnectionProtocol");
+    await expect(inspectorApi.checkConnection(check)).rejects.toThrow("unsupportedConnectionProtocol");
+    await expect(inspectorApi.checkMountedRoot({ ...check, mountId: "mount.ftps.mock", taskId: "task.ftps.mock" }))
+      .rejects.toThrow("unsupportedConnectionProtocol");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true, writable: true, value: { location: { search: "?storageBrowser=mock" } },
+    });
+    const opened = await inspectorApi.openMountedRoot("mount.ftps.mock");
+    if (opened.kind !== "boundCaller") throw new Error("expected the caller Window to bind the Root");
+    expect(opened.root.kind).toBe("remoteDirectory");
+    expect(opened.root.remote?.transport).toBe("ftpsPinnedCertificate");
+    expect(opened.root.displayPath).toBe("ftps://partner@ftp.example.test:990/pub/outbox");
+    expect(storageBrowserOpensFiles(opened.root)).toBe(false);
+    expect((await inspectorApi.checkConnection(check)).outcome).toEqual({ availability: "ready", proof: "localConstructionOnly" });
+    // An unresolved first contact stops Check Path at the certificate.
+    const rootCheck = { mountId: "mount.ftps.mock", connectionRevision: connection.connectionRevision, requestId: "ftps-check.1" };
+    expect((await inspectorApi.checkFtpsMountedRoot(rootCheck)).outcome)
+      .toEqual({ kind: "refused", issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" } });
+    // Confirmation names only the opaque reference; a stale one is refused.
+    const revision = cloneBrowserConnectionRegistry().documentRevision;
+    await expect(inspectorApi.confirmFtpsCertificate({
+      expectedDocumentRevision: revision, connectionId: connection.connectionId, observationId: "ftps-certificate-observation-stale",
+    })).rejects.toThrow("ftpsCertificateObservationStale");
+    await expect(inspectorApi.confirmFtpsCertificate({
+      expectedDocumentRevision: -1, connectionId: connection.connectionId, observationId: connection.certificateObservation!.observationId,
+    })).rejects.toThrow("invalid");
+    const confirmed = await inspectorApi.confirmFtpsCertificate({
+      expectedDocumentRevision: revision, connectionId: connection.connectionId, observationId: connection.certificateObservation!.observationId,
+    });
+    expect(confirmed.kind === "confirmed" && confirmed.target).toEqual({
+      kind: "connection", connectionId: connection.connectionId,
+      connectionRevision: connection.connectionRevision, credentialBindingId: connection.credentialBindingId,
+    });
+    const trusted = cloneBrowserConnectionRegistry().connections.find((item) => item.connectionId === connection.connectionId);
+    expect(trusted?.certificateTrust?.trustEpoch).toBe(1);
+    expect(trusted?.certificateObservation).toBeUndefined();
+    const checked = await inspectorApi.checkFtpsMountedRoot({ ...rootCheck, requestId: "ftps-check.2" });
+    expect(checked.trustEpoch).toBe(1);
+    expect(checked.outcome.kind).toBe("directory");
+    await expect(inspectorApi.clearFtpsCertificateObservation({ connectionId: connection.connectionId, observationId: "gone" }))
+      .rejects.toThrow("ftpsCertificateObservationStale");
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
+    else Reflect.deleteProperty(globalThis, "window");
+    replaceBrowserConnectionRegistry(previous);
+  }
+});
+
+test("FTPS creation and access edits request the native password sheet without publishing a mock secret", async () => {
+  const previous = cloneBrowserConnectionRegistry();
+  try {
+    const config = { schemaVersion: 1, host: "ftp.example.test", port: 21, mode: "explicit", username: "partner" } as const;
+    await expect(inspectorApi.applyConnectionMutation({
+      kind: "createFtpsConnection", expectedDocumentRevision: previous.documentRevision,
+      displayName: "Partner", presentationOrder: 3, config,
+    })).resolves.toEqual({ kind: "nativeStaticCredentialHandoffRequired" });
+    // An FTPS access edit of another protocol's Connection is refused.
+    const s3 = previous.connections[0];
+    await expect(inspectorApi.applyConnectionMutation({
+      kind: "replaceFtpsConnectionAccess", expectedDocumentRevision: previous.documentRevision,
+      connectionId: s3.connectionId, expectedConnectionRevision: s3.connectionRevision, config,
+    })).rejects.toThrow("Connection protocol cannot change");
+    expect(cloneBrowserConnectionRegistry()).toEqual(previous);
+  } finally {
+    replaceBrowserConnectionRegistry(previous);
+  }
+});
+
 test("HDFS creation requests native import without publishing a mock credential or Connection", async () => {
   const previous = cloneBrowserConnectionRegistry();
   const request: Extract<import("../src/api").ConnectionMutation, { kind: "createHdfsConnection" }> = {

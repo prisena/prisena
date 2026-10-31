@@ -16,8 +16,10 @@ import { errorMessage } from "../../shared/errors";
 import {
   applyConnectionMutationAndRefresh,
   connectionMutationFailureKey,
+  ftpsCheckFailureKey,
   sftpCheckFailureKey,
 } from "./connectionMutations";
+import { confirmableCertificate, ftpsTrustState } from "./ftpsTrust";
 import { confirmableObservation, sftpTrustState } from "./sftpTrust";
 import {
   connectionsReducer,
@@ -62,6 +64,14 @@ export interface ConnectionsActions {
   /** Dismiss the current SFTP host-key observation without trusting it. */
   clearSftpHostKeyObservation(subject: ConnectionProjection): Promise<void>;
   checkSftpMountedRoot(
+    mountedRoot: MountedRootProjection,
+    subject: ConnectionProjection,
+  ): Promise<void>;
+  /** Show the native FTPS certificate sheet for the current observation. */
+  confirmFtpsCertificate(subject: ConnectionProjection): Promise<void>;
+  /** Dismiss the current FTPS certificate observation without trusting it. */
+  clearFtpsCertificateObservation(subject: ConnectionProjection): Promise<void>;
+  checkFtpsMountedRoot(
     mountedRoot: MountedRootProjection,
     subject: ConnectionProjection,
   ): Promise<void>;
@@ -514,6 +524,91 @@ export function useConnectionsRegistry({
     if (current) void refresh();
   }, [claimTask, refresh, settleTask, t]);
 
+  const confirmFtpsCertificate = useCallback(async (subject: ConnectionProjection) => {
+    const registry = readyRegistry(stateRef.current);
+    const observation = confirmableCertificate(ftpsTrustState(subject));
+    if (!registry || !observation) return;
+    dispatch({ type: "operation/started", operation: `trust:${subject.connectionId}` });
+    try {
+      const outcome = await inspectorApi.confirmFtpsCertificate({
+        expectedDocumentRevision: registry.documentRevision,
+        connectionId: subject.connectionId,
+        observationId: observation.observationId,
+      });
+      dispatch({
+        type: "notice/shown",
+        message: t(outcome.kind === "confirmed"
+          ? "connections.ftp.trust.confirmedNotice"
+          : "connections.ftp.trust.canceledNotice"),
+      });
+    } catch (error) {
+      const key = connectionMutationFailureKey(errorMessage(error));
+      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+      void refresh();
+      return;
+    }
+    await refresh();
+    dispatch({ type: "operation/finished" });
+  }, [refresh, t]);
+
+  const clearFtpsCertificateObservation = useCallback(async (subject: ConnectionProjection) => {
+    const observation = subject.certificateObservation;
+    if (!observation) return;
+    dispatch({ type: "operation/started", operation: `trust-clear:${subject.connectionId}` });
+    try {
+      await inspectorApi.clearFtpsCertificateObservation({
+        connectionId: subject.connectionId,
+        observationId: observation.observationId,
+      });
+      dispatch({ type: "notice/shown", message: t("connections.ftp.trust.clearedNotice") });
+    } catch (error) {
+      const key = connectionMutationFailureKey(errorMessage(error));
+      dispatch({ type: "operation/failed", message: key ? t(key) : errorMessage(error) });
+      void refresh();
+      return;
+    }
+    await refresh();
+    dispatch({ type: "operation/finished" });
+  }, [refresh, t]);
+
+  const checkFtpsMountedRoot = useCallback(async (
+    mountedRoot: MountedRootProjection,
+    subject: ConnectionProjection,
+  ) => {
+    const requestId = claimTask("ftps-mounted-root-check");
+    dispatch({ type: "operation/started", operation: `root-check:${mountedRoot.mountId}`, keepNotice: true, owner: requestId });
+    try {
+      const response = await inspectorApi.checkFtpsMountedRoot({
+        mountId: mountedRoot.mountId,
+        connectionRevision: subject.connectionRevision,
+        requestId,
+      });
+      if (activeTask.current !== response.requestId) {
+        dispatch({ type: "operation/abandoned", owner: requestId });
+        return;
+      }
+      dispatch({
+        type: "ftps-root-check/recorded",
+        mountId: mountedRoot.mountId,
+        record: {
+          connectionRevision: response.connectionRevision,
+          trustEpoch: response.trustEpoch,
+          absolutePath: response.absolutePath,
+          outcome: response.outcome,
+        },
+      });
+    } catch (error) {
+      if (activeTask.current === requestId) {
+        dispatch({ type: "operation/failed", message: t(ftpsCheckFailureKey(errorMessage(error))) });
+        return;
+      }
+    }
+    const current = activeTask.current === requestId;
+    settleTask(requestId);
+    // A first-contact or changed certificate it observed is now in the registry.
+    if (current) void refresh();
+  }, [claimTask, refresh, settleTask, t]);
+
   const exportSettings = useCallback(async () => {
     dispatch({ type: "operation/started", operation: "export-settings" });
     try {
@@ -606,6 +701,9 @@ export function useConnectionsRegistry({
       confirmSftpHostKey,
       clearSftpHostKeyObservation,
       checkSftpMountedRoot,
+      confirmFtpsCertificate,
+      clearFtpsCertificateObservation,
+      checkFtpsMountedRoot,
       exportSettings,
       importSettings,
       resetSettings,

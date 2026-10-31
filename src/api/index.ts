@@ -33,6 +33,8 @@ import {
   decodeConnectionRevocationResponse,
   decodeCredentialVault,
   decodeCredentialVaultOutcome,
+  decodeFtpsCertificateConfirmationOutcome,
+  decodeFtpsMountedRootCheckResponse,
   decodeMountedRootCheckResponse,
   decodePortableSettingsExportResult,
   decodeRegistryReplacementResult,
@@ -73,6 +75,11 @@ import {
   browserSftpConnectionCheck,
   browserSftpMountedRoot,
   browserSftpMountedRootCheck,
+  browserFtpsCertificateClear,
+  browserFtpsCertificateConfirmation,
+  browserFtpsConnectionCheck,
+  browserFtpsMountedRoot,
+  browserFtpsMountedRootCheck,
 } from "./browserFixtures";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -113,6 +120,11 @@ import type {
   CredentialVaultOutcome,
   ConnectionRevocationRequest,
   ConnectionRevocationResponse,
+  FtpsCertificateClearRequest,
+  FtpsCertificateConfirmationOutcome,
+  FtpsCertificateConfirmationRequest,
+  FtpsMountedRootCheckRequest,
+  FtpsMountedRootCheckResponse,
   MountedRootCheckRequest,
   MountedRootCheckResponse,
   MountedRootOpenResult,
@@ -318,7 +330,7 @@ export const inspectorApi = {
       if (!connection || connection.connectionRevision !== request.connectionRevision) {
         throw new Error("Connection Revision is stale");
       }
-      if (browserSftpConnectionCheck(request.connectionId)) {
+      if (browserSftpConnectionCheck(request.connectionId) || browserFtpsConnectionCheck(request.connectionId)) {
         return mockDelay({
           requestId: request.requestId,
           outcome: { availability: "ready", proof: "localConstructionOnly" },
@@ -387,6 +399,12 @@ export const inspectorApi = {
         browserWorkspaceRoots.add(sftp.rootId);
         browserMountedWorkspaceRoots.set(sftp.rootId, sftp);
         return mockDelay({ kind: "boundCaller", root: sftp }, 220);
+      }
+      const ftps = browserFtpsMountedRoot(mountId);
+      if (ftps) {
+        browserWorkspaceRoots.add(ftps.rootId);
+        browserMountedWorkspaceRoots.set(ftps.rootId, ftps);
+        return mockDelay({ kind: "boundCaller", root: ftps }, 220);
       }
       browserS3MountedScope(mountId);
       const root: WorkspaceRoot = {
@@ -681,6 +699,58 @@ export const inspectorApi = {
     }
     if (!isTauri()) return mockDelay(browserSftpMountedRootCheck(request), 200);
     return decodeSftpMountedRootCheckResponse(await invoke<unknown>("check_sftp_mounted_root", {
+      mountId: request.mountId,
+      connectionRevision: request.connectionRevision,
+      requestId: request.requestId,
+    }), request);
+  },
+
+  /**
+   * Ask the native shell to show one FTPS certificate observation in its own
+   * sheet and, on explicit confirmation there, trust that exact certificate
+   * (WP11b). The Browser Mock only simulates the outcome; it proves no native
+   * behavior.
+   */
+  async confirmFtpsCertificate(
+    request: FtpsCertificateConfirmationRequest,
+  ): Promise<FtpsCertificateConfirmationOutcome> {
+    if (!Number.isSafeInteger(request.expectedDocumentRevision)
+      || request.expectedDocumentRevision < 0
+      || !request.connectionId || !request.observationId) {
+      throw new Error("FTPS certificate confirmation request is invalid");
+    }
+    if (!isTauri()) return mockDelay(browserFtpsCertificateConfirmation(request), 160);
+    return decodeFtpsCertificateConfirmationOutcome(await invoke<unknown>("confirm_ftps_certificate", {
+      expectedDocumentRevision: request.expectedDocumentRevision,
+      connectionId: request.connectionId,
+      observationId: request.observationId,
+    }), request);
+  },
+
+  /** Dismiss an FTPS certificate observation without trusting the certificate. */
+  async clearFtpsCertificateObservation(request: FtpsCertificateClearRequest): Promise<void> {
+    if (!request.connectionId || !request.observationId) {
+      throw new Error("FTPS certificate observation request is invalid");
+    }
+    if (!isTauri()) {
+      browserFtpsCertificateClear(request);
+      return mockDelay(undefined, 120);
+    }
+    await invoke<unknown>("clear_ftps_certificate_observation", {
+      connectionId: request.connectionId,
+      observationId: request.observationId,
+    });
+  },
+
+  /** The FTPS Mounted Root Check (opt-in Storage Browser only). */
+  async checkFtpsMountedRoot(
+    request: FtpsMountedRootCheckRequest,
+  ): Promise<FtpsMountedRootCheckResponse> {
+    if (!request.mountId || !request.connectionRevision || !request.requestId) {
+      throw new Error("FTPS Mounted Root Check request is invalid");
+    }
+    if (!isTauri()) return mockDelay(browserFtpsMountedRootCheck(request), 200);
+    return decodeFtpsMountedRootCheckResponse(await invoke<unknown>("check_ftps_mounted_root", {
       mountId: request.mountId,
       connectionRevision: request.connectionRevision,
       requestId: request.requestId,
