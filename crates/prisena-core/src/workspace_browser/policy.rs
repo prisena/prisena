@@ -308,12 +308,17 @@ impl Policy {
     }
 
     /// The FTPS Mounted Root Check's finite operation: one control
-    /// connection and one MLSD of the Mount path, cut after its first batch,
-    /// inside the generic FTPS Slice.
+    /// connection and one MLSD of the Mount path inside the generic FTPS
+    /// Slice, cut after one native batch of names. Two batch steps let the
+    /// end that follows a short first window (the Driver publishes the last
+    /// names, then End) be observed; the entry cap keeps it to one batch.
     pub fn ftps_root_check_limits(&self) -> (SliceLimits, CleanupLimits) {
         let (mut slice, cleanup) = self.source_limits(EndpointKind::Ftps);
         slice.wall = slice.wall.min(ftps::ROOT_CHECK_WALL);
-        slice.batches = slice.batches.min(1);
+        slice.batches = slice.batches.min(2);
+        slice.entries = slice
+            .entries
+            .min(u64::try_from(self.projection.native_batch.count).unwrap_or(u64::MAX));
         (slice, cleanup)
     }
 
@@ -369,7 +374,8 @@ pub(crate) mod sftp {
 /// proposals (visible 60 s, expanded 300 s, other interests 600 s), a
 /// non-gesture launch keeps one attempt of the current interval for explicit
 /// work, recovery doubles from the floor up to 30 minutes (the accepted SFTP
-/// rule), and the Mounted Root Check is capped at 20 s and one batch. The
+/// rule), and the Mounted Root Check is capped at 20 s and one native batch
+/// of names (500 under the proposal). The
 /// Slice itself (45 s wall, entries, bytes) stays the generic D8 proposal,
 /// whose FTPS basis is #925.
 pub(crate) mod ftps {

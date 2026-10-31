@@ -47,6 +47,9 @@ pub mod model {
     pub use prisena_model::{CommandResult, FileStamp, OpenBudgetPolicy};
 }
 
+/// FTPS settings, envelope, certificate trust and acquisition scenarios (WP11b).
+#[cfg(test)]
+mod ftps_settings_migration_tests;
 /// Pure non-secret persistence/restore/portable migration scenarios.
 #[cfg(test)]
 mod hdfs_settings_migration_tests;

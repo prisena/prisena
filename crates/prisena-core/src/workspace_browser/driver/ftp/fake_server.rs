@@ -4,12 +4,12 @@
 //! certificates come from the runtime test PKI.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustls::ServerConfig;
-use rustls::pki_types::PrivateKeyDer;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
@@ -84,12 +84,63 @@ impl Default for Script {
 pub(crate) struct FakeServer {
     pub addr: SocketAddr,
     pub log: Arc<Mutex<Vec<String>>>,
+    /// The PKI the server started with (`rotate_certificate` replaces only
+    /// what later connections are served; `leaf` names the current one).
     pub pki: TestPki,
     pub sessions: Arc<AtomicUsize>,
     pub connections: Arc<AtomicUsize>,
+    control: Arc<Control>,
+}
+
+/// What later connections are served (WP11b application tests): the script,
+/// the TLS identity and whether connections are dropped unanswered.
+struct Control {
+    script: Mutex<Script>,
+    identity: Mutex<(TlsAcceptor, CertificateDer<'static>)>,
+    unreachable: AtomicBool,
+}
+
+fn acceptor(pki: &TestPki) -> TlsAcceptor {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![pki.leaf.clone()],
+            PrivateKeyDer::Pkcs8(pki.key.clone_key()),
+        )
+        .unwrap();
+    TlsAcceptor::from(Arc::new(config))
 }
 
 impl FakeServer {
+    /// Changes the script later connections follow.
+    pub(crate) fn update(&self, change: impl FnOnce(&mut Script)) {
+        change(&mut self.control.script.lock().unwrap());
+    }
+
+    /// A renewed (or substituted) certificate at the same address: later
+    /// connections present a fresh leaf. Returns it.
+    pub(crate) fn rotate_certificate(&self) -> CertificateDer<'static> {
+        let pki = pki();
+        let leaf = pki.leaf.clone();
+        *self.control.identity.lock().unwrap() = (acceptor(&pki), leaf.clone());
+        leaf
+    }
+
+    /// The leaf later connections present.
+    pub(crate) fn leaf(&self) -> CertificateDer<'static> {
+        self.control.identity.lock().unwrap().1.clone()
+    }
+
+    /// While set, connections are accepted and dropped without a greeting.
+    pub(crate) fn set_unreachable(&self, unreachable: bool) {
+        self.control
+            .unreachable
+            .store(unreachable, Ordering::SeqCst);
+    }
+
     pub(crate) fn commands(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
     }
@@ -133,17 +184,11 @@ impl Drop for Session {
 
 pub(crate) async fn start(script: Script) -> FakeServer {
     let pki = pki();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = ServerConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![pki.leaf.clone()],
-            PrivateKeyDer::Pkcs8(pki.key.clone_key()),
-        )
-        .unwrap();
-    let acceptor = TlsAcceptor::from(Arc::new(config));
+    let control = Arc::new(Control {
+        script: Mutex::new(script),
+        identity: Mutex::new((acceptor(&pki), pki.leaf.clone())),
+        unreachable: AtomicBool::new(false),
+    });
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -152,13 +197,18 @@ pub(crate) async fn start(script: Script) -> FakeServer {
     let task_log = Arc::clone(&log);
     let task_sessions = Arc::clone(&sessions);
     let task_connections = Arc::clone(&connections);
+    let task_control = Arc::clone(&control);
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
             task_connections.fetch_add(1, Ordering::SeqCst);
+            if task_control.unreachable.load(Ordering::SeqCst) {
+                drop(socket);
+                continue;
+            }
             task_sessions.fetch_add(1, Ordering::SeqCst);
             let session = Session(Arc::clone(&task_sessions));
-            let script = script.clone();
-            let acceptor = acceptor.clone();
+            let script = task_control.script.lock().unwrap().clone();
+            let acceptor = task_control.identity.lock().unwrap().0.clone();
             let log = Arc::clone(&task_log);
             tokio::spawn(async move {
                 let _session = session;
@@ -172,6 +222,7 @@ pub(crate) async fn start(script: Script) -> FakeServer {
         pki,
         sessions,
         connections,
+        control,
     }
 }
 

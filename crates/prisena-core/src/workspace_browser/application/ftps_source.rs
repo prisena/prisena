@@ -721,8 +721,17 @@ async fn run_ftps_root_check(
     if authority.cost(id).is_some() && authority.retire(id).is_err() {
         payment.quarantine();
     }
-    Ok(outcome.unwrap_or(FtpsMountedRootCheckOutcome::Refused {
-        issue: issue(failure(BrowserErrorCode::UnknownCause)),
+    // The operation stopped at its one-batch boundary before any end: the
+    // server listed a directory, but only the first batch was read.
+    Ok(outcome.unwrap_or(if listed {
+        FtpsMountedRootCheckOutcome::Directory {
+            completeness: FtpsRootListingCompleteness::FirstBatchOnly,
+            entries,
+        }
+    } else {
+        FtpsMountedRootCheckOutcome::Refused {
+            issue: issue(failure(BrowserErrorCode::UnknownCause)),
+        }
     }))
 }
 

@@ -6689,6 +6689,108 @@ fn sftp_background_logins_cannot_spend_the_foreground_login_reserve() {
     // The reserve promised one login for explicit work in this interval.
     complete(a.admit_request(&foreground, login()).unwrap());
 }
+/// WP11b: FTPS follows the owner-accepted SFTP recovery rule (exponential
+/// from the calibration floor, capped at max(floor, 30 min)) with its own
+/// D8-proposed floors, and its Mounted Root Check is one batch of names.
+#[test]
+fn ftps_recovery_backs_off_exponentially_from_the_calibration_floor() {
+    let p = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let visible = |failures| {
+        p.ftps_recovery_interval(BrowserInterest::VisibleDirectory, failures)
+            .as_secs()
+    };
+    assert_eq!(
+        [1, 2, 3, 4, 5, 6, 7, 40].map(visible),
+        [60, 120, 240, 480, 960, 1_800, 1_800, 1_800]
+    );
+    assert_eq!(visible(0), 60, "a success resets the count to the floor");
+    let background = |failures| {
+        p.ftps_recovery_interval(BrowserInterest::BackgroundCalibration, failures)
+            .as_secs()
+    };
+    assert_eq!([1, 2, 3, 9].map(background), [600, 1_200, 1_800, 1_800]);
+    assert_eq!(
+        p.ftps_calibration_interval(BrowserInterest::ExpandedDirectory)
+            .as_secs(),
+        300
+    );
+    let (check, _) = p.ftps_root_check_limits();
+    assert_eq!(check.wall, Duration::from_secs(20));
+    assert_eq!(check.entries, p.projection.native_batch.count as u64);
+    assert_eq!(
+        check.batches, 2,
+        "the end after one short window is observable"
+    );
+}
+
+/// WP11b (the WP10b review P2-2 rule): the FTPS foreground attempt reserve
+/// holds at the actual connection-attempt debit (the Authenticate dispatch,
+/// before DNS, TCP and TLS), not only at launch admission.
+#[test]
+fn ftps_background_attempts_cannot_spend_the_foreground_reserve() {
+    let clock = Arc::new(TestClock::default());
+    let p = Policy::resolve(&fixture_policy()).unwrap();
+    let scheduler = Scheduler::new(p, Tick(0));
+    let a = Authority::new(scheduler.clone(), clock).unwrap();
+    let rule = CompletionRule::QualifiedSource {
+        profile: completion_profiles::FTPS_MLSD,
+        clamp_to_generation: false,
+    };
+    let operation = |id: u64| OperationSlice {
+        id: OperationId(id),
+        pass: PassId(id),
+        ..slice(&directory(), rule)
+    };
+    let attempt = || RequestIntent {
+        action: AccessAction::Authenticate,
+        ..intent()
+    };
+    let complete = |ticket| {
+        assert!(matches!(
+            a.complete_request(
+                ticket,
+                RequestOutcome {
+                    completed_at: Tick(0),
+                    result: Ok(()),
+                    cost: WorkCost::default(),
+                }
+            ),
+            CompletionDecision::Observed(_)
+        ));
+    };
+    let cap = p.scheduler.credential_acquisitions_per_binding;
+    assert_eq!(cap, 4);
+    let foreground = operation(1);
+    a.register(
+        &foreground,
+        BrowserInterest::ForegroundDirect,
+        WorkCost::default(),
+    )
+    .unwrap();
+    for _ in 0..cap - 2 {
+        complete(a.admit_request(&foreground, attempt()).unwrap());
+    }
+    let background = [operation(2), operation(3)];
+    for (slice, class) in background.iter().zip([
+        BrowserInterest::VisibleDirectory,
+        BrowserInterest::ExpandedDirectory,
+    ]) {
+        let account = Account::directory(&slice.directory, slice.binding.as_ref(), slice.pass);
+        scheduler
+            .admit_ftps_operation(&account, class, Tick(0))
+            .unwrap();
+        a.register(slice, class, WorkCost::default()).unwrap();
+    }
+    complete(a.admit_request(&background[0], attempt()).unwrap());
+    assert!(
+        a.admit_request(&background[1], attempt()).is_err(),
+        "background work spent the foreground attempt reserve"
+    );
+    complete(a.admit_request(&foreground, attempt()).unwrap());
+    // The minute is spent: even a gesture's attempt is refused now.
+    assert!(a.admit_request(&foreground, attempt()).is_err());
+}
+
 #[test]
 fn review_p2_credential_rate_does_not_reset_with_request_rate() {
     let p = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();

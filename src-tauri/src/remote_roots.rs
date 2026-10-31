@@ -732,9 +732,7 @@ async fn open_ftps_mounted_root<R: Runtime>(
     mounted: prisena_core::connection_registry::MountedRootProjection,
     connection: prisena_core::connection_registry::ConnectionProjection,
 ) -> Result<PickWorkspaceRootResponse, String> {
-    if !prisena_core::workspace_browser::application::enabled() {
-        return Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned());
-    }
+    ftps_open_gate(prisena_core::workspace_browser::application::enabled())?;
     let (Some(access), Some(root)) = (connection.access.ftps(), mounted.root.ftps()) else {
         return Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned());
     };
@@ -769,6 +767,17 @@ async fn open_ftps_mounted_root<R: Runtime>(
             recognition: format_plugins.remote_recognition(),
         },
     )
+}
+
+/// Opening an FTPS Mount without the opt-in Storage Browser is refused like
+/// an SFTP or HDFS one: the legacy path has no FTPS Driver (WP11b). A pure
+/// function of the frozen process mode, so the refusal is testable.
+fn ftps_open_gate(browser_enabled: bool) -> Result<(), String> {
+    if browser_enabled {
+        Ok(())
+    } else {
+        Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned())
+    }
 }
 
 /// The FTPS Mounted Root Check (opt-in Storage Browser only): one budgeted
@@ -826,4 +835,24 @@ pub(crate) async fn check_ftps_mounted_root<R: Runtime>(
         trust_epoch: report.trust_epoch,
         outcome: report.outcome,
     })
+}
+
+#[cfg(test)]
+mod ftps_gate_tests {
+    use super::*;
+
+    /// WP11b: without the opt-in Storage Browser, opening an FTPS Mount is
+    /// refused with the HDFS/SFTP code, and Check Path with the gate's code.
+    #[test]
+    fn ftps_mounts_neither_open_nor_check_without_the_storage_browser() {
+        assert_eq!(
+            ftps_open_gate(false),
+            Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned())
+        );
+        assert!(ftps_open_gate(true).is_ok());
+        assert_eq!(
+            crate::connection_runtime::ftps_gate(false, true),
+            Err("unsupportedConnectionProtocol".to_owned())
+        );
+    }
 }

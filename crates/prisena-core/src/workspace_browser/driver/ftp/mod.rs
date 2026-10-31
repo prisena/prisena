@@ -48,6 +48,13 @@ mod test_pki;
 #[cfg(test)]
 mod tests;
 
+/// The scripted server and digest for the application-layer FTPS tests.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    pub(crate) use super::fake_server::{FakeServer, PASSWORD, Script, start};
+    pub(crate) use super::tls::sha256;
+}
+
 use crate::workspace_browser::contract::{
     BoundedLocator, LocatorLimits, NativeEntry, path_child_locator,
 };

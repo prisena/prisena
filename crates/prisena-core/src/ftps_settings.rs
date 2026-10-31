@@ -770,7 +770,7 @@ mod tests {
         assert!(refused(&["fingerprint"], json!("SHA256:AAAA")));
         assert!(refused(
             &["fingerprint"],
-            json!(certificate_fingerprint([7; 32]).to_lowercase())
+            json!(certificate_fingerprint([0xab; 32]).to_lowercase())
         ));
         assert!(refused(&["host"], json!("bad host")));
         assert!(refused(&["port"], json!(0)));
