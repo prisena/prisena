@@ -1,0 +1,156 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "ConnectionMutationTarget": {
+      "description": "Native identities affected by one registry transition.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "connectionId": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "connectionRevision": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "credentialBindingId": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "connection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "connectionId",
+            "connectionRevision",
+            "credentialBindingId",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "connectionId": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "mountedRoot"
+              ],
+              "type": "string"
+            },
+            "mountId": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "connectionId",
+            "kind",
+            "mountId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "connectionId": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "deletedConnection"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "connectionId",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "forgottenMountedRoot"
+              ],
+              "type": "string"
+            },
+            "mountId": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "mountId"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "description": "The reply of `confirm_sftp_host_key`: the native sheet trusted the observed key (a new trust epoch), or the user canceled it.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "One durable or exact-no-op registry result.",
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "documentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "confirmed"
+          ],
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/ConnectionMutationTarget"
+        }
+      },
+      "required": [
+        "changed",
+        "documentRevision",
+        "kind",
+        "target"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "canceled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "SftpHostKeyConfirmationOutcome",
+  "x-prisena-direction": "output"
+}

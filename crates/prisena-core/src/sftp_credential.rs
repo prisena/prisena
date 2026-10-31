@@ -32,6 +32,9 @@ const ABSENT_PASSPHRASE: u32 = u32::MAX;
 pub const MAX_SFTP_CREDENTIAL_PAYLOAD_BYTES: usize =
     HEADER_BYTES + MAX_PRIVATE_KEY_TEXT + MAX_SECRET_TEXT;
 const _: () = assert!(MAX_SFTP_CREDENTIAL_PAYLOAD_BYTES <= MAX_NATIVE_CREDENTIAL_PAYLOAD_BYTES);
+/// The native key-file read bound: the Driver's own key-text limit, so a
+/// larger file is refused before any byte of it is read.
+pub const MAX_SFTP_PRIVATE_KEY_FILE_BYTES: usize = MAX_PRIVATE_KEY_TEXT;
 
 /// A refused native SFTP secret. It never names or echoes the value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

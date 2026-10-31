@@ -17,6 +17,10 @@ mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
 mod macos_hdfs_keytab_picker;
 #[cfg(target_os = "macos")]
+mod macos_sftp_credential_sheet;
+#[cfg(target_os = "macos")]
+mod macos_sftp_host_key_sheet;
+#[cfg(target_os = "macos")]
 mod macos_vault_sheet;
 mod native_hover;
 mod native_shell_copy;

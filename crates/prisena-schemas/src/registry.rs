@@ -27,8 +27,9 @@ use prisena_core::host_api::{
     PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest, QueryMenuEvent,
     QueryMenuStateRequest, RegistryReplacementResponse, RemoteCommandError,
     RetainedProjectionEnvelope, RetainedProjectionRequest, RetryFormatCapabilityEntryRequest,
-    SessionPresentationResponse, SessionSourceReopenRequest, WorkspaceSourceRequest,
-    WorkspaceWindowEvent, WorkspaceWindowGeometry,
+    SessionPresentationResponse, SessionSourceReopenRequest, SftpHostKeyConfirmationOutcome,
+    SftpMountedRootCheckResponse, WorkspaceSourceRequest, WorkspaceWindowEvent,
+    WorkspaceWindowGeometry,
 };
 use prisena_core::workbench_state::{
     PresentationChoiceChanged, RememberPresentationChoiceRequest, RememberWorkbenchLayoutRequest,
@@ -156,6 +157,9 @@ pub fn roots() -> Vec<Root> {
         Root::output::<BucketRegionResolutionResponse>(),
         Root::output::<MountedRootCheckResponse>(),
         Root::output::<RemoteCommandError>(),
+        // SFTP (WP10b, opt-in Storage Browser only).
+        Root::output::<SftpMountedRootCheckResponse>(),
+        Root::output::<SftpHostKeyConfirmationOutcome>(),
         // The credential vault.
         Root::output::<CredentialVaultProjection>(),
         Root::input::<CredentialVaultAction>(),

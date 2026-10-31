@@ -23,7 +23,7 @@
           "type": "string"
         },
         "transport": {
-          "$ref": "#/definitions/TransportSecurity"
+          "$ref": "#/definitions/RemoteRootTransport"
         }
       },
       "required": [
@@ -35,19 +35,42 @@
       ],
       "type": "object"
     },
-    "TransportSecurity": {
-      "enum": [
-        "httpsSystemTrust",
-        "httpCleartext"
-      ],
-      "type": "string"
+    "RemoteRootTransport": {
+      "description": "How a mounted Root's connection is protected, for presentation only.",
+      "oneOf": [
+        {
+          "enum": [
+            "httpsSystemTrust",
+            "httpCleartext"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "SSH with the Connection's natively confirmed, pinned host key.",
+          "enum": [
+            "sshPinnedHostKey"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "WorkspaceRootKind": {
-      "enum": [
-        "localDirectory",
-        "objectStore"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "localDirectory",
+            "objectStore"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A directory on a remote file server (SFTP, WP10b) that only the opt-in Storage Browser lists; no legacy listing, recognition or Open path.",
+          "enum": [
+            "remoteDirectory"
+          ],
+          "type": "string"
+        }
+      ]
     }
   },
   "properties": {

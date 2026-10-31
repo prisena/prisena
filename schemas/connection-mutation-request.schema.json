@@ -308,6 +308,77 @@
       ],
       "type": "object"
     },
+    "SftpAuthenticationMethodV1": {
+      "description": "The only authentication methods D6 admits. The secret itself lives in the vault; this non-secret choice decides which native sheet collects it.",
+      "oneOf": [
+        {
+          "enum": [
+            "password"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ed25519 or ECDSA in OpenSSH format, optionally passphrase-protected.",
+          "enum": [
+            "openSshPrivateKey"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "SftpConnectionSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "authentication": {
+          "$ref": "#/definitions/SftpAuthenticationMethodV1"
+        },
+        "host": {
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "format": "uint32",
+          "maximum": 1,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "username": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "authentication",
+        "host",
+        "port",
+        "schemaVersion",
+        "username"
+      ],
+      "type": "object"
+    },
+    "SftpMountedRootSettingsV1": {
+      "additionalProperties": false,
+      "properties": {
+        "absolutePath": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "absolutePath"
+      ],
+      "type": "object"
+    },
     "TransportSecurity": {
       "enum": [
         "httpsSystemTrust",
@@ -376,6 +447,78 @@
         "kind": {
           "enum": [
             "replaceHdfsConnectionAccess"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "config",
+        "connectionId",
+        "expectedConnectionRevision",
+        "expectedDocumentRevision",
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "SFTP (WP10b, opt-in Storage Browser only): non-secret configuration; the password or private key is entered only in the native sheet.",
+      "properties": {
+        "config": {
+          "$ref": "#/definitions/SftpConnectionSettingsV1"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "createSftpConnection"
+          ],
+          "type": "string"
+        },
+        "presentationOrder": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "config",
+        "displayName",
+        "expectedDocumentRevision",
+        "kind",
+        "presentationOrder"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "$ref": "#/definitions/SftpConnectionSettingsV1"
+        },
+        "connectionId": {
+          "type": "string"
+        },
+        "expectedConnectionRevision": {
+          "type": "string"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "replaceSftpConnectionAccess"
           ],
           "type": "string"
         }
@@ -608,6 +751,74 @@
         },
         "root": {
           "$ref": "#/definitions/HdfsMountedRootSettingsV1"
+        }
+      },
+      "required": [
+        "displayName",
+        "expectedDocumentRevision",
+        "kind",
+        "mountId",
+        "root"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "connectionId": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "createSftpMountedRoot"
+          ],
+          "type": "string"
+        },
+        "root": {
+          "$ref": "#/definitions/SftpMountedRootSettingsV1"
+        }
+      },
+      "required": [
+        "connectionId",
+        "displayName",
+        "expectedDocumentRevision",
+        "kind",
+        "root"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "displayName": {
+          "type": "string"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "updateSftpMountedRoot"
+          ],
+          "type": "string"
+        },
+        "mountId": {
+          "type": "string"
+        },
+        "root": {
+          "$ref": "#/definitions/SftpMountedRootSettingsV1"
         }
       },
       "required": [

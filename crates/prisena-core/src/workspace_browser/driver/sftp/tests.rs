@@ -937,9 +937,12 @@ impl SftpConnection for MemConnection {
 /// (`rotate`/`present_certificate` change it), counts the logins that would
 /// reach authentication, and serves the directory map as it is then. While
 /// `unreachable` is set a connection fails as an unreachable endpoint does.
+/// Directory path → (name, mode) entries.
+type ScriptedDirectories = HashMap<Vec<u8>, Vec<(Vec<u8>, u32)>>;
+
 pub(crate) struct ScriptedServer {
     key: Mutex<ObservedHostKey>,
-    directories: Mutex<HashMap<Vec<u8>, Vec<(Vec<u8>, u32)>>>,
+    directories: Mutex<ScriptedDirectories>,
     pub(crate) connects: AtomicUsize,
     pub(crate) authentications: AtomicUsize,
     pub(crate) unreachable: AtomicBool,
