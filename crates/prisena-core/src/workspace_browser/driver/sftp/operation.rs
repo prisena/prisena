@@ -81,7 +81,7 @@ pub(super) const CONTROL_INPUT_BYTES: u64 = 64 * 1024;
 /// handle, or an SSH channel EOF/CLOSE or DISCONNECT, with framing, padding
 /// and MAC). A message is sent only while this much of its ticket's bytes
 /// remains; what was actually moved is measured and charged.
-const CLEANUP_MESSAGE_BYTES: u64 = 512;
+pub(super) const CLEANUP_MESSAGE_BYTES: u64 = 512;
 
 /// Input reserved for one request's reply: the largest accepted reply plus
 /// an eighth for SSH framing (CHANNEL_DATA headers, padding and MAC when the
@@ -195,7 +195,7 @@ fn expired() -> BrowserFailure {
 /// An engine error as a Browser failure; a channel that ended because of a
 /// transport fault (input past its allowance, a refused rekey) reports that
 /// fault.
-fn engine_failure(error: &EngineError, fault: Option<BrowserFailure>) -> BrowserFailure {
+pub(super) fn engine_failure(error: &EngineError, fault: Option<BrowserFailure>) -> BrowserFailure {
     match error {
         EngineError::Deadline => expired(),
         EngineError::ChannelEnded | EngineError::Pipe => {

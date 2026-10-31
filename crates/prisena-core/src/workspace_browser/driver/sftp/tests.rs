@@ -437,7 +437,15 @@ pub(super) struct Request {
     pub kind: u8,
     pub id: u32,
     pub argument: Vec<u8>,
+    /// The request's fields after its first string (OPEN's flags and
+    /// attributes, READ's offset and length).
+    pub rest: Vec<u8>,
 }
+
+/// The pseudo-request a script receives when its server has been idle for
+/// `MemTransport::idle_flush` with no request: a chance to send replies it
+/// held back (out-of-order delivery without a deadlock).
+pub(super) const IDLE_REQUEST: u8 = 0;
 
 pub(super) type Script = Box<dyn FnMut(&Request, &mut Vec<Request>) -> Vec<Vec<u8>> + Send>;
 
@@ -468,6 +476,9 @@ pub(super) struct MemWire {
     /// Bytes the Driver moved while it had paused the wire: a real paused
     /// stream would not move them, so every test expects zero.
     pub moved_while_paused: AtomicU64,
+    /// The server started a key re-exchange, which the Driver refuses (R4):
+    /// the session ended as a Protocol fault.
+    pub rekeyed: AtomicBool,
 }
 
 impl MemWire {
@@ -482,7 +493,15 @@ impl MemWire {
             killed: AtomicBool::new(false),
             paused: AtomicBool::new(false),
             moved_while_paused: AtomicU64::new(0),
+            rekeyed: AtomicBool::new(false),
         }
+    }
+
+    /// The server starts a re-exchange: as the russh connection refusing it,
+    /// the session ends at once and reports a Protocol fault.
+    pub(super) fn rekey(&self) {
+        self.rekeyed.store(true, Ordering::SeqCst);
+        self.killed.store(true, Ordering::SeqCst);
     }
 
     fn set_limit(&self, limit: u64) {
@@ -553,6 +572,10 @@ impl Pipe for MemPipe {
             return PipeEvent::Closed;
         }
         let event = self.from_server.recv().await.unwrap_or(PipeEvent::Closed);
+        if self.wire.killed() {
+            // The session ended meanwhile (a refused rekey).
+            return PipeEvent::Closed;
+        }
         let length = match &event {
             PipeEvent::Data(data) => data.len() as u64,
             PipeEvent::Stderr(length) => *length as u64,
@@ -592,19 +615,63 @@ impl Pipe for MemPipe {
 /// one kind: `(request kind, bytes)`.
 pub(super) type StderrFlood = Option<(u8, u64)>;
 
+/// How a scripted server's VERSION and idle behavior look: extension
+/// pairs it advertises, and the idle time after which it calls its script
+/// with an `IDLE_REQUEST`.
+#[derive(Clone, Default)]
+pub(super) struct ServeOptions {
+    pub version_extensions: Vec<(Vec<u8>, Vec<u8>)>,
+    pub idle_flush: Option<Duration>,
+}
+
+fn version_payload(extensions: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
+    let mut payload = 3u32.to_be_bytes().to_vec();
+    for (name, data) in extensions {
+        payload.extend_from_slice(&(name.len() as u32).to_be_bytes());
+        payload.extend_from_slice(name);
+        payload.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        payload.extend_from_slice(data);
+    }
+    payload
+}
+
 fn serve(
     mut script: Script,
     log: ChannelLog,
     wire: Arc<MemWire>,
     silent_close: bool,
     mut flood: StderrFlood,
+    options: ServeOptions,
 ) -> MemPipe {
     let (to_server, mut server_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     let (server_tx, from_server) = mpsc::unbounded_channel::<PipeEvent>();
     let eof_reply = (!silent_close).then(|| server_tx.clone());
     tokio::spawn(async move {
         let mut held = Vec::new();
-        while let Some(request) = server_rx.recv().await {
+        loop {
+            let request = match options.idle_flush {
+                Some(idle) => match tokio::time::timeout(idle, server_rx.recv()).await {
+                    Ok(request) => request,
+                    Err(_) => {
+                        let idle = Request {
+                            kind: IDLE_REQUEST,
+                            id: 0,
+                            argument: Vec::new(),
+                            rest: Vec::new(),
+                        };
+                        for reply in script(&idle, &mut held) {
+                            if server_tx.send(PipeEvent::Data(reply)).is_err() {
+                                return;
+                            }
+                        }
+                        continue;
+                    }
+                },
+                None => server_rx.recv().await,
+            };
+            let Some(request) = request else {
+                return;
+            };
             let kind = request[4];
             if let Some((on, total)) = flood
                 && kind == on
@@ -620,7 +687,11 @@ fn serve(
                 }
             }
             let replies = if kind == wire::FXP_INIT {
-                vec![frame(wire::FXP_VERSION, None, &3u32.to_be_bytes())]
+                vec![frame(
+                    wire::FXP_VERSION,
+                    None,
+                    &version_payload(&options.version_extensions),
+                )]
             } else {
                 let id = u32::from_be_bytes(request[5..9].try_into().unwrap());
                 let length = u32::from_be_bytes(request[9..13].try_into().unwrap()) as usize;
@@ -628,6 +699,7 @@ fn serve(
                     kind,
                     id,
                     argument: request[13..13 + length].to_vec(),
+                    rest: request[13 + length..].to_vec(),
                 };
                 script(&request, &mut held)
             };
@@ -663,6 +735,7 @@ pub(super) struct MemTransport {
     /// in that order) as an interrupted authentication does.
     pub fail_with_pending: Option<BrowserFailure>,
     pub log: ChannelLog,
+    pub serve: ServeOptions,
 }
 
 impl MemTransport {
@@ -682,6 +755,7 @@ impl MemTransport {
             stderr_flood: None,
             fail_with_pending: None,
             log: ChannelLog::default(),
+            serve: ServeOptions::default(),
         }
     }
 
@@ -711,6 +785,7 @@ pub(super) struct MemTransportShared {
     stderr_flood: StderrFlood,
     held: Arc<Mutex<Vec<ExitGuard>>>,
     closed_gracefully: Arc<AtomicBool>,
+    serve: ServeOptions,
 }
 
 /// `SftpTransport` for an `Arc<MemTransport>` so a test keeps handles: the
@@ -812,6 +887,7 @@ impl SftpTransport for SharedMem {
                 stderr_flood: transport.stderr_flood,
                 held: Arc::clone(&self.held),
                 closed_gracefully: Arc::clone(&self.graceful),
+                serve: transport.serve.clone(),
             }),
             observed,
             watch,
@@ -847,6 +923,7 @@ impl SftpConnection for MemConnection {
             Arc::clone(&self.wire),
             self.transport.silent_close,
             self.transport.stderr_flood,
+            self.transport.serve.clone(),
         ))
     }
 
@@ -879,6 +956,14 @@ impl SftpConnection for MemConnection {
     }
 
     fn fault(&self) -> Option<BrowserFailure> {
+        if self.wire.rekeyed.load(Ordering::SeqCst) {
+            return Some(BrowserFailure {
+                qualification_reason: None,
+                omissions: Default::default(),
+                code: BrowserErrorCode::Protocol,
+                limiting_axis: None,
+            });
+        }
         self.wire
             .exhausted
             .load(Ordering::SeqCst)
@@ -1125,6 +1210,7 @@ impl SftpTransport for ScriptedTransport {
                 stderr_flood: None,
                 held: Arc::clone(&server.held),
                 closed_gracefully: Arc::clone(&server.graceful),
+                serve: ServeOptions::default(),
             }),
             observed,
             watch,

@@ -1,26 +1,48 @@
-//! Bounded SFTP v3 browse subset: INIT/VERSION, OPENDIR, READDIR, CLOSE,
-//! LSTAT and REALPATH (draft-ietf-secsh-filexfer-02, as OpenSSH implements
-//! it). OPEN/READ belong to WP12 and are absent.
+//! Bounded SFTP v3 subset (draft-ietf-secsh-filexfer-02, as OpenSSH
+//! implements it): the browse requests INIT/VERSION, OPENDIR, READDIR, CLOSE,
+//! LSTAT and REALPATH, and the captured-copy reads (WP12, ADR-0242) OPEN with
+//! `SSH_FXF_READ` only, READ, FSTAT and the `limits@openssh.com` EXTENDED
+//! request. No request that writes, renames, removes or sets attributes is
+//! encoded.
 //!
 //! Every length, count and string is checked against [`ProtocolLimits`] or
 //! the bytes actually present before it is used; nothing is reserved from a
-//! peer-declared size. Names, handles and paths stay raw bytes; nothing is
-//! converted to UTF-8. Request encoding takes only caller-bounded inputs.
+//! peer-declared size. A DATA payload's declared length is checked against
+//! the length its READ asked for before any byte of it is used. Names,
+//! handles and paths stay raw bytes; nothing is converted to UTF-8. Request
+//! encoding takes only caller-bounded inputs.
 
 use super::super::super::contract::{BrowserFailure, ProtocolInputLimits};
 use super::super::super::wire::{BrowserErrorCode, BrowserLimitReason};
 
 pub(super) const FXP_INIT: u8 = 1;
 pub(super) const FXP_VERSION: u8 = 2;
+pub(super) const FXP_OPEN: u8 = 3;
 pub(super) const FXP_CLOSE: u8 = 4;
+pub(super) const FXP_READ: u8 = 5;
 pub(crate) const FXP_LSTAT: u8 = 7;
+pub(super) const FXP_FSTAT: u8 = 8;
 pub(super) const FXP_OPENDIR: u8 = 11;
 pub(super) const FXP_READDIR: u8 = 12;
 pub(super) const FXP_REALPATH: u8 = 16;
 pub(super) const FXP_STATUS: u8 = 101;
 pub(super) const FXP_HANDLE: u8 = 102;
+pub(super) const FXP_DATA: u8 = 103;
 pub(super) const FXP_NAME: u8 = 104;
 pub(super) const FXP_ATTRS: u8 = 105;
+pub(super) const FXP_EXTENDED: u8 = 200;
+pub(super) const FXP_EXTENDED_REPLY: u8 = 201;
+
+/// `SSH_FXF_READ`: the only OPEN flag this client sends. No create,
+/// truncate, append or write flag is ever encoded.
+pub(super) const FXF_READ: u32 = 0x0000_0001;
+
+/// OpenSSH's server limits extension (PROTOCOL §4.8), advertised in VERSION.
+pub(super) const LIMITS_EXTENSION: &[u8] = b"limits@openssh.com";
+
+/// The bytes of a DATA reply frame around its data: the 4-byte length, the
+/// type, the request id and the data string's length.
+pub(super) const DATA_FRAME_OVERHEAD: u64 = 4 + 1 + 4 + 4;
 
 /// The only protocol version this client speaks.
 pub(super) const SFTP_VERSION: u32 = 3;
@@ -398,6 +420,41 @@ pub(super) fn read_attrs_reply(
     Ok(attrs)
 }
 
+/// A DATA payload (after the request id): exactly one data string. Its
+/// declared length is refused when it exceeds `requested`, the length the
+/// READ asked for, before any byte is used; the returned slice borrows the
+/// (already bounded) reply and allocates nothing.
+pub(super) fn read_data(payload: &[u8], requested: u32) -> Result<&[u8], WireError> {
+    let mut reader = Reader::new(payload);
+    let data = reader.string("data", requested)?;
+    reader.end("data")?;
+    Ok(data)
+}
+
+/// The `limits@openssh.com` reply (OpenSSH PROTOCOL §4.8). Zero means the
+/// server states no limit for that field.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct ServerLimits {
+    pub max_packet_length: u64,
+    pub max_read_length: u64,
+    pub max_write_length: u64,
+    pub max_open_handles: u64,
+}
+
+/// An EXTENDED_REPLY payload (after the request id) to `limits@openssh.com`:
+/// exactly four uint64 values.
+pub(super) fn read_server_limits(payload: &[u8]) -> Result<ServerLimits, WireError> {
+    let mut reader = Reader::new(payload);
+    let limits = ServerLimits {
+        max_packet_length: reader.u64("max packet length")?,
+        max_read_length: reader.u64("max read length")?,
+        max_write_length: reader.u64("max write length")?,
+        max_open_handles: reader.u64("max open handles")?,
+    };
+    reader.end("limits reply")?;
+    Ok(limits)
+}
+
 /// VERSION payload: the server version followed by bounded extension pairs.
 /// Only extension names are kept, for diagnostics.
 pub(super) fn read_version(
@@ -436,6 +493,11 @@ impl Request {
     }
 
     pub(super) fn u32(mut self, value: u32) -> Self {
+        self.0.extend_from_slice(&value.to_be_bytes());
+        self
+    }
+
+    pub(super) fn u64(mut self, value: u64) -> Self {
         self.0.extend_from_slice(&value.to_be_bytes());
         self
     }
@@ -653,6 +715,74 @@ mod tests {
         assert_eq!(frame[4], FXP_READDIR);
         assert_eq!(&frame[5..9], &9u32.to_be_bytes());
         assert_eq!(&frame[13..], b"\xff\xfe\x80\x00");
+    }
+
+    #[test]
+    fn a_read_request_carries_its_offset_and_length_after_the_handle() {
+        let frame = Request::new(FXP_READ)
+            .u32(3)
+            .string(b"\x00\x01")
+            .u64(0x0000_0001_0000_0002)
+            .u32(32 * 1024)
+            .finish();
+        assert_eq!(&frame[0..4], &(1u32 + 4 + 4 + 2 + 8 + 4).to_be_bytes());
+        assert_eq!(frame[4], FXP_READ);
+        assert_eq!(&frame[9..13], &2u32.to_be_bytes());
+        assert_eq!(&frame[15..23], &0x0000_0001_0000_0002u64.to_be_bytes());
+        assert_eq!(&frame[23..27], &(32u32 * 1024).to_be_bytes());
+    }
+
+    #[test]
+    fn data_is_bounded_by_the_length_its_read_asked_for() {
+        let mut payload = 5u32.to_be_bytes().to_vec();
+        payload.extend_from_slice(b"hello");
+        assert_eq!(read_data(&payload, 5).unwrap(), b"hello");
+        assert_eq!(read_data(&payload, 1024).unwrap(), b"hello");
+        // More data than asked for is refused at its length header.
+        assert!(matches!(
+            read_data(&payload, 4).unwrap_err(),
+            WireError::TooLong {
+                what: "data",
+                declared: 5,
+                limit: 4
+            }
+        ));
+        // A declared length the reply does not hold is truncation.
+        let mut short = 1024u32.to_be_bytes().to_vec();
+        short.extend_from_slice(b"abc");
+        assert_eq!(
+            read_data(&short, 4096).unwrap_err(),
+            WireError::Truncated("data")
+        );
+        payload.push(0);
+        assert!(matches!(
+            read_data(&payload, 5).unwrap_err(),
+            WireError::TrailingBytes { what: "data", .. }
+        ));
+        assert_eq!(read_data(&0u32.to_be_bytes(), 1).unwrap(), b"");
+    }
+
+    #[test]
+    fn the_limits_reply_is_exactly_four_numbers() {
+        let mut payload = Vec::new();
+        for value in [256 * 1024u64, 261_120, 261_120, 0] {
+            payload.extend_from_slice(&value.to_be_bytes());
+        }
+        assert_eq!(
+            read_server_limits(&payload).unwrap(),
+            ServerLimits {
+                max_packet_length: 256 * 1024,
+                max_read_length: 261_120,
+                max_write_length: 261_120,
+                max_open_handles: 0,
+            }
+        );
+        assert!(read_server_limits(&payload[..31]).is_err());
+        payload.push(1);
+        assert!(matches!(
+            read_server_limits(&payload).unwrap_err(),
+            WireError::TrailingBytes { .. }
+        ));
     }
 
     #[test]
