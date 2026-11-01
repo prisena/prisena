@@ -1640,9 +1640,22 @@ source gates. No HDFS credential or RPC policy is changed here.
   and S3 use the existing Session/Run machinery. S3 uses the native row locator
   and current Binding with the existing SessionSourceAuthority path.
   SameObservedObject refuses S3's unobservable cross-operation identity.
-  BrowserSourceRequest/BrowserOpenTarget contain only existing safe selections,
-  projections and Root references; Rust generates their schemas and TS. The
-  Open adapter reads the existing Root-summary API separately for presentation.
+  BrowserSourceRequest/BrowserOpenTarget carry safe selections, projections
+  and Root references; Rust generates their schemas and TS. WP12f0 adds
+  optional `BrowserSourceRequest.copy: { limitBytes }` consent, which
+  `validate()` currently refuses for every Root as InvalidRequest (the
+  command returns `storageBrowserInvalidRequest`) before source preparation.
+  `RemoteRootFacts.fileOpen` advertises `direct`, `copy` with `limitBytes`,
+  or `none`: S3 currently reports `direct`, SFTP/FTPS report `none`, Local
+  has no remote facts, and HDFS mounting remains unavailable. Both copy
+  limits reuse the capture policy's 512 MiB D8 cap (已按 owner 授权委托采纳
+  （2026-10-31），WP-P 测量可修正). The Job wire admits `copyingSource` for
+  the future Host pre-submission stage only; Worker state forwarding cannot
+  emit it. `OpenCopyFailureCode` exports the closed `capturedCopy` failure
+  subset from `CaptureFailureCode::ALL`, plus orchestration's `vaultCanceled`;
+  the extensible Job failure `code` keeps the existing operation failure
+  bound of printable ASCII and 96 bytes. No capture or dispatch is connected
+  by f0. The Open adapter reads the Root-summary API separately for presentation.
 - `application/s3_source.rs` defers HTTP-client construction and rebind-time
   acquisition to the Driver's paid prepare. Every S3 prepare also compares the
   current native registry binding/scope, so a delayed registry event cannot

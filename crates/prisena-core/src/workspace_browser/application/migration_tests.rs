@@ -176,6 +176,7 @@ async fn access(
         connection_name: connection.display_name,
         connection_revision: connection.connection_revision,
         transport: TransportSecurity::HttpCleartext.into(),
+        file_open: crate::workspace_root::RemoteRootFileOpen::Direct,
     };
     (directory, authority, lease, facts)
 }

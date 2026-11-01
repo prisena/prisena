@@ -454,6 +454,7 @@ impl ApplicationBrowser {
                     connection_name: connection.display_name.clone(),
                     connection_revision: connection.connection_revision.clone(),
                     transport: crate::workspace_root::RemoteRootTransport::FtpsPinnedCertificate,
+                    file_open: crate::workspace_root::RemoteRootFileOpen::None,
                 },
                 mount.display_name.clone(),
                 display_path(&connection, &mount),

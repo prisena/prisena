@@ -428,6 +428,7 @@ impl ApplicationBrowser {
                         connection_name: connection.display_name,
                         connection_revision: connection.connection_revision,
                         transport: transport.into(),
+                        file_open: crate::workspace_root::RemoteRootFileOpen::Direct,
                     },
                     mount.display_name,
                     format!("s3://{}/{}", scope.bucket, scope.prefix),

@@ -283,6 +283,7 @@ describe("SFTP wire decoding", () => {
   const facts = {
     mountId: "mount.sftp", connectionId: "connection.sftp", connectionName: "Archive",
     connectionRevision: "revision.sftp.1", transport: "sshPinnedHostKey",
+    fileOpen: { kind: "none" },
   } as const;
 
   test("a pinned SSH host key belongs only to a remote directory; the transport names the protocol", () => {

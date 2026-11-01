@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::application_settings::TransportSecurity;
 use crate::remote_discovery::{
@@ -120,6 +120,25 @@ impl From<TransportSecurity> for RemoteRootTransport {
     }
 }
 
+/// How files in a mounted Root can be opened. This is presentation, not
+/// source authority; native acceptance revalidates the selected Root.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum RemoteRootFileOpen {
+    Direct,
+    #[serde(rename_all = "camelCase")]
+    Copy {
+        /// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+        /// Reuses the capture policy's per-copy cap (ADR-0242 item 7).
+        #[schemars(range(
+            min = 1,
+            max = "crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES"
+        ))]
+        limit_bytes: u64,
+    },
+    None,
+}
+
 /// The registry identity one Mounted Root Window was opened from (ADR-0140).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -133,6 +152,7 @@ pub struct RemoteRootFacts {
     #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub connection_revision: String,
     pub transport: RemoteRootTransport,
+    pub file_open: RemoteRootFileOpen,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
@@ -1837,6 +1857,7 @@ mod tests {
                     connection_name: "Test".into(),
                     connection_revision: "revision-test".into(),
                     transport: TransportSecurity::HttpCleartext.into(),
+                    file_open: RemoteRootFileOpen::Direct,
                 },
                 "Test".into(),
                 "s3://bucket/".into(),

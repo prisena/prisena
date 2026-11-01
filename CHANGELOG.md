@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare Open Copy's WebView wire (WP12f0, ADR-0242 item 9): add Root
+  `fileOpen`, optional Browser `copy` consent, Host-only `copyingSource`
+  progress and the kernel-derived `OpenCopyFailureCode` subset with
+  `vaultCanceled`. S3 advertises direct Open; SFTP/FTPS still advertise none,
+  and every request carrying `copy` is refused before source preparation.
+  Capture and dispatch remain deferred to WP12f.
+
 - Fix the Storage Browser scheduling gates before the default switch (PS-A,
   WP-P C1/C6/C4(a)(b), F6/F8 and independent review P1–P3).
   - Commands, revocation and configuration changes notify after state changes;

@@ -53,6 +53,7 @@ describe("Workspace discovery native facade", () => {
         connectionName: "Warehouse",
         connectionRevision: "revision.warehouse.1",
         transport: "httpsSystemTrust",
+        fileOpen: { kind: "direct" },
       },
     } as const;
     const entry = {

@@ -595,6 +595,7 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
         connection_name: connection.display_name,
         connection_revision: connection.connection_revision,
         transport: transport.into(),
+        file_open: prisena_core::workspace_root::RemoteRootFileOpen::Direct,
     };
     let display_path = format!("s3://{}/{}", display_bucket, client.prefix());
     state.bind_remote_workspace(
@@ -655,6 +656,7 @@ async fn open_sftp_mounted_root<R: Runtime>(
                 connection_name: connection.display_name,
                 connection_revision: connection.connection_revision,
                 transport: prisena_core::workspace_root::RemoteRootTransport::SshPinnedHostKey,
+                file_open: prisena_core::workspace_root::RemoteRootFileOpen::None,
             },
             display_name: mounted.display_name,
             display_path,
@@ -765,6 +767,7 @@ async fn open_ftps_mounted_root<R: Runtime>(
                 connection_name: connection.display_name,
                 connection_revision: connection.connection_revision,
                 transport: prisena_core::workspace_root::RemoteRootTransport::FtpsPinnedCertificate,
+                file_open: prisena_core::workspace_root::RemoteRootFileOpen::None,
             },
             display_name: mounted.display_name,
             display_path,

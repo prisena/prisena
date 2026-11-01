@@ -17,6 +17,9 @@
           "pattern": "^[\\s\\S]+$",
           "type": "string"
         },
+        "fileOpen": {
+          "$ref": "#/definitions/RemoteRootFileOpen"
+        },
         "mountId": {
           "pattern": "^[\\s\\S]+$",
           "type": "string"
@@ -29,10 +32,69 @@
         "connectionId",
         "connectionName",
         "connectionRevision",
+        "fileOpen",
         "mountId",
         "transport"
       ],
       "type": "object"
+    },
+    "RemoteRootFileOpen": {
+      "description": "How files in a mounted Root can be opened. This is presentation, not source authority; native acceptance revalidates the selected Root.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "direct"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "copy"
+              ],
+              "type": "string"
+            },
+            "limitBytes": {
+              "description": "D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。 Reuses the capture policy's per-copy cap (ADR-0242 item 7).",
+              "format": "uint64",
+              "maximum": 536870912,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "limitBytes"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "none"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "RemoteRootTransport": {
       "description": "How a mounted Root's connection is protected, for presentation only.",

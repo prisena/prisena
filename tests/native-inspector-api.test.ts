@@ -848,6 +848,7 @@ describe("native inspector data layer on an object-store Root", () => {
     connectionName: "Warehouse",
     connectionRevision: "revision-7",
     transport: "httpsSystemTrust" as const,
+    fileOpen: { kind: "direct" as const },
   };
   const mountedRoot = { kind: "objectStore", rootId: "root-2", displayName: "tables", displayPath: "s3://warehouse/tables/", remote };
   const remoteEntries: WorkspaceEntry[] = [

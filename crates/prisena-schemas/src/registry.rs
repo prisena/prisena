@@ -22,7 +22,7 @@ use prisena_core::host_api::{
     FtpsCertificateConfirmationOutcome, FtpsMountedRootCheckResponse, LocalOpenSourceCancelRequest,
     LocalOpenSourceCancelResponse, LocalOpenSourceRequest, LocalOpenSourceResponse,
     LocalPluginDefaultView, MountedRootCheckResponse, NativeHoverRequest, NativeMenuEventTarget,
-    NewPluginOperationKind, NewPluginOperationSelection, OpenRootDisposition,
+    NewPluginOperationKind, NewPluginOperationSelection, OpenCopyFailureCode, OpenRootDisposition,
     PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceSnapshot,
     PortableSettingsExportResponse, PreferenceMutationRequest, PublishedGenerationDirectoryRequest,
     PublishedGenerationOutputRequest, QueryMenuEvent, QueryMenuStateRequest,
@@ -93,6 +93,8 @@ pub fn roots() -> Vec<Root> {
         Root::input::<RetainedProjectionRequest>(),
         Root::output::<FormatDispatchResponse>(),
         Root::output::<FormatJobEvent>(),
+        // The closed Host Open Copy subset of the extensible Job failure codes.
+        Root::output::<OpenCopyFailureCode>(),
         Root::output::<prisena_core::SelectedHostError>(),
         Root::output::<FormatJobResultEnvelope>(),
         // One chunk of a Query Run's evidence segment (ADR-0181).
