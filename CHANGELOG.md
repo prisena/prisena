@@ -6,6 +6,39 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record WP-P Storage Browser performance and parity evidence before the
+  default switch (`docs/research/storage-browser-performance-20261031.md`):
+  legacy RootSource versus the opt-in adapter for Local (1k/100k/1M) and
+  loopback S3, FSEvents latency under write load, idle CPU/wakeups, large
+  directory reach and order, S3 window-refresh scaling and SFTP/FTPS 1M
+  passes at injected RTT. Test-environment evidence, not native acceptance.
+  - Fix: the first observation of every Local child directory (Expand) no
+    longer pauses on `continuationInvalid`; a CapabilityFinding the core
+    adopts now stops that operation and restarts a fresh Pass under the new
+    epoch instead of refusing its next batch.
+  - Fix: runners wake the application pump only after their message is in
+    the channel. A Driver-side wake could precede the enqueue and leave the
+    handoff to the 100 ms fallback timer (S3 first windows of ~225 ms instead
+    of ~125 ms).
+  - Fix (review F1, card C4(c)): a re-observation of an unchanged file
+    (same kind, identity, size, modification time and ETag, no capability
+    change) keeps its settled recognition. Every calibration used to reset
+    it to Unknown, so the Explorer dropped the format mark and Open until
+    recognition ran again.
+  - D8, from measurement: `background_recognition` 16 → 256 requests per
+    interval (a 50-row window took 3–4 s to recognize) and
+    `background_calibration` 32 → 512 (Local rescans were cut by the class
+    rate and the live view froze after a few changes in a 4,000-entry
+    directory). Only LocalVolume accounts get them above the visible rate
+    (review F5): a remote account is capped at the visible rate in both
+    background classes, and a non-gesture Observe accepts only the visible
+    and expanded interests. The report states that C1, C4 and C6 are P1
+    fixes required before the default switch and that C2 gates it.
+  - D8 values and coordinator recommended defaults are now labelled “adopted
+    under the owner's delegated authorization (2026-10-31), revisable by
+    measurement” (已按 owner 授权委托采纳（2026-10-31），可由测量修正) in the
+    Storage Browser documents and code comments; ADR bodies are unchanged.
+
 - Add one owner run-sheet to Local Acceptance for the six pending Storage
   Browser native smokes (WP3, WP7, WP8, WP9, WP10b, WP11b; #912). Every step
   is tagged Must (native-only) or Extended (with the tests or harness records

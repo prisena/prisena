@@ -215,8 +215,23 @@ for line in sys.stdin:
     fi
     if want behaviors; then driver_run behaviors harness_behaviors; fi
     if want list; then
-        for d in d100k d1m; do
-            for ra in 1 4 8; do driver_run "list-$d-ra$ra" harness_list SB_DIR="/data/$d" SB_READAHEAD="$ra"; done
+        # WP-P: SB_LIST_NETEM_MS adds netem delay (ms, server egress) per pass
+        # set; SB_LIST_DIRS / SB_LIST_READAHEADS narrow the matrix.
+        for netem in ${SB_LIST_NETEM_MS:-0}; do
+            suffix=""
+            if [ "$netem" != 0 ]; then
+                "$DOCKER" exec "$CONTAINER" tc qdisc add dev eth0 root netem delay "${netem}ms"
+                "$DOCKER" exec "$CONTAINER" tc qdisc show dev eth0 > "$RESULTS/netem${netem}.qdisc.txt"
+                suffix="-netem${netem}"
+            fi
+            for d in ${SB_LIST_DIRS:-d100k d1m}; do
+                for ra in ${SB_LIST_READAHEADS:-1 4 8}; do
+                    driver_run "list-$d-ra$ra$suffix" harness_list SB_DIR="/data/$d" SB_READAHEAD="$ra"
+                done
+            done
+            if [ "$netem" != 0 ]; then
+                "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root
+            fi
         done
     fi
     if want evil; then

@@ -43,7 +43,7 @@ use crate::host_api::{
 use std::{future::Future, pin::Pin};
 
 /// Concurrent operations of one FTPS Binding, each one control and one data
-/// connection (D8 proposal pending owner review: the SFTP value; the
+/// connection (D8 value adopted 2026-10-31, revisable by measurement: the SFTP value; the
 /// per-Connection permit and socket allowances bound it further).
 const MAX_OPERATIONS_PER_BINDING: usize = 2;
 
@@ -494,6 +494,7 @@ impl ApplicationBrowser {
             self.runtime.scheduler.clone(),
         )
         .map_err(refusal)?;
+        browser.set_wake(self.wake.clone());
         browser
             .register_owner(document.0.clone())
             .map_err(refusal)?;
@@ -914,6 +915,8 @@ async fn run_ftps_root_check(
         previous_payment: None,
         payment: payment.clone(),
         reaper: reaper.clone(),
+        // The check awaits its own channel; there is no pump to wake.
+        wake: None,
     }
     .spawn();
     let mut end = None;

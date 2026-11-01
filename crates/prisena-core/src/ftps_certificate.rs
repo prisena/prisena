@@ -29,10 +29,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// One actionable observation per Connection, bounded by the registry size
-/// (D8 proposal, pending owner review; the SFTP store's value).
+/// (D8 value adopted 2026-10-31, revisable by measurement; the SFTP store's value).
 pub const MAX_FTPS_CERTIFICATE_OBSERVATIONS: usize = 256;
 /// A later match of the same trusted certificate hints the Windows at most
-/// this often per Connection (D8 proposal, pending owner review).
+/// this often per Connection (D8 value adopted 2026-10-31, revisable by measurement).
 pub const FTPS_MATCH_HINT_INTERVAL_MS: u64 = 60_000;
 const OBSERVATION_ID_PREFIX: &str = "ftps-certificate-observation-";
 

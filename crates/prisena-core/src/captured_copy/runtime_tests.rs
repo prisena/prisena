@@ -62,6 +62,8 @@ fn account(request: &CaptureRequest) -> Account {
         connection: binding.connection.clone(),
         endpoint: binding.endpoint.clone(),
         binding: binding.binding.clone(),
+        // A captured copy reads through a remote Binding (WP-P review F5).
+        local: false,
     }
 }
 

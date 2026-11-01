@@ -3,7 +3,7 @@ use super::*;
 use crate::workspace_browser::policy::{Policy, after};
 use std::sync::{Mutex, OnceLock, Weak};
 
-/// D8 proposal, pending owner review: one native page (the WP5 500-entry
+/// D8 value adopted 2026-10-31 under owner delegation, revisable by measurement: one native page (the WP5 500-entry
 /// baseline), at most the existing three attempts. A second handoff lets End
 /// describe a completed range without another HTTP request.
 pub(super) fn fit_refresh(request: &mut PreparationRequest, page: usize) {
@@ -17,7 +17,7 @@ pub(super) fn fit_refresh(request: &mut PreparationRequest, page: usize) {
 }
 
 pub(crate) fn interval(policy: Policy, interest: BrowserInterest) -> Duration {
-    // D8 proposal, pending owner review. The existing four-acquisitions/minute
+    // D8 value adopted 2026-10-31 under owner delegation, revisable by measurement. The existing four-acquisitions/minute
     // Binding quota rules out the common 5-second visible cadence. Leave room
     // for explicit work: visible 30 s, expanded 60 s, background 120 s. These
     // are quota-derived floors, not a measured latency or freshness SLA.
@@ -162,7 +162,7 @@ impl EndpointHealth {
             state.retry_at = state.retry_at.max(after(now, delay.min(self.maximum)));
         }
         if state.failures >= REQUEST_ATTEMPTS {
-            // D8 proposal, pending owner review: trip after the existing three
+            // D8 value adopted 2026-10-31 under owner delegation, revisable by measurement: trip after the existing three
             // attempts; use the common 5 s calibration baseline, capped at the
             // common 60 s backoff. Equal jitter prevents synchronized probes.
             let ceiling = Duration::from_secs(5)

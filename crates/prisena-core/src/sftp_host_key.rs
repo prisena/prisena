@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 /// One actionable observation per Connection, bounded by the registry size.
 pub const MAX_SFTP_HOST_KEY_OBSERVATIONS: usize = 256;
 /// A later match of the same trusted key hints the Windows at most this
-/// often per Connection (D8 proposal, pending owner review): the trust
+/// often per Connection (D8 value adopted 2026-10-31, revisable by measurement): the trust
 /// panel's "last match" fact stays current without an event per refresh.
 pub const SFTP_MATCH_HINT_INTERVAL_MS: u64 = 60_000;
 const OBSERVATION_ID_PREFIX: &str = "sftp-host-key-observation-";

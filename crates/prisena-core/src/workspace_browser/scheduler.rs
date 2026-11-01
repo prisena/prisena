@@ -13,6 +13,10 @@ pub(crate) struct Account {
     pub connection: String,
     pub endpoint: String,
     pub binding: String,
+    /// A LocalVolume Root: no Binding. Every remote Driver (S3, HDFS, SFTP,
+    /// FTPS) reports a BindingRevision in its SourceTraits, so the raised
+    /// background rates (WP-P) apply to Local accounts only.
+    pub local: bool,
 }
 
 impl Account {
@@ -38,6 +42,7 @@ impl Account {
             connection: binding.map_or_else(|| directory.root.0.clone(), |b| b.connection.clone()),
             endpoint: binding.map_or_else(|| directory.root.0.clone(), |b| b.endpoint.clone()),
             binding: binding.map_or_else(|| directory.root.0.clone(), |b| b.binding.clone()),
+            local: binding.is_none(),
         }
     }
 }
@@ -692,7 +697,7 @@ impl Scheduler {
                 .saturating_sub(self.0.policy.scheduler.foreground_read_reserved.permits)
     }
     fn rate_available(&self, state: &State, account: &Account, class: BrowserInterest) -> bool {
-        let cap = self.fairness(class).requests_per_interval;
+        let cap = self.requests_per_interval(account, class);
         let count = |matches: &dyn Fn(&Rate) -> bool| {
             state
                 .rates
@@ -703,6 +708,29 @@ impl Scheduler {
         count(&|r| r.account.connection == account.connection) < cap
             && count(&|r| r.account.owner == account.owner && r.account.root == account.root) < cap
             && count(&|r| r.account.owner == account.owner && r.account.pass == account.pass) < cap
+    }
+    /// Requests per rate interval for `class` on `account`'s endpoint. The
+    /// two background classes carry the Local rescan and recognition budgets
+    /// (WP-P: 512 and 256 per interval, above the visible-directory rate); a
+    /// remote account never gets more than the visible-directory rate from
+    /// them (WP-P review F5), so the class order holds on every remote
+    /// endpoint whatever class an operation lands in.
+    pub fn requests_per_interval(&self, account: &Account, class: BrowserInterest) -> u32 {
+        let rate = self.fairness(class).requests_per_interval;
+        match class {
+            BrowserInterest::BackgroundCalibration | BrowserInterest::BackgroundRecognition
+                if !account.local =>
+            {
+                rate.min(
+                    self.0
+                        .policy
+                        .scheduler
+                        .visible_directory
+                        .requests_per_interval,
+                )
+            }
+            _ => rate,
+        }
     }
     pub fn fairness(&self, class: BrowserInterest) -> FairnessReservation {
         let p = self.0.policy.scheduler;
@@ -730,7 +758,7 @@ impl Scheduler {
             self.0.policy.scheduler.credential_acquisitions_per_binding,
         )
     }
-    /// SFTP launch (WP10b; D8 proposal pending owner review): one finite
+    /// SFTP launch (WP10b; D8 value adopted 2026-10-31, revisable by measurement): one finite
     /// operation is one SSH login, which the Driver's Authenticate dispatch
     /// debits against the Binding's shared budget; the local vault read at
     /// launch is not a second login. A non-gesture launch leaves
@@ -767,7 +795,7 @@ impl Scheduler {
             super::policy::sftp::FOREGROUND_LOGIN_RESERVE,
         )
     }
-    /// FTPS launch (WP11b; D8 proposal pending owner review), the SFTP rule
+    /// FTPS launch (WP11b; D8 value adopted 2026-10-31, revisable by measurement), the SFTP rule
     /// applied to FTPS: one finite operation is one control connection, TLS
     /// handshake and sign-in, debited as one connection attempt at the
     /// Driver's Authenticate dispatch. A non-gesture launch leaves
@@ -965,7 +993,7 @@ impl Scheduler {
         if Self::paused(&state, account, self.0.policy) {
             return Err(limited(BrowserLimitReason::QuarantineCapacity));
         }
-        let cap = self.fairness(class).requests_per_interval;
+        let cap = self.requests_per_interval(account, class);
         let mut connection = 0u32;
         let mut root = 0u32;
         let mut pass = 0u32;

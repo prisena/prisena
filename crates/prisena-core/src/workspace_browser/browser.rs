@@ -138,6 +138,8 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     pub total_cost: WorkCost,
     recognition_rules: [u8; 32],
     hint_flush_pending: bool,
+    /// The installed pump's wake, notified by each runner after enqueueing.
+    wake: Option<Arc<tokio::sync::Notify>>,
 }
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     pub fn new(
@@ -170,7 +172,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             total_cost: WorkCost::default(),
             recognition_rules: [0; 32],
             hint_flush_pending: false,
+            wake: None,
         })
+    }
+    /// A pump that polls on notification: runners notify it only after their
+    /// message is in the channel, so no handoff waits for a fallback timer.
+    pub fn set_wake(&mut self, wake: Arc<tokio::sync::Notify>) {
+        self.wake = Some(wake);
     }
     pub fn driver(&self) -> &D {
         &self.driver
@@ -333,6 +341,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             connection: "browser-control".into(),
             endpoint: "browser-control".into(),
             binding: "browser-control".into(),
+            local: false,
         };
         let payment = self.scheduler.reserve(
             account,
@@ -430,6 +439,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 .binding
                 .as_ref()
                 .map_or_else(|| registration.root.0.clone(), |b| b.binding.clone()),
+            local: registration.binding.is_none(),
         };
         self.scheduler.reserve(
             account,
@@ -1617,6 +1627,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             if resources_fit && !self.leases[i].released && !self.leases[i].rebound
                             {
                                 let projection = running.projection.clone();
+                                // An adopted finding retires this operation's
+                                // Pass (ADR-0238); its later batches still carry
+                                // the old capability epoch. Restart a fresh Pass
+                                // under the adopted epoch instead of refusing the
+                                // next batch, which paused every first Local
+                                // child observation on ContinuationInvalid.
+                                let finding = matches!(step, DriverStep::Capability(_));
+                                let epoch = self.leases[i].traits.epoch;
                                 match self.commit_step(
                                     i,
                                     running.id,
@@ -1625,7 +1643,18 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                     step,
                                     &mut projection.lock().unwrap_or_else(|p| p.into_inner()),
                                 ) {
-                                    Ok(()) => committed = true,
+                                    Ok(()) => {
+                                        committed = true;
+                                        if finding
+                                            && self.leases[i].traits.epoch != epoch
+                                            && running.purpose != OperationPurpose::Probe
+                                        {
+                                            running.stop(StopReason::Cancelled, &self.authority);
+                                            self.leases[i]
+                                                .deferred
+                                                .get_or_insert((running.purpose, false));
+                                        }
+                                    }
                                     Err(error) => {
                                         let reason = match error.code {
                                             BrowserErrorCode::Revoked => StopReason::Revoked,
@@ -2064,6 +2093,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     previous_payment: pending.previous_payment,
                     payment,
                     reaper: self.reaper.clone(),
+                    wake: self.wake.clone(),
                 }
                 .spawn(),
             );

@@ -487,6 +487,9 @@ async fn wp7_migration_comparison() {
 #[path = "measurements.rs"]
 mod measurements;
 
+/// WP-P performance/parity evidence (ignored; see the module documentation).
+mod wpp;
+
 #[tokio::test]
 async fn b23_b24_inflight_s3_close_and_revoke_do_not_publish_late_rows() {
     for revoke in [false, true] {
@@ -1640,26 +1643,36 @@ async fn review_preparation_permits_are_per_window() {
 /// R5: BackgroundRecognition's requests_per_interval should bound a burst.
 #[tokio::test]
 async fn review_recognition_burst_respects_requests_per_interval() {
+    let browser = service();
+    let policy = browser.runtime.scheduler.policy();
+    let cap = policy
+        .scheduler
+        .background_recognition
+        .requests_per_interval;
+    // One window holds more candidates than the class admits per interval.
+    let items = (cap as usize + 10).min(policy.projection.ui_window.count);
+    assert!(
+        items > cap as usize,
+        "the fixture must exceed the class rate"
+    );
     let directory = fixture();
-    for item in 0..40 {
+    for item in 0..items {
         std::fs::write(
-            directory.path().join(format!("f-{item:02}.parquet")),
+            directory.path().join(format!("f-{item:03}.parquet")),
             b"PAR1PAR1",
         )
         .unwrap();
     }
-    let browser = service();
     let document = local(&browser, directory.path()).await;
-    let window = first_window_rows(&browser, &document, 50, 40)
+    let window = first_window_rows(&browser, &document, items, items)
         .await
         .unwrap();
-    let cap = browser
-        .runtime
-        .scheduler
-        .policy()
-        .scheduler
-        .background_recognition
-        .requests_per_interval;
+    // The scheduler's rate window is fixed and process-wide: it opens at the
+    // first admission after the previous one expired. Wait out whatever
+    // window the setup opened, so the burst's first admission opens a fresh
+    // one and the count is per window (WP-P review F7).
+    let interval = policy.scheduler.rate_interval;
+    tokio::time::sleep(interval).await;
     let started = std::time::Instant::now();
     let mut admitted = 0u32;
     {
@@ -1688,9 +1701,15 @@ async fn review_recognition_burst_respects_requests_per_interval() {
     println!(
         "R5: {admitted} recognitions admitted in {elapsed:?}; BackgroundRecognition requests_per_interval={cap}"
     );
+    // Every window the burst touched admits at most `cap`; a burst shorter
+    // than one interval stays in the window its first admission opened.
+    let windows = u32::try_from(elapsed.as_nanos() / interval.as_nanos())
+        .unwrap_or(u32::MAX)
+        .saturating_add(1);
     assert!(
-        admitted <= cap,
-        "recognition burst exceeded the class rate: {admitted} > {cap} within {elapsed:?}"
+        admitted <= cap.saturating_mul(windows),
+        "recognition burst exceeded the class rate: {admitted} > {cap} per window \
+         ({windows} window(s) in {elapsed:?})"
     );
     tokio::time::sleep(browser.runtime.scheduler.policy().scheduler.rate_interval).await;
     let mut state = browser.state.lock().unwrap();
@@ -1705,6 +1724,150 @@ async fn review_recognition_burst_respects_requests_per_interval() {
         .is_some(),
         "rate interval restores admission"
     );
+}
+
+/// WP-P review F1 / card C4(c), regression: a recognized row of an UNCHANGED
+/// file keeps its recognition through the next periodic calibration. Before
+/// the fix `projection.rs` rebuilt the `BrowserEntry` with `recognition:
+/// Unknown` on Newer evidence; the Explorer offers the format mark and Open
+/// only for `candidates` (`StorageBrowserTree.tsx`), so both disappeared at
+/// every visible calibration (5 s) until recognition ran again. Failed on
+/// `de48fcb6`.
+#[tokio::test]
+async fn wpp_review_calibration_keeps_recognition_of_an_unchanged_row() {
+    let directory = fixture();
+    std::fs::write(directory.path().join("a.parquet"), b"PAR1PAR1").unwrap();
+    let browser = service();
+    let document = local(&browser, directory.path()).await;
+    first_window(&browser, &document).await.unwrap();
+    let selection = first_selection(&browser, &document);
+    let BrowserOpenSelection::CurrentNameBinding { view, .. } = &selection else {
+        unreachable!()
+    };
+    let candidates = BrowserRecognition::Candidates {
+        candidates: vec![BrowserFormatCandidate {
+            format_id: "parquet".into(),
+            callability: BrowserQualificationState::Unknown,
+        }],
+    };
+    // Let the first Pass finish: the change we wait for below must be a
+    // later calibration, not this Pass's own End.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            browser.pump();
+            {
+                let state = browser.state.lock().unwrap();
+                let engine = state.engine.as_ref().unwrap();
+                let settled = with_engine!(engine, core, {
+                    let (_, reconcile, _) = core.view(&document.0, view).unwrap();
+                    core.stats().running == 0
+                        && reconcile.applied.is_some()
+                        && matches!(
+                            reconcile.coverage.traversal,
+                            BrowserTraversal::CompletedTraversal { .. }
+                        )
+                });
+                if settled {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the first Pass completes");
+    let started = std::time::Instant::now();
+    let before = {
+        let mut state = browser.state.lock().unwrap();
+        let engine = state.engine.as_mut().unwrap();
+        let work = with_engine!(engine, core, core.next_recognition(&document.0, view))
+            .unwrap()
+            .unwrap();
+        with_engine!(
+            engine,
+            core,
+            core.commit_recognition(&document.0, &work, candidates.clone())
+        )
+        .unwrap();
+        with_engine!(engine, core, {
+            let (projection, reconcile, _) = core.view(&document.0, view).unwrap();
+            assert_eq!(projection.rows[0].wire.recognition, candidates);
+            reconcile.applied.as_ref().map(|a| a.sequence)
+        })
+    };
+    // Pump (no recognizer is installed, so nothing re-recognizes) until the
+    // periodic calibration has re-observed the same, unchanged entry.
+    let (recognition, modified) = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            browser.pump();
+            {
+                let state = browser.state.lock().unwrap();
+                let engine = state.engine.as_ref().unwrap();
+                let observed = with_engine!(engine, core, {
+                    let (projection, reconcile, _) = core.view(&document.0, view).unwrap();
+                    (reconcile.applied.as_ref().map(|a| a.sequence) != before).then(|| {
+                        (
+                            projection.rows[0].wire.recognition.clone(),
+                            projection.rows[0].wire.modified.clone(),
+                        )
+                    })
+                });
+                if let Some(observed) = observed {
+                    break observed;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("a periodic calibration re-observed the directory");
+    println!(
+        "WPP_REVIEW calibration re-observed the row after {:?}; recognition={recognition:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        recognition, candidates,
+        "the unchanged file (modified {modified:?}) lost its recognition, so its format mark \
+         and Open, at a periodic calibration"
+    );
+}
+
+/// WP-P review F5, regression: a non-gesture Observe, which the WebView may
+/// send, selects no class above visibleDirectory. On `de48fcb6` it could
+/// select BackgroundCalibration (only ForegroundDirect was refused in
+/// `decode_command`), which admits 512 requests per interval for Local
+/// rescans, above visibleDirectory (256) and expandedDirectory (128); remote
+/// LIST/READDIR requests are admitted at the lease's class. Failed on
+/// `de48fcb6`.
+#[test]
+fn wpp_review_webview_selectable_classes_do_not_outrank_visible_rate() {
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let visible = policy.scheduler.visible_directory.requests_per_interval;
+    for interest in [
+        "expandedDirectory",
+        "backgroundCalibration",
+        "backgroundRecognition",
+    ] {
+        let mut payload = observe(1);
+        payload["interest"] = interest.into();
+        let Ok(Command::Observe(request)) = decode_command(BrowserCommandKind::Observe, &payload)
+        else {
+            continue;
+        };
+        let rate = match request.interest {
+            BrowserInterest::ForegroundDirect => policy.scheduler.foreground_direct,
+            BrowserInterest::VisibleDirectory => policy.scheduler.visible_directory,
+            BrowserInterest::ExpandedDirectory => policy.scheduler.expanded_directory,
+            BrowserInterest::BackgroundCalibration => policy.scheduler.background_calibration,
+            BrowserInterest::BackgroundRecognition => policy.scheduler.background_recognition,
+        }
+        .requests_per_interval;
+        assert!(
+            rate <= visible,
+            "a WebView Observe with interest {interest} gets {rate} requests per interval, \
+             above visibleDirectory's {visible}"
+        );
+    }
 }
 
 /// R4: a later preparation timeout must not wedge an installed S3 generation.

@@ -1280,6 +1280,51 @@ fn metadata_growth_rechecks_pinned_bytes_without_losing_focus() {
     assert!(p.by_id(&id).unwrap().pinned);
     assert!(p.by_id(&id).unwrap().wire.etag.is_none());
 }
+/// WP-P review F5: the raised background rates are Local-only. A remote
+/// account (every remote Driver reports a Binding) gets at most the
+/// visible-directory rate from either background class, in the cap and in
+/// actual admission; a Local account keeps each class's own rate.
+#[test]
+fn background_rates_above_visible_apply_to_local_accounts_only() {
+    let p = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let scheduler = Scheduler::new(p, Tick(0));
+    let visible = p.scheduler.visible_directory.requests_per_interval;
+    assert!(
+        p.scheduler.background_calibration.requests_per_interval > visible,
+        "premise: the Local rescan budget is above the visible rate"
+    );
+    let binding = BindingRevision {
+        connection: "c".into(),
+        revision: "r".into(),
+        binding: "b".into(),
+        endpoint: "endpoint".into(),
+        trust_epoch: 1,
+    };
+    let local = Account::directory(&directory(), None, PassId(1));
+    let remote = Account::directory(&directory(), Some(&binding), PassId(2));
+    assert!(local.local && !remote.local);
+    for (class, rate) in [
+        (
+            BrowserInterest::BackgroundCalibration,
+            p.scheduler.background_calibration.requests_per_interval,
+        ),
+        (
+            BrowserInterest::BackgroundRecognition,
+            p.scheduler.background_recognition.requests_per_interval,
+        ),
+    ] {
+        assert_eq!(scheduler.requests_per_interval(&local, class), rate);
+        assert_eq!(
+            scheduler.requests_per_interval(&remote, class),
+            rate.min(visible)
+        );
+        let mut admitted = 0u32;
+        while admitted <= rate && scheduler.admit_rate(&remote, class, false, Tick(0)).is_ok() {
+            admitted += 1;
+        }
+        assert_eq!(admitted, rate.min(visible), "{class:?} on a remote account");
+    }
+}
 #[test]
 fn fairness_selects_aged_background_and_rate_history_is_bounded() {
     let p = Policy::resolve(&fixture_policy()).unwrap();
@@ -5824,6 +5869,48 @@ impl NamespaceOperation for RejectedDeliveryOperation {
         self.inner.finish(r).await
     }
 }
+/// WP-P regression: the application pump polls on notification, with only
+/// a slow fallback timer. Every runner message must wake it after the message
+/// is enqueued, so a first observation completes on wakes alone; before, a
+/// Driver-side notification could precede the enqueue and the handoff then
+/// waited for the timer (S3 first windows of 125 ms or 225 ms).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runner_messages_wake_the_pump_only_after_enqueue() {
+    let driver = fake(false);
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.set_wake(wake.clone());
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    browser.poll().unwrap();
+    let mut wakes = 0;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let (projection, reconcile, _) = browser.view(&owner(1), &view).unwrap();
+            if projection.rows.len() == 3
+                && matches!(
+                    reconcile.coverage.traversal,
+                    BrowserTraversal::CompletedTraversal { .. }
+                )
+            {
+                break;
+            }
+            wake.notified().await;
+            wakes += 1;
+            browser.poll().unwrap();
+        }
+    })
+    .await
+    .expect("every runner handoff wakes the pump after its message is enqueued");
+    assert!(wakes > 0);
+}
+
 async fn pump_review<D: NamespaceDriver + 'static>(b: &mut StorageBrowser<D>, count: usize) {
     for _ in 0..count {
         b.poll().unwrap();

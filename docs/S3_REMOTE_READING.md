@@ -300,7 +300,7 @@ admits one logical LIST, up to the existing three attempts, and at most one
 500-entry native page, independently of UI demand. Visible work has scheduling
 priority while retained queue age gives delayed expanded/background work a
 fair turn. The shared acquisition budget separately limits background to
-three of the proposed four slots per Binding minute and reserves one for
+three of the adopted four slots per Binding minute and reserves one for
 foreground acquisition; mounted gestures consume none. Zero-authentication
 prepare failures refund the original interval. Pre-dispatch refusal retains
 the exact continuation and retry intent. Missing/failed forward Passes restart
@@ -323,9 +323,9 @@ recheck even without a notification. Where automatic probes are forbidden,
 Status retains the recovery action: Prisena cannot automatically know that
 authentication or an unsupported endpoint profile has recovered.
 
-The S3 cadence/circuit numbers are **D8 proposals pending owner review**; their
+The S3 cadence/circuit numbers are D8 values, **adopted under the owner's delegated authorization (2026-10-31), revisable by measurement**; their
 baseline, limits and loopback measurements live in
-[Architecture](ARCHITECTURE.md#s3-d8-proposals-and-test-environment-measurement).
+[Architecture](ARCHITECTURE.md#s3-d8-values-and-test-environment-measurement).
 The native HTTP streaming path rejects/bounds names, collections and response
 growth before application allocations, and separately counts real attempts,
 native batches and UI windows. As qualified by ADR-0238, its metered input is

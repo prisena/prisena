@@ -72,6 +72,18 @@ fn identity_bytes(identity: &Option<NativeObjectIdentity>) -> usize {
         _ => 0,
     }
 }
+/// The same file by every observed fact that would show a content change:
+/// kind, identity, size, modification time (required) and ETag.
+fn unchanged_file(old: &NativeEntry, new: &NativeEntry) -> bool {
+    old.kind == BrowserEntryKind::File
+        && new.kind == BrowserEntryKind::File
+        && new.modified.is_some()
+        && old.modified == new.modified
+        && old.size == new.size
+        && old.etag == new.etag
+        && old.identity == new.identity
+}
+
 pub(crate) fn native_bytes(entry: &NativeEntry) -> usize {
     size_of::<NativeEntry>()
         .saturating_add(entry.key.name.capacity())
@@ -411,6 +423,26 @@ impl Projection {
         };
         let uncertain = entry.kind == BrowserEntryKind::Unknown
             || (entry.identity.is_none() && identity_witness.is_some());
+        // A re-observation of an unchanged file keeps its settled recognition
+        // (WP-P review F1, card C4(c)). A calibration, dirty rescan or watch
+        // rebaseline used to rebuild the row as Unknown, so the Explorer lost
+        // the format mark and Open until recognition ran again. Only files,
+        // only Candidates/NotTarget, and only when every observed fact that
+        // shows a content change is present and equal; a capability change, a
+        // replacement or a transient Unavailable is recognized again.
+        let recognition = index
+            .filter(|_| !changed)
+            .map(|i| &self.rows[i])
+            .filter(|old| unchanged_file(&old.native, &entry))
+            .map(|old| &old.wire.recognition)
+            .filter(|recognition| {
+                matches!(
+                    recognition,
+                    BrowserRecognition::Candidates { .. } | BrowserRecognition::NotTarget
+                )
+            })
+            .cloned()
+            .unwrap_or(BrowserRecognition::Unknown);
         let wire = BrowserEntry {
             display_id: id.clone(),
             projection_anchor: (entry.key.comparator != BrowserComparator::NoGlobalOrder)
@@ -423,7 +455,7 @@ impl Projection {
             size: entry.size,
             modified: entry.modified.clone(),
             etag: entry.etag.clone(),
-            recognition: BrowserRecognition::Unknown,
+            recognition,
         };
         let row = Resident {
             native: entry,

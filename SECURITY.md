@@ -755,8 +755,9 @@ The calibration floors, the one-attempt reserve, the Mounted Root Check's
 20 s, two batch steps and 500 + 1 names, two operations per Binding, the
 256-Connection observation capacity, the 60 s match-hint throttle, the
 certificate display bounds, the 4096-byte password and Mount path, the
-256-component Mount path and the trust epoch range are D8 proposals pending
-owner review. Native interaction, vault and trust acceptance are release
+256-component Mount path and the trust epoch range are D8 values adopted
+under the owner's delegated authorization (2026-10-31), revisable by
+measurement. Native interaction, vault and trust acceptance are release
 gates.
 
 ## SFTP host-key trust and credential boundary (ADR-0240)
@@ -842,7 +843,8 @@ the kernel are not erased on demand; `ssh-key 0.7.0-rc.11` is a prerelease
 (ADR-0237); an operation that acquired its material before the user replaced
 the pin still authenticates against the earlier pin. The 256-Connection
 observation capacity, the 60 s match-hint throttle and the 64 B key-file floor
-are D8 proposals pending owner review. Native interaction, vault and trust
+are D8 values adopted under the owner's delegated authorization (2026-10-31),
+revisable by measurement. Native interaction, vault and trust
 acceptance are release gates.
 
 ## Existing controls
