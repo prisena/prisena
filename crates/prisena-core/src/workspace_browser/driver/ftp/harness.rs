@@ -52,6 +52,8 @@ struct HarnessConfig {
     servers: Vec<ServerEntry>,
     /// The `[::1]` truncation relay, when run.py started one.
     relay_host: Option<String>,
+    /// WP12c's fixed fixture-only mtime mutator (no credential arguments).
+    capture_change_helper: Option<PathBuf>,
 }
 
 struct Context {
@@ -984,4 +986,225 @@ fn harness_helpers_parse_manifests_and_hex() {
     assert_eq!(parsed[0], (b"a.txt".to_vec(), "file".to_string()));
     let comparison = compare(&path, &[(b"a.txt".to_vec(), BrowserEntryKind::File)]);
     assert_eq!(comparison["missing_from_listing"], json!(["su (dir)"]));
+}
+
+/// WP12c exercises the capture seam, not NamespaceDriver or the application.
+/// This module keeps CaptureTransport out of the listing harness's method
+/// resolution (the Driver intentionally implements both separate traits).
+mod capture_cases {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+    use crate::captured_copy::tests_support::{Harness, test_limits};
+    use crate::captured_copy::{
+        CaptureDetail, CaptureFailureCode, CaptureRequest, CaptureTarget, LengthBasis,
+        ObservedField,
+    };
+    use crate::workspace_browser::driver::ftp::retrieve_tests;
+
+    const FIXTURE_BYTES: usize = 1024 * 1024;
+
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    enum Scenario {
+        Ok,
+        Change,
+        Cancel,
+    }
+
+    fn mutate(helper: &Path, action: &str) -> bool {
+        std::process::Command::new("sh")
+            .arg(helper)
+            .arg(action)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    async fn capture_case(
+        context: &Context,
+        server: &ServerEntry,
+        scenario: Scenario,
+        tls12: bool,
+    ) -> Value {
+        let target = Target::new(context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+        let endpoint = target.endpoint();
+        let seed = retrieve_tests::request(&endpoint, test_limits());
+        let name: &[u8] = match scenario {
+            Scenario::Ok => b"ok.bin",
+            Scenario::Change => b"change.bin",
+            Scenario::Cancel => b"cancel.bin",
+        };
+        let request = CaptureRequest::new(
+            seed.id(),
+            seed.protocol(),
+            seed.binding().clone(),
+            "capture-harness".into(),
+            CaptureTarget::new(b"/capture", name).expect("fixture target"),
+            None,
+            *seed.limits(),
+        )
+        .expect("request");
+        let driver = retrieve_tests::transport(
+            endpoint,
+            FtpsTrust::PinnedLeafSha256(context.pin),
+            &request,
+            &context.password,
+            TlsProfile::for_test(tls12, true),
+        );
+        let h = Harness::new(&driver, request);
+        let changed = Arc::new(AtomicBool::new(false));
+        let helper_ok = Arc::new(AtomicBool::new(true));
+        let mut reset = true;
+        if scenario == Scenario::Change {
+            let helper = context
+                .config
+                .capture_change_helper
+                .clone()
+                .expect("capture_change_helper (run up again)");
+            reset = mutate(&helper, "reset");
+            let changed = Arc::clone(&changed);
+            let helper_ok = Arc::clone(&helper_ok);
+            h.progress.on_report(move |progress| {
+                if progress.copied > 0 && !changed.swap(true, Ordering::SeqCst) {
+                    helper_ok.store(mutate(&helper, "change"), Ordering::SeqCst);
+                }
+            });
+        } else if scenario == Scenario::Cancel {
+            let stop = h.control.clone();
+            h.progress.on_report(move |progress| {
+                if progress.copied > 0 {
+                    stop.request_stop(StopReason::Cancelled);
+                }
+            });
+        }
+        let started = Instant::now();
+        let outcome = h.run(&driver).await;
+        if scenario == Scenario::Change {
+            reset &= mutate(
+                context
+                    .config
+                    .capture_change_helper
+                    .as_ref()
+                    .expect("helper"),
+                "reset",
+            );
+        }
+        let released = outcome.settlement.live() == LiveResources::default()
+            && !outcome.settlement.faults.any();
+        let attempts = h.attempts.used();
+        let data_connections = h.authority.data_connections();
+        let acquisitions = driver.credentials.acquisitions.load(Ordering::SeqCst);
+        let mut out = json!({
+            "attempts": attempts, "data_connections": data_connections, "acquisitions": acquisitions,
+            "released": released, "elapsed_ms": started.elapsed().as_secs_f64() * 1e3,
+            "cleanup_calls": outcome.settlement.cost.cleanup_calls,
+            "cleanup_bytes": outcome.settlement.cost.cleanup_bytes,
+            "source_bytes": outcome.settlement.cost.source_bytes,
+            "decoded_bytes": outcome.settlement.cost.decoded_bytes,
+            "fixture_mutated": changed.load(Ordering::SeqCst),
+            "fixture_helper_ok": helper_ok.load(Ordering::SeqCst) && reset,
+        });
+        let expected_basis = if server.name == "pure-ftpd-no-size" {
+            LengthBasis::StreamEnd
+        } else {
+            LengthBasis::Exact
+        };
+        let passed = match outcome.result {
+            Ok(copy) => {
+                let hash_matches = copy.content.sha256() == tls::sha256(&vec![0; FIXTURE_BYTES]);
+                out["terminal"] = json!("completed");
+                out["length"] = json!(copy.content.length());
+                out["length_basis"] = json!(format!("{:?}", copy.witness.basis()));
+                out["sha256_matches_fixture"] = json!(hash_matches);
+                out["checks"] = json!(format!("{:?}", copy.witness.checks()));
+                out["unique_check"] = json!(format!("{:?}", copy.witness.unique()));
+                server.mlsd
+                    && scenario == Scenario::Ok
+                    && hash_matches
+                    && copy.content.length() == FIXTURE_BYTES as u64
+                    && copy.witness.basis() == expected_basis
+            }
+            Err(failure) => {
+                out["terminal"] = json!(failure.code().as_str());
+                if !server.mlsd {
+                    data_connections == 0
+                        && failure.detail()
+                            == CaptureDetail::Transport {
+                                step: "ftps.mlstUnavailable",
+                                code: None,
+                            }
+                } else {
+                    match scenario {
+                        Scenario::Change => {
+                            failure.code() == CaptureFailureCode::SourceChanged
+                                && failure.detail()
+                                    == CaptureDetail::Changed(ObservedField::Modified)
+                        }
+                        Scenario::Cancel => {
+                            failure.code() == CaptureFailureCode::Canceled
+                                && outcome.settlement.cost.cleanup_calls == 3
+                        }
+                        Scenario::Ok => false,
+                    }
+                }
+            }
+        };
+        out["pass"] = json!(
+            passed
+                && released
+                && attempts == 1
+                && acquisitions == 1
+                && data_connections == u32::from(server.mlsd)
+                && (scenario != Scenario::Change
+                    || (changed.load(Ordering::SeqCst)
+                        && helper_ok.load(Ordering::SeqCst)
+                        && reset))
+        );
+        out
+    }
+
+    #[tokio::test]
+    #[ignore = "WP12c container cohort; run harness/run.py capture (exclusive container slot)"]
+    async fn container_capture_matrix() {
+        let Some((context, path)) = load() else {
+            return;
+        };
+        let mut cases = serde_json::Map::new();
+        for server in &context.config.servers {
+            for (label, scenario, tls12) in [
+                ("capture-ok", Scenario::Ok, false),
+                ("capture-ok-tls12", Scenario::Ok, true),
+                ("capture-change", Scenario::Change, false),
+                ("capture-cancel", Scenario::Cancel, false),
+            ] {
+                if !server.mlsd && label != "capture-ok" {
+                    continue;
+                }
+                let label = if !server.mlsd {
+                    "capture-not-qualified"
+                } else if server.name == "pure-ftpd-no-size" && label == "capture-ok" {
+                    "capture-no-size"
+                } else {
+                    label
+                };
+                eprintln!("WP12c: {} {label}", server.name);
+                cases.insert(
+                    format!("{}:{label}", server.name),
+                    capture_case(&context, server, scenario, tls12).await,
+                );
+            }
+        }
+        let passed = !cases.is_empty() && cases.values().all(|case| case["pass"] == true);
+        let report = json!({
+            "evidence_class": "protocol-library proof; no application/native acceptance",
+            "work_package": "WP12c", "pass": passed, "cases": cases,
+        });
+        std::fs::write(path, serde_json::to_vec_pretty(&report).expect("report"))
+            .expect("write report");
+        assert!(
+            passed,
+            "WP12c capture matrix failed; inspect driver-capture.json"
+        );
+    }
 }

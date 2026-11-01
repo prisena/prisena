@@ -87,6 +87,18 @@ SERVERS = [
         "env": {},
         "version_cmd": "proftpd -v 2>&1",
     },
+    {
+        # WP12c fixture variant of the exact pinned Pure-FTPd source.
+        "name": "pure-ftpd-no-size",
+        "image": "pure-ftpd",
+        "explicit": 2126,
+        "passive": [30070, 30079],
+        "mlsd": True,
+        "ports": {21: 2126},
+        "env": {"PASV_MIN": "30070", "PASV_MAX": "30079", "LIST_LIMIT": "2000:5",
+                "CAPTURE_NO_SIZE": "1"},
+        "version_cmd": "pure-ftpd-no-size --help 2>&1 | head -1",
+    },
 ]
 
 
@@ -207,6 +219,7 @@ def up():
         "password_file": str(password_file),
         "small_manifest": str(WORK / "fixtures" / "small.manifest"),
         "skips_manifest": str(WORK / "fixtures" / "skips.manifest"),
+        "capture_change_helper": str(HARNESS / "capture-change.sh"),
         "servers": [
             {key: server[key] for key in (
                 "name", "explicit", "implicit", "plain", "passive", "implicit_passive", "mlsd",
@@ -414,6 +427,26 @@ def driver_matrix(executable):
     log(f"formal Driver matrix done in {report['harness_wall_seconds']:.1f}s (exit {result.returncode})")
 
 
+def driver_capture(executable):
+    """WP12c only; no relay or performance passes, no native claim."""
+    log("running the formal FTPS capture matrix (WP12c)")
+    config = WORK / "config.json"
+    out = WORK / "driver-capture.json"
+    out.unlink(missing_ok=True)
+    result = run(
+        [executable, "--ignored", "--exact",
+         DRIVER_TESTS + "capture_cases::container_capture_matrix", "--nocapture", "--test-threads=1"],
+        check=False, capture=True, timeout=1200, env=harness_env(config, out),
+    )
+    report = json.loads(out.read_text()) if out.exists() else {"error": "no capture report"}
+    report["test_exit"] = result.returncode
+    report["environment"] = environment()
+    report["server_established_connections_after"] = all_server_connections()
+    out.write_text(json.dumps(report, indent=2))
+    if result.returncode or report.get("error"):
+        raise SystemExit("capture matrix failed; see work/driver-capture.json")
+
+
 DRIVER_PERF_CASES = [
     # (server, path, repetitions)
     ("pure-ftpd-raised", "/n100k", 3),
@@ -487,6 +520,7 @@ def source_hashes():
     paths += sorted(path for path in HARNESS.rglob("*") if path.is_file() and "__pycache__" not in path.parts)
     paths += [REPOSITORY / "Cargo.lock", REPOSITORY / "crates" / "prisena-core" / "Cargo.toml"]
     paths += sorted(DRIVER_SOURCES.rglob("*.rs"))
+    paths += sorted((REPOSITORY / "crates" / "prisena-core" / "src" / "captured_copy").glob("*.rs"))
     return {
         str(path.relative_to(REPOSITORY)): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in paths
@@ -514,7 +548,7 @@ def down(remove_images=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["up", "matrix", "perf", "driver", "down", "all"])
+    parser.add_argument("command", choices=["up", "matrix", "perf", "driver", "capture", "down", "all"])
     parser.add_argument("--remove-images", action="store_true")
     parser.add_argument("--driver", choices=["formal", "prototype", "both"], default="formal",
                         help="routes `all` runs (default: the formal prisena-core Driver)")
@@ -529,7 +563,10 @@ def main():
     elif args.command == "driver":
         executable = build_driver_harness()
         driver_matrix(executable)
+        driver_capture(executable)
         driver_perf(executable)
+    elif args.command == "capture":
+        driver_capture(build_driver_harness())
     elif args.command == "down":
         down(args.remove_images)
     else:
@@ -544,10 +581,11 @@ def main():
                 perf()
             if executable:
                 driver_matrix(executable)
+                driver_capture(executable)
                 driver_perf(executable)
         finally:
             combined["cleanup"] = down(args.remove_images)
-        for name in ("matrix", "perf", "driver-matrix", "driver-perf"):
+        for name in ("matrix", "perf", "driver-matrix", "driver-capture", "driver-perf"):
             path = WORK / f"{name}.json"
             if path.exists():
                 combined[name.replace("-", "_")] = json.loads(path.read_text())

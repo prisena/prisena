@@ -39,6 +39,7 @@ mod mlsd;
 mod network;
 mod operation;
 mod reply;
+mod retrieve;
 mod stop;
 mod tls;
 mod transfer;
@@ -47,6 +48,8 @@ mod transfer;
 mod fake_server;
 #[cfg(test)]
 mod harness;
+#[cfg(test)]
+mod retrieve_tests;
 #[cfg(test)]
 mod test_pki;
 #[cfg(test)]

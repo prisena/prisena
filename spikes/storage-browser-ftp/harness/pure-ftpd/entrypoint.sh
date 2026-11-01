@@ -3,7 +3,9 @@
 # limit (default 2000:5) whose MLSD truncation the harness observes.
 set -eu
 printf 'spike:%s\n' "$(cat /run/secrets/ftp_pass)" | chpasswd -c sha512 >/dev/null
-exec pure-ftpd \
+server=pure-ftpd
+if [ "${CAPTURE_NO_SIZE:-0}" = 1 ]; then server=pure-ftpd-no-size; fi
+exec "$server" \
   -l unix -A -E -H \
   -Y 3 -2 /tls/server.pem,/tls/server.key \
   -p "${PASV_MIN}:${PASV_MAX}" -P 127.0.0.2 \

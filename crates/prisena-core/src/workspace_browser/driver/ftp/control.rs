@@ -76,6 +76,7 @@ pub(crate) struct Feat {
     pub implemented: bool,
     /// FEAT advertised MLST, which implies MLSD (RFC 3659 §7.8).
     pub mlst: bool,
+    pub size: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -110,6 +111,8 @@ pub(crate) struct ControlSession {
     /// Bytes later reads may still take: the Slice's remaining source bytes
     /// while the operation runs, then the cleanup allowance.
     read_budget: u64,
+    /// Commands after establishment, with no command arguments retained.
+    commands: u64,
 }
 
 fn check_argument(bytes: &[u8]) -> bool {
@@ -333,6 +336,7 @@ impl ControlSession {
             cleanup: false,
             handshake_limit: read_budget,
             read_budget: budget,
+            commands: 0,
         };
         let Some(credentials) = credentials else {
             // Unreachable: an unpinned verifier accepts no control certificate.
@@ -344,6 +348,7 @@ impl ControlSession {
         let result = session.login(credentials, guard, record).await;
         record.source_bytes += session.take_source_bytes();
         session.reported_bytes = session.network.received();
+        session.commands = 0;
         result.map(|()| session)
     }
 
@@ -430,6 +435,10 @@ impl ControlSession {
         self.peer
     }
 
+    pub(super) fn commands(&self) -> u64 {
+        self.commands
+    }
+
     /// The data handshake: same configuration (session cache) and name as
     /// the control connection, so the server can require resumption.
     pub(crate) fn data_handshake(&self, tcp: TcpStream) -> (Connect<MeteredTcp>, Network) {
@@ -452,6 +461,8 @@ impl ControlSession {
                 FtpDetail::InvalidLocator,
             ));
         }
+        guard.check(step)?;
+        self.commands += 1;
         write_line(&mut self.io, line, &self.limits, guard, step).await
     }
 
@@ -507,12 +518,18 @@ impl ControlSession {
                     let line = line.trim_ascii_start();
                     line.len() >= 4 && line[..4].eq_ignore_ascii_case(b"MLST")
                 }),
+                size: reply
+                    .text
+                    .split(|byte| *byte == b'\n')
+                    .skip(1)
+                    .any(|line| line.trim_ascii().eq_ignore_ascii_case(b"SIZE")),
             }
         } else {
             // RFC 2389: refusing FEAT does not prove an extension is absent.
             Feat {
                 implemented: false,
                 mlst: false,
+                size: false,
             }
         };
         self.facts.feat = Some(feat);
@@ -528,6 +545,36 @@ impl ControlSession {
         line.extend_from_slice(b"MLST ");
         line.extend_from_slice(path);
         self.command(&line, guard, FtpStep::Mlst).await
+    }
+
+    pub(crate) async fn binary_type(&mut self, guard: &Guard<'_>) -> Result<Reply, FtpError> {
+        self.command(b"TYPE I", guard, FtpStep::Type).await
+    }
+
+    pub(crate) async fn size(&mut self, path: &[u8], guard: &Guard<'_>) -> Result<Reply, FtpError> {
+        let mut line = Vec::with_capacity(5 + path.len());
+        line.extend_from_slice(b"SIZE ");
+        line.extend_from_slice(path);
+        self.command(&line, guard, FtpStep::Size).await
+    }
+
+    /// A captured copy requires actual resumption and the authenticated
+    /// control leaf (rustls retains its certificate on a resumed session).
+    /// Both connections use the same per-operation LeafVerifier and cache.
+    pub(super) fn resumed_data(&self, data: &TlsStream<MeteredTcp>) -> bool {
+        let control = self
+            .io
+            .get_ref()
+            .1
+            .peer_certificates()
+            .and_then(|certs| certs.first());
+        let connection = data.get_ref().1;
+        connection.handshake_kind() == Some(rustls::HandshakeKind::Resumed)
+            && control.is_some()
+            && control
+                == connection
+                    .peer_certificates()
+                    .and_then(|certs| certs.first())
     }
 
     /// EPSV first; PASV only when EPSV is not implemented and the peer is

@@ -173,13 +173,13 @@ impl Drop for ReleaseOnExit {
 /// A host-name resolution on a blocking task this operation owns. The system
 /// resolver cannot be cancelled, so the task is joined, or it takes over the
 /// connection permit at settlement and releases it itself as it exits.
-struct Resolver {
-    task: JoinHandle<Resolution>,
+pub(super) struct Resolver {
+    pub(super) task: JoinHandle<Resolution>,
     holder: Arc<Mutex<PermitHolder>>,
 }
 
 impl Resolver {
-    fn spawn(resolve: ResolveFn, host: String, port: u16) -> Self {
+    pub(super) fn spawn(resolve: ResolveFn, host: String, port: u16) -> Self {
         let holder = Arc::new(Mutex::new(PermitHolder::Operation));
         let release = ReleaseOnExit(Arc::clone(&holder));
         let task = tokio::task::spawn_blocking(move || {
@@ -210,7 +210,7 @@ impl Resolver {
 /// reach zero on their own: the resolver releases the permit it took over as
 /// its closure ends, then its task finishes. Dropping this owner early
 /// releases nothing sooner; the running resolver keeps paying the permit.
-struct ResolverQuarantine(Resolver);
+pub(super) struct ResolverQuarantine(pub(super) Resolver);
 
 impl RetainedOwnership for ResolverQuarantine {
     fn live_resources(&self) -> LiveResources {

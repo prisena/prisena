@@ -76,7 +76,7 @@ control state counts as known; otherwise the connection is retired.
   1.3.9c. The recorded run is
   [`results/20261029-macos-arm64.json`](results/20261029-macos-arm64.json).
 - `./run.sh` (formal Driver): the same cohort driven through prisena-core's
-  `NamespaceDriver`/`NamespaceOperation` with a registry-backed test
+`NamespaceDriver`/`NamespaceOperation` with a registry-backed test
   authority. The recorded run is
   [`results/20261029-formal-driver-macos-arm64.json`](results/20261029-formal-driver-macos-arm64.json);
   the Driver's own unit tests and scripted fake server live beside it in
@@ -122,6 +122,86 @@ client implementation (source reading), server negotiation (what the
 containers did) and prototype measurement. A passing container run is
 protocol-library evidence for this finite cohort only; it is not native
 application acceptance.
+
+## Captured-copy transport (WP12c; container evidence pending)
+
+`FtpDriver<C>` now also implements `captured_copy::CaptureTransport` in
+`driver/ftp/retrieve.rs`, a separate Host operation under
+[ADR-0242](../../docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md).
+WP12f can construct the existing Driver with the original Binding's
+credential source and confirmed leaf pin, then call the capture kernel.
+The caller holds its Binding operation permit and capture reservations
+through settlement and quarantine; the transport takes no Browser permit.
+There is no application Open wiring in WP12c.
+
+The transport shares the control connection, per-operation LeafVerifier,
+session cache, metered sockets, bounded MLST time/decimal parsers and
+ABOR/NOOP/QUIT settlement with browsing. It sends TYPE I, observes MLST
+and SIZE when offered, admits the sink before EPSV, then sends one RETR
+from zero. It requires actual data-session resumption and the control
+leaf, an authenticated TLS end before the final 226/250, and matching
+final MLST/SIZE facts. MLST's approximate size is compared independently
+of exact SIZE; the entire bounded unique fact is hashed for comparison,
+including empty values and values above the listing identity ceiling.
+Every sink write is awaited once, to completion.
+
+`harness/run.py capture` runs the ignored formal-Driver test
+`workspace_browser::driver::ftp::harness::capture_cases::container_capture_matrix`.
+These new scenarios have **not been run in WP12c's sandbox**:
+
+| Scenario | Servers | Assertion / acceptance ID |
+| --- | --- | --- |
+| `capture-ok`, `capture-ok-tls12` | Pure-FTPd, Pure-FTPd raised, ProFTPD | One attempt/acquisition and one resumed, pinned data channel; TYPE I, exact SIZE, authenticated end, equal before/after facts, SHA-256 equals the 1 MiB zero fixture; B-R2 |
+| `capture-change` | The same servers, plus the no-SIZE variant | After the first accepted write a fixed helper changes only `change.bin`'s mtime; final observation fails as `sourceChangedDuringCapture`; B-R3 |
+| `capture-cancel` | The same servers, plus the no-SIZE variant | Stop after the first accepted bytes; close data, ABOR, NOOP sentinel, QUIT or retirement; one attempt, paid cleanup, no delivered copy; B-R13 |
+| `capture-no-size` | Pure-FTPd no-SIZE fixture variant | FEAT omits SIZE, the command is disabled, MLST still supplies size/modify, and the length basis is `StreamEnd`; B-R30 |
+| `capture-not-qualified` | vsftpd | No MLST/MLSD profile; refused before a data connection, never promoted by RETR; B-R2 boundary |
+
+The no-SIZE server is a **test-only variant**, built after the ordinary
+Pure-FTPd binary from the same SHA-512-checked 1.0.54 archive: two checked
+source substitutions remove the SIZE feature and replace its dispatcher
+with 502. The normal cohort binary is unchanged. The extra listener uses
+loopback port 2126 and passive ports 30070–30079. It is not evidence that
+an unmodified Pure-FTPd lacks SIZE.
+
+`seed.sh` creates `/capture/{ok,change,cancel}.bin` (1 MiB of zeros each).
+FTP servers keep the fixture volume read-only. `capture-change.sh` uses a
+network-disabled helper container against that volume, changes only the
+fixed change fixture's mtime, and resets it between cases; it never
+receives a password, pin or copy location. The transfer is still between
+the real server and the formal capture transport. Reports contain only
+counts, statuses, checks and hash equality, with no unique value or secret.
+
+Capture reuses the measured Driver read buffer (64 KiB in this profile),
+refusing `max_write_bytes` below it before credential acquisition; it does
+not adopt the research note's proposed 256 KiB buffer. The one new
+encrypted-input bound is **D8: 已按 owner 授权委托采纳（2026-10-31），WP-P
+测量可修正**: after the data handshake, at most twice the admitted body
+limit plus the capture's existing handshake allowance may be received.
+Excess TLS overhead fails. One application look-ahead byte detects growth
+at exact SIZE or at the stream cap and is never accepted by the sink.
+
+The fake-server unit tests additionally cover missing close_notify,
+426/451 after EOF, excess/short data, cap and missing-fact refusals,
+MLST/unique/SIZE changes, data-certificate substitution and full-handshake
+refusal, CR/LF/IAC paths, attempt refusal, stops and a quarantined resolver
+(B-R3, B-R6, B-R7, B-R10, B-R11, B-R13, B-R17, B-R18, B-R30).
+
+Run only in the coordinator's exclusive container slot, from this directory:
+
+```sh
+./run.sh --driver formal --record results/<wp12c-run>.json
+# Capture alone on a fresh cohort; down must also run if capture fails:
+python3 -I harness/run.py up
+python3 -I harness/run.py capture
+python3 -I harness/run.py down
+```
+
+`./run.sh` includes the capture matrix and tears down in `finally`.
+The standalone matrix writes `work/driver-capture.json`; the combined
+`--record` includes it under `driver_capture`. These are protocol-library
+checks only; copy-store, Host lifecycle and owner native acceptance stay
+with WP12a/WP12f/WP12h.
 
 ## Container harness
 
@@ -173,10 +253,10 @@ Pure-FTPd tarball).
 
 ```sh
 ./check.sh                       # offline: fmt, tests and Clippy, both feature modes
-./run.sh                         # up, formal Driver matrix + perf, down
+./run.sh                         # up, formal Driver + capture matrices + perf, down
 ./run.sh --driver prototype     # the WP11a-0 routes, as recorded on 2026-10-29
 ./run.sh --remove-images --record results/<name>.json
-python3 -I harness/run.py up     # or step by step: up, driver | matrix, perf, down
+python3 -I harness/run.py up     # or step by step: up, driver | capture | matrix, perf, down
 python3 -I harness/run.py down --remove-images
 ```
 

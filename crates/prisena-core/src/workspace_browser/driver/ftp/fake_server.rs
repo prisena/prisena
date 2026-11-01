@@ -36,6 +36,13 @@ pub(crate) struct Script {
     pub feat_reply: Vec<u8>,
     /// The whole reply to `MLST <path>` (the Mounted Root Check's probe).
     pub mlst_reply: Vec<u8>,
+    /// Capture-only replies; later MLST/SIZE observations can change.
+    pub mlst_after: Option<Vec<u8>>,
+    pub type_reply: &'static [u8],
+    pub size_reply: Vec<u8>,
+    pub size_after: Option<Vec<u8>>,
+    /// RETR body; unlike MLSD these bytes have no line framing.
+    pub body: Vec<u8>,
     /// Replaces the MLSD preliminary reply; no data connection is used.
     pub mlsd_refusal: Option<&'static [u8]>,
     pub epsv: bool,
@@ -69,6 +76,11 @@ impl Default for Script {
                 .to_vec(),
             mlst_reply: b"250-Listing /data\r\n type=dir;perm=el;modify=20261029101112; /data\r\n250 End\r\n"
                 .to_vec(),
+            mlst_after: None,
+            type_reply: b"200 TYPE I ok\r\n",
+            size_reply: b"213 3\r\n".to_vec(),
+            size_after: None,
+            body: b"abc".to_vec(),
             mlsd_refusal: None,
             epsv: true,
             pasv_ip: Ipv4Addr::new(127, 0, 0, 2),
@@ -352,6 +364,8 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
     let mut data_listener: Option<TcpListener> = None;
     let (done_tx, mut done_rx) = mpsc::channel::<()>(1);
     let mut transfer: Option<tokio::task::JoinHandle<()>> = None;
+    let mut mlst_count = 0;
+    let mut size_count = 0;
     let mut line = String::new();
     loop {
         // `read_line` keeps partial input in `line` if the other branch wins.
@@ -385,7 +399,25 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
             "USER" => out.write_all(b"331 password please\r\n").await?,
             "PASS" => out.write_all(script.pass_reply).await?,
             "FEAT" => out.write_all(&script.feat_reply).await?,
-            "MLST" => out.write_all(&script.mlst_reply).await?,
+            "MLST" => {
+                let reply = if mlst_count > 0 {
+                    script.mlst_after.as_ref().unwrap_or(&script.mlst_reply)
+                } else {
+                    &script.mlst_reply
+                };
+                mlst_count += 1;
+                out.write_all(reply).await?;
+            }
+            "TYPE" => out.write_all(script.type_reply).await?,
+            "SIZE" => {
+                let reply = if size_count > 0 {
+                    script.size_after.as_ref().unwrap_or(&script.size_reply)
+                } else {
+                    &script.size_reply
+                };
+                size_count += 1;
+                out.write_all(reply).await?;
+            }
             "NOOP" => out.write_all(b"200 NOOP ok\r\n").await?,
             "QUIT" => {
                 out.write_all(b"221 bye\r\n").await?;
@@ -416,7 +448,7 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 );
                 out.write_all(reply.as_bytes()).await?;
             }
-            "MLSD" | "LIST" => {
+            "MLSD" | "LIST" | "RETR" => {
                 if let Some(refusal) = script.mlsd_refusal {
                     data_listener = None;
                     out.write_all(refusal).await?;
@@ -456,12 +488,13 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 let log = Arc::clone(&log);
                 transfer = Some(tokio::spawn(async move {
                     let mut data_tls = data_tls;
-                    let chunk = if script.slow {
-                        1024
+                    let body = if verb == "RETR" {
+                        &script.body
                     } else {
-                        script.listing.len().max(1)
+                        &script.listing
                     };
-                    for piece in script.listing.chunks(chunk) {
+                    let chunk = if script.slow { 1024 } else { body.len().max(1) };
+                    for piece in body.chunks(chunk) {
                         let written = async {
                             data_tls.write_all(piece).await?;
                             data_tls.flush().await
@@ -478,10 +511,12 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
                     match script.data_end {
                         DataEndMode::CloseNotify => {
                             let _ = data_tls.shutdown().await;
+                            record(&log, "<data close_notify>", &script);
                         }
                         DataEndMode::FinWithoutCloseNotify => {
                             let (mut tcp, _) = data_tls.into_inner();
                             let _ = tcp.shutdown().await;
+                            record(&log, "<data FIN>", &script);
                         }
                     }
                     let _ = done_tx.send(()).await;

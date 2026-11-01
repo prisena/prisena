@@ -28,6 +28,8 @@ pub(crate) enum FtpStep {
     Feat,
     /// The Mounted Root Check's MLST probe of the Mount path (WP11b).
     Mlst,
+    Type,
+    Size,
     Epsv,
     Pasv,
     DataConnect,

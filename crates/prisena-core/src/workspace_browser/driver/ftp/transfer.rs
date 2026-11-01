@@ -98,6 +98,14 @@ pub(crate) struct ListingCommand<'a> {
     pub incarnation: HandleIncarnation,
 }
 
+/// The command carried by a protected data connection, with no namespace
+/// identity or listing parser attached (MLSD for browsing, RETR for capture).
+pub(super) struct DataCommand<'a> {
+    pub verb: &'a [u8],
+    pub path: &'a [u8],
+    pub passive: PassivePolicy,
+}
+
 /// Opens the passive connection, sends `<verb> <path>` and waits for both
 /// the preliminary reply and the data TLS handshake. A failure reports the
 /// control phase it leaves behind.
@@ -109,11 +117,47 @@ pub(crate) async fn open_listing(
     facts: &mut TransferFacts,
     data_network: &mut Option<Network>,
 ) -> Result<ListingTransfer, (FtpError, ControlPhase)> {
-    let ListingCommand {
+    let data = open_data(
+        control,
+        DataCommand {
+            verb: command.verb,
+            path: command.path,
+            passive: command.passive,
+        },
+        limits,
+        guard,
+        facts,
+        data_network,
+    )
+    .await?;
+    Ok(ListingTransfer {
+        network: data.get_ref().0.network.clone(),
+        data: Some(data),
+        splitter: LineSplitter::new(limits),
+        incarnation: command.incarnation,
+        carry: None,
+        read_ahead_reported: false,
+        counters: ParseCounters::default(),
+        facts: *facts,
+    })
+}
+
+/// Shared protected data connection for MLSD and captured RETR. This does
+/// not read application bytes or allocate a listing buffer. The caller
+/// admits its data connection before entering and owns its network meter
+/// even when the handshake fails.
+pub(super) async fn open_data(
+    control: &mut ControlSession,
+    command: DataCommand<'_>,
+    limits: &FtpProtocolLimits,
+    guard: &Guard<'_>,
+    facts: &mut TransferFacts,
+    data_network: &mut Option<Network>,
+) -> Result<TlsStream<MeteredTcp>, (FtpError, ControlPhase)> {
+    let DataCommand {
         verb,
         path,
         passive: policy,
-        incarnation,
     } = command;
     let control_phase = |error: &FtpError, otherwise: ControlPhase| {
         if error.is_stop() {
@@ -210,16 +254,7 @@ pub(crate) async fn open_listing(
         )
     })?;
     facts.data_tls = Some(TlsFacts::of(data.get_ref().1));
-    Ok(ListingTransfer {
-        network: data.get_ref().0.network.clone(),
-        data: Some(data),
-        splitter: LineSplitter::new(limits),
-        incarnation,
-        carry: None,
-        read_ahead_reported: false,
-        counters: ParseCounters::default(),
-        facts: *facts,
-    })
+    Ok(data)
 }
 
 impl ListingTransfer {
