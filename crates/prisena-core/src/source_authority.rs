@@ -1173,7 +1173,7 @@ mod tests {
                 // it, and one closed meanwhile fails and is skipped.
                 let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(*descriptor) };
                 rustix::fs::fstat(borrowed).is_ok_and(|stat| {
-                    stat.st_dev as u64 == identity.dev() && stat.st_ino as u64 == identity.ino()
+                    stat.st_dev as u64 == identity.dev() && stat.st_ino == identity.ino()
                 })
             })
             .count()
