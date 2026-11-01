@@ -56,6 +56,7 @@ impl FormatWorkerAdapter for ScopeObserver {
 }
 
 struct Scene {
+    _recognition: Box<dyn Send + Sync>,
     app: tauri::App<MockRuntime>,
     window: WebviewWindow<MockRuntime>,
     host: SelectedHostState,
@@ -180,7 +181,9 @@ impl Scene {
             "workerGroupId":provider,"operationKey":"lifecycle.open","openRequestId":"command-copy-open","selection":selection,
             "copy":{"limitBytes":limit_bytes}
         })).unwrap();
+        let recognition = host_test_support::recognition_headroom(&owner, &request.selection);
         Self {
+            _recognition: recognition,
             app,
             window,
             host,

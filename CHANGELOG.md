@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Correct the Open Copy command fixture's remote-source state: borrowing the
+  Local metadata driver no longer also prepays Local Open descriptors. Command
+  tests retain the existing recognition share and assert the remote preparation
+  quote, preserving the Root's FD ceiling with a live native watcher.
+
 - Close the remaining Host Open Copy races (WP12f review R-1–R-7): reserve
   release capacity before capture, register delivery before publication, and
   drain releases independently per Worker epoch. Remounted pending Opens

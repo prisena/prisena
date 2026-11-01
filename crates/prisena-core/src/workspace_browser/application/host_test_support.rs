@@ -17,6 +17,63 @@ const BODY: &[u8] = b"copy123";
 
 #[derive(Clone)]
 pub struct CopyFixture(Arc<FixtureState>);
+
+/// Keep the real Local file-recognition share live beside the fixture's
+/// enumeration and capture. The transport is remote, so its Open preparation
+/// must not also prepay a Local candidate's transient descriptors.
+pub fn recognition_headroom(
+    owner: &Arc<crate::Workbench>,
+    selection: &BrowserOpenSelection,
+) -> Box<dyn Send + Sync> {
+    let browser = owner.existing_storage_browser().unwrap();
+    let document = browser.document();
+    let account = {
+        let state = browser.state.lock().unwrap();
+        let Engine::Local(core) = state.engine.as_ref().unwrap() else {
+            panic!("fixture metadata is Local");
+        };
+        let BrowserOpenSelection::CurrentNameBinding { view, display_id } = selection else {
+            panic!("fixture name binding");
+        };
+        let entry = core.entry_witness(&document.0, view, display_id).unwrap();
+        Account::observation(&entry.directory, None)
+    };
+    let policy = browser.runtime.scheduler.policy();
+    let id = OperationId(next_id().unwrap());
+    browser
+        .runtime
+        .scheduler
+        .enqueue(
+            id,
+            account,
+            BrowserInterest::BackgroundRecognition,
+            LiveResources {
+                bytes: policy.probes.per_operation.bytes as u64,
+                tasks: 1,
+                permits: 1,
+                file_descriptors: crate::workspace_browser::policy::local::RECOGNITION_FDS,
+                ..Default::default()
+            },
+            browser.runtime.clock.now(),
+        )
+        .unwrap();
+    let (_, payment) = browser
+        .runtime
+        .scheduler
+        .next_for(browser.runtime.clock.now(), |candidate| candidate == id)
+        .unwrap()
+        .expect("fixture recognition share");
+    let prepared = browser.prepare_open(&document, selection).unwrap();
+    assert!(prepared.is_captured_copy());
+    let preparation = prepared.capture_preparation().resources();
+    assert_eq!(
+        preparation.file_descriptors, 0,
+        "remote copy must not reserve Local Open descriptors"
+    );
+    assert_eq!(preparation.tasks, 1);
+    Box::new(payment)
+}
+
 struct FixtureState {
     binding: BindingRevision,
     mount_path: Vec<u8>,
@@ -200,6 +257,11 @@ pub async fn install(
     };
     {
         let mut state = browser.state.lock().map_err(|_| error())?;
+        // The Local driver still owns its metadata RootHandle. The source
+        // being opened is remote, as in the real SFTP/FTPS installers: keeping
+        // this handle here would also reserve Local Open's eight transient FDs
+        // beside the capture envelope on the same Root.
+        state.local_handle = None;
         state.binding = Some(fixture.0.binding.clone());
         state.remote_root = Some(fixture.0.mount_path.clone());
         state.copy_fixture = Some(fixture.clone());
