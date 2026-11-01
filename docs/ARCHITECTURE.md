@@ -36,9 +36,17 @@ below retain their original uncompiled/metadata-only status as history.
 The internal Host acquisition composition now retains original
 Connection/Binding/Revision and native vault-read holds through the actual
 blocking read, with a fixed-capacity supervisor and aggregate-paid controller.
-It is unconnected to application actions. Exact TaskCell/runtime/panic/native
-qualification, bounded DNS/Root composition and native credential acceptance
-remain required; the opaque process qualification has no caller constructor.
+It is unconnected to application actions. The Host-only
+`DriverTaskQualification::selected(&HdfsHostRuntime)` constructor binds build
+pins and measured Layouts to the actual ID of a closed, callback-free Host
+runtime. It rejects external runtimes; bounded DNS/Root composition, native
+credential acceptance and coherent native cohort evidence remain separate.
+D-H7 KDC selection tries configured numeric endpoints in order only after a
+connect failure, connect timeout or EOF before any reply byte. The first reply
+byte freezes the KDC for the operation; all physical attempts share its original
+deadline and 73-exchange allowance. A published Check's
+`answered_kdc_endpoint_ordinal()` is the one-based configured KDC ordinal, never
+an endpoint dump or credential authority.
 See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
 
 `prisena-hdfs-nn` is the internal pure Rust native NameNode Check/directory

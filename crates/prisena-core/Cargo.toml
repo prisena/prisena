@@ -10,6 +10,9 @@ rust-version = "1.91"
 # Test/benchmark counters only; no dependency or production default changes.
 storage-browser-measurements = ["prisena-format-plugin-host/storage-browser-measurements"]
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(tokio_unstable)', 'cfg(tokio_taskdump)'] }
+
 [dependencies]
 prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
 # The host owns Windows, Workspaces, Settings/Connection authority and Worker

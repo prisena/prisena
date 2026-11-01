@@ -1,7 +1,7 @@
 //! Bounded native Check controller with actual aggregate-only Rust-storage
-//! funding and a fixed32-slot mailbox. Full Tokio TaskCell/future/runtime and
-//! sole-join qualification is still gated: no RunGrant constructor or app
-//! activation exists. No per-Check producer is detached.
+//! funding and a fixed32-slot mailbox. The process owner binds the finite D-H2
+//! qualification to actual spawn and sole join; application entry is separate.
+//! No per-Check producer is detached.
 use super::{
     AuthorityControl, ControlArc, HdfsAccessFailure, HdfsCancelHandle, HdfsCheckOperation,
     HdfsCheckResult, HdfsDrainReport, ledger,
@@ -9,6 +9,7 @@ use super::{
 use crate::Workbench;
 use crate::connection_registry::ConnectionAuthority;
 use std::future::{Future, poll_fn};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -52,9 +53,8 @@ pub struct PersistentDriverOwnership<P> {
     _permit: ControlArc<P>,
 }
 
-/// Separate source qualification gate. Controller payment alone cannot create
-/// this token or activate a new native Tokio driver task. No constructor exists
-/// in the current candidate because that TaskCell/sole-join quote is unfinished.
+/// Only the qualified process-owned driver can create this run token. Paying
+/// controller storage alone still grants no task spawn or application entry.
 pub struct PersistentDriverRunGrant {
     _private: (),
 }
@@ -260,6 +260,18 @@ fn sender_alias_payment<P: PersistentDriverLease>() -> Result<SenderAliasPayment
 }
 
 type CheckFuture = Pin<Box<dyn Future<Output = Produced> + Send + 'static>>;
+/// Poll the original future in place. A panic is terminal for that future;
+/// discard its opaque payload and drop it before the owner begins drain.
+pub(super) async fn caught<F: Future>(future: F) -> Result<F::Output, HdfsAccessFailure> {
+    tokio::pin!(future);
+    poll_fn(
+        |context| match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(context))) {
+            Ok(poll) => poll.map(Ok),
+            Err(_) => Poll::Ready(Err(HdfsAccessFailure::TaskFailed)),
+        },
+    )
+    .await
+}
 struct Pending {
     // Destruction order: the actual boxed producer, then its original payment.
     // On normal completion the boxed future is explicitly freed before payment.
@@ -273,6 +285,7 @@ struct Produced {
     result: Result<HdfsCheckResult, HdfsAccessFailure>,
     drain: HdfsDrainReport,
     control: ControlArc<AuthorityControl>,
+    quarantine: Option<HdfsCheckOperation>,
 }
 impl Pending {
     fn new(command: Command) -> Result<Self, HdfsAccessFailure> {
@@ -286,23 +299,35 @@ impl Pending {
         let task_cancellation = cancellation.clone();
         let control = operation.publication_control();
         let future = async move {
-            let result = tokio::select! {
-                biased;
-                _ = owner.hdfs_owner_closed() => {
-                    task_cancellation.cancel();
-                    Err(HdfsAccessFailure::Canceled)
-                },
-                result = operation.run() => result,
-            };
+            let result = caught(async {
+                tokio::select! {
+                    biased;
+                    _ = owner.hdfs_owner_closed() => {
+                        task_cancellation.cancel();
+                        Err(HdfsAccessFailure::Canceled)
+                    },
+                    result = operation.run() => result,
+                }
+            })
+            .await
+            .unwrap_or(Err(HdfsAccessFailure::TaskFailed));
             // This awaits the original actual native vault JoinHandle. It has no
             // cleanup timer, replacement producer or synthetic account-zero.
             let drain = operation.drain().await;
-            drop(operation);
+            let quarantine = if drain.vault_owner_retired
+                && (!drain.vault_read_requested || drain.vault_future_completed)
+            {
+                drop(operation);
+                None
+            } else {
+                Some(operation)
+            };
             Produced {
                 owner,
                 result,
                 drain,
                 control,
+                quarantine,
             }
         };
         let bytes = std::mem::size_of_val(&future)
@@ -325,17 +350,32 @@ impl Pending {
             response.send(Err(HdfsAccessFailure::Authority));
         }
     }
-    fn poll(&mut self, context: &mut Context<'_>) -> Poll<()> {
+    fn poll(
+        &mut self,
+        context: &mut Context<'_>,
+        quarantine: &mut [Option<HdfsCheckOperation>; SLOTS],
+    ) -> Poll<()> {
         if self.response.as_ref().is_none_or(ResponseSender::is_closed) {
             self.cancellation.cancel();
         }
-        let produced = match self.future.as_mut() {
+        let mut produced = match self.future.as_mut() {
             Some(future) => match future.as_mut().poll(context) {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(produced) => produced,
             },
             None => return Poll::Ready(()),
         };
+        if let Some(operation) = produced.quarantine.take() {
+            if operation.poll_vault_retired(context).is_ready() {
+                drop(operation);
+            } else if let Some(slot) = quarantine.iter_mut().find(|slot| slot.is_none()) {
+                *slot = Some(operation);
+            } else {
+                // The existing fixed capacity is exhausted. Retain unresolved
+                // ownership/payment; credential cleanup then waits for process exit.
+                std::mem::forget(operation);
+            }
+        }
         // Actual run+vault drain completed. Release allocation before payment;
         // the final bounded result/control keep their independent original holds.
         drop(self.future.take());
@@ -366,6 +406,7 @@ impl Pending {
 #[must_use = "the real process must continuously drive and actually join this owner"]
 struct DriverState {
     active: [Option<Pending>; SLOTS],
+    quarantine: [Option<HdfsCheckOperation>; SLOTS],
 }
 pub struct HdfsCheckDriver<P: PersistentDriverLease> {
     state: Option<Box<DriverState>>,
@@ -406,6 +447,7 @@ impl<P: PersistentDriverLease> HdfsCheckDriver<P> {
             Self {
                 state: Some(Box::new(DriverState {
                     active: std::array::from_fn(|_| None),
+                    quarantine: std::array::from_fn(|_| None),
                 })),
                 mailbox,
                 _persistent: persistent.clone(),
@@ -423,8 +465,8 @@ impl<P: PersistentDriverLease> HdfsCheckDriver<P> {
             }
         }
     }
-    /// Runnable source only. No constructor for the qualification token exists
-    /// until the additional TaskCell/future/sole-join source quote is admitted.
+    /// Run only inside the qualified process owner, which retains the sole
+    /// JoinHandle and the original persistent task payment.
     pub async fn run(
         &mut self,
         _qualified: &PersistentDriverRunGrant,
@@ -438,11 +480,20 @@ impl<P: PersistentDriverLease> HdfsCheckDriver<P> {
                 if self._persistent.checkpoint().is_err() {
                     self.stop();
                 }
-                let active = &mut self.state.as_mut().expect("owned driver state").active;
+                let DriverState { active, quarantine } =
+                    self.state.as_mut().expect("owned driver state").as_mut();
+                for slot in quarantine.iter_mut() {
+                    if slot
+                        .as_ref()
+                        .is_some_and(|operation| operation.poll_vault_retired(context).is_ready())
+                    {
+                        drop(slot.take());
+                    }
+                }
                 for slot in active.iter_mut() {
                     if slot
                         .as_mut()
-                        .is_some_and(|pending| pending.poll(context).is_ready())
+                        .is_some_and(|pending| pending.poll(context, quarantine).is_ready())
                     {
                         drop(slot.take());
                     }
@@ -496,7 +547,10 @@ impl<P: PersistentDriverLease> HdfsCheckDriver<P> {
                     }
                     state.closed && state.len == 0
                 };
-                if closed_and_empty && active.iter().all(Option::is_none) {
+                if closed_and_empty
+                    && active.iter().all(Option::is_none)
+                    && quarantine.iter().all(Option::is_none)
+                {
                     Poll::Ready(true)
                 } else if added || changed.as_mut().poll(context).is_ready() {
                     Poll::Ready(false)
@@ -516,7 +570,9 @@ impl<P: PersistentDriverLease> Drop for HdfsCheckDriver<P> {
     fn drop(&mut self) {
         self.stop();
         if let Some(state) = &mut self.state {
-            if state.active.iter().any(Option::is_some) {
+            if state.active.iter().any(Option::is_some)
+                || state.quarantine.iter().any(Option::is_some)
+            {
                 self._persistent.abandon();
             }
             for slot in &mut state.active {
@@ -568,8 +624,19 @@ impl<P: PersistentDriverLease> Drop for HdfsCheckDriver<P> {
             }
         }
         self.mailbox.changed.notify_waiters();
-        // Free selected driver Box backing before the final payment alias.
-        drop(self.state.take());
+        // A lost supervisor cannot discard unretired quarantine owners. This
+        // is the pre-existing lost-driver retention policy, never a join receipt.
+        if self
+            .state
+            .as_ref()
+            .is_some_and(|state| state.quarantine.iter().any(Option::is_some))
+        {
+            if let Some(state) = self.state.take() {
+                std::mem::forget(state);
+            }
+        } else {
+            drop(self.state.take());
+        }
     }
 }
 
@@ -627,6 +694,9 @@ impl PublishedHdfsCheck {
     pub fn proof(&self) -> prisena_hdfs_nn::CheckProof {
         self.result.proof
     }
+    pub fn answered_kdc_endpoint_ordinal(&self) -> Option<usize> {
+        self.result.answered_kdc_endpoint_ordinal
+    }
     pub fn close(&self) -> prisena_hdfs_nn::CloseReport {
         self.result.close
     }
@@ -640,3 +710,6 @@ impl PublishedHdfsCheck {
         self.drain
     }
 }
+
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+pub(super) mod test_support;

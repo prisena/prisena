@@ -1,12 +1,21 @@
 //! Native HDFS Host access foundation. No renderer command or file authority.
 //! The only network operation here is an explicit Connection Check. Directory
 //! Root/cursor integration and bounded DNS resolution remain separate gates.
+mod budget;
+mod classification;
 #[cfg(test)]
 mod codegen_tests;
+mod dispatch;
 mod kdc;
+mod namenode;
+mod pins;
 pub mod supervisor;
+#[cfg(test)]
+mod tests;
 mod vault;
 use crate::hdfs_account as ledger;
+pub use budget::{HdfsAcquisitionKind, HdfsKdcBudgetSnapshot, HdfsKdcRefusal};
+pub use classification::{HdfsFailureClass, HdfsKdcFailure};
 use vault::RetirementWatch;
 pub use vault::{HdfsVaultReadHold, HdfsVaultReadResult};
 
@@ -32,6 +41,9 @@ pub enum HdfsAccessFailure {
     Clock,
     Entropy,
     Funding,
+    KdcBudget(HdfsKdcRefusal),
+    Kdc(HdfsKdcFailure),
+    TaskFailed,
     Authentication(AuthFailure),
     NameNode(NnFailure),
 }
@@ -47,6 +59,9 @@ impl fmt::Display for HdfsAccessFailure {
             Self::Clock => "HDFS Host operation clock",
             Self::Entropy => "HDFS Host operation identity entropy",
             Self::Funding => "HDFS Host operation funding",
+            Self::KdcBudget(_) => "HDFS Host acquisition paused or rate limited",
+            Self::Kdc(_) => "HDFS KDC acquisition refused",
+            Self::TaskFailed => "HDFS Host operation task failed",
             Self::Authentication(_) => "HDFS Host authentication failed",
             Self::NameNode(_) => "HDFS NameNode authentication Check failed",
         })
@@ -222,7 +237,7 @@ impl HdfsCancelHandle {
 pub struct HdfsCheckOperation {
     identity: HdfsOperationIdentity,
     config: HdfsConnectionSettingsV1,
-    numeric_kdc: SocketAddr,
+    kind: HdfsAcquisitionKind,
     numeric_nn: SocketAddr,
     control: ControlArc<AuthorityControl>,
     store: NativeCredentialStore,
@@ -231,8 +246,11 @@ pub struct HdfsCheckOperation {
     pending_vault: Option<PendingVault>,
     vault_retired: Option<RetirementWatch>,
     vault_future_completed: bool,
+    vault_future_panicked: bool,
     _configuration_payment: ledger::Permit,
     queue_payment: Option<ledger::Permit>,
+    #[cfg(test)]
+    backend: Option<Arc<tests::Backend>>,
 }
 struct PendingVault {
     read: NativeCredentialFuture<
@@ -273,6 +291,16 @@ impl ConnectionAuthority {
         connection_id: &str,
         connection_revision: &str,
     ) -> Result<HdfsCheckOperation> {
+        if let Some(refusal) = self
+            .hdfs_kdc_budget(
+                connection_id,
+                connection_revision,
+                HdfsAcquisitionKind::ConnectionCheck,
+            )?
+            .refusal
+        {
+            return Err(HdfsAccessFailure::KdcBudget(refusal));
+        }
         let started = Instant::now();
         let deadline = started + Duration::from_secs(15);
         let account = ledger::HdfsAggregate::global()
@@ -301,15 +329,16 @@ impl ConnectionAuthority {
         ) {
             return Err(HdfsAccessFailure::Authority);
         }
-        // Only one explicit numeric endpoint is selected. This layer never probes
-        // another KDC on error. DNS and selection/failover remain unimplemented.
-        let endpoint = &config.config().kdc_endpoints()[0];
-        let numeric_kdc = SocketAddr::new(
-            endpoint
-                .ip_addr()
-                .ok_or(HdfsAccessFailure::DnsNotImplemented)?,
-            endpoint.port(),
-        );
+        // HD-9 may later freeze resolved host names. Until then every configured
+        // KDC and the NN must be numeric; never skip a nonnumeric endpoint.
+        if config
+            .config()
+            .kdc_endpoints()
+            .iter()
+            .any(|endpoint| endpoint.ip_addr().is_none())
+        {
+            return Err(HdfsAccessFailure::DnsNotImplemented);
+        }
         let endpoint = config.config().namenode().endpoint();
         let numeric_nn = SocketAddr::new(
             endpoint
@@ -347,7 +376,7 @@ impl ConnectionAuthority {
         Ok(HdfsCheckOperation {
             identity,
             config,
-            numeric_kdc,
+            kind: HdfsAcquisitionKind::ConnectionCheck,
             numeric_nn,
             control: ControlArc::new(AuthorityControl {
                 gate,
@@ -366,8 +395,11 @@ impl ConnectionAuthority {
             pending_vault: None,
             vault_retired: None,
             vault_future_completed: false,
+            vault_future_panicked: false,
             _configuration_payment: configuration_payment,
             queue_payment: Some(queue_payment),
+            #[cfg(test)]
+            backend: None,
         })
     }
 }
@@ -376,6 +408,8 @@ pub struct HdfsCheckResult {
     pub identity: HdfsOperationIdentity,
     pub proof: prisena_hdfs_nn::CheckProof,
     pub close: prisena_hdfs_nn::CloseReport,
+    /// Configured one-based KDC ordinal, never an endpoint or identity dump.
+    pub answered_kdc_endpoint_ordinal: Option<usize>,
     expires_at: i64,
     observed_at_seconds: i64,
     _payment: ledger::Permit,
@@ -404,6 +438,25 @@ impl HdfsCheckOperation {
     /// this owner. The native supervisor must retain the owner and call drain;
     /// dropping the owner itself cannot prove a blocking vault worker joined.
     async fn run(&mut self) -> Result<HdfsCheckResult> {
+        #[cfg(test)]
+        if let Some(backend) = self.backend.take() {
+            return self.run_with(&backend.io, &backend.nn).await;
+        }
+        let control = self.control.clone();
+        let account = self.account.clone();
+        let _io_payment = account
+            .reserve_kerberos_owned(std::mem::size_of::<kdc::KdcIo<'_>>())
+            .map_err(|_| HdfsAccessFailure::Funding)?;
+        let io = kdc::KdcIo::new(self.config.config(), &control, &account)?;
+        let mut result = self.run_with(&io, &namenode::NativeNameNode).await?;
+        result.answered_kdc_endpoint_ordinal = io.answered_endpoint_ordinal();
+        Ok(result)
+    }
+    async fn run_with<I: dispatch::TrackedIo, N: namenode::NameNodeCheck>(
+        &mut self,
+        original_io: &I,
+        namenode: &N,
+    ) -> Result<HdfsCheckResult> {
         if self.started {
             return Err(HdfsAccessFailure::Authority);
         }
@@ -424,13 +477,24 @@ impl HdfsCheckOperation {
         )?;
         self.vault_retired = Some(hold.retirement_watch());
         self.pending_vault = Some(PendingVault { read: read(hold) });
-        let result = self
+        let pending = self
             .pending_vault
             .as_mut()
-            .ok_or(HdfsAccessFailure::Authority)?
-            .read
-            .as_mut()
-            .await;
+            .ok_or(HdfsAccessFailure::Authority)?;
+        let result = tokio::select! {
+            biased;
+            _ = self.control.changed() => return Err(self.control.check().err().unwrap_or(HdfsAccessFailure::Canceled)),
+            result = supervisor::caught(pending.read.as_mut()) => match result {
+                Ok(result) => result,
+                Err(error) => {
+                    self.vault_future_panicked = true;
+                    // Never poll an unwound adapter future again. Its hold may
+                    // retire here or remain with the original native producer.
+                    drop(self.pending_vault.take());
+                    return Err(error);
+                }
+            },
+        };
         self.vault_future_completed = true;
         self.pending_vault = None;
         let issued = result
@@ -446,13 +510,15 @@ impl HdfsCheckOperation {
         let subset = [self.config.config().namenode()];
         let _io_payment = self
             .account
-            .reserve_kerberos_owned(std::mem::size_of::<AcquisitionIo<kdc::KdcIo<'_>>>())
+            .reserve_kerberos_owned(std::mem::size_of::<
+                AcquisitionIo<classification::ObservedIo<'_, I>>,
+            >())
             .map_err(|_| HdfsAccessFailure::Funding)?;
-        let io = AcquisitionIo::new(kdc::KdcIo::new(
-            self.numeric_kdc,
-            &self.control,
-            &self.account,
-        ));
+        let observed_io = classification::ObservedIo::new(
+            original_io,
+            self.config.config().client_principal().as_str(),
+        );
+        let io = AcquisitionIo::new(observed_io);
         let preparation_funding = self.account.preparation_funding();
         let mut prepared =
             prisena_hdfs_auth::prepare(self.config.config(), raw, &subset, &preparation_funding)
@@ -469,10 +535,38 @@ impl HdfsCheckOperation {
                 },
             )
             .map_err(HdfsAccessFailure::Authentication)?;
-        let services = acquisition
-            .run()
-            .await
-            .map_err(HdfsAccessFailure::Authentication)?;
+        self.control.check()?;
+        let debit = budget::debit(
+            &self.identity.credential_binding_id,
+            self.kind,
+            self.control.deadline,
+            original_io.dispatch(),
+        )?;
+        let acquired = tokio::select! {
+            biased;
+            _ = self.control.changed() => Err(AuthFailure::Provider(krb5::host::HostFailure::Canceled)),
+            result = acquisition.run() => result,
+        };
+        let services = match acquired {
+            Ok(services) => {
+                original_io.dispatch().result_known();
+                self.control.check()?;
+                debit.record(None)?;
+                services
+            }
+            Err(error) => {
+                let acquisition_failure =
+                    io.inner().failure(error, acquisition.failure_diagnostic());
+                // A late cancellation/revocation controls publication, but
+                // cannot erase a matched authentication refusal already observed
+                // for the original Binding (and permit another login gesture).
+                let authority_failure = self.control.check().err();
+                debit.record(Some(
+                    io.inner().feedback(acquisition_failure, authority_failure),
+                ))?;
+                return Err(self.control.check().err().unwrap_or(acquisition_failure));
+            }
+        };
         drop(acquisition);
         drop(prepared);
         drop(issued);
@@ -487,28 +581,14 @@ impl HdfsCheckOperation {
             .map_err(|_| HdfsAccessFailure::Funding)?;
         let credential = services.credential(0).ok_or(HdfsAccessFailure::Authority)?;
         let expires_at = credential.endtime();
-        let mut client = prisena_hdfs_nn::NnClient::connect(
-            prisena_hdfs_nn::NameNodeBinding {
-                config: self.config.config(),
-                numeric: self.numeric_nn,
-            },
-            None,
-            credential,
-            &*self.control,
-            &funding,
-            prisena_hdfs_nn::Limits {
-                deadline: self.control.deadline,
-                connection: funding.allowance(),
-                traversal_entries: prisena_hdfs_nn::TraversalEntryCeilings {
-                    max_inspected_entries: 0,
-                    max_directory_entries: 0,
-                },
-            },
-        )
-        .await
-        .map_err(HdfsAccessFailure::NameNode)?;
-        let proof = client.check_proof().map_err(HdfsAccessFailure::NameNode)?;
-        let close = client.close();
+        let (proof, close) = tokio::select! {
+            biased;
+            _ = self.control.changed() => return Err(self.control.check().err().unwrap_or(HdfsAccessFailure::Canceled)),
+            result = namenode.check(
+                prisena_hdfs_nn::NameNodeBinding { config: self.config.config(), numeric: self.numeric_nn },
+                credential, &self.control, &funding,
+            ) => result.map_err(HdfsAccessFailure::NameNode)?,
+        };
         drop(services);
         let observed_at_seconds = self.control.check()?.seconds();
         let payment = self
@@ -521,20 +601,51 @@ impl HdfsCheckOperation {
             close,
             expires_at,
             observed_at_seconds,
+            answered_kdc_endpoint_ordinal: None,
             _payment: payment,
         })
+    }
+    fn poll_vault_retired(&self, context: &std::task::Context<'_>) -> std::task::Poll<()> {
+        match &self.vault_retired {
+            Some(watch) => watch.poll_retired(context),
+            None => std::task::Poll::Ready(()),
+        }
     }
     /// Stop admission, wake actual numeric IO, and complete the original vault
     /// adapter future if one remains. This must be driven by the real supervisor,
     /// not a timer used to claim producer/account zero.
     async fn drain(&mut self) -> HdfsDrainReport {
         self.control.stop();
-        if let Some(pending) = self.pending_vault.as_mut() {
-            let result = pending.read.as_mut().await;
-            drop(result);
-            self.vault_future_completed = true;
+        if self.vault_future_panicked {
+            if self
+                .vault_retired
+                .as_ref()
+                .is_some_and(RetirementWatch::retired)
+            {
+                self.pending_vault = None;
+                self.vault_future_completed = true;
+            }
+        } else if let Some(pending) = self.pending_vault.as_mut() {
+            match supervisor::caught(pending.read.as_mut()).await {
+                Ok(result) => {
+                    drop(result);
+                    self.vault_future_completed = true;
+                }
+                Err(_) => {
+                    // The adapter future cannot be polled after unwinding. Its
+                    // original hold still decides whether native work retired.
+                    self.vault_future_panicked = true;
+                    drop(self.pending_vault.take());
+                    self.vault_future_completed = self
+                        .vault_retired
+                        .as_ref()
+                        .is_some_and(RetirementWatch::retired);
+                }
+            }
         }
-        self.pending_vault = None;
+        if self.vault_future_completed {
+            self.pending_vault = None;
+        }
         self.account.close_admission();
         HdfsDrainReport {
             vault_read_requested: self.vault_retired.is_some(),
