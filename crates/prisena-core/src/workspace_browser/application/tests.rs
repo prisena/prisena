@@ -11,6 +11,21 @@ pub(super) fn service() -> Arc<ApplicationBrowser> {
     .unwrap()
 }
 
+#[tokio::test]
+async fn idle_pump_has_a_one_second_floor_and_no_recognition_worker() {
+    let browser = service();
+    assert!(browser.pump_interval() >= Duration::from_secs(1));
+    assert_eq!(browser.recognition_deadline(), None);
+    browser.start();
+    tokio::task::yield_now().await;
+    assert!(
+        !browser
+            .recognizing
+            .load(std::sync::atomic::Ordering::Acquire)
+    );
+    browser.close();
+}
+
 pub(super) fn fixture() -> tempfile::TempDir {
     let directory =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp7-checks");

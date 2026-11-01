@@ -89,8 +89,8 @@ impl Policy {
     /// (2026-10-31) and revisable by measurement: coalesce a dirty follow-up
     /// for 100 ms (the existing application's pump fallback, twice #923's
     /// measured 50 ms FSEvents setting). Rate/permit limits still fund actual
-    /// work. Periodic calibration keeps CR-1's 5/15/60 s value; other sources
-    /// do not inherit this event-driven cadence.
+    /// work. Polling keeps CR-1's 5/15/60 s value; a running Local watch uses
+    /// the slower fallback below. Other sources do not inherit this cadence.
     pub fn local_dirty_interval(&self) -> Duration {
         self.scheduler
             .foreground_direct
@@ -105,6 +105,15 @@ impl Policy {
             BrowserInterest::ExpandedDirectory => self.calibration.expanded_interval,
             _ => self.calibration.background_interval,
         }
+    }
+    pub fn local_tracking_interval(&self, interest: BrowserInterest) -> Duration {
+        self.calibration_interval(interest).max(match interest {
+            BrowserInterest::ForegroundDirect | BrowserInterest::VisibleDirectory => {
+                local::VISIBLE_CALIBRATION
+            }
+            BrowserInterest::ExpandedDirectory => local::EXPANDED_CALIBRATION,
+            _ => local::BACKGROUND_CALIBRATION,
+        })
     }
     pub fn recovery_interval(
         &self,
@@ -344,6 +353,18 @@ impl Policy {
             .map(|n| n.max(64 * 1024) as u64)
             .ok_or_else(|| limited(BrowserLimitReason::Bytes))
     }
+}
+
+/// PS-A Local watch fallback / idle pump D8 values:
+/// 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+/// A running watch supplies invalidations during CatchingUp/Tracking;
+/// network volumes and unavailable watches keep the policy's polling cadence.
+pub(crate) mod local {
+    use std::time::Duration;
+    pub(crate) const VISIBLE_CALIBRATION: Duration = Duration::from_secs(60);
+    pub(crate) const EXPANDED_CALIBRATION: Duration = Duration::from_secs(300);
+    pub(crate) const BACKGROUND_CALIBRATION: Duration = Duration::from_secs(600);
+    pub(crate) const IDLE_PUMP_INTERVAL: Duration = Duration::from_secs(1);
 }
 
 /// SFTP v3 (WP10b) — D8 values adopted under the owner's delegated

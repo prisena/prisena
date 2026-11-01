@@ -1,5 +1,6 @@
 //! Unwired native coordinator. All directory commits and commands require
 //! `&mut StorageBrowser`; asynchronous Drivers only send owned messages.
+mod deadlines;
 mod recognition;
 mod s3_refresh;
 pub(crate) use recognition::EntryWitness;
@@ -40,6 +41,7 @@ struct Root {
     /// The installed Local watch has not yet handed this core its post-start
     /// re-baseline, so an ordinary Local view must not claim it is tracked.
     local_baseline_pending: bool,
+    local_watch_tracking: bool,
 }
 struct Owner {
     native: NativeOwner,
@@ -57,6 +59,22 @@ struct Continuation<C> {
     value: C,
     _payment: Option<Reservation>,
 }
+struct DeferredWork {
+    purpose: OperationPurpose,
+    requalify: bool,
+    /// Captured from the native gesture, independent of later cached Observe
+    /// interests. Restored/automatic work must retain its recovery fence.
+    foreground: bool,
+}
+impl DeferredWork {
+    fn automatic(purpose: OperationPurpose) -> Self {
+        Self {
+            purpose,
+            requalify: false,
+            foreground: false,
+        }
+    }
+}
 struct Lease<D: NamespaceDriver> {
     owner: NativeOwner,
     root: BrowserRootId,
@@ -73,7 +91,7 @@ struct Lease<D: NamespaceDriver> {
     reconcile: Reconcile,
     delivery: Delivery,
     pending: Option<Pending<D::Continuation>>,
-    deferred: Option<(OperationPurpose, bool)>,
+    deferred: Option<DeferredWork>,
     running: Option<Running<D>>,
     continuation: Option<Continuation<D::Continuation>>,
     s3_refresh: Option<S3Refresh<D::Continuation>>,
@@ -193,10 +211,26 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         &mut self,
         reason: Option<BrowserQualificationReason>,
         baseline_pending: bool,
+        watch_tracking: bool,
     ) {
+        let changed = self
+            .roots
+            .iter()
+            .any(|r| r.local_watch_tracking != watch_tracking);
         for root in &mut self.roots {
             root.local_polling_reason = reason;
             root.local_baseline_pending = baseline_pending;
+            root.local_watch_tracking = watch_tracking;
+        }
+        if changed {
+            for i in 0..self.leases.len() {
+                if self.leases[i].traits.endpoint == EndpointKind::LocalVolume
+                    && self.leases[i].pause.is_none()
+                    && self.leases[i].reconcile.dirty_count() == 0
+                {
+                    self.leases[i].next_due = after(self.clock.now(), self.calibration_interval(i));
+                }
+            }
         }
     }
 
@@ -395,6 +429,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             _payment: payment,
             local_polling_reason: None,
             local_baseline_pending: false,
+            local_watch_tracking: false,
         });
         Ok(())
     }
@@ -778,13 +813,45 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 || request.freshness != BrowserFreshnessDemand::CachedAllowed
                 || self.leases[i].reconcile.applied.is_none());
         if active && wants_work && self.leases[i].running.is_some() {
-            self.leases[i].deferred = Some((self.leases[i].deferred_refresh(explicit), requalify));
+            let purpose = if explicit && self.leases[i].traits.endpoint == EndpointKind::LocalVolume
+            {
+                // A deferred native gesture has the same foreground purpose
+                // as an idle refresh, not automatic background calibration.
+                OperationPurpose::InitialEnumeration
+            } else {
+                self.leases[i].deferred_refresh(explicit)
+            };
+            if explicit
+                || self.leases[i]
+                    .deferred
+                    .as_ref()
+                    .is_none_or(|work| !work.foreground)
+            {
+                self.leases[i].deferred = Some(DeferredWork {
+                    purpose,
+                    requalify,
+                    foreground: explicit,
+                });
+            }
+        }
+        if active
+            && wants_work
+            && explicit
+            && self.leases[i].running.is_none()
+            && let Some(pending) = self.leases[i].pending.take()
+        {
+            // Pending automatic work has acquired no Driver operation yet.
+            // Restore its checkpoint/payment and queue the gesture's class.
+            self.scheduler.cancel(pending.request.id);
+            self.restore_pending(i, pending);
+            self.leases[i].deferred = None;
         }
         if active
             && wants_work
             && self.leases[i].running.is_none()
             && self.leases[i].pending.is_none()
-            && let Err(error) = self.queue(i, OperationPurpose::InitialEnumeration, requalify)
+            && let Err(error) =
+                self.queue_with_class(i, OperationPurpose::InitialEnumeration, requalify, explicit)
         {
             self.leases[i].pause = Some(error);
         }
@@ -882,13 +949,30 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         purpose: OperationPurpose,
         requalify: bool,
     ) -> Result<(), BrowserFailure> {
+        self.queue_with_class(i, purpose, requalify, false)
+    }
+    fn queue_deferred(&mut self, i: usize, work: DeferredWork) -> Result<(), BrowserFailure> {
+        self.queue_with_class(i, work.purpose, work.requalify, work.foreground)
+    }
+    fn queue_with_class(
+        &mut self,
+        i: usize,
+        purpose: OperationPurpose,
+        requalify: bool,
+        foreground: bool,
+    ) -> Result<(), BrowserFailure> {
         if !self.leases[i].receipt_delivered {
-            self.leases[i].deferred = Some((purpose, requalify));
+            self.leases[i].deferred = Some(DeferredWork {
+                purpose,
+                requalify,
+                foreground,
+            });
             return Ok(());
         }
         let lease = &self.leases[i];
         if lease.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
             && lease.interest != BrowserInterest::ForegroundDirect
+            && !foreground
         {
             return Err(failure(BrowserErrorCode::Unauthorized));
         }
@@ -917,6 +1001,12 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             return Err(failure(BrowserErrorCode::Cancelled));
         }
         let probing = lease.reconcile.has_probes();
+        if requalify
+            && purpose == OperationPurpose::InitialEnumeration
+            && (foreground || lease.interest == BrowserInterest::ForegroundDirect)
+        {
+            lease.reconcile.explicit_retry();
+        }
         if !probing
             && lease.continuation.is_none()
             && !lease.reconcile.can_restart(self.clock.now(), requalify)
@@ -962,11 +1052,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             pass_id,
         );
         let (limits, cleanup) = self.policy.source_limits(lease.traits.endpoint);
-        let scheduling_class = if lease.traits.endpoint == EndpointKind::LocalVolume
+        let scheduling_class = if foreground {
+            BrowserInterest::ForegroundDirect
+        } else if lease.traits.endpoint == EndpointKind::LocalVolume
             && matches!(
                 purpose,
                 OperationPurpose::Reconcile | OperationPurpose::RequalifyLimitedScope
-            ) {
+            )
+        {
             BrowserInterest::BackgroundCalibration
         } else {
             lease.operation_class(purpose)
@@ -1263,7 +1356,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let lease = &mut self.leases[i];
         if let Some(pending) = lease.pending.take() {
             self.scheduler.cancel(pending.request.id);
-            lease.deferred = Some((pending.request.purpose, false));
+            lease.deferred = Some(DeferredWork::automatic(pending.request.purpose));
         }
         lease.receipt_delivered = false;
         lease.confirmation_deadline = Some(after(
@@ -1288,8 +1381,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
         self.leases[i].receipt_delivered = true;
         self.leases[i].confirmation_deadline = None;
-        if let Some((purpose, requalify)) = self.leases[i].deferred.take() {
-            if let Err(error) = self.queue(i, purpose, requalify) {
+        if let Some(work) = self.leases[i].deferred.take() {
+            if let Err(error) = self.queue_deferred(i, work) {
                 self.leases[i].pause = Some(error);
             }
             self.publish(i).map_err(refusal)?;
@@ -1427,6 +1520,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             _payment: payment,
             local_polling_reason: None,
             local_baseline_pending: false,
+            local_watch_tracking: false,
             state: if was_active {
                 BrowserRootState::Rebinding {
                     phase: BrowserRebindingPhase::AwaitingActivation,
@@ -1473,8 +1567,22 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
     }
     fn schedule_next(&mut self, i: usize) {
+        let calibration_interval = self.calibration_interval(i);
         let lease = &mut self.leases[i];
-        let delay = if let Some(error) = &lease.pause {
+        // The runner may turn Limit(Requests) into a soft boundary so a
+        // continuation can transfer. Its terminal traversal axis, rather than
+        // pause alone, must hold off a new Pass/Slice through rate_interval.
+        // Dirty hints cannot shorten this fence. No progress budget is spent.
+        let rate_limited = matches!(
+            lease.reconcile.coverage.traversal,
+            BrowserTraversal::Partial {
+                reason: BrowserLimitReason::Requests,
+                ..
+            }
+        );
+        let delay = if rate_limited {
+            self.policy.scheduler.rate_interval
+        } else if let Some(error) = &lease.pause {
             lease.recovery_failures = lease.recovery_failures.saturating_add(1);
             lease.recovery_interval(self.policy, error)
         } else {
@@ -1486,11 +1594,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 // the scheduler still limits actual work on the next batch.
                 self.policy.local_dirty_interval()
             } else {
-                lease.calibration_interval(self.policy)
+                calibration_interval
             }
         };
         lease.next_due = after(self.clock.now(), delay);
-        lease.recovery_not_before = if lease.pause.is_some() {
+        lease.recovery_not_before = if lease.pause.is_some() || rate_limited {
             lease.next_due
         } else {
             self.clock.now()
@@ -1546,6 +1654,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     }
                 }
             }
+            running.wake_pending_exit(&self.wake);
             if running.terminal_received && running.join.is_finished() {
                 if self.authority.cost(running.id).is_none()
                     || self.authority.retire(running.id).is_ok()
@@ -1576,6 +1685,17 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             }
             if !self.leases[i].receipt_delivered {
                 continue;
+            }
+            if self.leases[i]
+                .pending
+                .as_ref()
+                .is_some_and(|p| self.clock.now() >= p.request.reservation_deadline)
+                && let Some(pending) = self.leases[i].pending.take()
+            {
+                self.scheduler.cancel(pending.request.id);
+                self.leases[i].pause = Some(failure(BrowserErrorCode::OperationExpired));
+                self.restore_pending(i, pending);
+                self.schedule_next(i);
             }
             if let Some(mut running) = self.leases[i].running.take() {
                 running.tick(self.clock.now(), &self.authority);
@@ -1650,9 +1770,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                             && running.purpose != OperationPurpose::Probe
                                         {
                                             running.stop(StopReason::Cancelled, &self.authority);
-                                            self.leases[i]
-                                                .deferred
-                                                .get_or_insert((running.purpose, false));
+                                            self.leases[i].deferred.get_or_insert(
+                                                DeferredWork::automatic(running.purpose),
+                                            );
                                         }
                                     }
                                     Err(error) => {
@@ -1889,6 +2009,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                         }
                     }
                 }
+                running.wake_pending_exit(&self.wake);
                 if running.terminal_received && running.join.is_finished() {
                     if self.authority.cost(running.id).is_some()
                         && self.authority.retire(running.id).is_err()
@@ -1923,24 +2044,24 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 && self.leases[i].running.is_none()
                 && self.leases[i].pending.is_none()
             {
-                self.leases[i].deferred = Some((OperationPurpose::Advance, false));
+                self.leases[i].deferred = Some(DeferredWork::automatic(OperationPurpose::Advance));
             }
             if self.leases[i].running.is_none()
                 && self.leases[i].pending.is_none()
                 && !self.leases[i].released
                 && !self.leases[i].rebound
                 && self.leases[i].acquisition_wait.is_none()
-                && self.clock.now() >= self.leases[i].recovery_not_before
-                && let Some((purpose, requalify)) = self.leases[i].deferred.take()
+                && self.clock.now() >= self.deferred_deadline(i)
+                && let Some(work) = self.leases[i].deferred.take()
             {
                 let queued = if self.s3_source(i)
                     && matches!(
-                        purpose,
+                        work.purpose,
                         OperationPurpose::Reconcile | OperationPurpose::RequalifyLimitedScope
                     ) {
                     self.queue_s3_calibration(i)
                 } else {
-                    self.queue(i, purpose, requalify)
+                    self.queue_deferred(i, work)
                 };
                 if let Err(error) = queued {
                     self.leases[i].pause = Some(error);
@@ -1950,35 +2071,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
         self.leases.retain(|l| !l.released || l.running.is_some());
         for i in 0..self.leases.len() {
-            let lease = &self.leases[i];
-            let active = self.roots.iter().any(|r| {
-                r.registration.window == lease.owner.window
-                    && r.registration.root == lease.root
-                    && matches!(r.state, BrowserRootState::Active)
-            });
-            let recovery = lease.pause.as_ref().is_none_or(|e| {
-                matches!(
-                    e.code,
-                    BrowserErrorCode::EndpointUnavailable
-                        | BrowserErrorCode::Throttled
-                        | BrowserErrorCode::PermissionDenied
-                        | BrowserErrorCode::CredentialUnavailable
-                        | BrowserErrorCode::UnknownCause
-                        | BrowserErrorCode::Limit
-                )
-            });
-            if active
-                && lease.receipt_delivered
-                && !lease.released
-                && !lease.rebound
-                && lease.running.is_none()
-                && lease.pending.is_none()
-                && lease.acquisition_wait.is_none()
-                && recovery
-                && self.clock.now() >= lease.next_due
-                && self.clock.now() >= lease.recovery_not_before
-                && lease.calibration == BrowserCalibrationMode::BudgetedWhileActivated
+            if self
+                .automatic_deadline(i)
+                .is_some_and(|due| self.clock.now() >= due)
             {
+                let lease = &self.leases[i];
                 let limited = !matches!(
                     lease.reconcile.coverage.progress,
                     BrowserProgress::Available
@@ -2494,8 +2591,26 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         ))
     }
 
-    /// Test executor seam: an empty handoff queue is not by itself quiescence.
-    /// The simulator must also prove every unfinished runner is parked in I/O.
+    /// Model terminal enqueue before the task's final exit deterministically.
+    #[cfg(test)]
+    pub(crate) fn test_hold_runner_exit(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> tokio::sync::oneshot::Sender<()> {
+        let i = self.lease_index(owner, view).unwrap();
+        let running = self.leases[i].running.as_mut().unwrap();
+        let (release, gate) = tokio::sync::oneshot::channel();
+        let joined = std::mem::replace(&mut running.join, tokio::spawn(async {}));
+        running.join = tokio::spawn(async move {
+            joined.await.unwrap();
+            let _ = gate.await;
+        });
+        release
+    }
+
+    /// The simulator must prove unfinished runners with empty channels are
+    /// parked in I/O before treating the core as quiescent.
     #[cfg(test)]
     pub(crate) fn test_driver_waits(&self) -> Option<Vec<OperationId>> {
         let runners = self

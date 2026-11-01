@@ -71,11 +71,11 @@ pub(super) fn local_candidate(
 }
 
 impl ApplicationBrowser {
-    pub(super) async fn recognize_next(self: &Arc<Self>) {
+    pub(super) async fn recognize_next(self: &Arc<Self>) -> bool {
         let next = {
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             let Some(recognizer) = state.recognizer.clone() else {
-                return;
+                return false;
             };
             let owner = state.owner.clone();
             let root = state.local_handle.clone();
@@ -85,7 +85,7 @@ impl ApplicationBrowser {
                 .map(|s| s.view.clone())
                 .collect::<Vec<_>>();
             let Some(engine) = &mut state.engine else {
-                return;
+                return false;
             };
             let _ = with_engine!(
                 engine,
@@ -100,7 +100,7 @@ impl ApplicationBrowser {
             })
         };
         let Some((owner, root, recognizer, work)) = next else {
-            return;
+            return false;
         };
         // The blocking job owns its original observation/work reservations
         // until it exits, including after document retirement or Root close.
@@ -164,7 +164,9 @@ impl ApplicationBrowser {
                 );
             }
             self.wake.notify_one();
+            return true;
         }
+        false
     }
 }
 fn unavailable_result() -> WorkspaceFormatRecognition {

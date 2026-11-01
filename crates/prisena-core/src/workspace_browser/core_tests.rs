@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
+mod scheduling;
+
 #[derive(Default)]
 struct TestClock(AtomicU64);
 impl BrowserClock for TestClock {
@@ -744,6 +746,7 @@ struct Fake {
     finish_owner: std::sync::Mutex<Option<Box<dyn RetainedOwnership>>>,
     clock: Arc<TestClock>,
     prepares: AtomicUsize,
+    requests: std::sync::Mutex<Vec<PreparationRequest>>,
     blocked: AtomicBool,
     prepare_blocked: AtomicBool,
     entered: AtomicUsize,
@@ -824,6 +827,7 @@ impl NamespaceDriver for Arc<Fake> {
         stop: Stop,
     ) -> PreparationResult<Prepared<()>> {
         self.prepares.fetch_add(1, Ordering::SeqCst);
+        self.requests.lock().unwrap().push(request.clone());
         if request.purpose == OperationPurpose::Probe && self.fail_probes.load(Ordering::SeqCst) {
             return Err(Box::new(PreparationFailure {
                 directory_observation: None,
@@ -1026,6 +1030,7 @@ fn fake(blocked: bool) -> Arc<Fake> {
         finish_owner: std::sync::Mutex::new(None),
         clock: Arc::new(TestClock::default()),
         prepares: AtomicUsize::new(0),
+        requests: std::sync::Mutex::new(Vec::new()),
         blocked: AtomicBool::new(blocked),
         prepare_blocked: AtomicBool::new(false),
         entered: AtomicUsize::new(0),

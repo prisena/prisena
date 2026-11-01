@@ -6,6 +6,21 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Fix the Storage Browser scheduling gates before the default switch (PS-A,
+  WP-P C1/C6/C4(a)(b), review F6/F8). Native ExplicitRetry can immediately
+  requalify a coverage-limited Local directory, including a refresh deferred
+  behind a running operation; both paths use foreground admission and finite
+  Slices. Automatic limited-scope requalification still waits 600 s.
+  Completed traversals reset their restart peak, and request-rate refusals
+  leave progress unchanged and defer the next Slice/Pass by the rate interval,
+  even under dirty-hint floods. Other repeated failed traversals retain their
+  attempts/cost bounds. The pump sleeps until native control deadlines,
+  launches recognition only for eligible candidates and self-wakes to finish
+  terminal runner retirement. Running Local watches use 60/300/600 s fallback
+  calibration; polling keeps 5/15/60 s. The 1 s idle/resource-retry floor and
+  watch cadences are D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正.
+  Native acceptance and release idle/FSEvents measurements remain separate.
+
 - Align the HDFS owning guides with ADR-0245 (HD-0, #912). Documentation only;
   nothing is implemented or natively accepted, and each guide states the
   current code behind the decisions.

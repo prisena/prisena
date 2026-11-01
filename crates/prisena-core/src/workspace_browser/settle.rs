@@ -73,6 +73,34 @@ pub(crate) struct Running<D: NamespaceDriver> {
     pub state: OperationState,
 }
 impl<D: NamespaceDriver> Running<D> {
+    pub fn next_deadline(&self, now: Tick) -> Option<Tick> {
+        if !self.messages.is_empty() {
+            return Some(now);
+        }
+        if self.terminal_received && self.join.is_finished() {
+            // A retained dispatch/cleanup ticket can still refuse retirement.
+            // Keep its payment, but use the resource retry floor instead of
+            // spinning on a permanently ready terminal (C4(a), B12).
+            return Some(if self.state == OperationState::Quarantined {
+                after(now, super::policy::local::IDLE_PUMP_INTERVAL)
+            } else {
+                now
+            });
+        }
+        match self.state {
+            OperationState::Authorizing | OperationState::Running => Some(self.deadline.max(now)),
+            OperationState::Quarantined => None,
+            _ => Some(self.cleanup_deadline.max(now)),
+        }
+    }
+    /// Finished/PreparationFailed is enqueued before the runner exits. A
+    /// pump that consumes it in that gap must get another turn to retire the
+    /// joined runner and its original payment (F8), even without a UI event.
+    pub fn wake_pending_exit(&self, wake: &Option<Arc<tokio::sync::Notify>>) {
+        if self.terminal_received && !self.join.is_finished() {
+            woken(wake);
+        }
+    }
     /// Close before draining: a later send goes to the runner's same reaper
     /// path, while a queued finish is settled here instead of being dropped.
     pub fn close_receiver(&mut self, authority: &Authority, reaper: &Reaper) {

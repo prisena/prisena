@@ -301,6 +301,9 @@ impl LocalSync {
                     ChangeHintStep::Stopped => break,
                 }
             }
+            // An ended feed is polling before the last notification. The
+            // pump can observe this before the JoinHandle reports completion.
+            status.lock().unwrap_or_else(|p| p.into_inner()).failed();
             subscription.finish().await;
             wake.notify_one();
         });
@@ -320,6 +323,12 @@ impl LocalSync {
     pub fn tracking(&self) -> (Option<BrowserQualificationReason>, bool) {
         let status = self.status.lock().unwrap_or_else(|p| p.into_inner());
         (status.polling, status.baseline_pending())
+    }
+    /// Both Started (CatchingUp) and Handed (Tracking) have a live watch.
+    /// Unstarted and the two disclosed polling modes use the faster fallback.
+    pub fn calibration_tracking(&self) -> bool {
+        let status = self.status.lock().unwrap_or_else(|p| p.into_inner());
+        status.polling.is_none() && status.tracking != Tracking::Unstarted
     }
 
     /// Native accepted activation only; passive observations and calibration

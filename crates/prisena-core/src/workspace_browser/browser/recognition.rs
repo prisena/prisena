@@ -27,7 +27,40 @@ pub(crate) struct RecognitionWork {
     _operation: Reservation,
 }
 
+impl<D: NamespaceDriver> Lease<D> {
+    fn recognition_candidate(&self) -> Option<&super::super::projection::Resident> {
+        if self.traits.endpoint == EndpointKind::Hdfs
+            || self.released
+            || self.rebound
+            || !self.receipt_delivered
+            || (self.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
+                && self.interest != BrowserInterest::ForegroundDirect)
+        {
+            return None;
+        }
+        self.projection.rows.iter().find(|r| {
+            r.visible
+                && !r.uncertain
+                && (r.pinned || self.recognition_window.contains(&r.wire.display_id))
+                && matches!(r.wire.recognition, BrowserRecognition::Unknown)
+        })
+    }
+}
+
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
+    /// Candidate-driven wake, including the existing shared rate window. No
+    /// speculative worker is spawned when the visible/pinned rows are settled.
+    pub fn recognition_deadline(&self, owner: &NativeOwner, view: &BrowserViewRef) -> Option<Tick> {
+        let lease = &self.leases[self.lease_index(owner, view).ok()?];
+        lease.recognition_candidate()?;
+        let account =
+            Account::observation(&lease.projection.directory, lease.traits.binding.as_ref());
+        Some(self.scheduler.rate_ready_at(
+            &account,
+            BrowserInterest::BackgroundRecognition,
+            self.clock.now(),
+        ))
+    }
     pub fn set_recognition_rules(&mut self, version: [u8; 32]) -> Result<(), BrowserFailure> {
         if self.recognition_rules == version {
             return Ok(());
@@ -146,20 +179,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let lease = &self.leases[i];
         // HDFS D3 authorizes no background source work. Local reads only the
         // existing observed candidates; S3 recognition reads no object bytes.
-        if lease.traits.endpoint == EndpointKind::Hdfs
-            || lease.rebound
-            || !lease.receipt_delivered
-            || (lease.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
-                && lease.interest != BrowserInterest::ForegroundDirect)
-        {
-            return Ok(None);
-        }
-        let Some(row) = lease.projection.rows.iter().find(|r| {
-            r.visible
-                && !r.uncertain
-                && (r.pinned || lease.recognition_window.contains(&r.wire.display_id))
-                && matches!(r.wire.recognition, BrowserRecognition::Unknown)
-        }) else {
+        let Some(row) = lease.recognition_candidate() else {
             return Ok(None);
         };
         let id = OperationId(next_id().map_err(refusal)?);

@@ -439,8 +439,11 @@ impl Reconcile {
             basis: wire_basis(&basis),
         };
         self.coverage.progress = BrowserProgress::Available;
-        self.restart_attempts = 0;
-        self.restart_cost = WorkCost::default();
+        // An End closes the traversal's restart history. Dirty calibration
+        // starts a new finite traversal; its prefix must not be compared with
+        // an older traversal's peak. Repeated failed restarts within the new
+        // traversal still consume the same attempts/cost bounds below.
+        self.reset_restart_budget();
         if self.pass_dirty_generation == self.dirty_generation {
             self.dirty.clear();
             self.dirty_all = false;
@@ -494,6 +497,10 @@ impl Reconcile {
         // This budget detects repeatedly exhausting a finite traversal at the
         // same prefix. Permission/network/authentication failures are handled
         // by recovery scheduling, not evidence that the tail is unreachable.
+        // Requests is shared-window pressure, not traversal progress. Retry
+        // after rate_interval; the scheduler still admits every refill and
+        // each attempt retains its finite Slice. Other repeated failures at
+        // the same prefix remain bounded by attempts and cumulative cost.
         if !restart_required
             || !matches!(
                 self.coverage.traversal,
@@ -501,7 +508,6 @@ impl Reconcile {
                     reason: BrowserLimitReason::Deadline
                         | BrowserLimitReason::Entries
                         | BrowserLimitReason::Bytes
-                        | BrowserLimitReason::Requests
                         | BrowserLimitReason::ResidentCapacity
                         | BrowserLimitReason::Backpressure
                         | BrowserLimitReason::ContinuationLost
@@ -537,11 +543,27 @@ impl Reconcile {
             BrowserProgress::ProgressLimited { .. } => false,
         }
     }
+    /// A native ExplicitRetry grants one fresh, foreground bounded attempt
+    /// at coverage-limited scope. It does not turn a timer/hint into a retry
+    /// or clear a ProgressLimited traversal's no-progress fence.
+    pub fn explicit_retry(&mut self) {
+        if matches!(
+            self.coverage.progress,
+            BrowserProgress::CoverageLimited { .. }
+        ) {
+            self.coverage.progress = BrowserProgress::Available;
+            self.reset_restart_budget();
+        }
+    }
+    fn reset_restart_budget(&mut self) {
+        self.restart_attempts = 0;
+        self.restart_cost = WorkCost::default();
+        self.progress_peak = 0;
+    }
     /// Only native-verified narrowing/capability/quota changes call this.
     pub fn verified_scope_change(&mut self) {
         self.coverage.progress = BrowserProgress::Available;
-        self.restart_attempts = 0;
-        self.restart_cost = WorkCost::default();
+        self.reset_restart_budget();
     }
     pub fn capability_changed(&mut self) {
         self.pass = None;

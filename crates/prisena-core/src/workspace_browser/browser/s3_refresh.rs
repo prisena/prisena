@@ -24,7 +24,7 @@ impl<D: NamespaceDriver> Lease<D> {
             // acquisition fence must not delay it after that work has drained.
             self.acquisition_wait = None;
             self.recovery_not_before = now;
-            self.deferred = Some((OperationPurpose::Advance, false));
+            self.deferred = Some(DeferredWork::automatic(OperationPurpose::Advance));
         }
     }
     pub(super) fn deferred_refresh(&self, explicit: bool) -> OperationPurpose {
@@ -201,7 +201,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             });
         }
         if lease.is_s3() || lease.calibration == BrowserCalibrationMode::BudgetedWhileActivated {
-            lease.deferred = Some((running.purpose, false));
+            lease.deferred = Some(DeferredWork::automatic(running.purpose));
         }
         true
     }
@@ -225,7 +225,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             && (self.leases[i].is_s3()
                 || self.leases[i].calibration == BrowserCalibrationMode::BudgetedWhileActivated)
         {
-            self.leases[i].deferred = Some((purpose, false));
+            self.leases[i].deferred = Some(DeferredWork::automatic(purpose));
         }
         self.leases[i].resume_mounted_next(self.clock.now());
     }

@@ -2196,3 +2196,130 @@ fn local_rescans_fit_the_background_calibration_rate() {
         "a ceiling-sized rescan per dirty interval must fit the class rate"
     );
 }
+
+/// C1: real Local capture of a 100k directory reaches the 10k scan ceiling;
+/// native ExplicitRetry starts a new foreground Pass before the 600 s gate.
+#[tokio::test]
+async fn ps_a_explicit_retry_of_100k_local_directory_starts_before_requalification() {
+    use crate::workspace_browser::browser::{Command, RootRegistration, StorageBrowser};
+    let checks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/PS-A-checks");
+    std::fs::create_dir_all(&checks).unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("100k-local-")
+        .tempdir_in(checks)
+        .unwrap();
+    let items = temp.path().join("items");
+    std::fs::create_dir(&items).unwrap();
+    for group in 0..10 {
+        let seed = temp.path().join(format!("seed-{group}"));
+        std::fs::write(&seed, b"PAR1PAR1").unwrap();
+        for index in 0..10_000 {
+            std::fs::hard_link(&seed, items.join(format!("item-{group}-{index:05}"))).unwrap();
+        }
+    }
+    let now = Arc::new(AtomicU64::new(0));
+    let time = now.clone();
+    let driver = Arc::new(
+        driver_with_clock(&items, Arc::new(move || Tick(time.load(Ordering::Acquire)))).await,
+    );
+    let owner = driver.owner.clone();
+    let root = driver.root_id.clone();
+    let mut browser = StorageBrowser::new(
+        driver.clone(),
+        driver.clock.clone(),
+        BrowserPolicy::proposed_v1(PolicyEpoch(1)),
+    )
+    .unwrap();
+    browser.register_owner(owner.clone()).unwrap();
+    browser
+        .register_root(RootRegistration {
+            window: owner.window,
+            root: root.clone(),
+            mount_epoch: driver.mount,
+            locator: Vec::new(),
+            binding: None,
+            acquisition: BrowserLeaseAcquisition::NoCredential,
+            calibration: BrowserCalibrationMode::BudgetedWhileActivated,
+            activated: true,
+        })
+        .unwrap();
+    let mut request = BrowserObserveRequest {
+        request_sequence: 1,
+        existing: None,
+        root,
+        directory: BrowserDirectoryRef::Root,
+        interest: BrowserInterest::ForegroundDirect,
+        activation: BrowserActivationIntent::PreserveActivation,
+        query: BrowserQuery {
+            sort: BrowserSort::SourceOrder,
+            name_filter: None,
+        },
+        freshness: BrowserFreshnessDemand::Reconcile,
+        window_rows: 50,
+        pins: BrowserPins {
+            focus: None,
+            selected: Vec::new(),
+            expanded: Vec::new(),
+            range: None,
+        },
+    };
+    let BrowserCommandReceipt::Sequenced {
+        outcome: BrowserReceiptOutcome::Observed { view },
+        ..
+    } = browser.command(&owner, Command::Observe(Box::new(request.clone())))
+    else {
+        panic!("observe");
+    };
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            browser.poll().unwrap();
+            if browser.stats().running == 0
+                && matches!(
+                    browser.view(&owner, &view).unwrap().1.coverage.progress,
+                    BrowserProgress::CoverageLimited { .. }
+                )
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("100k Local capture reaches scan ceiling");
+    let state = browser.view(&owner, &view).unwrap().1;
+    assert_eq!(
+        state.coverage.observed_entries,
+        baseline::LOCAL_SCANNED_PER_DIRECTORY as u64
+    );
+    assert_eq!(state.requalification_at, Tick(600_000));
+    let original = state.enumeration;
+    now.store(599_999, Ordering::Release);
+    browser.poll().unwrap();
+    assert_eq!(
+        browser.stats().running,
+        0,
+        "automatic calibration still waits 600 s"
+    );
+    assert_eq!(browser.view(&owner, &view).unwrap().1.enumeration, original);
+    request.request_sequence = 2;
+    request.existing = Some(view.clone());
+    request.directory = BrowserDirectoryRef::ExistingObservation;
+    request.freshness = BrowserFreshnessDemand::ExplicitRetry;
+    browser.command(&owner, Command::Observe(Box::new(request)));
+    assert_ne!(browser.view(&owner, &view).unwrap().1.enumeration, original);
+    browser.poll().unwrap();
+    assert_eq!(
+        browser.stats().running,
+        1,
+        "foreground retry starts immediately"
+    );
+    browser.retire_owner(&owner);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while browser.stats().running > 0 {
+            browser.poll().unwrap();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("retry drain");
+}
