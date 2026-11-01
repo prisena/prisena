@@ -2,6 +2,76 @@
 use super::*;
 
 #[tokio::test]
+async fn ps_c_publish_without_recognizer_does_no_recognition_slot_work() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    assert_eq!(
+        browser.test_recognition_cache_work(),
+        0,
+        "publish without a recognition consumer must not scan/hash resident rows for slots"
+    );
+    let work = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    let prepared = browser.test_recognition_cache_work();
+    assert!(
+        prepared > 0,
+        "actual recognition lazily builds its checked slots"
+    );
+    browser
+        .commit_recognition(&owner(1), &work, BrowserRecognition::NotTarget)
+        .unwrap();
+    drop(work);
+    pump(&mut browser, 100).await;
+    assert_eq!(
+        browser.test_recognition_cache_work(),
+        prepared,
+        "later publication alone must not rebuild the recognition slots"
+    );
+}
+
+#[tokio::test]
+async fn ps_c_directory_quote_tracks_compiled_budget_and_fences_changed_prices() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    browser.set_recognition_marker_fds(1).unwrap();
+    let first = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    assert_eq!(browser.scheduler.usage().file_descriptors, 7);
+    browser.set_recognition_marker_fds(2).unwrap();
+    assert!(matches!(
+        browser.next_recognition_in_batch(
+            &owner(1),
+            &first,
+            std::slice::from_ref(&first.entry.display)
+        ),
+        Err(BrowserCommandRefusal::StaleDirectoryBinding)
+    ));
+    drop(first);
+    let next = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    assert_eq!(browser.scheduler.usage().file_descriptors, 8);
+    drop(next);
+    assert!(browser.set_recognition_marker_fds(17).is_err());
+}
+
+#[tokio::test]
 async fn psa_round2_widened_or_replaced_query_has_no_completed_scope_exemption() {
     for filter in [None, Some("other".to_owned())] {
         let driver = fake(false);

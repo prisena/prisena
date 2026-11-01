@@ -23,6 +23,7 @@ struct BatchPayment {
     scheduler: Scheduler,
     account: Account,
     baseline: LiveResources,
+    witness_baseline: LiveResources,
 }
 impl BatchPayment {
     fn new(
@@ -38,10 +39,12 @@ impl BatchPayment {
         });
         let scheduler = browser.runtime.scheduler.clone();
         let baseline = scheduler.class_usage(&account, BrowserInterest::BackgroundRecognition);
+        let witness_baseline = scheduler.recognition_witness_usage(&account);
         Self {
             scheduler,
             account,
             baseline,
+            witness_baseline,
         }
     }
     fn usage(&self) -> LiveResources {
@@ -49,18 +52,29 @@ impl BatchPayment {
             .class_usage(&self.account, BrowserInterest::BackgroundRecognition)
     }
     fn assert_held(&self) {
+        self.assert_held_quote(super::super::super::policy::local::RECOGNITION_FDS);
+    }
+    fn assert_held_quote(&self, descriptors: u32) {
         let usage = self.usage();
         assert_eq!(usage.permits, self.baseline.permits + 1);
         assert_eq!(usage.tasks, self.baseline.tasks + 1);
         assert_eq!(
             usage.file_descriptors,
-            self.baseline.file_descriptors + super::super::super::policy::local::RECOGNITION_FDS
+            self.baseline.file_descriptors + descriptors
         );
         assert!(usage.bytes > self.baseline.bytes);
+        assert!(
+            self.scheduler
+                .recognition_witness_usage(&self.account)
+                .bytes
+                > self.witness_baseline.bytes
+        );
     }
     async fn released(&self) {
         tokio::time::timeout(Duration::from_secs(5), async {
-            while self.usage() != self.baseline {
+            while self.usage() != self.baseline
+                || self.scheduler.recognition_witness_usage(&self.account) != self.witness_baseline
+            {
                 tokio::task::yield_now().await;
             }
         })
@@ -518,7 +532,15 @@ async fn ps_c_deep_parent_uses_existing_walk_when_cache_fd_quote_cannot_fit() {
         bound
     };
     let payment = BatchPayment::new(&browser, &document, &window.view);
-    assert!(browser.recognize_next().await);
+    // Directory recognition now also advances the four retained ancestor
+    // views; the target file view must complete after those eligible views.
+    for _ in 0..8 {
+        if recognized(&browser, &document, &window.view) == 2 {
+            break;
+        }
+        browser.pump();
+        browser.recognize_next().await;
+    }
     assert_eq!(recognized(&browser, &document, &window.view), 2);
     {
         let state = browser.state.lock().unwrap();

@@ -21,6 +21,7 @@ pub(super) struct RecognitionHooks {
     pub(super) after_candidate: RecognitionHook,
     pub(super) before_final: RecognitionHook,
     pub(super) after_final: RecognitionHook,
+    pub(super) parent_failures: usize,
 }
 
 struct RecognitionStop(Arc<AtomicBool>);
@@ -40,6 +41,12 @@ pub(super) enum Recognizer {
     Ftps(RemoteRecognition),
 }
 impl Recognizer {
+    fn marker_fds(&self) -> u32 {
+        match self {
+            Self::Local(recognizer) => recognizer.max_marker_fds(),
+            _ => 0,
+        }
+    }
     fn version(&self) -> [u8; 32] {
         match self {
             Self::Local(recognizer) => recognizer.rule_version(),
@@ -107,12 +114,40 @@ impl ApplicationBrowser {
     ) -> Option<Arc<RecognitionParent>> {
         let observed = work.entry.local_directory.as_ref()?;
         let (file_descriptors, bytes) = root.recognition_parent_resources(observed).ok()?;
-        if let Some(owner) = work.parent_owner(file_descriptors, bytes) {
-            root.recognition_parent(observed, owner).ok()
-        } else {
-            root.walking_recognition_parent(observed, work.retained_owner())
-                .ok()
+        if let Some(owner) = work.parent_owner(file_descriptors, bytes)
+            && !self.parent_failure()
+            && let Ok(parent) = root.recognition_parent(observed, owner)
+        {
+            return Some(parent);
         }
+        self.walking_parent(root, work)
+    }
+
+    fn walking_parent(
+        &self,
+        root: &Arc<RootHandle>,
+        work: &RecognitionWork,
+    ) -> Option<Arc<RecognitionParent>> {
+        if self.parent_failure() {
+            return None;
+        }
+        root.walking_recognition_parent(work.entry.local_directory.as_ref()?, work.retained_owner())
+            .ok()
+    }
+
+    fn parent_failure(&self) -> bool {
+        #[cfg(test)]
+        {
+            let mut hooks = self
+                .recognition_hooks
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if hooks.parent_failures > 0 {
+                hooks.parent_failures -= 1;
+                return true;
+            }
+        }
+        false
     }
 
     #[cfg(test)]
@@ -145,6 +180,15 @@ impl ApplicationBrowser {
             let Some(engine) = &mut state.engine else {
                 return false;
             };
+            if with_engine!(
+                engine,
+                browser,
+                browser.set_recognition_marker_fds(recognizer.marker_fds())
+            )
+            .is_err()
+            {
+                return false;
+            }
             let _ = with_engine!(
                 engine,
                 browser,
@@ -195,8 +239,19 @@ impl ApplicationBrowser {
                     break;
                 }
                 if let Some(work) = next.take() {
-                    let result =
-                        recognize_one(&recognizer, root.as_ref(), parent.as_ref(), &work.entry);
+                    // A transient failure to prepare the batch parent must not
+                    // poison later rows: retry the original bounded walk for
+                    // each candidate, under the same recognition payment.
+                    let candidate_parent = parent.clone().or_else(|| {
+                        root.as_ref()
+                            .and_then(|root| service.walking_parent(root, &work))
+                    });
+                    let result = recognize_one(
+                        &recognizer,
+                        root.as_ref(),
+                        candidate_parent.as_ref(),
+                        &work.entry,
+                    );
                     completed.push(work.entry.display.clone());
                     results.push((work, result));
                     processed += 1;

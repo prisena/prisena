@@ -1650,9 +1650,13 @@ source gates. No HDFS credential or RPC policy is changed here.
   candidates using the injected monotonic `BrowserClock`; a synchronous
   filesystem call already in flight can exceed it. Constants live in
   `policy::local`. Admission traverses the current window in its displayed
-  order, then off-window pins, using checked resident slots built once per
-  publication. It tests Unknown before other row predicates and does not scan
-  all resident rows for each sibling. Batch scope checks retain lease, binding,
+  order, then off-window pins. Publication retains only the ordinary window
+  IDs and invalidates the checked slots; it never scans/hashes resident rows
+  for recognition. The slots and pin quote are built lazily only when a real
+  recognition request needs them, then reused by siblings until invalidated.
+  With no installed recognizer this work is entirely absent. Admission tests
+  Unknown before other row predicates and does not scan all resident rows for
+  each sibling. Batch scope checks retain lease, binding,
   observed directory, capability/rule epochs and owner authority; changing the
   first row alone does not cancel unchanged siblings. Every result still
   undergoes its own complete witness check at commit.
@@ -1681,11 +1685,25 @@ source gates. No HDFS credential or RPC policy is changed here.
   operation payment, with **no additional Scheduler reservation**. The existing
   6-FD file quote leaves three structural transient slots (held file plus the
   two temporary Root-validation FDs), so at most three below-Root ancestors fit;
-  directory marker allowances remain reserved separately. Deeper parents use
+  directory marker allowances come from the compiled LocalFd catalog. The
+  marker peak is max across formats of the sum of marker path depths within
+  that format: formats run sequentially, and a probe borrows its already-held
+  root rather than cloning an FD. The contract still bounds four markers at
+  depth four (at most 16 extra FDs), and the native runtime supplies that
+  immutable, bounded quote with the rule version. Current Delta/Iceberg/Hudi/
+  Paimon declarations each have one one-component directory marker, hence one
+  extra marker FD and **7 = 6 + 1** total recognition FD. Root + watch + directory
+  recognition + Open + Pass is **1 + 8 + 7 + 8 + 8 = 32**, preserving the Root
+  ceiling. Changing compiled shapes changes the quote; a batch refuses a
+  changed quote. Deeper parents use
   the original bounded directory walk at each fence, retaining one paid parent
   FD. Neither route consumes Open, Pass or watch headroom beyond the original
   recognition quote; the default single-watch/single-Pass/file-recognition/Open
-  combination remains 1 + 8 + 8 + 6 + 8 = 31 of 32 FD.
+  combination remains 1 + 8 + 8 + 6 + 8 = 31 of 32 FD. If a cached parent fails
+  construction, walking preparation is attempted; if batch preparation also
+  fails transiently, each candidate independently retries the original walking
+  path instead of making the whole batch Unavailable. These candidates retain
+  recognition-only isolation and individual pre/post fences.
   Each candidate has one ancestry pre-fence and one ancestry post-fence around
   the complete offline hint. Every below-Root link uses a single-component
   `fstatat(AT_SYMLINK_NOFOLLOW)` comparison; candidate opens are single-component

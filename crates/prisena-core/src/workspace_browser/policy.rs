@@ -368,8 +368,8 @@ pub(crate) mod local {
     // PS-C D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
     pub(crate) const RECOGNITION_BATCH_ROWS: usize = 32;
     pub(crate) const RECOGNITION_BATCH_WALL: Duration = Duration::from_millis(20);
-    // Existing file recognition quote; directory marker quotes add their
-    // existing descriptor bound. Neither aggregate nor operation caps grow.
+    // Existing base recognition quote; directory markers add the peak of the
+    // selected compiled LocalFd rules. No aggregate/operation cap grows.
     pub(crate) const RECOGNITION_FDS: u32 = 6;
 }
 

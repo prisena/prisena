@@ -23,6 +23,41 @@ macro_rules! count_browser_io {
 thread_local! {
     static DIRECTORY_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static NAME_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ACTUAL_FD_PEAK: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn actual_fd_count() -> usize {
+    // The observer's own directory FD is present in both baseline and samples.
+    std::fs::read_dir("/dev/fd")
+        .expect("own descriptor inventory")
+        .count()
+}
+
+#[cfg(test)]
+pub(crate) fn record_test_fd_peak() {
+    ACTUAL_FD_PEAK.with(|state| {
+        if let Some((baseline, peak)) = state.get() {
+            state.set(Some((baseline, peak.max(actual_fd_count()))));
+        }
+    });
+}
+
+#[cfg(test)]
+fn start_fd_peak() {
+    let baseline = actual_fd_count();
+    ACTUAL_FD_PEAK.set(Some((baseline, baseline)));
+}
+
+#[cfg(test)]
+fn finish_fd_peak() -> usize {
+    let (baseline, peak) = ACTUAL_FD_PEAK.take().expect("descriptor sampling enabled");
+    assert_eq!(
+        actual_fd_count(),
+        baseline,
+        "recognition's actual descriptors returned to baseline"
+    );
+    peak.saturating_sub(baseline)
 }
 
 pub const BULK_BUFFER_BYTES: usize = 32 * 1024;
@@ -665,6 +700,8 @@ impl HeldCandidate {
         }
         // SAFETY: openat returned one newly owned descriptor.
         let file = unsafe { File::from_raw_fd(raw) };
+        #[cfg(test)]
+        record_test_fd_peak();
         self.check_file(&file)?;
         Ok(file)
     }
@@ -853,7 +890,10 @@ fn open_at(parent: RawFd, name: &CStr) -> io::Result<File> {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: openat returned one newly owned descriptor.
-    Ok(unsafe { File::from_raw_fd(fd) })
+    let file = unsafe { File::from_raw_fd(fd) };
+    #[cfg(test)]
+    record_test_fd_peak();
+    Ok(file)
 }
 
 #[derive(Debug)]
@@ -1076,6 +1116,145 @@ fn parse_record(record: &[u8]) -> io::Result<LocalEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ps_c_actual_fd_peaks_fit_original_file_and_compiled_marker_quotes() {
+        // Process isolation excludes unrelated parallel tests' actual FDs.
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "candidate_fs::root_handle::tests::ps_c_actual_fd_peak_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("PRISENA_PSC_FD_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        print!("{}", String::from_utf8_lossy(&output.stdout));
+    }
+
+    #[test]
+    #[ignore = "isolated descriptor measurement child, invoked by ps_c_actual_fd_peaks_fit_original_file_and_compiled_marker_quotes"]
+    fn ps_c_actual_fd_peak_child() {
+        use crate::recognition::{
+            RecognitionCatalog, RecognitionOutcome, compile_plugin_recognition,
+        };
+        use prisena_format_plugin_contract::{
+            InspectionTargetShapeV1, PluginRecognitionV1, RecognitionMarkerKindV1, SourceMode,
+        };
+        if std::env::var_os("PRISENA_PSC_FD_CHILD").is_none() {
+            return;
+        }
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/formats");
+        let mut declarations = Vec::new();
+        for id in ["delta", "iceberg", "hudi", "paimon"] {
+            let source: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(base.join(id).join("plugin.json")).unwrap())
+                    .unwrap();
+            let rule: PluginRecognitionV1 =
+                serde_json::from_value(source["recognition"].clone()).unwrap();
+            let markers = &rule.directory.as_ref().unwrap().markers;
+            assert_eq!(markers.len(), 1);
+            assert_eq!(Path::new(&markers[0].path).components().count(), 1);
+            declarations.push((id.to_owned(), rule));
+        }
+        // A future bounded rule cohort exercises the full four-marker/depth-4
+        // shape too; its quote must change with the compiled rules.
+        let nested: PluginRecognitionV1 = serde_json::from_value(serde_json::json!({
+            "directory":{"markers":(0..4).map(|n|serde_json::json!({"path":format!("m{n}/a/b/c"),"kind":"directory"})).collect::<Vec<_>>()}
+        })).unwrap();
+        declarations.push(("nested".into(), nested));
+        for case in 0..=declarations.len() {
+            let tree = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+            let relative_parent = Path::new("a/b/c");
+            let parent_path = tree.path().join(relative_parent);
+            std::fs::create_dir_all(&parent_path).unwrap();
+            let file_case = case == declarations.len();
+            let name = if file_case { "item.parquet" } else { "table" };
+            let path = parent_path.join(name);
+            let declaration = if file_case {
+                std::fs::write(&path, b"PAR1PAR1").unwrap();
+                serde_json::from_value(serde_json::json!({"extensions":[".parquet"],"magicStartHex":"50415231","magicEndHex":"50415231"})).unwrap()
+            } else {
+                std::fs::create_dir(&path).unwrap();
+                let rule = &declarations[case].1;
+                for marker in &rule.directory.as_ref().unwrap().markers {
+                    match marker.kind {
+                        RecognitionMarkerKindV1::Directory => {
+                            std::fs::create_dir_all(path.join(&marker.path)).unwrap()
+                        }
+                        RecognitionMarkerKindV1::File => {
+                            let target = path.join(&marker.path);
+                            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+                            std::fs::write(target, []).unwrap();
+                        }
+                    }
+                }
+                rule.clone()
+            };
+            let id = if file_case {
+                "file"
+            } else {
+                declarations[case].0.as_str()
+            };
+            let shape = if file_case {
+                InspectionTargetShapeV1::File
+            } else {
+                InspectionTargetShapeV1::Directory
+            };
+            let catalog = RecognitionCatalog::new(vec![
+                compile_plugin_recognition(id, vec![SourceMode::LocalFd], &declaration, shape)
+                    .unwrap(),
+            ]);
+            let marker_fds = catalog.max_marker_fds();
+            assert_eq!(
+                marker_fds,
+                if file_case {
+                    0
+                } else if id == "nested" {
+                    16
+                } else {
+                    1
+                }
+            );
+            let root = RootHandle::open(tree.path()).unwrap();
+            let observed = root.open_directory(relative_parent).unwrap().witness();
+            let file = File::open(&path).unwrap();
+            let metadata = file.metadata().unwrap();
+            let expected = CandidateWitness {
+                identity: DirectoryIdentity::read(&file).unwrap(),
+                directory: !file_case,
+                size: Some(metadata.len()),
+                modified: Some((metadata.st_mtime(), metadata.st_mtime_nsec() as u32)),
+            };
+            drop(file);
+            start_fd_peak();
+            {
+                let parent = root.recognition_parent(&observed, Arc::new(())).unwrap();
+                let candidate = parent
+                    .observed_candidate(&observed, &relative_parent.join(name), expected)
+                    .unwrap();
+                assert!(matches!(
+                    catalog.recognize_held(&candidate),
+                    RecognitionOutcome::Recognized { .. }
+                ));
+                candidate.finish_recognition().unwrap();
+            }
+            let peak = finish_fd_peak();
+            let quote = 6 + marker_fds as usize;
+            assert!(peak <= quote, "{id}: measured={peak}, quote={quote}");
+            if file_case {
+                assert_eq!(peak, 6, "D=3 must exercise the transient Root-walk peak");
+            }
+            println!("PSC_FD_PEAK format={id} depth=3 actual={peak} quote={quote}");
+        }
+    }
 
     fn recognition_fixture() -> (
         tempfile::TempDir,

@@ -116,6 +116,24 @@ impl RecognitionCatalog {
         self.rule_version
     }
 
+    /// Peak additional marker descriptors across the compiled, locally
+    /// callable directory rules. Formats run sequentially; within one format
+    /// all successful component chains remain held through final verification.
+    pub fn max_marker_fds(&self) -> u32 {
+        self.recognitions
+            .iter()
+            .filter(|rule| rule.source_modes.contains(&SourceMode::LocalFd))
+            .filter_map(|rule| rule.directory_markers.as_ref())
+            .map(|markers| {
+                markers
+                    .iter()
+                    .map(|marker| Path::new(&marker.path).components().count() as u32)
+                    .sum::<u32>()
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
     pub fn recognize_relative(
         &self,
         root: &RecognitionRoot,
@@ -454,6 +472,35 @@ fn rejection_code(kind: FsErrorKind) -> RecognitionRejectionCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ps_c_marker_quote_is_maximum_of_compiled_local_rule_component_sums() {
+        use prisena_format_plugin_contract::RecognitionMarkerKindV1::Directory;
+        let flat = directory_declaration(&[("meta", Directory)]);
+        let nested = directory_declaration(&[("a/b/c/d", Directory), ("e/f", Directory)]);
+        let compile = |id, modes, rule| {
+            compile_plugin_recognition(id, modes, rule, InspectionTargetShapeV1::Directory).unwrap()
+        };
+        assert_eq!(
+            RecognitionCatalog::new(vec![compile(
+                "remote",
+                vec![SourceMode::RemoteProxy],
+                &nested
+            )])
+            .max_marker_fds(),
+            0
+        );
+        let first = compile("first", vec![SourceMode::LocalFd], &flat);
+        let second = compile("second", vec![SourceMode::LocalFd], &nested);
+        assert_eq!(
+            RecognitionCatalog::new(vec![first.clone()]).max_marker_fds(),
+            1
+        );
+        assert_eq!(
+            RecognitionCatalog::new(vec![first, second]).max_marker_fds(),
+            6
+        );
+    }
 
     fn declaration() -> PluginRecognitionV1 {
         PluginRecognitionV1 {

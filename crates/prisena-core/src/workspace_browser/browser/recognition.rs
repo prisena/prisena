@@ -25,15 +25,14 @@ impl EntryWitness {
 pub(crate) struct RecognitionWork {
     pub entry: EntryWitness,
     _operation: Reservation,
+    marker_fds: u32,
 }
 
 impl RecognitionWork {
     pub fn parent_owner(&self, descriptors: u32, bytes: u64) -> Option<Arc<dyn Send + Sync>> {
         let quote = self._operation.resources();
         let markers = if self.entry.native.kind == BrowserEntryKind::Directory {
-            (prisena_format_plugin_contract::MAX_RECOGNITION_MARKERS
-                * (prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH + 1))
-                as u32
+            self.marker_fds
         } else {
             0
         };
@@ -69,13 +68,22 @@ impl<D: NamespaceDriver> Lease<D> {
         {
             return None;
         }
-        self.recognition_rows().find(|r| {
+        let eligible = |r: &&super::super::projection::Resident| {
             matches!(r.wire.recognition, BrowserRecognition::Unknown) && r.visible && !r.uncertain
-        })
+        };
+        if self.recognition_slots_valid {
+            self.recognition_rows().find(eligible)
+        } else {
+            self.recognition_window
+                .iter()
+                .filter_map(|id| self.projection.by_id(id))
+                .chain(self.projection.rows.iter().filter(|row| row.pinned))
+                .find(eligible)
+        }
     }
 
     fn recognition_rows(&self) -> impl Iterator<Item = &super::super::projection::Resident> {
-        self.recognition_window.iter().filter_map(|(id, index)| {
+        self.recognition_slots.iter().filter_map(|(id, index)| {
             self.projection
                 .rows
                 .get(*index)
@@ -88,7 +96,7 @@ impl<D: NamespaceDriver> Lease<D> {
         id: &BrowserDisplayId,
     ) -> Option<&super::super::projection::Resident> {
         let (_, index) = self
-            .recognition_window
+            .recognition_slots
             .iter()
             .find(|(candidate, _)| candidate == id)?;
         self.projection
@@ -99,6 +107,75 @@ impl<D: NamespaceDriver> Lease<D> {
 }
 
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
+    pub fn set_recognition_marker_fds(&mut self, descriptors: u32) -> Result<(), BrowserFailure> {
+        let bound = (prisena_format_plugin_contract::MAX_RECOGNITION_MARKERS
+            * prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH)
+            as u32;
+        if descriptors > bound {
+            return Err(failure(BrowserErrorCode::Protocol));
+        }
+        self.recognition_marker_fds = descriptors;
+        Ok(())
+    }
+    fn prepare_recognition_slots(&mut self, i: usize) -> Result<(), BrowserCommandRefusal> {
+        let lease = &self.leases[i];
+        if lease.recognition_slots_valid {
+            return Ok(());
+        }
+        let (pins, pin_quote) = lease.projection.rows.iter().filter(|row| row.pinned).fold(
+            (0usize, 0usize),
+            |(count, bytes), row| {
+                (
+                    count + 1,
+                    bytes.saturating_add(
+                        std::mem::size_of::<(BrowserDisplayId, usize)>()
+                            + row.wire.display_id.0.capacity(),
+                    ),
+                )
+            },
+        );
+        let window_quote = lease
+            .recognition_window
+            .iter()
+            .map(|id| std::mem::size_of::<(BrowserDisplayId, usize)>() + id.0.capacity())
+            .sum::<usize>();
+        self.fund_lease(i, window_quote.saturating_add(pin_quote).saturating_mul(16))
+            .map_err(refusal)?;
+        let lease = &mut self.leases[i];
+        #[cfg(test)]
+        {
+            self.test_recognition_cache_rows += 2 * lease.projection.rows.len();
+        }
+        let slots: std::collections::HashMap<_, _> = lease
+            .recognition_window
+            .iter()
+            .enumerate()
+            .map(|(slot, id)| (id.0.as_str(), slot))
+            .collect();
+        let mut prepared = Vec::with_capacity(lease.recognition_window.len() + pins);
+        prepared.extend(
+            lease
+                .recognition_window
+                .iter()
+                .map(|id| (id.clone(), usize::MAX)),
+        );
+        for (index, row) in lease.projection.rows.iter().enumerate() {
+            if let Some(slot) = slots.get(row.wire.display_id.0.as_str()) {
+                if let Some((_, position)) = prepared.get_mut(*slot) {
+                    *position = index;
+                }
+            } else if row.pinned {
+                prepared.push((row.wire.display_id.clone(), index));
+            }
+        }
+        lease.recognition_slots = prepared;
+        lease.recognition_slots_valid = true;
+        Ok(())
+    }
+    #[cfg(test)]
+    pub fn test_recognition_cache_work(&self) -> usize {
+        self.test_recognition_cache_rows
+    }
     #[cfg(test)]
     pub fn test_bad_recognition_locator(&mut self, display: BrowserDisplayId) {
         self.test_bad_locator = Some(display);
@@ -273,6 +350,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         view: &BrowserViewRef,
     ) -> Result<RecognitionStep, BrowserCommandRefusal> {
         let i = self.lease_index(owner, view)?;
+        if self.leases[i].recognition_candidate().is_none() {
+            return Ok(RecognitionStep {
+                work: None,
+                progressed: false,
+            });
+        }
+        self.prepare_recognition_slots(i)?;
         let lease = &self.leases[i];
         // HDFS D3 authorizes no background source work. Local reads only the
         // existing observed candidates; S3 recognition reads no object bytes.
@@ -292,10 +376,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             .map_err(refusal)?;
         let descriptors = if lease.traits.endpoint == EndpointKind::LocalVolume {
             if row.native.kind == BrowserEntryKind::Directory {
-                (prisena_format_plugin_contract::MAX_RECOGNITION_MARKERS
-                    * (prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH + 1))
-                    as u32
-                    + super::super::policy::local::RECOGNITION_FDS
+                self.recognition_marker_fds + super::super::policy::local::RECOGNITION_FDS
             } else {
                 super::super::policy::local::RECOGNITION_FDS
             }
@@ -392,10 +473,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 });
             }
         };
+        #[cfg(test)]
+        self.scheduler
+            .track_recognition_witness(&account, &entry._payment);
         Ok(RecognitionStep {
             work: Some(RecognitionWork {
                 entry,
                 _operation: payment,
+                marker_fds: self.recognition_marker_fds,
             }),
             progressed: true,
         })
@@ -422,6 +507,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         completed: &[BrowserDisplayId],
     ) -> Result<RecognitionStep, BrowserCommandRefusal> {
         let i = self.validate_recognition_scope(owner, &first.entry)?;
+        if first.marker_fds != self.recognition_marker_fds {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        self.prepare_recognition_slots(i)?;
         let lease = &self.leases[i];
         if lease.traits.endpoint == EndpointKind::Hdfs
             || !lease.receipt_delivered

@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Avoid rebuilding recognition slots during ordinary Storage Browser
+  publication (PS-C second review): prepare the resident-slot/pin cache only
+  for actual recognition, with no resident hashing when no recognizer is
+  installed. Retry transient batch-parent failures through each candidate's
+  bounded walking path. Descriptor tests measure D=3's actual peak and payment
+  tests include witness bytes. Directory admission uses the selected compiled
+  marker peak and borrows the existing marker root FD: current table markers
+  require 7 total FD, so Root/watch/recognition/Open/Pass fit the unchanged
+  32-FD Root limit. The watched-directory regression is now an ordinary test.
+
 - Fix Storage Browser recognition throughput and repeated directory opens
   (PS-C, WP-P card C3, map #912): sibling candidates share one blocking task
   and one publication/Patch, with the existing rate charged per candidate.

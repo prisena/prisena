@@ -46,6 +46,12 @@ pub trait BoundWorkspaceFormatRecognizer: Send + Sync {
     fn rule_version(&self) -> [u8; 32] {
         [1; 32]
     }
+    /// Native compiled-rule bound, never a renderer or user-supplied quote.
+    /// Implementations without a catalog retain the bounded contract maximum.
+    fn max_marker_fds(&self) -> u32 {
+        (prisena_format_plugin_contract::MAX_RECOGNITION_MARKERS
+            * prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH) as u32
+    }
     fn recognize_held(
         &self,
         _candidate: &prisena_format_plugin_host::root_handle::HeldCandidate,
