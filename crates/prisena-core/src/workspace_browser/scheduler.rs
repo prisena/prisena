@@ -87,6 +87,41 @@ struct Held {
     quarantined: bool,
     exceeded: bool,
     class: Option<BrowserInterest>,
+    /// Includes owners currently inspected outside the scheduler lock.
+    retirements: usize,
+}
+
+struct Retired {
+    payment: Reservation,
+    owner: Box<dyn RetainedOwnership>,
+}
+
+impl Drop for Retired {
+    fn drop(&mut self) {
+        let mut state = self
+            .payment
+            .0
+            .scheduler
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(held) = state
+            .held
+            .iter_mut()
+            .find(|held| held.id == self.payment.0.id)
+        {
+            held.retirements -= 1;
+        }
+        // The last payment alias and the Driver owner drop after this lock.
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RetirementWait {
+    Complete,
+    Notification,
+    Retry,
 }
 struct Rate {
     account: Account,
@@ -116,7 +151,7 @@ struct State {
     rates: Vec<Rate>,
     credentials: Vec<CredentialRate>,
     rate_end: Tick,
-    retired: Vec<(Reservation, Box<dyn RetainedOwnership>)>,
+    retired: Vec<Retired>,
     #[cfg(test)]
     recognition_witnesses: Vec<(u64, Account)>,
     wakes: Vec<(OwnerId, std::sync::Weak<tokio::sync::Notify>)>,
@@ -174,8 +209,24 @@ impl Drop for Payment {
             .state
             .lock()
             .unwrap_or_else(|p| p.into_inner());
+        let window = state
+            .held
+            .iter()
+            .find(|held| held.id == self.id)
+            .map(|held| held.account.owner.window);
         state.held.retain(|held| held.id != self.id);
-        let wakes = self.scheduler.queued_wakes(&mut state);
+        let mut wakes = self.scheduler.queued_wakes(&mut state);
+        // A retired owner may have no queued work or installed engine left.
+        // Its final release must still wake the original Window's reaper.
+        if let Some(wake) = state
+            .wakes
+            .iter()
+            .find(|(owner, _)| Some(*owner) == window)
+            .and_then(|(_, wake)| wake.upgrade())
+            && !wakes.iter().any(|queued| Arc::ptr_eq(queued, &wake))
+        {
+            wakes.push(wake);
+        }
         drop(state);
         for wake in wakes {
             wake.notify_one();
@@ -366,12 +417,47 @@ impl Scheduler {
             if resources != ResourceSettlement::TransferredToObservation {
                 payment.quarantine();
             }
-            self.0
-                .state
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .retired
-                .push((payment, owner));
+            let wake = {
+                let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+                let window = state
+                    .held
+                    .iter_mut()
+                    .find(|held| held.id == payment.0.id)
+                    .map(|held| {
+                        held.retirements += 1;
+                        held.account.owner.window
+                    });
+                state.retired.push(Retired { payment, owner });
+                state
+                    .wakes
+                    .iter()
+                    .find(|(owner, _)| Some(*owner) == window)
+                    .and_then(|(_, wake)| wake.upgrade())
+            };
+            if let Some(wake) = wake {
+                wake.notify_one();
+            }
+        }
+    }
+    /// Closing a Window stops source work, not its original cleanup. A runner
+    /// can still hand an owner to the reaper after the engine has been dropped.
+    pub fn retirement_wait(&self, window: OwnerId) -> RetirementWait {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let mut tasks = false;
+        for held in state
+            .held
+            .iter()
+            .filter(|held| held.account.owner.window == window)
+        {
+            if held.retirements > 0 {
+                return RetirementWait::Retry;
+            }
+            tasks |= held.resources.tasks > 0;
+        }
+        if tasks {
+            RetirementWait::Notification
+        } else {
+            RetirementWait::Complete
         }
     }
     pub fn collect_retired(&self) {
@@ -380,11 +466,11 @@ impl Scheduler {
             std::mem::take(&mut state.retired)
         };
         let mut live = Vec::new();
-        for (payment, owner) in retired {
+        for entry in retired {
             // A Driver owner may delegate to this scheduler; inspect and drop
             // outside its mutex, including the last Reservation alias.
-            if owner.live_resources() != LiveResources::default() {
-                live.push((payment, owner));
+            if entry.owner.live_resources() != LiveResources::default() {
+                live.push(entry);
             }
         }
         self.0
@@ -401,14 +487,9 @@ impl Scheduler {
     ) -> Option<Tick> {
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         state
-            .retired
+            .held
             .iter()
-            .any(|(payment, _)| {
-                state
-                    .held
-                    .iter()
-                    .any(|held| held.id == payment.0.id && owns_window(held.account.owner.window))
-            })
+            .any(|held| held.retirements > 0 && owns_window(held.account.owner.window))
             .then(|| after(now, super::policy::IDLE_PUMP_INTERVAL))
     }
     /// One weak entry per currently paid native Window; dead entries are
@@ -449,15 +530,11 @@ impl Scheduler {
     pub fn retired_count(&self) -> usize {
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         state
-            .retired
+            .held
             .iter()
-            .filter(|(payment, _)| {
-                state
-                    .held
-                    .iter()
-                    .any(|h| h.id == payment.0.id && h.quarantined)
-            })
-            .count()
+            .filter(|held| held.quarantined)
+            .map(|held| held.retirements)
+            .sum()
     }
     pub fn policy(&self) -> Policy {
         self.0.policy
@@ -480,6 +557,17 @@ impl Scheduler {
             },
             |a, h| add(a, h.resources),
         )
+    }
+    #[cfg(test)]
+    pub fn owner_usage(&self, owner: &NativeOwner) -> LiveResources {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state
+            .held
+            .iter()
+            .filter(|held| held.account.owner == *owner)
+            .fold(LiveResources::default(), |sum, held| {
+                add(sum, held.resources)
+            })
     }
     #[cfg(test)]
     pub fn class_usage(&self, account: &Account, class: BrowserInterest) -> LiveResources {
@@ -658,6 +746,7 @@ impl Scheduler {
             quarantined: false,
             exceeded: false,
             class: None,
+            retirements: 0,
         });
         #[cfg(feature = "storage-browser-measurements")]
         {

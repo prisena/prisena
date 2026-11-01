@@ -13,7 +13,7 @@ use super::driver::s3::{
     transport::NativeHttp,
 };
 use super::policy::{Policy, directory_epoch, encoded_size, failure, issue, next_id, refusal};
-use super::scheduler::{Account, Reservation, Scheduler};
+use super::scheduler::{Account, Reservation, RetirementWait, Scheduler};
 use super::wire::*;
 use crate::connection_registry::AccessLease;
 #[cfg(feature = "host-test-support")]
@@ -209,6 +209,16 @@ pub struct ApplicationBrowser {
     recognition_hooks: Mutex<recognition::RecognitionHooks>,
     recognition_retry_at: std::sync::atomic::AtomicU64,
     wake: Arc<tokio::sync::Notify>,
+    #[cfg(test)]
+    pump_progress: tokio::sync::watch::Sender<PumpProgress>,
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default)]
+struct PumpProgress {
+    turns: usize,
+    interval: Option<Duration>,
+    exited: bool,
 }
 
 impl ApplicationBrowser {
@@ -269,6 +279,8 @@ impl ApplicationBrowser {
             recognition_hooks: Mutex::new(recognition::RecognitionHooks::default()),
             recognition_retry_at: std::sync::atomic::AtomicU64::new(0),
             wake: Arc::new(tokio::sync::Notify::new()),
+            #[cfg(test)]
+            pump_progress: tokio::sync::watch::channel(PumpProgress::default()).0,
         }))
     }
 
@@ -288,53 +300,76 @@ impl ApplicationBrowser {
         }
         let service = Arc::downgrade(self);
         let wake = self.wake.clone();
+        let scheduler = self.runtime.scheduler.clone();
+        let window = self.document().0.window;
+        scheduler.register_wake(window, &wake);
+        #[cfg(test)]
+        let progress = self.pump_progress.clone();
         tokio::spawn(async move {
             loop {
-                let Some(browser) = service.upgrade() else {
-                    break;
-                };
-                if !browser.state.lock().unwrap_or_else(|p| p.into_inner()).live {
-                    break;
-                }
-                browser.pump();
-                if browser
-                    .recognition_deadline()
-                    .is_some_and(|due| due <= browser.runtime.clock.now())
-                    && !browser
-                        .recognizing
-                        .swap(true, std::sync::atomic::Ordering::AcqRel)
-                {
-                    let worker = browser.clone();
-                    tokio::spawn(async move {
-                        let progressed = worker.recognize_next().await;
-                        let now = worker.runtime.clock.now();
-                        worker.recognition_retry_at.store(
-                            if progressed {
-                                now
-                            } else {
-                                worker
-                                    .candidate_deadline()
-                                    .filter(|due| *due > now)
-                                    .unwrap_or_else(|| {
-                                        super::policy::after(now, super::policy::IDLE_PUMP_INTERVAL)
-                                    })
-                            }
-                            .0,
-                            std::sync::atomic::Ordering::Release,
-                        );
-                        worker
+                let browser = service
+                    .upgrade()
+                    .filter(|browser| browser.state.lock().unwrap_or_else(|p| p.into_inner()).live);
+                let interval = if let Some(browser) = browser {
+                    browser.pump();
+                    if browser
+                        .recognition_deadline()
+                        .is_some_and(|due| due <= browser.runtime.clock.now())
+                        && !browser
                             .recognizing
-                            .store(false, std::sync::atomic::Ordering::Release);
-                        // Completion is visible before waking the next
-                        // candidate, including failed/resource-blocked work.
-                        worker.wake.notify_one();
-                    });
-                }
-                let interval = browser.pump_interval();
-                drop(browser);
+                            .swap(true, std::sync::atomic::Ordering::AcqRel)
+                    {
+                        let worker = browser.clone();
+                        tokio::spawn(async move {
+                            let progressed = worker.recognize_next().await;
+                            let now = worker.runtime.clock.now();
+                            worker.recognition_retry_at.store(
+                                if progressed {
+                                    now
+                                } else {
+                                    worker
+                                        .candidate_deadline()
+                                        .filter(|due| *due > now)
+                                        .unwrap_or_else(|| {
+                                            super::policy::after(
+                                                now,
+                                                super::policy::IDLE_PUMP_INTERVAL,
+                                            )
+                                        })
+                                }
+                                .0,
+                                std::sync::atomic::Ordering::Release,
+                            );
+                            worker
+                                .recognizing
+                                .store(false, std::sync::atomic::Ordering::Release);
+                            // Completion is visible before waking the next
+                            // candidate, including failed/resource-blocked work.
+                            worker.wake.notify_one();
+                        });
+                    }
+                    Some(browser.pump_interval())
+                } else {
+                    scheduler.collect_retired();
+                    match scheduler.retirement_wait(window) {
+                        RetirementWait::Complete => break,
+                        RetirementWait::Notification => None,
+                        RetirementWait::Retry => Some(super::policy::IDLE_PUMP_INTERVAL),
+                    }
+                };
+                #[cfg(test)]
+                progress.send_modify(|state| {
+                    state.turns += 1;
+                    state.interval = interval;
+                });
                 tokio::task::yield_now().await;
-                tokio::select! { _ = wake.notified() => {}, _ = tokio::time::sleep(interval) => {} }
+                tokio::select! {
+                    _ = wake.notified() => {},
+                    _ = tokio::time::sleep(interval.unwrap_or_default()), if interval.is_some() => {}
+                }
             }
+            #[cfg(test)]
+            progress.send_modify(|state| state.exited = true);
         });
     }
 
@@ -360,22 +395,29 @@ impl ApplicationBrowser {
             Some(epoch) => state.owner.document = OwnerDocumentEpoch(epoch),
             None => state.live = false,
         }
+        drop(state);
+        self.wake.notify_one();
     }
 
     pub fn close(&self) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.live = false;
         Self::remove_inner(&mut state);
+        drop(state);
+        self.wake.notify_one();
     }
 
     pub fn fence(&self) {
         self.state.lock().unwrap_or_else(|p| p.into_inner()).live = false;
+        self.wake.notify_one();
     }
 
     pub fn remove_root(&self, root: &str) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if state.root.as_ref().is_some_and(|id| id.0 == root) {
             Self::remove_inner(&mut state);
+            drop(state);
+            self.wake.notify_one();
         }
     }
 
@@ -537,6 +579,8 @@ impl ApplicationBrowser {
         if state.root.as_ref().is_none_or(|id| id.0 != root) {
             Self::remove_inner(&mut state);
             state.root = Some(BrowserRootId(root.to_owned()));
+            drop(state);
+            self.wake.notify_one();
         }
         Ok(())
     }

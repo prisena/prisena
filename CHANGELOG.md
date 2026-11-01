@@ -6,6 +6,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Notify the original Storage Browser Window after scheduler payment release,
+  and its installed pump after Local budget payment release or Root retirement
+  (PS-E, performance record F13). Closed Windows keep reaping retired owners;
+  task payments alone wait for release notifications without a periodic timer.
+  Retirements stay visible while a peer inspects them. Publication failure fences
+  both single and batched recognition, and settled or ineligible rows skip
+  recognition deadline scans. Local sync tests use controlled time and bounded
+  diagnostic waits; a default test attempts real watcher startup and checks
+  its budget baseline after startup failure or completed teardown.
+  Non-notifying retained monitors still use the
+  existing retirement fallback; no D8 values change.
+
 - Refine Open Copy presentation (WP12g round three): oversized rows show only
   their refusal with an exact byte count, and the Copied metric retains its
   last transfer reading while the Worker opens the copy, including across

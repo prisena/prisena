@@ -7,6 +7,7 @@ use super::*;
 pub(crate) struct LocalBudget {
     limit: LiveResources,
     state: Mutex<(LiveResources, LiveResources)>,
+    release_wake: Mutex<Weak<tokio::sync::Notify>>,
 }
 
 impl LocalBudget {
@@ -14,7 +15,12 @@ impl LocalBudget {
         Arc::new(Self {
             limit,
             state: Mutex::new((LiveResources::default(), LiveResources::default())),
+            release_wake: Mutex::new(Weak::new()),
         })
+    }
+
+    pub fn set_release_wake(&self, wake: &Arc<tokio::sync::Notify>) {
+        *self.release_wake.lock().unwrap_or_else(|p| p.into_inner()) = Arc::downgrade(wake);
     }
 
     pub fn reserve(
@@ -78,6 +84,18 @@ impl Drop for Payment {
         state.0.bytes -= self.amount.bytes;
         state.0.file_descriptors -= self.amount.file_descriptors;
         state.0.tasks -= self.amount.tasks;
+        drop(state);
+        // PaymentWatch and OutputMonitor can now report zero. Notify only
+        // after the real owner's debit is released, outside the budget lock.
+        let wake = self
+            .budget
+            .release_wake
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .upgrade();
+        if let Some(wake) = wake {
+            wake.notify_one();
+        }
     }
 }
 

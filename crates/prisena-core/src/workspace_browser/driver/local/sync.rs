@@ -32,6 +32,8 @@ pub(crate) struct LocalSync {
     /// Test seam: the next startup waits here before FSEventStreamStart.
     #[cfg(test)]
     startup_gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    #[cfg(test)]
+    startup_result: Mutex<Option<Result<(), BrowserErrorCode>>>,
 }
 
 /// What the installed stream can support; the core alone decides Observed.
@@ -126,6 +128,8 @@ impl LocalSync {
             wake,
             #[cfg(test)]
             startup_gate: Mutex::new(None),
+            #[cfg(test)]
+            startup_result: Mutex::new(None),
         }
     }
 
@@ -218,6 +222,10 @@ impl LocalSync {
             )?;
             let control = driver.new_control(OperationId(next_id()?));
             control.wake_application(self.wake.clone());
+            #[cfg(test)]
+            if let Some(result) = self.startup_result.lock().unwrap().take() {
+                control.test_start_result(result);
+            }
             let startup = driver
                 .admit_hints(
                     ChangeHintRequest {
@@ -490,6 +498,10 @@ impl LocalSync {
         *self.startup_gate.lock().unwrap_or_else(|p| p.into_inner()) = Some(gate);
         release
     }
+    #[cfg(test)]
+    pub fn test_start_result(&self, result: Result<(), BrowserErrorCode>) {
+        *self.startup_result.lock().unwrap() = Some(result);
+    }
     /// The admitted watch's control, to observe its native startup.
     #[cfg(test)]
     pub fn test_control(&self) -> Option<watch::LocalHintControl> {
@@ -512,6 +524,11 @@ impl LocalSync {
     #[cfg(test)]
     pub fn test_system_wake(&self) {
         self.wake_detector.lock().unwrap().force_wake = true;
+    }
+    #[cfg(test)]
+    pub fn test_freeze_wake_detector(&self) {
+        let mut detector = self.wake_detector.lock().unwrap();
+        detector.sample_override = Some((detector.offset, detector.offset));
     }
     #[cfg(test)]
     pub fn test_polling(&self, reason: BrowserQualificationReason) {
@@ -571,6 +588,8 @@ struct WakeDetector {
     threshold: u64,
     #[cfg(test)]
     force_wake: bool,
+    #[cfg(test)]
+    sample_override: Option<(u64, u64)>,
 }
 impl WakeDetector {
     fn sample() -> (u64, u64) {
@@ -601,6 +620,8 @@ impl WakeDetector {
             threshold,
             #[cfg(test)]
             force_wake: false,
+            #[cfg(test)]
+            sample_override: None,
         }
     }
     fn observe(&mut self, offset: u64) -> bool {
@@ -617,6 +638,9 @@ impl WakeDetector {
         }
         // Compare the new lower bound with the previous upper bound. A long
         // deschedule between reads alone cannot manufacture suspended time.
+        #[cfg(test)]
+        let (lower, upper) = self.sample_override.unwrap_or_else(Self::sample);
+        #[cfg(not(test))]
         let (lower, upper) = Self::sample();
         let woke = self.observe(lower);
         self.offset = if woke { upper } else { self.offset.min(upper) };
@@ -627,6 +651,20 @@ impl WakeDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ps_e_round2_controlled_wake_samples_change_only_on_injection() {
+        let mut detector = WakeDetector::new();
+        detector.offset = 100;
+        detector.threshold = 10;
+        detector.sample_override = Some((100, 100));
+        assert!(!detector.woke());
+        detector.sample_override = Some((111, 111));
+        assert!(detector.woke());
+        assert!(!detector.woke());
+        detector.force_wake = true;
+        assert!(detector.woke());
+        assert!(!detector.woke());
+    }
     fn sync_fixture() -> LocalSync {
         let policy = crate::workspace_browser::policy::Policy::resolve(
             &BrowserPolicy::proposed_v1(PolicyEpoch(1)),
@@ -816,6 +854,7 @@ mod tests {
             force_wake: false,
             offset: 100,
             threshold: 10,
+            sample_override: None,
         };
         assert!(!detector.observe(105));
         assert!(detector.observe(120));

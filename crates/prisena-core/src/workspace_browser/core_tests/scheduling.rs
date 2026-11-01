@@ -1,5 +1,210 @@
 //! PS-A regressions for WP-P C1/C6 and the shared-rate freeze (F6).
 use super::*;
+use std::sync::Mutex;
+
+#[tokio::test]
+async fn ps_e_round2_failed_publish_fences_single_and_batched_recognition() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let first = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    browser
+        .commit_recognition(&owner(1), &first, BrowserRecognition::NotTarget)
+        .unwrap();
+    assert!(browser.test_publish_view(&owner(1), &view, true).is_err());
+    let prepared = browser.test_recognition_cache_work();
+    assert!(
+        browser
+            .next_recognition(&owner(1), &view)
+            .unwrap()
+            .is_none()
+    );
+    let step = browser
+        .next_recognition_in_batch(
+            &owner(1),
+            &first,
+            std::slice::from_ref(&first.entry.display),
+        )
+        .unwrap();
+    assert!(
+        step.work.is_none() && !step.progressed,
+        "a failed publication must fence batches before stale slots can be rebuilt"
+    );
+    assert_eq!(browser.test_recognition_cache_work(), prepared);
+    browser.test_publish_view(&owner(1), &view, false).unwrap();
+    let step = browser
+        .next_recognition_in_batch(
+            &owner(1),
+            &first,
+            std::slice::from_ref(&first.entry.display),
+        )
+        .unwrap();
+    assert!(
+        step.work.is_some(),
+        "successful publication reopens batch admission"
+    );
+    drop(step);
+    drop(first);
+    assert!(
+        browser
+            .next_recognition(&owner(1), &view)
+            .unwrap()
+            .is_some(),
+        "successful publication reopens single admission"
+    );
+}
+
+#[tokio::test]
+async fn ps_e_round2_ineligible_unknown_pins_and_rows_do_no_deadline_scans() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let projection = browser.test_projection_mut(&owner(1), &view);
+    assert_eq!(projection.rows.len(), 3);
+    // Retained deletion and capability-uncertain states, neither eligible.
+    projection.rows[0].pinned = true;
+    projection.rows[0].visible = false;
+    projection.rows[1].uncertain = true;
+    projection.rows[2].wire.recognition = BrowserRecognition::NotTarget;
+    browser.test_publish_view(&owner(1), &view, false).unwrap();
+    let before = browser.test_recognition_fallback_scans();
+    for _ in 0..100 {
+        browser.poll().unwrap();
+        assert_eq!(browser.recognition_deadline(&owner(1), &view), None);
+    }
+    assert_eq!(browser.test_recognition_fallback_scans(), before);
+    browser.test_projection_mut(&owner(1), &view).rows[1].uncertain = false;
+    browser.test_publish_view(&owner(1), &view, false).unwrap();
+    assert!(browser.recognition_deadline(&owner(1), &view).is_some());
+}
+
+#[tokio::test]
+async fn ps_e_round2_retirement_stays_visible_during_concurrent_collection() {
+    struct HeldInspection {
+        calls: AtomicUsize,
+        live: Arc<AtomicBool>,
+        entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+    impl RetainedOwnership for HeldInspection {
+        fn live_resources(&self) -> LiveResources {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 1 {
+                self.entered
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .unwrap()
+                    .send(())
+                    .unwrap();
+                let _ = self.release.lock().unwrap().recv();
+            }
+            LiveResources {
+                bytes: u64::from(self.live.load(Ordering::SeqCst)),
+                ..LiveResources::default()
+            }
+        }
+    }
+    let scheduler = Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0));
+    let baseline = scheduler.usage();
+    let payment = scheduler
+        .reserve(
+            Account::observation(&directory(), None),
+            LiveResources {
+                bytes: 1,
+                ..LiveResources::default()
+            },
+        )
+        .unwrap();
+    let live = Arc::new(AtomicBool::new(true));
+    let (entered, inspecting) = tokio::sync::oneshot::channel();
+    let (release, gate) = std::sync::mpsc::channel();
+    scheduler.retain_until_released(
+        payment,
+        Box::new(HeldInspection {
+            calls: AtomicUsize::new(0),
+            live: live.clone(),
+            entered: Mutex::new(Some(entered)),
+            release: Mutex::new(gate),
+        }),
+        ResourceSettlement::TransferredToObservation,
+    );
+    let worker = scheduler.clone();
+    let collector = std::thread::spawn(move || worker.collect_retired());
+    tokio::time::timeout(Duration::from_secs(120), inspecting)
+        .await
+        .unwrap()
+        .unwrap();
+    let pending = scheduler.retirement_wait(owner(1).window);
+    let deadline = scheduler.retirement_deadline(Tick(0), |window| window == owner(1).window);
+    let peer_deadline = scheduler.retirement_deadline(Tick(0), |window| window == owner(2).window);
+    live.store(false, Ordering::SeqCst);
+    release.send(()).unwrap();
+    collector.join().unwrap();
+    assert_eq!(
+        pending,
+        super::super::scheduler::RetirementWait::Retry,
+        "a peer collector must not hide a live zero-task retirement"
+    );
+    assert!(deadline.is_some());
+    assert_eq!(peer_deadline, None);
+    assert_eq!(
+        scheduler.retirement_wait(owner(1).window),
+        super::super::scheduler::RetirementWait::Complete
+    );
+    assert_eq!(scheduler.usage(), baseline);
+}
+
+#[tokio::test]
+async fn ps_e_settled_recognition_deadlines_do_no_fallback_scans() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    // Exercise the same deadline/admission interface as an installed recognizer.
+    while let Some(work) = browser.next_recognition(&owner(1), &view).unwrap() {
+        browser
+            .commit_recognition(&owner(1), &work, BrowserRecognition::NotTarget)
+            .unwrap();
+    }
+    let before = browser.test_recognition_fallback_scans();
+    for _ in 0..100 {
+        browser.poll().unwrap();
+        assert_eq!(browser.recognition_deadline(&owner(1), &view), None);
+    }
+    assert_eq!(
+        browser.test_recognition_fallback_scans(),
+        before,
+        "settled windows and pins must not trigger resident lookups on idle turns"
+    );
+    browser.set_recognition_rules([1; 32]).unwrap();
+    assert!(browser.recognition_deadline(&owner(1), &view).is_some());
+}
 
 #[tokio::test]
 async fn ps_c_publish_without_recognizer_does_no_recognition_slot_work() {

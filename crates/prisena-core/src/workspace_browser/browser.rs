@@ -94,6 +94,11 @@ struct Lease<D: NamespaceDriver> {
     recognition_window: Vec<BrowserDisplayId>,
     recognition_slots: Vec<(BrowserDisplayId, usize)>,
     recognition_slots_valid: bool,
+    /// Publication summarizes the window and pins without building slots.
+    /// False also fences recognition after publication funding fails.
+    recognition_pending: bool,
+    #[cfg(test)]
+    recognition_fallback_scans: std::cell::Cell<usize>,
     reconcile: Reconcile,
     delivery: Delivery,
     pending: Option<Pending<D::Continuation>>,
@@ -166,6 +171,8 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     test_bad_locator: Option<BrowserDisplayId>,
     #[cfg(test)]
     test_recognition_cache_rows: usize,
+    #[cfg(test)]
+    test_fail_lease_funding: std::cell::Cell<bool>,
     hint_flush_pending: bool,
     /// The installed pump's wake, notified by each runner after enqueueing.
     wake: Option<Arc<tokio::sync::Notify>>,
@@ -207,6 +214,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             test_bad_locator: None,
             #[cfg(test)]
             test_recognition_cache_rows: 0,
+            #[cfg(test)]
+            test_fail_lease_funding: std::cell::Cell::new(false),
             hint_flush_pending: false,
             wake: None,
         })
@@ -516,6 +525,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
         self.roots
             .retain(|r| r.registration.window != window || r.registration.root != *root);
+        if let Some(wake) = &self.wake {
+            wake.notify_one();
+        }
     }
     fn owner_index(&self, owner: &NativeOwner) -> Result<usize, BrowserCommandRefusal> {
         self.owners
@@ -795,6 +807,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 recognition_window: Vec::new(),
                 recognition_slots: Vec::new(),
                 recognition_slots_valid: false,
+                recognition_pending: false,
+                #[cfg(test)]
+                recognition_fallback_scans: std::cell::Cell::new(0),
                 reconcile: Reconcile::new(self.policy),
                 delivery: Delivery::new(view, self.policy),
                 pending: None,
@@ -1204,6 +1219,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 && (lease.pending.is_some() || lease.running.is_some()))
     }
     fn fund_lease(&self, i: usize, additional: usize) -> Result<(), BrowserFailure> {
+        #[cfg(test)]
+        if self.test_fail_lease_funding.replace(false) {
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
+        }
         let lease = &self.leases[i];
         let bytes = self
             .policy
@@ -1242,6 +1261,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         lease._payment.grow_bytes(bytes)
     }
     fn publish(&mut self, i: usize) -> Result<(), BrowserFailure> {
+        // Invalidate before any fallible funding. A failed publication must
+        // not continue admitting from the old window or its old pins.
+        self.leases[i].recognition_slots_valid = false;
+        self.leases[i].recognition_pending = false;
         // Four retained view roles, event/patch copies, and JSON escaping.
         // Recognition's resident scan/hash preparation is deliberately absent.
         self.fund_lease(
@@ -1265,13 +1288,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             lease
                 .projection
                 .window_page(lease.rows, &lease.query, lease.window_anchor.as_ref());
+        lease.recognition_pending = page.recognition_pending;
         lease.recognition_window = page
             .entries
             .iter()
             .map(|entry| entry.display_id.clone())
             .collect();
         lease.recognition_slots.clear();
-        lease.recognition_slots_valid = false;
         lease.window_anchor = page.entries.first().map(|entry| entry.display_id.clone());
         let boundary = page.entries.last().map(|entry| entry.display_id.clone());
         let next_available = !lease.rebound
@@ -1369,6 +1392,28 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             .publish_navigation(page.entries, status, navigation, |id| {
                 lease.projection.removal(id, &lease.query)
             })
+    }
+
+    #[cfg(test)]
+    pub fn test_publish_view(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+        fail_funding: bool,
+    ) -> Result<(), BrowserFailure> {
+        let i = self.lease_index(owner, view).unwrap();
+        self.test_fail_lease_funding.set(fail_funding);
+        self.publish(i)
+    }
+
+    #[cfg(test)]
+    pub fn test_projection_mut(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> &mut Projection {
+        let i = self.lease_index(owner, view).unwrap();
+        &mut self.leases[i].projection
     }
     pub fn next_event(
         &mut self,
@@ -1474,6 +1519,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
         self.stop_work(i, reason);
         self.leases[i].released = true;
+        if let Some(wake) = &self.wake {
+            wake.notify_one();
+        }
     }
     /// Document replacement fences the old epoch but preserves the live
     /// Window's Root activation and its slot for a newer document epoch.
@@ -1498,6 +1546,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 i += 1;
             }
         }
+        if let Some(wake) = &self.wake {
+            wake.notify_one();
+        }
     }
     /// Native Window destruction, unlike a document reload, returns its Root
     /// and control reservations immediately. Native Window IDs are not reused.
@@ -1512,6 +1563,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
         self.owners.retain(|o| o.native.window != window);
         self.roots.retain(|r| r.registration.window != window);
+        if let Some(wake) = &self.wake {
+            wake.notify_one();
+        }
     }
     /// Compatibility entry point for destroying the current native owner.
     /// A delayed retirement of an old document cannot destroy its replacement.
