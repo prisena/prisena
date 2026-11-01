@@ -1137,17 +1137,19 @@ public plugin interface.
     `BinaryType`, `SizeWhenOffered` and `PinnedDataChannel` included, must
     have passed.
   - Host: a copy source is formed only from a `CapturedCopyDelivery`, which
-    the copy store seals from one capture's witness and its read-only twin
-    and which cannot be cloned, together with a delivery fence over the
-    retained capture authority. The Open dispatch checks the Open's
-    declaration (`CapturedCopyRead`) before the twin leaves its slot, then
-    the fence: a revoked or changed Connection, Revision, Binding or trust
-    epoch refuses delivery and frees the copy. The twin then leaves once.
-    Open Latest is refused with `captured-copy-recapture-required`: Copy
-    Again captures anew. The Open Copy dispatch (WP12f) calls
-    `validate_captured_copy_source` when it accepts the source and before it
-    captures, and `captured_copy_delivery_current` at its other delivery
-    points.
+    cannot be cloned: the capture module seals it from one sealed capture's
+    witness and the read-only descriptor `CapturedContent::into_delivery`
+    hands over, while the copy's quota lease stays with the Session until the
+    Worker's source-release acknowledgement or the epoch's end. It comes with
+    a delivery fence over the retained capture authority. The Open dispatch
+    checks the Open's declaration (`CapturedCopyRead`) before the twin leaves
+    its slot, then the fence: a revoked or changed Connection, Revision,
+    Binding or trust epoch refuses delivery and frees the copy. The twin then
+    leaves once. Open Latest is refused with
+    `captured-copy-recapture-required`: Copy Again captures anew. The Open
+    Copy dispatch (WP12f) calls `validate_captured_copy_source` when it
+    accepts the source and before it captures, and
+    `captured_copy_delivery_current` at its other delivery points.
   - Worker: it refuses a copy for any operation that does not declare
     `CapturedCopyRead`, and installs only an unnamed, read-only regular file
     of exactly the stated length; the Worker binary also refuses a directory

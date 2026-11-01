@@ -242,7 +242,8 @@ mod tests {
         test_request,
     };
     use crate::captured_copy::{
-        CaptureAdmission, CapturedCopy, ObservedKind, ObservedSize, ObservedUnique,
+        CaptureAdmission, CaptureQuota, CaptureStore, CapturedCopy, ObservedKind, ObservedSize,
+        ObservedUnique, QuotaLimits,
     };
 
     fn content(length: usize) -> Vec<u8> {
@@ -416,6 +417,17 @@ mod tests {
         );
     }
 
+    /// A canonical, private temporary parent, as the copy store requires.
+    fn private_parent() -> (tempfile::TempDir, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .expect("temporary directory");
+        let path = directory.path().canonicalize().expect("canonical path");
+        (directory, path)
+    }
+
     fn observation(
         basis: SizeBasis,
         precision: BrowserTimePrecision,
@@ -434,9 +446,11 @@ mod tests {
     }
 
     /// F1: what no provenance can state is refused by the admission, before
-    /// any data byte, never after the transfer.
-    #[test]
-    fn observations_no_provenance_can_state_are_refused_before_any_data_byte() {
+    /// any data byte, never after the transfer: by both admissions' `check`
+    /// (the in-memory one and the copy store's, WP12a phase 2) and by
+    /// `admit`, which reserves nothing for a refused observation.
+    #[tokio::test]
+    async fn observations_no_provenance_can_state_are_refused_before_any_data_byte() {
         use BrowserTimePrecision::{Milliseconds, Minutes, Nanoseconds, Seconds, Unknown};
         let refused = |code, reason| CaptureFailure::new(code, CaptureDetail::Admission(reason));
         let precision = refused(
@@ -448,6 +462,14 @@ mod tests {
             AdmissionRefusal::SizeInexact,
         );
         let time = 1_793_000_000;
+        let (_guard, parent) = private_parent();
+        let store = CaptureStore::open(&parent).expect("store");
+        let quota = CaptureQuota::new(QuotaLimits {
+            process_bytes: 1024 * 1024,
+            process_captures: 2,
+            binding_captures: 1,
+            free_space_floor: 0,
+        });
         for (protocol, observed, outcome) in [
             (
                 CaptureProtocol::Sftp,
@@ -515,8 +537,25 @@ mod tests {
             assert_eq!(
                 admission.check(&observed).map(|_| ()),
                 outcome,
-                "the admission applies it"
+                "the in-memory admission applies it"
             );
+            let mut stored =
+                CaptureAdmission::with_store(&request, store.clone(), quota.clone(), None)
+                    .await
+                    .expect("staged");
+            assert_eq!(
+                stored.check(&observed).map(|_| ()),
+                outcome,
+                "the copy store's admission applies it"
+            );
+            if let Err(failure) = outcome {
+                let stored =
+                    CaptureAdmission::with_store(&request, store.clone(), quota.clone(), None)
+                        .await
+                        .expect("staged");
+                assert_eq!(stored.admit(&observed).map(|_| ()), Err(failure));
+                assert_eq!(quota.usage().live_bytes, 0, "nothing was reserved");
+            }
         }
     }
 

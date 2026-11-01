@@ -7,7 +7,7 @@ interfaces are still experimental.
 ## Unreleased
 
 - Add the captured-copy source shape (WP12d, ADR-0242) for SFTP/FTPS Open
-  Copy. Nothing captures, opens or declares a copy yet; the copy store, the
+  Copy. Nothing outside tests captures, opens or declares a copy yet; the
   Open Copy dispatch and the Parquet declaration are separate work packages.
   - Private wire: `SourceAuthority.captured_copy` carries the ticket of the
     copy's read-only descriptor and bounded non-secret provenance (protocol,
@@ -23,13 +23,14 @@ interfaces are still experimental.
     size); `provenance_of_sealed` is the one witness-to-provenance mapping,
     many-to-one over the kernel's checks.
   - Host: `DelegatedSource::captured_copy` accepts only a non-cloneable
-    `CapturedCopyDelivery` sealed from one capture's witness and twin, with a
-    fence over the retained capture authority. The dispatch checks the
-    Open's declaration before the twin leaves its slot, then the fence (a
-    revoked or changed authority refuses and frees the copy), and delivers
-    the twin once as a Submit-owned right (ADR-0216); Open Latest is refused
-    with `captured-copy-recapture-required`. Plugin admission allows the
-    source for file targets only and offers it as its own source mode.
+    `CapturedCopyDelivery` sealed from one capture's witness and the read-only
+    descriptor the copy store hands over (its quota lease stays with the
+    Session), with a fence over the retained capture authority. The dispatch
+    checks the Open's declaration before the twin leaves its slot, then the
+    fence (a revoked or changed authority refuses and frees the copy), and
+    delivers the twin once as a Submit-owned right (ADR-0216); Open Latest is
+    refused with `captured-copy-recapture-required`. Plugin admission allows
+    the source for file targets only and offers it as its own source mode.
   - Worker: `AdapterSourceAuthority::captured_copy_file` returns the copy as a
     `LocalSourceFile` with an empty path plus its validated
     `CapturedCopyProvenance`; a named, writable or misstated descriptor is

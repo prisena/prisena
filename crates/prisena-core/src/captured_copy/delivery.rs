@@ -7,6 +7,19 @@
 //! consumes it. `CapturedCopyDeliveryFence` carries the retained capture
 //! authority, which must still be current and unrevoked whenever the copy is
 //! about to be delivered; it never reaches the private wire.
+//!
+//! WP12f composes a delivery inside this module, once per sealed capture
+//! (`CaptureReport::result`, a `CapturedCopy`):
+//! 1. `content.into_delivery()` hands over the copy's read-only descriptor and
+//!    its `QuotaLease` (WP12a);
+//! 2. `CapturedCopyDelivery::seal(&witness, File::from(descriptor))` converts
+//!    the witness (`provenance_of_sealed`) and checks the twin;
+//! 3. the lease stays with the Session, outside the delivery, until the
+//!    Worker's source-release acknowledgement or the epoch's end (B-R21);
+//!    dropping the twin alone returns no quota.
+//!
+//! A refusal at step 2 drops the twin; the copy's blocks are freed when the
+//! lease and the last descriptor are gone.
 
 use std::fmt;
 use std::fs::File;
@@ -36,11 +49,13 @@ pub(crate) struct CapturedCopyDelivery {
 }
 
 impl CapturedCopyDelivery {
-    /// Seals one capture's twin for delivery. Only the copy store's seal
-    /// calls it, after closing the copy's writable descriptor, with the
-    /// witness of the same capture (WP12a; ADR-0242 item 6): it is private to
-    /// the capture module, so no other code can pair a twin with a
-    /// provenance. A refusal drops the twin, which frees the copy.
+    /// Seals one capture's twin for delivery: the read-only descriptor that
+    /// `CapturedContent::into_delivery` hands over once the copy store's seal
+    /// closed the copy's only writable descriptor, with the witness of the
+    /// same `CapturedCopy` (WP12a; ADR-0242 item 6). It is private to the
+    /// capture module, so no other code can pair a twin with a provenance;
+    /// WP12f's composition lives here (see the module notes). A refusal
+    /// drops the twin.
     pub(super) fn seal(witness: &CaptureWitness, twin: File) -> Result<Self, CaptureFailure> {
         let provenance = provenance_of_sealed(witness)?;
         Self::bind(twin, provenance, *witness.sha256())
@@ -163,7 +178,10 @@ mod tests {
     use crate::captured_copy::tests_support::{
         FakeRemote, FakeScript, FakeTransport, Harness, test_binding, test_limits, test_request,
     };
-    use crate::captured_copy::{CaptureProtocol, CapturedCopy};
+    use crate::captured_copy::{
+        CaptureAdmission, CaptureProtocol, CaptureQuota, CaptureStore, CapturedCopy, QuotaLimits,
+        capture,
+    };
 
     async fn sealed(bytes: &[u8]) -> CapturedCopy {
         let transport = FakeTransport::new(
@@ -202,7 +220,7 @@ mod tests {
         let bytes = b"captured orders";
         let copy = sealed(bytes).await;
         let delivery =
-            CapturedCopyDelivery::seal(&copy.witness, twin(copy.content.bytes())).unwrap();
+            CapturedCopyDelivery::seal(&copy.witness, twin(&copy.content.bytes())).unwrap();
         assert_eq!(
             delivery.provenance(),
             &provenance_of_sealed(&copy.witness).unwrap()
@@ -234,6 +252,88 @@ mod tests {
             assert_eq!(failure.code(), CaptureFailureCode::StorageUnavailable);
             assert_eq!(failure.detail(), CaptureDetail::TwinNotDeliverable);
         }
+    }
+
+    /// A canonical, private temporary parent, as the copy store requires.
+    fn private_parent() -> (tempfile::TempDir, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .expect("temporary directory");
+        let path = directory.path().canonicalize().expect("canonical path");
+        (directory, path)
+    }
+
+    /// WP12a phase 2 meets WP12d: a copy sealed through the copy store is
+    /// what a delivery takes. This is the composition WP12f performs (see
+    /// the module notes): the store's read-only descriptor (opened
+    /// `O_NONBLOCK`, unlinked, exactly the sealed length) passes the twin
+    /// check, and the quota stays with the lease, not the twin.
+    #[tokio::test]
+    async fn a_store_sealed_copy_is_what_its_delivery_takes() {
+        use std::os::unix::fs::FileExt;
+        let (_guard, parent) = private_parent();
+        let store = CaptureStore::open(&parent).expect("store");
+        let quota = CaptureQuota::new(QuotaLimits {
+            process_bytes: 1024 * 1024,
+            process_captures: 2,
+            binding_captures: 1,
+            free_space_floor: 0,
+        });
+        let bytes: Vec<u8> = (0..70_000).map(|index| (index * 13 + 5) as u8).collect();
+        let transport = FakeTransport::new(
+            CaptureProtocol::Sftp,
+            FakeRemote::file(&bytes),
+            FakeScript {
+                chunk: 4096,
+                ..FakeScript::default()
+            },
+        );
+        let request = test_request(
+            CaptureProtocol::Sftp,
+            b"orders.parquet",
+            test_limits(),
+            None,
+        );
+        let harness = Harness::new(&transport, request.clone());
+        let admission = CaptureAdmission::with_store(&request, store, quota.clone(), None)
+            .await
+            .expect("staged");
+        let CapturedCopy { content, witness } = capture(
+            &transport,
+            request,
+            harness.control.clone(),
+            Arc::clone(&harness.authority),
+            admission,
+        )
+        .await
+        .result
+        .expect("the file-backed capture seals");
+
+        let (descriptor, lease) = content.into_delivery().expect("a file-backed copy");
+        let delivery = CapturedCopyDelivery::seal(&witness, File::from(descriptor))
+            .expect("the store's twin is deliverable");
+        assert_eq!(
+            delivery.provenance(),
+            &provenance_of_sealed(&witness).unwrap()
+        );
+        assert_eq!(delivery.digest(), witness.sha256());
+        let (twin, provenance) = delivery.into_parts();
+        assert_eq!(provenance.size, bytes.len() as u64);
+        assert_eq!(provenance.content_revision(), witness.revision());
+        let mut read = vec![0; bytes.len()];
+        twin.read_exact_at(&mut read, 0).unwrap();
+        assert_eq!(read, bytes);
+        assert!(twin.write_at(b"x", 0).is_err());
+        drop(twin);
+        assert_eq!(
+            quota.usage().live_bytes,
+            bytes.len() as u64,
+            "the lease, not the twin, holds the quota"
+        );
+        drop(lease);
+        assert_eq!(quota.usage().live_bytes, 0);
     }
 
     /// The test constructor holds a stated provenance to the same rules.

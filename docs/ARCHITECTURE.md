@@ -2777,7 +2777,11 @@ the kernel into Open. Native acceptance is pending.
     created.
   - Sealing closes the only writable descriptor and checks the twin's length,
     on the blocking pool. `CapturedContent::into_delivery` hands over the
-    read-only descriptor with its quota lease.
+    read-only descriptor with its quota lease. WP12f pairs that descriptor
+    with the same capture's witness through `CapturedCopyDelivery::seal`
+    (WP12d), inside the capture module, and keeps the lease with the Session;
+    the [plugin guide](PLUGINS.md#bounds-and-authority) states the captured
+    copy's delivery rules.
   - There is no `F_PREALLOCATE`. The free-space floor and the `ENOSPC` mapping
     to `captureDiskSpace` cover the case.
 - **Quota.**
