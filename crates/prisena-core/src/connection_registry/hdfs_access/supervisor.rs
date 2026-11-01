@@ -1,7 +1,7 @@
 //! Bounded native Check controller with actual aggregate-only Rust-storage
-//! funding and a fixed32-slot mailbox. Full Tokio TaskCell/future/runtime and
-//! sole-join qualification is still gated: no RunGrant constructor or app
-//! activation exists. No per-Check producer is detached.
+//! funding and a fixed32-slot mailbox. The process owner binds the finite D-H2
+//! qualification to actual spawn and sole join; application entry is separate.
+//! No per-Check producer is detached.
 use super::{
     AuthorityControl, ControlArc, HdfsAccessFailure, HdfsCancelHandle, HdfsCheckOperation,
     HdfsCheckResult, HdfsDrainReport, ledger,
@@ -9,6 +9,7 @@ use super::{
 use crate::Workbench;
 use crate::connection_registry::ConnectionAuthority;
 use std::future::{Future, poll_fn};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -52,9 +53,8 @@ pub struct PersistentDriverOwnership<P> {
     _permit: ControlArc<P>,
 }
 
-/// Separate source qualification gate. Controller payment alone cannot create
-/// this token or activate a new native Tokio driver task. No constructor exists
-/// in the current candidate because that TaskCell/sole-join quote is unfinished.
+/// Only the qualified process-owned driver can create this run token. Paying
+/// controller storage alone still grants no task spawn or application entry.
 pub struct PersistentDriverRunGrant {
     _private: (),
 }
@@ -260,6 +260,18 @@ fn sender_alias_payment<P: PersistentDriverLease>() -> Result<SenderAliasPayment
 }
 
 type CheckFuture = Pin<Box<dyn Future<Output = Produced> + Send + 'static>>;
+/// Poll the original future in place. A panic is terminal for that future;
+/// discard its opaque payload and drop it before the owner begins drain.
+pub(super) async fn caught<F: Future>(future: F) -> Result<F::Output, HdfsAccessFailure> {
+    tokio::pin!(future);
+    poll_fn(
+        |context| match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(context))) {
+            Ok(poll) => poll.map(Ok),
+            Err(_) => Poll::Ready(Err(HdfsAccessFailure::TaskFailed)),
+        },
+    )
+    .await
+}
 struct Pending {
     // Destruction order: the actual boxed producer, then its original payment.
     // On normal completion the boxed future is explicitly freed before payment.
@@ -286,18 +298,30 @@ impl Pending {
         let task_cancellation = cancellation.clone();
         let control = operation.publication_control();
         let future = async move {
-            let result = tokio::select! {
-                biased;
-                _ = owner.hdfs_owner_closed() => {
-                    task_cancellation.cancel();
-                    Err(HdfsAccessFailure::Canceled)
-                },
-                result = operation.run() => result,
-            };
+            let result = caught(async {
+                tokio::select! {
+                    biased;
+                    _ = owner.hdfs_owner_closed() => {
+                        task_cancellation.cancel();
+                        Err(HdfsAccessFailure::Canceled)
+                    },
+                    result = operation.run() => result,
+                }
+            })
+            .await
+            .unwrap_or(Err(HdfsAccessFailure::TaskFailed));
             // This awaits the original actual native vault JoinHandle. It has no
             // cleanup timer, replacement producer or synthetic account-zero.
             let drain = operation.drain().await;
-            drop(operation);
+            if drain.vault_owner_retired
+                && (!drain.vault_read_requested || drain.vault_future_completed)
+            {
+                drop(operation);
+            } else {
+                // No join/retirement receipt: retain the original producer,
+                // handles and payments rather than detaching a replacement.
+                std::mem::forget(operation);
+            }
             Produced {
                 owner,
                 result,
@@ -423,8 +447,8 @@ impl<P: PersistentDriverLease> HdfsCheckDriver<P> {
             }
         }
     }
-    /// Runnable source only. No constructor for the qualification token exists
-    /// until the additional TaskCell/future/sole-join source quote is admitted.
+    /// Run only inside the qualified process owner, which retains the sole
+    /// JoinHandle and the original persistent task payment.
     pub async fn run(
         &mut self,
         _qualified: &PersistentDriverRunGrant,
@@ -627,6 +651,9 @@ impl PublishedHdfsCheck {
     pub fn proof(&self) -> prisena_hdfs_nn::CheckProof {
         self.result.proof
     }
+    pub fn answered_kdc_endpoint_ordinal(&self) -> Option<usize> {
+        self.result.answered_kdc_endpoint_ordinal
+    }
     pub fn close(&self) -> prisena_hdfs_nn::CloseReport {
         self.result.close
     }
@@ -640,3 +667,6 @@ impl PublishedHdfsCheck {
         self.drain
     }
 }
+
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+pub(super) mod test_support;

@@ -204,6 +204,11 @@ impl<'config, I: HostIo, F: HostFunding> AuthAcquisition<'_, 'config, I, F> {
     pub fn progress(&self) -> AcquisitionProgress {
         self.provider.progress()
     }
+    /// Fixed first-failure facts for the native Host's pause policy. This
+    /// exposes no peer text, identities, keys or request/reply bytes.
+    pub fn failure_diagnostic(&self) -> Option<krb5::host::FailureDiagnostic> {
+        self.provider.failure_diagnostic()
+    }
     /// Async actual acquisition, no blocking task/timeout facade. The output
     /// retains only checked exact service credentials, never keytab or TGT.
     pub async fn run(&mut self) -> AuthResult<AuthServiceSet<'config, F::Permit>> {

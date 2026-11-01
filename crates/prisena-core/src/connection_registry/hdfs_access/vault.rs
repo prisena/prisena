@@ -61,6 +61,10 @@ impl HdfsVaultReadHold {
     pub fn binding_id(&self) -> &str {
         &self.binding_id
     }
+    #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+    pub(super) fn fixture_account(&self) -> &ledger::OperationAccount {
+        &self.control.account
+    }
     /// Call inside the real blocking closure immediately before locked vault IO.
     /// A late canceled/revoked/expired request must not begin credential acquisition.
     pub fn may_read(&self) -> bool {

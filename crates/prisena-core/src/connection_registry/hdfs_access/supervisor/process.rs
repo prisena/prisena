@@ -22,16 +22,32 @@ type Driver = HdfsCheckDriver<AggregateDriverPayment>;
 type Submitter = HdfsCheckSubmitter<AggregateDriverPayment>;
 type HookPointerShape = Option<Arc<dyn Fn(&()) + Send + Sync>>;
 
-/// No constructor exists before the exact compiler/cfg/source and actual
-/// future/Cell allocation probe is qualified. This is not a WebView DTO or an
-/// invitation to accept caller-provided numbers. Public start is unconnected.
+/// ADR-0245 D-H2: build pins plus the selected runtime Layout probes. No caller
+/// supplies a byte quote, version, configuration flag or evidence boolean.
 pub struct DriverTaskQualification {
     future: Layout,
     cell: Layout,
     tokio_version: [u16; 3],
     rust_version: [u16; 3],
-    stable_cfg_no_taskdump_or_tracing_wrapper: bool,
-    default_no_runtime_callbacks: bool,
+}
+use super::super::pins::{RUST_VERSION, TOKIO_VERSION};
+impl DriverTaskQualification {
+    /// Finite Host-only qualification. Tokio scheduler/timer/I/O-driver and
+    /// allocator overhead remain the documented D-H2 residual risk. The process
+    /// task debit is never refunded merely because a JoinHandle becomes ready.
+    pub fn selected() -> Result<Self, HdfsAccessFailure> {
+        let (size, align) = selected_driver_future_requested_layout();
+        let future =
+            Layout::from_size_align(size, align).map_err(|_| HdfsAccessFailure::Funding)?;
+        let cell = boxed_cell_layout()?;
+        process_task_request(future, cell)?;
+        Ok(Self {
+            future,
+            cell,
+            tokio_version: TOKIO_VERSION,
+            rust_version: RUST_VERSION,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -332,7 +348,7 @@ async fn owned_driver_future((driver, controller_hold): (Driver, ControllerHold)
     drop(driver);
     result
 }
-/// Pure non-constructing layout probe for compile-only LLVM qualification. It
+/// Non-constructing Layout probe for the finite D-H2 qualification. It
 /// names the very same production future constructor used by actual start;
 /// no driver, controller, credential, task or Runtime is instantiated.
 pub fn selected_driver_future_requested_layout() -> (usize, usize) {
@@ -354,10 +370,8 @@ fn require_qualification(
     future: Layout,
     cell: Layout,
 ) -> Result<(), HdfsAccessFailure> {
-    if qualification.tokio_version != [1, 53, 1]
-        || qualification.rust_version != [1, 98, 1]
-        || !qualification.stable_cfg_no_taskdump_or_tracing_wrapper
-        || !qualification.default_no_runtime_callbacks
+    if qualification.tokio_version != TOKIO_VERSION
+        || qualification.rust_version != RUST_VERSION
         || qualification.future != future
         || qualification.cell != cell
     {
@@ -366,8 +380,8 @@ fn require_qualification(
     Ok(())
 }
 /// Source-derived stable Tokio1.53.1 Cell<Pin<Box<F>>,Arc<Scheduler>> upper.
-/// Caller must additionally bind the exact cfg and actual allocation constant;
-/// this public arithmetic helper cannot create a qualification receipt.
+/// The selected Host qualification binds its build pins separately; calling this
+/// arithmetic helper alone grants neither spawn nor a cleanup receipt.
 pub fn boxed_cell_layout() -> Result<Layout, HdfsAccessFailure> {
     if !cfg!(all(
         target_os = "macos",
@@ -434,5 +448,36 @@ fn join_notify_backing() -> Result<usize, HdfsAccessFailure> {
         (40, 48) => Ok(64 + 8 - 1),
         (32, 40) => Ok(0),
         _ => Err(HdfsAccessFailure::Funding),
+    }
+}
+
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+pub(super) fn selected_task_debit_bytes() -> usize {
+    let qualification = DriverTaskQualification::selected().unwrap();
+    process_task_request(qualification.future, qualification.cell)
+        .unwrap()
+        .size()
+}
+
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod tests {
+    use super::*;
+    #[test]
+    fn refuses_a_qualification_with_changed_pins_or_future_layout() {
+        let mut qualification = DriverTaskQualification::selected().unwrap();
+        let future = qualification.future;
+        let cell = qualification.cell;
+        qualification.rust_version = [0; 3];
+        assert_eq!(
+            require_qualification(&qualification, future, cell),
+            Err(HdfsAccessFailure::Funding)
+        );
+        qualification.rust_version = RUST_VERSION;
+        qualification.future =
+            Layout::from_size_align(future.size() + future.align(), future.align()).unwrap();
+        assert_eq!(
+            require_qualification(&qualification, future, cell),
+            Err(HdfsAccessFailure::Funding)
+        );
     }
 }

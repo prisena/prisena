@@ -148,9 +148,23 @@ An abandoned owner retains its debit and latches the existing aggregate fault;
 only the crate-private actual resource destruction path may acknowledge release.
 The native driver conservatively retains its TaskCell obligation for process
 life even after actual join; a ready JoinHandle does not prove last runtime-waker
-backing release. The current full process qualification is unconstructible, so
-no application action starts that driver. The selected controller quote is not
-a complete task/native/allocator or RSS bound. See [its source record](research/hdfs-host-owned-acquisition-verification-20261029.md).
+backing release. **Residual risk (ADR-0245 D-H2, HD-1):** the Host-only
+`DriverTaskQualification::selected` now uses the build-pinned Tokio 1.53.1 and
+Rust 1.98.1 plus the selected future/boxed-Cell Layout probes. Operation tests
+cover success, refusal, cancellation, panic, full queues and capacity; their
+original owners and payments must retire before returning to baseline. The
+process task debit and the fixed native Binding-budget table stay paid until
+process exit. Tokio scheduler queues, timers, I/O-driver registration and
+allocator overhead are not paid item by item: the unchanged 256 MiB aggregate
+is an accounting bound, not an RSS or complete native-memory bound. The
+provider's fixed AS-processing diagnostic includes wrong-key decryption and
+some post-decryption nonce/lifetime refusals; the Host conservatively applies
+AuthPaused to this ambiguous class and does not diagnose a proven bad saved
+key. A panicked vault adapter with unconfirmed native retirement retains its
+original owner/payment and produces no successful cleanup receipt. This finite
+Host qualification grants no Reader partition, DNS, application entry or native
+acceptance; the earlier [source record](research/hdfs-host-owned-acquisition-verification-20261029.md)
+remains historical.
 
 ## Frozen ceilings and retirement
 

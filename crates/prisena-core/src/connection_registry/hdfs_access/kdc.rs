@@ -1,7 +1,9 @@
-//! One directly driven numeric TCP KDC exchange. No DNS, task, thread or retry.
+//! Sequential, directly owned numeric TCP KDC attempts. No DNS or task spawn.
+//! D-H7 allows switching only on connect failure/timeout or EOF before any byte.
 use super::{AuthorityControl, HdfsAccessFailure, ledger};
 use krb5::checked::CheckedTime;
 use krb5::host::{ExchangeAllowance, HostFailure, HostIo, HostResult};
+use prisena_hdfs_contract::HdfsConnectionConfigV1;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -9,12 +11,15 @@ use std::time::{Duration, Instant};
 use tokio::net::{TcpSocket, TcpStream};
 use zeroize::Zeroizing;
 
-pub(super) struct KdcIo<'a> {
-    address: SocketAddr,
+pub(super) struct KdcIo<'a, T = TcpTransport> {
+    addresses: [Option<SocketAddr>; 8], // inherited configured KDC bound
     control: &'a AuthorityControl,
     account: &'a ledger::OperationAccount,
     busy: AtomicBool,
     next_ordinal: AtomicUsize,
+    selected: AtomicUsize,
+    answered: AtomicBool,
+    transport: T,
 }
 struct Busy<'a>(&'a AtomicBool);
 impl Drop for Busy<'_> {
@@ -22,7 +27,7 @@ impl Drop for Busy<'_> {
         self.0.store(false, Ordering::Release);
     }
 }
-/// Body payment stays through caller/library preflight/copy, including failure.
+/// Body payment stays through complete caller/library preflight, including refusal.
 pub(super) struct PaidReply {
     bytes: Zeroizing<Vec<u8>>,
     _payment: ledger::Permit,
@@ -32,27 +37,181 @@ impl AsRef<[u8]> for PaidReply {
         &self.bytes
     }
 }
+#[derive(Clone, Copy)]
+pub(super) enum AttemptFailure {
+    Connect,
+    ConnectTimeout,
+    EmptyEof,
+    Terminal(HostFailure),
+}
+impl From<HostFailure> for AttemptFailure {
+    fn from(failure: HostFailure) -> Self {
+        Self::Terminal(failure)
+    }
+}
+pub(super) trait Transport: Sync {
+    type Reply: AsRef<[u8]> + Send;
+    fn exchange<'a>(
+        &'a self,
+        attempt: Attempt<'a>,
+        address: SocketAddr,
+        request: &'a [u8],
+        allowance: ExchangeAllowance,
+        spending: &'a ledger::KdcAllowance,
+    ) -> impl std::future::Future<Output = std::result::Result<Self::Reply, AttemptFailure>> + Send + 'a;
+}
+pub(super) struct TcpTransport;
 impl<'a> KdcIo<'a> {
     pub(super) fn new(
-        address: SocketAddr,
+        config: &HdfsConnectionConfigV1,
         control: &'a AuthorityControl,
         account: &'a ledger::OperationAccount,
+    ) -> super::Result<Self> {
+        let mut addresses = [None; 8];
+        for (slot, endpoint) in addresses.iter_mut().zip(config.kdc_endpoints()) {
+            *slot = Some(SocketAddr::new(
+                endpoint
+                    .ip_addr()
+                    .ok_or(HdfsAccessFailure::DnsNotImplemented)?,
+                endpoint.port(),
+            ));
+        }
+        Ok(Self::with_transport(
+            addresses,
+            control,
+            account,
+            TcpTransport,
+        ))
+    }
+}
+impl<'a, T> KdcIo<'a, T> {
+    fn with_transport(
+        addresses: [Option<SocketAddr>; 8],
+        control: &'a AuthorityControl,
+        account: &'a ledger::OperationAccount,
+        transport: T,
     ) -> Self {
         Self {
-            address,
+            addresses,
             control,
             account,
             busy: AtomicBool::new(false),
             next_ordinal: AtomicUsize::new(1),
+            selected: AtomicUsize::new(0),
+            answered: AtomicBool::new(false),
+            transport,
         }
     }
+    pub(super) fn answered_endpoint_ordinal(&self) -> Option<usize> {
+        self.answered
+            .load(Ordering::Acquire)
+            .then(|| self.selected.load(Ordering::Acquire) + 1)
+    }
+}
+impl<T: Transport> HostIo for KdcIo<'_, T> {
+    type Reply = T::Reply;
+    fn checkpoint(&self) -> HostResult<CheckedTime> {
+        check(self.control)
+    }
+    async fn exchange(
+        &self,
+        request: &[u8],
+        allowance: ExchangeAllowance,
+    ) -> HostResult<Self::Reply> {
+        self.checkpoint()?;
+        if allowance.deadline != self.control.deadline
+            || request.is_empty()
+            || request.len() > 64 * 1024
+            || allowance.max_reply_bytes == 0
+            || allowance.max_reply_bytes > 64 * 1024
+        {
+            return Err(HostFailure::Policy);
+        }
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err(HostFailure::Policy);
+        }
+        let _busy = Busy(&self.busy);
+        let ordinal = self.next_ordinal.fetch_add(1, Ordering::AcqRel);
+        if ordinal != allowance.ordinal || ordinal > 73 {
+            return Err(HostFailure::Policy);
+        }
+        let bytes = request
+            .len()
+            .checked_add(allowance.max_reply_bytes)
+            .and_then(|n| n.checked_add(8))
+            .ok_or(HostFailure::Budget)?;
+        loop {
+            self.checkpoint()?;
+            let selected = self.selected.load(Ordering::Acquire);
+            let address = self
+                .addresses
+                .get(selected)
+                .copied()
+                .flatten()
+                .ok_or(HostFailure::Transport)?;
+            // Each physical failover burns an original exchange and stream share;
+            // the provider's logical ordinal/deadline is never reset or extended.
+            let spending = self
+                .account
+                .reserve_kdc_exchange(bytes as u64)
+                .map_err(|_| HostFailure::Budget)?;
+            spending.record_logical_request(request.len() as u64);
+            let attempt = Attempt {
+                control: self.control,
+                account: self.account,
+                answered: &self.answered,
+            };
+            match self
+                .transport
+                .exchange(attempt, address, request, allowance, &spending)
+                .await
+            {
+                Ok(reply) => return Ok(reply),
+                Err(failure) => {
+                    self.checkpoint()?;
+                    let error = match failure {
+                        AttemptFailure::Connect | AttemptFailure::EmptyEof => {
+                            HostFailure::Transport
+                        }
+                        AttemptFailure::ConnectTimeout => HostFailure::Transport,
+                        AttemptFailure::Terminal(failure) => return Err(failure),
+                    };
+                    if self.answered.load(Ordering::Acquire)
+                        || self
+                            .addresses
+                            .get(selected + 1)
+                            .copied()
+                            .flatten()
+                            .is_none()
+                    {
+                        return Err(error);
+                    }
+                    self.selected.store(selected + 1, Ordering::Release);
+                }
+            }
+        }
+    }
+}
+fn check(control: &AuthorityControl) -> HostResult<CheckedTime> {
+    control.check().map_err(|failure| match failure {
+        HdfsAccessFailure::Canceled | HdfsAccessFailure::Revoked => HostFailure::Canceled,
+        HdfsAccessFailure::Deadline => HostFailure::Deadline,
+        HdfsAccessFailure::Funding => HostFailure::Budget,
+        _ => HostFailure::Clock,
+    })
+}
+pub(super) struct Attempt<'a> {
+    control: &'a AuthorityControl,
+    account: &'a ledger::OperationAccount,
+    answered: &'a AtomicBool,
+}
+impl Attempt<'_> {
     fn check(&self) -> HostResult<CheckedTime> {
-        self.control.check().map_err(|failure| match failure {
-            HdfsAccessFailure::Canceled | HdfsAccessFailure::Revoked => HostFailure::Canceled,
-            HdfsAccessFailure::Deadline => HostFailure::Deadline,
-            HdfsAccessFailure::Funding => HostFailure::Budget,
-            _ => HostFailure::Clock,
-        })
+        check(self.control)
     }
     async fn wait_ready(&self, stream: &TcpStream, write: bool) -> HostResult<()> {
         self.check()?;
@@ -90,68 +249,61 @@ impl<'a> KdcIo<'a> {
         stream: &TcpStream,
         bytes: &mut [u8],
         allowance: &ledger::KdcAllowance,
-    ) -> HostResult<()> {
+    ) -> std::result::Result<(), AttemptFailure> {
         let mut offset = 0;
         while offset < bytes.len() {
             self.wait_ready(stream, false).await?;
             self.check()?;
             match stream.try_read(&mut bytes[offset..]) {
-                Ok(0) => return Err(HostFailure::Transport),
+                Ok(0) if !self.answered.load(Ordering::Acquire) => {
+                    return Err(AttemptFailure::EmptyEof);
+                }
+                Ok(0) => return Err(AttemptFailure::Terminal(HostFailure::Transport)),
                 Ok(count) => {
+                    self.answered.store(true, Ordering::Release);
                     allowance.record_received(count as u64);
                     offset += count;
                     self.check()?;
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-                Err(_) => return Err(HostFailure::Transport),
+                Err(_) => return Err(AttemptFailure::Terminal(HostFailure::Transport)),
             }
         }
         Ok(())
     }
 }
-impl HostIo for KdcIo<'_> {
-    type Reply = PaidReply;
-    fn checkpoint(&self) -> HostResult<CheckedTime> {
-        self.check()
+fn reply_length(prefix: [u8; 4], maximum: usize) -> HostResult<usize> {
+    let length = usize::try_from(u32::from_be_bytes(prefix)).map_err(|_| HostFailure::Budget)?;
+    if length == 0 || length > maximum {
+        return Err(HostFailure::Budget);
     }
+    Ok(length)
+}
+impl Transport for TcpTransport {
+    type Reply = PaidReply;
     async fn exchange(
         &self,
+        attempt: Attempt<'_>,
+        address: SocketAddr,
         request: &[u8],
         allowance: ExchangeAllowance,
-    ) -> HostResult<PaidReply> {
-        self.check()?;
-        if allowance.deadline != self.control.deadline
-            || request.is_empty()
-            || request.len() > 64 * 1024
-            || allowance.max_reply_bytes == 0
-            || allowance.max_reply_bytes > 64 * 1024
-        {
-            return Err(HostFailure::Policy);
-        }
-        if self
-            .busy
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return Err(HostFailure::Policy);
-        }
-        let _busy = Busy(&self.busy);
-        let ordinal = self.next_ordinal.fetch_add(1, Ordering::AcqRel);
-        if ordinal != allowance.ordinal || ordinal > 73 {
-            return Err(HostFailure::Policy);
-        }
-        let bytes = request
-            .len()
-            .checked_add(allowance.max_reply_bytes)
-            .and_then(|n| n.checked_add(8))
-            .ok_or(HostFailure::Budget)?;
-        let spending = self
-            .account
-            .reserve_kdc_exchange(bytes as u64)
-            .map_err(|_| HostFailure::Budget)?;
+        spending: &ledger::KdcAllowance,
+    ) -> std::result::Result<PaidReply, AttemptFailure> {
+        attempt
+            .exchange_tcp(address, request, allowance, spending)
+            .await
+    }
+}
+impl Attempt<'_> {
+    async fn exchange_tcp(
+        &self,
+        address: SocketAddr,
+        request: &[u8],
+        allowance: ExchangeAllowance,
+        spending: &ledger::KdcAllowance,
+    ) -> std::result::Result<PaidReply, AttemptFailure> {
         // Own the real socket and kernel buffer quote before construction. It is
         // declared before stream, so cancellation drops the stream before payment.
-        spending.record_logical_request(request.len() as u64);
         let _socket_payment = self
             .account
             .reserve_owned(2 * 1024 * 1024)
@@ -160,7 +312,7 @@ impl HostIo for KdcIo<'_> {
             .account
             .reserve_kerberos_owned(16 * 1024)
             .map_err(|_| HostFailure::Budget)?;
-        let socket = if self.address.is_ipv4() {
+        let socket = if address.is_ipv4() {
             TcpSocket::new_v4()
         } else {
             TcpSocket::new_v6()
@@ -181,22 +333,25 @@ impl HostIo for KdcIo<'_> {
                 .map_err(|_| HostFailure::Transport)?
                 > 1024 * 1024
         {
-            return Err(HostFailure::Budget);
+            return Err(HostFailure::Budget.into());
         }
         let deadline = self
             .control
             .deadline
             .min(Instant::now() + Duration::from_secs(5));
-        let connecting = socket.connect(self.address);
+        let connecting = socket.connect(address);
         tokio::pin!(connecting);
         let stream = tokio::select! {
             biased;
-            _ = self.control.changed() => { self.check()?; return Err(HostFailure::Canceled); },
-            _ = tokio::time::sleep_until(deadline.into()) => return Err(HostFailure::Deadline),
-            result = &mut connecting => result.map_err(|_| HostFailure::Transport)?,
+            _ = self.control.changed() => { self.check()?; return Err(HostFailure::Canceled.into()); },
+            _ = tokio::time::sleep_until(deadline.into()) => {
+                self.check()?;
+                return Err(AttemptFailure::ConnectTimeout);
+            },
+            result = &mut connecting => result.map_err(|_| AttemptFailure::Connect)?,
         };
-        if stream.peer_addr().map_err(|_| HostFailure::Transport)? != self.address {
-            return Err(HostFailure::Policy);
+        if stream.peer_addr().map_err(|_| HostFailure::Transport)? != address {
+            return Err(HostFailure::Policy.into());
         }
         stream
             .set_nodelay(true)
@@ -204,15 +359,11 @@ impl HostIo for KdcIo<'_> {
         let request_length = u32::try_from(request.len())
             .map_err(|_| HostFailure::Budget)?
             .to_be_bytes();
-        self.write_all(&stream, &request_length, &spending).await?;
-        self.write_all(&stream, request, &spending).await?;
+        self.write_all(&stream, &request_length, spending).await?;
+        self.write_all(&stream, request, spending).await?;
         let mut prefix = [0; 4];
-        self.read_exact(&stream, &mut prefix, &spending).await?;
-        let length =
-            usize::try_from(u32::from_be_bytes(prefix)).map_err(|_| HostFailure::Budget)?;
-        if length == 0 || length > allowance.max_reply_bytes {
-            return Err(HostFailure::Budget);
-        }
+        self.read_exact(&stream, &mut prefix, spending).await?;
+        let length = reply_length(prefix, allowance.max_reply_bytes)?;
         let payment = self
             .account
             .reserve_kerberos_owned(length)
@@ -221,7 +372,7 @@ impl HostIo for KdcIo<'_> {
         body.try_reserve_exact(length)
             .map_err(|_| HostFailure::Budget)?;
         body.resize(length, 0);
-        self.read_exact(&stream, &mut body, &spending).await?;
+        self.read_exact(&stream, &mut body, spending).await?;
         spending.record_logical_reply(length as u64);
         // This is a directly owned Tokio stream, no producer/background join is
         // hidden. Drop retires its userspace FD before publishing any response.
@@ -233,3 +384,5 @@ impl HostIo for KdcIo<'_> {
         })
     }
 }
+#[cfg(test)]
+mod tests;

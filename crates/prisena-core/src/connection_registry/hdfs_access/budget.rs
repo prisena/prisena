@@ -1,0 +1,435 @@
+//! D-H5: one process-wide budget for each original native Credential Binding.
+//! Only counters and correlation are retained, never credentials or endpoints.
+use super::*;
+use std::alloc::Layout;
+use std::sync::Mutex;
+
+use super::pins::{CONNECTIONS, ID_BYTES};
+// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+// ADR-0245 D-H5 supplies these acquisition policies; resource caps are unchanged.
+const WINDOW: Duration = Duration::from_secs(60);
+const FOREGROUND: u8 = 12;
+const AUTOMATIC: u8 = 1;
+const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HdfsAcquisitionKind {
+    ConnectionCheck,
+    ForegroundDirect,
+    AutomaticVisible,
+    AutomaticExpanded,
+}
+impl HdfsAcquisitionKind {
+    fn automatic(self) -> bool {
+        matches!(self, Self::AutomaticVisible | Self::AutomaticExpanded)
+    }
+    fn floor(self) -> Duration {
+        match self {
+            Self::AutomaticExpanded => Duration::from_secs(900),
+            _ => Duration::from_secs(300),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HdfsKdcRefusal {
+    AuthPaused,
+    AutomaticPaused,
+    RateLimited,
+    Backoff,
+    Clock,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HdfsKdcBudgetSnapshot {
+    pub used: u8,
+    pub automatic_used: u8,
+    pub auth_paused: bool,
+    pub automatic_paused: bool,
+    pub refusal: Option<HdfsKdcRefusal>,
+    pub retry_at: Option<Instant>,
+}
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct BindingKey {
+    bytes: [u8; ID_BYTES],
+    length: usize,
+}
+impl BindingKey {
+    fn new(text: &str) -> Result<Self> {
+        if text.is_empty() || text.len() > ID_BYTES {
+            return Err(HdfsAccessFailure::Authority);
+        }
+        let mut bytes = [0; ID_BYTES];
+        bytes[..text.len()].copy_from_slice(text.as_bytes());
+        Ok(Self {
+            bytes,
+            length: text.len(),
+        })
+    }
+    fn matches(&self, text: &str) -> bool {
+        self.bytes[..self.length] == *text.as_bytes()
+    }
+}
+struct State {
+    attempts: [Option<(Instant, bool)>; FOREGROUND as usize],
+    last_now: Instant,
+    used: u8,
+    automatic_used: u8,
+    last_check: Option<Instant>,
+    auth_paused: bool,
+    automatic_paused: bool,
+    retry_at: Option<Instant>,
+    network_failures: u32,
+    next: u64,
+    last_success: u64,
+    last_network: u64,
+    auth_pause_at: u64,
+    policy_pause_at: u64,
+}
+impl State {
+    fn new(now: Instant) -> Self {
+        Self {
+            attempts: [None; FOREGROUND as usize],
+            last_now: now,
+            used: 0,
+            automatic_used: 0,
+            last_check: None,
+            auth_paused: false,
+            automatic_paused: false,
+            retry_at: None,
+            network_failures: 0,
+            next: 0,
+            last_success: 0,
+            last_network: 0,
+            auth_pause_at: 0,
+            policy_pause_at: 0,
+        }
+    }
+    fn query(&mut self, kind: HdfsAcquisitionKind, now: Instant) -> HdfsKdcBudgetSnapshot {
+        let mut refusal = None;
+        let mut retry_at = None;
+        if now < self.last_now {
+            refusal = Some(HdfsKdcRefusal::Clock);
+        } else {
+            self.last_now = now;
+            for attempt in &mut self.attempts {
+                if attempt.is_some_and(|(started, _)| now.duration_since(started) >= WINDOW) {
+                    *attempt = None;
+                }
+            }
+            self.used = self.attempts.iter().flatten().count() as u8;
+            self.automatic_used = self
+                .attempts
+                .iter()
+                .flatten()
+                .filter(|(_, automatic)| *automatic)
+                .count() as u8;
+            if self.auth_paused {
+                if kind != HdfsAcquisitionKind::ConnectionCheck {
+                    refusal = Some(HdfsKdcRefusal::AuthPaused);
+                } else if let Some(last) = self.last_check
+                    && now.duration_since(last) < WINDOW
+                {
+                    refusal = Some(HdfsKdcRefusal::AuthPaused);
+                    retry_at = last.checked_add(WINDOW);
+                }
+            }
+            if refusal.is_none() && kind.automatic() {
+                if self.automatic_paused {
+                    refusal = Some(HdfsKdcRefusal::AutomaticPaused);
+                } else if let Some(retry) = self.retry_at
+                    && now < retry
+                {
+                    refusal = Some(HdfsKdcRefusal::Backoff);
+                    retry_at = Some(retry);
+                }
+            }
+            if refusal.is_none()
+                && (self.used >= FOREGROUND
+                    || (kind.automatic()
+                        && (self.automatic_used >= AUTOMATIC || self.used >= FOREGROUND - 1)))
+            {
+                refusal = Some(HdfsKdcRefusal::RateLimited);
+                let capacity = if kind.automatic() {
+                    FOREGROUND - 1
+                } else {
+                    FOREGROUND
+                };
+                let mut total_retry = None;
+                if self.used >= capacity {
+                    let mut starts = self
+                        .attempts
+                        .map(|attempt| attempt.map(|(started, _)| started));
+                    starts.sort_unstable();
+                    total_retry = starts
+                        .into_iter()
+                        .flatten()
+                        .nth(usize::from(self.used - capacity))
+                        .and_then(|started| started.checked_add(WINDOW));
+                }
+                let automatic_retry = (kind.automatic() && self.automatic_used >= AUTOMATIC)
+                    .then(|| {
+                        self.attempts
+                            .iter()
+                            .flatten()
+                            .filter(|(_, automatic)| *automatic)
+                            .map(|(started, _)| *started)
+                            .max()
+                            .and_then(|started| started.checked_add(WINDOW))
+                    })
+                    .flatten();
+                retry_at = total_retry.into_iter().chain(automatic_retry).max();
+            }
+        }
+        HdfsKdcBudgetSnapshot {
+            used: self.used,
+            automatic_used: self.automatic_used,
+            auth_paused: self.auth_paused,
+            automatic_paused: self.automatic_paused,
+            refusal,
+            retry_at,
+        }
+    }
+    fn debit(&mut self, kind: HdfsAcquisitionKind, now: Instant) -> Result<u64> {
+        if let Some(refusal) = self.query(kind, now).refusal {
+            return Err(HdfsAccessFailure::KdcBudget(refusal));
+        }
+        self.next = self.next.checked_add(1).ok_or(HdfsAccessFailure::Funding)?;
+        let slot = self
+            .attempts
+            .iter_mut()
+            .find(|slot| slot.is_none())
+            .ok_or(HdfsAccessFailure::Funding)?;
+        *slot = Some((now, kind.automatic()));
+        self.used += 1;
+        if kind.automatic() {
+            self.automatic_used += 1;
+        }
+        if kind == HdfsAcquisitionKind::ConnectionCheck {
+            self.last_check = Some(now);
+        }
+        Ok(self.next)
+    }
+    fn settle(
+        &mut self,
+        ordinal: u64,
+        kind: HdfsAcquisitionKind,
+        class: Option<HdfsFailureClass>,
+        now: Instant,
+    ) {
+        // Cancellation/lock/revocation never resets a pause or erases a newer
+        // result. In-flight work admitted before a successful Check cannot undo it.
+        if now < self.last_now {
+            return;
+        }
+        match class {
+            None => {
+                self.last_success = self.last_success.max(ordinal);
+                if ordinal >= self.auth_pause_at {
+                    self.auth_paused = false;
+                }
+                if ordinal >= self.policy_pause_at {
+                    self.automatic_paused = false;
+                }
+                if ordinal >= self.last_network {
+                    self.network_failures = 0;
+                    self.retry_at = None;
+                }
+            }
+            Some(HdfsFailureClass::Authentication) if ordinal > self.last_success => {
+                self.auth_paused = true;
+                self.auth_pause_at = self.auth_pause_at.max(ordinal);
+            }
+            Some(HdfsFailureClass::EnvironmentPolicy) if ordinal > self.last_success => {
+                self.automatic_paused = true;
+                self.policy_pause_at = self.policy_pause_at.max(ordinal);
+            }
+            Some(HdfsFailureClass::Network)
+                if ordinal > self.last_success && ordinal > self.last_network =>
+            {
+                self.last_network = ordinal;
+                self.network_failures = self.network_failures.saturating_add(1);
+                let floor = kind.floor();
+                let multiplier = 1u32
+                    .checked_shl(self.network_failures.saturating_sub(1))
+                    .unwrap_or(u32::MAX);
+                let delay = floor.saturating_mul(multiplier).min(MAX_BACKOFF.max(floor));
+                self.retry_at = now.checked_add(delay);
+            }
+            _ => return,
+        }
+        self.last_now = now;
+    }
+}
+struct Entry {
+    key: BindingKey,
+    state: State,
+}
+struct Table {
+    entries: [Option<Entry>; CONNECTIONS],
+    _payment: ledger::PersistentReservation,
+}
+// Static control, including its lazy Darwin mutex, is charged once before use.
+// No binding history grows with edits: a registry-locked query removes retired
+// Bindings. A late debit receipt cannot recreate a removed Binding.
+static TABLE: Mutex<Option<Table>> = Mutex::new(None);
+static TABLE_PAID: AtomicBool = AtomicBool::new(false);
+fn table() -> Result<std::sync::MutexGuard<'static, Option<Table>>> {
+    let mut admission = None;
+    if !TABLE_PAID.load(Ordering::Acquire) {
+        let backing = if cfg!(target_os = "macos") {
+            64 + 8 - 1
+        } else {
+            0
+        };
+        let layout = Layout::from_size_align(
+            std::mem::size_of_val(&TABLE) + std::mem::size_of_val(&TABLE_PAID) + backing,
+            std::mem::align_of_val(&TABLE),
+        )
+        .map_err(|_| HdfsAccessFailure::Funding)?;
+        admission = Some(
+            ledger::HdfsAggregate::global()
+                .reserve_persistent_owned(layout)
+                .map_err(|_| HdfsAccessFailure::Funding)?,
+        );
+    }
+    // The static Darwin Mutex is paid before its first actual lock/backing.
+    let mut table = TABLE.lock().map_err(|_| HdfsAccessFailure::Funding)?;
+    if table.is_none() {
+        let payment = admission.take().ok_or(HdfsAccessFailure::Funding)?;
+        *table = Some(Table {
+            entries: std::array::from_fn(|_| None),
+            _payment: payment,
+        });
+        TABLE_PAID.store(true, Ordering::Release);
+    }
+    if let Some(mut unused) = admission {
+        // Another initializer won. No resource ever used this redundant debit.
+        unused.retired_after_owned_drop();
+    }
+    Ok(table)
+}
+fn entry(table: &mut Table, key: BindingKey, now: Instant) -> Result<&mut State> {
+    let index = table
+        .entries
+        .iter()
+        .position(|entry| entry.as_ref().is_some_and(|entry| entry.key == key))
+        .or_else(|| table.entries.iter().position(Option::is_none))
+        .ok_or(HdfsAccessFailure::Funding)?;
+    Ok(&mut table.entries[index]
+        .get_or_insert_with(|| Entry {
+            key,
+            state: State::new(now),
+        })
+        .state)
+}
+fn current(authority: &ConnectionAuthority, id: &str, revision: &str) -> Result<BindingKey> {
+    let connection = authority
+        .require_connection(id)
+        .map_err(|_| HdfsAccessFailure::Authority)?;
+    ensure_connection_revision(connection, revision).map_err(|_| HdfsAccessFailure::Authority)?;
+    if !matches!(connection.access, ConnectionAccessV1::Hdfs(_))
+        || !matches!(
+            connection.credential_binding.source,
+            CredentialSource::VaultStatic {}
+        )
+    {
+        return Err(HdfsAccessFailure::Authority);
+    }
+    BindingKey::new(&connection.credential_binding.binding_id)
+}
+fn with_current<T>(
+    authority: &ConnectionAuthority,
+    id: &str,
+    revision: &str,
+    f: impl FnOnce(&mut State, BindingKey, Instant) -> Result<T>,
+) -> Result<T> {
+    let key = current(authority, id, revision)?;
+    let mut guard = table()?;
+    let table = guard.as_mut().ok_or(HdfsAccessFailure::Funding)?;
+    let connections = authority.settings.snapshot().connections();
+    for slot in &mut table.entries {
+        if slot.as_ref().is_some_and(|entry| {
+            !connections
+                .iter()
+                .any(|connection| entry.key.matches(&connection.credential_binding.binding_id))
+        }) {
+            *slot = None;
+        }
+    }
+    let now = Instant::now();
+    f(entry(table, key, now)?, key, now)
+}
+impl ConnectionAuthority {
+    /// Registry-locked native scheduling query; no debit, vault read or IO.
+    pub fn hdfs_kdc_budget(
+        &self,
+        id: &str,
+        revision: &str,
+        kind: HdfsAcquisitionKind,
+    ) -> Result<HdfsKdcBudgetSnapshot> {
+        with_current(self, id, revision, |state, _, now| {
+            Ok(state.query(kind, now))
+        })
+    }
+    /// Burn one acquisition immediately before starting KDC work. All Host
+    /// callers share this singleton; dropping a debit never refunds attempts.
+    pub fn debit_hdfs_kdc_budget(
+        &self,
+        id: &str,
+        revision: &str,
+        kind: HdfsAcquisitionKind,
+    ) -> Result<HdfsKdcDebit> {
+        with_current(self, id, revision, |state, key, now| {
+            Ok(HdfsKdcDebit {
+                key,
+                ordinal: state.debit(kind, now)?,
+                kind,
+            })
+        })
+    }
+}
+#[must_use = "record the bounded outcome; a dropped acquisition debit is never refunded"]
+pub struct HdfsKdcDebit {
+    key: BindingKey,
+    ordinal: u64,
+    kind: HdfsAcquisitionKind,
+}
+impl HdfsKdcDebit {
+    /// Native-only outcome, never a credential cache or renderer authority.
+    pub fn record(self, class: Option<HdfsFailureClass>) -> Result<()> {
+        let mut guard = table()?;
+        if let Some(entry) = guard.as_mut().and_then(|table| {
+            table
+                .entries
+                .iter_mut()
+                .flatten()
+                .find(|entry| entry.key == self.key)
+        }) {
+            entry
+                .state
+                .settle(self.ordinal, self.kind, class, Instant::now());
+        }
+        Ok(())
+    }
+}
+pub(super) fn debit(binding: &str, kind: HdfsAcquisitionKind) -> Result<HdfsKdcDebit> {
+    let key = BindingKey::new(binding)?;
+    let mut guard = table()?;
+    let state = guard
+        .as_mut()
+        .and_then(|table| {
+            table
+                .entries
+                .iter_mut()
+                .flatten()
+                .find(|entry| entry.key == key)
+        })
+        .ok_or(HdfsAccessFailure::Authority)?;
+    Ok(HdfsKdcDebit {
+        key,
+        ordinal: state.state.debit(kind, Instant::now())?,
+        kind,
+    })
+}
+
+#[cfg(test)]
+mod tests;
