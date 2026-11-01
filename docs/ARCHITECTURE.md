@@ -1619,13 +1619,50 @@ source gates. No HDFS credential or RPC policy is changed here.
   native row and observation evidence, capability epoch and declaration-rule
   SHA-256 rule version. Owner/view release, changed rows/bindings/epochs or rules reject
   late results. Observation space is prepaid before background work allocates
-  bounded results. BackgroundRecognition debits admit_rate before enqueueing, uses queue/permit
-  fairness and resumes admission after its rate interval. A rejected entry witness
+  bounded results. BackgroundRecognition uses queue/permit fairness, reserves
+  resources before `admit_rate`, and resumes admission at the shared `rate_end`.
+  A rejected entry witness
   becomes Unavailable until fresh rules/evidence, allowing later rows to proceed;
   it reads only current-window or pinned candidates under an explicit interest,
   never the entire resident cache, and never enumerates/acquires credentials,
   and HDFS recognition remains disabled. Results use ordinary core snapshots
   or patches; row updates/capability/rule changes reset them to Unknown.
+  PS-C (WP-P card C3) processes siblings from one view/observed parent and
+  structural kind in one blocking task, sharing the original task/permit
+  reservation. Initial and subsequent candidates acquire their operation and
+  witness resources before the single `BackgroundRecognition` debit, including
+  the existing remote rate cap; resource refusal spends no token. The last
+  token reaches a candidate or a deterministic locator exclusion, with no
+  second queue admission after the debit. An unusable locator is Unavailable
+  and counts toward batch size/progress without another worker; its publication
+  joins the batch's one Patch. Completed, still-current witnesses are committed
+  with that publication. The first paid candidate executes even if its
+  observation changed while waiting for the blocking worker; the ordinary
+  commit fence rejects late results. This preserves PS-A's last-token rule
+  without a stale-start one-second retry gap. A completed or deterministically
+  excluded candidate reports progress; a panicked worker releases its original
+  payment and keeps PS-A's bounded retry behavior. The shared Scheduler
+  supplies the exact `rate_end`, and the last reservation
+  alias releases its payment before waking queued pumps. A batch
+  admits at most **32 candidates**, and stops admitting another candidate after
+  **20 ms**, including parent preparation. Both are D8 values: **已按 owner
+  授权委托采纳（2026-10-31），WP-P 测量可修正**. The wall is checked between
+  candidates using the injected monotonic `BrowserClock`; a synchronous
+  filesystem call already in flight can exceed it. Constants live in
+  `policy::local`. Admission traverses the current window in its displayed
+  order, then off-window pins. Publication retains only the ordinary window
+  IDs and invalidates the checked slots; it never scans/hashes resident rows
+  for recognition. The slots and pin quote are built lazily only when a real
+  recognition request needs them, then reused by siblings until invalidated.
+  With no installed recognizer this work is entirely absent. Admission tests
+  Unknown before other row predicates and does not scan all resident rows for
+  each sibling. Batch scope checks retain lease, binding,
+  observed directory, capability/rule epochs and owner authority; changing the
+  first row alone does not cancel unchanged siblings. Every result still
+  undergoes its own complete witness check at commit.
+  Cancellation of the awaiting task, view/document retirement or Root close
+  stops further work and refuses late publication. An unfinished blocking call
+  retains its actual task/descriptor payments until it exits.
 - Native Local selection retains one RootHandle shared with recognition and
   the Local factory. The Driver exports a bounded native DirectoryWitness
   containing the observed ancestor identities; Open checks this proof when
@@ -1641,6 +1678,54 @@ source gates. No HDFS credential or RPC policy is changed here.
   source descriptors are labels/bound extensions, never a replacement source
   lookup. Directory sandbox-extension issuance retains its existing identity
   checks and separate policy.
+  For an offline recognition batch, `RecognitionParent` holds only the
+  no-follow ancestry **below** the shared Root FD. RootHandle retains its original
+  selected-Root name/identity validation; above-Root ancestors are not an extra
+  recognition binding. Cached FDs and memory use the original recognition
+  operation payment, with **no additional Scheduler reservation**. The existing
+  6-FD file quote leaves three structural transient slots (held file plus the
+  two temporary Root-validation FDs), so at most three below-Root ancestors fit;
+  directory marker allowances come from the compiled LocalFd catalog. The
+  marker peak is max across formats of the sum of marker path depths within
+  that format: formats run sequentially, and a probe borrows its already-held
+  root rather than cloning an FD. The contract still bounds four markers at
+  depth four (at most 16 extra FDs), and the native runtime supplies that
+  immutable, bounded quote with the rule version. Current Delta/Iceberg/Hudi/
+  Paimon declarations each have one one-component directory marker, hence one
+  extra marker FD and **7 = 6 + 1** total recognition FD. Root + watch + directory
+  recognition + Open + Pass is **1 + 8 + 7 + 8 + 8 = 32**, preserving the Root
+  ceiling. Changing compiled shapes changes the quote; a batch refuses a
+  changed quote. Deeper parents use
+  the original bounded directory walk at each fence, retaining one paid parent
+  FD. Neither route consumes Open, Pass or watch headroom beyond the original
+  recognition quote; the default single-watch/single-Pass/file-recognition/Open
+  combination remains 1 + 8 + 8 + 6 + 8 = 31 of 32 FD. If a cached parent fails
+  construction, walking preparation is attempted; if batch preparation also
+  fails transiently, each candidate independently retries the original walking
+  path instead of making the whole batch Unavailable. These candidates retain
+  recognition-only isolation and individual pre/post fences.
+  Each candidate has one ancestry pre-fence and one ancestry post-fence around
+  the complete offline hint. Every below-Root link uses a single-component
+  `fstatat(AT_SYMLINK_NOFOLLOW)` comparison; candidate opens are single-component
+  `openat(O_NOFOLLOW)` and retain the observed identity, ordinary type, size and
+  mtime checks. Repeated catalog opens keep independent file offsets and check
+  only that leaf, without walking/rechecking ancestry again. If C is the number
+  of RootHandle absolute path components (including `/`) and D is the below-Root
+  depth, a cached pre/post fence each uses C + D + 1 name lookups: C Root-directory
+  opens, D link stats, one leaf open. Catalog leaf reopens are additional constant
+  work; there are exactly 2D below-Root link stats per candidate. Walking fallback
+  each uses C + D + 2 lookups (including `.`). Parent construction and the final
+  batch fence add bounded once-per-batch work. Network-volume latency still
+  requires WP-P measurement.
+  The final batch fence is intentionally conservative: if it observes replacement
+  during an A-B-A rename interval, previously successful per-candidate results
+  become Unavailable even if A is restored before publication. Fresh observation
+  resets them. Recognition-only candidates cannot issue a FileReadLease or enter
+  `source_authority::local_held`; successful hint validation never turns the
+  temporary ancestry into Session authority. The batch drops its cache and
+  original payment after actual work exits. Exclusions take effect in the engine
+  immediately but normally publish with the batch; abort/panic can leave them
+  pending until a later (possibly unrelated) publication.
 - `prepare_open` resolves owner/view/entry; `accept_open` rechecks it after
   source preparation and immediately before installing the Opening. Final
   in-memory acceptance follows Workbench → Browser lock order, shared with
@@ -2019,6 +2104,7 @@ The new source cadence is selected locally; S3/HDFS policy is unchanged.
 | Limit | Value and basis |
 | --- | --- |
 | Local scan/probe reach | 10,000 actual inspected entries per traversal/probe; at least 5,000 visible reach, preserving workspace_root's baseline. A retained forward directory stream and read-ahead keep their original FD/byte payment across Slices. |
+| Recognition batch | 32 candidates / 20 ms between-candidate admission wall, including parent preparation; **已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正**. `policy::local::RECOGNITION_BATCH_ROWS` / `RECOGNITION_BATCH_WALL`; in-flight synchronous I/O can exceed the wall. |
 | FSEvents latency | Keep the existing 50 ms setting from WP4; the coordinator's real WIP adapter test below measured p95 58.116 ms. The earlier raw flushed-hint timing is a different measurement. |
 | Dirty follow-up | min(100 ms, the foreground scheduler's max wait), coalescing completed batches under background rate/permit limits. Basis: twice the 50 ms FSEvents setting; the coordinator's WIP adapter measurement below reached p95 58.116 ms. This is a fixture result, not a general SLA. |
 | Periodic fallback | Running FSEvents during CatchingUp/Tracking: visible/expanded/background 60/300/600 s; unstarted, unavailable or network-volume watchers: CR-1's 5/15/60 s. The slower watch fallback is D8, **已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正**. Existing permission/capacity/restart bounds remain; these are not measured safe network-volume cadences. |

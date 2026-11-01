@@ -3713,6 +3713,17 @@ special files and other I/O failures refuse recognition. This is a bounded,
 non-atomic hint, not a table Revision. Local eligibility derives from actual
 Open source authority; remote-only formats cause no local probes.
 
+The native catalog derives `max_marker_fds()` from its compiled LocalFd rules:
+the maximum, over formats, of the sum of marker component depths. Each format's
+probes release before the next format; probes borrow the held candidate root
+instead of cloning it. The bounded contract still allows at most 16 component
+FDs. Browser directory recognition adds this actual marker peak to its existing
+6-FD base quote, and retains that quote with the work/rule cohort. Current
+Delta, Iceberg, Hudi and Paimon markers each require one component, hence 7 FD;
+Root/watch/recognition/Open/Pass fit 1 + 8 + 7 + 8 + 8 = 32 without raising a cap.
+This is a resource quote, not source or row authority; rule changes alter the
+quote and still undergo normal admission and witness fences.
+
 `tableWithMetadata` opens one qualified directory-format implementation. Native
 code chooses a root and then a contained regular metadata file, revalidating
 the held root identity; it performs no latest-file search. An Explorer directory

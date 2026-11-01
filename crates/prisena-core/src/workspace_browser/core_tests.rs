@@ -740,6 +740,7 @@ impl StopHandle for Stop {
 }
 struct Fake {
     reject_first_locator: AtomicBool,
+    reject_second_locator: AtomicBool,
     reported_traits: std::sync::Mutex<Option<SourceTraits>>,
     spontaneous_cancel: AtomicBool,
     omissions: AtomicU64,
@@ -801,6 +802,10 @@ impl NamespaceDriver for Arc<Fake> {
         entry: &NativeEntry,
     ) -> Result<BoundedLocator, BrowserFailure> {
         if self.reject_first_locator.load(Ordering::SeqCst) && entry.key.name.bytes() == b"name-0" {
+            return Err(super::policy::failure(BrowserErrorCode::UnsupportedPath));
+        }
+        if self.reject_second_locator.load(Ordering::SeqCst) && entry.key.name.bytes() == b"name-1"
+        {
             return Err(super::policy::failure(BrowserErrorCode::UnsupportedPath));
         }
         self.child_locator(parent, entry)
@@ -1040,6 +1045,7 @@ impl NamespaceOperation for FakeOperation {
 fn fake(blocked: bool) -> Arc<Fake> {
     Arc::new(Fake {
         reject_first_locator: AtomicBool::new(false),
+        reject_second_locator: AtomicBool::new(false),
         reported_traits: std::sync::Mutex::new(None),
         spontaneous_cancel: AtomicBool::new(false),
         omissions: AtomicU64::new(0),

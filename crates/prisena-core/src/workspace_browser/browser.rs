@@ -3,7 +3,7 @@
 mod deadlines;
 mod recognition;
 mod s3_refresh;
-pub(crate) use recognition::EntryWitness;
+pub(crate) use recognition::{EntryWitness, RecognitionWork};
 use s3_refresh::S3Refresh;
 
 use super::authority::{Authority, RequestLimit, add_cost};
@@ -89,7 +89,11 @@ struct Lease<D: NamespaceDriver> {
     rows: usize,
     projection: Projection,
     local_directory: Option<prisena_format_plugin_host::root_handle::DirectoryWitness>,
+    // Publication keeps only the ordinary bounded window IDs. Heavy slot/pin
+    // preparation is lazy and belongs to actual recognition, never the pump.
     recognition_window: Vec<BrowserDisplayId>,
+    recognition_slots: Vec<(BrowserDisplayId, usize)>,
+    recognition_slots_valid: bool,
     reconcile: Reconcile,
     delivery: Delivery,
     pending: Option<Pending<D::Continuation>>,
@@ -157,6 +161,11 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     retired: Vec<Running<D>>,
     pub total_cost: WorkCost,
     recognition_rules: [u8; 32],
+    recognition_marker_fds: u32,
+    #[cfg(test)]
+    test_bad_locator: Option<BrowserDisplayId>,
+    #[cfg(test)]
+    test_recognition_cache_rows: usize,
     hint_flush_pending: bool,
     /// The installed pump's wake, notified by each runner after enqueueing.
     wake: Option<Arc<tokio::sync::Notify>>,
@@ -191,6 +200,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             retired: Vec::new(),
             total_cost: WorkCost::default(),
             recognition_rules: [0; 32],
+            recognition_marker_fds: (prisena_format_plugin_contract::MAX_RECOGNITION_MARKERS
+                * prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH)
+                as u32,
+            #[cfg(test)]
+            test_bad_locator: None,
+            #[cfg(test)]
+            test_recognition_cache_rows: 0,
             hint_flush_pending: false,
             wake: None,
         })
@@ -777,6 +793,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 projection: Projection::new(directory, self.policy),
                 local_directory: None,
                 recognition_window: Vec::new(),
+                recognition_slots: Vec::new(),
+                recognition_slots_valid: false,
                 reconcile: Reconcile::new(self.policy),
                 delivery: Delivery::new(view, self.policy),
                 pending: None,
@@ -1202,6 +1220,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                         .recognition_window
                         .iter()
                         .map(|id| id.0.capacity())
+                        .sum::<usize>()
+                    + lease.recognition_slots.capacity()
+                        * std::mem::size_of::<(BrowserDisplayId, usize)>()
+                    + lease
+                        .recognition_slots
+                        .iter()
+                        .map(|(id, _)| id.0.capacity())
                         .sum::<usize>()) as u64,
             )
             .saturating_add(lease.projection.retained_bytes() as u64)
@@ -1217,8 +1242,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         lease._payment.grow_bytes(bytes)
     }
     fn publish(&mut self, i: usize) -> Result<(), BrowserFailure> {
-        // Four retained view roles, event/patch copies, and up to sixfold JSON
-        // string escaping. Reserve from this actual window, not all policy caps.
+        // Four retained view roles, event/patch copies, and JSON escaping.
+        // Recognition's resident scan/hash preparation is deliberately absent.
         self.fund_lease(
             i,
             self.leases[i]
@@ -1245,6 +1270,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             .iter()
             .map(|entry| entry.display_id.clone())
             .collect();
+        lease.recognition_slots.clear();
+        lease.recognition_slots_valid = false;
         lease.window_anchor = page.entries.first().map(|entry| entry.display_id.clone());
         let boundary = page.entries.last().map(|entry| entry.display_id.clone());
         let next_available = !lease.rebound

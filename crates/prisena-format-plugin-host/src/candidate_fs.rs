@@ -78,21 +78,32 @@ impl OpenedCandidate {
 }
 
 /// All opened parents/leaf stay observed until a marker predicate settles.
-pub(crate) struct MarkerProbe {
+pub(crate) struct MarkerProbe<'a> {
     pub matched: bool,
+    root: &'a File,
+    root_before: ObjectStamp,
     observed: Vec<(File, ObjectStamp)>,
-    missing: Option<(usize, CString)>,
+    missing: Option<(Option<usize>, CString)>,
 }
 
-impl MarkerProbe {
+impl MarkerProbe<'_> {
     pub(crate) fn verify_unchanged(&self) -> Result<(), FsError> {
+        if object_stamp(self.root)? != self.root_before {
+            return Err(FsError::kind(FsErrorKind::Changed));
+        }
         for (descriptor, before) in &self.observed {
             if object_stamp(descriptor)? != *before {
                 return Err(FsError::kind(FsErrorKind::Changed));
             }
         }
         if let Some((parent, name)) = &self.missing
-            && marker_kind(self.observed[*parent].0.as_raw_fd(), name)?.is_some()
+            && marker_kind(
+                parent.map_or(self.root.as_raw_fd(), |index| {
+                    self.observed[index].0.as_raw_fd()
+                }),
+                name,
+            )?
+            .is_some()
         {
             return Err(FsError::kind(FsErrorKind::Changed));
         }
@@ -202,18 +213,21 @@ impl SecureDirectory {
         &self,
         path: &Path,
         expected: RecognitionMarkerKindV1,
-    ) -> Result<MarkerProbe, FsError> {
+    ) -> Result<MarkerProbe<'_>, FsError> {
         if !path
             .to_str()
             .is_some_and(crate::validation::valid_marker_path)
         {
             return Err(FsError::kind(FsErrorKind::InvalidRoot));
         }
-        let root = self.descriptor.try_clone().map_err(FsError::io)?;
-        let before = object_stamp(&root)?;
+        // Borrow the already held candidate root. Retain only actual marker
+        // components; each format's probes are dropped before the next format.
+        let before = object_stamp(&self.descriptor)?;
         let mut probe = MarkerProbe {
             matched: false,
-            observed: vec![(root, before)],
+            root: &self.descriptor,
+            root_before: before,
+            observed: Vec::new(),
             missing: None,
         };
         let components = path.components().collect::<Vec<_>>();
@@ -222,14 +236,17 @@ impl SecureDirectory {
                 return Err(FsError::kind(FsErrorKind::InvalidRoot));
             };
             let name = cstring(component).ok_or(FsError::kind(FsErrorKind::InvalidRoot))?;
-            let parent = probe.observed.len() - 1;
-            let Some(kind) = marker_kind(probe.observed[parent].0.as_raw_fd(), &name)? else {
+            let parent = probe.observed.len().checked_sub(1);
+            let parent_fd = parent.map_or(self.descriptor.as_raw_fd(), |index| {
+                probe.observed[index].0.as_raw_fd()
+            });
+            let Some(kind) = marker_kind(parent_fd, &name)? else {
                 probe.missing = Some((parent, name));
                 return Ok(probe);
             };
             let opened = unsafe {
                 libc::openat(
-                    probe.observed[parent].0.as_raw_fd(),
+                    parent_fd,
                     name.as_ptr(),
                     libc::O_RDONLY
                         | libc::O_CLOEXEC
@@ -246,6 +263,8 @@ impl SecureDirectory {
                 return Err(FsError::io(std::io::Error::last_os_error()));
             }
             let file = unsafe { File::from_raw_fd(opened) };
+            #[cfg(test)]
+            root_handle::record_test_fd_peak();
             let metadata = file.metadata().map_err(FsError::io)?;
             if !(metadata.is_file() || metadata.is_dir())
                 || metadata.is_dir() != (kind == RecognitionMarkerKindV1::Directory)

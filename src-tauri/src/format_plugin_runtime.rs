@@ -67,6 +67,11 @@ impl WorkspaceFormatRecognizer for FormatPluginRuntime {
 }
 
 impl BoundWorkspaceFormatRecognizer for BoundFormatRecognizer {
+    fn max_marker_fds(&self) -> u32 {
+        self.catalog
+            .as_ref()
+            .map_or(0, |catalog| catalog.max_marker_fds())
+    }
     fn recognize_held(
         &self,
         candidate: &prisena_format_plugin_host::root_handle::HeldCandidate,

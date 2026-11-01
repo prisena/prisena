@@ -117,6 +117,8 @@ struct State {
     credentials: Vec<CredentialRate>,
     rate_end: Tick,
     retired: Vec<(Reservation, Box<dyn RetainedOwnership>)>,
+    #[cfg(test)]
+    recognition_witnesses: Vec<(u64, Account)>,
     wakes: Vec<(OwnerId, std::sync::Weak<tokio::sync::Notify>)>,
 }
 struct Inner {
@@ -344,6 +346,8 @@ impl Scheduler {
                 credentials: Vec::new(),
                 rate_end: after(now, policy.scheduler.rate_interval),
                 retired: Vec::new(),
+                #[cfg(test)]
+                recognition_witnesses: Vec::new(),
                 wakes: Vec::new(),
             }),
         }))
@@ -477,6 +481,47 @@ impl Scheduler {
             |a, h| add(a, h.resources),
         )
     }
+    #[cfg(test)]
+    pub fn class_usage(&self, account: &Account, class: BrowserInterest) -> LiveResources {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state
+            .held
+            .iter()
+            .filter(|held| held.account == *account && held.class == Some(class))
+            .fold(LiveResources::default(), |sum, held| {
+                add(sum, held.resources)
+            })
+    }
+
+    #[cfg(test)]
+    pub fn track_recognition_witness(&self, account: &Account, payment: &Reservation) {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let State {
+            held,
+            recognition_witnesses,
+            ..
+        } = &mut *state;
+        recognition_witnesses.retain(|(id, _)| held.iter().any(|entry| entry.id == *id));
+        recognition_witnesses.push((payment.0.id, account.clone()));
+    }
+
+    #[cfg(test)]
+    pub fn recognition_witness_usage(&self, account: &Account) -> LiveResources {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state
+            .held
+            .iter()
+            .filter(|held| {
+                state
+                    .recognition_witnesses
+                    .iter()
+                    .any(|(id, owner)| *id == held.id && owner == account)
+            })
+            .fold(LiveResources::default(), |sum, held| {
+                add(sum, held.resources)
+            })
+    }
+
     pub fn reserve_shared_memory(&self, bytes: u64) -> Result<SharedMemory, BrowserFailure> {
         let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         let total = state

@@ -617,6 +617,7 @@ async fn local_b31_forward_reach_uses_default_and_small_slices() {
         }))
         .unwrap();
         let h = Harness::using(directory.path(), browser).await;
+        let traversal_started = Instant::now();
         h.start(false);
         let mut names = HashSet::new();
         tokio::time::timeout(Duration::from_secs(45), async {
@@ -654,11 +655,23 @@ async fn local_b31_forward_reach_uses_default_and_small_slices() {
         })
         .await
         .expect("at least the existing 5,000 visible reach");
+        if std::env::var_os("PRISENA_PSC_B31_MEASURE").is_some() {
+            println!(
+                "PSC_B31 traversal_ms={:.3} slice={}",
+                traversal_started.elapsed().as_secs_f64() * 1000.0,
+                slice_entries.map_or("default".to_owned(), |entries| entries.to_string())
+            );
+        }
         {
             let state = h.browser.state.lock().unwrap();
             let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
                 panic!("local")
             };
+            assert_eq!(
+                browser.test_recognition_cache_work(),
+                0,
+                "10k-row traversal without a recognizer must not build recognition slots"
+            );
             let policy = browser.scheduler.policy();
             assert!(
                 browser.scheduler.usage().file_descriptors
