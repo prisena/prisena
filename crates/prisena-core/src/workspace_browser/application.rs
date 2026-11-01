@@ -196,6 +196,7 @@ pub struct ApplicationBrowser {
     initializing: tokio::sync::Mutex<()>,
     started: std::sync::atomic::AtomicBool,
     recognizing: std::sync::atomic::AtomicBool,
+    recognition_retry_at: std::sync::atomic::AtomicU64,
     wake: Arc<tokio::sync::Notify>,
 }
 
@@ -251,6 +252,7 @@ impl ApplicationBrowser {
             initializing: tokio::sync::Mutex::new(()),
             started: std::sync::atomic::AtomicBool::new(false),
             recognizing: std::sync::atomic::AtomicBool::new(false),
+            recognition_retry_at: std::sync::atomic::AtomicU64::new(0),
             wake: Arc::new(tokio::sync::Notify::new()),
         }))
     }
@@ -270,7 +272,6 @@ impl ApplicationBrowser {
             return;
         }
         let service = Arc::downgrade(self);
-        let interval = self.pump_interval();
         let wake = self.wake.clone();
         tokio::spawn(async move {
             loop {
@@ -281,18 +282,40 @@ impl ApplicationBrowser {
                     break;
                 }
                 browser.pump();
-                if !browser
-                    .recognizing
-                    .swap(true, std::sync::atomic::Ordering::AcqRel)
+                if browser
+                    .recognition_deadline()
+                    .is_some_and(|due| due <= browser.runtime.clock.now())
+                    && !browser
+                        .recognizing
+                        .swap(true, std::sync::atomic::Ordering::AcqRel)
                 {
                     let worker = browser.clone();
                     tokio::spawn(async move {
-                        worker.recognize_next().await;
+                        let progressed = worker.recognize_next().await;
+                        let now = worker.runtime.clock.now();
+                        worker.recognition_retry_at.store(
+                            if progressed {
+                                now
+                            } else {
+                                worker
+                                    .candidate_deadline()
+                                    .filter(|due| *due > now)
+                                    .unwrap_or_else(|| {
+                                        super::policy::after(now, super::policy::IDLE_PUMP_INTERVAL)
+                                    })
+                            }
+                            .0,
+                            std::sync::atomic::Ordering::Release,
+                        );
                         worker
                             .recognizing
                             .store(false, std::sync::atomic::Ordering::Release);
+                        // Completion is visible before waking the next
+                        // candidate, including failed/resource-blocked work.
+                        worker.wake.notify_one();
                     });
                 }
+                let interval = browser.pump_interval();
                 drop(browser);
                 tokio::task::yield_now().await;
                 tokio::select! { _ = wake.notified() => {}, _ = tokio::time::sleep(interval) => {} }
@@ -436,12 +459,52 @@ impl ApplicationBrowser {
     }
 
     pub fn pump_interval(&self) -> Duration {
-        self.runtime
-            .scheduler
-            .policy()
-            .scheduler
-            .foreground_direct
-            .max_wait
+        let now = self.runtime.clock.now();
+        let deadline = {
+            let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            state
+                .engine
+                .as_ref()
+                .and_then(|engine| with_engine!(engine, browser, browser.next_deadline()))
+        };
+        let recognition = self.recognition_deadline();
+        deadline
+            .into_iter()
+            .chain(recognition)
+            .min()
+            .map_or(super::policy::IDLE_PUMP_INTERVAL, |at| {
+                Duration::from_millis(at.0.saturating_sub(now.0))
+            })
+            .min(super::policy::MAX_PUMP_SLEEP)
+    }
+
+    fn recognition_deadline(&self) -> Option<Tick> {
+        if self.recognizing.load(std::sync::atomic::Ordering::Acquire) {
+            return None;
+        }
+        self.candidate_deadline().map(|due| {
+            due.max(Tick(
+                self.recognition_retry_at
+                    .load(std::sync::atomic::Ordering::Acquire),
+            ))
+        })
+    }
+
+    fn candidate_deadline(&self) -> Option<Tick> {
+        let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.recognizer.as_ref()?;
+        let engine = state.engine.as_ref()?;
+        state
+            .subscriptions
+            .iter()
+            .filter_map(|s| {
+                with_engine!(
+                    engine,
+                    browser,
+                    browser.recognition_deadline(&state.owner, &s.view)
+                )
+            })
+            .min()
     }
 
     pub fn select_root(
@@ -820,6 +883,7 @@ impl ApplicationBrowser {
     pub fn configuration_changed(&self) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         Self::configuration_changed_state(&mut state);
+        self.wake.notify_one();
     }
 
     fn configuration_changed_state(state: &mut State) {
@@ -904,6 +968,7 @@ impl ApplicationBrowser {
         {
             with_engine!(engine, browser, browser.revoke(&binding));
         }
+        self.wake.notify_one();
     }
 
     pub fn command_deferred(
@@ -1116,6 +1181,9 @@ impl ApplicationBrowser {
             state.receipts.record(sequence, bytes, receipt.clone());
             Ok(receipt)
         })();
+        // The early notification may be consumed before this state lock is
+        // acquired. Publish a wake after applying the command/receipt, too.
+        self.wake.notify_one();
         result.unwrap_or_else(|refusal| {
             BrowserCommandReceipt::for_request(sequence, BrowserReceiptOutcome::Refused { refusal })
         })
@@ -1202,7 +1270,11 @@ impl ApplicationBrowser {
                         // After the hand-off: a started watch stops withholding
                         // tracking only once its re-baseline is in this core.
                         let (reason, baseline_pending) = sync.tracking();
-                        browser.set_local_tracking(reason, baseline_pending);
+                        browser.set_local_tracking(
+                            reason,
+                            baseline_pending,
+                            sync.calibration_tracking(),
+                        );
                     }
                     let _ = with_engine!(engine, browser, browser.poll());
                     if let Engine::Local(browser) = engine

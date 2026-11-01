@@ -10,6 +10,12 @@ struct Baseline {
     key: RawKey,
     evidence: ObservationEvidence,
 }
+#[derive(Clone, Copy)]
+pub(crate) enum RestartAccounting {
+    Bounded,
+    LocalSharedRate,
+    LocalDirtyRefresh,
+}
 pub(crate) struct Reconcile {
     pub pass: Option<EnumerationPass>,
     /// The latest enumeration remains identifiable after End clears pass.
@@ -30,6 +36,8 @@ pub(crate) struct Reconcile {
     restart_cost: WorkCost,
     progress_peak: u64,
     pass_progress: u64,
+    completed_traversal: bool,
+    dirty_refresh: bool,
     /// The server itself said this Pass's listing was cut short (a
     /// truncation notice or server-reported skips). Names the client could
     /// not represent or parse are counted in `coverage` and reported as
@@ -67,6 +75,8 @@ impl Reconcile {
             restart_cost: WorkCost::default(),
             progress_peak: 0,
             pass_progress: 0,
+            completed_traversal: false,
+            dirty_refresh: false,
             saw_server_truncation: false,
             policy,
         }
@@ -149,6 +159,7 @@ impl Reconcile {
                 }),
         );
         self.baseline = baseline;
+        self.dirty_refresh = self.completed_traversal && self.dirty_count() > 0;
         self.pass_dirty_generation = self.dirty_generation;
         self.enumeration = Some(pass.id);
         self.pass = Some(pass);
@@ -439,8 +450,12 @@ impl Reconcile {
             basis: wire_basis(&basis),
         };
         self.coverage.progress = BrowserProgress::Available;
-        self.restart_attempts = 0;
-        self.restart_cost = WorkCost::default();
+        self.completed_traversal = true;
+        // An End closes the traversal's restart history. Dirty calibration
+        // starts a new finite traversal; its prefix must not be compared with
+        // an older traversal's peak. Repeated failed restarts within the new
+        // traversal still consume the same attempts/cost bounds below.
+        self.reset_restart_budget();
         if self.pass_dirty_generation == self.dirty_generation {
             self.dirty.clear();
             self.dirty_all = false;
@@ -490,18 +505,48 @@ impl Reconcile {
             self.pass = None;
         }
     }
-    pub fn finished_slice(&mut self, cost: WorkCost, restart_required: bool) {
+    pub fn finished_slice(
+        &mut self,
+        cost: WorkCost,
+        restart_required: bool,
+        accounting: RestartAccounting,
+    ) {
         // This budget detects repeatedly exhausting a finite traversal at the
         // same prefix. Permission/network/authentication failures are handled
         // by recovery scheduling, not evidence that the tail is unreachable.
-        if !restart_required
+        // Only authority-recorded Local shared-rate pressure is exempt.
+        // Slice and authentication Requests retain finite B07 accounting.
+        let dirty_refresh = matches!(accounting, RestartAccounting::LocalDirtyRefresh)
+            && self.dirty_refresh
+            && !matches!(
+                self.coverage.traversal,
+                BrowserTraversal::Partial {
+                    reason: BrowserLimitReason::Requests,
+                    ..
+                }
+            );
+        // Once this Local scope completed, dirty retries refresh known reach.
+        // They remain finite/rate-funded and retain coverage limits, but a
+        // slow consumer or two interrupted refreshes cannot freeze the view.
+        // Requests from finite Slice/login budgets are deliberately excluded.
+        let shared_rate = matches!(accounting, RestartAccounting::LocalSharedRate)
+            && matches!(
+                self.coverage.traversal,
+                BrowserTraversal::Partial {
+                    reason: BrowserLimitReason::Requests,
+                    ..
+                }
+            );
+        if shared_rate
+            || dirty_refresh
+            || !restart_required
             || !matches!(
                 self.coverage.traversal,
                 BrowserTraversal::Partial {
                     reason: BrowserLimitReason::Deadline
+                        | BrowserLimitReason::Requests
                         | BrowserLimitReason::Entries
                         | BrowserLimitReason::Bytes
-                        | BrowserLimitReason::Requests
                         | BrowserLimitReason::ResidentCapacity
                         | BrowserLimitReason::Backpressure
                         | BrowserLimitReason::ContinuationLost
@@ -537,11 +582,34 @@ impl Reconcile {
             BrowserProgress::ProgressLimited { .. } => false,
         }
     }
-    /// Only native-verified narrowing/capability/quota changes call this.
-    pub fn verified_scope_change(&mut self) {
-        self.coverage.progress = BrowserProgress::Available;
+    /// A native ExplicitRetry grants one fresh, foreground bounded attempt
+    /// at coverage-limited scope. It does not turn a timer/hint into a retry
+    /// or clear a ProgressLimited traversal's no-progress fence.
+    pub fn explicit_retry(&mut self) {
+        if matches!(
+            self.coverage.progress,
+            BrowserProgress::CoverageLimited { .. }
+        ) {
+            self.coverage.progress = BrowserProgress::Available;
+            self.reset_restart_budget();
+        }
+    }
+    fn reset_restart_budget(&mut self) {
         self.restart_attempts = 0;
         self.restart_cost = WorkCost::default();
+        self.progress_peak = 0;
+    }
+    /// Completion belongs to one exact query/capability scope. Forgetting it
+    /// does not grant a wider query a fresh restart budget.
+    pub fn forget_completed_scope(&mut self) {
+        self.completed_traversal = false;
+        self.dirty_refresh = false;
+    }
+    /// Only native-verified narrowing/capability/quota changes call this.
+    pub fn verified_scope_change(&mut self) {
+        self.forget_completed_scope();
+        self.coverage.progress = BrowserProgress::Available;
+        self.reset_restart_budget();
     }
     pub fn capability_changed(&mut self) {
         self.pass = None;

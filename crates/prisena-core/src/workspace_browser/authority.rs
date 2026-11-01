@@ -6,6 +6,15 @@ use super::scheduler::{Account, Scheduler};
 use super::wire::*;
 use std::sync::{Arc, Mutex};
 
+/// Native-only provenance: the wire Requests axis deliberately covers more
+/// than the shared source-request window. Never infer a rate refusal from it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RequestLimit {
+    Slice,
+    SharedRate,
+    Authentication,
+}
+
 struct Operation {
     slice: OperationSlice,
     account: Account,
@@ -19,6 +28,7 @@ struct Operation {
     cleanup_bytes: u64,
     cleanup_tasks: u32,
     settled: bool,
+    request_limit: Option<RequestLimit>,
     cost: WorkCost,
 }
 struct AccessRecord {
@@ -184,6 +194,7 @@ impl Authority {
             cleanup_bytes: 0,
             cleanup_tasks: 0,
             settled: false,
+            request_limit: None,
             cost,
         });
         Ok(())
@@ -260,6 +271,15 @@ impl Authority {
             .iter()
             .find(|o| o.slice.id == id)
             .map(|o| o.cost)
+    }
+    pub fn request_limit(&self, id: OperationId) -> Option<RequestLimit> {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .operations
+            .iter()
+            .find(|o| o.slice.id == id)
+            .and_then(|o| o.request_limit)
     }
 }
 impl OperationAuthority for Authority {
@@ -385,6 +405,7 @@ impl OperationAuthority for Authority {
                 .saturating_add(intent.reserved_input_bytes)
                 > s.limits.source_bytes
         {
+            o.request_limit = Some(RequestLimit::Slice);
             return Err(limited(BrowserLimitReason::Requests));
         }
         let deadline = s.completion_rule.attempt_deadline(
@@ -411,21 +432,33 @@ impl OperationAuthority for Authority {
                     ..
                 }
             );
-        if sftp_login {
+        let admission = if sftp_login {
             // Background SFTP logins leave the foreground reserve (WP10b).
-            self.scheduler.admit_sftp_login(&o.account, o.class, now)?;
+            self.scheduler.admit_sftp_login(&o.account, o.class, now)
         } else if ftps_login {
             // So do background FTPS connection attempts (WP11b).
-            self.scheduler
-                .admit_ftps_attempt(&o.account, o.class, now)?;
+            self.scheduler.admit_ftps_attempt(&o.account, o.class, now)
         } else {
             self.scheduler.admit_rate(
                 &o.account,
                 o.class,
                 intent.action == AccessAction::Authenticate,
                 now,
-            )?;
+            )
+        };
+        if let Err(error) = admission {
+            if error.code == BrowserErrorCode::Limit
+                && error.limiting_axis == Some(BrowserLimitReason::Requests)
+            {
+                o.request_limit = Some(if intent.action == AccessAction::Authenticate {
+                    RequestLimit::Authentication
+                } else {
+                    RequestLimit::SharedRate
+                });
+            }
+            return Err(error);
         }
+        o.request_limit = None;
         o.dispatched += 1;
         o.logical += u64::from(intent.attempt == 1);
         o.reserved_input = o.reserved_input.saturating_add(intent.reserved_input_bytes);

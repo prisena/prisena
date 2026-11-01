@@ -117,6 +117,7 @@ struct State {
     credentials: Vec<CredentialRate>,
     rate_end: Tick,
     retired: Vec<(Reservation, Box<dyn RetainedOwnership>)>,
+    wakes: Vec<(OwnerId, std::sync::Weak<tokio::sync::Notify>)>,
 }
 struct Inner {
     policy: Policy,
@@ -156,6 +157,11 @@ impl Drop for SharedMemory {
             .unwrap_or_else(|p| p.into_inner());
         state.shared_bytes -= self.bytes;
         state.shared_records -= 1;
+        let wakes = self.scheduler.queued_wakes(&mut state);
+        drop(state);
+        for wake in wakes {
+            wake.notify_one();
+        }
     }
 }
 impl Drop for Payment {
@@ -167,6 +173,11 @@ impl Drop for Payment {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         state.held.retain(|held| held.id != self.id);
+        let wakes = self.scheduler.queued_wakes(&mut state);
+        drop(state);
+        for wake in wakes {
+            wake.notify_one();
+        }
     }
 }
 impl Reservation {
@@ -262,6 +273,11 @@ impl Reservation {
         if let Some(held) = state.held.iter_mut().find(|held| held.id == self.0.id) {
             held.quarantined = held.exceeded;
         }
+        let wakes = self.0.scheduler.queued_wakes(&mut state);
+        drop(state);
+        for wake in wakes {
+            wake.notify_one();
+        }
     }
     /// S3 has actually joined and retired authority. Its idle token contains
     /// separately owned memory only; do not retain fictitious I/O permits and
@@ -285,6 +301,11 @@ impl Reservation {
             held.resources = live;
             held.class = None;
             held.quarantined = false;
+        }
+        let wakes = self.0.scheduler.queued_wakes(&mut state);
+        drop(state);
+        for wake in wakes {
+            wake.notify_one();
         }
     }
     pub fn resources(&self) -> LiveResources {
@@ -323,6 +344,7 @@ impl Scheduler {
                 credentials: Vec::new(),
                 rate_end: after(now, policy.scheduler.rate_interval),
                 retired: Vec::new(),
+                wakes: Vec::new(),
             }),
         }))
     }
@@ -367,6 +389,58 @@ impl Scheduler {
             .unwrap_or_else(|p| p.into_inner())
             .retired
             .extend(live);
+    }
+    pub fn retirement_deadline(
+        &self,
+        now: Tick,
+        owns_window: impl Fn(OwnerId) -> bool,
+    ) -> Option<Tick> {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state
+            .retired
+            .iter()
+            .any(|(payment, _)| {
+                state
+                    .held
+                    .iter()
+                    .any(|held| held.id == payment.0.id && owns_window(held.account.owner.window))
+            })
+            .then(|| after(now, super::policy::IDLE_PUMP_INTERVAL))
+    }
+    /// One weak entry per currently paid native Window; dead entries are
+    /// pruned on registration/release, with no source or credential state.
+    pub fn register_wake(&self, window: OwnerId, wake: &Arc<tokio::sync::Notify>) {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.wakes.retain(|(_, w)| w.strong_count() > 0);
+        if let Some((_, current)) = state.wakes.iter_mut().find(|(owner, _)| *owner == window) {
+            *current = Arc::downgrade(wake);
+        } else {
+            state.wakes.push((window, Arc::downgrade(wake)));
+        }
+    }
+    fn queued_wakes(&self, state: &mut State) -> Vec<Arc<tokio::sync::Notify>> {
+        state.wakes.retain(|(_, w)| w.strong_count() > 0);
+        state
+            .wakes
+            .iter()
+            .filter(|(window, _)| {
+                state.queue.iter().any(|q| {
+                    q.account.owner.window == *window
+                        && !Self::paused(state, &q.account, self.0.policy)
+                        && Self::can_reserve(
+                            state,
+                            &q.account,
+                            q.resources,
+                            true,
+                            self.0.policy,
+                            None,
+                        )
+                        && self.protect_fairness(state, q)
+                        && self.rate_available(state, &q.account, q.class)
+                })
+            })
+            .filter_map(|(_, wake)| wake.upgrade())
+            .collect()
     }
     pub fn retired_count(&self) -> usize {
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -586,6 +660,51 @@ impl Scheduler {
     }
     pub fn next(&self, now: Tick) -> Result<Option<(OperationId, Reservation)>, BrowserFailure> {
         self.next_for(now, |_| true)
+    }
+    /// The same shared window used by admission, without debiting it.
+    pub fn rate_ready_at(&self, account: &Account, class: BrowserInterest, now: Tick) -> Tick {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        if now >= state.rate_end || self.rate_available(&state, account, class) {
+            now
+        } else {
+            state.rate_end
+        }
+    }
+    /// Only this core's queued operations may make its pump ready. Resource
+    /// owners in another core have no per-Window notification; retry those at
+    /// the idle floor, while honoring an earlier fairness/rate deadline.
+    pub fn next_deadline_for(
+        &self,
+        now: Tick,
+        eligible: impl Fn(OperationId) -> bool,
+    ) -> Option<Tick> {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let p = self.0.policy;
+        state
+            .queue
+            .iter()
+            .filter(|q| eligible(q.id))
+            .map(|q| {
+                let rate_ready =
+                    now >= state.rate_end || self.rate_available(&state, &q.account, q.class);
+                if rate_ready
+                    && !Self::paused(&state, &q.account, p)
+                    && Self::can_reserve(&state, &q.account, q.resources, true, p, None)
+                    && self.protect_fairness(&state, q)
+                {
+                    return now;
+                }
+                let mut due = after(now, super::policy::IDLE_PUMP_INTERVAL);
+                if !rate_ready {
+                    due = due.min(state.rate_end);
+                }
+                let fairness = after(q.since, self.fairness(q.class).max_wait);
+                if fairness > now {
+                    due = due.min(fairness);
+                }
+                due
+            })
+            .min()
     }
     pub fn next_for(
         &self,
@@ -925,6 +1044,15 @@ impl Scheduler {
         class: BrowserInterest,
         now: Tick,
     ) -> bool {
+        self.s3_acquisition_deadline(account, class, now)
+            .is_some_and(|due| due <= now)
+    }
+    pub fn s3_acquisition_deadline(
+        &self,
+        account: &Account,
+        class: BrowserInterest,
+        now: Tick,
+    ) -> Option<Tick> {
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         let cap = self
             .0
@@ -932,16 +1060,22 @@ impl Scheduler {
             .scheduler
             .credential_acquisitions_per_binding
             .saturating_sub(u32::from(class != BrowserInterest::ForegroundDirect));
-        let count = state
-            .credentials
-            .iter()
-            .find(|r| {
-                r.connection == account.connection && r.binding == account.binding && now < r.until
-            })
-            .map_or(0, |r| r.count);
-        count < cap
-            && !Self::paused(&state, account, self.0.policy)
-            && (now >= state.rate_end || self.rate_available(&state, account, class))
+        if cap == 0 {
+            return None;
+        }
+        if Self::paused(&state, account, self.0.policy) {
+            return None;
+        }
+        let credential = state.credentials.iter().find(|r| {
+            r.connection == account.connection && r.binding == account.binding && now < r.until
+        });
+        let mut due = credential
+            .filter(|r| r.count >= cap)
+            .map_or(now, |r| r.until);
+        if now < state.rate_end && !self.rate_available(&state, account, class) {
+            due = due.max(state.rate_end);
+        }
+        Some(due)
     }
     /// Only the original interval can receive a refund. A late preparation
     /// failure must not subtract credit from a later minute/rate interval.

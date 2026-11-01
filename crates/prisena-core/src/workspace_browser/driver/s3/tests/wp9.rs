@@ -179,6 +179,14 @@ impl Core {
         Self::with_requests(server, acquisition, 1)
     }
     fn with_requests(server: &Server, acquisition: BrowserLeaseAcquisition, requests: u64) -> Self {
+        Self::with_endpoint(server, acquisition, requests, EndpointKind::S3GeneralBucket)
+    }
+    fn with_endpoint(
+        server: &Server,
+        acquisition: BrowserLeaseAcquisition,
+        requests: u64,
+        endpoint: EndpointKind,
+    ) -> Self {
         let mut common = BrowserPolicy::proposed_v1(PolicyEpoch(1));
         let PolicyValue::Decided(slice) = &mut common.slice else {
             unreachable!()
@@ -219,7 +227,7 @@ impl Core {
                 gates: gates.clone(),
                 acquisition,
                 binding: binding(),
-                endpoint: EndpointKind::S3GeneralBucket,
+                endpoint,
             },
             NativeHttp,
             directory(),
@@ -381,12 +389,109 @@ impl Core {
     fn time(&self, tick: u64) {
         self.clock.0.store(tick, Ordering::Release);
     }
+    /// Event-driven test pump: source time advances only through `time`.
+    /// The timeout is a hang guard, not a scheduling sleep or admission clock.
+    async fn idle_notified(&mut self, wake: &Notify) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                self.turn();
+                if self.browser.stats().running == 0
+                    && self
+                        .browser
+                        .next_deadline()
+                        .is_none_or(|due| due > self.clock.now())
+                {
+                    self.turn(); // collect owners released by terminal retirement
+                    return;
+                }
+                wake.notified().await;
+            }
+        })
+        .await
+        .expect("notification-driven core settles");
+    }
     fn paused(&self, view: &BrowserViewRef) -> Option<BrowserErrorCode> {
         match &self.statuses[&view.lease.0].freshness.state {
             BrowserFreshnessState::Paused { issue } => Some(issue.code),
             _ => None,
         }
     }
+}
+
+async fn compatible_refresh_fixture() -> (Server, Core, Arc<Notify>, BrowserViewRef) {
+    let server = Server::new(750, vec![]).await;
+    let mut core = Core::with_endpoint(
+        &server,
+        BrowserLeaseAcquisition::FreshPerOperation,
+        4,
+        EndpointKind::S3Compatible,
+    );
+    let wake = Arc::new(Notify::new());
+    core.browser.set_wake(wake.clone());
+    let view = core.observe(BrowserInterest::VisibleDirectory);
+    core.idle_notified(&wake).await;
+    assert_eq!(server.count(), 2);
+    assert!(matches!(
+        core.statuses[&view.lease.0].coverage.traversal,
+        BrowserTraversal::CompletedTraversal { .. }
+    ));
+    (server, core, wake, view)
+}
+
+#[tokio::test]
+async fn psa_round2_compatible_window_budget_is_not_a_pause() {
+    let (server, mut core, wake, view) = compatible_refresh_fixture().await;
+    let forward = core.statuses[&view.lease.0].coverage.clone();
+    core.time(30_001);
+    core.idle_notified(&wake).await;
+    assert_eq!(server.count(), 3, "refresh observes one bounded page");
+    assert_eq!(
+        core.paused(&view),
+        None,
+        "a truncated compatible refresh is bounded observation"
+    );
+    assert_eq!(core.statuses[&view.lease.0].coverage, forward);
+    assert_eq!(
+        core.browser.next_deadline(),
+        Some(Tick(60_001)),
+        "keep the 30 s cadence"
+    );
+}
+
+#[tokio::test]
+async fn psa_round2_compatible_shared_rate_refusal_still_pauses() {
+    use crate::workspace_browser::scheduler::Account;
+    let (server, mut core, wake, view) = compatible_refresh_fixture().await;
+    core.time(30_001);
+    let bound = core
+        .browser
+        .view(&directory().owner, &view)
+        .unwrap()
+        .0
+        .directory
+        .clone();
+    let account = Account::observation(&bound, Some(&binding()));
+    let cap = core
+        .browser
+        .scheduler
+        .requests_per_interval(&account, BrowserInterest::VisibleDirectory);
+    // Leave exactly one debit for refresh acquisition. The actual LIST then
+    // reaches authority's SharedRate refusal, rather than the one-page budget.
+    for _ in 0..cap - 1 {
+        core.browser
+            .scheduler
+            .admit_rate(
+                &account,
+                BrowserInterest::VisibleDirectory,
+                false,
+                core.clock.now(),
+            )
+            .unwrap();
+    }
+    core.idle_notified(&wake).await;
+    assert_eq!(server.count(), 2, "shared rate refuses before another LIST");
+    assert_eq!(core.paused(&view), Some(BrowserErrorCode::Limit));
+    assert_eq!(core.browser.next_deadline(), Some(Tick(60_001)));
 }
 
 #[tokio::test]

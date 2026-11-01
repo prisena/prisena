@@ -27,7 +27,45 @@ pub(crate) struct RecognitionWork {
     _operation: Reservation,
 }
 
+pub(crate) struct RecognitionStep {
+    pub work: Option<RecognitionWork>,
+    pub progressed: bool,
+}
+
+impl<D: NamespaceDriver> Lease<D> {
+    fn recognition_candidate(&self) -> Option<&super::super::projection::Resident> {
+        if self.traits.endpoint == EndpointKind::Hdfs
+            || self.released
+            || self.rebound
+            || !self.receipt_delivered
+            || (self.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
+                && self.interest != BrowserInterest::ForegroundDirect)
+        {
+            return None;
+        }
+        self.projection.rows.iter().find(|r| {
+            r.visible
+                && !r.uncertain
+                && (r.pinned || self.recognition_window.contains(&r.wire.display_id))
+                && matches!(r.wire.recognition, BrowserRecognition::Unknown)
+        })
+    }
+}
+
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
+    /// Candidate-driven wake, including the existing shared rate window. No
+    /// speculative worker is spawned when the visible/pinned rows are settled.
+    pub fn recognition_deadline(&self, owner: &NativeOwner, view: &BrowserViewRef) -> Option<Tick> {
+        let lease = &self.leases[self.lease_index(owner, view).ok()?];
+        lease.recognition_candidate()?;
+        let account =
+            Account::observation(&lease.projection.directory, lease.traits.binding.as_ref());
+        Some(self.scheduler.rate_ready_at(
+            &account,
+            BrowserInterest::BackgroundRecognition,
+            self.clock.now(),
+        ))
+    }
     pub fn set_recognition_rules(&mut self, version: [u8; 32]) -> Result<(), BrowserFailure> {
         if self.recognition_rules == version {
             return Ok(());
@@ -142,25 +180,22 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         owner: &NativeOwner,
         view: &BrowserViewRef,
     ) -> Result<Option<RecognitionWork>, BrowserCommandRefusal> {
+        self.recognition_step(owner, view).map(|step| step.work)
+    }
+    pub fn recognition_step(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> Result<RecognitionStep, BrowserCommandRefusal> {
         let i = self.lease_index(owner, view)?;
         let lease = &self.leases[i];
         // HDFS D3 authorizes no background source work. Local reads only the
         // existing observed candidates; S3 recognition reads no object bytes.
-        if lease.traits.endpoint == EndpointKind::Hdfs
-            || lease.rebound
-            || !lease.receipt_delivered
-            || (lease.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
-                && lease.interest != BrowserInterest::ForegroundDirect)
-        {
-            return Ok(None);
-        }
-        let Some(row) = lease.projection.rows.iter().find(|r| {
-            r.visible
-                && !r.uncertain
-                && (r.pinned || lease.recognition_window.contains(&r.wire.display_id))
-                && matches!(r.wire.recognition, BrowserRecognition::Unknown)
-        }) else {
-            return Ok(None);
+        let Some(row) = lease.recognition_candidate() else {
+            return Ok(RecognitionStep {
+                work: None,
+                progressed: false,
+            });
         };
         let id = OperationId(next_id().map_err(refusal)?);
         let account =
@@ -181,22 +216,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         } else {
             0
         };
-        if self
-            .scheduler
-            .admit_rate(
-                &account,
-                BrowserInterest::BackgroundRecognition,
-                false,
-                self.clock.now(),
-            )
-            .is_err()
-        {
-            return Ok(None);
-        }
         self.scheduler
             .enqueue(
                 id,
-                account,
+                account.clone(),
                 BrowserInterest::BackgroundRecognition,
                 LiveResources {
                     bytes: self.policy.probes.per_operation.bytes as u64,
@@ -214,8 +237,26 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             .map_err(refusal)?;
         let Some((_, payment)) = payment else {
             self.scheduler.cancel(id);
-            return Ok(None);
+            return Ok(RecognitionStep {
+                work: None,
+                progressed: false,
+            });
         };
+        if self
+            .scheduler
+            .admit_rate(
+                &account,
+                BrowserInterest::BackgroundRecognition,
+                false,
+                self.clock.now(),
+            )
+            .is_err()
+        {
+            return Ok(RecognitionStep {
+                work: None,
+                progressed: false,
+            });
+        }
         let entry = match self.entry_witness(owner, view, &row.wire.display_id) {
             Ok(entry) => entry,
             Err(error) => {
@@ -235,13 +276,19 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     row.wire.recognition = BrowserRecognition::Unavailable { issue };
                 }
                 self.publish(i).map_err(refusal)?;
-                return Ok(None);
+                return Ok(RecognitionStep {
+                    work: None,
+                    progressed: true,
+                });
             }
         };
-        Ok(Some(RecognitionWork {
-            entry,
-            _operation: payment,
-        }))
+        Ok(RecognitionStep {
+            work: Some(RecognitionWork {
+                entry,
+                _operation: payment,
+            }),
+            progressed: true,
+        })
     }
 
     pub fn commit_recognition(

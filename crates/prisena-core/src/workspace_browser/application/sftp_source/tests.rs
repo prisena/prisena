@@ -95,6 +95,41 @@ struct Fixture {
     sequence: Mutex<u64>,
 }
 
+#[tokio::test]
+async fn review_registry_transitions_wake_an_idle_application() {
+    for rebind in [false, true] {
+        let f = fixture().await;
+        f.prepare(true).await.unwrap();
+        while tokio::time::timeout(Duration::from_millis(1), f.browser.wake.notified())
+            .await
+            .is_ok()
+        {}
+        let notification = f.browser.wake.notified();
+        tokio::pin!(notification);
+        notification.as_mut().enable();
+        if rebind {
+            f.browser.configuration_changed();
+            assert!(f.browser.state.lock().unwrap().rebinding);
+        } else {
+            let revision = f
+                .browser
+                .state
+                .lock()
+                .unwrap()
+                .binding
+                .as_ref()
+                .unwrap()
+                .revision
+                .clone();
+            f.browser.revoke_revision(&revision);
+        }
+        tokio::time::timeout(Duration::from_millis(50), notification)
+            .await
+            .expect("registry state changes must wake an idle pump after the transition");
+        f.browser.close();
+    }
+}
+
 async fn fixture() -> Fixture {
     let vault = FakeVault::default();
     let (settings, mut authority) = vault_authority(&vault);
