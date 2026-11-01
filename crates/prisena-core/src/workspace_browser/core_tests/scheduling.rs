@@ -1,6 +1,116 @@
 //! PS-A regressions for WP-P C1/C6 and the shared-rate freeze (F6).
 use super::*;
 
+#[tokio::test]
+async fn psa_round2_widened_or_replaced_query_has_no_completed_scope_exemption() {
+    for filter in [None, Some("other".to_owned())] {
+        let driver = fake(false);
+        driver.relative_deadline.store(true, Ordering::SeqCst);
+        let mut policy = fixture_policy();
+        if let PolicyValue::Decided(c) = &mut policy.calibration {
+            c.restart_cost.entries = 2;
+        }
+        let mut browser =
+            StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+        browser.register_owner(owner(1)).unwrap();
+        let mut root = registration(1, true);
+        root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+        browser.register_root(root).unwrap();
+        let Command::Observe(mut request) = observe(1) else {
+            unreachable!()
+        };
+        request.query.name_filter = Some("name".into());
+        let view = observed(browser.command(&owner(1), Command::Observe(request.clone())));
+        pump(&mut browser, 100).await;
+        assert!(matches!(
+            browser.view(&owner(1), &view).unwrap().1.coverage.traversal,
+            BrowserTraversal::CompletedTraversal { .. }
+        ));
+        *driver.forced_limit.lock().unwrap() = Some(BrowserLimitReason::Deadline);
+        let directory = browser.view(&owner(1), &view).unwrap().0.directory.clone();
+        browser.invalidate(SourceInvalidation {
+            directory,
+            scope: NativeScope::Directory,
+            extent: HintInvalidationExtent::Directory,
+            reason: InvalidationReason::Changed,
+            checkpoint: SourceCheckpoint::None,
+        });
+        request.request_sequence = 2;
+        request.existing = Some(view.clone());
+        request.directory = BrowserDirectoryRef::ExistingObservation;
+        request.query.name_filter = filter;
+        let view = observed(browser.command(&owner(1), Command::Observe(request)));
+        pump(&mut browser, 100).await;
+        assert!(
+            matches!(
+                browser.view(&owner(1), &view).unwrap().1.coverage.progress,
+                BrowserProgress::ProgressLimited { .. }
+            ),
+            "the new query's first interrupted prefix must consume its two-entry B07 cost budget"
+        );
+    }
+}
+
+struct OversizedFinish(Arc<AtomicBool>);
+impl RetainedOwnership for OversizedFinish {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources {
+            bytes: if self.0.load(Ordering::SeqCst) {
+                2_000_000
+            } else {
+                0
+            },
+            ..LiveResources::default()
+        }
+    }
+}
+#[tokio::test]
+async fn psa_round2_local_shared_rate_keeps_a_resource_pause_and_its_backoff() {
+    let driver = fake(false);
+    let live = Arc::new(AtomicBool::new(true));
+    *driver.finish_owner.lock().unwrap() = Some(Box::new(OversizedFinish(live.clone())));
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(s) = &mut policy.scheduler {
+        s.foreground_direct.requests_per_interval = 1;
+    }
+    let mut browser =
+        StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+    browser.register_root(root).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let due = browser.next_deadline();
+    // Release the synthetic owner before asserting, including on the red run.
+    live.store(false, Ordering::SeqCst);
+    let mut pause = None;
+    while let Some(event) = browser.next_event(&owner(1), &view).unwrap() {
+        let status = match event.body {
+            BrowserEventBody::Snapshot {
+                snapshot: BrowserSnapshot::Complete { window },
+            } => Some(window.status),
+            BrowserEventBody::Patch { patch } => Some(patch.status),
+            BrowserEventBody::Status { status } => Some(status.state),
+            _ => None,
+        };
+        if let Some(status) = status
+            && let BrowserFreshnessState::Paused { issue } = status.freshness.state
+        {
+            pause = Some(issue.code);
+        }
+    }
+    assert_eq!(pause, Some(BrowserErrorCode::Limit));
+    assert_eq!(
+        due,
+        Some(Tick(driver.clock.now().0 + 1_000)),
+        "ResourceCapacity retains its original 1 s backoff, rather than the fixture's 100 ms rate interval"
+    );
+    driver.clock.set(101);
+    pump(&mut browser, 100).await;
+    assert_eq!(driver.prepares.load(Ordering::SeqCst), 1);
+}
+
 fn remote_binding() -> BindingRevision {
     BindingRevision {
         connection: "remote".into(),

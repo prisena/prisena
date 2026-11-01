@@ -19,6 +19,9 @@ interfaces are still experimental.
     normal window cadence. A previously completed Local scope's dirty refresh
     does not accumulate no-progress attempts for repeated interrupted prefixes;
     it still obeys finite Slices, shared rates and coverage/requalification bounds.
+    A truncated S3-compatible window refresh stays an ordinary bounded
+    observation without a spurious Requests pause; query changes clear old
+    completed-scope eligibility, and a separate pause retains its own backoff.
   - ExplicitRetry bypasses the 600 s coverage requalification fence on idle,
     running and receipt-held paths, including SFTP/FTPS. Its foreground class
     survives cached interests and automatic Advance/recovery. Failed admission

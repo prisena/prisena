@@ -642,6 +642,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     _ => false,
                 };
                 self.stop_work(i, StopReason::Cancelled);
+                self.leases[i].reconcile.forget_completed_scope();
                 if narrowed {
                     self.leases[i].reconcile.verified_scope_change();
                 }
@@ -1597,13 +1598,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
     }
     fn schedule_next(&mut self, i: usize) {
-        self.schedule_after_slice(i, None, false);
+        self.schedule_after_slice(i, None, false, false);
     }
     fn schedule_finished(
         &mut self,
         i: usize,
         finish: &FinishReason,
         request_limit: Option<RequestLimit>,
+        window_refresh: bool,
     ) {
         let axis = match finish {
             FinishReason::Partial { reason, .. } => Some(*reason),
@@ -1613,19 +1615,36 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let local_shared_rate = axis == Some(BrowserLimitReason::Requests)
             && self.leases[i].traits.endpoint == EndpointKind::LocalVolume
             && request_limit == Some(RequestLimit::SharedRate);
-        self.schedule_after_slice(i, axis, local_shared_rate);
+        let pause_requests = matches!(
+            request_limit,
+            Some(RequestLimit::SharedRate | RequestLimit::Authentication)
+        ) || (!window_refresh
+            && self.leases[i].traits.continuation.value
+                == Some(CrossOperationContinuation::RestartOnly));
+        self.schedule_after_slice(i, axis, local_shared_rate, pause_requests);
     }
     fn schedule_after_slice(
         &mut self,
         i: usize,
         axis: Option<BrowserLimitReason>,
         local_shared_rate: bool,
+        pause_requests: bool,
     ) {
         let calibration_interval = self.calibration_interval(i);
         let lease = &mut self.leases[i];
+        let other_pause = lease.pause.as_ref().is_some_and(|error| {
+            error.code != BrowserErrorCode::Limit
+                || error.limiting_axis != Some(BrowserLimitReason::Requests)
+        });
+        // A rate refusal cannot replace a separate resource/source failure
+        // already discovered in this turn or shorten that failure's backoff.
+        let local_shared_rate = local_shared_rate && !other_pause;
         // Use this Slice's actual refusal, never the parked/sticky traversal.
         // The runner may soften Requests into a continuation boundary.
-        if axis == Some(BrowserLimitReason::Requests) && !local_shared_rate && lease.pause.is_none()
+        if axis == Some(BrowserLimitReason::Requests)
+            && !local_shared_rate
+            && pause_requests
+            && lease.pause.is_none()
         {
             lease.pause = Some(limited(BrowserLimitReason::Requests));
         }
@@ -1653,6 +1672,17 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 calibration_interval
             }
         };
+        // A one-page S3 refresh (or another finite budget boundary) is not a
+        // failure. Keep its calibration floor without pausing the forward
+        // Pass or delaying an independently requested Next.
+        let delay =
+            if axis == Some(BrowserLimitReason::Requests) && !local_shared_rate && !other_pause {
+                delay
+                    .max(calibration_interval)
+                    .max(self.policy.scheduler.rate_interval)
+            } else {
+                delay
+            };
         lease.next_due = after(self.clock.now(), delay);
         lease.recovery_not_before = if lease.pause.is_some() || local_shared_rate {
             lease.next_due
@@ -2081,8 +2111,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             self.reaper
                                 .settle(running.payment.clone(), result.settlement);
                             running.terminal_received = true;
+                            let window_refresh = self.leases[i].s3_refresh.is_some();
                             self.restore_s3_refresh(i);
-                            self.schedule_finished(i, &finish, request_limit);
+                            self.schedule_finished(i, &finish, request_limit, window_refresh);
                         }
                     }
                 }

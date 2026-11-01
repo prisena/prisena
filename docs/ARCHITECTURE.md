@@ -1409,12 +1409,20 @@ batch and input-byte bounds, and authentication quotas, keep the original B07
 restart accounting. Remote Requests take at least max(rate_interval, the source
 interval); SFTP/FTPS recovery remains 60/120/240 s … from the interest's floor,
 and S3 keeps its normal window cadence instead of inheriting a 1 s refresh.
+Exhausting a bounded S3 window refresh or a Driver/Slice request budget does not
+itself pause the view: it only preserves that calibration/rate interval floor.
+SharedRate/Authentication refusals and RestartOnly forward sources retain their
+Requests pause and recovery. A separate pause already discovered in the same
+turn keeps its original backoff; the Local shared-rate shortcut applies only
+when there is no other pause.
 
 A successful non-truncated traversal records known Local reach. Its subsequent
 dirty refresh does not accumulate no-progress attempts for two or more
 interruptions at the same prefix (deadline, slow consumption, resource pressure
 or continuation loss). This exemption belongs only to that already-completed
-Local scope; a capability/verified scope change clears it. It does not exempt
+Local scope; any query change or capability/verified scope change clears it.
+Non-narrowing query changes do not reset the original B07 restart budget.
+It does not exempt
 finite Requests budgets. Every attempt still has the original finite Slice and
 per-request rate/permit admission, and entries/bytes/residency/backpressure limits
 still disclose coverageLimited and the 600 s automatic fence. Initial traversals
@@ -1506,8 +1514,11 @@ arrives before its task exits, the core polls the JoinHandle with the pump's
 waker; actual task exit wakes retirement, with no self-wake loop or extra polling
 task (F8). An exited task with no terminal is settled as a sanitized Protocol
 failure, never an expired deadline that remains perpetually ready. Outstanding
-dispatch/cleanup tickets still prevent retirement and retain payment. Terminal
-receipt alone does not release resources. Every turn that delivers
+dispatch/cleanup tickets still prevent retirement and retain payment.
+If panic leaves a ticket permanently in flight, the lease retains its running
+slot/payment and retries retirement every 1 s; reopening the directory is needed
+for new work rather than in-place retry (the existing B12 limitation).
+Terminal receipt alone does not release resources. Every turn that delivers
 events coalesces one immediate next wake; an idle turn does not wake itself. Each bounded turn yields,
 so segmented snapshots do not wait one timer interval per event. Control,
 confirmation and description commands use Tauri's async dispatch attribute:

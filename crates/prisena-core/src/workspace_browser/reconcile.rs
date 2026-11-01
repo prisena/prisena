@@ -599,10 +599,15 @@ impl Reconcile {
         self.restart_cost = WorkCost::default();
         self.progress_peak = 0;
     }
-    /// Only native-verified narrowing/capability/quota changes call this.
-    pub fn verified_scope_change(&mut self) {
+    /// Completion belongs to one exact query/capability scope. Forgetting it
+    /// does not grant a wider query a fresh restart budget.
+    pub fn forget_completed_scope(&mut self) {
         self.completed_traversal = false;
         self.dirty_refresh = false;
+    }
+    /// Only native-verified narrowing/capability/quota changes call this.
+    pub fn verified_scope_change(&mut self) {
+        self.forget_completed_scope();
         self.coverage.progress = BrowserProgress::Available;
         self.reset_restart_budget();
     }
