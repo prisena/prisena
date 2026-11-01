@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the source-only HDFS DataNode transport (HD-11, ADR-0245 D-H1/D-H9/D-H14
+  and decision 17): one paid mapped-GSS READ_BLOCK with the NN's now-public
+  shared RFC 4752 mechanism, bounded packets, CRC32/CRC32C, CHECKSUM_OK and EOF;
+  no internal retry or token refresh. Memory-peer tests cover T-N5/B-HD32 and
+  an ignored HD-8 cross-block oracle check supplies the B-HD31 coordinator
+  entry. No external dependency, Host edge or application/Reader activation is
+  added; fixture and native acceptance remain separate. Leaf policy values are
+  D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正.
+
 - Split HDFS NameNode metadata failures (HD-4, ADR-0245 D-H4, B-HD8/B26):
   distinguish file replacement, unresolved paths, invalid child names,
   unsupported direct status kinds and typed limit causes. The Driver preserves

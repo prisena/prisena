@@ -31,6 +31,16 @@ may add at most the edge `prisena-core` → `prisena-hdfs-file-observation`, and
 only if that crate stays engine-free and metadata-only. Today the Host depends
 on neither leaf.
 
+HD-11 adds the source-only
+[`prisena-hdfs-dn`](../crates/prisena-hdfs-dn/README.md) transport: a single
+mapped GSS-port READ_BLOCK, the NN's shared RFC 4752 mechanism, bounded
+CRC32/CRC32C packet verification, CHECKSUM_OK and EOF, with original caller
+payment and no internal retry/token refresh. T-N5/B-HD32 has deterministic
+memory-peer coverage; B-HD31 remains an ignored cross-block oracle check on
+HD-8's `read` fixture. There is no Host edge, Reader/application activation,
+source/fence authority or native acceptance from this leaf (ADR-0245 D-H1,
+D-H14 and decision 17).
+
 [HDFS Connections](HDFS_CONNECTIONS.md) and [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) own the selected non-secret configuration, native credential input, Check/recognition/activation and recovery contract. Those flows remain unimplemented and natively unaccepted. [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) refine reading ownership, private handoff and shared aggregate funding; all Reader enforcement/native gates remain unimplemented.
 
 [ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md), decided under the owner's 2026-10-31 delegation, refines this contract without changing its ceilings: basic `getFileInfo` for Host discovery only (D-H3), Host observations without block tokens (D-H12) and one directory per browsing slice (D-H4). Each is marked below as decided and not implemented.
