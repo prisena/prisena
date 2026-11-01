@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use chrono::SecondsFormat;
+use chrono::{DateTime, SecondsFormat};
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::catalog::Session;
 use datafusion::common::{DataFusionError, Result as DataFusionResult};
@@ -32,11 +32,12 @@ use object_store::path::Path as ObjectPath;
 use object_store::{GetOptions, GetRange, ObjectMeta, ObjectStore, ObjectStoreExt};
 use prisena_format_plugin_contract::grpc_wire::RemoteSelectionKind;
 use prisena_format_worker_runtime::{
-    AdapterCredential, AdapterFailure, AdapterSourceAuthority, JobExecutionContext, LocalSourceFile,
+    AdapterCredential, AdapterFailure, AdapterSourceAuthority, CapturedCopyProtocol,
+    CapturedCopyProvenance, CapturedCopyTimePrecision, JobExecutionContext, LocalSourceFile,
 };
 use prisena_model::{RemoteOperationBudget, RemoteReadBudgetPolicy};
 use prisena_parquet::{
-    ParquetRandomAccess, ParquetRangeFuture, ParquetSubject, ensure_unchanged,
+    ParquetOverview, ParquetRandomAccess, ParquetRangeFuture, ParquetSubject, ensure_unchanged,
     parquet_arrow_schema, random_access_async_file_reader,
 };
 use prisena_plugin_sdk::adapter::{GuardFuture, QueryTableGuard};
@@ -45,6 +46,75 @@ use prisena_plugin_sdk::remote_store::{build_store, is_strong_etag};
 use sha2::{Digest, Sha256};
 
 const BOUND_FILE_LOCATION: &str = "prisena-bound-parquet-file.parquet";
+
+/// These labels describe the received copy, never an identity or snapshot of
+/// the server file. No local descriptor witness enters the presentation.
+pub(crate) const COPY_EVIDENCE_LIMITATION: &str = "Proves only the bytes received; cannot prove the server file was unchanged during copying or that the copy matches its current content.";
+
+pub(crate) fn copy_undetectable_changes(copy: &CapturedCopyProvenance) -> String {
+    format!(
+        "Same-size rewrites within the modification-time precision ({}) can go undetected. Non-POSIX handle semantics or same-size, same-time name replacements can also go undetected; no source snapshot or path containment is proved.",
+        copy_precision_label(copy)
+    )
+}
+
+pub(crate) fn copy_preview_note(copy: &CapturedCopyProvenance) -> String {
+    format!(
+        "Rows read from {}; Copy Revision: {}; captured copy (observational); modification time precision: {}.",
+        copy_access_label(copy),
+        copy.content_revision(),
+        copy_precision_label(copy)
+    )
+}
+
+pub(crate) fn copy_access_label(copy: &CapturedCopyProvenance) -> &'static str {
+    match copy.protocol {
+        CapturedCopyProtocol::Sftp => "Copy · SFTP",
+        CapturedCopyProtocol::Ftps => "Copy · FTPS",
+    }
+}
+
+pub(crate) fn copy_precision_label(copy: &CapturedCopyProvenance) -> &'static str {
+    match copy.server_modified.precision {
+        CapturedCopyTimePrecision::Seconds => "Seconds",
+        CapturedCopyTimePrecision::Milliseconds => "Milliseconds",
+        CapturedCopyTimePrecision::Nanoseconds => "Nanoseconds",
+    }
+}
+
+/// Relabel a local-descriptor capture with the Host's validated provenance.
+/// Its retained subject still holds the original local descriptor witness.
+pub(crate) fn apply_copy_provenance(
+    overview: &mut ParquetOverview,
+    copy: &CapturedCopyProvenance,
+) -> Result<(), AdapterFailure> {
+    if overview.file_size != copy.size {
+        return Err(AdapterFailure::new("sourceChanged", "copy-size"));
+    }
+    let modified = DateTime::from_timestamp(
+        copy.server_modified.unix_seconds,
+        copy.server_modified.nanoseconds,
+    )
+    .ok_or_else(|| AdapterFailure::new("invalidSource", "server-modified"))?;
+    overview.source_name = copy
+        .path_display
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Captured copy")
+        .into();
+    overview.source_path = copy.path_display.clone();
+    overview.source_revision = copy.content_revision();
+    overview.modified_at = modified.to_rfc3339_opts(
+        match copy.server_modified.precision {
+            CapturedCopyTimePrecision::Seconds => SecondsFormat::Secs,
+            CapturedCopyTimePrecision::Milliseconds => SecondsFormat::Millis,
+            CapturedCopyTimePrecision::Nanoseconds => SecondsFormat::Nanos,
+        },
+        true,
+    );
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ReadPurpose {
@@ -536,6 +606,7 @@ impl ParquetRandomAccess for WorkerParquetReader {
 pub(crate) fn guarded_table_provider(
     subject: ParquetSubject,
     reader: Arc<WorkerParquetReader>,
+    copy_protocol: Option<CapturedCopyProtocol>,
 ) -> Result<Arc<dyn TableProvider>, AdapterFailure> {
     let schema = parquet_arrow_schema(&subject)
         .map_err(|_| AdapterFailure::new("providerBuildFailed", "schema"))?;
@@ -543,6 +614,11 @@ pub(crate) fn guarded_table_provider(
         schema,
         subject,
         reader,
+        location: match copy_protocol {
+            Some(CapturedCopyProtocol::Sftp) => "prisena-captured-copy-sftp.parquet",
+            Some(CapturedCopyProtocol::Ftps) => "prisena-captured-copy-ftps.parquet",
+            None => BOUND_FILE_LOCATION,
+        },
     }))
 }
 
@@ -550,6 +626,8 @@ struct GuardedParquetTable {
     schema: SchemaRef,
     subject: ParquetSubject,
     reader: Arc<WorkerParquetReader>,
+    /// A fixed, path-free name in Run plans, never a source locator.
+    location: &'static str,
 }
 
 impl fmt::Debug for GuardedParquetTable {
@@ -586,12 +664,13 @@ impl TableProvider for GuardedParquetTable {
         let factory = Arc::new(GuardedParquetFileReaderFactory {
             subject: self.subject.clone(),
             reader: Arc::clone(&self.reader),
+            location: self.location,
         });
         let source = Arc::new(
             ParquetSource::new(Arc::clone(&self.schema)).with_parquet_file_reader_factory(factory),
         );
         let config = FileScanConfigBuilder::new(ObjectStoreUrl::local_filesystem(), source)
-            .with_file(PartitionedFile::new(BOUND_FILE_LOCATION, self.reader.len()))
+            .with_file(PartitionedFile::new(self.location, self.reader.len()))
             .with_limit(limit)
             .with_projection_indices(projection.cloned())?
             .build();
@@ -602,6 +681,7 @@ impl TableProvider for GuardedParquetTable {
 struct GuardedParquetFileReaderFactory {
     subject: ParquetSubject,
     reader: Arc<WorkerParquetReader>,
+    location: &'static str,
 }
 
 impl fmt::Debug for GuardedParquetFileReaderFactory {
@@ -621,7 +701,7 @@ impl ParquetFileReaderFactory for GuardedParquetFileReaderFactory {
         _metadata_size_hint: Option<usize>,
         _metrics: &ExecutionPlanMetricsSet,
     ) -> DataFusionResult<Box<dyn AsyncFileReader + Send>> {
-        if !valid_bound_scan_identity(&partitioned_file, self.reader.len()) {
+        if !valid_bound_scan_identity(&partitioned_file, self.reader.len(), self.location) {
             return Err(DataFusionError::Execution(
                 "The guarded Parquet reader rejected an unexpected file identity".to_owned(),
             ));
@@ -636,10 +716,8 @@ impl ParquetFileReaderFactory for GuardedParquetFileReaderFactory {
 /// DataFusion may split one authorized Parquet file into Row Group ranges.
 /// Each split still reads through the same revision-bound random-access reader;
 /// the range is only a pruning coordinate, never a new source authority.
-fn valid_bound_scan_identity(file: &PartitionedFile, expected_size: u64) -> bool {
-    if file.object_meta.location.as_ref() != BOUND_FILE_LOCATION
-        || file.object_meta.size != expected_size
-    {
+fn valid_bound_scan_identity(file: &PartitionedFile, expected_size: u64, location: &str) -> bool {
+    if file.object_meta.location.as_ref() != location || file.object_meta.size != expected_size {
         return false;
     }
     file.range.as_ref().is_none_or(|range| {
@@ -683,24 +761,95 @@ pub(crate) fn local_open_file(
 }
 
 #[cfg(test)]
+pub(crate) fn copy_fixture(
+    size: u64,
+    protocol: CapturedCopyProtocol,
+    precision: CapturedCopyTimePrecision,
+) -> CapturedCopyProvenance {
+    use prisena_format_worker_runtime::{
+        CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyModifiedTime,
+    };
+    let endpoint_display = match protocol {
+        CapturedCopyProtocol::Sftp => "sftp://example.invalid:22",
+        CapturedCopyProtocol::Ftps => "ftps://example.invalid:21",
+    }
+    .to_owned();
+    CapturedCopyProvenance {
+        path_display: format!("{endpoint_display}/data/prisena-demo.parquet"),
+        endpoint_display,
+        protocol,
+        size,
+        content_sha256: [0x5a; 32],
+        server_modified: CapturedCopyModifiedTime {
+            unix_seconds: 1_793_404_800,
+            nanoseconds: match precision {
+                CapturedCopyTimePrecision::Seconds => 0,
+                CapturedCopyTimePrecision::Milliseconds => 123_000_000,
+                CapturedCopyTimePrecision::Nanoseconds => 123_456_789,
+            },
+            precision,
+        },
+        capture_started_unix_millis: 1_793_404_800_200,
+        capture_completed_unix_millis: 1_793_404_800_100, // A wall-clock step is legal.
+        checks: match protocol {
+            CapturedCopyProtocol::Sftp => vec![
+                CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+                CapturedCopyCheck::OpenHandleAgreed,
+                CapturedCopyCheck::EndOfFileAtSize,
+            ],
+            CapturedCopyProtocol::Ftps => vec![
+                CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+                CapturedCopyCheck::AuthenticatedStreamEnd,
+                CapturedCopyCheck::UniqueFactUnchanged,
+            ],
+        },
+        length_basis: CapturedCopyLengthBasis::Exact,
+    }
+}
+
+#[cfg(test)]
 mod bound_scan_tests {
     use super::*;
     use datafusion::datasource::listing::FileRange;
 
     #[test]
+    fn copy_provenance_cannot_relabel_a_different_length() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../test-data/prisena-demo.parquet");
+        let (_, mut overview) = prisena_parquet::inspect_parquet_file_with_policy(
+            &path,
+            0,
+            &prisena_parquet::ParquetOpenBudget::default(),
+        )
+        .unwrap();
+        let revision = overview.source_revision.clone();
+        let copy = copy_fixture(
+            overview.file_size + 1,
+            CapturedCopyProtocol::Sftp,
+            CapturedCopyTimePrecision::Seconds,
+        );
+        let failure = apply_copy_provenance(&mut overview, &copy).unwrap_err();
+        assert_eq!(
+            (failure.code.as_str(), failure.subject.as_str()),
+            ("sourceChanged", "copy-size")
+        );
+        assert_eq!(overview.source_revision, revision);
+    }
+
+    #[test]
     fn admits_only_splits_within_the_same_bound_parquet_file() {
         let mut file = PartitionedFile::new(BOUND_FILE_LOCATION, 4_096);
-        assert!(valid_bound_scan_identity(&file, 4_096));
+        assert!(valid_bound_scan_identity(&file, 4_096, BOUND_FILE_LOCATION));
         file.range = Some(FileRange {
             start: 0,
             end: 1_024,
         });
-        assert!(valid_bound_scan_identity(&file, 4_096));
+        assert!(valid_bound_scan_identity(&file, 4_096, BOUND_FILE_LOCATION));
         file.range = Some(FileRange {
             start: 1_024,
             end: 4_096,
         });
-        assert!(valid_bound_scan_identity(&file, 4_096));
+        assert!(valid_bound_scan_identity(&file, 4_096, BOUND_FILE_LOCATION));
         for range in [
             FileRange {
                 start: -1,
@@ -716,13 +865,37 @@ mod bound_scan_tests {
             },
         ] {
             file.range = Some(range);
-            assert!(!valid_bound_scan_identity(&file, 4_096));
+            assert!(!valid_bound_scan_identity(
+                &file,
+                4_096,
+                BOUND_FILE_LOCATION
+            ));
         }
         file.range = None;
         file.object_meta.size = 4_095;
-        assert!(!valid_bound_scan_identity(&file, 4_096));
+        assert!(!valid_bound_scan_identity(
+            &file,
+            4_096,
+            BOUND_FILE_LOCATION
+        ));
         file.object_meta.size = 4_096;
         file.object_meta.location = ObjectPath::from("another.parquet");
-        assert!(!valid_bound_scan_identity(&file, 4_096));
+        assert!(!valid_bound_scan_identity(
+            &file,
+            4_096,
+            BOUND_FILE_LOCATION
+        ));
+        for location in [
+            "prisena-captured-copy-sftp.parquet",
+            "prisena-captured-copy-ftps.parquet",
+        ] {
+            file.object_meta.location = ObjectPath::from(location);
+            assert!(valid_bound_scan_identity(&file, 4_096, location));
+            assert!(!valid_bound_scan_identity(
+                &file,
+                4_096,
+                BOUND_FILE_LOCATION
+            ));
+        }
     }
 }

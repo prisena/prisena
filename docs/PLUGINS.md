@@ -683,7 +683,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
-| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`, `capturedCopy`; at least one. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file, read through its delivered read-only descriptor ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)); it requires a `file` target and excludes `native.fileReadLease`. No repository plugin declares it yet |
+| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`, `capturedCopy`; at least one. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file, read through its delivered read-only descriptor ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)); it requires a `file` target and excludes `native.fileReadLease`. Parquet alone declares it |
 | `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file`, `directory` or `tableWithMetadata`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
@@ -1159,10 +1159,34 @@ public plugin interface.
     standalone local file's, and the copy's Revision is `sha256:<hex>` of its
     bytes. A delivered grant binds no remote authority: it waits for no
     credential, and no Connection revocation fences it.
-  - Every recorded check is observational; none proves the server file
-    unchanged during the transfer or equal to the copy now. Only the source
-    shape is implemented: the copy store, Open Copy and a declaring plugin
-    are later work.
+  - Parquet (WP12e) captures the descriptor with its existing local reader,
+    retaining the local descriptor witness while publishing the copy's
+    `sha256:<hex>` Revision and remote display location. Its Document says
+    **Copy · SFTP** or **Copy · FTPS**, with capture start/completion (Host wall
+    clock, display only), content SHA-256, server modification time and
+    precision, passed checks and length basis. The Host computes the SHA-256
+    while receiving; Worker reads are bound by the local descriptor witness.
+    Full source facts and caveats appear only in Overview/Properties;
+    other Pages keep the access tag and one Copy Revision row, including
+    their Bytes route. Preview carries identity and modification-time precision
+    in its `notes`, leaving its structural `scope` unchanged, and states the
+    caveats in `warnings`. Extra header bytes can change a byte-limited
+    window's row boundary; local/copy row oracles compare the common
+    `retainedRows` prefix and its annotations. Query Results and
+    Run Evidence retain the copy's SHA-256 Revision; the Run binding profile
+    and fixed, path-free Parquet scan name identify the copy protocol.
+  - Every recorded check is observational. The labels state: "Proves only
+    the bytes received; cannot prove the server file was unchanged during
+    copying or that the copy matches its current content." Same-size rewrites
+    within the stated modification-time precision, non-POSIX handle semantics
+    and same-size/same-time name replacements can go undetected; no source snapshot or path containment
+    is proved. No local copy path or descriptor identity enters these labels.
+    Application Open Copy dispatch and native acceptance remain WP12f/h work.
+    The ignored M1 remote Open measurement uses
+    `ParquetOpenBudget::default()`; application Open policies are frozen and
+    truncated to their Session allowance, so optional-index fallback may
+    change their read count. Captured-copy Open uses the local descriptor
+    path with smaller Page-header reads; M1 ratios do not measure that path.
 - A Job's result allowance is the smaller of its operation's declared maximum
   and its frozen `resultPayloadMib` (default 8 MiB). Query operations declare
   the 64 MiB private-payload ceiling; every other operation declares 2 MiB.

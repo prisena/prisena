@@ -54,6 +54,9 @@
 //! Chunk in every Row Group, or a group's Members.
 
 use datafusion::arrow::datatypes::SchemaRef;
+use prisena_format_worker_runtime::{
+    CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyProtocol, CapturedCopyProvenance,
+};
 use prisena_model::document::{
     BYTE_WINDOW_BYTES, Block, BlockProvenance, BlockTone, BlockTool, Breadcrumb, ByteFact,
     ByteField, ByteSegment, ByteTone, ByteView, ColumnTone, DetailPart, DocumentOverviewV1,
@@ -72,6 +75,10 @@ use prisena_parquet::{
     RowRangeSource, SchemaField, SortingKey,
 };
 use prisena_plugin_parquet_wire::quick_look::{QuickLookSeedV1, QuickLookSubject};
+
+use crate::source::{
+    COPY_EVIDENCE_LIMITATION, copy_access_label, copy_precision_label, copy_undetectable_changes,
+};
 use prisena_plugin_sdk::adapter::MetadataTable;
 use prisena_plugin_sdk::document_support::{
     BoundedJsonRows, bounded_utf8 as bounded, query_columns, query_tables,
@@ -1041,6 +1048,7 @@ pub(crate) fn open_document(
     overview: &ParquetOverview,
     arrow_schema: &SchemaRef,
     account: &OpenAccount,
+    copy: Option<&CapturedCopyProvenance>,
 ) -> InspectionDocumentV1 {
     let outline = vec![OutlineNode {
         id: "file".into(),
@@ -1079,11 +1087,11 @@ pub(crate) fn open_document(
         ],
         ..OutlineNode::default()
     }];
-    InspectionDocumentV1::new(
+    let mut document = InspectionDocumentV1::new(
         label_of(&overview.source_name),
         outline,
         vec![
-            overview_page(overview, arrow_schema, account),
+            overview_page(overview, arrow_schema, account, copy),
             Page {
                 id: SCHEMA.into(),
                 title: "Schema".into(),
@@ -1109,7 +1117,104 @@ pub(crate) fn open_document(
                 actions: Vec::new(),
             },
         ],
+    );
+    if let Some(copy) = copy {
+        for page in &mut document.pages {
+            label_copy_page(page, copy);
+        }
+    }
+    document
+}
+
+fn copy_revision(copy: &CapturedCopyProvenance) -> KeyValueRow {
+    key("Copy Revision", Value::revision(copy.content_revision())).with_detail(
+        "SHA-256 computed by the Host while receiving; reads are bound by the local descriptor witness",
     )
+}
+
+fn copy_source_facts(copy: &CapturedCopyProvenance) -> Block {
+    properties(
+        "Source",
+        icon::DATA_FILE,
+        vec![
+            key("Access", text(copy_access_label(copy))).lead(),
+            key("Provenance", text("Captured copy (observational)")),
+            key("Copied from", Value::path(text_of(&copy.path_display))),
+            key("Copy size", Value::bytes(copy.size)),
+            copy_revision(copy),
+            key(
+                "Capture started",
+                Value::timestamp(copy_time(copy.capture_started_unix_millis)),
+            )
+            .with_detail("Host wall clock; display only"),
+            key(
+                "Capture completed",
+                Value::timestamp(copy_time(copy.capture_completed_unix_millis)),
+            )
+            .with_detail("Host wall clock; display only"),
+        ],
+    )
+}
+
+fn copy_source_observations(overview: &ParquetOverview, copy: &CapturedCopyProvenance) -> Block {
+    let mut rows = vec![
+        // Preserve the server's exact fractional digits; the common Timestamp
+        // renderer uses Date, which cannot represent nanosecond precision.
+        key("Server modified", Value::code(overview.modified_at.clone())),
+        key("Modification precision", text(copy_precision_label(copy))),
+        key(
+            "Length basis",
+            text(match copy.length_basis {
+                CapturedCopyLengthBasis::Exact => {
+                    "Length the server stated before the transfer (exact)"
+                }
+                CapturedCopyLengthBasis::StreamEnd => "Authenticated stream end",
+            }),
+        ),
+    ];
+    rows.extend(copy.checks.iter().map(|check| key("Passed check", text(match check {
+        CapturedCopyCheck::SizeAndModifiedTimeUnchanged => match copy.protocol {
+            CapturedCopyProtocol::Sftp => "LSTAT: regular file; size and mtime agreed before and after",
+            CapturedCopyProtocol::Ftps => "MLST type=file; size and modify agreed before and after",
+        },
+        CapturedCopyCheck::OpenHandleAgreed => "LSTAT and open-handle FSTAT agreed at open, periodic checks and completion; CLOSE OK",
+        CapturedCopyCheck::EndOfFileAtSize => "Exact received length; READ at the stated size returned EOF",
+        CapturedCopyCheck::AuthenticatedStreamEnd => "TYPE I; pinned TLS data channel; close_notify, EOF, then 226/250; SIZE checked when offered",
+        CapturedCopyCheck::UniqueFactUnchanged => "MLST unique agreed before and after on this control connection",
+    }))));
+    properties("Source observations", icon::DATA_FILE, rows)
+        .with_provenance(BlockProvenance::ObservedRead)
+}
+
+fn copy_time(millis: u64) -> String {
+    // Worker admission already bounded these values. Keep the fallback free
+    // of any supplied value if a caller violates that invariant.
+    i64::try_from(millis)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        .unwrap_or_else(|| "Unavailable".into())
+}
+
+/// Every retained or completed page keeps the Session's copy identity. The
+/// Bytes route is this same Page, so byte windows need no new wire fields.
+pub(crate) fn label_copy_page(page: &mut Page, copy: &CapturedCopyProvenance) {
+    page.tags.push(text(copy_access_label(copy)));
+    // Deferred pages carry no blocks. Their loaded projection gets the same
+    // source account through ParquetSession::encode_page.
+    if page.load.is_some() {
+        return;
+    }
+    if page.id != OVERVIEW {
+        page.blocks.push(properties(
+            "Source",
+            icon::DATA_FILE,
+            vec![key(
+                "Copy Revision",
+                Value::revision(copy.content_revision()),
+            )],
+        ));
+    }
 }
 
 /// The file's four headline readings, the metric strip the Overview opens
@@ -1154,6 +1259,7 @@ fn overview_page(
     overview: &ParquetOverview,
     arrow_schema: &SchemaRef,
     account: &OpenAccount,
+    copy: Option<&CapturedCopyProvenance>,
 ) -> Page {
     // The footer's codec summary names the codecs and the encodings the file
     // uses in one list, read as one summary.
@@ -1175,24 +1281,27 @@ fn overview_page(
     let mut blocks = vec![
         file_metrics(overview),
         quick_look(QuickLookSubject::target()),
-        properties(
-            "Source",
-            icon::DATA_FILE,
-            vec![
-                key("Path", Value::path(text_of(&overview.source_path))),
-                key("File size", Value::bytes(overview.file_size)),
-                key(
-                    "Revision",
-                    Value::revision(text_of(&overview.source_revision)),
-                ),
-                key(
-                    "Modified",
-                    Value::timestamp(label_of(&overview.modified_at)),
-                )
-                .trace(),
-                key("Revision binding", Value::text("Verified")).trace(),
-            ],
-        ),
+        match copy {
+            Some(copy) => copy_source_facts(copy),
+            None => properties(
+                "Source",
+                icon::DATA_FILE,
+                vec![
+                    key("Path", Value::path(text_of(&overview.source_path))),
+                    key("File size", Value::bytes(overview.file_size)),
+                    key(
+                        "Revision",
+                        Value::revision(text_of(&overview.source_revision)),
+                    ),
+                    key(
+                        "Modified",
+                        Value::timestamp(label_of(&overview.modified_at)),
+                    )
+                    .trace(),
+                    key("Revision binding", Value::text("Verified")).trace(),
+                ],
+            ),
+        },
         properties(
             "Format",
             icon::PARQUET,
@@ -1234,6 +1343,18 @@ fn overview_page(
             ],
         ),
     ];
+    if let Some(copy) = copy {
+        blocks.insert(3, copy_source_observations(overview, copy));
+        if let Some(warnings) = scoped_warnings(
+            &[
+                COPY_EVIDENCE_LIMITATION.into(),
+                copy_undetectable_changes(copy),
+            ],
+            Some("Captured copy (observational)"),
+        ) {
+            blocks.push(warnings.with_tool(BlockTool::Properties));
+        }
+    }
     // What the Open Attempt could not settle is the file's, so the Properties
     // Tool states it with the file's other properties.
     blocks.extend(
@@ -4003,10 +4124,182 @@ mod tests {
     }
 
     #[test]
+    fn captured_copy_source_facts_state_the_two_evidence_layers_without_local_identity() {
+        use crate::source::{apply_copy_provenance, copy_fixture};
+        use prisena_format_worker_runtime::{
+            CapturedCopyLengthBasis, CapturedCopyProtocol, CapturedCopyTimePrecision,
+        };
+        for (protocol, precision, basis) in [
+            (
+                CapturedCopyProtocol::Sftp,
+                CapturedCopyTimePrecision::Seconds,
+                CapturedCopyLengthBasis::Exact,
+            ),
+            (
+                CapturedCopyProtocol::Ftps,
+                CapturedCopyTimePrecision::Milliseconds,
+                CapturedCopyLengthBasis::Exact,
+            ),
+            (
+                CapturedCopyProtocol::Ftps,
+                CapturedCopyTimePrecision::Nanoseconds,
+                CapturedCopyLengthBasis::StreamEnd,
+            ),
+        ] {
+            let (subject, mut overview) = demo();
+            let local_path = overview.source_path.clone();
+            let local_revision = overview.source_revision.clone();
+            let mut copy = copy_fixture(overview.file_size, protocol, precision);
+            copy.length_basis = basis;
+            copy.validate().unwrap();
+            apply_copy_provenance(&mut overview, &copy).unwrap();
+            assert_eq!(overview.source_path, copy.path_display);
+            assert_eq!(overview.source_revision, copy.content_revision());
+            assert!(overview.modified_at.ends_with(match precision {
+                CapturedCopyTimePrecision::Seconds => "00Z",
+                CapturedCopyTimePrecision::Milliseconds => ".123Z",
+                CapturedCopyTimePrecision::Nanoseconds => ".123456789Z",
+            }));
+            let schema = parquet_arrow_schema(&subject).unwrap();
+            let doc = open_document(&overview, &schema, &account(&subject), Some(&copy));
+            doc.validate().unwrap();
+            let value = serde_json::to_value(&doc).unwrap();
+            let text = value.to_string();
+            assert!(!text.contains("\"Verified\""));
+            assert!(!text.contains("\"label\":\"Modified\""));
+            assert!(!text.contains("Content SHA-256"));
+            let source = doc.pages[0]
+                .blocks
+                .iter()
+                .find(|block| {
+                    matches!(block,
+                        Block::KeyValues { title: Some(title), .. } if title == "Source"
+                    )
+                })
+                .unwrap();
+            let Block::KeyValues {
+                rows, provenance, ..
+            } = source
+            else {
+                unreachable!()
+            };
+            assert_ne!(*provenance, Some(BlockProvenance::ObservedRead));
+            assert_eq!(
+                rows.iter()
+                    .filter(|row| row.label == "Copy Revision")
+                    .count(),
+                1
+            );
+            assert_eq!(
+                rows.iter()
+                    .find(|row| row.label == "Copy Revision")
+                    .unwrap()
+                    .detail
+                    .as_deref(),
+                Some(
+                    "SHA-256 computed by the Host while receiving; reads are bound by the local descriptor witness"
+                )
+            );
+            assert!(rows.iter().any(|row| row.label == "Capture started"));
+            let observations = doc.pages[0].blocks.iter().find(|block| matches!(block,
+                Block::KeyValues { title: Some(title), .. } if title == "Source observations"
+            )).unwrap();
+            let Block::KeyValues {
+                rows, provenance, ..
+            } = observations
+            else {
+                unreachable!()
+            };
+            assert_eq!(*provenance, Some(BlockProvenance::ObservedRead));
+            assert!(!rows.iter().any(|row| matches!(
+                row.label.as_str(),
+                "Capture started" | "Capture completed" | "Copy Revision"
+            )));
+            assert!(text.contains(match protocol {
+                CapturedCopyProtocol::Sftp =>
+                    "LSTAT: regular file; size and mtime agreed before and after",
+                CapturedCopyProtocol::Ftps =>
+                    "MLST type=file; size and modify agreed before and after",
+            }));
+            for required in [
+                copy_access_label(&copy),
+                copy_precision_label(&copy),
+                "Copied from",
+                "Copy Revision",
+                "Capture started",
+                "Capture completed",
+                "Server modified",
+                "Length basis",
+                "Passed check",
+                "Captured copy (observational)",
+                COPY_EVIDENCE_LIMITATION,
+                &copy_undetectable_changes(&copy),
+            ] {
+                assert!(text.contains(required), "missing {required}");
+            }
+            for private in [
+                local_path.as_str(),
+                local_revision.as_str(),
+                "descriptor_ticket",
+                "canonicalPath",
+                "username",
+                "password",
+                "pinValue",
+            ] {
+                assert!(
+                    !text.contains(private),
+                    "private source fact escaped: {private}"
+                );
+            }
+            for page in &doc.pages {
+                assert_eq!(page.tags, vec![Value::text(copy_access_label(&copy))]);
+            }
+            // The Bytes route and a completed Page keep exactly this same
+            // label; neither the raw byte window nor the Page names a path.
+            let chunk = get_column_chunks(&subject, 0, 0, 1)
+                .unwrap()
+                .items
+                .remove(0);
+            let physical = get_parquet_pages(&subject, 0, 0, 0, 1)
+                .unwrap()
+                .items
+                .remove(0);
+            let detail = inspect_parquet_page_detail(&subject, 0, 0, 0).unwrap();
+            for detail in [None, Some(&detail)] {
+                let mut page = physical_page_page(&chunk, &physical, detail);
+                label_copy_page(&mut page, &copy);
+                let page = whole(page);
+                let text = serde_json::to_string(&page).unwrap();
+                assert!(text.contains(copy_access_label(&copy)));
+                assert!(text.contains(&copy.content_revision()));
+                assert!(!text.contains(&copy.path_display));
+                assert!(!text.contains(&local_path));
+                assert!(!text.contains("Captured copy (observational)"));
+                assert!(!text.contains(COPY_EVIDENCE_LIMITATION));
+                let revision_rows = page
+                    .blocks
+                    .iter()
+                    .filter_map(|block| match block {
+                        Block::KeyValues { rows, .. }
+                            if rows.iter().any(|row| row.label == "Copy Revision") =>
+                        {
+                            Some(rows)
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(revision_rows.len(), 1);
+                assert_eq!(revision_rows[0].len(), 1);
+                assert!(revision_rows[0][0].detail.is_none());
+            }
+        }
+    }
+
+    #[test]
     fn the_open_document_lists_the_landing_schema_and_row_groups_pages() {
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
-        let document = open_document(&overview, &schema, &account(&subject));
+        let document = open_document(&overview, &schema, &account(&subject), None);
         document.validate().unwrap();
         let ids = document
             .pages
@@ -4141,7 +4434,7 @@ mod tests {
     fn every_metric_has_a_caption_including_absent_and_zero_readings() {
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
-        let document = open_document(&overview, &schema, &account(&subject));
+        let document = open_document(&overview, &schema, &account(&subject), None);
         let groups = get_row_groups(&subject, 0, 100).unwrap();
         let chunks = get_column_chunks(&subject, 0, 0, 100).unwrap();
         let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
@@ -5811,7 +6104,7 @@ mod tests {
         use prisena_plugin_sdk::document_support::drawn::Glyphs;
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
-        let document = open_document(&overview, &schema, &account(&subject));
+        let document = open_document(&overview, &schema, &account(&subject), None);
         let mut glyphs = Glyphs::default();
         glyphs.outline(&document.outline);
         document.pages.iter().for_each(|page| glyphs.page(page));

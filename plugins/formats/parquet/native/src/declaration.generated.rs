@@ -85,6 +85,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         OperationAuthorityKindV1::LocalFileRead,
         OperationAuthorityKindV1::LocalDirectoryRead,
         OperationAuthorityKindV1::RemoteRead,
+        OperationAuthorityKindV1::CapturedCopyRead,
     ],
     local_file_read_lease: None,
     recognition: PluginRecognition {
