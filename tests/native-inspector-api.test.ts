@@ -99,17 +99,18 @@ describe("native inspector data layer", () => {
       },
       job: () => ({ privatePayload: parquetOpenResult(), progress: [
         { state: "copyingSource", completed: "2048", total: "2048" },
+        { state: "copyingSource" },
         { state: "running", phase: "capture", completed: "3", total: "12" },
       ], hold: true }),
     });
     const held = host.held();
     const opening = native.activateBrowserSelection(selection, "copy-open-worker", { limitBytes: 4096 });
     const jobId = await held;
-    const [snapshot] = await native.getOpenRequests(["copy-open-worker"]);
-    expect(snapshot?.sourceCopyProgress).toEqual({ state: "running", completed: "2048", total: "2048" });
-    expect(snapshot?.progress?.completedUnits).toBe(3);
-    host.release(jobId);
-    await opening;
+    try {
+      const [snapshot] = await native.getOpenRequests(["copy-open-worker"]);
+      expect(snapshot?.sourceCopyProgress).toEqual({ state: "running", completed: "2048", total: "2048" });
+      expect(snapshot?.progress?.completedUnits).toBe(3);
+    } finally { host.release(jobId); await opening; }
   });
 
   test("a picked Root is immediately usable and removal releases only discovery", async () => {

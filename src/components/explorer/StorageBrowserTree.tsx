@@ -666,7 +666,7 @@ function StorageBrowserEntryRow({
   const copy = action?.kind === "copy";
   const openable = action !== null && !action.disabled && !openDisabled;
   const copyDescription = actionDescription(action, t, formats);
-  const description = [entryDescription(entry, t, formats), copyDescription].filter(Boolean).join(" · ");
+  const description = [entryDescription(entry, t, formats, !copy || !action.disabled), copyDescription].filter(Boolean).join(" · ");
   const descriptionId = useId();
   return (
     <div
@@ -772,9 +772,9 @@ const KIND_MESSAGES: Record<BrowserEntry["kind"], MessageKey> = {
 };
 
 /** The row's kind and whatever metadata native observed; nothing is invented for an absent field. */
-function entryDescription(entry: BrowserEntry, t: Translate, formats: Formatters): string {
+function entryDescription(entry: BrowserEntry, t: Translate, formats: Formatters, includeSize = true): string {
   const parts = [t(KIND_MESSAGES[entry.kind])];
-  if (entry.size !== undefined) parts.push(formats.bytes(entry.size));
+  if (includeSize && entry.size !== undefined) parts.push(formats.bytes(entry.size));
   if (entry.modified) {
     // Outside a Date's range the modification time is left out, not thrown.
     const iso = instantIso(entry.modified.unixSeconds * 1000 + Math.floor(entry.modified.nanoseconds / 1_000_000));

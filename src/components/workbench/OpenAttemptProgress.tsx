@@ -56,6 +56,8 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
     ? pluginRenderPerformance.committed(feedbackKey) : undefined, [feedbackKey]);
   const snapshot = tab.attempt?.snapshot;
   const copy = snapshot?.sourceCopyProgress;
+  const copiedBytes = copy?.completed
+    ?? (copy?.state !== "copyingSource" && copy?.state !== "canceling" ? copy?.total : undefined);
   const openingCopy = tab.target.copyServer !== undefined || copy !== undefined;
   const progress = snapshot?.progress ?? undefined;
   const queued = snapshot?.status === "queued";
@@ -209,7 +211,7 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
           </>}
           claims={failed ? undefined : openingCopy ? [
             { id: "copy-bytes", icon: "dataFile", tone: "file", label: t("storageBrowser.copy.bytes"),
-              value: copy?.completed === undefined ? "—" : formats.bytes(Number(copy.completed)),
+              value: copiedBytes === undefined ? "—" : formats.bytes(Number(copiedBytes)),
               of: t("storageBrowser.copy.bytesDetail") },
           ] : queued ? [
             { id: "position", icon: "outline", tone: "file", label: t("workspace.openQueuePosition"), value: snapshot.queuePosition === undefined ? "—" : formats.number(snapshot.queuePosition), of: t("workspace.openQueuePositionDetail") },

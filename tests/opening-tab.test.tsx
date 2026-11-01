@@ -152,6 +152,32 @@ describe("the Open Copy Tab (ADR-0242 item 9)", () => {
     expect(html).not.toContain("/private/");
   });
 
+  test("Opening copy retains its last byte reading when later snapshots omit copy counters", () => {
+    const copied = progress(start(createInspectorWorkspaceState(), copyTarget), {
+      progress: null, sourceCopyProgress: { state: "copyingSource", completed: "4096", total: "4096" },
+    });
+    for (const sourceCopyProgress of [undefined, { state: "running" as const }]) {
+      const opening = progress(copied, { sourceCopyProgress });
+      const tab = binding(opening);
+      const html = markup(tab);
+      expect(html).toContain("Opening copy…");
+      expect(html).not.toContain("Copying from");
+      expect(html).toContain("4.00 KiB");
+      expect(tab.attempt?.snapshot?.sourceCopyProgress).toMatchObject({ completed: "4096", total: "4096" });
+    }
+    const pending = markup(binding(start(createInspectorWorkspaceState(), copyTarget)));
+    expect(pending).toContain("—");
+  });
+
+  test("Opening copy can use the last reported total when no completed count was supplied", () => {
+    const copied = progress(start(createInspectorWorkspaceState(), copyTarget), {
+      progress: null, sourceCopyProgress: { state: "copyingSource", total: "4096" },
+    });
+    const html = markup(binding(progress(copied, { sourceCopyProgress: { state: "running" } })));
+    expect(html).toContain("Opening copy…");
+    expect(html).toContain("4.00 KiB");
+  });
+
   test("the source action forwards consent and displays a typed Job refusal in the failed Tab", async () => {
     const open = spyOn(inspectorApi, "activateBrowserSelection").mockRejectedValue(new FormatJobFailure("copy-job", "failed", "sourceChangedDuringCapture"));
     try {

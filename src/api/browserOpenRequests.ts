@@ -75,7 +75,9 @@ export async function browserOpen<T>(id: string, work: (control: BrowserOpenCont
       event: (event) => {
         checkCanceled();
         if (event.kind === "progress") {
-          request.sourceCopyProgress = event.state === "copyingSource" ? event
+          request.sourceCopyProgress = event.state === "copyingSource" ? { ...event,
+            completed: event.completed ?? request.sourceCopyProgress?.completed,
+            total: event.total ?? request.sourceCopyProgress?.total }
             : request.sourceCopyProgress ? { ...request.sourceCopyProgress, state: event.state } : undefined;
         }
         if (event.kind === "failed" || event.kind === "canceled") throw formatJobFailureOf(event);

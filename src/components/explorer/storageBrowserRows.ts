@@ -136,11 +136,13 @@ export function storageBrowserFileAction(
   const disabledReason: StorageBrowserFact | undefined = entry.size === undefined
     ? { tone: "warning", message: "storageBrowser.copy.failure.captureSizeUnavailable" }
     : entry.size > copy.limitBytes
-      ? { tone: "warning", message: "storageBrowser.copy.tooLarge", params: { limit: { kind: "bytes", value: copy.limitBytes } } }
+      ? { tone: "warning", message: "storageBrowser.copy.tooLarge", params: {
+          limit: { kind: "bytes", value: copy.limitBytes }, size: { kind: "count", value: entry.size },
+        } }
       : undefined;
   return {
     kind: "copy", copy, disabled: disabledReason !== undefined,
-    ...(entry.size === undefined ? {} : {
+    ...(entry.size === undefined || disabledReason ? {} : {
       description: { tone: "info", message: "storageBrowser.copy.description", params: { size: { kind: "bytes", value: entry.size } } },
     }),
     ...(disabledReason ? { disabledReason } : {}),

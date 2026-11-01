@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Refine Open Copy presentation (WP12g round three): oversized rows show only
+  their refusal with an exact byte count, and the Copied metric retains its
+  last transfer reading while the Worker opens the copy, including across
+  progress events or snapshots that omit counters.
+
 - Complete the typed Open Copy frontend (WP12g round two, ADR-0242): native
   accept/reopen focus replies activate the existing Session without dispatch,
   and captured-copy attachments drive File/Document/Properties access labels

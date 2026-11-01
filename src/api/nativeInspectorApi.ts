@@ -614,7 +614,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           onReading: (reading) => {
             opening.latest = reading;
             if (reading.state === "copyingSource") {
-              opening.sourceCopyProgress = { state: reading.state, completed: reading.completed, total: reading.total };
+              opening.sourceCopyProgress = { state: reading.state,
+                completed: reading.completed ?? opening.sourceCopyProgress?.completed,
+                total: reading.total ?? opening.sourceCopyProgress?.total };
             } else if (opening.sourceCopyProgress && reading.state !== "succeeded" && reading.state !== "failed" && reading.state !== "canceled") {
               opening.sourceCopyProgress = { ...opening.sourceCopyProgress, state: reading.state };
             }

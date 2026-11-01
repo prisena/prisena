@@ -59,7 +59,9 @@ describe("Open Copy admission in the Explorer (B-R23 presentation)", () => {
     expect(storageBrowserFileAction(root(), parquet(limit))).toMatchObject({ disabled: false, copy: { limitBytes: limit } });
     expect(storageBrowserFileAction(root(), parquet(0))?.disabled).toBe(false);
     expect(storageBrowserFileAction(root(), parquet(limit + 1))).toMatchObject({
-      disabled: true, disabledReason: { message: "storageBrowser.copy.tooLarge", params: { limit: { kind: "bytes", value: limit } } },
+      disabled: true, disabledReason: { message: "storageBrowser.copy.tooLarge", params: {
+        limit: { kind: "bytes", value: limit }, size: { kind: "count", value: limit + 1 },
+      } },
     });
     const { size: _size, ...unknownSize } = parquet();
     expect(storageBrowserFileAction(root(), unknownSize)?.disabledReason?.message).toBe("storageBrowser.copy.failure.captureSizeUnavailable");
@@ -136,6 +138,23 @@ test("the Mock copy uses the existing cancellation channel and waits for its dra
   await expect(opening).rejects.toThrow("canceled");
   expect(browserOpenSnapshots([requestId])[0]?.status).toBe("canceled");
   expect(opened).toBe(false);
+});
+
+test("the Mock keeps copied bytes through counterless copy and Worker progress events", async () => {
+  let report!: () => void;
+  const reported = new Promise<void>((resolve) => { report = resolve; });
+  const id = "copy-retained-final-bytes";
+  const opening = browserOpen(id, async (control) => {
+    control.event({ kind: "progress", jobId: id, state: "copyingSource", completed: "4096", total: "4096" });
+    control.event({ kind: "progress", jobId: id, state: "copyingSource" });
+    control.event({ kind: "progress", jobId: id, state: "running", completed: "3", total: "12" });
+    report();
+    await control.wait(10_000);
+  }, 0);
+  try {
+    await reported;
+    expect(browserOpenSnapshots([id])[0]?.sourceCopyProgress).toMatchObject({ state: "running", completed: "4096", total: "4096" });
+  } finally { cancelBrowserRequest(id); await opening.catch(() => {}); }
 });
 
 for (const outcome of ["success", "failure"] as const) {

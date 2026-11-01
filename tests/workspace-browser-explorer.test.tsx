@@ -313,6 +313,37 @@ describe("an SFTP Root in the Explorer (WP10b review)", () => {
 });
 
 describe("Open Copy rows (B-R23 presentation)", () => {
+  test("the exact cap remains openable and one extra byte shows only an exact-size refusal", async () => {
+    const limit = 512 * 1024 * 1024;
+    const copyRoot: WorkspaceRootBinding = { ...SFTP_ROOT, remote: { ...SFTP_ROOT.remote!, fileOpen: { kind: "copy", limitBytes: limit } } };
+    const opened: string[] = [];
+    const view = await mount((selection) => { opened.push(selection.displayId); }, { root: copyRoot });
+    const recognition: BrowserEntry["recognition"] = { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] };
+    try {
+      await view.emit(event(LEASE, 1, 1, complete([
+        entry("equal", "at-limit.parquet", { size: limit, recognition }),
+        entry("above", "too-large.parquet", { size: limit + 1, recognition }),
+      ], status())));
+      const equal = view.row("at-limit.parquet");
+      const atLimit = equal.querySelector<HTMLButtonElement>(".storage-browser-copy-entry__open")!;
+      expect(atLimit.getAttribute("aria-disabled")).not.toBe("true");
+      expect(equal.textContent).toContain("Copies 512 MiB to a temporary file on this Mac, then opens the copy");
+      await view.dom.click(atLimit);
+      const above = view.row("too-large.parquet");
+      const disabled = above.querySelector<HTMLButtonElement>(".storage-browser-copy-entry__open")!;
+      expect(disabled.getAttribute("aria-disabled")).toBe("true");
+      expect(above.textContent).toContain("Larger than the 512 MiB copy limit (536,870,913 bytes)");
+      expect(above.textContent).not.toContain("Copies ");
+      expect(disabled.title).not.toContain("Copies ");
+      const description = view.button("too-large.parquet").getAttribute("aria-description");
+      expect(description).toContain("536,870,913 bytes");
+      expect(description).not.toContain("File · 512 MiB");
+      expect(description).not.toContain("Copies ");
+      await view.dom.click(disabled);
+      expect(opened).toEqual(["equal"]);
+    } finally { await view.dom.dispose(); }
+  });
+
   for (const base of [SFTP_ROOT, FTPS_ROOT]) {
     test(`${base.remote!.transport}: action, keyboard, double click and context menus echo the displayed cap`, async () => {
       const limit = 4_096;

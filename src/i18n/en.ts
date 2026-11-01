@@ -2214,7 +2214,7 @@ export const en = {
   "storageBrowser.copy.lengthStreamEnd": "Authenticated end of the transferred stream",
   "storageBrowser.copy.openNamed": "Open Copy of {name}",
   "storageBrowser.copy.description": "Copies {size} to a temporary file on this Mac, then opens the copy",
-  "storageBrowser.copy.tooLarge": "Larger than the {limit} copy limit",
+  "storageBrowser.copy.tooLarge": "Larger than the {limit} copy limit ({size} bytes)",
   "storageBrowser.copy.copying": "Copying from {server}… {done} of {total}",
   "storageBrowser.copy.opening": "Opening copy…",
   "storageBrowser.copy.serverUnknown": "the server",
