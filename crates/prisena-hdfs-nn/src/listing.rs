@@ -1,6 +1,9 @@
 //! Literal, paid native discovery projections; never file revision authority.
 use crate::proto::{Budget, Message, Value, text};
-use crate::{Claim, Failure, Funding, ResourceKind, Result, ScopeId, TraversalEntryCeilings};
+use crate::{
+    Claim, DiscoveryScope, Failure, Funding, LimitReason, Limits, ResourceKind, Result, ScopeId,
+    TraversalEntryCeilings,
+};
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsMountedRootV1};
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -93,6 +96,34 @@ impl<P> Directory<P> {
     pub fn observed_modified_millis(&self) -> u64 {
         self.state.modified
     }
+}
+pub(crate) fn retain_directory<F: Funding>(
+    observation: (Option<u64>, u64),
+    scope: DiscoveryScope<'_>,
+    path: &HdfsAbsolutePath,
+    origin_client: [u8; 16],
+    limits: Limits,
+    funding: &F,
+) -> Result<Directory<F::Permit>> {
+    let mut claim = Claim::bytes(
+        ResourceKind::Directory,
+        16 * 1024 + std::mem::size_of::<DirectoryState<F::Permit>>(),
+    );
+    claim.directories = 1;
+    let payment = funding.reserve(claim)?;
+    Ok(Directory {
+        state: PaidArc::new(DirectoryState {
+            scope: scope.id,
+            root: scope.mounted_root.clone(),
+            path: path.clone(),
+            file_id: observation.0,
+            modified: observation.1,
+            origin_client,
+            original_deadline: limits.deadline,
+            entry_ceilings: limits.traversal_entries,
+            _payment: payment,
+        }),
+    })
 }
 pub(crate) struct Retained<P> {
     pub entries: Vec<ListingEntry>,
@@ -238,17 +269,9 @@ pub(crate) fn status<'a>(raw: &'a [u8], budget: &mut Budget, direct: bool) -> Re
     if !(1..=3).contains(&kind) {
         return Err(Failure::Protocol);
     }
-    let name = text(s.need_bytes(2)?, 255, budget)?;
-    if direct {
-        if !name.is_empty() {
-            return Err(Failure::Protocol);
-        }
-    } else if name.is_empty()
-        || name.contains('/')
-        || name.chars().any(char::is_control)
-        || matches!(name, "." | "..")
-    {
-        return Err(Failure::UnsupportedPath);
+    let name_bytes = s.need_bytes(2)?;
+    if name_bytes.len() > 255 {
+        return Err(Failure::Limit(LimitReason::ChildNameBytes));
     }
     let length = s.need_uint(3)?;
     let modified = s.need_uint(7)?;
@@ -303,6 +326,22 @@ pub(crate) fn status<'a>(raw: &'a [u8], budget: &mut Budget, direct: bool) -> Re
     } else {
         false
     };
+    let name = text(name_bytes, 255, budget)?;
+    if direct {
+        if !name.is_empty() {
+            return Err(Failure::Protocol);
+        }
+    } else if name.is_empty() && kind == 2 {
+        // Hadoop getListing returns the file itself with an empty local name
+        // when the directory was replaced. Validate the full status first.
+        return Err(Failure::NotDirectory);
+    } else if name.is_empty()
+        || name.contains('/')
+        || name.chars().any(char::is_control)
+        || matches!(name, "." | "..")
+    {
+        return Err(Failure::InvalidChildName);
+    }
     let kind = if matches!(name, ".snapshot" | ".reserved") {
         EntryKind::Unsupported(UnsupportedEntry::ReservedName)
     } else if foreign {
@@ -338,7 +377,7 @@ pub(crate) fn directory_status(raw: &[u8]) -> Result<(Option<u64>, u64)> {
     )?;
     match status.kind {
         EntryKind::Directory => {}
-        EntryKind::Unsupported(_) => return Err(Failure::UnsupportedPath),
+        EntryKind::Unsupported(kind) => return Err(Failure::UnsupportedEntry(kind)),
         EntryKind::RegularFileHint => return Err(Failure::NotDirectory),
     }
     Ok((status.file_id, status.modified))
@@ -349,6 +388,18 @@ pub(crate) struct ListingPreflight {
     pub retained_quote: usize,
     pub last: [u8; 255],
     pub last_len: usize,
+}
+impl ListingPreflight {
+    pub(crate) fn claim<P>(&self) -> Result<Claim> {
+        let quote = self
+            .retained_quote
+            .checked_add(std::mem::size_of::<Retained<P>>())
+            .filter(|quote| *quote <= 16 * 1024 * 1024)
+            .ok_or(Failure::Limit(LimitReason::RetainedBytes))?;
+        let mut claim = Claim::bytes(ResourceKind::Listing, quote);
+        claim.entries = self.count;
+        Ok(claim)
+    }
 }
 /// NameNode child order and `startAfter` resolution (`INode.compareTo`) use
 /// Hadoop 3.5.0 `DFSUtilClient.compareBytes` (hadoop-hdfs-client
@@ -387,10 +438,29 @@ pub(crate) fn listing_preflight(
         };
         count += 1;
         if count > 4096 {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::StatusesPerBatch));
         }
         checkpoint()?;
-        let s = status(raw, &mut budget, false)?;
+        let s = match status(raw, &mut budget, false) {
+            Err(Failure::NotDirectory) => {
+                // A file listing is exactly one empty-name status and no
+                // remaining children. Incoherent replies prove no replacement.
+                if count != 1 || remaining != 0 {
+                    return Err(Failure::Protocol);
+                }
+                let mut statuses = 0;
+                for field in list.iter() {
+                    if field?.tag == 1 {
+                        statuses += 1;
+                        if statuses > 1 {
+                            return Err(Failure::Protocol);
+                        }
+                    }
+                }
+                return Err(Failure::NotDirectory);
+            }
+            result => result?,
+        };
         let previous = if count == 1 {
             marker
         } else {
@@ -408,7 +478,7 @@ pub(crate) fn listing_preflight(
                 EntryKind::Unsupported(UnsupportedEntry::ReservedName)
             )
         {
-            return Err(Failure::UnsupportedPath);
+            return Err(Failure::Limit(LimitReason::PathDepth));
         }
         let path_bytes = if matches!(
             s.kind,
@@ -422,15 +492,15 @@ pub(crate) fn listing_preflight(
                 .checked_add(usize::from(directory.as_str() != "/"))
                 .and_then(|v| v.checked_add(s.name.len()))
                 .filter(|v| *v <= 4096)
-                .ok_or(Failure::UnsupportedPath)?
+                .ok_or(Failure::Limit(LimitReason::PathBytes))?
         };
         quote = quote
             .checked_add(std::mem::size_of::<ListingEntry>())
             .and_then(|v| v.checked_add(s.name.len()))
             .and_then(|v| v.checked_add(path_bytes))
-            .ok_or(Failure::Limit)?;
+            .ok_or(Failure::Limit(LimitReason::RetainedBytes))?;
         if quote > 16 * 1024 * 1024 {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::RetainedBytes));
         }
     }
     if count == 0 && remaining != 0 {
@@ -448,6 +518,32 @@ pub(crate) struct TraversalCounts {
     pub inspected: u32,
     pub visible: u32,
     pub batches: u32,
+}
+impl TraversalCounts {
+    pub(crate) fn advance(self, count: usize, ceilings: TraversalEntryCeilings) -> Result<Self> {
+        let batches = self
+            .batches
+            .checked_add(1)
+            .filter(|n| *n <= 64)
+            .ok_or(Failure::Limit(LimitReason::Batches))?;
+        let count =
+            u32::try_from(count).map_err(|_| Failure::Limit(LimitReason::StatusesPerBatch))?;
+        let inspected = self
+            .inspected
+            .checked_add(count)
+            .filter(|n| *n <= ceilings.max_inspected_entries)
+            .ok_or(Failure::Limit(LimitReason::InspectedEntries))?;
+        let visible = self
+            .visible
+            .checked_add(count)
+            .filter(|n| *n <= ceilings.max_directory_entries)
+            .ok_or(Failure::Limit(LimitReason::VisibleEntries))?;
+        Ok(Self {
+            inspected,
+            visible,
+            batches,
+        })
+    }
 }
 pub(crate) fn materialize<P>(
     raw: &[u8],
@@ -482,7 +578,7 @@ pub(crate) fn materialize<P>(
                 directory
                     .path
                     .child(s.name)
-                    .map_err(|_| Failure::UnsupportedPath)?,
+                    .map_err(|_| Failure::Protocol)?,
             )
         };
         if path
@@ -516,6 +612,120 @@ pub(crate) fn materialize<P>(
     })
 }
 
+/// Opt-in synthetic response constructors. They run the real bounded parser,
+/// materializer and payments without a socket, credential or caller marker.
+/// Their output is test evidence only, never native source qualification.
+/// Encoded input is borrowed test-owned memory; retained outputs request the
+/// ordinary leaf claims from the supplied test Funding account.
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support {
+    use super::*;
+
+    fn bounded(raw: &[u8]) -> Result<()> {
+        if raw.len() > crate::proto::MAX_LOGICAL {
+            return Err(Failure::Limit(LimitReason::Frame));
+        }
+        Ok(())
+    }
+
+    /// Construct a paid directory from a location-free getFileInfo response.
+    /// Scope, path and original traversal limits must already be native values.
+    pub fn directory<F: Funding>(
+        raw: &[u8],
+        scope: DiscoveryScope<'_>,
+        path: &HdfsAbsolutePath,
+        limits: Limits,
+        funding: &F,
+    ) -> Result<Directory<F::Permit>> {
+        bounded(raw)?;
+        limits.validate()?;
+        if scope.id.root_generation == 0
+            || scope.id.authorization_nonce == [0; 16]
+            || !scope.mounted_root.absolute_path().contains(path)
+        {
+            return Err(Failure::InvalidScope);
+        }
+        retain_directory(
+            directory_status(raw)?,
+            scope,
+            path,
+            [0; 16],
+            limits,
+            funding,
+        )
+    }
+
+    /// Construct a first paid batch. The response uses the ordinary leaf bounds.
+    pub fn listing<F: Funding>(
+        raw: &[u8],
+        directory: Directory<F::Permit>,
+        funding: &F,
+    ) -> Result<ListingBatch<F::Permit>> {
+        batch(
+            raw,
+            directory.state,
+            &[],
+            TraversalCounts {
+                inspected: 0,
+                visible: 0,
+                batches: 0,
+            },
+            funding,
+        )
+    }
+
+    /// Consume the real opaque cursor once; preserve its counters and deadline.
+    pub fn continue_listing<F: Funding>(
+        raw: &[u8],
+        cursor: ServerCursor<F::Permit>,
+        funding: &F,
+    ) -> Result<ListingBatch<F::Permit>> {
+        batch(
+            raw,
+            cursor.directory,
+            &cursor.marker[..cursor.marker_len],
+            TraversalCounts {
+                inspected: cursor.inspected,
+                visible: cursor.visible,
+                batches: cursor.batches,
+            },
+            funding,
+        )
+    }
+
+    fn batch<F: Funding>(
+        raw: &[u8],
+        directory: PaidArc<DirectoryState<F::Permit>>,
+        marker: &[u8],
+        counts: TraversalCounts,
+        funding: &F,
+    ) -> Result<ListingBatch<F::Permit>> {
+        bounded(raw)?;
+        if counts.batches >= 64 {
+            return Err(Failure::Limit(LimitReason::Batches));
+        }
+        if counts.inspected >= directory.entry_ceilings.max_inspected_entries {
+            return Err(Failure::Limit(LimitReason::InspectedEntries));
+        }
+        if counts.visible >= directory.entry_ceilings.max_directory_entries {
+            return Err(Failure::Limit(LimitReason::VisibleEntries));
+        }
+        let mut inspected = counts.inspected;
+        let proof = listing_preflight(raw, &directory.path, marker, || {
+            if inspected >= directory.entry_ceilings.max_inspected_entries {
+                return Err(Failure::Limit(LimitReason::InspectedEntries));
+            }
+            funding.record(crate::Spending::InspectedEntry);
+            inspected += 1;
+            Ok(())
+        })?;
+        let counts = counts.advance(proof.count, directory.entry_ceilings)?;
+        let payment = funding.reserve(proof.claim::<F::Permit>()?)?;
+        let _projection = funding.reserve(Claim::bytes(ResourceKind::Control, 64 * 1024))?;
+        materialize(raw, directory, proof, counts, payment, || Ok(()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -536,10 +746,19 @@ mod tests {
 
     /// A minimal ordinary-file `HdfsFileStatusProto` with only required fields.
     fn file_status(name: &str) -> Vec<u8> {
+        status_record(name, EntryKind::RegularFileHint)
+    }
+
+    fn status_record(name: &str, kind: EntryKind) -> Vec<u8> {
         let mut permission = Builder::new();
         permission.uint(1, 0o644).unwrap();
         let mut status = Builder::new();
-        status.uint(1, 2).unwrap(); // IS_FILE
+        let file_type = match kind {
+            EntryKind::Directory => 1,
+            EntryKind::Unsupported(UnsupportedEntry::Symlink) => 3,
+            _ => 2,
+        };
+        status.uint(1, file_type).unwrap();
         status.text(2, name).unwrap(); // local name bytes
         status.uint(3, 0).unwrap(); // length
         status.bytes(4, &permission.finish()).unwrap();
@@ -547,7 +766,28 @@ mod tests {
         status.text(6, "supergroup").unwrap(); // group
         status.uint(7, 0).unwrap(); // modification time
         status.uint(8, 0).unwrap(); // access time
+        match kind {
+            EntryKind::Unsupported(UnsupportedEntry::Symlink) => {
+                status.text(9, "/synthetic-target").unwrap();
+            }
+            EntryKind::Unsupported(UnsupportedEntry::Encrypted) => {
+                status.uint(18, 2).unwrap();
+            }
+            EntryKind::Unsupported(UnsupportedEntry::ErasureCoded) => {
+                status.uint(18, 4).unwrap();
+            }
+            EntryKind::Unsupported(UnsupportedEntry::ForeignNamespace) => {
+                status.text(19, "synthetic-namespace").unwrap();
+            }
+            _ => {}
+        }
         status.finish()
+    }
+
+    fn direct_response(kind: EntryKind) -> Vec<u8> {
+        let mut response = Builder::new();
+        response.bytes(1, &status_record("", kind)).unwrap();
+        response.finish()
     }
 
     /// One `GetListingResponseProto` carrying `names` in exactly this server order.
@@ -703,6 +943,305 @@ mod tests {
         for (names, marker) in cases {
             let result = preflight(names, 0, marker);
             assert_eq!(result.err(), Some(Failure::Protocol), "{names:?}");
+        }
+    }
+
+    /// B-HD8/B26: a file's empty local name proves replacement, while malformed
+    /// child names refuse the response and never materialize an empty-name row.
+    #[test]
+    fn file_replacement_and_invalid_child_names_have_distinct_reasons() {
+        assert_eq!(preflight(&[""], 0, b"").err(), Some(Failure::NotDirectory));
+        for (names, remaining) in [(&[""][..], 1), (&["", "a"][..], 0), (&["a", ""][..], 0)] {
+            assert_eq!(
+                preflight(names, remaining, b"").err(),
+                Some(Failure::Protocol),
+                "replacement needs a coherent singleton file listing"
+            );
+        }
+        for name in ["", "a/b", "a\n", "a\u{0085}", ".", ".."] {
+            let raw = status_record(name, EntryKind::Directory);
+            assert_eq!(
+                status(&raw, &mut Budget::default(), false).err(),
+                Some(Failure::InvalidChildName)
+            );
+        }
+        let mut incomplete = Builder::new();
+        incomplete.uint(1, 2).unwrap();
+        incomplete.text(2, "").unwrap();
+        assert_eq!(
+            status(&incomplete.finish(), &mut Budget::default(), false).err(),
+            Some(Failure::Protocol),
+            "replacement requires a structurally valid status"
+        );
+        let mut located = file_status("");
+        located.extend_from_slice(&[0x62, 0]); // forbidden locations, tag 12
+        assert_eq!(
+            status(&located, &mut Budget::default(), false).err(),
+            Some(Failure::Protocol)
+        );
+    }
+
+    #[test]
+    fn direct_status_preserves_unsupported_kind_and_missing_path() {
+        assert_eq!(directory_status(&[]), Err(Failure::NotFound));
+        assert_eq!(
+            directory_status(&direct_response(EntryKind::RegularFileHint)),
+            Err(Failure::NotDirectory)
+        );
+        for kind in [
+            UnsupportedEntry::Symlink,
+            UnsupportedEntry::ForeignNamespace,
+            UnsupportedEntry::Encrypted,
+            UnsupportedEntry::ErasureCoded,
+        ] {
+            let raw = direct_response(EntryKind::Unsupported(kind));
+            assert_eq!(directory_status(&raw), Err(Failure::UnsupportedEntry(kind)));
+        }
+        assert_eq!(
+            directory_status(&direct_response(EntryKind::Directory)),
+            Ok((None, 0))
+        );
+    }
+
+    #[test]
+    fn child_name_depth_and_path_bytes_keep_existing_boundaries() {
+        let name = "a".repeat(255);
+        assert!(preflight(&[&name], 0, b"").is_ok());
+        assert_eq!(
+            preflight(&[&"a".repeat(256)], 0, b"").err(),
+            Some(Failure::Limit(LimitReason::ChildNameBytes))
+        );
+        assert_eq!(
+            preflight(&[&"中".repeat(86)], 0, b"").err(),
+            Some(Failure::Limit(LimitReason::ChildNameBytes))
+        );
+        let deep = HdfsAbsolutePath::new(&format!("/{}", vec!["a"; 128].join("/"))).unwrap();
+        assert_eq!(
+            listing_preflight(&listing(&["x"], 0), &deep, b"", || Ok(())).err(),
+            Some(Failure::Limit(LimitReason::PathDepth))
+        );
+        // Reserved children retain their unsupported evidence without a path.
+        assert!(listing_preflight(&listing(&[".snapshot"], 0), &deep, b"", || Ok(())).is_ok());
+        let prefix = format!("/{}", vec!["a".repeat(255); 15].join("/"));
+        let at_boundary = HdfsAbsolutePath::new(&format!("{prefix}/{}", "b".repeat(253))).unwrap();
+        assert_eq!(at_boundary.as_str().len(), 4094);
+        assert!(listing_preflight(&listing(&["x"], 0), &at_boundary, b"", || Ok(())).is_ok());
+        let too_long = HdfsAbsolutePath::new(&format!("{prefix}/{}", "b".repeat(255))).unwrap();
+        assert_eq!(
+            listing_preflight(&listing(&["x"], 0), &too_long, b"", || Ok(())).err(),
+            Some(Failure::Limit(LimitReason::PathBytes))
+        );
+    }
+
+    #[test]
+    fn status_and_protobuf_limits_are_not_traversal_entry_limits() {
+        let names: Vec<_> = (0..4097).map(|i| format!("a{i:04}")).collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        assert!(preflight(&names[..4096], 0, b"").is_ok());
+        assert_eq!(
+            preflight(&names, 0, b"").err(),
+            Some(Failure::Limit(LimitReason::StatusesPerBatch))
+        );
+        let mut budget = Budget::default();
+        assert_eq!(
+            budget.leaf(&[0; 4097], 4096),
+            Err(Failure::Limit(LimitReason::Protobuf))
+        );
+        budget.fields = 262_144;
+        assert_eq!(
+            Message(&[8, 0]).verify(&[1], &[], false, &mut budget),
+            Err(Failure::Limit(LimitReason::Protobuf))
+        );
+    }
+
+    #[test]
+    fn traversal_and_retained_claim_limits_preserve_exact_causes() {
+        let ceilings = TraversalEntryCeilings {
+            max_inspected_entries: 10_000,
+            max_directory_entries: 5_000,
+        };
+        for (inspected, visible, batches, expected) in [
+            (10_000, 0, 0, LimitReason::InspectedEntries),
+            (0, 5_000, 0, LimitReason::VisibleEntries),
+            (0, 0, 64, LimitReason::Batches),
+        ] {
+            assert_eq!(
+                TraversalCounts {
+                    inspected,
+                    visible,
+                    batches
+                }
+                .advance(1, ceilings)
+                .err(),
+                Some(Failure::Limit(expected))
+            );
+        }
+        let mut proof = preflight(&["a"], 0, b"").unwrap();
+        proof.retained_quote = 16 * 1024 * 1024 - std::mem::size_of::<Retained<()>>();
+        assert_eq!(proof.claim::<()>().unwrap().bytes, 16 * 1024 * 1024);
+        proof.retained_quote += 1;
+        assert_eq!(
+            proof.claim::<()>().err(),
+            Some(Failure::Limit(LimitReason::RetainedBytes))
+        );
+    }
+
+    mod constructors {
+        use super::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Default)]
+        struct Account {
+            live: Arc<AtomicUsize>,
+            inspected: AtomicUsize,
+            refuse: Option<ResourceKind>,
+        }
+        struct Payment(Arc<AtomicUsize>);
+        impl Drop for Payment {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        impl Funding for Account {
+            type Permit = Payment;
+            fn reserve_connection(&self, _: Claim, _: ConnectionAllowance) -> Result<Payment> {
+                panic!("synthetic metadata constructors must never request a connection")
+            }
+            fn reserve(&self, claim: Claim) -> Result<Payment> {
+                if self.refuse == Some(claim.kind) {
+                    return Err(Failure::Funding);
+                }
+                self.live.fetch_add(1, Ordering::SeqCst);
+                Ok(Payment(Arc::clone(&self.live)))
+            }
+            fn record(&self, spending: Spending) {
+                assert_eq!(spending, Spending::InspectedEntry);
+                self.inspected.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        fn directory(account: &Account, inspected: u32, visible: u32) -> Directory<Payment> {
+            let root = HdfsMountedRootV1::new("/warehouse").unwrap();
+            test_support::directory(
+                &direct_response(EntryKind::Directory),
+                DiscoveryScope {
+                    id: ScopeId {
+                        root_generation: 1,
+                        authorization_nonce: [7; 16],
+                    },
+                    mounted_root: &root,
+                },
+                root.absolute_path(),
+                Limits {
+                    deadline: Instant::now() + std::time::Duration::from_secs(15),
+                    connection: ConnectionAllowance {
+                        max_calls: 64,
+                        max_stream_bytes: 64 * 1024 * 1024,
+                        max_admitted_logical_bytes: 64 * 1024 * 1024,
+                    },
+                    traversal_entries: TraversalEntryCeilings {
+                        max_inspected_entries: inspected,
+                        max_directory_entries: visible,
+                    },
+                },
+                account,
+            )
+            .unwrap()
+        }
+
+        /// The public constructor runs real paging, consumes the real cursor,
+        /// preserves its original limits and retires every final paid alias.
+        #[test]
+        fn paid_pages_and_cursor_retain_original_traversal() {
+            let account = Account::default();
+            let directory = directory(&account, 10_000, 5_000);
+            let deadline = directory.state.original_deadline;
+            let names: Vec<_> = (0..4096).map(|i| format!("a{i:04}")).collect();
+            let refs: Vec<_> = names.iter().map(String::as_str).collect();
+            let batch = test_support::listing(&listing(&refs, 1), directory, &account).unwrap();
+            let ListingPages {
+                mut page,
+                mut next_page,
+                next_server,
+            } = batch.into_pages(&account).unwrap();
+            let mut actual = Vec::new();
+            loop {
+                assert!(page.entries().len() <= 500);
+                actual.extend(page.entries().iter().map(|entry| entry.name.clone()));
+                let Some(cursor) = next_page.take() else {
+                    break;
+                };
+                (page, next_page) = cursor.next_page();
+            }
+            assert_eq!(actual, names);
+            drop(page);
+            assert_eq!(account.live.load(Ordering::SeqCst), 2); // directory + server cursor
+            let cursor = next_server.unwrap();
+            assert_eq!(cursor.original_deadline, deadline);
+            assert_eq!(
+                (cursor.inspected, cursor.visible, cursor.batches),
+                (4096, 4096, 1)
+            );
+            let last =
+                test_support::continue_listing(&listing(&["b"], 0), cursor, &account).unwrap();
+            assert_eq!(last.retained.directory.original_deadline, deadline);
+            assert_eq!(
+                (last.entry_count(), last.server_remaining_entries()),
+                (1, 0)
+            );
+            drop(last);
+            assert_eq!(account.live.load(Ordering::SeqCst), 0);
+            assert_eq!(account.inspected.load(Ordering::SeqCst), 4097);
+        }
+
+        #[test]
+        fn bounded_constructors_preserve_failures_and_release_owners() {
+            let account = Account::default();
+            let oversized_directory = directory(&account, 10_000, 5_000);
+            assert_eq!(
+                test_support::listing(
+                    &vec![0; crate::proto::MAX_LOGICAL + 1],
+                    oversized_directory,
+                    &account
+                )
+                .err(),
+                Some(Failure::Limit(LimitReason::Frame))
+            );
+            assert_eq!(account.live.load(Ordering::SeqCst), 0);
+            for (inspected, visible, expected) in [
+                (1, 2, LimitReason::InspectedEntries),
+                (2, 1, LimitReason::VisibleEntries),
+            ] {
+                let directory = directory(&account, inspected, visible);
+                let pages = test_support::listing(&listing(&["a"], 1), directory, &account)
+                    .unwrap()
+                    .into_pages(&account)
+                    .unwrap();
+                let cursor = pages.next_server.unwrap();
+                drop(pages.page);
+                assert_eq!(
+                    test_support::continue_listing(&listing(&["b"], 0), cursor, &account).err(),
+                    Some(Failure::Limit(expected))
+                );
+                assert_eq!(account.live.load(Ordering::SeqCst), 0);
+            }
+            for kind in [ResourceKind::Listing, ResourceKind::Cursor] {
+                let account = Account {
+                    refuse: Some(kind),
+                    ..Account::default()
+                };
+                let names: Vec<_> = (0..501).map(|i| format!("a{i:04}")).collect();
+                let refs: Vec<_> = names.iter().map(String::as_str).collect();
+                let result = test_support::listing(
+                    &listing(&refs, 0),
+                    directory(&account, 10_000, 5_000),
+                    &account,
+                )
+                .and_then(|batch| batch.into_pages(&account));
+                assert_eq!(result.err(), Some(Failure::Funding));
+                assert_eq!(account.inspected.load(Ordering::SeqCst), 501);
+                assert_eq!(account.live.load(Ordering::SeqCst), 0);
+            }
         }
     }
 }

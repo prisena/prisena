@@ -195,7 +195,7 @@ fn actual_leaf_refuses_location_fields_and_distinguishes_existing_kind_check() {
             || Ok(())
         )
         .err(),
-        Some(Failure::UnsupportedPath)
+        Some(Failure::NotDirectory)
     );
     let mut direct = Builder::new();
     direct.bytes(1, &status("", false)).unwrap();

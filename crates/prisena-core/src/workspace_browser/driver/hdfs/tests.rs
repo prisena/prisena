@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
-use prisena_hdfs_nn::{EntryKind, Failure as NnFailure, ListingEntry};
+use prisena_hdfs_nn::{EntryKind, Failure as NnFailure, LimitReason as NnLimit, ListingEntry};
 
 use super::*;
 
@@ -149,7 +149,7 @@ enum Event {
         bytes: u64,
     },
     Error(NnFailure),
-    LimitAfterInspection(u64),
+    LimitAfterInspection(u64, NnLimit),
     TraversalError(policy::TraversalLimit),
 }
 enum Login {
@@ -397,13 +397,13 @@ impl NameNode for MockNn {
                 Err(error.into())
             }
             Event::TraversalError(limit) => Err(NnError::Traversal(limit)),
-            Event::LimitAfterInspection(entries) => {
+            Event::LimitAfterInspection(entries, reason) => {
                 self.account.record(WorkCost {
                     entries,
                     source_bytes: 100,
                     ..WorkCost::default()
                 });
-                Err(NnFailure::Limit.into())
+                Err(NnFailure::Limit(reason).into())
             }
             Event::Batch {
                 entries,
@@ -1067,47 +1067,49 @@ async fn batch_remainder_stays_paid_and_small_demands_never_refetch() {
 async fn b26_special_results_are_observations_never_empty_directories() {
     for (error, expected) in [
         (
-            NnFailure::UnsupportedPath,
-            DirectoryObservation::RefusedPath,
-        ), // empty-name file
+            NnFailure::NotDirectory,
+            DirectoryObservation::ReplacedByNonDirectory,
+        ),
         (
             NnFailure::NotFound,
             DirectoryObservation::AbsentInAuthorizedView,
-        ), // null
+        ),
+        (NnFailure::UnresolvedPath, DirectoryObservation::RefusedPath),
         (
-            NnFailure::UnsupportedPath,
+            NnFailure::UnsupportedEntry(prisena_hdfs_nn::UnsupportedEntry::Symlink),
             DirectoryObservation::RefusedPath,
-        ), // UnresolvedPath
-        (
-            NnFailure::NotDirectory,
-            DirectoryObservation::ReplacedByNonDirectory,
-        ), // existing kind check
+        ),
     ] {
-        let events = if error == NnFailure::NotDirectory {
-            vec![Event::Open(Err(error))]
-        } else {
-            vec![opened(), Event::Error(error)]
-        };
-        let h = harness(events);
-        let mut op = start(&h, request(1)).await;
-        let DriverStep::Batch(batch) = op.next(demand()).await else {
-            panic!("directory observation");
-        };
-        assert!(batch.entries.is_empty());
-        assert_eq!(batch.directory, expected);
-        assert_eq!(batch.basis, CompletenessBasis::Unknown);
-        drop(batch);
-        assert!(matches!(op.next(demand()).await, DriverStep::Failed(_)));
-        let result = op.finish(FinishReason::Failed(nn_failure(error))).await;
-        assert!(
-            result
-                .settlement
-                .facts
-                .enumeration
-                .unwrap()
-                .completed_basis()
-                .is_none()
-        );
+        for directory_check in [true, false] {
+            let events = if directory_check {
+                vec![Event::Open(Err(error))]
+            } else {
+                vec![opened(), Event::Error(error)]
+            };
+            let h = harness(events);
+            let mut op = start(&h, request(1)).await;
+            let DriverStep::Batch(batch) = op.next(demand()).await else {
+                panic!("directory observation");
+            };
+            assert!(batch.entries.is_empty());
+            assert_eq!(batch.directory, expected);
+            assert_eq!(batch.basis, CompletenessBasis::Unknown);
+            drop(batch);
+            let DriverStep::Failed(failure) = op.next(demand()).await else {
+                panic!("special observation must end in its exact typed refusal");
+            };
+            assert_eq!(failure, nn_failure(error));
+            let result = op.finish(FinishReason::Failed(failure)).await;
+            assert!(
+                result
+                    .settlement
+                    .facts
+                    .enumeration
+                    .unwrap()
+                    .completed_basis()
+                    .is_none()
+            );
+        }
     }
 }
 

@@ -2430,15 +2430,16 @@ the NameNode returns min(remaining, dfs.ls.limit)) would pass the Slice's
 visible-entry ceiling is refused with `Entries`, retaining that coverage limit.
 This avoids prefix rescans when the 5000-entry ceiling is not divisible by the
 server's batch size while still listing 5000 entries at the default 1000-entry
-batch; exactly 5000 remains completable. If the directory grows between batches, a leaf Limit
-uses the original inspected count against that same visible ceiling, rather
-than waiting for the unreachable 10000-inspected threshold. Remaining counts
-remain ServerReported evidence, not qualified absence or snapshot evidence.
+batch; exactly 5000 remains completable. If the directory grows between
+batches, the leaf's typed `VisibleEntries` limit identifies that ceiling;
+inspected statuses stay charged even when the batch cannot be retained.
+Remaining counts remain ServerReported evidence, not qualified absence or
+snapshot evidence.
 No single-name/marker probe, disk index or persisted discovery reference is
 implemented.
 
 The locations prohibition is structural: `NameNode` exposes only open/list/
-retire, and the unchanged leaf fixes `getListing(needLocation=false)` and uses
+retire, and the leaf fixes `getListing(needLocation=false)` and uses
 location-free `getFileInfo` for its initial kind check. A mock's constant flag
 would not prove actual RPC behavior. Host admission of `getFileInfo` remains
 pending. Its `NotDirectory` result means replacement; null/missing means
@@ -2446,22 +2447,29 @@ absence. All special directory observations have `Unknown` completeness basis
 and never establish an empty directory. `InvalidScope`/`InvalidBinding` refuse
 the operation's scope, without marking the whole Binding revoked.
 
-The leaf's `UnsupportedPath` conflates empty-name file listings, empty or
-invalid child names (slash/control/dot/dotdot), child depth beyond 128 and
-paths beyond 4096 bytes, rejected child-path construction, and RPC
-UnresolvedPath/UnresolvedLink. Its direct getFileInfo kind check also collapses
-Unsupported kinds (symlink, foreign namespace, encrypted/EC file hints).
-Listed Unsupported kinds, including reserved children, remain typed entries;
-they are not all whole-list failures. Direct reserved paths are refused before
-RPC by HdfsAbsolutePath, and a nonempty direct status name is Protocol. A leaf
-change request must separate these reasons before
-the browser can distinguish replacement, unsupported path/profile and policy
-limits. Likewise `Funding` is temporary resource pressure, but opaque leaf
-`Limit` may mean traversal counts, framing/protobuf, connection allowance or
-retained quote. Original counters at an actual known ceiling, and the private
-`NnError::Traversal` seam for verified counter facts, identify reachability;
-otherwise the browser reports `ProtocolInput`, without a sticky coverage limit.
-Precise internal leaf limit reasons remain a leaf change request.
+HD-4 separates the leaf's fixed failure reasons (ADR-0245 D-H4, B-HD8/B26).
+A validated singleton empty-name file status from getListing, with no remaining
+entries, is `NotDirectory`, just like the direct getFileInfo file result, and
+yields `ReplacedByNonDirectory`. Contradictory file listings remain `Protocol`.
+RPC UnresolvedPath/UnresolvedLink share `UnresolvedPath`; direct unsupported
+kinds retain `UnsupportedEntry(kind)` and yield `RefusedPath`. Invalid child
+names (empty non-file, slash/control/dot/dotdot) are `InvalidChildName` and map
+to `Protocol`. Missing status stays `NotFound`. Listed unsupported kinds,
+including reserved children, remain typed entries. Direct reserved paths are
+refused before RPC by HdfsAbsolutePath; a nonempty direct status name remains
+`Protocol`.
+
+`Limit(reason)` preserves inspected/visible-entry counts (`Entries`), batches
+and connection calls (`Requests`), connection stream/logical allowances
+(`Bytes`), and retained quotes or connection resources (`ResourceCapacity`).
+`Funding` also maps to `ResourceCapacity`. Per-response status counts,
+frames/protobuf/private-record bounds and child name/path length or depth
+bounds map to `ProtocolInput`; the frozen Browser contract has no separate
+length/depth axis. These do not establish a traversal coverage limit. The
+Driver never reclassifies a typed leaf reason from unrelated counters;
+`NnError::Traversal` still carries independently verified caller limits.
+All errors contain fixed categories without peer text, paths or identities;
+the existing ceilings are unchanged.
 
 Child entries retain nonzero fileId; the core copies it into
 DirectoryBinding.expected_identity and owns every child epoch. The Driver's
@@ -2526,8 +2534,13 @@ reads `.fingerprint` nor guesses hashed filenames. It compiles unchanged leaf
 sources and the same `leaf_pages.rs` adapter in disposable checkout-local output,
 then constructs synthetic responses through the real preflight/materializer.
 It exercises 4096-entry paging, one-use cursors, payment retirement and
-locations-field refusal. A leaf-owned, bounded test-support constructor remains
-a CR so these tests can eventually use the ordinary leaf dependency directly.
+locations-field refusal. The leaf now provides optional `test-support`
+constructors for paid directories and first/continued batches from bounded
+synthetic responses. They reuse the real parser, materializer, claims and
+opaque one-use cursors, with no socket or credential. Leaf unit tests cover
+their paging, original traversal counts/deadline and owner release. Migrating
+the ignored adapter fixture to this feature remains separate; neither kind
+of synthetic test supplies native qualification.
 Run the optional component fixture from the repository root:
 
 ```sh

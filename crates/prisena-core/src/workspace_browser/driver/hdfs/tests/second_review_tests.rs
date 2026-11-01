@@ -25,7 +25,10 @@ fn directory_events(total: usize, batch_size: usize) -> Vec<Event> {
     while visible < total {
         let count = batch_size.min(total - visible);
         if visible + count > HDFS_DISCOVERY_CEILINGS.visible_per_directory {
-            events.push(Event::LimitAfterInspection(count as u64));
+            events.push(Event::LimitAfterInspection(
+                count as u64,
+                NnLimit::VisibleEntries,
+            ));
             break;
         }
         events.push(numbered_batch(visible, count, total - visible - count));
@@ -99,7 +102,7 @@ async fn growth_between_batches_maps_leaf_limit_using_the_visible_ceiling() {
     let h = harness(vec![
         opened(),
         numbered_batch(0, 4096, 904),
-        Event::LimitAfterInspection(1904),
+        Event::LimitAfterInspection(1904, NnLimit::VisibleEntries),
     ]);
     let mut op = start(&h, request(1)).await;
     let error = loop {
@@ -122,18 +125,18 @@ async fn growth_between_batches_maps_leaf_limit_using_the_visible_ceiling() {
 }
 
 #[tokio::test]
-async fn an_ambiguous_leaf_limit_at_exactly_the_visible_ceiling_is_not_overflow() {
+async fn a_protobuf_limit_at_exactly_the_visible_ceiling_is_not_entry_overflow() {
     let h = harness(vec![
         opened(),
         numbered_batch(0, 4096, 904),
-        Event::LimitAfterInspection(904),
+        Event::LimitAfterInspection(904, NnLimit::Protobuf),
     ]);
     let mut op = start(&h, request(1)).await;
     let error = loop {
         match op.next(demand()).await {
             DriverStep::Batch(_) => {}
             DriverStep::Failed(error) => break error,
-            _ => panic!("the scripted leaf failure has no traversal proof"),
+            _ => panic!("the scripted protobuf failure must retain its cause"),
         }
     };
     assert_eq!(error.limiting_axis, Some(BrowserLimitReason::ProtocolInput));

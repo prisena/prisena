@@ -12,6 +12,8 @@ mod transport;
 
 use core::fmt;
 use krb5::checked::CheckedTime;
+#[cfg(any(test, feature = "test-support"))]
+pub use listing::test_support;
 pub use listing::{
     Directory, EntryKind, ListingBatch, ListingEntry, ListingPage, ListingPages, PageCursor,
     ServerCursor, UnsupportedEntry,
@@ -21,6 +23,27 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Instant;
 pub use transport::NnClient;
+
+/// Fixed local ceilings, without peer values or protocol text. These retain the
+/// existing limits; their causes are independent of the caller's counters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LimitReason {
+    InspectedEntries,
+    VisibleEntries,
+    Batches,
+    StatusesPerBatch,
+    Frame,
+    Protobuf,
+    PrivateRecords,
+    ConnectionCalls,
+    ConnectionStreamBytes,
+    ConnectionLogicalBytes,
+    ConnectionResources,
+    RetainedBytes,
+    ChildNameBytes,
+    PathDepth,
+    PathBytes,
+}
 
 /// Fixed errors, without peer e-text, credentials, endpoint paths or error chains.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,7 +57,7 @@ pub enum Failure {
     Expired,
     Clock,
     Deadline,
-    Limit,
+    Limit(LimitReason),
     Funding,
     Entropy,
     Connect,
@@ -45,6 +68,9 @@ pub enum Failure {
     AccessDenied,
     NotFound,
     NotDirectory,
+    UnresolvedPath,
+    InvalidChildName,
+    UnsupportedEntry(UnsupportedEntry),
     UnsupportedPath,
     Remote,
     Terminal,
@@ -61,7 +87,23 @@ impl fmt::Display for Failure {
             Self::Expired => "HDFS metadata credentials expired",
             Self::Clock => "HDFS metadata clock",
             Self::Deadline => "HDFS metadata deadline",
-            Self::Limit => "HDFS metadata limit",
+            Self::Limit(reason) => match reason {
+                LimitReason::InspectedEntries => "HDFS inspected entry limit",
+                LimitReason::VisibleEntries => "HDFS visible entry limit",
+                LimitReason::Batches => "HDFS listing batch limit",
+                LimitReason::StatusesPerBatch => "HDFS status count limit",
+                LimitReason::Frame => "HDFS metadata frame limit",
+                LimitReason::Protobuf => "HDFS metadata protobuf limit",
+                LimitReason::PrivateRecords => "HDFS private record count limit",
+                LimitReason::ConnectionCalls => "HDFS connection call allowance",
+                LimitReason::ConnectionStreamBytes => "HDFS connection stream allowance",
+                LimitReason::ConnectionLogicalBytes => "HDFS connection logical allowance",
+                LimitReason::ConnectionResources => "HDFS connection resource limit",
+                LimitReason::RetainedBytes => "HDFS retained metadata limit",
+                LimitReason::ChildNameBytes => "HDFS child name length limit",
+                LimitReason::PathDepth => "HDFS child path depth limit",
+                LimitReason::PathBytes => "HDFS child path length limit",
+            },
             Self::Funding => "HDFS metadata funding",
             Self::Entropy => "HDFS client ID entropy",
             Self::Connect => "HDFS NameNode connect",
@@ -72,6 +114,9 @@ impl fmt::Display for Failure {
             Self::AccessDenied => "HDFS metadata permission",
             Self::NotFound => "HDFS metadata path missing",
             Self::NotDirectory => "HDFS metadata requires a directory",
+            Self::UnresolvedPath => "HDFS metadata unresolved path",
+            Self::InvalidChildName => "HDFS metadata invalid child name",
+            Self::UnsupportedEntry(_) => "HDFS metadata unsupported entry kind",
             Self::UnsupportedPath => "HDFS metadata unsupported path",
             Self::Remote => "HDFS metadata remote error",
             Self::Terminal => "HDFS metadata connection is terminal",
@@ -124,6 +169,30 @@ pub struct Limits {
     pub deadline: Instant,
     pub connection: ConnectionAllowance,
     pub traversal_entries: TraversalEntryCeilings,
+}
+impl Limits {
+    pub(crate) fn validate(self) -> Result<()> {
+        if self.connection.max_calls > 64 {
+            return Err(Failure::Limit(LimitReason::ConnectionCalls));
+        }
+        if self.connection.max_stream_bytes == 0
+            || self.connection.max_stream_bytes > 64 * 1024 * 1024
+        {
+            return Err(Failure::Limit(LimitReason::ConnectionStreamBytes));
+        }
+        if self.connection.max_admitted_logical_bytes == 0
+            || self.connection.max_admitted_logical_bytes > 64 * 1024 * 1024
+        {
+            return Err(Failure::Limit(LimitReason::ConnectionLogicalBytes));
+        }
+        if self.traversal_entries.max_inspected_entries > 10_000 {
+            return Err(Failure::Limit(LimitReason::InspectedEntries));
+        }
+        if self.traversal_entries.max_directory_entries > 5_000 {
+            return Err(Failure::Limit(LimitReason::VisibleEntries));
+        }
+        Ok(())
+    }
 }
 /// Native original-authority gate. `changed` must be level-triggered: it is
 /// immediately ready if canceled/revoked/expired, including registration races.

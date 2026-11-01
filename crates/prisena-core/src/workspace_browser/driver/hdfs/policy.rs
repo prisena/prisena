@@ -56,12 +56,14 @@ impl AcquisitionError {
 }
 
 pub(super) fn nn_failure(error: prisena_hdfs_nn::Failure) -> BrowserFailure {
-    use prisena_hdfs_nn::Failure as N;
+    use prisena_hdfs_nn::{Failure as N, LimitReason as L};
     failure(match error {
         N::Connect | N::Io | N::Eof | N::Deadline => BrowserErrorCode::EndpointUnavailable,
         N::AccessDenied => BrowserErrorCode::PermissionDenied,
         N::NotFound => BrowserErrorCode::NotFound,
-        N::NotDirectory | N::UnsupportedPath => BrowserErrorCode::UnsupportedPath,
+        N::NotDirectory | N::UnresolvedPath | N::UnsupportedEntry(_) | N::UnsupportedPath => {
+            BrowserErrorCode::UnsupportedPath
+        }
         N::Canceled => BrowserErrorCode::Cancelled,
         N::Revoked => BrowserErrorCode::Revoked,
         N::InvalidBinding | N::InvalidScope => BrowserErrorCode::UnsupportedPath,
@@ -69,18 +71,36 @@ pub(super) fn nn_failure(error: prisena_hdfs_nn::Failure) -> BrowserFailure {
         N::WrongCredential => BrowserErrorCode::Unauthorized,
         N::Protection => BrowserErrorCode::TrustChanged,
         N::Funding => return limited(BrowserLimitReason::ResourceCapacity),
-        // The leaf also uses Limit for framing, protobuf and quote bounds.
-        // Without a typed cause it proves neither capacity pressure nor an
-        // unreachable directory. Known traversal bounds use NnError below.
-        N::Limit => return limited(BrowserLimitReason::ProtocolInput),
-        N::WrongOperation | N::Clock | N::Entropy | N::Protocol | N::Remote | N::Terminal => {
-            BrowserErrorCode::Protocol
+        N::Limit(reason) => {
+            return limited(match reason {
+                L::InspectedEntries | L::VisibleEntries => BrowserLimitReason::Entries,
+                L::Batches | L::ConnectionCalls => BrowserLimitReason::Requests,
+                L::ConnectionStreamBytes | L::ConnectionLogicalBytes => BrowserLimitReason::Bytes,
+                L::ConnectionResources | L::RetainedBytes => BrowserLimitReason::ResourceCapacity,
+                // The frozen Browser contract has no separate path-size/depth
+                // axes. These and per-response bounds are ProtocolInput; none
+                // proves the original traversal's entries/requests exhausted.
+                L::StatusesPerBatch
+                | L::Frame
+                | L::Protobuf
+                | L::PrivateRecords
+                | L::ChildNameBytes
+                | L::PathDepth
+                | L::PathBytes => BrowserLimitReason::ProtocolInput,
+            });
         }
+        N::InvalidChildName
+        | N::WrongOperation
+        | N::Clock
+        | N::Entropy
+        | N::Protocol
+        | N::Remote
+        | N::Terminal => BrowserErrorCode::Protocol,
     })
 }
 
-/// Only facts established by original traversal counters, never a guess from
-/// the leaf's ambiguous Failure::Limit. Stage E must retain the same counters.
+/// Facts established by the caller's original traversal counters. The leaf's
+/// own typed limits are mapped separately and never reclassified from these.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TraversalLimit {
     Entries,

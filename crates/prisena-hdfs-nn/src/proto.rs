@@ -1,5 +1,5 @@
 //! Allocation-free bounded protobuf views; owning construction follows preflight.
-use crate::{Failure, Result};
+use crate::{Failure, LimitReason, Result};
 pub(crate) const MAX_REQUEST: usize = 256 * 1024;
 pub(crate) const MAX_LOGICAL: usize = 8 * 1024 * 1024;
 #[derive(Clone, Copy)]
@@ -60,8 +60,11 @@ impl<'a> Iterator for Iter<'a> {
                 }
                 2 => {
                     let n = usize::try_from(take_varint(self.input, &mut self.position)?)
-                        .map_err(|_| Failure::Limit)?;
-                    let end = self.position.checked_add(n).ok_or(Failure::Limit)?;
+                        .map_err(|_| Failure::Limit(LimitReason::Protobuf))?;
+                    let end = self
+                        .position
+                        .checked_add(n)
+                        .ok_or(Failure::Limit(LimitReason::Protobuf))?;
                     let bytes = self
                         .input
                         .get(self.position..end)
@@ -131,15 +134,18 @@ impl<'a> Message<'a> {
         let mut seen = [false; 32];
         for f in self.iter() {
             let f = f?;
-            budget.fields = budget.fields.checked_add(1).ok_or(Failure::Limit)?;
+            budget.fields = budget
+                .fields
+                .checked_add(1)
+                .ok_or(Failure::Limit(LimitReason::Protobuf))?;
             if budget.fields > 262_144 {
-                return Err(Failure::Limit);
+                return Err(Failure::Limit(LimitReason::Protobuf));
             }
             if known.contains(&f.tag) {
                 if repeated.contains(&f.tag) {
                     budget.repeated += 1;
                     if budget.repeated > 65_536 {
-                        return Err(Failure::Limit);
+                        return Err(Failure::Limit(LimitReason::Protobuf));
                     }
                 } else {
                     let index = usize::try_from(f.tag).map_err(|_| Failure::Protocol)?;
@@ -149,9 +155,12 @@ impl<'a> Message<'a> {
                     seen[index] = true;
                 }
             } else {
-                budget.repeated = budget.repeated.checked_add(1).ok_or(Failure::Limit)?;
+                budget.repeated = budget
+                    .repeated
+                    .checked_add(1)
+                    .ok_or(Failure::Limit(LimitReason::Protobuf))?;
                 if budget.repeated > 65_536 {
-                    return Err(Failure::Limit);
+                    return Err(Failure::Limit(LimitReason::Protobuf));
                 }
                 if !allow_unknown {
                     return Err(Failure::Protocol);
@@ -173,11 +182,14 @@ pub(crate) struct Budget {
 impl Budget {
     pub fn leaf(&mut self, bytes: &[u8], maximum: usize) -> Result<()> {
         if bytes.len() > maximum {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::Protobuf));
         }
-        self.leaves = self.leaves.checked_add(bytes.len()).ok_or(Failure::Limit)?;
+        self.leaves = self
+            .leaves
+            .checked_add(bytes.len())
+            .ok_or(Failure::Limit(LimitReason::Protobuf))?;
         if self.leaves > MAX_LOGICAL {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::Protobuf));
         }
         Ok(())
     }
@@ -187,8 +199,11 @@ pub(crate) fn text<'a>(bytes: &'a [u8], maximum: usize, budget: &mut Budget) -> 
     std::str::from_utf8(bytes).map_err(|_| Failure::Protocol)
 }
 pub(crate) fn delimited<'a>(bytes: &'a [u8], position: &mut usize) -> Result<&'a [u8]> {
-    let n = usize::try_from(take_varint(bytes, position)?).map_err(|_| Failure::Limit)?;
-    let end = position.checked_add(n).ok_or(Failure::Limit)?;
+    let n = usize::try_from(take_varint(bytes, position)?)
+        .map_err(|_| Failure::Limit(LimitReason::Protobuf))?;
+    let end = position
+        .checked_add(n)
+        .ok_or(Failure::Limit(LimitReason::Protobuf))?;
     let out = bytes.get(*position..end).ok_or(Failure::Protocol)?;
     *position = end;
     Ok(out)
@@ -212,9 +227,9 @@ impl Builder {
             .0
             .len()
             .checked_add(bytes.len())
-            .ok_or(Failure::Limit)?;
+            .ok_or(Failure::Limit(LimitReason::Protobuf))?;
         if new > MAX_REQUEST {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::Protobuf));
         }
         self.0
             .try_reserve_exact(bytes.len())
@@ -249,9 +264,9 @@ pub(crate) fn append_delimited(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
         .len()
         .checked_add(10)
         .and_then(|v| v.checked_add(bytes.len()))
-        .ok_or(Failure::Limit)?;
+        .ok_or(Failure::Limit(LimitReason::Protobuf))?;
     if n > MAX_REQUEST {
-        return Err(Failure::Limit);
+        return Err(Failure::Limit(LimitReason::Protobuf));
     }
     out.try_reserve_exact(10 + bytes.len())
         .map_err(|_| Failure::Funding)?;

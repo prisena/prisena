@@ -251,13 +251,13 @@ async fn directory_file_id_change_is_unknown_observation_without_listing() {
 }
 
 #[test]
-fn ambiguous_leaf_limit_is_not_a_temporary_funding_error() {
+fn protobuf_limit_is_distinct_from_temporary_funding_pressure() {
     assert_eq!(
         nn_failure(NnFailure::Funding).limiting_axis,
         Some(BrowserLimitReason::ResourceCapacity)
     );
     assert_eq!(
-        nn_failure(NnFailure::Limit).limiting_axis,
+        nn_failure(NnFailure::Limit(NnLimit::Protobuf)).limiting_axis,
         Some(BrowserLimitReason::ProtocolInput)
     );
     assert_eq!(
@@ -268,6 +268,76 @@ fn ambiguous_leaf_limit_is_not_a_temporary_funding_error() {
         nn_failure(NnFailure::InvalidBinding).code,
         BrowserErrorCode::UnsupportedPath
     );
+}
+
+fn leaf_limit_axes() -> [(NnLimit, BrowserLimitReason); 15] {
+    use BrowserLimitReason as B;
+    use NnLimit as N;
+    [
+        (N::InspectedEntries, B::Entries),
+        (N::VisibleEntries, B::Entries),
+        (N::Batches, B::Requests),
+        (N::StatusesPerBatch, B::ProtocolInput),
+        (N::Frame, B::ProtocolInput),
+        (N::Protobuf, B::ProtocolInput),
+        (N::PrivateRecords, B::ProtocolInput),
+        (N::ConnectionCalls, B::Requests),
+        (N::ConnectionStreamBytes, B::Bytes),
+        (N::ConnectionLogicalBytes, B::Bytes),
+        (N::ConnectionResources, B::ResourceCapacity),
+        (N::RetainedBytes, B::ResourceCapacity),
+        (N::ChildNameBytes, B::ProtocolInput),
+        (N::PathDepth, B::ProtocolInput),
+        (N::PathBytes, B::ProtocolInput),
+    ]
+}
+
+/// D-H4/B-HD8: fixed leaf reasons map to the frozen Browser vocabulary without
+/// using peer text or inferring a different cause from unrelated counters.
+#[test]
+fn every_leaf_limit_has_an_exact_browser_axis() {
+    for (reason, axis) in leaf_limit_axes() {
+        assert_eq!(nn_failure(NnFailure::Limit(reason)), limited(axis));
+    }
+    assert_eq!(
+        nn_failure(NnFailure::InvalidChildName),
+        failure(BrowserErrorCode::Protocol)
+    );
+}
+
+#[tokio::test]
+async fn typed_leaf_limits_retain_their_reason_and_only_traversal_limits_pause_coverage() {
+    for (reason, axis) in leaf_limit_axes() {
+        let h = harness(vec![opened(), Event::Error(NnFailure::Limit(reason))]);
+        let mut op = start(&h, request(1)).await;
+        let DriverStep::Failed(error) = op.next(demand()).await else {
+            panic!("the leaf limit must refuse the batch");
+        };
+        assert_eq!(error, limited(axis));
+        let result = op.finish(FinishReason::Failed(error)).await;
+        assert_eq!(result.settlement.facts.live, LiveResources::default());
+        assert_eq!(
+            prepare_next(&h, 2).await.is_err(),
+            matches!(
+                axis,
+                BrowserLimitReason::Entries
+                    | BrowserLimitReason::Requests
+                    | BrowserLimitReason::Bytes
+            )
+        );
+    }
+}
+
+#[tokio::test]
+async fn invalid_leaf_child_is_protocol_failure_without_directory_replacement() {
+    let h = harness(vec![opened(), Event::Error(NnFailure::InvalidChildName)]);
+    let mut op = start(&h, request(1)).await;
+    let DriverStep::Failed(error) = op.next(demand()).await else {
+        panic!("an invalid child must not become a directory observation or row");
+    };
+    assert_eq!(error, failure(BrowserErrorCode::Protocol));
+    op.finish(FinishReason::Failed(error)).await;
+    drop(prepare_next(&h, 2).await.unwrap());
 }
 
 #[tokio::test]
@@ -320,7 +390,7 @@ async fn wall_limit_requires_actual_remaining_and_allows_requalification() {
 }
 
 #[tokio::test]
-async fn known_leaf_traversal_limits_are_distinct_from_unknown_protocol_limits() {
+async fn known_traversal_limits_are_distinct_from_protobuf_limits() {
     for limit in [
         policy::TraversalLimit::Entries,
         policy::TraversalLimit::Batches,
@@ -335,10 +405,13 @@ async fn known_leaf_traversal_limits_are_distinct_from_unknown_protocol_limits()
         op.finish(FinishReason::Failed(error)).await;
         assert!(prepare_next(&h, 2).await.is_err());
     }
-    let h = harness(vec![opened(), Event::Error(NnFailure::Limit)]);
+    let h = harness(vec![
+        opened(),
+        Event::Error(NnFailure::Limit(NnLimit::Protobuf)),
+    ]);
     let mut op = start(&h, request(1)).await;
     let DriverStep::Failed(error) = op.next(demand()).await else {
-        panic!("unknown leaf bound");
+        panic!("protobuf bound");
     };
     assert_eq!(error.limiting_axis, Some(BrowserLimitReason::ProtocolInput));
     op.finish(FinishReason::Failed(error)).await;
@@ -382,9 +455,12 @@ async fn invalid_nn_scope_does_not_pause_other_directories_of_the_binding() {
 }
 
 #[tokio::test]
-async fn leaf_limit_uses_actual_original_counters_when_they_reach_a_known_ceiling() {
+async fn protobuf_limit_keeps_its_cause_at_an_exhausted_original_counter() {
     for axis in [BrowserLimitReason::Requests, BrowserLimitReason::Bytes] {
-        let h = harness(vec![opened(), Event::Error(NnFailure::Limit)]);
+        let h = harness(vec![
+            opened(),
+            Event::Error(NnFailure::Limit(NnLimit::Protobuf)),
+        ]);
         let mut req = request(1);
         if axis == BrowserLimitReason::Requests {
             req.limits.logical_requests = 2;
@@ -396,9 +472,9 @@ async fn leaf_limit_uses_actual_original_counters_when_they_reach_a_known_ceilin
         let DriverStep::Failed(error) = op.next(demand()).await else {
             panic!("known exhausted counter");
         };
-        assert_eq!(error.limiting_axis, Some(axis));
+        assert_eq!(error.limiting_axis, Some(BrowserLimitReason::ProtocolInput));
         op.finish(FinishReason::Failed(error)).await;
-        assert!(prepare_next(&h, 2).await.is_err());
+        drop(prepare_next(&h, 2).await.unwrap());
     }
 }
 

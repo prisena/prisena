@@ -7,6 +7,10 @@ publish = false
 authors = ["Prisena contributors"]
 description = "Bounded native HDFS NameNode Check and directory metadata transport"
 
+[features]
+# Synthetic, paid metadata constructors only; never selected by default.
+test-support = []
+
 [dependencies]
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
 krb5 = { workspace = true, features = ["prisena-checked"] }
