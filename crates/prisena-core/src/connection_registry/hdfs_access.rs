@@ -1,6 +1,8 @@
 //! Native HDFS Host access foundation. No renderer command or file authority.
 //! The only network operation here is an explicit Connection Check. Directory
 //! Root/cursor integration and bounded DNS resolution remain separate gates.
+#[cfg(test)]
+mod codegen_tests;
 mod kdc;
 pub mod supervisor;
 mod vault;

@@ -454,54 +454,10 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         let mut parts = service.components();
         let protocol = parts.next().ok_or(Failure::InvalidBinding)?;
         let server = parts.next().ok_or(Failure::InvalidBinding)?;
-        let mut selected = None;
         let _payment = self
             .funding
             .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
-        let mut count = 0;
-        for field in fields.iter() {
-            let field = field?;
-            if field.tag != 4 {
-                continue;
-            }
-            count += 1;
-            if count > 8 {
-                return Err(Failure::Limit);
-            }
-            let Value::Bytes(raw) = field.value else {
-                return Err(Failure::Protocol);
-            };
-            let auth = Message(raw);
-            let mut auth_budget = Budget::default();
-            auth.verify(&[1, 2, 3, 4, 5], &[], false, &mut auth_budget)?;
-            let _ = proto::text(auth.need_bytes(1)?, 64, &mut auth_budget)?;
-            let _ = proto::text(auth.need_bytes(2)?, 64, &mut auth_budget)?;
-            if let Some(value) = auth.bytes(3)? {
-                let _ = proto::text(value, 255, &mut auth_budget)?;
-            }
-            if let Some(value) = auth.bytes(4)? {
-                let _ = proto::text(value, 255, &mut auth_budget)?;
-            }
-            if let Some(value) = auth.bytes(5)? {
-                auth_budget.leaf(value, 64 * 1024)?;
-            }
-            if auth.need_bytes(1)? == b"KERBEROS" && auth.need_bytes(2)? == b"GSSAPI" {
-                if selected.is_some()
-                    || auth.bytes(3)? != Some(protocol.as_bytes())
-                    || auth.bytes(4)? != Some(server.as_bytes())
-                    || auth.bytes(5)?.is_some_and(|v| !v.is_empty())
-                {
-                    return Err(Failure::Protection);
-                }
-                let mut choice = Builder::new();
-                choice.text(1, "KERBEROS")?;
-                choice.text(2, "GSSAPI")?;
-                choice.text(3, protocol)?;
-                choice.text(4, server)?;
-                selected = Some(choice.finish());
-            }
-        }
-        let selected = selected.ok_or(Failure::Protection)?;
+        let selected = select_sasl_authentication(fields, protocol, server)?;
         self.send_sasl(2, Some(initial.as_bytes()), Some(&selected))
             .await?;
         drop(negotiation);
@@ -896,6 +852,58 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         Ok(result)
     }
 }
+fn select_sasl_authentication(
+    fields: Message<'_>,
+    protocol: &str,
+    server: &str,
+) -> Result<Vec<u8>> {
+    let mut selected = None;
+    let mut count = 0;
+    for field in fields.iter() {
+        let field = field?;
+        if field.tag != 4 {
+            continue;
+        }
+        count += 1;
+        if count > 8 {
+            return Err(Failure::Limit);
+        }
+        let Value::Bytes(raw) = field.value else {
+            return Err(Failure::Protocol);
+        };
+        let auth = Message(raw);
+        let mut auth_budget = Budget::default();
+        auth.verify(&[1, 2, 3, 4, 5], &[], false, &mut auth_budget)?;
+        let _ = proto::text(auth.need_bytes(1)?, 64, &mut auth_budget)?;
+        let _ = proto::text(auth.need_bytes(2)?, 64, &mut auth_budget)?;
+        if let Some(value) = auth.bytes(3)? {
+            let _ = proto::text(value, 255, &mut auth_budget)?;
+        }
+        if let Some(value) = auth.bytes(4)? {
+            let _ = proto::text(value, 255, &mut auth_budget)?;
+        }
+        if let Some(value) = auth.bytes(5)? {
+            auth_budget.leaf(value, 64 * 1024)?;
+        }
+        if auth.need_bytes(1)? == b"KERBEROS" && auth.need_bytes(2)? == b"GSSAPI" {
+            if selected.is_some()
+                || auth.bytes(3)? != Some(protocol.as_bytes())
+                || auth.bytes(4)? != Some(server.as_bytes())
+                || auth.bytes(5)?.is_some_and(|v| !v.is_empty())
+            {
+                return Err(Failure::Protection);
+            }
+            let mut choice = Builder::new();
+            choice.text(1, "KERBEROS")?;
+            choice.text(2, "GSSAPI")?;
+            choice.text(3, protocol)?;
+            choice.text(4, server)?;
+            selected = Some(choice.finish());
+        }
+    }
+    selected.ok_or(Failure::Protection)
+}
+
 fn wall_tick(now: CheckedTime) -> Result<u64> {
     u64::try_from(now.seconds())
         .ok()
@@ -1020,3 +1028,7 @@ fn sasl_version(message: Message<'_>) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "transport_tests.rs"]
+mod tests;
