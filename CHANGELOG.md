@@ -6,6 +6,23 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Enable the Host's HDFS Kerberos acquisition behind its finite qualification
+  (HD-1, ADR-0245 D-H2/D-H5/D-H7); nothing in the application calls it yet.
+  `DriverTaskQualification::selected` binds the build-time pins, measured
+  Layouts and a closed current-thread `HdfsHostRuntime`; `tokio_unstable` and
+  `tokio_taskdump` builds are refused at compile time.
+  - Per-Binding KDC budget: 12 foreground and 1 automatic acquisitions per
+    60 s, `AuthPaused` after an identity-matched authentication refusal, and
+    one acquisition in flight until the Binding records a success (an
+    acquisition cancelled after its preauthentication was sent keeps the slot
+    until its deadline). The scheduler gets a read-only snapshot.
+  - KDCs are tried in order and switch only before any reply; the native Check
+    result names the answering KDC.
+  - Failures are classified into bounded classes without peer text; a vault
+    adapter that has not retired stays in a bounded quarantine.
+  - D8 values (12/1 per 60 s, one in flight) are adopted under the owner's
+    2026-10-31 delegation and revisable by measurement.
+
 - Parquet accepts the Host's captured-copy source (WP12e, ADR-0242): its
   existing local descriptor reader serves Open, Preview, Page detail/bytes
   and Query from the same bytes. Documents and retained Pages say Copy ·
