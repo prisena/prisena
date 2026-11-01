@@ -2814,7 +2814,7 @@ export interface BrowserSourceCopy {
  */
 export interface BrowserSourceRequest {
     /**
-     * Explicit consent to the displayed copy limit. Refused until the Host's Open Copy orchestration is connected (WP12f).
+     * Explicit consent to the Root's displayed copy limit. Native checks the exact current profile before accepting its source.
      */
     readonly copy?: BrowserSourceCopy;
     readonly openRequestId: string;

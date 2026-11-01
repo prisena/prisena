@@ -145,6 +145,14 @@ pub enum RemoteRootFileOpen {
     None,
 }
 
+impl RemoteRootFileOpen {
+    pub const fn captured_copy() -> Self {
+        Self::Copy {
+            limit_bytes: crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES,
+        }
+    }
+}
+
 /// The registry identity one Mounted Root Window was opened from (ADR-0140).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

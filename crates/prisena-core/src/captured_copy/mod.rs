@@ -55,13 +55,9 @@
 //!
 //! The SFTP (WP12b) and FTPS (WP12c) transports implement the seams;
 //! `tests_support` provides an in-memory fake transport and a harness for
-//! their tests. Nothing outside tests calls this module yet: WP12f opens the
-//! store, builds the kernel and delivers the copies, and before dropping the
-//! kernel stops every capture and awaits its settlement.
-
-// The kernel lands before its first non-test caller (WP12f removes this
-// allowance); test builds still report dead code.
-#![cfg_attr(not(test), allow(dead_code))]
+//! their tests. WP12f's Host service opens the store, builds the kernel and
+//! delivers the copies; before dropping it, the Host stops every capture and
+//! awaits its settlement. The copy's quota stays paid through Worker release.
 
 mod delivery;
 mod failure;

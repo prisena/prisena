@@ -11,9 +11,48 @@ pub struct BrowserOpenSource {
     entry: EntryWitness,
     local: Option<Arc<RootHandle>>,
     remote: Option<Arc<AccessLease>>,
+    capture: Option<super::captured_open::CaptureSeed>,
     _preparation: Reservation,
 }
 impl BrowserOpenSource {
+    pub fn is_captured_copy(&self) -> bool {
+        self.capture.is_some()
+    }
+    pub(crate) fn capture_seed(&self) -> Option<&super::captured_open::CaptureSeed> {
+        self.capture.as_ref()
+    }
+
+    pub(crate) async fn bind_capture(
+        &mut self,
+        mount: &str,
+        registry: &impl BrowserMountAccess,
+        probe: super::captured_open::OpenCopyBindingProbe,
+    ) -> Result<Arc<super::captured_open::CapturedOpenIntent>, SelectedHostError> {
+        let mut seed = self
+            .capture
+            .take()
+            .ok_or_else(|| open_error(BrowserCommandRefusal::InvalidRequest))?;
+        seed.owner = Arc::new((seed.owner.clone(), self._preparation.clone()));
+        super::captured_open::CapturedOpenIntent::bind(seed, mount, registry, probe).await
+    }
+
+    pub fn validate_copy_consent(
+        &self,
+        copy: Option<crate::host_api::BrowserSourceCopy>,
+    ) -> Result<(), BrowserCommandRefusal> {
+        crate::host_api::BrowserSourceRequest::validate_copy_consent(
+            copy,
+            if self.is_captured_copy() {
+                crate::workspace_root::RemoteRootFileOpen::captured_copy()
+            } else {
+                crate::workspace_root::RemoteRootFileOpen::Direct
+            },
+        )
+    }
+
+    pub(crate) fn root_id(&self) -> &str {
+        &self.entry.directory.root.0
+    }
     pub fn remote_intent(&self) -> Option<crate::connection_registry::AccessIntent> {
         self.remote.as_ref().map(|lease| {
             let material = lease.remote_material();
@@ -122,11 +161,15 @@ impl ApplicationBrowser {
         {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
-        // SFTP and FTPS file reads are deferred (D10/WP12): no Open path exists.
-        if state.remote_root.is_some() {
-            return Err(unavailable(BrowserErrorCode::UnsupportedPath));
-        }
-        if state.local_handle.is_none() && state.mounted_lease.is_none() {
+        let capture = if state.remote_root.is_some() {
+            if !matches!(selection, BrowserOpenSelection::CurrentNameBinding { .. }) {
+                return Err(unavailable(BrowserErrorCode::UnsupportedPath));
+            }
+            Some(super::captured_open::seed(&state, &entry, &self.runtime)?)
+        } else {
+            None
+        };
+        if capture.is_none() && state.local_handle.is_none() && state.mounted_lease.is_none() {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
         let policy = self.runtime.scheduler.policy();
@@ -152,6 +195,7 @@ impl ApplicationBrowser {
             entry,
             local: state.local_handle.clone(),
             remote: state.mounted_lease.clone(),
+            capture,
             _preparation: preparation,
         })
     }

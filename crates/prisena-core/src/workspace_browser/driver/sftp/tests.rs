@@ -1102,6 +1102,7 @@ pub(crate) struct ScriptedServer {
     log: ChannelLog,
     held: Arc<Mutex<Vec<ExitGuard>>>,
     graceful: Arc<AtomicBool>,
+    capture_file: Mutex<Option<Script>>,
 }
 
 fn observed_key(seed: u8, certificate: bool) -> ObservedHostKey {
@@ -1125,11 +1126,16 @@ impl ScriptedServer {
             log: ChannelLog::default(),
             held: Arc::default(),
             graceful: Arc::default(),
+            capture_file: Mutex::new(None),
         })
     }
 
     pub(crate) fn key(&self) -> ObservedHostKey {
         self.key.lock().unwrap().clone()
+    }
+
+    pub(crate) fn set_capture_file(&self, bytes: &[u8]) {
+        *self.capture_file.lock().unwrap() = Some(super::capture_tests::host_file_script(bytes));
     }
 
     /// The server's host key is replaced (reinstall, or an interceptor).
@@ -1163,6 +1169,15 @@ impl ScriptedServer {
                 .unwrap()
                 .push((request.kind, request.argument.clone()));
             let directories = server.directories.lock().unwrap();
+            if (matches!(
+                request.kind,
+                wire::FXP_OPEN | wire::FXP_READ | wire::FXP_FSTAT
+            ) || request.kind == wire::FXP_LSTAT && request.argument == b"/data/a.parquet"
+                || request.kind == wire::FXP_CLOSE && !handles.contains_key(&request.argument))
+                && let Some(script) = server.capture_file.lock().unwrap().as_mut()
+            {
+                return script(request, &mut Vec::new());
+            }
             match request.kind {
                 wire::FXP_OPENDIR => match directories.get(&request.argument) {
                     Some(_) => {

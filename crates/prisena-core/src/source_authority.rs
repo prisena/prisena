@@ -246,7 +246,6 @@ impl DelegatedSource {
     /// read from.
     // The Open Copy dispatch (WP12f) is its first caller; until then only
     // the tests below construct it.
-    #[allow(dead_code)]
     pub(crate) fn captured_copy(
         source_reference: String,
         delivery: CapturedCopyDelivery,
@@ -281,7 +280,6 @@ impl DelegatedSource {
     /// Opening, submitting its prepared Job). A refusal frees a twin still in
     /// its slot; a prepared Job's twin closes when the caller drops that Job.
     /// Any other source passes.
-    #[allow(dead_code)]
     pub(crate) fn captured_copy_delivery_current(&self) -> Result<(), SelectedHostError> {
         match &self.captured_copy {
             Some(hold) => hold.require_current(),

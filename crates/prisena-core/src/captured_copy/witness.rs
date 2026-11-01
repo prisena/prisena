@@ -374,6 +374,7 @@ impl CaptureWitness {
         &self.before
     }
 
+    #[cfg(test)]
     pub(crate) fn after(&self) -> &ObservedFacts {
         &self.after
     }
@@ -395,6 +396,7 @@ impl CaptureWitness {
     }
 
     /// The copy's Revision, `sha256:<hex>` (item 5).
+    #[cfg(test)]
     pub(crate) fn revision(&self) -> String {
         format!("sha256:{}", hex::encode(self.sha256))
     }
@@ -413,20 +415,24 @@ impl CaptureWitness {
     }
 
     /// The transport's own counters.
+    #[cfg(test)]
     pub(crate) fn counters(&self) -> CaptureCounters {
         self.counters
     }
 
     /// Mid-transfer revalidations the kernel saw.
+    #[cfg(test)]
     pub(crate) fn revalidations(&self) -> u64 {
         self.revalidations
     }
 
     /// Data connections the kernel admitted.
+    #[cfg(test)]
     pub(crate) fn data_connections(&self) -> u32 {
         self.data_connections
     }
 
+    #[cfg(test)]
     pub(crate) fn listing(&self) -> ListingComparison {
         self.listing
     }

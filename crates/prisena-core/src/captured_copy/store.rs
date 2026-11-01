@@ -160,12 +160,14 @@ impl CaptureStore {
     }
 
     /// Leftover copy names removed when the store was opened.
+    #[cfg(test)]
     pub(crate) fn leftovers_removed(&self) -> usize {
         self.0.cleanup.removed
     }
 
     /// Leftover copy names (or a listing) that opening the store could not
     /// remove and skipped.
+    #[cfg(test)]
     pub(crate) fn leftovers_skipped(&self) -> usize {
         self.0.cleanup.skipped
     }
@@ -509,6 +511,7 @@ pub(crate) struct SealedCopy {
 }
 
 impl SealedCopy {
+    #[cfg(test)]
     pub(crate) fn length(&self) -> u64 {
         self.length
     }

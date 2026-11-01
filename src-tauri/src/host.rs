@@ -277,6 +277,18 @@ impl SelectedHostState {
         }
     }
 
+    pub(crate) fn reconcile_open_copies(&self) {
+        let owners = self
+            .inner
+            .windows
+            .lock()
+            .map(|windows| windows.workbenches.values().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for owner in owners {
+            owner.reconcile_open_copies();
+        }
+    }
+
     pub(crate) fn install_worker_revision_fences(
         &self,
         revisions: &[String],
@@ -813,9 +825,13 @@ async fn dispatch_format_operation<R: Runtime>(
     let policy = settings.frozen_worker_job_policy().await?;
     let operation_key = request.operation_key;
     let target = request.target;
-    if workbench
-        .target_requires_vault(&target)
-        .map_err(command_error)?
+    let captured_copy = workbench
+        .is_captured_copy_target(&target)
+        .map_err(command_error)?;
+    if !captured_copy
+        && workbench
+            .target_requires_vault(&target)
+            .map_err(command_error)?
     {
         let vault = window.state::<crate::credential_vault::CredentialVaultState>();
         let wait_started = crate::plugin_performance::started();
@@ -867,6 +883,107 @@ async fn dispatch_format_operation<R: Runtime>(
             ready.connection,
         )])
         .await?;
+    if captured_copy {
+        let progress_channel = on_event.clone();
+        let sink: prisena_core::workspace_browser::application::OpenCopyEventSink =
+            Arc::new(move |event| progress_channel.send(event).is_ok());
+        let reserve_workbench = workbench.clone();
+        let reserve_operation = operation_key.clone();
+        let copy_job = tauri::async_runtime::spawn_blocking(move || {
+            reserve_workbench.reserve_open_copy(&reserve_operation, &target, sink)
+        })
+        .await
+        .map_err(|_| "formatPluginDispatchFailed".to_owned())?
+        .map_err(command_error)?;
+        if !crate::job_events::copy_submitted(&workbench, &copy_job, &on_event) {
+            workbench.abandon_open_copy(&copy_job);
+            return Err("formatPluginDispatchFailed".into());
+        }
+        let response = FormatDispatchResponse {
+            job_id: copy_job.job_id().into(),
+        };
+        let settings = settings.inner().clone();
+        let hub = state.inner.jobs.clone();
+        tauri::async_runtime::spawn(async move {
+            let checking = copy_job.clone();
+            let current =
+                tauri::async_runtime::spawn_blocking(move || checking.validate_authority()).await;
+            if !matches!(current, Ok(Ok(()))) {
+                let error = match current {
+                    Ok(Err(error)) => error,
+                    _ => SelectedHostError::new(
+                        prisena_core::SelectedHostErrorCode::WorkerFailure,
+                        "capturedCopy",
+                    ),
+                };
+                workbench.abandon_open_copy(&copy_job);
+                crate::job_events::copy_failed(&workbench, &copy_job, &on_event, &error);
+                return;
+            }
+            let unlock = tauri::async_runtime::spawn(async move {
+                window
+                    .state::<crate::credential_vault::CredentialVaultState>()
+                    .ensure_ready(&window)
+                    .await
+            });
+            let ready = tokio::select! {
+                ready = unlock => ready.unwrap_or_else(|_| Err("credentialUnavailable".into())),
+                _ = copy_job.stopped() => {
+                    let failure = copy_job.stopped_failure();
+                    workbench.abandon_open_copy(&copy_job);
+                    let error = failure.unwrap_or_else(|| SelectedHostError {
+                        code: prisena_core::SelectedHostErrorCode::OperationCancelled, subject: "capturedCopy".into(),
+                        operation_failure: Some(prisena_format_plugin_host::contract::OperationFailureV1 {
+                            code: "canceled".into(), subject: "capturedCopy".into(), diagnostic: None, detail_omitted: false,
+                        }),
+                    });
+                    crate::job_events::copy_failed(&workbench, &copy_job, &on_event, &error);
+                    return;
+                }
+            };
+            let outcome = if let Some(error) = copy_job.stopped_failure() {
+                Err(error)
+            } else {
+                match ready {
+                    Ok(true) => {
+                        workbench
+                            .run_open_copy(copy_job.clone(), operation_key, payload, policy)
+                            .await
+                    }
+                    _ => Err(SelectedHostError {
+                        code: prisena_core::SelectedHostErrorCode::InvalidAuthority,
+                        subject: "capturedCopy".into(),
+                        operation_failure: Some(
+                            prisena_format_plugin_host::contract::OperationFailureV1 {
+                                code: if matches!(ready, Ok(false)) {
+                                    "vaultCanceled"
+                                } else {
+                                    "credentialUnavailable"
+                                }
+                                .into(),
+                                subject: "capturedCopy".into(),
+                                diagnostic: None,
+                                detail_omitted: false,
+                            },
+                        ),
+                    }),
+                }
+            };
+            match outcome {
+                Ok(job_id) => hub.watch_after_copy(
+                    workbench,
+                    &FormatDispatchResponse { job_id },
+                    on_event,
+                    Arc::new(settings),
+                ),
+                Err(error) => {
+                    workbench.abandon_open_copy(&copy_job);
+                    crate::job_events::copy_failed(&workbench, &copy_job, &on_event, &error);
+                }
+            }
+        });
+        return Ok(response);
+    }
     let dispatch_workbench = Arc::clone(&workbench);
     let response = tauri::async_runtime::spawn_blocking(move || {
         let sequence = dispatch_workbench.prepare_job(&operation_key, &target, payload, policy)?;
@@ -1882,6 +1999,27 @@ async fn accept_browser_entry_source<R: Runtime>(
         .map_err(|error| {
             prisena_core::workspace_browser::application::open_refusal_code(&error).to_owned()
         })?;
+    source
+        .validate_copy_consent(request.copy)
+        .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
+    if source.is_captured_copy() {
+        let prepared = workbench
+            .prepare_browser_copy_source_qualified(
+                &selected,
+                &request.open_request_id,
+                source,
+                request.copy,
+                registry.inner(),
+                registry.captured_copy_binding_probe(),
+            )
+            .await
+            .map_err(command_error)?;
+        return guard.accept_source(|| {
+            workbench
+                .accept_browser_copy_source(prepared)
+                .map_err(command_error)
+        });
+    }
     let remote = if let Some(intent) = source.remote_intent() {
         Some(registry.bind_worker_session_source(intent).await?)
     } else {
@@ -2077,7 +2215,7 @@ fn read_session_presentation<R: Runtime>(
 /// operation that reads one member of the table source. Returns the new
 /// source reference.
 #[tauri::command]
-fn reopen_session_source<R: Runtime>(
+async fn reopen_session_source<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
@@ -2089,26 +2227,33 @@ fn reopen_session_source<R: Runtime>(
     let workbench = state.source_workbench(&window)?;
     let guard =
         crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
-    guard.accept_source(|| {
-        match request.operation_key.as_deref() {
-            Some(operation_key) => {
-                let selected = format_plugins
-                    .select_operation(operation_key, request.worker_group_id.as_deref())?;
-                workbench.reopen_session_source_qualified(
+    let selected = request
+        .operation_key
+        .as_deref()
+        .map(|operation_key| {
+            format_plugins.select_operation(operation_key, request.worker_group_id.as_deref())
+        })
+        .transpose()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        guard.accept_source(|| {
+            match selected.as_ref() {
+                Some(selected) => workbench.reopen_session_source_qualified(
                     &request.session_handle,
                     &request.open_request_id,
-                    &selected,
-                )
+                    selected,
+                ),
+                None if request.worker_group_id.is_none() => workbench.reopen_session_source(
+                    &request.session_handle,
+                    &request.open_request_id,
+                    None,
+                ),
+                None => return Err("formatPluginProviderSelectionMismatch".to_owned()),
             }
-            None if request.worker_group_id.is_none() => workbench.reopen_session_source(
-                &request.session_handle,
-                &request.open_request_id,
-                None,
-            ),
-            None => return Err("formatPluginProviderSelectionMismatch".to_owned()),
-        }
-        .map_err(command_error)
+            .map_err(command_error)
+        })
     })
+    .await
+    .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
 }
 
 pub(crate) fn command_error(error: SelectedHostError) -> String {
@@ -2416,6 +2561,9 @@ pub fn run() {
         .manage(crate::query_menu::QueryMenuState::default())
         .manage(remote_roots::BucketCursorRegistry::default())
         .setup(move |app| {
+            // The service owns startup cleanup and fails closed with a fixed
+            // capture failure if the private store or runtime is unavailable.
+            let _ = setup_host.inner.process.initialize_captured_copies();
             connection_runtime::install_application_registry(app);
             if prisena_core::workspace_browser::application::enabled() {
                 use tauri::Listener;
@@ -2449,6 +2597,8 @@ pub fn run() {
                         .clone();
                     tauri::async_runtime::spawn(async move {
                         for owner in owners {
+                            let capture_owner = owner.clone();
+                            let _ = tauri::async_runtime::spawn_blocking(move || capture_owner.reconcile_open_copies()).await;
                             let Some(root) = owner.workspace().current().ok().flatten() else {
                                 continue;
                             };

@@ -223,6 +223,7 @@ impl fmt::Debug for CaptureReport {
             .debug_struct("CaptureReport")
             .field("result", &self.result)
             .field("faults", &self.faults)
+            .field("cost", &self.cost)
             .field("quarantined", &self.quarantined)
             .finish_non_exhaustive()
     }
@@ -237,6 +238,7 @@ pub(crate) struct CaptureTask {
 impl CaptureTask {
     /// Stops the capture (ADR-0242 item 8): the caller may publish the
     /// stop's terminal Job event at once; the capture still settles.
+    #[cfg(test)]
     pub(crate) fn request_stop(&self, reason: StopReason) {
         (self.stop)(reason);
     }
@@ -321,6 +323,7 @@ impl CaptureKernel {
         &self.quota
     }
 
+    #[cfg(test)]
     pub(crate) fn store(&self) -> &CaptureStore {
         &self.store
     }

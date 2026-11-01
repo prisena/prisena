@@ -12,6 +12,7 @@
 use std::io;
 
 use crate::connection_registry::ConnectionAvailability;
+#[cfg(test)]
 use crate::connection_registry::ftps_access::FtpsAcquisitionError;
 use crate::connection_registry::sftp_access::SftpAcquisitionError;
 use crate::workspace_browser::contract::{BrowserFailure, StopReason};
@@ -370,6 +371,7 @@ impl CaptureFailure {
     }
 
     /// Maps a refused FTPS acquisition (`begin_ftps_acquisition`, `resolve`).
+    #[cfg(test)]
     pub(crate) fn from_ftps_acquisition(error: FtpsAcquisitionError) -> Self {
         let code = match error {
             FtpsAcquisitionError::ConfigurationChanged => CaptureFailureCode::ConnectionChanged,
@@ -386,11 +388,13 @@ impl CaptureFailure {
         self.code
     }
 
+    #[cfg(test)]
     pub(crate) const fn detail(&self) -> CaptureDetail {
         self.detail
     }
 
     /// Whether a stop request ended the capture.
+    #[cfg(test)]
     pub(crate) const fn is_stop(&self) -> bool {
         matches!(self.detail, CaptureDetail::Stopped(_))
     }

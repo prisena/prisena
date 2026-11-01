@@ -46,6 +46,13 @@ use super::{SftpStop, TransportLimits};
 
 const PATH: &[u8] = b"/data/a.parquet";
 const MTIME: u32 = 1_793_000_000;
+
+/// The WP12b file protocol script shared by the application Open Copy test.
+pub(crate) fn host_file_script(content: &[u8]) -> Script {
+    FileServer::new(content)
+        .with(|state| state.inodes[0].mtime = 1_700_000_001)
+        .script()
+}
 /// The capture id `test_request` uses.
 const CAPTURE: OperationId = OperationId(7);
 

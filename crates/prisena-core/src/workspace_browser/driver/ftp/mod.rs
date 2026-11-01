@@ -717,6 +717,45 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
         Ok(self.traits())
     }
 
+    /// Native file intent for Host Open Copy, with the same raw path and
+    /// command-injection checks as directory navigation. No RETR occurs here.
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        if entry.kind != super::super::wire::BrowserEntryKind::File {
+            return self.child_locator(parent, entry);
+        }
+        validate_locator(&parent.locator, &self.shared.limits)?;
+        let name = entry.key.name.bytes();
+        if entry.key.facet != super::super::wire::BrowserFacet::Name
+            || matches!(name, b"." | b"..")
+            || name
+                .iter()
+                .any(|byte| matches!(byte, 0 | b'/' | b'\r' | b'\n'))
+        {
+            return Err(crate::workspace_browser::policy::failure(
+                BrowserErrorCode::UnsupportedPath,
+            ));
+        }
+        BoundedLocator::joined(
+            &parent.locator,
+            if parent.locator.ends_with(b"/") {
+                b""
+            } else {
+                b"/"
+            },
+            name,
+            LocatorLimits {
+                raw_name_bytes: self.shared.limits.name_bytes,
+                locator_bytes: self.shared.limits.locator_bytes,
+                metadata_bytes: self.shared.limits.unique_bytes,
+                depth: self.shared.limits.locator_depth,
+            },
+        )
+    }
+
     fn new_stop_handle(&self, operation: OperationId) -> Self::Stop {
         FtpStop::new(operation)
     }

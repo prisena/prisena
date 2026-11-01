@@ -81,6 +81,7 @@ pub(crate) enum LengthExpectation {
 /// Where accepted bytes go: the private, unlinked copy file of the process's
 /// store, or (tests only) memory.
 enum Store {
+    #[cfg(test)]
     Memory,
     File(StagedFile),
 }
@@ -390,6 +391,7 @@ impl CaptureAdmission {
             ));
         }
         let backing = match self.store {
+            #[cfg(test)]
             Store::Memory => Backing::Memory(Vec::new()),
             Store::File(StagedFile {
                 file,
@@ -441,6 +443,7 @@ impl CaptureAdmission {
 }
 
 enum Backing {
+    #[cfg(test)]
     Memory(Vec<u8>),
     File(FileBacking),
 }
@@ -625,6 +628,7 @@ impl CaptureSink {
     }
 
     /// Data bytes waiting out of order.
+    #[cfg(test)]
     pub(crate) fn pending_bytes(&self) -> u64 {
         self.pending_bytes
     }
@@ -650,6 +654,7 @@ impl CaptureSink {
     }
 
     /// The first refusal, if the sink is poisoned (a dropped write included).
+    #[cfg(test)]
     pub(crate) fn failure(&self) -> Option<CaptureFailure> {
         self.failure.or_else(|| self.writing.then(abandoned))
     }
@@ -708,6 +713,7 @@ impl CaptureSink {
     }
 
     /// Writes `bytes` at the contiguous end (one in-order stream).
+    #[cfg(test)]
     pub(crate) async fn append(&mut self, bytes: &[u8]) -> Result<(), CaptureFailure> {
         let offset = self.contiguous;
         self.write_at(offset, bytes).await
@@ -770,8 +776,13 @@ impl CaptureSink {
         let max_write = usize::try_from(self.limits.max_write_bytes).unwrap_or(usize::MAX);
         let stop = self.stop.clone();
         loop {
-            let Backing::File(file) = &mut self.backing else {
-                return Ok(());
+            #[cfg(not(test))]
+            let Backing::File(file) = &mut self.backing;
+            #[cfg(test)]
+            let file = match &mut self.backing {
+                Backing::File(file) => file,
+                #[cfg(test)]
+                Backing::Memory(_) => return Ok(()),
             };
             let joined = if let Some(pending) = file.pending.as_mut() {
                 let waited = match &stop {
@@ -904,6 +915,7 @@ impl CaptureSink {
         self.hasher.update(&chunk);
         let length = chunk.len() as u64;
         match &mut self.backing {
+            #[cfg(test)]
             Backing::Memory(content) => content.extend_from_slice(&chunk),
             Backing::File(file) => {
                 if file.outbox.is_empty() {
@@ -987,6 +999,7 @@ impl CaptureSink {
         }
         let length = self.contiguous;
         let backing = match &mut self.backing {
+            #[cfg(test)]
             Backing::Memory(content) => ContentBacking::Memory(std::mem::take(content)),
             Backing::File(file) => {
                 let (Some(copy), Some(mut lease)) = (file.file.take(), file.lease.take()) else {
@@ -1027,8 +1040,12 @@ fn missed_revalidation() -> CaptureFailure {
 }
 
 enum ContentBacking {
+    #[cfg(test)]
     Memory(Vec<u8>),
-    File { copy: SealedCopy, lease: QuotaLease },
+    File {
+        copy: SealedCopy,
+        lease: QuotaLease,
+    },
 }
 
 /// The sealed copy (ADR-0242 items 5 and 6): its length, SHA-256 and length
@@ -1063,6 +1080,7 @@ impl CapturedContent {
     pub(crate) fn into_delivery(self) -> Option<(OwnedFd, QuotaLease)> {
         match self.backing {
             ContentBacking::File { copy, lease } => Some((copy.into_descriptor(), lease)),
+            #[cfg(test)]
             ContentBacking::Memory(_) => None,
         }
     }

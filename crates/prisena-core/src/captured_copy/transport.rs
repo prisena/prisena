@@ -193,6 +193,7 @@ impl CaptureAuthority {
     }
 
     /// The current cleanup deadline: `finish` sends nothing after it.
+    #[cfg(test)]
     pub(crate) fn cleanup_deadline(&self) -> Tick {
         lock(&self.state).cleanup_deadline
     }
@@ -384,6 +385,7 @@ impl CaptureAuthority {
     }
 
     /// Whether a cleanup step spent past its allowance.
+    #[cfg(test)]
     pub(crate) fn overrun(&self) -> bool {
         lock(&self.state).overrun
     }
@@ -692,6 +694,7 @@ impl CaptureSettlement {
     }
 
     /// Live resources still paid: zero once released.
+    #[cfg(test)]
     pub(crate) fn live(&self) -> LiveResources {
         match &self.resources {
             CaptureResources::Released => LiveResources::default(),

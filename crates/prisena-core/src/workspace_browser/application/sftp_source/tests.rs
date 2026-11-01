@@ -162,7 +162,7 @@ async fn fixture() -> Fixture {
                 connection_name: connection.display_name.clone(),
                 connection_revision: connection.connection_revision.clone(),
                 transport: RemoteRootTransport::SshPinnedHostKey,
-                file_open: crate::workspace_root::RemoteRootFileOpen::None,
+                file_open: crate::workspace_root::RemoteRootFileOpen::captured_copy(),
             },
             "Data".into(),
             "sftp://browse@sftp.example.com:22/data".into(),
@@ -715,7 +715,7 @@ async fn an_unreachable_server_recovers_by_budgeted_calibration_without_a_gestur
 }
 
 #[tokio::test]
-async fn sftp_open_is_refused_and_the_status_discloses_per_operation_acquisition() {
+async fn sftp_open_requires_copy_and_the_status_discloses_per_operation_acquisition() {
     let f = fixture().await;
     let (_, events) = f.gesture().await;
     f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
@@ -762,7 +762,7 @@ async fn sftp_open_is_refused_and_the_status_discloses_per_operation_acquisition
                 .clone()
         })
     };
-    let refusal = f
+    let source = f
         .browser
         .prepare_open(
             &f.browser.document(),
@@ -771,10 +771,773 @@ async fn sftp_open_is_refused_and_the_status_discloses_per_operation_acquisition
                 display_id: display,
             },
         )
+        .unwrap();
+    assert!(source.is_captured_copy());
+    assert!(source.validate_copy_consent(None).is_err());
+    assert!(
+        source
+            .validate_copy_consent(Some(crate::host_api::BrowserSourceCopy {
+                limit_bytes: crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES,
+            }))
+            .is_ok()
+    );
+    f.browser.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sftp_open_copy_delivers_the_wp12b_file_to_a_worker_and_copy_again_is_independent() {
+    use super::super::captured_open::tests as copy;
+    use crate::host::{FormatJobTarget, SessionReferenceKind};
+    use crate::host_api::FormatJobEvent;
+    let f = fixture().await;
+    let (_, events) = f.gesture().await;
+    f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
+        .await;
+    f.confirm();
+    f.registry_changed().await;
+    let (view, events) = f.gesture().await;
+    f.pump_until(&events, listed).await;
+    f.clock.0.store(60_001, Ordering::Release);
+    f.server.set_capture_file(b"copy123");
+    let document = f.browser.document();
+    let selection = {
+        let state = f.browser.state.lock().unwrap();
+        let display_id = with_engine!(
+            state.engine.as_ref().unwrap(),
+            core,
+            core.view(&document.0, &view)
+                .unwrap()
+                .0
+                .rows
+                .iter()
+                .find(|row| row.wire.name.display == "a.parquet")
+                .unwrap()
+                .wire
+                .display_id
+                .clone()
+        );
+        BrowserOpenSelection::CurrentNameBinding { view, display_id }
+    };
+    let source = f.browser.prepare_open(&document, &selection).unwrap();
+    let (_parent, service) = copy::service(&f.browser);
+    crate::host::tests::bind_copy_test_runtime(&f.workbench, f.browser.clone(), service.clone());
+    let (worker, runtime) = copy::worker(f._process.clone()).await;
+    crate::host::tests::accept_browser_copy_for_test(
+        &f.workbench,
+        source,
+        "copy-one",
+        &f.registry,
+        copy::probe(f.registry.authority.clone()),
+    )
+    .await
+    .unwrap();
+    let target = FormatJobTarget::Opening {
+        open_request_id: "copy-one".into(),
+    };
+    assert!(f.workbench.target_requires_vault(&target).unwrap());
+    let (sink, progress, no_worker_slot) = copy::sink(f.workbench.clone());
+    let locked = f.vault.locked.clone();
+    let job = f
+        .workbench
+        .reserve_open_copy(
+            "lifecycle.open",
+            &target,
+            Arc::new(move |event| {
+                locked.store(true, Ordering::SeqCst); // B-R16: material was already issued at admission.
+                sink(event)
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        crate::host::tests::copy_test_ownership(&f.workbench, &job),
+        (0, 0)
+    );
+    let connects = f.server.connects.load(Ordering::SeqCst);
+    let (first, first_result) = copy::run(f.workbench.clone(), job).await.unwrap();
+    assert_eq!(f.server.connects.load(Ordering::SeqCst), connects + 1);
+    assert!(no_worker_slot.load(Ordering::SeqCst));
+    assert!(
+        matches!(&progress.lock().unwrap()[0], FormatJobEvent::Progress { state: crate::host_api::FormatJobProgressState::CopyingSource, completed: Some(done), total: Some(total), .. } if done == "0" && total == "7")
+    );
+    assert_eq!(service.kernel.quota().usage().live_bytes, 7);
+    copy::assert_focus_key(&crate::host::tests::copy_hold_for_test(
+        &f.workbench,
+        &first.session_handle,
+    ));
+    assert!(
+        !f.workbench
+            .target_requires_vault(&FormatJobTarget::Session {
+                session_handle: first.session_handle.clone()
+            })
+            .unwrap()
+    );
+    assert_eq!(
+        f.workbench
+            .captured_sessions_for_browser_selection(&selection)
+            .unwrap(),
+        vec![first.clone()]
+    );
+    let focused = crate::host::tests::accept_browser_copy_for_test(
+        &f.workbench,
+        f.browser
+            .prepare_open(&f.browser.document(), &selection)
+            .unwrap(),
+        "copy-focus",
+        &f.registry,
+        copy::probe(f.registry.authority.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(focused, first.source_reference);
+    assert!(
+        !f.workbench
+            .is_captured_copy_target(&FormatJobTarget::Opening {
+                open_request_id: "copy-focus".into()
+            })
+            .unwrap()
+    );
+    assert_eq!(
+        f.server.connects.load(Ordering::SeqCst),
+        connects + 1,
+        "focus performs no capture or unlock"
+    );
+    // Copy Again retains the registry authority after the Explorer Root goes away.
+    f.browser.remove_root(&f.root_id);
+    f.vault.locked.store(false, Ordering::SeqCst);
+    f.server.set_capture_file(b"new-copy!");
+    let reopening = f.workbench.clone();
+    let old = first.session_handle.clone();
+    tokio::task::spawn_blocking(move || reopening.reopen_session_source(&old, "copy-two", None))
+        .await
+        .unwrap()
+        .unwrap();
+    let job = f
+        .workbench
+        .reserve_open_copy(
+            "lifecycle.open",
+            &FormatJobTarget::Opening {
+                open_request_id: "copy-two".into(),
+            },
+            Arc::new(|_| true),
+        )
+        .unwrap();
+    let (second, second_result) = copy::run(f.workbench.clone(), job).await.unwrap();
+    assert_ne!(first.session_handle, second.session_handle);
+    assert_ne!(
+        first_result["sourceRevision"],
+        second_result["sourceRevision"]
+    );
+    assert_eq!(service.kernel.quota().usage().live_bytes, 16);
+    f.workbench
+        .revoke_connection_revision(
+            &f.registry.authority.lock().unwrap().snapshot().connections[0].connection_revision,
+        )
+        .unwrap();
+    assert_eq!(
+        f.workbench
+            .session_presentation(&first.session_handle)
+            .unwrap()
+            .state,
+        crate::host::SessionPresentationState::Live
+    );
+    assert!(
+        f.workbench
+            .reopen_session_source(&first.session_handle, "copy-revoked", None)
+            .is_err()
+    );
+    f.workbench
+        .release_session_reference(&first.session_handle, SessionReferenceKind::File)
+        .unwrap();
+    f.workbench
+        .release_session_reference(&second.session_handle, SessionReferenceKind::File)
+        .unwrap();
+    copy::wait_quota(&service, 0).await;
+    copy::shutdown(f.workbench.clone(), worker, runtime).await;
+}
+
+struct CopyFixture {
+    f: Fixture,
+    _parent: tempfile::TempDir,
+    service: Arc<super::super::captured_open::OpenCopyService>,
+    worker: Arc<prisena_format_plugin_host::WorkerConnection>,
+    worker_runtime:
+        std::thread::JoinHandle<Result<(), prisena_format_worker_runtime::GrpcRuntimeError>>,
+    driver: Arc<SftpDriver<ApplicationSftpSource, ScriptedTransport>>,
+}
+
+impl CopyFixture {
+    async fn new() -> Self {
+        use super::super::captured_open::tests as copy;
+        let f = fixture().await;
+        let (_, events) = f.gesture().await;
+        f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
+            .await;
+        f.confirm();
+        f.registry_changed().await;
+        let (view, events) = f.gesture().await;
+        f.pump_until(&events, listed).await;
+        f.clock.0.store(60_001, Ordering::Release);
+        f.server.set_capture_file(b"copy123");
+        let document = f.browser.document();
+        let (selection, driver) = {
+            let state = f.browser.state.lock().unwrap();
+            let Engine::SftpScripted(core) = state.engine.as_ref().unwrap() else {
+                panic!("scripted SFTP");
+            };
+            let display_id = core
+                .view(&document.0, &view)
+                .unwrap()
+                .0
+                .rows
+                .iter()
+                .find(|row| row.wire.name.display == "a.parquet")
+                .unwrap()
+                .wire
+                .display_id
+                .clone();
+            (
+                BrowserOpenSelection::CurrentNameBinding { view, display_id },
+                core.driver().driver.clone(),
+            )
+        };
+        let source = f.browser.prepare_open(&document, &selection).unwrap();
+        let (parent, service) = copy::service(&f.browser);
+        crate::host::tests::bind_copy_test_runtime(
+            &f.workbench,
+            f.browser.clone(),
+            service.clone(),
+        );
+        let (worker, worker_runtime) = copy::worker(f._process.clone()).await;
+        crate::host::tests::accept_browser_copy_for_test(
+            &f.workbench,
+            source,
+            "copy-case",
+            &f.registry,
+            copy::probe(f.registry.authority.clone()),
+        )
+        .await
+        .unwrap();
+        Self {
+            f,
+            _parent: parent,
+            service,
+            worker,
+            worker_runtime,
+            driver,
+        }
+    }
+
+    fn job(&self) -> Arc<super::super::captured_open::OpenCopyJob> {
+        self.f
+            .workbench
+            .reserve_open_copy(
+                "lifecycle.open",
+                &crate::host::FormatJobTarget::Opening {
+                    open_request_id: "copy-case".into(),
+                },
+                Arc::new(|_| true),
+            )
+            .unwrap()
+    }
+
+    async fn close(self) {
+        super::super::captured_open::tests::shutdown(
+            self.f.workbench.clone(),
+            self.worker,
+            self.worker_runtime,
+        )
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_copy_cancellation_and_late_completion_drain_every_new_host_await() {
+    use crate::host::{PrivateFormatPayload, tests as host};
+    for after in [false, true] {
+        for action in ["cancel", "revoke", "delete", "window", "drop"] {
+            let scene = CopyFixture::new().await;
+            let permits = scene.driver.capture_available_permits();
+            let (entered, release) =
+                host::gate_copy_for_test(&scene.f.workbench, "copy-case", after);
+            let job = scene.job();
+            let workbench = scene.f.workbench.clone();
+            let running_job = job.clone();
+            let running = tokio::spawn(async move {
+                workbench
+                    .run_open_copy(
+                        running_job,
+                        "lifecycle.open".into(),
+                        PrivateFormatPayload::new(b"open".to_vec()).unwrap(),
+                        host::frozen_policy(),
+                    )
+                    .await
+            });
+            entered.await.unwrap();
+            assert_eq!(
+                scene.f.workbench.ownership_snapshot().jobs,
+                0,
+                "{action}, after={after}"
+            );
+            if after {
+                assert_eq!(scene.service.kernel.quota().usage().live_bytes, 7);
+            }
+            match action {
+                "cancel" => {
+                    scene.f.workbench.cancel_job(job.job_id()).unwrap();
+                }
+                "revoke" => {
+                    let revision = scene
+                        .f
+                        .registry
+                        .authority
+                        .lock()
+                        .unwrap()
+                        .snapshot()
+                        .connections[0]
+                        .connection_revision
+                        .clone();
+                    scene
+                        .f
+                        .workbench
+                        .revoke_connection_revision(&revision)
+                        .unwrap();
+                }
+                "delete" => {
+                    let mut authority = scene.f.registry.authority.lock().unwrap();
+                    let snapshot = authority.snapshot();
+                    authority
+                        .apply(ConnectionChangeIntent::DeleteConnection {
+                            expected_document_revision: snapshot.document_revision,
+                            connection_id: scene.f.connection_id.clone(),
+                            expected_connection_revision: snapshot.connections[0]
+                                .connection_revision
+                                .clone(),
+                        })
+                        .unwrap();
+                    drop(authority);
+                    scene.f.workbench.reconcile_open_copies();
+                }
+                "window" => scene.f.workbench.fence(),
+                "drop" => {
+                    running.abort();
+                }
+                _ => unreachable!(),
+            }
+            if action == "drop" {
+                let _ = running.await;
+                release.send(()).unwrap();
+                let service = scene.service.clone();
+                tokio::task::spawn_blocking(move || service.wait_owner(Some("sftp-window")))
+                    .await
+                    .unwrap();
+            } else {
+                release.send(()).unwrap();
+                let error = running.await.unwrap().unwrap_err();
+                assert_eq!(
+                    error.operation_failure.unwrap().code,
+                    if matches!(action, "revoke" | "delete") {
+                        "revoked"
+                    } else {
+                        "canceled"
+                    },
+                    "{action}, after={after}"
+                );
+            }
+            drop(job);
+            assert_eq!(
+                scene.service.kernel.quota().usage(),
+                crate::captured_copy::QuotaUsage::default()
+            );
+            assert!(scene.driver.capture_available_permits() >= permits);
+            assert_eq!(scene.f.workbench.ownership_snapshot().jobs, 0);
+            assert_eq!(scene.f.workbench.ownership_snapshot().sessions, 0);
+            scene.close().await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_copy_refuses_changed_revision_trust_and_worker_epoch_after_transfer() {
+    use crate::host::{PrivateFormatPayload, tests as host};
+    for action in ["edit", "trust", "epoch"] {
+        let scene = CopyFixture::new().await;
+        let (entered, release) = host::gate_copy_for_test(&scene.f.workbench, "copy-case", true);
+        let job = scene.job();
+        let workbench = scene.f.workbench.clone();
+        let running_job = job.clone();
+        let running = tokio::spawn(async move {
+            workbench
+                .run_open_copy(
+                    running_job,
+                    "lifecycle.open".into(),
+                    PrivateFormatPayload::new(b"open".to_vec()).unwrap(),
+                    host::frozen_policy(),
+                )
+                .await
+        });
+        entered.await.unwrap();
+        assert_eq!(
+            scene.service.kernel.quota().usage().live_bytes,
+            7,
+            "all bytes transferred before {action}"
+        );
+        match action {
+            "edit" => {
+                let registry = scene.f.registry.authority.clone();
+                tokio::task::spawn_blocking(move || {
+                    use crate::connection_registry::{
+                        NativeSftpCredential, NativeStaticCredentialPresenter,
+                        NativeStaticCredentialPromptOutcome,
+                    };
+                    let mut authority = registry.lock().unwrap();
+                    let snapshot = authority.snapshot();
+                    let credential = NativeSftpCredential::password(zeroize::Zeroizing::new(
+                        "next-fixture-password".into(),
+                    ))
+                    .unwrap();
+                    tokio::runtime::Handle::current()
+                        .block_on(
+                            authority.apply_with_native_static_handoff(
+                                ConnectionChangeIntent::ReplaceSftpConnectionAccess {
+                                    expected_document_revision: snapshot.document_revision,
+                                    connection_id: snapshot.connections[0].connection_id.clone(),
+                                    expected_connection_revision: snapshot.connections[0]
+                                        .connection_revision
+                                        .clone(),
+                                    config: crate::sftp_settings::SftpConnectionSettingsV1::new(
+                                        "moved.example.com",
+                                        22,
+                                        "browse",
+                                        SftpAuthenticationMethodV1::Password,
+                                    )
+                                    .unwrap(),
+                                },
+                                NativeStaticCredentialPresenter::new(move || async move {
+                                    Ok(NativeStaticCredentialPromptOutcome::SubmittedSftp(
+                                        credential,
+                                    ))
+                                }),
+                            ),
+                        )
+                        .unwrap();
+                })
+                .await
+                .unwrap();
+            }
+            "trust" => {
+                scene.f.server.rotate(9);
+                let (_, events) = scene.f.gesture().await;
+                scene
+                    .f
+                    .pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
+                    .await;
+                scene.f.confirm();
+                scene.f.registry_changed().await;
+                assert_eq!(
+                    scene
+                        .f
+                        .registry
+                        .authority
+                        .lock()
+                        .unwrap()
+                        .snapshot()
+                        .connections[0]
+                        .host_key_trust
+                        .as_ref()
+                        .unwrap()
+                        .trust_epoch(),
+                    2
+                );
+            }
+            "epoch" => scene.worker.abort(),
+            _ => unreachable!(),
+        }
+        assert!(
+            job.stopped_failure().is_none(),
+            "edits do not stop issued captures"
+        );
+        release.send(()).unwrap();
+        let error = running.await.unwrap().unwrap_err();
+        if action != "epoch" {
+            assert_eq!(error.operation_failure.unwrap().code, "connectionChanged");
+        }
+        drop(job);
+        assert_eq!(scene.service.kernel.quota().usage().live_bytes, 0);
+        assert_eq!(scene.f.workbench.ownership_snapshot().sessions, 0);
+        scene.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_copy_shutdown_waits_for_settlement_and_progress_is_throttled() {
+    use crate::captured_copy::{CaptureProgress, CaptureProgressReport};
+    use crate::host::{PrivateFormatPayload, tests as host};
+    let scene = CopyFixture::new().await;
+    let (entered, release) = host::gate_copy_for_test(&scene.f.workbench, "copy-case", true);
+    let (sink, events, _) = super::super::captured_open::tests::sink(scene.f.workbench.clone());
+    let job = scene
+        .f
+        .workbench
+        .reserve_open_copy(
+            "lifecycle.open",
+            &crate::host::FormatJobTarget::Opening {
+                open_request_id: "copy-case".into(),
+            },
+            sink,
+        )
+        .unwrap();
+    for copied in 0..20 {
+        job.report(CaptureProgressReport {
+            copied,
+            total: Some(20),
+        });
+    }
+    assert_eq!(events.lock().unwrap().len(), 1);
+    tokio::time::sleep(crate::workspace_browser::policy::captured_copy::PROGRESS_INTERVAL).await;
+    job.report(CaptureProgressReport {
+        copied: 20,
+        total: Some(20),
+    });
+    assert_eq!(events.lock().unwrap().len(), 2);
+    let workbench = scene.f.workbench.clone();
+    let running_job = job.clone();
+    let running = tokio::spawn(async move {
+        workbench
+            .run_open_copy(
+                running_job,
+                "lifecycle.open".into(),
+                PrivateFormatPayload::new(b"open".to_vec()).unwrap(),
+                host::frozen_policy(),
+            )
+            .await
+    });
+    entered.await.unwrap();
+    let closing = scene.f.workbench.clone();
+    let mut shutdown = tokio::task::spawn_blocking(move || closing.shutdown());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut shutdown)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        scene.service.kernel.quota().usage().live_bytes,
+        7,
+        "a pending completion stays paid"
+    );
+    release.send(()).unwrap();
+    assert_eq!(
+        running
+            .await
+            .unwrap()
+            .unwrap_err()
+            .operation_failure
+            .unwrap()
+            .code,
+        "canceled"
+    );
+    shutdown.await.unwrap().unwrap();
+    assert_eq!(scene.service.kernel.quota().usage().live_bytes, 0);
+    scene.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_copy_uses_the_last_foreground_attempt_and_reports_an_exhausted_budget() {
+    use super::super::captured_open::tests as copy;
+    use crate::host::{FormatJobTarget, PrivateFormatPayload, SessionReferenceKind, tests as host};
+    let scene = CopyFixture::new().await;
+    let account = host::copy_account_for_test(&scene.f.workbench, "copy-case");
+    let scheduler = &scene.f.browser.runtime.scheduler;
+    let now = scene.f.clock.now();
+    for _ in 0..3 {
+        scheduler
+            .admit_sftp_login(&account, BrowserInterest::ForegroundDirect, now)
+            .unwrap();
+    }
+    assert!(
+        scheduler
+            .admit_sftp_login(&account, BrowserInterest::BackgroundCalibration, now)
+            .is_err()
+    );
+    let (attachment, _) = copy::run(scene.f.workbench.clone(), scene.job())
+        .await
+        .unwrap();
+    assert!(scheduler.fresh_connection_attempts_exhausted(&account, now));
+    let reopening = scene.f.workbench.clone();
+    let session = attachment.session_handle.clone();
+    tokio::task::spawn_blocking(move || {
+        reopening.reopen_session_source(&session, "copy-budget", None)
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    let job = scene
+        .f
+        .workbench
+        .reserve_open_copy(
+            "lifecycle.open",
+            &FormatJobTarget::Opening {
+                open_request_id: "copy-budget".into(),
+            },
+            Arc::new(|_| true),
+        )
+        .unwrap();
+    let connects = scene.f.server.connects.load(Ordering::SeqCst);
+    let error = scene
+        .f
+        .workbench
+        .run_open_copy(
+            job,
+            "lifecycle.open".into(),
+            PrivateFormatPayload::new(b"open".to_vec()).unwrap(),
+            host::frozen_policy(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.operation_failure.unwrap().code,
+        "connectionAttemptLimit"
+    );
+    assert_eq!(scene.f.server.connects.load(Ordering::SeqCst), connects);
+    assert_eq!(scene.service.kernel.quota().usage().live_bytes, 7);
+    scene
+        .f
+        .workbench
+        .release_session_reference(&attachment.session_handle, SessionReferenceKind::File)
+        .unwrap();
+    copy::wait_quota(&scene.service, 0).await;
+    scene.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_copy_without_a_source_release_ack_keeps_quota_until_epoch_end() {
+    use super::super::captured_open::tests as copy;
+    let scene = CopyFixture::new().await;
+    let (attachment, _) = copy::run(scene.f.workbench.clone(), scene.job())
+        .await
+        .unwrap();
+    let release = crate::host::tests::refuse_copy_release_until_epoch_for_test(
+        &scene.f.workbench,
+        &attachment.session_handle,
+    );
+    tokio::time::sleep(crate::workspace_browser::policy::captured_copy::PROGRESS_INTERVAL).await;
+    assert_eq!(scene.service.kernel.quota().usage().live_bytes, 7);
+    scene.worker.abort();
+    copy::wait_quota(&scene.service, 0).await;
+    tokio::task::spawn_blocking(move || release.join().unwrap())
+        .await
+        .unwrap();
+    scene.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_copy_worker_failure_returns_quota_only_after_releasing_the_open_owner() {
+    use super::super::captured_open::tests as copy;
+    use crate::host::{PrivateFormatPayload, tests as host};
+    use prisena_format_plugin_contract::grpc_wire::JobState;
+    let scene = CopyFixture::new().await;
+    let id = scene
+        .f
+        .workbench
+        .run_open_copy(
+            scene.job(),
+            "lifecycle.open".into(),
+            PrivateFormatPayload::new(b"fail-copy".to_vec()).unwrap(),
+            host::frozen_policy(),
+        )
+        .await
+        .unwrap();
+    let workbench = scene.f.workbench.clone();
+    tokio::task::spawn_blocking(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let snapshot = workbench.poll_job(&id).unwrap().unwrap();
+            if snapshot.state == JobState::Failed as i32 {
+                assert_eq!(
+                    snapshot.failure.unwrap().code.as_deref(),
+                    Some("parquetCaptureFailed")
+                );
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let binding = workbench.job_worker(&id).unwrap();
+        assert_eq!(workbench.forget_settled_jobs(&binding).unwrap(), 1);
+    })
+    .await
+    .unwrap();
+    copy::wait_quota(&scene.service, 0).await;
+    assert_eq!(scene.f.workbench.ownership_snapshot().sessions, 0);
+    scene.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_copy_release_ack_waits_until_host_delivery_has_finished() {
+    use super::super::captured_open::tests as copy;
+    let scene = CopyFixture::new().await;
+    let (attachment, _) = copy::run(scene.f.workbench.clone(), scene.job())
+        .await
+        .unwrap();
+    let held =
+        crate::host::tests::copy_hold_for_test(&scene.f.workbench, &attachment.session_handle);
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let staging = tokio::task::spawn_blocking(move || {
+        let _delivery = held.delivery_lock();
+        entered_tx.send(()).unwrap();
+        release_rx.recv().unwrap();
+    });
+    entered_rx.await.unwrap();
+    scene
+        .f
+        .workbench
+        .release_session_reference(
+            &attachment.session_handle,
+            crate::host::SessionReferenceKind::File,
+        )
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(scene.service.kernel.quota().usage().live_bytes, 7);
+    release_tx.send(()).unwrap();
+    staging.await.unwrap();
+    copy::wait_quota(&scene.service, 0).await;
+    scene.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_copy_revalidates_stale_authority_before_reserving_or_unlocking() {
+    let scene = CopyFixture::new().await;
+    let before = scene.f.server.connects.load(Ordering::SeqCst);
+    {
+        let mut authority = scene.f.registry.authority.lock().unwrap();
+        let snapshot = authority.snapshot();
+        authority
+            .apply(ConnectionChangeIntent::DeleteConnection {
+                expected_document_revision: snapshot.document_revision,
+                connection_id: scene.f.connection_id.clone(),
+                expected_connection_revision: snapshot.connections[0].connection_revision.clone(),
+            })
+            .unwrap();
+    }
+    let error = scene
+        .f
+        .workbench
+        .reserve_open_copy(
+            "lifecycle.open",
+            &crate::host::FormatJobTarget::Opening {
+                open_request_id: "copy-case".into(),
+            },
+            Arc::new(|_| true),
+        )
         .err()
         .unwrap();
-    assert_eq!(open_refusal_code(&refusal), "storageBrowserOpenUnavailable");
-    f.browser.close();
+    assert_eq!(error.operation_failure.unwrap().code, "revoked");
+    assert_eq!(
+        scene.service.kernel.quota().usage(),
+        crate::captured_copy::QuotaUsage::default()
+    );
+    assert_eq!(scene.f.server.connects.load(Ordering::SeqCst), before);
+    scene.close().await;
 }
 
 async fn check_source(f: &Fixture) -> ApplicationSftpSource {

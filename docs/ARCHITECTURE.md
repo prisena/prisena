@@ -1734,21 +1734,22 @@ source gates. No HDFS credential or RPC policy is changed here.
   and current Binding with the existing SessionSourceAuthority path.
   SameObservedObject refuses S3's unobservable cross-operation identity.
   BrowserSourceRequest/BrowserOpenTarget carry safe selections, projections
-  and Root references; Rust generates their schemas and TS. WP12f0 adds
-  optional `BrowserSourceRequest.copy: { limitBytes }` consent, which
-  `validate()` currently refuses for every Root as InvalidRequest (the
-  command returns `storageBrowserInvalidRequest`) before source preparation.
+  and Root references; Rust generates their schemas and TS. The optional
+  `BrowserSourceRequest.copy: { limitBytes }` consent is required for an
+  SFTP/FTPS file and must equal its current Root profile. A missing or
+  mismatched consent, or any consent on Local/S3, is InvalidRequest (the
+  command returns `storageBrowserInvalidRequest`) before source acceptance.
   `RemoteRootFacts.fileOpen` advertises `direct`, `copy` with `limitBytes`,
-  or `none`: S3 currently reports `direct`, SFTP/FTPS report `none`, Local
+  or `none`: S3 reports `direct`, SFTP/FTPS report `copy`, Local
   has no remote facts, and HDFS mounting remains unavailable. Both copy
   limits reuse the capture policy's 512 MiB D8 cap (已按 owner 授权委托采纳
   （2026-10-31），WP-P 测量可修正). The Job wire admits `copyingSource` for
-  the future Host pre-submission stage only; Worker state forwarding cannot
+  the Host pre-submission stage only; Worker state forwarding cannot
   emit it. `OpenCopyFailureCode` exports the closed `capturedCopy` failure
   subset from `CaptureFailureCode::ALL`, plus orchestration's `vaultCanceled`;
   the extensible Job failure `code` keeps the existing operation failure
-  bound of printable ASCII and 96 bytes. No capture or dispatch is connected
-  by f0. The Open adapter reads the Root-summary API separately for presentation.
+  bound of printable ASCII and 96 bytes. The Open adapter reads the
+  Root-summary API separately for presentation; WP12g owns the Copy UI.
 - `application/s3_source.rs` defers HTTP-client construction and rebind-time
   acquisition to the Driver's paid prepare. Every S3 prepare also compares the
   current native registry binding/scope, so a delayed registry event cannot
@@ -2907,9 +2908,92 @@ tokio-rustls and rustls (ring) identities, with no FTP library.
 qualifies one read profile for SFTP and FTPS files. The Host captures one
 regular file into a local copy bounded by its Session, and the Worker reads
 only that copy, through its local descriptor path. WP12a puts the
-protocol-neutral kernel in `prisena-core/src/captured_copy/`. Nothing calls it
-outside tests yet: WP12b and WP12c implement the transports, and WP12f wires
-the kernel into Open. Native acceptance is pending.
+protocol-neutral kernel in `prisena-core/src/captured_copy/`. WP12f connects
+the WP12b/WP12c transports through the native Host Open Job. Its in-process
+SFTP/FTPS tests exercise capture through Worker `captured_copy` admission.
+Parquet declaration/presentation, the WP12g UI and native acceptance remain
+separate integration gates; this is not a new native acceptance.
+
+#### Host Open Copy orchestration (WP12f)
+
+`application/captured_open.rs` owns the process capture service and retained
+capture intentions. The native Host opens the private store at startup (with
+its existing leftover cleanup), and creates the policy's two-thread capture
+runtime and quota. An accepted file keeps its original Connection, Mount,
+Binding, trust epoch, raw relative locator and original metadata payment.
+`CurrentNameBinding` is the only accepted intention; directories,
+`SameObservedObject`, an unconfirmed pin and pending trust review refuse
+before an unlock sheet or any body read. Local and S3 retain direct Open.
+The Drivers opt files into the existing bounded `entry_locator` method;
+directory navigation and the frozen Namespace contract are unchanged.
+
+The dispatch sequence is:
+
+1. Make the chosen Worker epoch ready, without submitting a Worker Job.
+   Revalidate the retained authority and reserve Host capture concurrency.
+2. Mint one Host Job id and publish `submitted`. Check the native registry
+   before showing the explicit vault unlock sheet. Canceling that sheet
+   fails with `vaultCanceled`; Job cancellation produces `canceled`.
+3. Acquire an operation permit from the original browsing Driver's pool and
+   start the kernel on its capture runtime. FTPS consumes that exact permit
+   in its capture constructor. SFTP's composition adapter keeps it through
+   cleanup and quarantine until the underlying work actually exits. Permit
+   queueing consumes the capture wall, not a fresh wall per stage.
+4. The kernel acquires material once, debits one foreground connection
+   attempt, checks observations, and reserves quota and disk space before
+   accepting data. Host progress forwards exact decimal byte counts at the
+   existing 250 ms policy interval (`copyingSource`, at most four per second).
+5. After settlement, recheck cancellation, owner liveness, quota, the
+   original Binding/trust and the chosen Worker epoch. Inside `captured_copy`,
+   `content.into_delivery()` and `CapturedCopyDelivery::seal` pair the
+   descriptor with its own witness. The lease stays with a Host Session
+   record; `DelegatedSource::captured_copy` consumes the sealed delivery.
+   Its fence is checked again during grant preparation and before Submit.
+6. Prepare and submit the Worker Open using the same Host Job id, then hand
+   its Channel to the existing Job hub without a second `submitted`.
+   The Worker's Open deadline starts here, independently of the capture wall.
+
+No Worker Job slot is occupied during copying. The process owns the running
+future: dropping the invocation requests stop and retains settlement. Job
+cancel, Window close, explicit revocation/deletion, deadline and application
+exit stop the capture; late results cannot publish. Shutdown stops captures
+and waits for their settlement before dropping the kernel. Registry reads
+and descriptor preparation occur outside Workbench locks. Connection edits
+and trust epoch changes allow issued captures to finish but refuse delivery
+as `connectionChanged`. Vault lock changes later acquisition only.
+
+Published copies have no remote credential authority. Their Preview/Query
+does not require the vault, and lock, Connection edit or deletion does not
+revoke their bytes. Copy Again uses the Session's retained intention under
+a new capture id and source reference; it checks current authority and
+cannot reuse the old descriptor. It remains independent of Browser Root/view
+lifetime, while each acquisition still checks the original registry Binding.
+
+Focus matching uses Connection, Mount, raw relative path and the capture's
+pre-observation size/mtime (including precision). A matching live File Session
+causes `accept_browser_entry_source` to return its existing opaque
+`source_reference`, without installing another Opening or making a connection.
+WP12g must correlate that reference with its File Tab and focus it rather
+than dispatch an Open. A mismatch installs a fresh capture intention. Explicit
+Copy Again always captures anew. This key provides observational matching,
+not object identity or detection of same-size rewrites with unchanged mtime.
+
+Quota is explicitly released only after Worker source/owner-release
+acknowledgement or loss of its epoch. A forgotten failed/unclaimed Worker
+Open also requests owner release. A missing acknowledgement keeps the lease
+paid even after Host Session references disappear. Release waits for Host
+descriptor preparation/Submit to finish, so an earlier `NotFound` cannot
+forgive a later Submit or a descriptor still staged in Host. One process monitor checks
+epoch liveness without an RPC, at the existing progress interval; blocking
+Worker handles are reclaimed off async threads. Actual disk blocks still
+follow the last descriptor close. Capture failures use only the fixed
+`OpenCopyFailureCode` and `capturedCopy` subject, without diagnostic detail.
+
+The capture cap, byte quota, free-space floor, concurrency, runtime sizes and
+intervals reuse WP12a's D8 values: 已按 owner 授权委托采纳（2026-10-31），
+WP-P 测量可修正. No new numeric policy bound is introduced by WP12f.
+
+#### Capture kernel and transports
 
 - **Seam (WP12a0).**
   - `CaptureRequest` freezes the retained capture authority: Connection,

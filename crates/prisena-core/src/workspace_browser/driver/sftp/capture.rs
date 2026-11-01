@@ -40,10 +40,6 @@
 //! connection reads nothing past the outstanding replies' input credit plus
 //! a control allowance.
 
-// WP12b lands before its first non-test caller (WP12f, the Host Open Copy
-// orchestration, removes this allowance); test builds still report dead code.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -78,6 +74,65 @@ use super::transport::{
 use super::trust::{HostKeyDecision, ObservedHostKey};
 use super::wire::{self, Attrs, ProtocolLimits, ServerLimits};
 use super::{SftpStop, instant_at};
+
+impl<S: SftpCaptureSource, T: SftpTransport> SftpCaptureSource for Arc<super::DriverShared<S, T>> {
+    async fn acquire(
+        &self,
+        binding: &BindingRevision,
+    ) -> Result<SftpMaterial, SftpAcquisitionError> {
+        SftpCaptureSource::acquire(&self.source, binding).await
+    }
+
+    fn report_host_key(
+        &self,
+        binding: &BindingRevision,
+        observed: &ObservedHostKey,
+        decision: HostKeyDecision,
+    ) {
+        SftpCaptureSource::report_host_key(&self.source, binding, observed, decision);
+    }
+}
+
+impl<S: Send + Sync + 'static, T: SftpTransport> SftpTransport for Arc<super::DriverShared<S, T>> {
+    type Connection = T::Connection;
+
+    async fn connect(
+        &self,
+        request: ConnectRequest<'_>,
+    ) -> Result<Self::Connection, super::transport::ConnectFailure> {
+        self.transport.connect(request).await
+    }
+}
+
+impl<S: super::SftpBindingSource + SftpCaptureSource, T: SftpTransport> super::SftpDriver<S, T> {
+    #[cfg(test)]
+    pub(crate) fn capture_available_permits(&self) -> usize {
+        self.connections.available_permits()
+    }
+
+    /// Reuses the installed Driver and its original Binding pool; it creates
+    /// a separate connection, without cloning or exposing any credential.
+    pub(crate) fn capture_transport(
+        &self,
+        config: SftpCaptureConfig,
+    ) -> Result<impl CaptureTransport, CaptureFailure> {
+        SftpCaptureTransport::new(config, self.shared.clone(), self.shared.clone())
+    }
+
+    pub(crate) async fn capture_permit(
+        &self,
+        stop: &SftpStop,
+        deadline: super::Tick,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, CaptureFailure> {
+        tokio::select! {
+            _ = stop.stopped() => Err(CaptureFailure::stopped(stop.reason().unwrap_or(StopReason::Cancelled))),
+            permit = timeout_at(instant_at(&*self.shared.clock, deadline), self.connections.clone().acquire_owned()) => {
+                permit.map_err(|_| CaptureFailure::stopped(StopReason::Deadline))?
+                    .map_err(|_| protocol("sftp.permit"))
+            }
+        }
+    }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex

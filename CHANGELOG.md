@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Connect Host Open Copy orchestration (WP12f, ADR-0242): SFTP/FTPS files
+  advertise bounded copy consent, run as a cancellable Host pre-submission
+  Job, and deliver one sealed read-only descriptor after authority/epoch
+  checks. Copying uses no Worker Job slot; Driver permits and quota follow
+  actual settlement and Worker release acknowledgement. Retained authority
+  supports Copy Again, and observed size/mtime supports native focus matching.
+  Parquet/UI integration and native acceptance remain separate gates.
+
 - Avoid rebuilding recognition slots during ordinary Storage Browser
   publication (PS-C second review): prepare the resident-slot/pin cache only
   for actual recognition, with no resident hashing when no recognizer is

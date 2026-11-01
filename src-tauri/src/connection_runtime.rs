@@ -188,6 +188,54 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
 }
 
 impl ApplicationRegistryState {
+    /// Synchronous delivery fence, called only from a blocking Host thread.
+    /// Locking the vault changes availability, not this issued authority.
+    pub(crate) fn captured_copy_binding_probe(
+        &self,
+    ) -> prisena_core::workspace_browser::application::OpenCopyBindingProbe {
+        let registry = self.clone();
+        Arc::new(move |retained_mount, retained_connection| {
+            use prisena_core::workspace_browser::application::OpenCopyAuthorityStatus as Status;
+            let runtime = registry.runtime.blocking_lock();
+            let Ok(authority) = ready_authority_ref(&runtime) else {
+                return Status::Changed;
+            };
+            let snapshot = authority.snapshot();
+            let Some(connection) = snapshot
+                .connections
+                .iter()
+                .find(|connection| connection.connection_id == retained_connection.connection_id)
+            else {
+                return Status::Revoked;
+            };
+            if connection.availability
+                == prisena_core::connection_registry::ConnectionAvailability::Revoked
+            {
+                return Status::Revoked;
+            }
+            if connection.host_key_observation.is_some()
+                || connection.certificate_observation.is_some()
+            {
+                return Status::Changed;
+            }
+            let current = snapshot.mounted_roots.iter().any(|mount| {
+                mount.mount_id == retained_mount.mount_id
+                    && mount.connection_id == retained_mount.connection_id
+                    && mount.root == retained_mount.root
+            }) && connection.connection_revision
+                == retained_connection.connection_revision
+                && connection.credential_binding_id == retained_connection.credential_binding_id
+                && connection.access == retained_connection.access
+                && connection.host_key_trust == retained_connection.host_key_trust
+                && connection.certificate_trust == retained_connection.certificate_trust;
+            if current {
+                Status::Current
+            } else {
+                Status::Changed
+            }
+        })
+    }
+
     /// Refuse an SFTP target unless the opt-in Storage Browser runs (WP10b).
     pub(crate) async fn refuse_sftp_without_browser(
         &self,
@@ -960,6 +1008,10 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
     let revision_fences = authority.take_worker_revision_fences();
     drop(runtime);
     let fence_result = host.install_worker_revision_fences(&revision_fences);
+    let capture_host = host.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || capture_host.reconcile_open_copies())
+        .await
+        .map_err(|_| "connectionRegistryUnavailable".to_owned())?;
     let outcome = outcome.map_err(safe_registry_mutation_error)?;
     fence_result?;
     if let ConnectionMutationOutcome::Applied(receipt) = &outcome

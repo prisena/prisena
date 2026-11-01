@@ -173,7 +173,7 @@ async fn fixture_with(script: Script) -> Fixture {
                 connection_name: connection.display_name.clone(),
                 connection_revision: connection.connection_revision.clone(),
                 transport: RemoteRootTransport::FtpsPinnedCertificate,
-                file_open: crate::workspace_root::RemoteRootFileOpen::None,
+                file_open: crate::workspace_root::RemoteRootFileOpen::captured_copy(),
             },
             "Data".into(),
             "ftps://spike@127.0.0.1/data".into(),
@@ -821,7 +821,7 @@ async fn a_legal_end_is_server_reported_and_a_truncation_notice_is_known_truncat
 }
 
 #[tokio::test]
-async fn ftps_open_is_refused_and_the_status_discloses_per_operation_acquisition() {
+async fn ftps_open_requires_copy_and_the_status_discloses_per_operation_acquisition() {
     let f = fixture().await;
     let (view, events) = f.trusted().await;
     let status = events
@@ -865,7 +865,7 @@ async fn ftps_open_is_refused_and_the_status_discloses_per_operation_acquisition
                 .clone()
         })
     };
-    let refusal = f
+    let source = f
         .browser
         .prepare_open(
             &f.browser.document(),
@@ -874,10 +874,91 @@ async fn ftps_open_is_refused_and_the_status_discloses_per_operation_acquisition
                 display_id: display,
             },
         )
-        .err()
         .unwrap();
-    assert_eq!(open_refusal_code(&refusal), "storageBrowserOpenUnavailable");
+    assert!(source.is_captured_copy());
+    assert!(source.validate_copy_consent(None).is_err());
     f.browser.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ftps_open_copy_delivers_a_retr_body_to_a_worker_using_the_browser_permit_pool() {
+    use super::super::captured_open::tests as copy;
+    use crate::host::{FormatJobTarget, SessionReferenceKind};
+    let f = fixture().await;
+    let (view, _) = f.trusted().await;
+    f.clock.0.store(60_001, Ordering::Release);
+    f.server.update(|script| {
+        script.mlst_reply =
+            b"250-File\r\n type=file;size=3;modify=20261029101112; /data/a.txt\r\n250 End\r\n"
+                .to_vec();
+    });
+    let document = f.browser.document();
+    let selection = {
+        let state = f.browser.state.lock().unwrap();
+        let display_id = with_engine!(
+            state.engine.as_ref().unwrap(),
+            core,
+            core.view(&document.0, &view)
+                .unwrap()
+                .0
+                .rows
+                .iter()
+                .find(|row| row.wire.name.display == "a.txt")
+                .unwrap()
+                .wire
+                .display_id
+                .clone()
+        );
+        BrowserOpenSelection::CurrentNameBinding { view, display_id }
+    };
+    let source = f.browser.prepare_open(&document, &selection).unwrap();
+    let (_parent, service) = copy::service(&f.browser);
+    crate::host::tests::bind_copy_test_runtime(&f.workbench, f.browser.clone(), service.clone());
+    let (worker, runtime) = copy::worker(f._process.clone()).await;
+    crate::host::tests::accept_browser_copy_for_test(
+        &f.workbench,
+        source,
+        "ftps-copy",
+        &f.registry,
+        copy::probe(f.registry.authority.clone()),
+    )
+    .await
+    .unwrap();
+    let target = FormatJobTarget::Opening {
+        open_request_id: "ftps-copy".into(),
+    };
+    let (sink, progress, no_worker_slot) = copy::sink(f.workbench.clone());
+    let job = f
+        .workbench
+        .reserve_open_copy("lifecycle.open", &target, sink)
+        .unwrap();
+    assert_eq!(
+        crate::host::tests::copy_test_ownership(&f.workbench, &job),
+        (0, 0)
+    );
+    let commands = f.server.commands().len();
+    let (attachment, _) = copy::run(f.workbench.clone(), job).await.unwrap();
+    assert!(no_worker_slot.load(Ordering::SeqCst));
+    assert!(!progress.lock().unwrap().is_empty());
+    assert_eq!(
+        f.server.commands()[commands..]
+            .iter()
+            .filter(|command| command.starts_with("RETR "))
+            .count(),
+        1
+    );
+    assert!(
+        !f.server.commands()[commands..]
+            .iter()
+            .any(|command| command.starts_with("REST "))
+    );
+    assert_eq!(service.kernel.quota().usage().live_bytes, 3);
+    f.workbench
+        .release_session_reference(&attachment.session_handle, SessionReferenceKind::File)
+        .unwrap();
+    copy::wait_quota(&service, 0).await;
+    copy::shutdown(f.workbench.clone(), worker, runtime).await;
+    assert!(f.server.wait_idle().await);
 }
 
 async fn check(f: &Fixture, runtime: &Runtime) -> FtpsMountedRootCheckOutcome {
