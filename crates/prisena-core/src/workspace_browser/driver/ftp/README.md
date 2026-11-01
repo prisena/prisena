@@ -81,3 +81,11 @@ orchestration tests are documented in
 The change-fixture progress callback only notifies a worker; Docker runs
 on a blocking worker, which is joined. A test-only gate after all writes
 and completion waits for that mutation before the real final MLST/SIZE.
+
+Cancellation cleanup has a synchronized path (ABOR, NOOP sentinel, QUIT)
+and a retirement path when the control stream fails or cleanup admission
+is refused (ADR-0236 item 7). Both release the connection and retain the
+canceled failure; neither publishes a copy. The capture harness checks
+those semantics and bounded spending, rather than requiring three calls.
+Its test-only trace records codes, sanitized errors, traffic counts and
+retirement so a peer closure can be distinguished from a reply-order bug.

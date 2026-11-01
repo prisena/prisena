@@ -452,6 +452,10 @@ pub(crate) struct AbortFacts {
     /// Codes read after NOOP; the last is 200 when in step (at most four).
     pub sentinel_replies: Vec<u16>,
     pub synced: bool,
+    /// Sanitized transport failures, distinguishing a closed control
+    /// connection from a reply-order difference. Never server reply text.
+    pub abort_failure: Option<FtpError>,
+    pub sentinel_failure: Option<FtpError>,
 }
 
 const SETTLEMENT_REPLIES: usize = 4;
@@ -473,7 +477,8 @@ pub(crate) async fn send_abort(
     }
     control.set_read_budget(budget.bytes);
     let answered = async {
-        if control.send(b"ABOR", guard, FtpStep::Abort).await.is_err() {
+        if let Err(error) = control.send(b"ABOR", guard, FtpStep::Abort).await {
+            facts.abort_failure = Some(error);
             return false;
         }
         facts.abort_sent = true;
@@ -485,7 +490,10 @@ pub(crate) async fn send_abort(
                         return true;
                     }
                 }
-                Err(_) => return false,
+                Err(error) => {
+                    facts.abort_failure = Some(error);
+                    return false;
+                }
             }
         }
         true
@@ -508,7 +516,8 @@ pub(crate) async fn sentinel(
     }
     control.set_read_budget(budget.bytes);
     let synced = async {
-        if control.send(b"NOOP", guard, FtpStep::Noop).await.is_err() {
+        if let Err(error) = control.send(b"NOOP", guard, FtpStep::Noop).await {
+            facts.sentinel_failure = Some(error);
             return false;
         }
         facts.noop_sent = true;
@@ -521,7 +530,10 @@ pub(crate) async fn sentinel(
                         return true;
                     }
                 }
-                Err(_) => return false,
+                Err(error) => {
+                    facts.sentinel_failure = Some(error);
+                    return false;
+                }
             }
         }
         false

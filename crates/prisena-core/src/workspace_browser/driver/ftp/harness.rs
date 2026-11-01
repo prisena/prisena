@@ -1002,6 +1002,8 @@ mod capture_cases {
         CaptureDetail, CaptureFailureCode, CaptureRequest, CaptureTarget, LengthBasis,
         ObservedField,
     };
+    use crate::workspace_browser::contract::{CleanupAction, CleanupLimits};
+    use crate::workspace_browser::driver::ftp::retrieve::CaptureCleanupFacts;
     use crate::workspace_browser::driver::ftp::retrieve_tests;
 
     const FIXTURE_BYTES: usize = 1024 * 1024;
@@ -1011,6 +1013,237 @@ mod capture_cases {
         Ok,
         Change,
         Cancel,
+    }
+
+    fn canceled_capture_passes(
+        code: CaptureFailureCode,
+        cost: WorkCost,
+        limits: CleanupLimits,
+        facts: &CaptureCleanupFacts,
+    ) -> bool {
+        // Cancellation is not transfer completion. A control connection
+        // that no longer yields replies must be retired, not made to send
+        // three commands. Still require bounded spending and each protocol
+        // step unless the authority refused it or its stream actually failed.
+        if code != CaptureFailureCode::Canceled
+            || cost.cleanup_calls > limits.calls
+            || cost.cleanup_bytes > limits.bytes
+            || !facts.data_closed_before_control
+            || !facts.control_retired
+            || facts.phase != Some(super::super::transfer::ControlPhase::TransferOpen)
+        {
+            return false;
+        }
+        if !facts.abort_attempted {
+            return facts
+                .refused_actions
+                .contains(&CleanupAction::AbortOwnedTransfer)
+                && !facts.sentinel_attempted
+                && !facts.quit_attempted;
+        }
+        if !facts.abort_answered {
+            return facts.abort.abort_failure.is_some()
+                && !facts.sentinel_attempted
+                && !facts.quit_attempted;
+        }
+        if !facts.sentinel_attempted {
+            return facts
+                .refused_actions
+                .contains(&CleanupAction::ConsumeFinalControlReply)
+                && !facts.quit_attempted;
+        }
+        if !facts.abort.synced {
+            return facts.abort.sentinel_failure.is_some() && !facts.quit_attempted;
+        }
+        facts.quit_attempted
+            || facts
+                .refused_actions
+                .contains(&CleanupAction::CloseOwnedChannel)
+    }
+
+    fn cleanup_json(facts: &CaptureCleanupFacts) -> Value {
+        json!({
+            "phase": facts.phase.map(|phase| format!("{phase:?}")),
+            "data_closed_before_control": facts.data_closed_before_control,
+            "abort_attempted": facts.abort_attempted,
+            "abort_sent": facts.abort.abort_sent,
+            "abort_answered": facts.abort_answered,
+            "abort_replies": facts.abort.abort_replies,
+            "abort_failure": facts.abort.abort_failure.map(|error| format!("{error:?}")),
+            "sentinel_attempted": facts.sentinel_attempted,
+            "noop_sent": facts.abort.noop_sent,
+            "sentinel_replies": facts.abort.sentinel_replies,
+            "sentinel_failure": facts.abort.sentinel_failure.map(|error| format!("{error:?}")),
+            "synced": facts.abort.synced,
+            "quit_attempted": facts.quit_attempted,
+            "quit_reply": facts.quit_reply,
+            "control_retired": facts.control_retired,
+            "refused_actions": facts.refused_actions.iter().map(|action| format!("{action:?}")).collect::<Vec<_>>(),
+            "control_received_bytes": facts.control_received_bytes,
+            "control_sent_bytes": facts.control_sent_bytes,
+        })
+    }
+
+    fn closed_control_witness() -> CaptureCleanupFacts {
+        CaptureCleanupFacts {
+            phase: Some(super::super::transfer::ControlPhase::TransferOpen),
+            data_closed_before_control: true,
+            control_retired: true,
+            abort_attempted: true,
+            abort: AbortFacts {
+                abort_sent: true,
+                abort_failure: Some(FtpError::new(
+                    BrowserErrorCode::EndpointUnavailable,
+                    FtpDetail::ControlClosed(FtpStep::Abort),
+                )),
+                ..AbortFacts::default()
+            },
+            ..CaptureCleanupFacts::default()
+        }
+    }
+
+    #[test]
+    fn recorded_proftpd_cancel_is_not_rejected_for_one_cleanup_call() {
+        // Sanitized replay of proftpd:capture-cancel from wp12c-review.json.
+        // The old report has no reply trace. Pair its aggregate with a
+        // compatible closed-control witness, verified independently over
+        // real TLS in the fake-server test below, not a claimed real trace.
+        assert!(canceled_capture_passes(
+            CaptureFailureCode::Canceled,
+            WorkCost {
+                cleanup_calls: 1,
+                cleanup_bytes: 52,
+                ..WorkCost::default()
+            },
+            test_limits().cleanup,
+            &closed_control_witness()
+        ));
+    }
+
+    #[test]
+    fn cancel_criterion_keeps_budget_retirement_and_protocol_guards() {
+        let cost = WorkCost {
+            cleanup_calls: 1,
+            cleanup_bytes: 52,
+            ..WorkCost::default()
+        };
+        let limits = test_limits().cleanup;
+        let facts = closed_control_witness();
+        assert!(!canceled_capture_passes(
+            CaptureFailureCode::Incomplete,
+            cost,
+            limits,
+            &facts
+        ));
+        assert!(!canceled_capture_passes(
+            CaptureFailureCode::Canceled,
+            WorkCost {
+                cleanup_calls: limits.calls + 1,
+                ..cost
+            },
+            limits,
+            &facts
+        ));
+        assert!(!canceled_capture_passes(
+            CaptureFailureCode::Canceled,
+            WorkCost {
+                cleanup_bytes: limits.bytes + 1,
+                ..cost
+            },
+            limits,
+            &facts
+        ));
+        for (closed, retired, attempted) in [
+            (false, true, true),
+            (true, false, true),
+            (true, true, false),
+        ] {
+            let invalid = CaptureCleanupFacts {
+                data_closed_before_control: closed,
+                control_retired: retired,
+                abort_attempted: attempted,
+                ..facts.clone()
+            };
+            assert!(!canceled_capture_passes(
+                CaptureFailureCode::Canceled,
+                cost,
+                limits,
+                &invalid
+            ));
+        }
+        let skipped_sentinel = CaptureCleanupFacts {
+            abort_answered: true,
+            ..facts
+        };
+        assert!(!canceled_capture_passes(
+            CaptureFailureCode::Canceled,
+            cost,
+            limits,
+            &skipped_sentinel
+        ));
+    }
+
+    #[tokio::test]
+    async fn cancel_criterion_replays_tls_close_and_proftpd_browsing_reply_order() {
+        for close in [true, false] {
+            let server = super::super::fake_server::start(super::super::fake_server::Script {
+                slow: true,
+                body: vec![0; 512 * 1024],
+                mlst_reply: retrieve_tests::mlst(b"type=file;size=524288;modify=20261029101112;"),
+                size_reply: b"213 524288\r\n".to_vec(),
+                feat_reply: b"211-Features\r\n MLST\r\n SIZE\r\n211 End\r\n".to_vec(),
+                close_control_after_abort: close,
+                abort_replies: if close {
+                    b""
+                } else {
+                    b"226 abort accepted\r\n426 transfer failed\r\n"
+                },
+                ..super::super::fake_server::Script::default()
+            })
+            .await;
+            let endpoint =
+                FtpsEndpoint::new("127.0.0.1", server.addr.port(), FtpsMode::Explicit).unwrap();
+            let request = retrieve_tests::request(&endpoint, test_limits());
+            let driver = Arc::new(retrieve_tests::driver(
+                endpoint,
+                FtpsTrust::PinnedLeafSha256(tls::sha256(server.pki.leaf.as_ref())),
+                &request,
+                super::super::fake_server::PASSWORD,
+                TlsProfile::default(),
+            ));
+            let transport = retrieve_tests::capture_transport(Arc::clone(&driver)).await;
+            let diagnostics = transport.cleanup_diagnostics();
+            let h = Harness::new(&transport, request);
+            let stop = h.control.clone();
+            h.progress.on_report(move |progress| {
+                if progress.copied > 0 {
+                    stop.request_stop(StopReason::Cancelled);
+                }
+            });
+            let outcome = h.run(&transport).await;
+            let facts = diagnostics.lock().unwrap().clone();
+            let error = outcome.result.unwrap_err();
+            assert!(canceled_capture_passes(
+                error.code(),
+                outcome.settlement.cost,
+                h.request.limits().cleanup,
+                &facts
+            ));
+            assert_eq!(outcome.settlement.live(), LiveResources::default());
+            assert!(!outcome.settlement.faults.any());
+            assert_eq!(driver.shared.permits.available_permits(), 2);
+            assert!(server.wait_idle().await);
+            if close {
+                assert_eq!(outcome.settlement.cost.cleanup_calls, 1);
+                assert_eq!(outcome.settlement.cost.cleanup_bytes, 52);
+                assert_eq!(cleanup_json(&facts)["abort_replies"], json!([]));
+            } else {
+                assert_eq!(outcome.settlement.cost.cleanup_calls, 3);
+                assert_eq!(cleanup_json(&facts)["abort_replies"], json!([226]));
+                assert_eq!(cleanup_json(&facts)["sentinel_replies"], json!([426, 200]));
+                assert_eq!(facts.quit_reply, Some(221));
+            }
+        }
     }
 
     async fn mutate(helper: PathBuf, action: &'static str) -> bool {
@@ -1058,7 +1291,9 @@ mod capture_cases {
             &context.password,
             TlsProfile::for_test(tls12, true),
         ));
+        let permits_before = driver.shared.permits.available_permits();
         let mut transport = retrieve_tests::capture_transport(Arc::clone(&driver)).await;
+        let diagnostics = transport.cleanup_diagnostics();
         let h = Harness::new(&transport, request);
         let changed = Arc::new(AtomicBool::new(false));
         let helper_ok = Arc::new(AtomicBool::new(true));
@@ -1104,6 +1339,9 @@ mod capture_cases {
         }
         let started = Instant::now();
         let outcome = h.run(&transport).await;
+        drop(transport);
+        let cleanup = diagnostics.lock().unwrap().clone();
+        let permits_restored = driver.shared.permits.available_permits() == permits_before;
         finished.notify_one();
         if let Some(mutator) = mutator {
             reset &= mutator.await.is_ok();
@@ -1130,6 +1368,10 @@ mod capture_cases {
             "released": released, "elapsed_ms": started.elapsed().as_secs_f64() * 1e3,
             "cleanup_calls": outcome.settlement.cost.cleanup_calls,
             "cleanup_bytes": outcome.settlement.cost.cleanup_bytes,
+            "cleanup": cleanup_json(&cleanup),
+            "cleanup_call_limit": h.request.limits().cleanup.calls,
+            "cleanup_byte_limit": h.request.limits().cleanup.bytes,
+            "permits_restored": permits_restored,
             "source_bytes": outcome.settlement.cost.source_bytes,
             "decoded_bytes": outcome.settlement.cost.decoded_bytes,
             "fixture_mutated": changed.load(Ordering::SeqCst),
@@ -1171,10 +1413,12 @@ mod capture_cases {
                                 && failure.detail()
                                     == CaptureDetail::Changed(ObservedField::Modified)
                         }
-                        Scenario::Cancel => {
-                            failure.code() == CaptureFailureCode::Canceled
-                                && outcome.settlement.cost.cleanup_calls == 3
-                        }
+                        Scenario::Cancel => canceled_capture_passes(
+                            failure.code(),
+                            outcome.settlement.cost,
+                            h.request.limits().cleanup,
+                            &cleanup,
+                        ),
                         Scenario::Ok => false,
                     }
                 }
@@ -1183,6 +1427,7 @@ mod capture_cases {
         out["pass"] = json!(
             passed
                 && released
+                && permits_restored
                 && attempts == 1
                 && acquisitions == 1
                 && data_connections == u32::from(server.mlsd)

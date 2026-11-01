@@ -161,7 +161,7 @@ These new scenarios have **not been run in WP12c's sandbox**:
 | --- | --- | --- |
 | `capture-ok`, `capture-ok-tls12` | Pure-FTPd, Pure-FTPd raised, ProFTPD; TLS 1.2 also runs on the opt-in no-SIZE variant | One attempt/acquisition and one resumed, pinned data channel; TYPE I, SIZE when offered, authenticated end, equal before/after facts, SHA-256 equals the 1 MiB zero fixture; B-R2 |
 | `capture-change` | The same servers, plus the no-SIZE variant | After the first accepted write a fixed helper changes only `change.bin`'s mtime; final observation fails as `sourceChangedDuringCapture`; B-R3 |
-| `capture-cancel` | The same servers, plus the no-SIZE variant | Stop after the first accepted bytes; close data, ABOR, NOOP sentinel, QUIT or retirement; one attempt, paid cleanup, no delivered copy; B-R13 |
+| `capture-cancel` | The same servers, plus the no-SIZE variant | Stop after the first accepted bytes; close data, attempt ABOR, then NOOP/QUIT while the reply stream permits, otherwise retire; bounded cleanup, released sockets/permits, no delivered copy; B-R13 |
 | `capture-no-size` | Pure-FTPd no-SIZE fixture variant | FEAT omits SIZE, the command is disabled, MLST still supplies size/modify, and the length basis is `StreamEnd`; B-R30 |
 | `capture-not-qualified` | vsftpd | No MLST/MLSD profile; refused before a data connection, never promoted by RETR; B-R2 boundary |
 
@@ -225,6 +225,41 @@ are written before a nonzero exit. Offline orchestration checks run with
 external operation in those checks is mocked. These are protocol-library
 checks only; copy-store, Host lifecycle and owner native acceptance stay
 with WP12a/WP12f/WP12h.
+
+### Cancellation verdict and reply evidence
+
+The coordinator's `wp12c-review.json` run passed browsing and 16/17 capture
+cases. `proftpd:capture-cancel` was `canceled`, released its resources and
+used one cleanup call / 52 bytes. The original verdict nevertheless required
+exactly three calls. ADR-0236 item 7 permits retirement when the control
+reply stream cannot be synchronized; a canceled transfer is never a
+completed capture, and a retired connection must not be forced to send NOOP
+or QUIT. The call count is now evidence, not a fixed success requirement.
+
+The verdict still requires the canceled failure code, one acquisition and
+attempt, one data connection, data closure before control cleanup, an ABOR
+attempt (or an actual cleanup-authority refusal), NOOP after an answered
+ABOR, QUIT after synchronization (or its authority refusal), all sockets
+retired, returned permits, no live/quarantined resources or audit fault, and
+calls/bytes within the frozen cleanup allowance. The Python wrapper also
+requires known zero established server connections; an unavailable server
+observation is unknown, not zero.
+
+Each capture case now records `cleanup`: its phase, attempted commands,
+ABOR/sentinel reply codes and sanitized errors, synchronization and QUIT
+status, data/control closure and control bytes received/sent. No reply text,
+credential, pin or object identity is recorded. The previous capture report
+did not retain its reply sequence, so its 52-byte aggregate alone is not a
+claimed control trace. Its browsing report did record ProFTPD's
+`ABOR -> 226; NOOP -> 426, 200; QUIT -> 221` sequence.
+
+Fake-server regression tests exercise that recorded browsing order and a
+control TLS close after ABOR without any FTP reply. The latter independently
+reproduces the capture aggregate exactly: ABOR's TLS record is 28 bytes and
+the server close_notify is 24 bytes, leaving a canceled, released operation
+with one call / 52 bytes. This is a compatible reproduction, not a recovered
+trace of the original capture. Fresh container evidence for the repaired
+verdict and precise ProFTPD capture sequence must come from the coordinator.
 
 ## Container harness
 

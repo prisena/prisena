@@ -59,6 +59,11 @@ pub(crate) struct Script {
     /// Empty: never send a completion reply.
     pub completion: Vec<u8>,
     pub abort_replies: &'static [u8],
+    /// End the control TLS stream after ABOR's scripted replies. Allows
+    /// no FTP reply at all, or a last 426 without an ABOR acknowledgement.
+    pub close_control_after_abort: bool,
+    /// End it when NOOP arrives instead of answering the sentinel.
+    pub close_control_on_noop: bool,
     /// Write the listing in 1 KiB pieces with a pause.
     pub slow: bool,
     /// Accept the data TLS handshake before sending 150.
@@ -99,6 +104,8 @@ impl Default for Script {
             invalid_data_tls: false,
             completion: b"226 Transfer complete\r\n".to_vec(),
             abort_replies: b"426 Transfer aborted\r\n226 Abort successful\r\n",
+            close_control_after_abort: false,
+            close_control_on_noop: false,
             slow: false,
             tls_before_preliminary: false,
             require_session_reuse: true,
@@ -432,7 +439,14 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 size_count += 1;
                 out.write_all(reply).await?;
             }
-            "NOOP" => out.write_all(b"200 NOOP ok\r\n").await?,
+            "NOOP" => {
+                if script.close_control_on_noop {
+                    record(&log, "<control TLS close_notify>", &script);
+                    out.shutdown().await?;
+                    return Ok(());
+                }
+                out.write_all(b"200 NOOP ok\r\n").await?;
+            }
             "QUIT" => {
                 out.write_all(b"221 bye\r\n").await?;
                 let _ = out.shutdown().await;
@@ -547,6 +561,11 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
                     task.abort();
                 }
                 out.write_all(script.abort_replies).await?;
+                if script.close_control_after_abort {
+                    record(&log, "<control TLS close_notify>", &script);
+                    out.shutdown().await?;
+                    return Ok(());
+                }
             }
             _ => out.write_all(b"502 not implemented\r\n").await?,
         }

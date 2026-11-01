@@ -48,12 +48,33 @@ struct CaptureStart {
     final_observation: Option<tokio::sync::oneshot::Receiver<()>>,
 }
 
+/// Test/harness-only cleanup evidence. It contains no endpoint, pin,
+/// credential, source identity, reply text or copy location.
+#[cfg(test)]
+#[derive(Clone, Debug, Default)]
+pub(super) struct CaptureCleanupFacts {
+    pub phase: Option<ControlPhase>,
+    pub data_closed_before_control: bool,
+    pub abort_attempted: bool,
+    pub abort_answered: bool,
+    pub abort: AbortFacts,
+    pub sentinel_attempted: bool,
+    pub quit_attempted: bool,
+    pub quit_reply: Option<u16>,
+    pub control_retired: bool,
+    pub refused_actions: Vec<CleanupAction>,
+    pub control_received_bytes: u64,
+    pub control_sent_bytes: u64,
+}
+
 /// A one-shot capture adapter over the installed browsing Driver. Its
 /// constructor cannot omit the Binding permit, and prepare consumes it
 /// exactly once; no capture operation acquires a permit of its own.
 pub(crate) struct FtpCaptureTransport<C> {
     driver: Arc<FtpDriver<C>>,
     start: Mutex<Option<CaptureStart>>,
+    #[cfg(test)]
+    cleanup: Arc<Mutex<CaptureCleanupFacts>>,
 }
 
 impl<C: FtpCredentialSource> FtpCaptureTransport<C> {
@@ -69,12 +90,19 @@ impl<C: FtpCredentialSource> FtpCaptureTransport<C> {
         }
         Ok(Self {
             driver,
+            #[cfg(test)]
+            cleanup: Arc::default(),
             start: Mutex::new(Some(CaptureStart {
                 permit,
                 #[cfg(test)]
                 final_observation: None,
             })),
         })
+    }
+
+    #[cfg(test)]
+    pub(super) fn cleanup_diagnostics(&self) -> Arc<Mutex<CaptureCleanupFacts>> {
+        Arc::clone(&self.cleanup)
     }
 
     #[cfg(test)]
@@ -243,6 +271,8 @@ impl<C: FtpCredentialSource + 'static> CaptureTransport for FtpCaptureTransport<
             credentials: Some(credentials),
             permit: Some(start.permit),
             #[cfg(test)]
+            cleanup: Arc::clone(&self.cleanup),
+            #[cfg(test)]
             final_observation: start.final_observation,
             resolver: None,
             control: None,
@@ -265,6 +295,8 @@ pub(crate) struct FtpCapture {
     credentials: Option<FtpCredentials>,
     permit: Option<FtpOperationPermit>,
     #[cfg(test)]
+    cleanup: Arc<Mutex<CaptureCleanupFacts>>,
+    #[cfg(test)]
     final_observation: Option<tokio::sync::oneshot::Receiver<()>>,
     resolver: Option<Resolver>,
     control: Option<ControlSession>,
@@ -275,6 +307,11 @@ pub(crate) struct FtpCapture {
 }
 
 impl FtpCapture {
+    #[cfg(test)]
+    fn record_cleanup(&self, update: impl FnOnce(&mut CaptureCleanupFacts)) {
+        update(&mut self.cleanup.lock().unwrap_or_else(|p| p.into_inner()));
+    }
+
     async fn connect(&mut self) -> Result<(), CaptureFailure> {
         let authority = Arc::clone(&self.authority);
         let stop = self.stop.clone();
@@ -694,12 +731,21 @@ impl FtpCapture {
         self.cost.logical_requests += control.commands();
         self.cost.source_bytes += control.take_source_bytes();
         control.begin_cleanup();
+        #[cfg(test)]
+        let (meter, received_before, total_before) = {
+            let meter = control.network_meter();
+            let received = meter.received();
+            let total = meter.total();
+            (meter, received, total)
+        };
         let authority = Arc::clone(&self.authority);
         let mut abort = AbortFacts::default();
         let mut synced = self.phase == ControlPhase::Idle;
         if self.phase == ControlPhase::TransferOpen
             && let Ok(ticket) = authority.admit_cleanup(CleanupAction::AbortOwnedTransfer)
         {
+            #[cfg(test)]
+            self.record_cleanup(|facts| facts.abort_attempted = true);
             let guard = Guard::cleanup(authority.clock(), ticket.allowance.deadline);
             let mut budget = CleanupBudget {
                 calls: ticket.allowance.calls,
@@ -707,13 +753,27 @@ impl FtpCapture {
             };
             let calls = budget.calls;
             synced = send_abort(&mut control, &guard, &mut abort, &mut budget).await;
+            #[cfg(test)]
+            self.record_cleanup(|facts| facts.abort_answered = synced);
             self.completed_cleanup(ticket, calls - budget.calls, control.take_source_bytes());
+        }
+        #[cfg(test)]
+        if self.phase == ControlPhase::TransferOpen {
+            self.record_cleanup(|facts| {
+                if !facts.abort_attempted {
+                    facts
+                        .refused_actions
+                        .push(CleanupAction::AbortOwnedTransfer);
+                }
+            });
         }
         if (self.phase == ControlPhase::TransferOpen && synced)
             || self.phase == ControlPhase::AwaitingReply
         {
             synced = false;
             if let Ok(ticket) = authority.admit_cleanup(CleanupAction::ConsumeFinalControlReply) {
+                #[cfg(test)]
+                self.record_cleanup(|facts| facts.sentinel_attempted = true);
                 let guard = Guard::cleanup(authority.clock(), ticket.allowance.deadline);
                 let mut budget = CleanupBudget {
                     calls: ticket.allowance.calls,
@@ -722,18 +782,50 @@ impl FtpCapture {
                 let calls = budget.calls;
                 synced = sentinel(&mut control, &guard, &mut abort, &mut budget).await;
                 self.completed_cleanup(ticket, calls - budget.calls, control.take_source_bytes());
+            } else {
+                #[cfg(test)]
+                self.record_cleanup(|facts| {
+                    facts
+                        .refused_actions
+                        .push(CleanupAction::ConsumeFinalControlReply)
+                });
             }
         }
-        if synced && let Ok(ticket) = authority.admit_cleanup(CleanupAction::CloseOwnedChannel) {
-            let guard = Guard::cleanup(authority.clock(), ticket.allowance.deadline);
-            let mut budget = CleanupBudget {
-                calls: ticket.allowance.calls,
-                bytes: ticket.allowance.bytes,
-            };
-            let calls = budget.calls;
-            let (_, bytes) = control.quit(&guard, &mut budget).await;
-            self.completed_cleanup(ticket, calls - budget.calls, bytes);
+        #[cfg(test)]
+        self.record_cleanup(|facts| facts.abort = abort);
+        if synced {
+            if let Ok(ticket) = authority.admit_cleanup(CleanupAction::CloseOwnedChannel) {
+                #[cfg(test)]
+                self.record_cleanup(|facts| facts.quit_attempted = true);
+                let guard = Guard::cleanup(authority.clock(), ticket.allowance.deadline);
+                let mut budget = CleanupBudget {
+                    calls: ticket.allowance.calls,
+                    bytes: ticket.allowance.bytes,
+                };
+                let calls = budget.calls;
+                let (_code, bytes) = control.quit(&guard, &mut budget).await;
+                #[cfg(test)]
+                self.record_cleanup(|facts| facts.quit_reply = _code);
+                self.completed_cleanup(ticket, calls - budget.calls, bytes);
+            } else {
+                #[cfg(test)]
+                self.record_cleanup(|facts| {
+                    facts.refused_actions.push(CleanupAction::CloseOwnedChannel)
+                });
+                drop(control);
+            }
+        } else {
+            drop(control);
         }
+        #[cfg(test)]
+        self.record_cleanup(|facts| {
+            facts.control_retired = true;
+            facts.control_received_bytes = meter.received().saturating_sub(received_before);
+            facts.control_sent_bytes = meter
+                .total()
+                .saturating_sub(total_before)
+                .saturating_sub(facts.control_received_bytes);
+        });
         // Unknown reply state, exhausted allowance/deadline: local retirement.
     }
 }
@@ -754,6 +846,11 @@ impl CaptureOperation for FtpCapture {
         // Local close precedes every cleanup command, with no TLS shutdown
         // on an aborted data stream. It needs no network cleanup allowance.
         drop(self.data.take());
+        #[cfg(test)]
+        self.record_cleanup(|facts| {
+            facts.phase = Some(self.phase);
+            facts.data_closed_before_control = self.data.is_none();
+        });
         if let Some(network) = self.data_network.take() {
             self.cost.source_bytes += network.received();
         }

@@ -435,6 +435,12 @@ impl ControlSession {
         self.peer
     }
 
+    /// Native test/harness counters only; retaining a meter retains no socket.
+    #[cfg(test)]
+    pub(super) fn network_meter(&self) -> Network {
+        self.network.clone()
+    }
+
     pub(super) fn commands(&self) -> u64 {
         self.commands
     }

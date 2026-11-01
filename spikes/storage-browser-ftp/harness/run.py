@@ -275,6 +275,8 @@ def server_connections(server):
         check=False,
         capture=True,
     )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
     count = 0
     for line in result.stdout.splitlines()[1:]:
         fields = line.split()
@@ -470,9 +472,12 @@ def driver_capture(executable):
     if failure:
         report["error"] = failure
     report["test_exit"] = result.returncode if result is not None else None
-    report["pass"] = result is not None and result.returncode == 0 and report.get("pass") is True and not report.get("error")
+    matrix_passed = result is not None and result.returncode == 0 and report.get("pass") is True and not report.get("error")
     report["environment"] = environment()
-    report["server_established_connections_after"] = all_server_connections()
+    connections = all_server_connections()
+    report["server_established_connections_after"] = connections
+    report["connections_released"] = bool(connections) and all(count == 0 for count in connections.values())
+    report["pass"] = matrix_passed and report["connections_released"]
     out.write_text(json.dumps(report, indent=2))
     log(f"capture matrix recorded (pass={report['pass']}); continuing remaining passes")
     return report["pass"]

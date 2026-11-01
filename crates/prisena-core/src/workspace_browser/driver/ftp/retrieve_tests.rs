@@ -694,6 +694,100 @@ async fn capture_cancel_closes_data_then_aborts_sentinels_and_quits_without_retr
 }
 
 #[tokio::test]
+async fn capture_cancel_retires_when_control_closes_during_abort_or_sentinel() {
+    use super::failure::{FtpDetail, FtpStep};
+    for (replies, close_abort, close_noop, calls) in [
+        (b"".as_slice(), true, false, 1),
+        (b"426 transfer failed\r\n".as_slice(), true, false, 1),
+        (b"226 abort accepted\r\n".as_slice(), false, true, 2),
+    ] {
+        let f = fixture(Script {
+            slow: true,
+            body: vec![0; 512 * 1024],
+            mlst_reply: mlst(b"type=file;size=524288;modify=20261029101112;"),
+            size_reply: b"213 524288\r\n".to_vec(),
+            abort_replies: replies,
+            close_control_after_abort: close_abort,
+            close_control_on_noop: close_noop,
+            ..script(true)
+        })
+        .await;
+        let diagnostics = f.transport.cleanup_diagnostics();
+        let control = f.harness.control.clone();
+        f.harness.progress.on_report(move |progress| {
+            if progress.copied > 0 {
+                control.request_stop(StopReason::Cancelled);
+            }
+        });
+        let outcome = f.harness.run(&f.transport).await;
+        failure(&outcome, Code::Canceled);
+        assert_eq!(outcome.settlement.cost.cleanup_calls, calls);
+        assert_eq!(f.driver.shared.permits.available_permits(), 2);
+        assert!(f.server.wait_idle().await);
+        let facts = diagnostics.lock().unwrap().clone();
+        assert!(facts.data_closed_before_control && facts.control_retired && facts.abort_attempted);
+        assert!(!facts.abort.synced && !facts.quit_attempted);
+        assert_eq!(facts.sentinel_attempted, close_noop);
+        let error = if close_abort {
+            facts.abort.abort_failure
+        } else {
+            facts.abort.sentinel_failure
+        }
+        .unwrap();
+        assert_eq!(
+            error.detail,
+            FtpDetail::ControlClosed(if close_abort {
+                FtpStep::Abort
+            } else {
+                FtpStep::Noop
+            })
+        );
+        if replies.is_empty() {
+            assert!(facts.abort.abort_replies.is_empty());
+            assert!(facts.abort.sentinel_replies.is_empty());
+            // One ABOR TLS record and the server's close_notify: the same
+            // 52-byte aggregate as the recorded ProFTPD cancellation.
+            assert_eq!(facts.control_received_bytes, 24);
+            assert_eq!(facts.control_sent_bytes, 28);
+            assert_eq!(outcome.settlement.cost.cleanup_bytes, 52);
+        }
+        let log = f.server.commands();
+        assert!(!log.iter().any(|command| command == "QUIT"));
+        assert_eq!(log.iter().any(|command| command == "NOOP"), close_noop);
+    }
+}
+
+#[tokio::test]
+async fn capture_cancel_consumes_proftpd_recorded_browsing_reply_order() {
+    let f = fixture(Script {
+        slow: true,
+        body: vec![0; 512 * 1024],
+        mlst_reply: mlst(b"type=file;size=524288;modify=20261029101112;"),
+        size_reply: b"213 524288\r\n".to_vec(),
+        // Actual browsing cancellation sequence from wp12c-review.json:
+        // ABOR -> 226; NOOP consumes the late 426 before its own 200.
+        abort_replies: b"226 abort accepted\r\n426 transfer failed\r\n",
+        ..script(true)
+    })
+    .await;
+    let diagnostics = f.transport.cleanup_diagnostics();
+    let control = f.harness.control.clone();
+    f.harness.progress.on_report(move |progress| {
+        if progress.copied > 0 {
+            control.request_stop(StopReason::Cancelled);
+        }
+    });
+    let outcome = f.harness.run(&f.transport).await;
+    failure(&outcome, Code::Canceled);
+    let facts = diagnostics.lock().unwrap().clone();
+    assert_eq!(facts.abort.abort_replies, [226]);
+    assert_eq!(facts.abort.sentinel_replies, [426, 200]);
+    assert_eq!(facts.quit_reply, Some(221));
+    assert!(facts.abort.synced && facts.control_retired && facts.data_closed_before_control);
+    assert_eq!(outcome.settlement.cost.cleanup_calls, 3);
+}
+
+#[tokio::test]
 async fn capture_zero_length_file_and_large_buffer_write_are_complete() {
     for body in [
         Vec::new(),

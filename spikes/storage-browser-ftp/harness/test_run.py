@@ -57,6 +57,33 @@ class HarnessTests(unittest.TestCase):
     def test_capture_timeout_preserves_record_cleanup_and_perf_before_exit(self):
         self._failed_capture_records_all(subprocess.TimeoutExpired(["fake"], 1200))
 
+    def test_capture_requires_known_zero_residual_connections(self):
+        HARNESS.WORK.mkdir()
+        for remaining, expected in [(0, True), (1, False), (None, False)]:
+            with self.subTest(remaining=remaining):
+                def external(args, **kwargs):
+                    pathlib.Path(kwargs["env"]["PRISENA_FTP_HARNESS_OUT"]).write_text(json.dumps({
+                        "pass": True,
+                        "cases": {"proftpd:capture-cancel": {
+                            "pass": True, "terminal": "canceled", "cleanup_calls": 1,
+                            "cleanup": {"abort_replies": [], "sentinel_replies": [], "control_retired": True},
+                        }},
+                    }))
+                    return subprocess.CompletedProcess(args, 0, "", "")
+
+                with mock.patch.object(HARNESS, "run", side_effect=external), \
+                        mock.patch.object(HARNESS, "environment", return_value={}), \
+                        mock.patch.object(HARNESS, "all_server_connections", return_value={"proftpd": remaining}):
+                    self.assertEqual(HARNESS.driver_capture("fake-test-binary"), expected)
+                report = json.loads((HARNESS.WORK / "driver-capture.json").read_text())
+                self.assertEqual(report["pass"], expected)
+                self.assertEqual(report["cases"]["proftpd:capture-cancel"]["cleanup"]["abort_replies"], [])
+
+    def test_failed_server_observation_is_unknown_not_zero(self):
+        for result in [subprocess.CompletedProcess([], 1, "", ""), subprocess.CompletedProcess([], 0, "", "")]:
+            with mock.patch.object(HARNESS, "run", return_value=result):
+                self.assertIsNone(HARNESS.server_connections(HARNESS.SERVERS[0]))
+
     def _failed_capture_records_all(self, result):
         record = pathlib.Path(self.directory.name) / "record.json"
         steps = []
