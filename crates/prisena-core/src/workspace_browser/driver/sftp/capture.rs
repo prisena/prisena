@@ -146,11 +146,30 @@ const CONTROL_REPLIES: u64 = 7;
 /// framing included, for the static rekey-safety check: an ATTRS, HANDLE,
 /// STATUS or limits reply is well under 1 KiB. A larger reply is still read
 /// only within its request's input credit, and the connection's absolute
-/// input bound stays `REKEY_SAFE_BYTES` whatever the server sends.
+/// traffic bound stays `REKEY_SAFE_BYTES` whatever the server sends. A D8
+/// proposal, adopted under the owner's 2026-10-31 delegation (ADR-0242);
+/// WP-P measurement may revise it.
 const CONTROL_REPLY_ALLOWANCE: u64 = 4 * 1024;
 
+/// What one SSH packet adds around the message it carries, for the static
+/// rekey-safety check of what the client writes: the packet and padding
+/// lengths, the message type, a CHANNEL_DATA's channel number and data
+/// length, at most one cipher block of padding and the largest MAC
+/// (`hmac-sha2-512-etm`, 64 bytes) come to under 100 bytes. A D8 proposal,
+/// adopted under the owner's 2026-10-31 delegation (ADR-0242); WP-P
+/// measurement may revise it.
+const SSH_PACKET_OVERHEAD: u64 = 128;
+
+/// What the client may write while the connection is established: version
+/// exchange, key exchange (an ML-KEM public key included), authentication
+/// (a signature), channel and subsystem requests and INIT, about 6 KiB
+/// against OpenSSH 10.3p1. A D8 proposal, adopted under the owner's
+/// 2026-10-31 delegation (ADR-0242); WP-P measurement may revise it.
+const HANDSHAKE_OUTPUT_BYTES: u64 = 64 * 1024;
+
 /// Captures whose counters a transport keeps for diagnostics and the
-/// harness; older ones are forgotten.
+/// harness; older ones are forgotten. A D8 proposal, adopted under the
+/// owner's 2026-10-31 delegation (ADR-0242); WP-P measurement may revise it.
 const REMEMBERED_CAPTURES: usize = 4;
 
 /// One SFTP capture transport's configuration: the Driver's protocol and
@@ -246,30 +265,72 @@ impl SftpCaptureConfig {
         if coherent { Ok(()) } else { Err(incoherent()) }
     }
 
-    /// What a capture of `bytes` with `chunk`-sized READs needs the
-    /// connection to read from a conforming server: the handshake allowance,
-    /// every DATA reply with its framing credit (re-requests included), the
-    /// control replies and periodic revalidations, and the control allowance.
-    /// It must stay below `REKEY_SAFE_BYTES`, so a legitimate copy is never
-    /// cut by the connection's input bound and russh never starts a
-    /// re-exchange (R4).
-    fn required_input(&self, limits: &CaptureLimits, chunk: u64, bytes: u64) -> u64 {
+    /// The largest data `READ` frame the client writes: length, type, id,
+    /// the handle string (at most `max_handle` bytes), offset and length.
+    fn read_request_bytes(&self) -> u64 {
+        4 + 1 + 4 + 4 + u64::from(self.protocol.max_handle) + 8 + 4
+    }
+
+    /// The largest control request frame the client writes: a path (at most
+    /// `max_path`), a handle or the extension name, plus OPEN's flags and
+    /// empty attributes.
+    fn control_request_bytes(&self) -> u64 {
+        let argument = u64::from(self.protocol.max_path)
+            .max(u64::from(self.protocol.max_handle))
+            .max(wire::LIMITS_EXTENSION.len() as u64);
+        4 + 1 + 4 + 4 + argument + 4 + 4
+    }
+
+    /// The traffic, read and written together, that a capture of `bytes`
+    /// with `chunk`-sized READs needs from a conforming server.
+    ///
+    /// - Read: the handshake allowance; every DATA reply with its framing
+    ///   credit, re-requests included; the control replies and periodic
+    ///   revalidations; the control allowance.
+    /// - Written: the handshake allowance; every data and control request
+    ///   frame (handles at their upper bound) in its own SSH packet; the
+    ///   WINDOW_ADJUSTs russh sends (one per half receive window read) and
+    ///   the keepalives of the whole wall.
+    /// - The cleanup allowance.
+    ///
+    /// It must stay below `REKEY_SAFE_BYTES`: russh starts a re-exchange
+    /// after 1 GiB read or 1 GiB written (R4), and a legitimate copy is never
+    /// cut by the connection's traffic bound.
+    fn required_traffic(&self, limits: &CaptureLimits, chunk: u64, bytes: u64) -> u64 {
         let reads = bytes
             .div_ceil(chunk.max(1))
             .saturating_add(1)
             .saturating_add(self.read.short_reads_total);
         let data = bytes.saturating_add(reads.saturating_mul(wire::DATA_FRAME_OVERHEAD));
-        let revalidations = bytes / limits.revalidation_bytes.max(1);
-        limits
+        let controls = CONTROL_REPLIES.saturating_add(bytes / limits.revalidation_bytes.max(1));
+        let read = limits
             .handshake_input_bytes
             .min(HANDSHAKE_INPUT_BYTES)
             .saturating_add(data.saturating_add(data / 8))
+            .saturating_add(controls.saturating_mul(CONTROL_REPLY_ALLOWANCE))
+            .saturating_add(CONTROL_INPUT_BYTES);
+        let window_adjusts = read / (u64::from(self.transport.window_size) / 2).max(1) + 1;
+        let keepalives = limits.wall.as_secs() / self.transport.keepalive.as_secs().max(1) + 1;
+        let written = HANDSHAKE_OUTPUT_BYTES
             .saturating_add(
-                CONTROL_REPLIES
-                    .saturating_add(revalidations)
-                    .saturating_mul(CONTROL_REPLY_ALLOWANCE),
+                reads.saturating_mul(
+                    self.read_request_bytes()
+                        .saturating_add(SSH_PACKET_OVERHEAD),
+                ),
             )
-            .saturating_add(CONTROL_INPUT_BYTES)
+            .saturating_add(
+                controls.saturating_mul(
+                    self.control_request_bytes()
+                        .saturating_add(SSH_PACKET_OVERHEAD),
+                ),
+            )
+            .saturating_add(
+                window_adjusts
+                    .saturating_add(keepalives)
+                    .saturating_mul(SSH_PACKET_OVERHEAD),
+            );
+        read.saturating_add(written)
+            .saturating_add(limits.cleanup.bytes)
     }
 }
 
@@ -401,10 +462,10 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCaptureTransport<S, T> {
             ));
         }
         let chunk = u64::from(config.read.chunk).min(limits.max_write_bytes);
-        // One copy's bytes stay below russh's rekey threshold (R4), with
-        // every frame and allowance.
+        // One copy's traffic, read and written, stays below russh's rekey
+        // threshold (R4), with every frame and allowance.
         if limits.max_bytes >= REKEY_SAFE_BYTES
-            || config.required_input(limits, chunk, limits.max_bytes) > REKEY_SAFE_BYTES
+            || config.required_traffic(limits, chunk, limits.max_bytes) > REKEY_SAFE_BYTES
         {
             return Err(incoherent());
         }
@@ -882,6 +943,10 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
                     }),
                     opened = open_channel(&mut connection, protocol_limits, connect_by) => opened,
                 };
+                // Read and written together, the connection never reaches
+                // russh's rekey thresholds: a write or read past this ends
+                // it (R4).
+                connection.set_traffic_limit(REKEY_SAFE_BYTES);
                 self.connection = Some(connection);
                 let received = self.received_now();
                 self.account_received(received, false);
@@ -919,6 +984,12 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
     /// Sends are bounded by the wall and never raced with a stop: a half-sent
     /// frame would poison the channel.
     async fn dispatch(&mut self, pending: Pending) -> Result<u32, CaptureFailure> {
+        // Nothing new is sent after a stop or the wall. A send already begun
+        // keeps its request: it is answered and collected in cleanup.
+        self.check_stop()?;
+        if Instant::now() >= self.wall() {
+            return Err(Self::deadline_failure("sftp.send"));
+        }
         let credit = match pending {
             Pending::Data(slot) => data_credit(u64::from(slot.length)),
             Pending::ReadAtSize { length, .. } => data_credit(u64::from(length)),
@@ -1081,13 +1152,14 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
         name.ok_or_else(|| protocol("sftp.lstat"))
     }
 
-    /// With the actual size and the negotiated READ length, the copy's input
-    /// must still stay below the rekey threshold (R4).
-    fn admit_input(&self, size: u64) -> Result<(), CaptureFailure> {
+    /// With the actual size and the negotiated READ length, the copy's
+    /// traffic, read and written, must still stay below the rekey threshold
+    /// (R4): refused before OPEN, so before any data READ.
+    fn admit_traffic(&self, size: u64) -> Result<(), CaptureFailure> {
         let required = self
             .shared
             .config
-            .required_input(self.limits(), self.chunk, size);
+            .required_traffic(self.limits(), self.chunk, size);
         if required > REKEY_SAFE_BYTES {
             return Err(protocol("sftp.limits"));
         }
@@ -1142,11 +1214,21 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
         } else {
             reorder.saturating_sub(headroom)
         };
-        let input = self
+        // Read and written so far, what outstanding replies may still bring,
+        // this READ and a possible revalidation in both directions, and the
+        // control allowance: below the rekey threshold.
+        let sent = self
+            .connection
+            .as_ref()
+            .map_or(0, |connection| connection.sent_bytes());
+        let traffic = self
             .received_now()
+            .saturating_add(sent)
             .saturating_add(self.outstanding_credit)
             .saturating_add(data_credit(length))
+            .saturating_add(config.read_request_bytes() + SSH_PACKET_OVERHEAD)
             .saturating_add(self.control_credit())
+            .saturating_add(config.control_request_bytes() + SSH_PACKET_OVERHEAD)
             .saturating_add(CONTROL_INPUT_BYTES);
         plan.inflight.len() < config.read.inflight as usize
             && plan
@@ -1161,7 +1243,7 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
                 .saturating_add(charge(length))
                 <= budget
             && !(plan.revalidating && end >= plan.next_boundary)
-            && input <= REKEY_SAFE_BYTES
+            && traffic <= REKEY_SAFE_BYTES
     }
 
     /// Sends every READ the bounds allow, and each boundary's `FSTAT` right
@@ -1224,7 +1306,7 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
             return Err(protocol("sftp.data"));
         }
         let received = data.len() as u64;
-        write(&self.stop, sink, slot.offset, data).await?;
+        write_or_stop(&self.stop, sink.write_at(slot.offset, data)).await?;
         plan.written(slot.offset, received, sink.contiguous());
         if received < u64::from(slot.length) {
             plan.short_reads += 1;
@@ -1385,7 +1467,7 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
         let LengthExpectation::Exact(size) = admission.check(&name)? else {
             return Err(protocol("sftp.size"));
         };
-        self.admit_input(size)?;
+        self.admit_traffic(size)?;
         checks.insert(CaptureCheck::NameBefore);
         self.open().await?;
         let handle = self.observe_handle().await?;
@@ -1485,10 +1567,12 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
             {
                 Ok(ticket) => {
                     let deadline = self.ticket_deadline(&ticket, settle_wait);
+                    // The input the outstanding requests reserved when they
+                    // were sent: it pays for what they bring now, and no
+                    // more.
                     let late_budget = self
                         .outstanding_credit
                         .min(REKEY_SAFE_BYTES.saturating_sub(mark.received));
-                    let mut charged = 0u64;
                     while !self.outstanding.is_empty() && Instant::now() < deadline {
                         self.bound_cleanup(
                             *mark,
@@ -1505,8 +1589,6 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
                             break;
                         };
                         self.outstanding_credit -= outstanding.credit;
-                        let received = self.received_now();
-                        charged = charged.saturating_add(self.account_received(received, true));
                         self.stats().late_replies += 1;
                         match outstanding.pending {
                             Pending::Open if reply.kind == wire::FXP_HANDLE => {
@@ -1529,11 +1611,18 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
                     // Paused before the ticket completes: nothing moves until
                     // the next ticket is admitted.
                     let now = self.pause_traffic();
-                    charged = charged.saturating_add(self.account_received(now.received, true));
                     let used = now.since(*mark);
                     *mark = now;
+                    // What was read is paid by the outstanding requests'
+                    // credit up to that credit; everything else (what was
+                    // written, and anything read beyond the credit) is this
+                    // ticket's, so the cleanup allowance is never used twice.
+                    let credited = used.received.min(late_budget);
+                    self.network_accounted = self.network_accounted.max(now.received);
+                    self.cost.source_bytes = self.cost.source_bytes.saturating_add(credited);
+                    self.cost.late_bytes = self.cost.late_bytes.saturating_add(credited);
                     let ticket_cost = WorkCost {
-                        cleanup_bytes: used.total().saturating_sub(charged),
+                        cleanup_bytes: used.total().saturating_sub(credited),
                         ..WorkCost::default()
                     };
                     self.complete_cleanup(ticket, ticket_cost);
@@ -1750,16 +1839,17 @@ impl<S: SftpCaptureSource, T: SftpTransport> SftpCapture<S, T> {
     }
 }
 
-/// One write through the sink; a stop ends a write that waits.
-async fn write(
+/// One sink write; a stop ends a write that waits. The write is polled
+/// first, so it has accepted or refused its bytes before a stop can drop it
+/// (the sink's cancellation contract); a dropped write fails the capture and
+/// is never retried.
+pub(super) async fn write_or_stop(
     stop: &SftpStop,
-    sink: &mut CaptureSink,
-    offset: u64,
-    data: &[u8],
+    write: impl Future<Output = Result<(), CaptureFailure>>,
 ) -> Result<(), CaptureFailure> {
     tokio::select! {
         biased;
-        written = sink.write_at(offset, data) => written,
+        written = write => written,
         () = stop.stopped() => Err(stopped_with(stop)),
     }
 }

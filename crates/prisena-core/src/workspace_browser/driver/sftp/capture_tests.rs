@@ -6,8 +6,11 @@
 //! container harness (`harness.rs`, `capture-*`) runs the real OpenSSH.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -23,15 +26,18 @@ use crate::captured_copy::{
 use crate::connection_registry::ConnectionAvailability;
 use crate::connection_registry::sftp_access::SftpAcquisitionError;
 use crate::workspace_browser::contract::{
-    BindingRevision, CleanupAction, CleanupLimits, LiveResources, OperationId, StopReason,
+    BindingRevision, CleanupAction, CleanupLimits, LiveResources, OperationId, StopHandle,
+    StopReason,
 };
 
 use super::account::ExitGuard;
-use super::capture::{CaptureStats, SftpCaptureConfig, SftpCaptureSource, SftpCaptureTransport};
+use super::capture::{
+    CaptureStats, SftpCaptureConfig, SftpCaptureSource, SftpCaptureTransport, write_or_stop,
+};
 use super::credential::{SftpEndpoint, SftpMaterial, SftpSecret};
 use super::tests::{
-    ChannelEvent, IDLE_REQUEST, MemTransport, MemWire, Request, Script, ServeOptions, SharedMem,
-    frame, handle, status,
+    ChannelEvent, IDLE_REQUEST, MemTransport, MemWire, Request, Script, SendGate, ServeOptions,
+    SharedMem, frame, handle, status,
 };
 use super::transport::{REKEY_SAFE_BYTES, REKEY_SAFE_WALL};
 use super::trust::{HostKeyDecision, HostKeyPin, ObservedHostKey};
@@ -207,7 +213,11 @@ struct FileState {
     /// Hold every FSTAT reply after the first (the revalidations and the
     /// final one) until the server is idle.
     delay_revalidations: bool,
+    /// Hold every READ reply from this ordinal on until the server is idle.
+    delay_reads_from: Option<usize>,
     delayed: Vec<Vec<u8>>,
+    /// Bytes of each HANDLE the server returns (at least 4).
+    handle_length: usize,
     hooks: Vec<(u8, Hook)>,
     served: u64,
     counts: HashMap<u8, usize>,
@@ -239,7 +249,9 @@ impl FileServer {
             oversize_data: false,
             empty_data: false,
             delay_revalidations: false,
+            delay_reads_from: None,
             delayed: Vec::new(),
+            handle_length: 4,
             hooks: Vec::new(),
             served: 0,
             counts: HashMap::new(),
@@ -395,6 +407,12 @@ impl FileState {
             self.delayed.push(reply);
             return self.flush();
         }
+        if request.kind == wire::FXP_READ
+            && self.delay_reads_from.is_some_and(|from| ordinal >= from)
+        {
+            self.delayed.push(reply);
+            return self.flush();
+        }
         if request.kind == wire::FXP_READ {
             let served = self.served;
             self.apply_due(|when| matches!(when, When::Served(at) if *at <= served));
@@ -446,7 +464,8 @@ impl FileState {
             wire::FXP_OPEN => match self.name {
                 Some(inode) if request.argument == self.path => {
                     self.next_handle += 1;
-                    let raw = self.next_handle.to_be_bytes().to_vec();
+                    let mut raw = self.next_handle.to_be_bytes().to_vec();
+                    raw.resize(self.handle_length.max(4), b'h');
                     self.handles.insert(raw.clone(), inode);
                     handle(id, &raw)
                 }
@@ -831,7 +850,7 @@ async fn the_server_limit_narrows_the_read_length() {
     let limits_offered = |mem: &mut MemTransport| {
         mem.serve = ServeOptions {
             version_extensions: vec![(wire::LIMITS_EXTENSION.to_vec(), b"1".to_vec())],
-            idle_flush: None,
+            ..ServeOptions::default()
         };
     };
     let fixture = Fixture::with(server, config(), limits_offered);
@@ -1767,6 +1786,269 @@ async fn input_past_the_outstanding_credit_ends_the_connection() {
         wire.bytes_in.load(Ordering::SeqCst) <= wire.max_limit.load(Ordering::SeqCst),
         "never read past the allowance"
     );
+    assert!(released(&outcome));
+}
+
+// ---- review regressions (Codex, 2026-11-01) ----------------------------------------
+
+#[tokio::test]
+async fn nothing_new_is_sent_after_a_stop_that_arrives_during_a_send() {
+    // The first data READ's send is held; a stop arrives; the send then
+    // completes. That READ keeps its reply, which cleanup collects, but no
+    // further READ or FSTAT is sent.
+    let content = pattern(200 * 1024);
+    let gate = SendGate::new(wire::FXP_READ);
+    let fixture = Fixture::with(FileServer::new(&content), config(), |mem| {
+        mem.serve.send_gate = Some(Arc::clone(&gate));
+    });
+    let harness = fixture.harness(capture_limits());
+    let stopper = harness.control.stopper();
+    let stop_during_send = async {
+        gate.reached().await;
+        stopper(StopReason::Cancelled);
+        gate.release();
+    };
+    let (outcome, ()) = tokio::join!(harness.run(&fixture.transport), stop_during_send);
+    assert_eq!(failure_of(&outcome).code(), CaptureFailureCode::Canceled);
+    let kinds = fixture.server.kinds();
+    let count = |kind: u8| kinds.iter().filter(|seen| **seen == kind).count();
+    assert_eq!(
+        count(wire::FXP_READ),
+        1,
+        "only the READ whose send had begun"
+    );
+    assert_eq!(count(wire::FXP_FSTAT), 1, "only the admission FSTAT");
+    let stats = fixture.stats();
+    assert_eq!(stats.requests.read, 1);
+    assert_eq!(stats.late_replies, 1, "the begun READ kept its reply");
+    assert_eq!(stats.close_status, Some(wire::FX_OK));
+    // After the held READ the client sent only cleanup: CLOSE, then EOF.
+    let channel = fixture.channel();
+    let read = channel
+        .iter()
+        .position(|event| *event == ChannelEvent::Request(wire::FXP_READ))
+        .unwrap();
+    assert_eq!(
+        &channel[read + 1..],
+        &[ChannelEvent::Request(wire::FXP_CLOSE), ChannelEvent::Eof]
+    );
+    assert!(released(&outcome));
+}
+
+#[tokio::test]
+async fn a_read_length_too_small_for_the_rekey_budget_is_refused_before_any_data() {
+    // 512 MiB with a negotiated READ length of 64 bytes and 256-byte handles
+    // would write over 2 GiB of READ requests, past russh's 1 GiB write
+    // re-key: refused before OPEN, having written only the handshake, the
+    // limits request and the LSTAT.
+    let content = pattern(1024);
+    let server = FileServer::new(&content).with(|state| {
+        state.inodes[0].reported_size = Some(512 * 1024 * 1024);
+        state.handle_length = 256;
+        state.limits = Some(ServerLimits {
+            max_packet_length: 34_000,
+            max_read_length: 64,
+            max_write_length: 32_768,
+            max_open_handles: 0,
+        });
+    });
+    let fixture = Fixture::with(server, config(), |mem| {
+        mem.serve.version_extensions = vec![(wire::LIMITS_EXTENSION.to_vec(), b"1".to_vec())];
+    });
+    let mut limits = capture_limits();
+    limits.max_bytes = 512 * 1024 * 1024;
+    limits.revalidation_bytes = 64 * 1024 * 1024;
+    limits.wall = Duration::from_secs(600);
+    let (outcome, harness) = fixture.run(limits).await;
+    let failure = failure_of(&outcome);
+    assert_eq!(failure.code(), CaptureFailureCode::Protocol);
+    assert_eq!(transport_step(failure), Some(("sftp.limits", None)));
+    assert_eq!(
+        fixture.server.kinds(),
+        vec![wire::FXP_EXTENDED, wire::FXP_LSTAT]
+    );
+    assert!(harness.progress.reports().is_empty());
+    let wire = fixture.wire();
+    assert!(
+        wire.bytes_out.load(Ordering::SeqCst) < 1024,
+        "nothing written beyond two small requests"
+    );
+    assert!(released(&outcome));
+
+    // The same size with the configured 4 KiB READs fits the budget: the
+    // capture goes on to OPEN (and fails later only because this file's data
+    // ends early).
+    let server = FileServer::new(&content).with(|state| {
+        state.inodes[0].reported_size = Some(512 * 1024 * 1024);
+    });
+    let fixture = Fixture::new(server);
+    let (outcome, _) = fixture.run(limits).await;
+    assert_eq!(
+        failure_of(&outcome).code(),
+        CaptureFailureCode::SourceChanged
+    );
+    assert!(fixture.server.kinds().contains(&wire::FXP_OPEN));
+}
+
+#[tokio::test]
+async fn the_connection_is_bounded_below_the_rekey_thresholds_while_it_copies() {
+    // What is read and written together stays below REKEY_SAFE_BYTES on the
+    // connection itself, not only in the budget.
+    let content = pattern(64 * 1024);
+    let fixture = Fixture::new(FileServer::new(&content));
+    let harness = fixture.harness(capture_limits());
+    let seen = Arc::new(Mutex::new(None::<(u64, u64)>));
+    {
+        let wires = Arc::clone(&fixture.wires);
+        let seen = Arc::clone(&seen);
+        harness.progress.on_report(move |_| {
+            if let Some(wire) = wires.lock().unwrap().last() {
+                *seen.lock().unwrap() = Some((
+                    wire.traffic_limit.load(Ordering::SeqCst),
+                    wire.input_limit.load(Ordering::SeqCst),
+                ));
+            }
+        });
+    }
+    let outcome = harness.run(&fixture.transport).await;
+    assert!(outcome.result.is_ok());
+    let (traffic, input) = seen.lock().unwrap().expect("observed while copying");
+    assert_eq!(traffic, REKEY_SAFE_BYTES);
+    assert!(input <= REKEY_SAFE_BYTES);
+}
+
+#[tokio::test]
+async fn late_replies_never_use_the_cleanup_allowance_twice() {
+    // One 4 KiB READ is in flight when the capture stops; before its DATA the
+    // server sends about 900 bytes more than that READ's credit. The READ's
+    // credit pays for its credit's worth and the excess is the drain
+    // ticket's: with a 1 KiB allowance nothing is left for CLOSE or EOF, and
+    // the accounting says so.
+    let content = pattern(8 * 1024);
+    let reply = 4096 + wire::DATA_FRAME_OVERHEAD;
+    let late_credit = reply + reply / 8;
+    let excess = 900;
+    let server = FileServer::new(&content).with(|state| state.delay_reads_from = Some(1));
+    let mut two = config();
+    two.read.inflight = 2;
+    let fixture = Fixture::with(server, two, |mem| {
+        mem.serve.idle_flush = Some(Duration::from_millis(2));
+        mem.serve.idle_stderr = Some(late_credit + excess - reply);
+    });
+    let mut limits = capture_limits();
+    limits.cleanup.bytes = 1024;
+    let harness = fixture.harness(limits);
+    let stopper = harness.control.stopper();
+    harness.progress.on_report(move |report| {
+        if report.copied >= 4096 {
+            stopper(StopReason::Cancelled);
+        }
+    });
+    let outcome = harness.run(&fixture.transport).await;
+    assert_eq!(failure_of(&outcome).code(), CaptureFailureCode::Canceled);
+    let stats = fixture.stats();
+    assert_eq!(stats.stopped_with_inflight, 1);
+    assert_eq!(stats.late_replies, 1);
+    let cost = outcome.settlement.cost;
+    assert_eq!(cost.late_bytes, late_credit, "the credit's worth, no more");
+    assert_eq!(cost.cleanup_bytes, excess, "the excess is cleanup traffic");
+    assert!(!stats.close_sent, "124 bytes are left: no CLOSE fits");
+    assert!(
+        stats
+            .cleanup_short
+            .contains(&CleanupAction::CloseOwnedHandle)
+    );
+    assert!(!fixture.channel().contains(&ChannelEvent::Eof));
+    assert!(!outcome.settlement.faults.any());
+    assert!(released(&outcome));
+}
+
+/// A sink write that waits forever, counting its polls and its drop.
+struct WaitingWrite {
+    polls: Arc<AtomicUsize>,
+    dropped: Arc<AtomicBool>,
+}
+
+impl Future for WaitingWrite {
+    type Output = Result<(), CaptureFailure>;
+
+    fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.polls.fetch_add(1, Ordering::SeqCst);
+        Poll::Pending
+    }
+}
+
+impl Drop for WaitingWrite {
+    fn drop(&mut self) {
+        self.dropped.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn a_write_that_waits_is_ended_by_a_stop_and_fails_the_capture() {
+    // The sink's cancellation contract (WP12a): a write polled once has
+    // accepted or refused its bytes. A stop drops a waiting write, and the
+    // transport fails with the stop's code instead of writing again.
+    let stop = SftpStop::new();
+    let polls = Arc::new(AtomicUsize::new(0));
+    let dropped = Arc::new(AtomicBool::new(false));
+    let write = WaitingWrite {
+        polls: Arc::clone(&polls),
+        dropped: Arc::clone(&dropped),
+    };
+    let stopper = stop.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        stopper.request_stop(StopReason::Revoked);
+    });
+    let result = write_or_stop(&stop, write).await;
+    assert_eq!(result, Err(CaptureFailure::stopped(StopReason::Revoked)));
+    assert!(polls.load(Ordering::SeqCst) >= 1, "polled before the stop");
+    assert!(
+        dropped.load(Ordering::SeqCst),
+        "dropped, never polled again"
+    );
+}
+
+#[tokio::test]
+async fn a_stop_during_a_write_fails_the_capture_without_retrying_it() {
+    // A stop that arrives while a reply is written: the capture fails, no
+    // byte is accepted after that write, and no range is asked for again.
+    let content = pattern(200 * 1024);
+    let fixture = Fixture::new(FileServer::new(&content));
+    let harness = fixture.harness(capture_limits());
+    let stopper = harness.control.stopper();
+    let stopped_at = Arc::new(AtomicU64::new(0));
+    {
+        let stopped_at = Arc::clone(&stopped_at);
+        harness.progress.on_report(move |report| {
+            if report.copied >= 40 * 1024 && stopped_at.load(Ordering::SeqCst) == 0 {
+                stopped_at.store(report.copied, Ordering::SeqCst);
+                stopper(StopReason::Cancelled);
+            }
+        });
+    }
+    let outcome = harness.run(&fixture.transport).await;
+    assert_eq!(failure_of(&outcome).code(), CaptureFailureCode::Canceled);
+    let at = stopped_at.load(Ordering::SeqCst);
+    assert_eq!(
+        harness
+            .progress
+            .reports()
+            .last()
+            .map(|report| report.copied),
+        Some(at)
+    );
+    let mut offsets: Vec<u64> = fixture
+        .server
+        .reads()
+        .iter()
+        .map(|(offset, _)| *offset)
+        .collect();
+    let sent = offsets.len();
+    offsets.sort_unstable();
+    offsets.dedup();
+    assert_eq!(offsets.len(), sent, "no READ was sent again");
     assert!(released(&outcome));
 }
 

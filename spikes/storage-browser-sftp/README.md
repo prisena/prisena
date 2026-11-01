@@ -54,6 +54,14 @@ the run must exit 1.
 | `capture-throughput-<delay>-if<n>` | M2 (part): one 96 MiB copy with 8/16/32/64 READs of 32 KiB in flight under 0/25/50 ms server-egress netem delay (64 with a 4 MiB window and 160-message queue, not the D8 transport) |
 | `hostkey-change` | rotated host keys stop the connection before authentication (last: destructive) |
 
+A delay scenario (`capture-cancel-slow`, `capture-throughput-<delay>`) runs
+only once `run.sh` has applied its netem qdisc with `tc qdisc replace` and
+read it back with `tc qdisc show`; the scenario reads the qdisc again before
+(and, for throughput, after) the copy and fails unless it is exactly that
+delay (no netem qdisc for 0 ms). When netem cannot be applied, read back or
+removed, the result is written as unavailable with `passed: false` and the
+run exits 1.
+
 The `capture-*` scenarios drive the WP12b transport through the WP12a0
 kernel, whose sink still keeps the copy in memory (the owner-only copy store
 arrives with the rest of WP12a): their peak RSS includes the copy and says

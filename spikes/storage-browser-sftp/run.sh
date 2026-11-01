@@ -176,6 +176,38 @@ for line in sys.stdin:
             DRIVER_FAILED="$DRIVER_FAILED $out"
         fi
     }
+    # Server-egress netem delay for the capture measurements: applied with
+    # `tc qdisc replace`, then read back; prints the qdisc in effect and
+    # returns non-zero when it is not exactly the delay asked for (0: no
+    # netem qdisc at all).
+    netem_apply() {
+        local delay="$1" qdisc
+        if [ "$delay" = 0 ]; then
+            "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
+        elif ! "$DOCKER" exec "$CONTAINER" tc qdisc replace dev eth0 root netem delay "${delay}ms" >/dev/null 2>&1; then
+            return 1
+        fi
+        qdisc="$("$DOCKER" exec "$CONTAINER" tc qdisc show dev eth0 2>/dev/null)" || return 1
+        if [ "$delay" = 0 ]; then
+            case "$qdisc" in *netem*) return 1 ;; esac
+        else
+            case "$qdisc" in *netem*" delay ${delay}ms"*) ;; *) return 1 ;; esac
+        fi
+        printf '%s\n' "$qdisc"
+    }
+    netem_clear() {
+        "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
+        netem_apply 0 >/dev/null
+    }
+    # A scenario that could not run as specified: recorded with passed: false
+    # and counted as a failure of the run.
+    unavailable() {
+        local out="$1" reason="$2"
+        printf '{"scenario": "%s", "passed": false, "unavailable": %s}\n' "$out" \
+            "$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$reason")" > "$RESULTS/$out.json"
+        echo "  driver/$out UNAVAILABLE ($reason)" >&2
+        DRIVER_FAILED="$DRIVER_FAILED $out"
+    }
     echo "driver scenarios:" >&2
     driver_run baseline harness_baseline
     if want auth; then
@@ -215,28 +247,33 @@ for line in sys.stdin:
         for change in append truncate touch rename rewrite-restore; do
             driver_run "capture-change-$change" harness_capture_change SB_CHANGE="$change"
         done
-        CAPTURE_NETEM="unavailable"
-        if "$DOCKER" exec "$CONTAINER" tc qdisc add dev eth0 root netem delay 25ms >/dev/null 2>&1; then
-            CAPTURE_NETEM="$("$DOCKER" exec "$CONTAINER" tc qdisc show dev eth0)"
+        # A delay scenario runs only once its netem qdisc is applied and read
+        # back; otherwise it is recorded as unavailable (passed: false) and
+        # the run fails. The scenarios also read the qdisc themselves.
+        if netem_apply 25 >/dev/null; then
+            driver_run capture-cancel-slow harness_capture_cancel SB_CANCEL_MODE=slow SB_NETEM_MS=25
+        else
+            unavailable capture-cancel-slow "netem delay 25ms could not be applied or read back"
         fi
-        driver_run capture-cancel-slow harness_capture_cancel SB_CANCEL_MODE=slow
-        "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
-        printf '{"netem": %s}\n' "$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$CAPTURE_NETEM")" \
-            > "$RESULTS/capture-cancel-slow.netem.json"
+        netem_clear || unavailable capture-netem-clear "netem could not be removed"
         driver_run capture-cancel-stalled harness_capture_cancel SB_CANCEL_MODE=stalled
         driver_run capture-rekey harness_capture_rekey
         # M2 (part): one 96 MiB copy per in-flight count under server-egress
-        # netem delay (0 is no qdisc).
+        # netem delay (0 is no netem qdisc).
         for delay in 0 25 50; do
-            if [ "$delay" != 0 ]; then
-                "$DOCKER" exec "$CONTAINER" tc qdisc add dev eth0 root netem delay "${delay}ms" >/dev/null 2>&1 || true
+            if netem_apply "$delay" >/dev/null; then
+                for inflight in 8 16 32 64; do
+                    driver_run "capture-throughput-${delay}ms-if${inflight}" harness_capture_throughput \
+                        SB_INFLIGHT="$inflight" SB_NETEM_MS="$delay"
+                done
+            else
+                for inflight in 8 16 32 64; do
+                    unavailable "capture-throughput-${delay}ms-if${inflight}" \
+                        "netem delay ${delay}ms could not be applied or read back"
+                done
             fi
-            for inflight in 8 16 32 64; do
-                driver_run "capture-throughput-${delay}ms-if${inflight}" harness_capture_throughput \
-                    SB_INFLIGHT="$inflight" SB_NETEM_MS="$delay"
-            done
-            "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
         done
+        netem_clear || unavailable capture-netem-clear "netem could not be removed"
     fi
     if want hostkey; then driver_run hostkey-change harness_hostkey_change; fi
     DRIVER_COMMIT="$(cd "$REPO" && git rev-parse HEAD)"

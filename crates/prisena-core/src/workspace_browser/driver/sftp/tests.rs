@@ -552,10 +552,64 @@ pub(crate) struct MemPipe {
     log: ChannelLog,
     eof_reply: Option<mpsc::UnboundedSender<PipeEvent>>,
     wire: Arc<MemWire>,
+    gate: Option<Arc<SendGate>>,
+}
+
+/// Holds the first request frame of one kind inside `Pipe::send` until the
+/// test releases it: a send that is under way when a stop arrives.
+pub(super) struct SendGate {
+    kind: u8,
+    armed: AtomicBool,
+    reached: AtomicBool,
+    notify: tokio::sync::Notify,
+    release: tokio::sync::Semaphore,
+}
+
+impl SendGate {
+    pub(super) fn new(kind: u8) -> Arc<Self> {
+        Arc::new(Self {
+            kind,
+            armed: AtomicBool::new(true),
+            reached: AtomicBool::new(false),
+            notify: tokio::sync::Notify::new(),
+            release: tokio::sync::Semaphore::new(0),
+        })
+    }
+
+    /// Returns once the held send has begun.
+    pub(super) async fn reached(&self) {
+        loop {
+            let notified = self.notify.notified();
+            let mut notified = std::pin::pin!(notified);
+            notified.as_mut().enable();
+            if self.reached.load(Ordering::SeqCst) {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    /// Lets the held send complete.
+    pub(super) fn release(&self) {
+        self.release.add_permits(1);
+    }
+
+    async fn pass(&self, kind: u8) {
+        if kind == self.kind && self.armed.swap(false, Ordering::SeqCst) {
+            self.reached.store(true, Ordering::SeqCst);
+            self.notify.notify_waiters();
+            if let Ok(permit) = self.release.acquire().await {
+                permit.forget();
+            }
+        }
+    }
 }
 
 impl Pipe for MemPipe {
     async fn send(&mut self, frame: &[u8]) -> Result<(), PipeError> {
+        if let Some(gate) = &self.gate {
+            gate.pass(frame[4]).await;
+        }
         if self.wire.killed() || !self.wire.admit(frame.len() as u64, false) {
             return Err(PipeError);
         }
@@ -616,12 +670,15 @@ impl Pipe for MemPipe {
 pub(super) type StderrFlood = Option<(u8, u64)>;
 
 /// How a scripted server's VERSION and idle behavior look: extension
-/// pairs it advertises, and the idle time after which it calls its script
-/// with an `IDLE_REQUEST`.
+/// pairs it advertises, the idle time after which it calls its script with
+/// an `IDLE_REQUEST`, stderr it writes once before the first replies it
+/// releases when idle, and a gate on the client's sends.
 #[derive(Clone, Default)]
 pub(super) struct ServeOptions {
     pub version_extensions: Vec<(Vec<u8>, Vec<u8>)>,
     pub idle_flush: Option<Duration>,
+    pub idle_stderr: Option<u64>,
+    pub send_gate: Option<Arc<SendGate>>,
 }
 
 fn version_payload(extensions: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
@@ -646,8 +703,10 @@ fn serve(
     let (to_server, mut server_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     let (server_tx, from_server) = mpsc::unbounded_channel::<PipeEvent>();
     let eof_reply = (!silent_close).then(|| server_tx.clone());
+    let gate = options.send_gate.clone();
     tokio::spawn(async move {
         let mut held = Vec::new();
+        let mut idle_stderr = options.idle_stderr;
         loop {
             let request = match options.idle_flush {
                 Some(idle) => match tokio::time::timeout(idle, server_rx.recv()).await {
@@ -659,7 +718,14 @@ fn serve(
                             argument: Vec::new(),
                             rest: Vec::new(),
                         };
-                        for reply in script(&idle, &mut held) {
+                        let replies = script(&idle, &mut held);
+                        if !replies.is_empty()
+                            && let Some(stderr) = idle_stderr.take()
+                            && server_tx.send(PipeEvent::Stderr(stderr as usize)).is_err()
+                        {
+                            return;
+                        }
+                        for reply in replies {
                             if server_tx.send(PipeEvent::Data(reply)).is_err() {
                                 return;
                             }
@@ -716,6 +782,7 @@ fn serve(
         log,
         eof_reply,
         wire,
+        gate,
     }
 }
 

@@ -2094,6 +2094,36 @@ impl Harness {
             .unwrap_or_default()
             .to_owned()
     }
+
+    /// The qdisc in effect on the container's interface, as `tc` reports
+    /// it; none when `tc` itself fails.
+    fn qdisc(&self) -> Option<String> {
+        let output = self.exec(&["tc", "qdisc", "show", "dev", "eth0"]);
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+}
+
+/// Whether `qdisc` is exactly the server-egress delay a measurement claims:
+/// a netem qdisc with `delay <ms>ms`, or no netem qdisc at all for 0. A
+/// failed `tc`, a delay that was never applied or one left over from an
+/// earlier scenario never passes.
+fn netem_applied(qdisc: Option<&str>, delay_ms: u64) -> bool {
+    let Some(qdisc) = qdisc else {
+        return false;
+    };
+    if delay_ms == 0 {
+        return !qdisc.contains("netem");
+    }
+    let wanted = format!("{delay_ms}ms");
+    qdisc.contains("netem")
+        && qdisc
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|pair| pair[0] == "delay" && pair[1] == wanted)
 }
 
 fn capture_stats_json(stats: &CaptureStats) -> Value {
@@ -2527,6 +2557,8 @@ async fn harness_capture_cancel() {
     // No earlier session's sftp-server may linger: the stalled mode stops
     // this capture's own.
     let idle_before = server_idle_soon(&h).await;
+    // `slow` runs under the 25 ms netem delay run.sh applied: read back here.
+    let qdisc_before = h.qdisc();
     let stopped_pid = Arc::new(Mutex::new(None::<u64>));
     let stopped_at = Arc::new(Mutex::new(None::<u64>));
     {
@@ -2578,6 +2610,10 @@ async fn harness_capture_cancel() {
     match mode.as_str() {
         "slow" => {
             checks.check(
+                "the server's qdisc is netem delay 25ms",
+                netem_applied(qdisc_before.as_deref(), 25),
+            );
+            checks.check(
                 "every late reply collected, then CLOSE OK and EOF-first retirement",
                 stats_ok(&|stats| {
                     stats.late_replies as usize == stats.stopped_with_inflight
@@ -2615,6 +2651,7 @@ async fn harness_capture_cancel() {
             "stoppedAtCopiedBytes": *stopped_at.lock().unwrap(),
             "stoppedSftpServerPid": pid,
             "serverBefore": idle_before,
+            "qdisc": qdisc_before,
             "settleMs": settle_ms,
             "outcome": capture_json(&outcome, stats.as_ref(), Duration::from_secs_f64(settle_ms / 1000.0)),
             "serverAfterFinish": after_finish,
@@ -2689,8 +2726,10 @@ async fn harness_capture_rekey() {
 #[ignore = "needs the OpenSSH container: spikes/storage-browser-sftp/run.sh --driver"]
 async fn harness_capture_throughput() {
     // M2 (part): one 96 MiB copy with `SB_INFLIGHT` 32 KiB READs in flight
-    // under the netem delay run.sh set (`SB_NETEM_MS`, recorded only). 64 in
-    // flight needs a wider window and queue than the D8 transport.
+    // under the netem delay run.sh applied (`SB_NETEM_MS`), read back before
+    // and after the copy: a measurement whose delay was not in effect never
+    // passes. 64 in flight needs a wider window and queue than the D8
+    // transport.
     let h = Harness::from_env();
     let inflight: u32 = var("SB_INFLIGHT").parse().expect("SB_INFLIGHT");
     let netem_ms: u64 = var("SB_NETEM_MS").parse().expect("SB_NETEM_MS");
@@ -2713,12 +2752,19 @@ async fn harness_capture_throughput() {
         &setup.transport,
         capture_request(1, b"capture/ok.bin", limits),
     );
+    let qdisc_before = h.qdisc();
     let started = Instant::now();
     let outcome = harness.run(&setup.transport).await;
     let elapsed = started.elapsed();
+    let qdisc_after = h.qdisc();
     let stats = setup.transport.stats(OperationId(1));
     let released = capture_released(&outcome).await;
     let mut checks = Checks::default();
+    checks.check(
+        format!("the server's qdisc was netem delay {netem_ms}ms (none for 0) before and after"),
+        netem_applied(qdisc_before.as_deref(), netem_ms)
+            && netem_applied(qdisc_after.as_deref(), netem_ms),
+    );
     checks.check(
         "the copy's SHA-256 is the server's sha256sum",
         outcome
@@ -2740,6 +2786,8 @@ async fn harness_capture_throughput() {
             "inflight": inflight,
             "chunk": config.read.chunk,
             "netemDelayMs": netem_ms,
+            "qdiscBefore": qdisc_before,
+            "qdiscAfter": qdisc_after,
             "windowBytes": config.transport.window_size,
             "channelQueueMessages": config.transport.channel_buffer_messages,
             "maxOutstanding": config.protocol.max_outstanding,
@@ -2750,6 +2798,28 @@ async fn harness_capture_throughput() {
 }
 
 // ---- harness self-checks (no container) -------------------------------------------
+
+#[test]
+fn a_delay_measurement_needs_its_netem_qdisc_in_effect() {
+    // Review regression: a failed `tc qdisc add` or `del` used to leave a
+    // throughput result labelled with a delay it never had.
+    let netem = "qdisc netem 8004: root refcnt 13 limit 1000 delay 25ms seed 9623218418566695366";
+    let plain = "qdisc noqueue 0: root refcnt 2";
+    assert!(netem_applied(Some(netem), 25));
+    assert!(!netem_applied(Some(netem), 50), "another delay");
+    assert!(
+        !netem_applied(Some(netem), 0),
+        "a leftover delay is not 0 ms"
+    );
+    assert!(!netem_applied(Some(plain), 25), "the add failed");
+    assert!(netem_applied(Some(plain), 0));
+    assert!(!netem_applied(None, 0), "tc itself failed");
+    assert!(!netem_applied(None, 25));
+    assert!(
+        !netem_applied(Some("qdisc netem 8004: root delay 250ms"), 25),
+        "250 ms is not 25 ms"
+    );
+}
 
 #[test]
 fn a_failed_server_probe_never_reads_as_idle() {
