@@ -1273,6 +1273,10 @@ impl<T: HttpTransport> S3Operation<T> {
                 previous = Some(&entry.key);
             }
         } else {
+            // Merge this bounded page for presentation only; compatible
+            // endpoints still promise no ordering across pages. The stable
+            // sort keeps the server's order among equal names.
+            page.entries.sort_by(|a, b| key_cmp(&a.key, &b.key));
             for entry in &mut page.entries {
                 entry.key.comparator = BrowserComparator::NoGlobalOrder;
             }
