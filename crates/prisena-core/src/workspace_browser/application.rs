@@ -13,7 +13,7 @@ use super::driver::s3::{
     transport::NativeHttp,
 };
 use super::policy::{Policy, directory_epoch, encoded_size, failure, issue, next_id, refusal};
-use super::scheduler::{Account, Reservation, Scheduler};
+use super::scheduler::{Account, Reservation, RetirementWait, Scheduler};
 use super::wire::*;
 use crate::connection_registry::AccessLease;
 #[cfg(feature = "host-test-support")]
@@ -209,6 +209,16 @@ pub struct ApplicationBrowser {
     recognition_hooks: Mutex<recognition::RecognitionHooks>,
     recognition_retry_at: std::sync::atomic::AtomicU64,
     wake: Arc<tokio::sync::Notify>,
+    #[cfg(test)]
+    pump_progress: tokio::sync::watch::Sender<PumpProgress>,
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default)]
+struct PumpProgress {
+    turns: usize,
+    interval: Option<Duration>,
+    exited: bool,
 }
 
 impl ApplicationBrowser {
@@ -269,6 +279,8 @@ impl ApplicationBrowser {
             recognition_hooks: Mutex::new(recognition::RecognitionHooks::default()),
             recognition_retry_at: std::sync::atomic::AtomicU64::new(0),
             wake: Arc::new(tokio::sync::Notify::new()),
+            #[cfg(test)]
+            pump_progress: tokio::sync::watch::channel(PumpProgress::default()).0,
         }))
     }
 
@@ -291,6 +303,8 @@ impl ApplicationBrowser {
         let scheduler = self.runtime.scheduler.clone();
         let window = self.document().0.window;
         scheduler.register_wake(window, &wake);
+        #[cfg(test)]
+        let progress = self.pump_progress.clone();
         tokio::spawn(async move {
             loop {
                 let browser = service
@@ -334,17 +348,28 @@ impl ApplicationBrowser {
                             worker.wake.notify_one();
                         });
                     }
-                    browser.pump_interval()
+                    Some(browser.pump_interval())
                 } else {
                     scheduler.collect_retired();
-                    if !scheduler.retirement_pending(window) {
-                        break;
+                    match scheduler.retirement_wait(window) {
+                        RetirementWait::Complete => break,
+                        RetirementWait::Notification => None,
+                        RetirementWait::Retry => Some(super::policy::IDLE_PUMP_INTERVAL),
                     }
-                    super::policy::IDLE_PUMP_INTERVAL
                 };
+                #[cfg(test)]
+                progress.send_modify(|state| {
+                    state.turns += 1;
+                    state.interval = interval;
+                });
                 tokio::task::yield_now().await;
-                tokio::select! { _ = wake.notified() => {}, _ = tokio::time::sleep(interval) => {} }
+                tokio::select! {
+                    _ = wake.notified() => {},
+                    _ = tokio::time::sleep(interval.unwrap_or_default()), if interval.is_some() => {}
+                }
             }
+            #[cfg(test)]
+            progress.send_modify(|state| state.exited = true);
         });
     }
 

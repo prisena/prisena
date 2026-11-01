@@ -171,6 +171,8 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     test_bad_locator: Option<BrowserDisplayId>,
     #[cfg(test)]
     test_recognition_cache_rows: usize,
+    #[cfg(test)]
+    test_fail_lease_funding: std::cell::Cell<bool>,
     hint_flush_pending: bool,
     /// The installed pump's wake, notified by each runner after enqueueing.
     wake: Option<Arc<tokio::sync::Notify>>,
@@ -212,6 +214,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             test_bad_locator: None,
             #[cfg(test)]
             test_recognition_cache_rows: 0,
+            #[cfg(test)]
+            test_fail_lease_funding: std::cell::Cell::new(false),
             hint_flush_pending: false,
             wake: None,
         })
@@ -1215,6 +1219,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 && (lease.pending.is_some() || lease.running.is_some()))
     }
     fn fund_lease(&self, i: usize, additional: usize) -> Result<(), BrowserFailure> {
+        #[cfg(test)]
+        if self.test_fail_lease_funding.replace(false) {
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
+        }
         let lease = &self.leases[i];
         let bytes = self
             .policy
@@ -1384,6 +1392,28 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             .publish_navigation(page.entries, status, navigation, |id| {
                 lease.projection.removal(id, &lease.query)
             })
+    }
+
+    #[cfg(test)]
+    pub fn test_publish_view(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+        fail_funding: bool,
+    ) -> Result<(), BrowserFailure> {
+        let i = self.lease_index(owner, view).unwrap();
+        self.test_fail_lease_funding.set(fail_funding);
+        self.publish(i)
+    }
+
+    #[cfg(test)]
+    pub fn test_projection_mut(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> &mut Projection {
+        let i = self.lease_index(owner, view).unwrap();
+        &mut self.leases[i].projection
     }
     pub fn next_event(
         &mut self,

@@ -146,6 +146,61 @@ async fn ps_e_closed_pump_keeps_reaping_its_retired_owners() {
 }
 
 #[tokio::test]
+async fn ps_e_round2_closed_task_payment_parks_until_release_then_exits() {
+    use super::super::sim::exec::poll_once;
+    use std::pin::pin;
+
+    for fence_only in [false, true] {
+        let browser = service();
+        let document = browser.document();
+        let scheduler = browser.runtime.scheduler.clone();
+        let baseline = scheduler.owner_usage(&document.0);
+        let payment = scheduler
+            .reserve(
+                control_account(&document.0),
+                LiveResources {
+                    tasks: 1,
+                    ..LiveResources::default()
+                },
+            )
+            .unwrap();
+        if fence_only {
+            browser.fence();
+        } else {
+            browser.close();
+        }
+        let _ = poll_once(pin!(browser.wake.notified()));
+        let mut progress = browser.pump_progress.subscribe();
+        browser.start();
+        tokio::time::timeout(Duration::from_secs(120), progress.wait_for(|p| p.turns > 0))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            progress.borrow_and_update().interval,
+            None,
+            "a task that never exits must not leave a periodic timer"
+        );
+        assert!(
+            tokio::time::timeout(
+                super::super::policy::IDLE_PUMP_INTERVAL * 2,
+                progress.changed()
+            )
+            .await
+            .is_err(),
+            "a parked task must not create periodic cleanup turns"
+        );
+        assert_eq!(scheduler.owner_usage(&document.0).tasks, baseline.tasks + 1);
+        drop(payment);
+        tokio::time::timeout(Duration::from_secs(120), progress.wait_for(|p| p.exited))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(scheduler.owner_usage(&document.0), baseline);
+    }
+}
+
+#[tokio::test]
 async fn idle_pump_has_a_one_second_floor_and_no_recognition_worker() {
     let browser = service();
     assert!(browser.pump_interval() >= Duration::from_secs(1));

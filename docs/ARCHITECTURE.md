@@ -1496,23 +1496,56 @@ an encoding refusal cannot permanently desynchronize later commands.
 `application/wake.rs` forwards Driver results unchanged and sends
 a coalesced wake notification. The core's `next_deadline` supplies the next
 confirmation, operation/cleanup, queue fairness/rate, credential-recovery or
-automatic-calibration deadline. The pump sleeps until that deadline, capped at
+automatic-calibration deadline. A live Window's pump sleeps until that deadline, capped at
 5 s; with no work it backs off for 1 s. Commands notify after their state/receipt
 changes, and revocation/configuration transitions do the same. The cap also
 bounds missed wakes and Local suspended-clock detection. Retained-owner reaping
 and joined runners whose tickets refuse retirement use the 1 s floor, preserving
 payment. Reaping deadlines are scoped to the original native Window, so a peer's
-retained cursor adds no 1 Hz timer. Shared payment release, memory-only transfer
-and shared metadata release notify eligible queued Windows after releasing the
-scheduler lock; waiting work retains a deadline fallback. The fixed 100 ms
-fallback is removed. Recognition
-contributes a deadline only for eligible visible/pinned Unknown candidates and
-their shared rate window; no idle turn spawns a speculative recognition task.
+retained cursor adds no 1 Hz timer. Final scheduler payment release notifies its
+original Window, as well as eligible queued Windows, after releasing the scheduler
+lock. Local budget payment release notifies its installed pump after releasing
+the budget lock, so weak payment/output monitors can be reaped promptly.
+Memory-only transfer and shared metadata release also notify eligible queued
+Windows; waiting work retains a deadline fallback. These notifications do not
+cover every retained monitor's transition to zero: a monitor without a payment
+release notification still uses the 1 s retirement fallback. The fixed 100 ms
+fallback is removed.
+
+Root removal/switching, document replacement, Window close and fence notify after
+their native state changes. A closed or fenced Window's pump keeps its original
+cleanup responsibility after the engine or application adapter is dropped. It
+uses the existing 1 s fallback only while that Window has retired owners; if
+only task payments remain, it parks on release notifications without a timer.
+An I/O task that never exits and holds only a task payment retains that payment
+and a parked cleanup future, without periodic reaping turns. Fence alone also
+leaves engine-owned handoffs paid until close or engine drop; it does not resume
+source work. Once both task payments and retirements are gone,
+the cleanup loop exits. Each payment counts its retired owners, including those
+temporarily being inspected outside the scheduler lock. A concurrent collector
+therefore cannot hide a live retirement or let its original pump exit early;
+the Window queries traverse held payments once.
+
+Recognition contributes a deadline only for eligible visible/pinned Unknown
+candidates and their shared rate window; no idle turn spawns a speculative recognition task.
+Publication invalidates the recognition scope before fallible funding, fencing
+both single and batched admission until publication succeeds. Its existing
+projection traversal summarizes visible, non-uncertain Unknown pins and window
+rows; settled, invisible or uncertain rows alone trigger no deadline lookup.
 Rate-limited recognition resumes at rate_end; resource-blocked work uses the
 idle retry floor. Queue admission precedes the rate debit, so the last paid
 token produces work. A locator marked Unavailable counts as progress and does
 not delay the next candidate. Completion clears the in-flight flag before
 notifying the next turn. The 1 s floor and 5 s sleep cap are D8: **已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正**.
+The PS-E controlled Local tests retain event-driven pumping with an independent
+120 s diagnostic watchdog. Their test-only stream backpressure budget is 240 s,
+so the runner's real Tokio handoff timer cannot expire before that watchdog.
+The controlled wake detector uses a frozen continuous/absolute-clock sample;
+explicit injected wakes still work. Native Tracking tests retain a monotonic
+clock and deadline-driven pumping. A default real-start test accepts either a
+started stream or sanitized startup failure and checks teardown returns the
+Local budget to its own baseline. These are test controls, not D8 changes or
+new native application acceptance.
 Each core runner (`settle::Launch`) also
 notifies the installed pump (`StorageBrowser::set_wake`) after its Ready, Step,
 Paused, Finished or PreparationFailed message is in the channel: a Driver-side

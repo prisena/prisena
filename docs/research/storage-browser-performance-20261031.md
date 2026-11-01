@@ -281,7 +281,7 @@
 
 - **F6**（共享限速窗口下的冻结）：见 6.4 的剩余风险与 C6，由切换前的修复包处理；评审的测试草稿不并入本分支。
 - **F8**（唤醒修复的剩余缺口）：操作退役依赖 `join.is_finished()`（`browser.rs` 的退役检查），任务真正退出时没有唤醒。泵在 runner 发出 `Finished` 并通知之后、任务真正退出之前处理消息时，lease 仍为 running，随后排队的操作（例如 6.1 的重排 Pass、Advance）要等下一次唤醒或 100 ms 兜底。应用中通常会因随后的事件投递再次唤醒，影响有限。建议在 terminal 消息已到而 `join` 未结束时自唤醒一次，或让 terminal 消息本身足以退役、再单独回收 join；与 C4(a) 一起处理。
-- **F13**（既有的偶发失败）：`local_b31_idle_continuation_pays_beyond_watchers_until_last_owner` 在并行全量运行中偶发超时（remove_root 之后 5 s 内 FD 计费没有归零）。本分支并行全量运行 10 次中 3 次失败，main（`893bc680` 的 prisena-core）4 次中 1 次失败，失败位置相同；单独运行本分支 6/6、评审 10/10 通过。判断为负载或 fseventsd 引起的既有不稳定，正在另一个分支修复。
+- **F13（已修复，PS-E `200a1de6`；含后续评审修正）**：历史上 `local_b31_idle_continuation_pays_beyond_watchers_until_last_owner` 在并行全量运行中偶发超时（remove_root 之后 5 s 内 FD 计费没有归零）：当时本分支 10 次中 3 次失败，main（`893bc680`）4 次中 1 次失败；单独运行本分支 6/6、评审 10/10 通过。PS-E 补齐 Root 退役后的通知、调度器付款释放后对原 Window 的通知，以及 Local 预算付款释放后对泵的通知。未实际释放的工作仍保留付款；非通知式 monitor 仍有原有 1 s 兜底。关闭后的泵只为退役 owner 保留兜底，仅剩任务付款时等待释放事件，全部结清后退出；并发检查期间退役计数保持可见。Local 同步测试采用受控时钟、显式泵/事件、自身付款基线和诊断看门狗，并保留默认真实 watcher 启动/拆除测试。此修复不把上述历史失败次数改写为性能改善数据，也不替代真实 FSEvents 或原生应用验收。
 
 ## 7. 结果：FSEvents 与空闲
 

@@ -526,6 +526,11 @@ impl LocalSync {
         self.wake_detector.lock().unwrap().force_wake = true;
     }
     #[cfg(test)]
+    pub fn test_freeze_wake_detector(&self) {
+        let mut detector = self.wake_detector.lock().unwrap();
+        detector.sample_override = Some((detector.offset, detector.offset));
+    }
+    #[cfg(test)]
     pub fn test_polling(&self, reason: BrowserQualificationReason) {
         let mut status = self.status.lock().unwrap_or_else(|p| p.into_inner());
         *status = WatchStatus::default();
@@ -583,6 +588,8 @@ struct WakeDetector {
     threshold: u64,
     #[cfg(test)]
     force_wake: bool,
+    #[cfg(test)]
+    sample_override: Option<(u64, u64)>,
 }
 impl WakeDetector {
     fn sample() -> (u64, u64) {
@@ -613,6 +620,8 @@ impl WakeDetector {
             threshold,
             #[cfg(test)]
             force_wake: false,
+            #[cfg(test)]
+            sample_override: None,
         }
     }
     fn observe(&mut self, offset: u64) -> bool {
@@ -629,6 +638,9 @@ impl WakeDetector {
         }
         // Compare the new lower bound with the previous upper bound. A long
         // deschedule between reads alone cannot manufacture suspended time.
+        #[cfg(test)]
+        let (lower, upper) = self.sample_override.unwrap_or_else(Self::sample);
+        #[cfg(not(test))]
         let (lower, upper) = Self::sample();
         let woke = self.observe(lower);
         self.offset = if woke { upper } else { self.offset.min(upper) };
@@ -639,6 +651,20 @@ impl WakeDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ps_e_round2_controlled_wake_samples_change_only_on_injection() {
+        let mut detector = WakeDetector::new();
+        detector.offset = 100;
+        detector.threshold = 10;
+        detector.sample_override = Some((100, 100));
+        assert!(!detector.woke());
+        detector.sample_override = Some((111, 111));
+        assert!(detector.woke());
+        assert!(!detector.woke());
+        detector.force_wake = true;
+        assert!(detector.woke());
+        assert!(!detector.woke());
+    }
     fn sync_fixture() -> LocalSync {
         let policy = crate::workspace_browser::policy::Policy::resolve(
             &BrowserPolicy::proposed_v1(PolicyEpoch(1)),
@@ -828,6 +854,7 @@ mod tests {
             force_wake: false,
             offset: 100,
             threshold: 10,
+            sample_override: None,
         };
         assert!(!detector.observe(105));
         assert!(detector.observe(120));

@@ -6,13 +6,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Wake the Storage Browser pump when a retired owner's resources reach zero
-  and when a Root is removed (PS-E, performance record F13), so file
-  descriptors and tasks return as soon as their runner exits instead of on
-  the next idle turn. The recognition slot is invalidated at the start of
-  every publish, and a pump turn with no Unknown rows left in the window or
-  pins skips the deadline scan. Four Local sync tests that timed out under
-  heavy load now use a controlled clock and event-driven waits.
+- Notify the original Storage Browser Window after scheduler payment release,
+  and its installed pump after Local budget payment release or Root retirement
+  (PS-E, performance record F13). Closed Windows keep reaping retired owners;
+  task payments alone wait for release notifications without a periodic timer.
+  Retirements stay visible while a peer inspects them. Publication failure fences
+  both single and batched recognition, and settled or ineligible rows skip
+  recognition deadline scans. Local sync tests use controlled time and bounded
+  diagnostic waits; a default test attempts real watcher startup and checks
+  its budget baseline after startup failure or completed teardown.
+  Non-notifying retained monitors still use the
+  existing retirement fallback; no D8 values change.
 
 - Refine Open Copy presentation (WP12g round three): oversized rows show only
   their refusal with an exact byte count, and the Copied metric retains its

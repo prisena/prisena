@@ -11,6 +11,9 @@ use std::time::Instant;
 #[cfg(feature = "storage-browser-measurements")]
 mod measurements;
 
+// A test watchdog, not a source deadline or D8 policy value.
+const LOCAL_TEST_WATCHDOG: Duration = Duration::from_secs(120);
+
 fn fixture() -> tempfile::TempDir {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wp8-checks");
     std::fs::create_dir_all(&path).unwrap();
@@ -21,8 +24,14 @@ fn fixture() -> tempfile::TempDir {
 }
 
 fn controlled_browser(proposal: &BrowserPolicy) -> (Arc<ApplicationBrowser>, SimClock) {
+    let mut proposal = proposal.clone();
+    if let PolicyValue::Decided(limits) = &mut proposal.calibration {
+        // Tokio enforces runner handoffs with real time. Keep that independent
+        // safety timer outside the watchdog; never auto-advance source time.
+        limits.stream_backpressure = LOCAL_TEST_WATCHDOG * 2;
+    }
     let clock = SimClock::starting_at(Tick(0));
-    let policy = Policy::resolve(proposal).unwrap();
+    let policy = Policy::resolve(&proposal).unwrap();
     let browser = ApplicationBrowser::with_runtime(Arc::new(Runtime {
         scheduler: Scheduler::new(policy, clock.now()),
         clock: Arc::new(clock.clone()),
@@ -221,14 +230,55 @@ impl Harness {
     }
     /// Only notifications drive progress. Source time stays under test control;
     /// a missing release/enqueue wake cannot be hidden by a polling timer.
-    async fn drive_until(&self, mut ready: impl FnMut() -> bool) {
-        loop {
-            self.browser.pump();
-            if ready() {
-                return;
+    async fn drive_until(&self, ready: impl FnMut() -> bool) {
+        self.drive_until_mode(false, ready).await;
+    }
+    async fn drive_until_mode(&self, realtime: bool, ready: impl FnMut() -> bool) {
+        self.drive_for(LOCAL_TEST_WATCHDOG, realtime, ready)
+            .await
+            .unwrap_or_else(|diagnostic| panic!("{diagnostic}"));
+    }
+    async fn drive_for(
+        &self,
+        watchdog: Duration,
+        realtime: bool,
+        mut ready: impl FnMut() -> bool,
+    ) -> Result<(), String> {
+        let driven = async {
+            loop {
+                self.browser.pump();
+                if ready() {
+                    return;
+                }
+                // Native Tracking keeps advancing real source time. Frozen
+                // tests have no timer-driven turns and must advance explicitly.
+                let interval = realtime.then(|| self.browser.pump_interval());
+                tokio::select! {
+                    _ = self.browser.wake.notified() => {},
+                    _ = tokio::time::sleep(interval.unwrap_or_default()), if interval.is_some() => {}
+                }
             }
-            self.browser.wake.notified().await;
+        };
+        if tokio::time::timeout(watchdog, driven).await.is_ok() {
+            return Ok(());
         }
+        let state = self.browser.state.lock().unwrap();
+        let (stats, deadline) = state.engine.as_ref().map_or((None, None), |engine| {
+            with_engine!(
+                engine,
+                browser,
+                (Some(browser.stats()), browser.next_deadline())
+            )
+        });
+        let feed = self.feed.lock().unwrap();
+        Err(format!(
+            "Local pump watchdog expired: clock={:?}, live={}, feed_entries={}, feed_ends={}, freshness={:?}, stats={stats:?}, next_deadline={deadline:?}",
+            self.browser.runtime.clock.now(),
+            state.live,
+            feed.entries.len(),
+            feed.ends,
+            feed.status.as_ref().map(|status| &status.freshness.state)
+        ))
     }
     async fn wait_driven(&self, ready: impl Fn(&Feed) -> bool) {
         self.drive_until(|| ready(&self.feed.lock().unwrap())).await;
@@ -361,6 +411,42 @@ impl Drop for Harness {
     fn drop(&mut self) {
         self.browser.close();
     }
+}
+
+#[tokio::test]
+async fn ps_e_round2_drive_watchdog_reports_a_frozen_future_deadline() {
+    let directory = fixture();
+    let (browser, clock) = controlled_browser(&BrowserPolicy::proposed_v1(PolicyEpoch(1)));
+    assert!(
+        browser
+            .runtime
+            .scheduler
+            .policy()
+            .calibration
+            .stream_backpressure
+            > LOCAL_TEST_WATCHDOG
+    );
+    let h = Harness::using(directory.path(), browser).await;
+    local_sync(&h).test_freeze_wake_detector();
+    h.observe(true); // Receipt confirmation is scheduled strictly in the future.
+    let diagnostic = h
+        .drive_for(Duration::from_millis(1), false, || false)
+        .await
+        .unwrap_err();
+    for field in [
+        "Local pump watchdog expired",
+        "clock=Tick(0)",
+        "feed_entries=0",
+        "stats=Some(",
+        "next_deadline=Some(Tick(",
+    ] {
+        assert!(diagnostic.contains(field), "missing watchdog field {field}");
+    }
+    assert_eq!(
+        clock.now(),
+        Tick(0),
+        "the watchdog must not advance source time"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -652,6 +738,7 @@ async fn local_b31_forward_reach_uses_default_and_small_slices() {
         let scheduler = browser.runtime.scheduler.clone();
         let baseline = scheduler.owner_usage(&document.0);
         let h = Harness::using(directory.path(), browser).await;
+        local_sync(&h).test_freeze_wake_detector();
         // Hold the independent watcher so fseventsd startup/teardown is not
         // part of this forward-stream and original-payment regression.
         let release = local_sync(&h).test_hold_startup();
@@ -719,11 +806,18 @@ async fn local_b31_forward_reach_uses_default_and_small_slices() {
                     <= policy.scheduler.per_root.file_descriptors
             );
         }
+        h.wait_idle().await;
+        let watch = local_sync(&h).test_control().unwrap();
         h.browser.remove_root("root-test");
         drop(release);
         h.drive_until(|| scheduler.owner_usage(&document.0) == baseline)
             .await;
         assert_eq!(scheduler.owner_usage(&document.0), baseline);
+        assert_eq!(
+            watch.test_native_starts(),
+            0,
+            "released startup must not contact fseventsd"
+        );
     }
 }
 
@@ -1073,6 +1167,7 @@ async fn fake_cr3_polling_reasons_survive_observed_rounds_status_and_complete() 
         // A synthetic tracked baseline, with no real startup that could later
         // overwrite the injected polling reason. Directory I/O stays real.
         let sync = local_sync(&h);
+        sync.test_freeze_wake_detector();
         sync.test_started_watch(true);
         h.observe(false);
         h.wait_driven(|f| {
@@ -1201,9 +1296,27 @@ async fn held_watcher_start(expect: HeldStart) {
     {
         limits.wall = wall;
     }
-    let (browser, clock) = controlled_browser(&proposal);
+    let realtime = expect == HeldStart::Tracking;
+    let (browser, clock) = if realtime {
+        let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
+        let policy = Policy::resolve(&proposal).unwrap();
+        (
+            ApplicationBrowser::with_runtime(Arc::new(Runtime {
+                scheduler: Scheduler::new(policy, clock.now()),
+                clock,
+            }))
+            .unwrap(),
+            None,
+        )
+    } else {
+        let (browser, clock) = controlled_browser(&proposal);
+        (browser, Some(clock))
+    };
     let h = Harness::using(directory.path(), browser).await;
     let sync = local_sync(&h);
+    if !realtime {
+        sync.test_freeze_wake_detector();
+    }
     if expect != HeldStart::Tracking {
         sync.test_start_result(Ok(()));
     }
@@ -1211,7 +1324,7 @@ async fn held_watcher_start(expect: HeldStart) {
     let view = h.observe(false);
     let started = Instant::now();
     let mut passes = Vec::new();
-    h.drive_until(|| {
+    h.drive_until_mode(realtime, || {
         let (running, _, _) = h.turn(&view, &mut passes);
         !running
             && h.feed.lock().unwrap().status.as_ref().is_some_and(|s| {
@@ -1243,11 +1356,16 @@ async fn held_watcher_start(expect: HeldStart) {
     }
     // After the first scan, before Start returns true: SinceNow never reports it.
     std::fs::write(directory.path().join("between"), b"x").unwrap();
-    clock.advance(if expect == HeldStart::PastDeadline {
+    let held_time = if expect == HeldStart::PastDeadline {
         wall + wall / 4
     } else {
         Duration::from_millis(300)
-    });
+    };
+    if let Some(clock) = clock {
+        clock.advance(held_time);
+    } else {
+        tokio::time::sleep(held_time).await;
+    }
     h.turn(&view, &mut passes);
     let held_history = {
         let feed = h.feed.lock().unwrap();
@@ -1261,7 +1379,7 @@ async fn held_watcher_start(expect: HeldStart) {
     };
     release.send(()).unwrap();
     let mut gaps = Vec::new();
-    h.drive_until(|| {
+    h.drive_until_mode(realtime, || {
         let (running, dirty, gap) = h.turn(&view, &mut passes);
         if let Some(gap) = gap
             && gaps.last() != Some(&gap)

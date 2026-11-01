@@ -28,6 +28,11 @@ pub(crate) struct Resident {
     known_kind: BrowserEntryKind,
 }
 impl Resident {
+    pub fn needs_recognition(&self) -> bool {
+        matches!(self.wire.recognition, BrowserRecognition::Unknown)
+            && self.visible
+            && !self.uncertain
+    }
     /// Missing metadata does not erase the last identity of this incarnation.
     pub fn expected_directory_identity(&self) -> Option<NativeObjectIdentity> {
         self.identity_witness
@@ -651,8 +656,7 @@ impl Projection {
             .filter(|r| {
                 // Reuse the publication's resident traversal. Pins outside a
                 // name-filtered window must still schedule recognition.
-                unknown_pins |=
-                    r.pinned && matches!(r.wire.recognition, BrowserRecognition::Unknown);
+                unknown_pins |= r.pinned && r.needs_recognition();
                 r.visible
                     && query
                         .name_filter
@@ -705,7 +709,7 @@ impl Projection {
                     .iter()
                     .skip(start)
                     .take(rows)
-                    .any(|row| matches!(row.wire.recognition, BrowserRecognition::Unknown)),
+                    .any(|row| row.needs_recognition()),
             previous: (start > 0)
                 .then(|| visible[start.saturating_sub(rows)].wire.display_id.clone()),
             next: visible

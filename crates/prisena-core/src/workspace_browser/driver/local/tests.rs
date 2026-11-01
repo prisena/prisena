@@ -1076,6 +1076,53 @@ async fn watcher_start_failure_or_finish_releases_all_reserved_work() {
 }
 
 #[tokio::test]
+async fn ps_e_round2_real_watcher_start_and_finish_return_to_baseline() {
+    let temp = temp();
+    // Only the startup deadline is frozen. This variant really calls
+    // FSEventStreamCreate/Start and, on success, native stop/fence/release.
+    let driver = driver_with_clock(temp.path(), Arc::new(|| Tick(0))).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let baseline = driver.budget.snapshot().0;
+    let request = watch_request(&driver, &directory, 71);
+    let control = driver.new_control(request.watch);
+    let native = async {
+        match driver.subscribe(request, control.clone()).await {
+            Ok(subscription) => {
+                assert!(driver.watch_active.load(Ordering::Acquire));
+                assert!(driver.budget.snapshot().0.file_descriptors > baseline.file_descriptors);
+                subscription.finish().await;
+                true
+            }
+            Err(failure) => {
+                // Sandboxed fseventsd refusal is not a successful stream.
+                assert_eq!(failure.failure.code, BrowserErrorCode::EndpointUnavailable);
+                assert!(failure.retained.is_none());
+                false
+            }
+        }
+    };
+    let started = tokio::time::timeout(Duration::from_secs(120), native)
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "real watcher watchdog expired: active={}, starts={}, budget={:?}",
+                driver.watch_active.load(Ordering::Acquire),
+                control.test_native_starts(),
+                driver.budget.snapshot().0
+            )
+        });
+    assert_eq!(
+        control.test_native_starts(),
+        1,
+        "the default test must attempt real startup"
+    );
+    assert!(!driver.watch_active.load(Ordering::Acquire));
+    assert_eq!(driver.budget.snapshot().0, baseline);
+    assert!(control.request_flush(FlushId(1)).is_err());
+    println!("PS-E real watcher: started={started}; native_attempts=1; budget_returned=true");
+}
+
+#[tokio::test]
 async fn ps_e_retired_local_payment_wakes_collection_on_last_release() {
     use crate::workspace_browser::policy::Policy;
     use crate::workspace_browser::scheduler::{Account, Scheduler};

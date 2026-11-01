@@ -69,9 +69,7 @@ impl<D: NamespaceDriver> Lease<D> {
         {
             return None;
         }
-        let eligible = |r: &&super::super::projection::Resident| {
-            matches!(r.wire.recognition, BrowserRecognition::Unknown) && r.visible && !r.uncertain
-        };
+        let eligible = |r: &&super::super::projection::Resident| r.needs_recognition();
         if self.recognition_slots_valid {
             self.recognition_rows().find(eligible)
         } else {
@@ -521,9 +519,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         if first.marker_fds != self.recognition_marker_fds {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
-        self.prepare_recognition_slots(i)?;
         let lease = &self.leases[i];
         if lease.traits.endpoint == EndpointKind::Hdfs
+            || !lease.recognition_pending
             || !lease.receipt_delivered
             || (lease.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
                 && lease.interest != BrowserInterest::ForegroundDirect)
@@ -533,10 +531,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 progressed: false,
             });
         }
+        self.prepare_recognition_slots(i)?;
+        let lease = &self.leases[i];
         let Some(row) = lease.recognition_rows().find(|r| {
-            matches!(r.wire.recognition, BrowserRecognition::Unknown)
-                && r.visible
-                && !r.uncertain
+            r.needs_recognition()
                 && r.native.kind == first.entry.native.kind
                 && !completed.contains(&r.wire.display_id)
         }) else {
