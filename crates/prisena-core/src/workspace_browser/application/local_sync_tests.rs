@@ -797,8 +797,14 @@ async fn local_b31_idle_continuation_pays_beyond_watchers_until_last_owner() {
         "no-stream counterexample must fail the new FD assertion"
     );
     drop(watcher_floor);
-    drop(release);
+    // Release the owner while the startup is still held, then let it run: the
+    // startup fence refuses before FSEventStreamStart, so the watch returns
+    // its payment without waiting on fseventsd, however loaded it is.
+    let watch = local_sync(&h)
+        .test_control()
+        .expect("the held startup was admitted and paid");
     h.browser.remove_root("root-test");
+    drop(release);
     tokio::time::timeout(Duration::from_secs(5), async {
         while scheduler.usage().file_descriptors > 0 {
             scheduler.collect_retired();
@@ -807,6 +813,11 @@ async fn local_b31_idle_continuation_pays_beyond_watchers_until_last_owner() {
     })
     .await
     .expect("Root and real watcher also release their original FD payment");
+    assert_eq!(
+        watch.test_native_starts(),
+        0,
+        "a released watch never reaches FSEventStreamStart"
+    );
 }
 
 async fn spelling_refresh(real_feed: bool) {

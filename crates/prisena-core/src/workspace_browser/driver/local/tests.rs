@@ -421,6 +421,10 @@ fn limits() -> LocalLimits {
 }
 
 async fn driver(path: &Path) -> LocalDriver {
+    driver_with_clock(path, Arc::new(MonotonicBrowserClock::new())).await
+}
+
+async fn driver_with_clock(path: &Path, clock: Arc<dyn BrowserClock>) -> LocalDriver {
     LocalDriver::open(
         &path.canonicalize().unwrap(),
         NativeOwner {
@@ -437,7 +441,7 @@ async fn driver(path: &Path) -> LocalDriver {
             ..LiveResources::default()
         }),
         Arc::new(crate::workspace_browser::policy::directory_epoch),
-        Arc::new(MonotonicBrowserClock::new()),
+        clock,
     )
     .await
     .unwrap()
@@ -1662,6 +1666,41 @@ async fn capacity_refusals_are_limits_before_filesystem_or_watcher_startup() {
             .code,
         BrowserErrorCode::Limit
     );
+}
+
+#[tokio::test]
+async fn startup_fence_refuses_released_or_expired_watch_before_fsevents_start() {
+    let temp = temp();
+    let now = Arc::new(AtomicU64::new(1_000));
+    let clock = Arc::clone(&now);
+    let driver = driver_with_clock(
+        temp.path(),
+        Arc::new(move || Tick(clock.load(Ordering::Acquire))),
+    )
+    .await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let baseline = driver.budget.snapshot().0;
+    // The owner releases the admitted watch while its startup waits, or the
+    // startup deadline passes first: neither may reach fseventsd.
+    for (id, expected) in [
+        (70, BrowserErrorCode::Cancelled),
+        (71, BrowserErrorCode::OperationExpired),
+    ] {
+        let request = watch_request(&driver, &directory, id);
+        let control = driver.new_control(request.watch);
+        let startup = driver.admit_hints(request, control.clone()).unwrap();
+        assert!(driver.watch_active.load(Ordering::Acquire));
+        if expected == BrowserErrorCode::Cancelled {
+            control.request_stop(StopReason::OwnerReleased);
+        } else {
+            now.fetch_add(10_000, Ordering::AcqRel);
+        }
+        let refused = startup.start().await.err().unwrap();
+        assert_eq!(refused.failure.code, expected);
+        assert_eq!(control.test_native_starts(), 0, "no FSEventStreamStart");
+        assert!(!driver.watch_active.load(Ordering::Acquire));
+        assert_eq!(driver.budget.snapshot().0, baseline, "payment returned");
+    }
 }
 
 #[tokio::test]
