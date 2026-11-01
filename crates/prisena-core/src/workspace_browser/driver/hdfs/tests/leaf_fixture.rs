@@ -1,4 +1,4 @@
-//! Optional component fixture pending a leaf-owned test-support constructor.
+//! Optional component fixture; migration to the leaf's test-support is separate.
 //! Uses ONLY Cargo's public compiler-artifact JSON and metadata resolve graph.
 //! Collect reports before cargo test; never run nested Cargo while the test
 //! runner may hold its build lock. No Cargo fingerprint/file-name parsing.
@@ -81,7 +81,7 @@ fn rlib(artifact: &Artifact) -> &Path {
 }
 
 #[test]
-#[ignore = "manual public-Cargo-JSON component fixture; leaf test-support constructor pending"]
+#[ignore = "manual public-Cargo-JSON component fixture; migrate to leaf test-support separately"]
 fn leaf_listing_uses_real_synthetic_batches_and_paid_cursors() {
     let mut artifacts = Vec::new();
     for message in String::from_utf8(report("PRISENA_HDFS_LEAF_ARTIFACTS"))
@@ -117,7 +117,14 @@ fn leaf_listing_uses_real_synthetic_batches_and_paid_cursors() {
         .prefix("hdfs-leaf-fixture-")
         .tempdir_in(output_directory)
         .unwrap();
-    for source in ["listing.rs", "proto.rs", "mechanism.rs", "transport.rs"] {
+    for source in [
+        "listing.rs",
+        "proto.rs",
+        "mechanism.rs",
+        "mechanism_tests.rs",
+        "transport.rs",
+        "transport_tests.rs",
+    ] {
         std::fs::copy(leaf.join(source), scratch.path().join(source)).unwrap();
     }
     let mut source = std::fs::read_to_string(leaf.join("lib.rs")).unwrap();

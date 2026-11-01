@@ -4,8 +4,8 @@ use crate::mechanism::{Mechanism, OutboundToken};
 use crate::proto::{self, Budget, Builder, Message, Value};
 use crate::{
     CONNECTION_PLATFORM_BYTES, CONNECTION_RUST_OWNER_BYTES, CheckProof, Claim, CloseReport,
-    Control, DiscoveryScope, Failure, Funding, Limits, NameNodeBinding, Progress, ResourceKind,
-    Result, Spending,
+    Control, DiscoveryScope, Failure, Funding, LimitReason, Limits, NameNodeBinding, Progress,
+    ResourceKind, Result, Spending,
 };
 use krb5::checked::{CheckedServiceCredential, CheckedTime};
 use prisena_hdfs_contract::HdfsAbsolutePath;
@@ -75,16 +75,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         limits: Limits,
     ) -> Result<Self> {
         validate_binding(binding, credential)?;
-        if limits.connection.max_calls > 64
-            || limits.connection.max_stream_bytes == 0
-            || limits.connection.max_stream_bytes > 64 * 1024 * 1024
-            || limits.connection.max_admitted_logical_bytes == 0
-            || limits.connection.max_admitted_logical_bytes > 64 * 1024 * 1024
-            || limits.traversal_entries.max_inspected_entries > 10_000
-            || limits.traversal_entries.max_directory_entries > 5_000
-        {
-            return Err(Failure::Limit);
-        }
+        limits.validate()?;
         if scope.is_some_and(|s| s.id.root_generation == 0 || s.id.authorization_nonce == [0; 16]) {
             return Err(Failure::InvalidScope);
         }
@@ -115,7 +106,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         if socket.recv_buffer_size().map_err(|_| Failure::Io)? > 1024 * 1024
             || socket.send_buffer_size().map_err(|_| Failure::Io)? > 1024 * 1024
         {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::ConnectionResources));
         }
         let connecting = socket.connect(binding.numeric);
         tokio::pin!(connecting);
@@ -303,17 +294,17 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
             .progress
             .sent_stream_bytes
             .checked_add(self.progress.received_stream_bytes)
-            .ok_or(Failure::Limit)?;
+            .ok_or(Failure::Limit(LimitReason::ConnectionStreamBytes))?;
         let remaining = self
             .limits
             .connection
             .max_stream_bytes
             .checked_sub(spent)
-            .ok_or(Failure::Limit)?;
+            .ok_or(Failure::Limit(LimitReason::ConnectionStreamBytes))?;
         usize::try_from(remaining)
             .ok()
             .filter(|n| *n > 0)
-            .ok_or(Failure::Limit)
+            .ok_or(Failure::Limit(LimitReason::ConnectionStreamBytes))
     }
     async fn write_raw(&mut self, bytes: &[u8]) -> Result<()> {
         let mut offset = 0;
@@ -334,7 +325,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                         .progress
                         .sent_stream_bytes
                         .checked_add(n as u64)
-                        .ok_or(Failure::Limit)?;
+                        .ok_or(Failure::Limit(LimitReason::ConnectionStreamBytes))?;
                     self.check()?;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
@@ -362,7 +353,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                         .progress
                         .received_stream_bytes
                         .checked_add(n as u64)
-                        .ok_or(Failure::Limit)?;
+                        .ok_or(Failure::Limit(LimitReason::ConnectionStreamBytes))?;
                     self.check()?;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
@@ -402,7 +393,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         self.read_raw(&mut prefix).await?;
         let length = u32::from_be_bytes(prefix) as usize;
         if length == 0 || length > MAX_SASL {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::Frame));
         }
         let mut bytes = Vec::new();
         bytes
@@ -504,7 +495,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
             .funding
             .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
         if body.is_empty() || body.len() > proto::MAX_REQUEST {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::Frame));
         }
         let maximum = self
             .mechanism
@@ -547,7 +538,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                     return Err(Failure::Protection);
                 }
                 if self.progress.received_private_records >= 8192 {
-                    return Err(Failure::Limit);
+                    return Err(Failure::Limit(LimitReason::PrivateRecords));
                 }
                 let payment = self
                     .funding
@@ -565,7 +556,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                     .received_private_records
                     .checked_add(1)
                     .filter(|v| *v <= 8192)
-                    .ok_or(Failure::Limit)?;
+                    .ok_or(Failure::Limit(LimitReason::PrivateRecords))?;
                 self.pending = Some(Pending {
                     bytes: plain.into_bytes(),
                     position: 0,
@@ -585,7 +576,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                     .progress
                     .logical_response_bytes
                     .checked_add(count as u64)
-                    .ok_or(Failure::Limit)?;
+                    .ok_or(Failure::Limit(LimitReason::ConnectionLogicalBytes))?;
             }
             self.check()?;
         }
@@ -593,10 +584,13 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
     }
     async fn call(&mut self, method: &str, request: &[u8]) -> Result<PaidFrame<F::Permit>> {
         if self.progress.admitted_calls >= self.limits.connection.max_calls {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::ConnectionCalls));
         }
         let call = self.next_call;
-        self.next_call = self.next_call.checked_add(1).ok_or(Failure::Limit)?;
+        self.next_call = self
+            .next_call
+            .checked_add(1)
+            .ok_or(Failure::Limit(LimitReason::ConnectionCalls))?;
         self.funding.record(Spending::RpcAdmitted);
         self.progress.admitted_calls += 1;
         let _control = self
@@ -615,14 +609,14 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         self.read_plain(&mut prefix, false).await?;
         let length = u32::from_be_bytes(prefix) as usize;
         if length == 0 || length > proto::MAX_LOGICAL {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::Frame));
         }
         let admitted = self
             .progress
             .admitted_logical_response_bytes
             .checked_add(length as u64)
             .filter(|n| *n <= self.limits.connection.max_admitted_logical_bytes)
-            .ok_or(Failure::Limit)?;
+            .ok_or(Failure::Limit(LimitReason::ConnectionLogicalBytes))?;
         self.funding
             .record(Spending::LogicalResponseAdmitted(length as u64));
         self.progress.admitted_logical_response_bytes = admitted;
@@ -696,27 +690,16 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         let mut request = Builder::new();
         request.text(1, path.as_str())?;
         let response = self.call("getFileInfo", &request.finish()).await?;
-        let (file_id, modified) = listing::directory_status(response.body())?;
+        let observation = listing::directory_status(response.body())?;
         self.check()?;
-        let mut claim = Claim::bytes(
-            ResourceKind::Directory,
-            16 * 1024 + std::mem::size_of::<DirectoryState<F::Permit>>(),
-        );
-        claim.directories = 1;
-        let payment = self.funding.reserve(claim)?;
-        Ok(Directory {
-            state: PaidArc::new(DirectoryState {
-                scope: scope.id,
-                root: scope.mounted_root.clone(),
-                path: path.clone(),
-                file_id,
-                modified,
-                origin_client: self.client_id,
-                original_deadline: self.limits.deadline,
-                entry_ceilings: self.limits.traversal_entries,
-                _payment: payment,
-            }),
-        })
+        listing::retain_directory(
+            observation,
+            scope,
+            path,
+            self.client_id,
+            self.limits,
+            self.funding,
+        )
     }
     pub async fn list_first(
         &mut self,
@@ -779,9 +762,8 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
     ) -> Result<ListingBatch<F::Permit>> {
         self.check()?;
         if batches >= 64 {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::Batches));
         }
-        let next_batch = batches.checked_add(1).ok_or(Failure::Limit)?;
         let scope = self.scope.ok_or(Failure::WrongOperation)?;
         if scope.id != directory.scope
             || scope.mounted_root != &directory.root
@@ -789,10 +771,11 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         {
             return Err(Failure::InvalidScope);
         }
-        if inspected >= directory.entry_ceilings.max_inspected_entries
-            || visible >= directory.entry_ceilings.max_directory_entries
-        {
-            return Err(Failure::Limit);
+        if inspected >= directory.entry_ceilings.max_inspected_entries {
+            return Err(Failure::Limit(LimitReason::InspectedEntries));
+        }
+        if visible >= directory.entry_ceilings.max_directory_entries {
+            return Err(Failure::Limit(LimitReason::VisibleEntries));
         }
         let _control = self
             .funding
@@ -810,44 +793,27 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                     .checked_add(batch_inspected)
                     .is_none_or(|n| n >= directory.entry_ceilings.max_inspected_entries)
             {
-                return Err(Failure::Limit);
+                return Err(Failure::Limit(LimitReason::InspectedEntries));
             }
             self.funding.record(Spending::InspectedEntry);
             self.progress.inspected_entries += 1;
             batch_inspected += 1;
             Ok(())
         })?;
-        let total_inspected = inspected
-            .checked_add(proof.count as u32)
-            .filter(|n| *n <= directory.entry_ceilings.max_inspected_entries)
-            .ok_or(Failure::Limit)?;
-        let total_visible = visible
-            .checked_add(proof.count as u32)
-            .filter(|n| *n <= directory.entry_ceilings.max_directory_entries)
-            .ok_or(Failure::Limit)?;
-        let quote = proof
-            .retained_quote
-            .checked_add(std::mem::size_of::<listing::Retained<F::Permit>>())
-            .filter(|quote| *quote <= 16 * 1024 * 1024)
-            .ok_or(Failure::Limit)?;
-        let mut claim = Claim::bytes(ResourceKind::Listing, quote);
-        claim.entries = proof.count;
-        let payment = self.funding.reserve(claim)?;
+        let counts = listing::TraversalCounts {
+            inspected,
+            visible,
+            batches,
+        }
+        .advance(proof.count, directory.entry_ceilings)?;
+        let payment = self.funding.reserve(proof.claim::<F::Permit>()?)?;
         let _projection = self
             .funding
             .reserve(Claim::bytes(ResourceKind::Control, 64 * 1024))?;
-        let result = listing::materialize(
-            response.body(),
-            directory,
-            proof,
-            listing::TraversalCounts {
-                inspected: total_inspected,
-                visible: total_visible,
-                batches: next_batch,
-            },
-            payment,
-            || self.check().map(|_| ()),
-        )?;
+        let result =
+            listing::materialize(response.body(), directory, proof, counts, payment, || {
+                self.check().map(|_| ())
+            })?;
         self.check()?;
         Ok(result)
     }
@@ -866,7 +832,7 @@ fn select_sasl_authentication(
         }
         count += 1;
         if count > 8 {
-            return Err(Failure::Limit);
+            return Err(Failure::Limit(LimitReason::Protobuf));
         }
         let Value::Bytes(raw) = field.value else {
             return Err(Failure::Protocol);
@@ -1008,7 +974,7 @@ fn response_header(raw: &[u8], call: u64, client: Option<&[u8]>) -> Result<()> {
         } else if class.ends_with(b"UnresolvedPathException")
             || class.ends_with(b"UnresolvedLinkException")
         {
-            Failure::UnsupportedPath
+            Failure::UnresolvedPath
         } else {
             Failure::Remote
         });
@@ -1032,3 +998,95 @@ fn sasl_version(message: Message<'_>) -> Result<()> {
 #[cfg(test)]
 #[path = "transport_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+    use crate::{ConnectionAllowance, TraversalEntryCeilings};
+
+    /// B-HD8/B26: fixed exception classes preserve absence, permission and
+    /// unresolved-path findings. Peer messages never become failure content.
+    #[test]
+    fn remote_directory_failures_use_fixed_reasons_without_peer_text() {
+        for (class, expected) in [
+            ("java.io.FileNotFoundException", Failure::NotFound),
+            (
+                "org.apache.hadoop.security.AccessControlException",
+                Failure::AccessDenied,
+            ),
+            (
+                "org.apache.hadoop.hdfs.protocol.UnresolvedPathException",
+                Failure::UnresolvedPath,
+            ),
+            (
+                "org.apache.hadoop.fs.UnresolvedLinkException",
+                Failure::UnresolvedPath,
+            ),
+            ("synthetic.OtherException", Failure::Remote),
+        ] {
+            let mut header = Builder::new();
+            header.uint(1, 7).unwrap();
+            header.uint(2, 1).unwrap();
+            header.text(4, class).unwrap();
+            header.text(5, "synthetic peer-only detail").unwrap();
+            let error = response_header(&header.finish(), 7, None).unwrap_err();
+            assert_eq!(error, expected);
+            assert!(!error.to_string().contains(class));
+            assert!(!format!("{error:?}").contains("synthetic peer-only detail"));
+        }
+    }
+
+    #[test]
+    fn constructor_allowances_report_the_exact_existing_ceiling() {
+        let limits = Limits {
+            deadline: Instant::now(),
+            connection: ConnectionAllowance {
+                max_calls: 64,
+                max_stream_bytes: 64 * 1024 * 1024,
+                max_admitted_logical_bytes: 64 * 1024 * 1024,
+            },
+            traversal_entries: TraversalEntryCeilings {
+                max_inspected_entries: 10_000,
+                max_directory_entries: 5_000,
+            },
+        };
+        assert_eq!(limits.validate(), Ok(()));
+        for (calls, stream, logical, inspected, visible, reason) in [
+            (65, 1, 1, 1, 1, LimitReason::ConnectionCalls),
+            (1, 0, 1, 1, 1, LimitReason::ConnectionStreamBytes),
+            (
+                1,
+                64 * 1024 * 1024 + 1,
+                1,
+                1,
+                1,
+                LimitReason::ConnectionStreamBytes,
+            ),
+            (1, 1, 0, 1, 1, LimitReason::ConnectionLogicalBytes),
+            (
+                1,
+                1,
+                64 * 1024 * 1024 + 1,
+                1,
+                1,
+                LimitReason::ConnectionLogicalBytes,
+            ),
+            (1, 1, 1, 10_001, 1, LimitReason::InspectedEntries),
+            (1, 1, 1, 1, 5_001, LimitReason::VisibleEntries),
+        ] {
+            let limits = Limits {
+                connection: ConnectionAllowance {
+                    max_calls: calls,
+                    max_stream_bytes: stream,
+                    max_admitted_logical_bytes: logical,
+                },
+                traversal_entries: TraversalEntryCeilings {
+                    max_inspected_entries: inspected,
+                    max_directory_entries: visible,
+                },
+                ..limits
+            };
+            assert_eq!(limits.validate(), Err(Failure::Limit(reason)));
+        }
+    }
+}

@@ -183,28 +183,6 @@ impl<R: Runtime> HdfsOperation<R> {
         })
     }
 
-    fn nn_error(&self, error: NnError) -> BrowserFailure {
-        if error == NnError::Leaf(prisena_hdfs_nn::Failure::Limit) {
-            // Classify only bounds that the original ledger actually reached.
-            // Smaller internal frame/quote bounds still need a
-            // typed leaf reason; their generic Limit is not reachability proof.
-            let cost = self.account.cost();
-            if cost.entries > self.slice.limits.entries || self.exceeds_visible_entries() {
-                return limited(BrowserLimitReason::Entries);
-            }
-            if cost.source_bytes >= self.slice.limits.source_bytes {
-                return limited(BrowserLimitReason::Bytes);
-            }
-            if cost.logical_requests >= self.slice.limits.logical_requests
-                || cost.physical_attempts >= self.slice.limits.physical_attempts
-                || self.batches >= self.slice.limits.batches
-            {
-                return limited(BrowserLimitReason::Requests);
-            }
-        }
-        error.browser()
-    }
-
     /// Whether the next batch can no longer fit the visible-entry ceiling.
     /// The NameNode returns min(remaining, dfs.ls.limit) per batch, and a
     /// non-final batch is exactly that limit, so the next one is the smaller of
@@ -471,16 +449,14 @@ fn projection_failure(error: BrowserFailure) -> BrowserFailure {
     }
 }
 
-fn special(error: NnError, directory_check: bool) -> Option<DirectoryObservation> {
+fn special(error: NnError) -> Option<DirectoryObservation> {
     use prisena_hdfs_nn::Failure as N;
     match error {
         NnError::Leaf(N::NotFound) => Some(DirectoryObservation::AbsentInAuthorizedView),
-        NnError::Leaf(N::NotDirectory) if directory_check => {
-            Some(DirectoryObservation::ReplacedByNonDirectory)
+        NnError::Leaf(N::NotDirectory) => Some(DirectoryObservation::ReplacedByNonDirectory),
+        NnError::Leaf(N::UnresolvedPath | N::UnsupportedEntry(_) | N::UnsupportedPath) => {
+            Some(DirectoryObservation::RefusedPath)
         }
-        // Empty-name file and UnresolvedPath are indistinguishable in the
-        // current leaf. Never invent a child or upgrade refusal to replacement.
-        NnError::Leaf(N::UnsupportedPath) => Some(DirectoryObservation::RefusedPath),
         _ => None,
     }
 }
@@ -528,15 +504,8 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                     .nn
                     .open_directory(&path, dispatch.attempt, &self.stop)
                     .await;
-                let observation = result
-                    .as_ref()
-                    .err()
-                    .copied()
-                    .and_then(|error| special(error, true));
-                let outcome = result
-                    .as_ref()
-                    .map(|_| ())
-                    .map_err(|error| self.nn_error(*error));
+                let observation = result.as_ref().err().copied().and_then(special);
+                let outcome = result.as_ref().map(|_| ()).map_err(|error| error.browser());
                 let evidence = match self.completed(
                     dispatch,
                     if observation.is_some() {
@@ -593,15 +562,8 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                 };
                 self.batches += 1;
                 let result = self.nn.list(input, dispatch.attempt, &self.stop).await;
-                let observation = result
-                    .as_ref()
-                    .err()
-                    .copied()
-                    .and_then(|error| special(error, false));
-                let outcome = result
-                    .as_ref()
-                    .map(|_| ())
-                    .map_err(|error| self.nn_error(*error));
+                let observation = result.as_ref().err().copied().and_then(special);
+                let outcome = result.as_ref().map(|_| ()).map_err(|error| error.browser());
                 let evidence = match self.completed(
                     dispatch,
                     if observation.is_some() {

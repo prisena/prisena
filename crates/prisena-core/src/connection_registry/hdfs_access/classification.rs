@@ -95,10 +95,12 @@ impl HdfsAccessFailure {
                 NnFailure::AccessDenied => Class::Permission,
                 NnFailure::NotFound
                 | NnFailure::NotDirectory
+                | NnFailure::UnresolvedPath
+                | NnFailure::UnsupportedEntry(_)
                 | NnFailure::UnsupportedPath
                 | NnFailure::InvalidScope
                 | NnFailure::WrongOperation => Class::Source,
-                NnFailure::Limit | NnFailure::Funding | NnFailure::Deadline => Class::Limit,
+                NnFailure::Limit(_) | NnFailure::Funding | NnFailure::Deadline => Class::Limit,
                 NnFailure::Entropy => Class::Internal,
                 _ => Class::Protection,
             },

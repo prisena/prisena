@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Split HDFS NameNode metadata failures (HD-4, ADR-0245 D-H4, B-HD8/B26):
+  distinguish file replacement, unresolved paths, invalid child names,
+  unsupported direct status kinds and typed limit causes. The Driver preserves
+  exact Browser limit axes without counter-based guesses; optional leaf
+  `test-support` constructors exercise paid bounded responses and opaque
+  cursors. No ceiling, dependency, WebView contract or application entry changes.
+
 - Enable the Host's HDFS Kerberos acquisition behind its finite qualification
   (HD-1, ADR-0245 D-H2/D-H5/D-H7); nothing in the application calls it yet.
   `DriverTaskQualification::selected` binds the build-time pins, measured
