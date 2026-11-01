@@ -31,8 +31,10 @@
 //!   with the permit.
 //!
 //! One SSH connection hosts exactly this operation's browse channel and ends
-//! with it (no cross-operation reuse of authentication, design §5/SFTP §7);
-//! reads (WP12) would use their own channel/connection. The connection never
+//! with it (no cross-operation reuse of authentication, design §5/SFTP §7).
+//! A captured copy (WP12b, ADR-0242, `capture.rs`) reads one file over a
+//! connection of its own, never a browsing one, through the same transport,
+//! trust, engine and cleanup rules. The connection never
 //! reads past what is granted: the handshake allowance, then the outstanding
 //! replies' reservations plus a control allowance; in cleanup it never moves
 //! more than each ticket's bytes either way. Past a bound it ends at once,
@@ -58,6 +60,7 @@
 //!   blocking task that owns its secret copies and stays paid until it ends.
 
 mod account;
+mod capture;
 mod credential;
 mod engine;
 mod operation;
@@ -65,6 +68,8 @@ mod transport;
 mod trust;
 mod wire;
 
+#[cfg(test)]
+mod capture_tests;
 #[cfg(test)]
 mod harness;
 #[cfg(test)]
@@ -109,6 +114,12 @@ use super::super::wire::{
     BrowserQualificationState, MAX_BROWSER_RAW_NAME_BYTES,
 };
 
+// The SFTP captured-copy transport WP12f composes (ADR-0242).
+#[allow(unused_imports)]
+pub(crate) use capture::{
+    CaptureStats, ReadLimits, SftpCapture, SftpCaptureConfig, SftpCaptureSource,
+    SftpCaptureTransport,
+};
 pub(crate) use credential::{
     ImportRefusal, MAX_PRIVATE_KEY_TEXT, MAX_SECRET_TEXT, SftpEndpoint, SftpGrant, SftpMaterial,
     SftpSecret, admit_for_storage, inspect_private_key,

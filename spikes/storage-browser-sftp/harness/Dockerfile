@@ -12,7 +12,7 @@ RUN apk add --no-cache \
         python3=3.14.10-r1 \
         iproute2-tc=7.0.0-r0
 
-COPY sshd_config sshd_config_weak sshd_config_rsa entrypoint.sh rotate_host_keys.sh \
+COPY sshd_config sshd_config_weak sshd_config_rsa sshd_config_rekey entrypoint.sh rotate_host_keys.sh \
      fixtures.py probe.py evil_sftp.py /opt/harness/
 
 ENTRYPOINT ["/bin/sh", "/opt/harness/entrypoint.sh"]

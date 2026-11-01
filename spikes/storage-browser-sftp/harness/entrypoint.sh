@@ -1,8 +1,8 @@
 #!/bin/sh
 # Container entrypoint: create fixture accounts from the run's generated
 # secrets (mounted read-only at /secrets), start syslog for sftp-server's
-# INFO log, start the weak-algorithm and RSA-only sshd instances, then run
-# the main sshd in front. It can run again on `docker start` (serve.sh's
+# INFO log, start the weak-algorithm, RSA-only and rekey sshd instances, then
+# run the main sshd in front. It can run again on `docker start` (serve.sh's
 # session-long server): existing accounts are kept, and so are the host keys
 # already in /etc/ssh/keys, so a rotated key survives a restart.
 set -eu
@@ -38,6 +38,8 @@ syslogd -O /var/log/messages
 /usr/sbin/sshd -t -f /opt/harness/sshd_config
 /usr/sbin/sshd -t -f /opt/harness/sshd_config_weak
 /usr/sbin/sshd -t -f /opt/harness/sshd_config_rsa
+/usr/sbin/sshd -t -f /opt/harness/sshd_config_rekey
 /usr/sbin/sshd -f /opt/harness/sshd_config_weak -E /var/log/sshd-weak.log
 /usr/sbin/sshd -f /opt/harness/sshd_config_rsa -E /var/log/sshd-rsa.log
+/usr/sbin/sshd -f /opt/harness/sshd_config_rekey -E /var/log/sshd-rekey.log
 exec /usr/sbin/sshd -D -e -f /opt/harness/sshd_config

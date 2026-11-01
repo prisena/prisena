@@ -5,9 +5,12 @@
 //! and buffered byte is visible here. Replies are attributed by request id;
 //! handles are tracked by a local incarnation, so a server that reuses
 //! handle bytes after CLOSE (OpenSSH's slots are LIFO) can never receive a
-//! stale request for a newer directory. An unknown reply id, an oversize or
-//! malformed frame, an interrupted send or an unexpected channel end poisons
-//! the channel: its framing can no longer be trusted, and it is retired.
+//! stale request for a newer directory or file. A file handle (OPEN for
+//! reading, WP12) is tracked exactly like a directory handle: its READs and
+//! FSTATs count as in flight on it, and CLOSE waits for every one of their
+//! replies. An unknown reply id, an oversize or malformed frame, an
+//! interrupted send or an unexpected channel end poisons the channel: its
+//! framing can no longer be trusted, and it is retired.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -52,6 +55,12 @@ pub(super) enum Op {
     Close,
     Lstat,
     RealPath,
+    /// OPEN with `SSH_FXF_READ` only (WP12 captured copies).
+    Open,
+    Read,
+    Fstat,
+    /// An EXTENDED request naming an extension (`limits@openssh.com`).
+    Extended,
 }
 
 impl Op {
@@ -62,8 +71,27 @@ impl Op {
             Self::Close => wire::FXP_CLOSE,
             Self::Lstat => wire::FXP_LSTAT,
             Self::RealPath => wire::FXP_REALPATH,
+            Self::Open => wire::FXP_OPEN,
+            Self::Read => wire::FXP_READ,
+            Self::Fstat => wire::FXP_FSTAT,
+            Self::Extended => wire::FXP_EXTENDED,
         }
     }
+}
+
+/// The fields a request carries after its one string (path, handle or
+/// extension name). Only these shapes exist: nothing writes or sets
+/// attributes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Tail {
+    None,
+    /// OPEN: `pflags` = `SSH_FXF_READ` and an empty ATTRS (flags 0).
+    OpenForReading,
+    /// READ: the offset and the length asked for.
+    Read {
+        offset: u64,
+        length: u32,
+    },
 }
 
 /// A local handle incarnation; never the server's handle bytes.
@@ -128,7 +156,7 @@ pub(super) struct EngineStats {
 /// What retiring a channel observed (russh R1: only a server-initiated CLOSE
 /// is visible; a client-first CLOSE's confirmation never is).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) struct Retired {
+pub(crate) struct Retired {
     pub abandoned_requests: usize,
     pub abandoned_handles: usize,
     /// Channel messages attempted (EOF, forced CLOSE): cleanup calls.
@@ -233,6 +261,16 @@ impl<P: Pipe> Engine<P> {
         &self.extensions
     }
 
+    /// Whether VERSION advertised the named extension.
+    pub(super) fn has_extension(&self, name: &[u8]) -> bool {
+        self.extensions.iter().any(|extension| extension == name)
+    }
+
+    /// Requests in flight on `handle` (none for an unknown incarnation).
+    pub(super) fn inflight_on(&self, handle: HandleRef) -> u32 {
+        self.handles.get(&handle).map_or(0, |state| state.inflight)
+    }
+
     async fn write(&mut self, frame: &[u8], deadline: Instant) -> Result<(), EngineError> {
         if self.poisoned {
             return Err(EngineError::Poisoned);
@@ -271,6 +309,68 @@ impl<P: Pipe> Engine<P> {
         argument: Option<&[u8]>,
         deadline: Instant,
     ) -> Result<u32, EngineError> {
+        self.send_request(op, handle, argument, Tail::None, deadline)
+            .await
+    }
+
+    /// OPEN `path` for reading only (`SSH_FXF_READ`, no attributes). A
+    /// HANDLE reply is adopted as a fresh incarnation (`adopt_handle`).
+    pub(super) async fn open_for_reading(
+        &mut self,
+        path: &[u8],
+        deadline: Instant,
+    ) -> Result<u32, EngineError> {
+        self.send_request(Op::Open, None, Some(path), Tail::OpenForReading, deadline)
+            .await
+    }
+
+    /// READ `length` bytes at `offset` of an open file handle; in flight on
+    /// that handle until its reply is read.
+    pub(super) async fn read(
+        &mut self,
+        handle: HandleRef,
+        offset: u64,
+        length: u32,
+        deadline: Instant,
+    ) -> Result<u32, EngineError> {
+        self.send_request(
+            Op::Read,
+            Some(handle),
+            None,
+            Tail::Read { offset, length },
+            deadline,
+        )
+        .await
+    }
+
+    /// FSTAT an open file handle; in flight on that handle until answered.
+    pub(super) async fn fstat(
+        &mut self,
+        handle: HandleRef,
+        deadline: Instant,
+    ) -> Result<u32, EngineError> {
+        self.send_request(Op::Fstat, Some(handle), None, Tail::None, deadline)
+            .await
+    }
+
+    /// One EXTENDED request naming `extension`, without further fields.
+    pub(super) async fn extended(
+        &mut self,
+        extension: &[u8],
+        deadline: Instant,
+    ) -> Result<u32, EngineError> {
+        self.send_request(Op::Extended, None, Some(extension), Tail::None, deadline)
+            .await
+    }
+
+    async fn send_request(
+        &mut self,
+        op: Op,
+        handle: Option<HandleRef>,
+        argument: Option<&[u8]>,
+        tail: Tail,
+        deadline: Instant,
+    ) -> Result<u32, EngineError> {
         if self.poisoned {
             return Err(EngineError::Poisoned);
         }
@@ -288,7 +388,13 @@ impl<P: Pipe> Engine<P> {
             _ => return Err(EngineError::UnknownHandle),
         };
         let id = self.allocate_id();
-        let frame = Request::new(op.kind()).u32(id).string(&raw).finish();
+        let request = Request::new(op.kind()).u32(id).string(&raw);
+        let frame = match tail {
+            Tail::None => request,
+            Tail::OpenForReading => request.u32(wire::FXF_READ).u32(0),
+            Tail::Read { offset, length } => request.u64(offset).u32(length),
+        }
+        .finish();
         if let Some(state) = handle.and_then(|handle| self.handles.get_mut(&handle)) {
             state.inflight += 1;
         }
@@ -544,18 +650,29 @@ mod tests {
     /// Engine over a server that answers INIT, then hands every later
     /// request to `script`, whose frames are delivered in the given order.
     async fn engine_with(
-        mut script: impl FnMut(u8, u32, &[u8]) -> Vec<Vec<u8>> + Send + 'static,
+        script: impl FnMut(u8, u32, &[u8]) -> Vec<Vec<u8>> + Send + 'static,
     ) -> (Engine<ScriptPipe>, Requests) {
+        let (engine, requests, _) = engine_with_frames(script).await;
+        (engine, requests)
+    }
+
+    /// As [`engine_with`], also keeping every whole request frame.
+    async fn engine_with_frames(
+        mut script: impl FnMut(u8, u32, &[u8]) -> Vec<Vec<u8>> + Send + 'static,
+    ) -> (Engine<ScriptPipe>, Requests, Arc<Mutex<Vec<Vec<u8>>>>) {
         let (client_tx, mut server_rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let (server_tx, client_rx) = mpsc::unbounded_channel::<PipeEvent>();
         let requests: Requests = Arc::default();
+        let frames: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
         let log = Arc::clone(&requests);
+        let frame_log = Arc::clone(&frames);
         tokio::spawn(async move {
             while let Some(request) = server_rx.recv().await {
                 let kind = request[4];
                 let replies = if kind == wire::FXP_INIT {
                     vec![frame(wire::FXP_VERSION, None, &3u32.to_be_bytes())]
                 } else {
+                    frame_log.lock().unwrap().push(request.clone());
                     let id = u32::from_be_bytes(request[5..9].try_into().unwrap());
                     let length = u32::from_be_bytes(request[9..13].try_into().unwrap()) as usize;
                     let argument = request[13..13 + length].to_vec();
@@ -576,7 +693,108 @@ mod tests {
         let engine = Engine::start(pipe, ProtocolLimits::PROTOTYPE, deadline())
             .await
             .unwrap();
-        (engine, requests)
+        (engine, requests, frames)
+    }
+
+    #[tokio::test]
+    async fn file_reads_encode_open_read_and_fstat_and_close_waits_for_them() {
+        let mut held = Vec::new();
+        let (mut engine, requests, frames) = engine_with_frames(move |kind, id, _| match kind {
+            wire::FXP_OPEN => vec![handle(id, b"F")],
+            wire::FXP_READ | wire::FXP_FSTAT => {
+                held.push(id);
+                Vec::new()
+            }
+            // An unrelated LSTAT releases the held replies, newest first.
+            wire::FXP_LSTAT => held
+                .drain(..)
+                .rev()
+                .map(|id| status(id, wire::FX_EOF))
+                .chain([status(id, wire::FX_OK)])
+                .collect(),
+            _ => vec![status(id, wire::FX_OK)],
+        })
+        .await;
+        engine
+            .open_for_reading(b"/data/a.parquet", deadline())
+            .await
+            .unwrap();
+        let reply = engine.next_reply().await.unwrap();
+        assert_eq!(reply.op, Op::Open);
+        let file = engine.adopt_handle(&reply.payload).unwrap();
+        engine
+            .read(file, 1 << 33, 32 * 1024, deadline())
+            .await
+            .unwrap();
+        engine.fstat(file, deadline()).await.unwrap();
+        assert_eq!(engine.inflight_on(file), 2);
+        assert_eq!(
+            engine.close(file, deadline()).await,
+            Err(EngineError::HandleBusy { inflight: 2 })
+        );
+        engine
+            .send(Op::Lstat, None, Some(b"/x"), deadline())
+            .await
+            .unwrap();
+        let mut ops = Vec::new();
+        for _ in 0..3 {
+            ops.push(engine.next_reply().await.unwrap().op);
+        }
+        assert_eq!(ops, vec![Op::Fstat, Op::Read, Op::Lstat]);
+        assert_eq!(engine.inflight_on(file), 0);
+        engine.close(file, deadline()).await.unwrap();
+        assert_eq!(engine.next_reply().await.unwrap().op, Op::Close);
+
+        let frames = frames.lock().unwrap().clone();
+        // OPEN: path, pflags READ only, empty ATTRS.
+        let open = &frames[0];
+        assert_eq!(open[4], wire::FXP_OPEN);
+        assert_eq!(&open[13..13 + 15], b"/data/a.parquet");
+        assert_eq!(&open[28..32], &wire::FXF_READ.to_be_bytes());
+        assert_eq!(&open[32..36], &0u32.to_be_bytes());
+        assert_eq!(open.len(), 36);
+        // READ: handle bytes, then the offset and the length.
+        let read = &frames[1];
+        assert_eq!(read[4], wire::FXP_READ);
+        assert_eq!(&read[13..14], b"F");
+        assert_eq!(&read[14..22], &(1u64 << 33).to_be_bytes());
+        assert_eq!(&read[22..26], &(32u32 * 1024).to_be_bytes());
+        assert_eq!(read.len(), 26);
+        // FSTAT: the handle only.
+        assert_eq!(frames[2][4], wire::FXP_FSTAT);
+        assert_eq!(&frames[2][13..], b"F");
+        let kinds: Vec<u8> = requests.lock().unwrap().iter().map(|r| r.0).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                wire::FXP_OPEN,
+                wire::FXP_READ,
+                wire::FXP_FSTAT,
+                wire::FXP_LSTAT,
+                wire::FXP_CLOSE
+            ]
+        );
+        // The closed incarnation can never be read again.
+        assert_eq!(
+            engine.read(file, 0, 1, deadline()).await,
+            Err(EngineError::UnknownHandle)
+        );
+    }
+
+    #[tokio::test]
+    async fn an_extended_request_names_its_extension() {
+        let (mut engine, requests, frames) =
+            engine_with_frames(|_, id, _| vec![status(id, wire::FX_OP_UNSUPPORTED)]).await;
+        assert!(!engine.has_extension(wire::LIMITS_EXTENSION));
+        engine
+            .extended(wire::LIMITS_EXTENSION, deadline())
+            .await
+            .unwrap();
+        assert_eq!(engine.next_reply().await.unwrap().op, Op::Extended);
+        let frames = frames.lock().unwrap().clone();
+        assert_eq!(frames[0][4], wire::FXP_EXTENDED);
+        assert_eq!(&frames[0][13..], wire::LIMITS_EXTENSION);
+        assert_eq!(requests.lock().unwrap()[0].2, wire::LIMITS_EXTENSION);
     }
 
     #[tokio::test]

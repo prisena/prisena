@@ -1,0 +1,119 @@
+{
+  "checks": [
+    {
+      "check": "the change was applied mid-transfer",
+      "ok": true
+    },
+    {
+      "check": "sourceChangedDuringCapture, no copy",
+      "ok": true
+    },
+    {
+      "check": "released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "server idle afterwards",
+      "ok": true
+    }
+  ],
+  "evidence": "measured",
+  "passed": true,
+  "result": {
+    "appliedAtCopiedBytes": 16777216,
+    "change": "truncate",
+    "outcome": {
+      "elapsedMs": 355.990625,
+      "mibPerSecond": 0.0,
+      "result": {
+        "code": "sourceChangedDuringCapture",
+        "detail": "Transport { step: \"sftp.read\", code: Some(1) }",
+        "ok": false
+      },
+      "settlement": {
+        "cost": {
+          "authentications": 1,
+          "cleanupBytes": 384,
+          "cleanupCalls": 2,
+          "decodedBytes": 50337919,
+          "entries": 0,
+          "lateBytes": 204,
+          "logicalRequests": 1573,
+          "physicalAttempts": 1573,
+          "readAhead": 0,
+          "sourceBytes": 50442310
+        },
+        "faults": "CleanupFaults { overrun: false, unfinished_tickets: 0 }",
+        "live": {
+          "bytes": 0,
+          "permits": 0,
+          "sockets": 0,
+          "tasks": 0
+        },
+        "resources": "Released"
+      },
+      "stats": {
+        "abandonedRequests": 0,
+        "chunk": 32768,
+        "cleanupRefused": [],
+        "cleanupShort": [],
+        "closeSent": true,
+        "closeStatus": 0,
+        "completed": false,
+        "connected": true,
+        "disconnectSent": false,
+        "hostKey": "Matched",
+        "lateReplies": 31,
+        "maxInflightBytes": 1048576,
+        "maxInflightReads": 32,
+        "maxInflightReplyBytes": 1048992,
+        "maxReorderCharge": 1052672,
+        "maxWindowLead": 1048576,
+        "networkBytesIn": 50442502,
+        "requests": {
+          "close": 0,
+          "fstat": 1,
+          "limits": 1,
+          "lstat": 1,
+          "open": 1,
+          "read": 1568,
+          "readAtSize": 0
+        },
+        "retired": {
+          "abandonedRequests": 0,
+          "eofSent": true,
+          "forcedCloseSent": false,
+          "lateBytes": 0,
+          "messages": 1,
+          "serverCloseSeen": true
+        },
+        "revalidations": 0,
+        "serverLimits": {
+          "maxOpenHandles": 1048571,
+          "maxPacketLength": 262144,
+          "maxReadLength": 261120,
+          "maxWriteLength": 261120
+        },
+        "shortReads": 0,
+        "stoppedWithInflight": 0,
+        "transportExited": true
+      }
+    },
+    "serverAfter": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "probeOk": true,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    },
+    "serverSha256After": "ea799b80c4a93de815885a27e1dd9312c618ad6f800a9ba35a38b6ac317bb98a",
+    "serverSha256Before": "b3c4ca51c4a176437b227f7c62704c40903d49f6d21d27090a614533723fa2ec"
+  },
+  "scenario": "capture-change",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 68255744,
+    "wallSeconds": 2.07
+  }
+}

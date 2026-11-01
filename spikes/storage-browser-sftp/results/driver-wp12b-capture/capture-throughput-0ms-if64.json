@@ -1,0 +1,119 @@
+{
+  "checks": [
+    {
+      "check": "the copy's SHA-256 is the server's sha256sum",
+      "ok": true
+    },
+    {
+      "check": "in-flight reply bytes within the window and the channel queue",
+      "ok": true
+    },
+    {
+      "check": "released by actual exit",
+      "ok": true
+    }
+  ],
+  "evidence": "measured",
+  "passed": true,
+  "result": {
+    "channelQueueMessages": 160,
+    "chunk": 32768,
+    "inflight": 64,
+    "maxOutstanding": 66,
+    "netemDelayMs": 0,
+    "outcome": {
+      "elapsedMs": 635.6415840000001,
+      "mibPerSecond": 151.0285079146112,
+      "result": {
+        "after": "ObservedFacts { kind: RegularFile, size: Some(ObservedSize { bytes: 100663296, basis: Exact }), modified: Some(BrowserModifiedTime { unix_seconds: 1793489727, nanoseconds: 0, precision: Seconds }) }",
+        "basis": "Exact",
+        "before": "ObservedFacts { kind: RegularFile, size: Some(ObservedSize { bytes: 100663296, basis: Exact }), modified: Some(BrowserModifiedTime { unix_seconds: 1793489727, nanoseconds: 0, precision: Seconds }) }",
+        "checks": "{NameBefore, HandleBefore, PeriodicHandle, EndOfFileAtSize, HandleAfter, HandleClosed, NameAfter}",
+        "dataConnections": 0,
+        "length": 100663296,
+        "ok": true,
+        "requests": 3081,
+        "revalidations": 1,
+        "revision": "sha256:51689cf1dd0cbce409e503363224d147579aeccca298a1ab02eb950c5afade19",
+        "sha256": "51689cf1dd0cbce409e503363224d147579aeccca298a1ab02eb950c5afade19",
+        "shortReads": 0
+      },
+      "settlement": {
+        "cost": {
+          "authentications": 1,
+          "cleanupBytes": 196,
+          "cleanupCalls": 1,
+          "decodedBytes": 100675826,
+          "entries": 0,
+          "lateBytes": 0,
+          "logicalRequests": 3082,
+          "physicalAttempts": 3082,
+          "readAhead": 0,
+          "sourceBytes": 100878630
+        },
+        "faults": "CleanupFaults { overrun: false, unfinished_tickets: 0 }",
+        "live": {
+          "bytes": 0,
+          "permits": 0,
+          "sockets": 0,
+          "tasks": 0
+        },
+        "resources": "Released"
+      },
+      "stats": {
+        "abandonedRequests": 0,
+        "chunk": 32768,
+        "cleanupRefused": [],
+        "cleanupShort": [],
+        "closeSent": true,
+        "closeStatus": 0,
+        "completed": true,
+        "connected": true,
+        "disconnectSent": false,
+        "hostKey": "Matched",
+        "lateReplies": 0,
+        "maxInflightBytes": 2097152,
+        "maxInflightReads": 64,
+        "maxInflightReplyBytes": 2097984,
+        "maxReorderCharge": 2105344,
+        "maxWindowLead": 2097152,
+        "networkBytesIn": 100878754,
+        "requests": {
+          "close": 1,
+          "fstat": 3,
+          "limits": 1,
+          "lstat": 2,
+          "open": 1,
+          "read": 3072,
+          "readAtSize": 1
+        },
+        "retired": {
+          "abandonedRequests": 0,
+          "eofSent": true,
+          "forcedCloseSent": false,
+          "lateBytes": 0,
+          "messages": 1,
+          "serverCloseSeen": true
+        },
+        "revalidations": 1,
+        "serverLimits": {
+          "maxOpenHandles": 1048571,
+          "maxPacketLength": 262144,
+          "maxReadLength": 261120,
+          "maxWriteLength": 261120
+        },
+        "shortReads": 0,
+        "stoppedWithInflight": 0,
+        "transportExited": true
+      }
+    },
+    "windowBytes": 4194304
+  },
+  "scenario": "capture-throughput",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 118030336,
+    "wallSeconds": 1.31
+  }
+}

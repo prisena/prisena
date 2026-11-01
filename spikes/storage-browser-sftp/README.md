@@ -47,7 +47,26 @@ the run must exit 1.
 | `cancel-<mode>` | B12: cancel under netem delay (`slow`), with every cleanup ticket refused (`exhausted`), with the server process stopped (`stalled`), with 64-byte tickets (`tight-bytes`: late replies are charged to their own dispatches per ADR-0238, no cleanup message fits, so nothing is sent and the channel retires locally) and with 200 ms tickets on a stopped server (`tight-deadline`: no message after a deadline) |
 | `cleanup` | handles, channels, tasks and descriptors back to zero |
 | `channels` | browse and another SFTP channel keep separate protocol state and retirement |
+| `capture-ok` | WP12b captured copy (ADR-0242): a 96 MiB file through one pinned connection and one attempt, its SHA-256 equal to the server's `sha256sum`, one revalidation at 64 MiB, 32 × 32 KiB READs within the window and channel queue, CLOSE OK and EOF-first retirement; a directory, a symlink and a dangling symlink refused before OPEN; a 5-byte file; a changed pin refused before authentication |
+| `capture-change-<kind>` | B-R3/B-R4: the file changes once 16 MiB were copied: `append`, `truncate`, `touch` (mtime) and `rename` (another file renamed over the name) fail as `sourceChangedDuringCapture`; `rewrite-restore` (same size in place, mtime restored) is not detected, as ADR-0242 item 5 records |
+| `capture-cancel-<mode>` | B-R12: a stop after 8 MiB under 25 ms netem delay (`slow`: every late reply collected, CLOSE OK, EOF-first retirement) or with the session's sftp-server stopped (`stalled`: no CLOSE status, EOF sent, no forced CLOSE, settled within the cleanup grace) |
+| `capture-rekey` | B-R22: a fourth sshd (port 2225, the main host keys, `RekeyLimit 1M`) re-keys after 1 MiB; the client refuses the re-exchange and the capture fails as `protocol`, with no copy. A `RekeyLimit` inside a `Match` block parsed (`sshd -T`), but a first run with that setup copied 16 MiB without any re-key (russh calls `kex_done` for every re-exchange, so a re-key would have ended it) |
+| `capture-throughput-<delay>-if<n>` | M2 (part): one 96 MiB copy with 8/16/32/64 READs of 32 KiB in flight under 0/25/50 ms server-egress netem delay (64 with a 4 MiB window and 160-message queue, not the D8 transport) |
 | `hostkey-change` | rotated host keys stop the connection before authentication (last: destructive) |
+
+A delay scenario (`capture-cancel-slow`, `capture-throughput-<delay>`) runs
+only once `run.sh` has applied its netem qdisc with `tc qdisc replace` and
+read it back with `tc qdisc show`; the scenario reads the qdisc again before
+(and, for throughput, after) the copy and fails unless it is exactly that
+delay (no netem qdisc for 0 ms). When netem cannot be applied, read back or
+removed, the result is written as unavailable with `passed: false` and the
+run exits 1.
+
+The `capture-*` scenarios drive the WP12b transport through the WP12a0
+kernel, whose sink still keeps the copy in memory (the owner-only copy store
+arrives with the rest of WP12a): their peak RSS includes the copy and says
+nothing about the final design. They are protocol-library evidence against
+OpenSSH 10.3p1 on loopback, not native application acceptance.
 
 sshd discards a subsystem's stderr, and OpenSSH cannot be made to flood
 SSH_MSG_IGNORE, so the input allowance is proven by unit tests instead: a
@@ -139,8 +158,10 @@ of all raw names, so the engines' memory is measured rather than the result's.
   (`openssh-server`/`openssh-sftp-server` `=10.3_p1-r1`) and Python 3.14 for
   fixtures, probes and the hostile subsystem. Port 2222 is the normal endpoint
   (`sftp-server -l INFO`), port 2223 offers only the `ssh-rsa` host-key
-  algorithm, and the `evil*` accounts are forced (sshd `ForceCommand`) into
-  `evil_sftp.py`, a hostile SFTP subsystem behind the real sshd/transport.
+  algorithm, port 2225 (driver runs) re-keys every session after 1 MiB
+  (`RekeyLimit 1M`, for `capture-rekey`), and the `evil*` accounts are
+  forced (sshd `ForceCommand`) into `evil_sftp.py`, a hostile SFTP subsystem
+  behind the real sshd/transport.
 - `run.sh`: one-shot run. `summarize.py`: listing table from `results/`.
 - `results/`: the committed JSON/text output of the recorded run.
 
@@ -154,7 +175,7 @@ image pull and crate download.
 cd spikes/storage-browser-sftp
 cargo test --release --locked          # codec unit tests, no container
 ./run.sh                               # every scenario; about 8 minutes
-./run.sh --keep-image --only evil      # one group: auth|behaviors|list|cancel|channels|evil|cleanup|hostkey|systemssh
+./run.sh --keep-image --only evil      # one group: auth|behaviors|list|cancel|channels|evil|cleanup|hostkey|systemssh (--driver also: capture)
 python3 -I summarize.py
 ./run.sh --driver                      # the formal WP10a Driver; also needs the repository's Cargo workspace
 python3 -I summarize_driver.py
@@ -162,7 +183,8 @@ python3 -I summarize_driver.py
 
 The driver mode additionally grants the container `CAP_NET_ADMIN` (only for
 `tc qdisc … netem` on its own interface) and publishes a third port, 2224
-(`rsa-sha2-*` host key only), again on `127.0.0.1` only.
+(`rsa-sha2-*` host key only), and a fourth, 2225 (the main host keys with
+`RekeyLimit 1M`), again on `127.0.0.1` only.
 
 `run.sh` generates every secret for the run into a fresh `mktemp -d`
 directory (mode 700): the shared test password, the key passphrase, three

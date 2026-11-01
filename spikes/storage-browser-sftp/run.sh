@@ -4,7 +4,8 @@
 #
 #   ./run.sh                 build, start the fixture, run every prototype scenario, clean up
 #   ./run.sh --keep-image    keep the built image (container and secrets are always removed)
-#   ./run.sh --only list     run a single scenario group (auth|behaviors|list|cancel|channels|evil|cleanup|hostkey|systemssh)
+#   ./run.sh --only list     run a single scenario group (auth|behaviors|list|cancel|channels|evil|cleanup|hostkey|systemssh;
+#                            --driver also: capture, the WP12b captured-copy scenarios)
 #   ./run.sh --lane-b        prototype lane B only (owned codec over russh): no
 #                            russh-sftp/openssh-sftp-client/ssh2 build or scenarios;
 #                            used to re-test a russh version (WP10a)
@@ -110,17 +111,19 @@ if [ "$DRIVER" = 1 ]; then EXTRA_CAPS=(--cap-add NET_ADMIN); fi
     --cap-add SYS_PTRACE ${EXTRA_CAPS[@]+"${EXTRA_CAPS[@]}"} \
     --tmpfs /data:rw,size=1g,nr_inodes=3000000,mode=1777 \
     -v "$WORK/server:/secrets:ro" \
-    -p 127.0.0.1::2222 -p 127.0.0.1::2223 -p 127.0.0.1::2224 \
+    -p 127.0.0.1::2222 -p 127.0.0.1::2223 -p 127.0.0.1::2224 -p 127.0.0.1::2225 \
     "$IMAGE" >/dev/null
 ADDR="$("$DOCKER" port "$CONTAINER" 2222/tcp | head -n1)"
 WEAK_ADDR="$("$DOCKER" port "$CONTAINER" 2223/tcp | head -n1)"
 RSA_ADDR="$("$DOCKER" port "$CONTAINER" 2224/tcp | head -n1)"
-for binding in "$ADDR" "$WEAK_ADDR" "$RSA_ADDR"; do
+REKEY_ADDR="$("$DOCKER" port "$CONTAINER" 2225/tcp | head -n1)"
+for binding in "$ADDR" "$WEAK_ADDR" "$RSA_ADDR" "$REKEY_ADDR"; do
     case "$binding" in 127.0.0.1:*) ;; *) echo "unexpected binding $binding" >&2; exit 1 ;; esac
 done
 for _ in $(seq 1 60); do
     if nc -z 127.0.0.1 "${ADDR##*:}" 2>/dev/null && nc -z 127.0.0.1 "${WEAK_ADDR##*:}" 2>/dev/null \
-        && nc -z 127.0.0.1 "${RSA_ADDR##*:}" 2>/dev/null; then break; fi
+        && nc -z 127.0.0.1 "${RSA_ADDR##*:}" 2>/dev/null \
+        && nc -z 127.0.0.1 "${REKEY_ADDR##*:}" 2>/dev/null; then break; fi
     sleep 0.5
 done
 
@@ -137,7 +140,8 @@ printf 'Host *\n  HostName 192.0.2.1\n  Port 9\n  User decoy\n  IdentityFile ~/.
 printf '[127.0.0.1]:%s %s\n' "${ADDR##*:}" "$(cut -d' ' -f1-2 "$WORK/decoy-home/.ssh/id_ed25519.pub")" \
     > "$WORK/decoy-home/.ssh/known_hosts"
 
-export SB_ADDR="$ADDR" SB_WEAK_ADDR="$WEAK_ADDR" SB_RSA_ADDR="$RSA_ADDR" SB_USER=browse SB_SECRETS="$WORK/client"
+export SB_ADDR="$ADDR" SB_WEAK_ADDR="$WEAK_ADDR" SB_RSA_ADDR="$RSA_ADDR" SB_REKEY_ADDR="$REKEY_ADDR"
+export SB_USER=browse SB_SECRETS="$WORK/client"
 export SB_CONTAINER="$CONTAINER" SB_DOCKER="$DOCKER"
 
 if [ "$DRIVER" = 1 ]; then
@@ -172,6 +176,38 @@ for line in sys.stdin:
             DRIVER_FAILED="$DRIVER_FAILED $out"
         fi
     }
+    # Server-egress netem delay for the capture measurements: applied with
+    # `tc qdisc replace`, then read back; prints the qdisc in effect and
+    # returns non-zero when it is not exactly the delay asked for (0: no
+    # netem qdisc at all).
+    netem_apply() {
+        local delay="$1" qdisc
+        if [ "$delay" = 0 ]; then
+            "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
+        elif ! "$DOCKER" exec "$CONTAINER" tc qdisc replace dev eth0 root netem delay "${delay}ms" >/dev/null 2>&1; then
+            return 1
+        fi
+        qdisc="$("$DOCKER" exec "$CONTAINER" tc qdisc show dev eth0 2>/dev/null)" || return 1
+        if [ "$delay" = 0 ]; then
+            case "$qdisc" in *netem*) return 1 ;; esac
+        else
+            case "$qdisc" in *netem*" delay ${delay}ms"*) ;; *) return 1 ;; esac
+        fi
+        printf '%s\n' "$qdisc"
+    }
+    netem_clear() {
+        "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
+        netem_apply 0 >/dev/null
+    }
+    # A scenario that could not run as specified: recorded with passed: false
+    # and counted as a failure of the run.
+    unavailable() {
+        local out="$1" reason="$2"
+        printf '{"scenario": "%s", "passed": false, "unavailable": %s}\n' "$out" \
+            "$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$reason")" > "$RESULTS/$out.json"
+        echo "  driver/$out UNAVAILABLE ($reason)" >&2
+        DRIVER_FAILED="$DRIVER_FAILED $out"
+    }
     echo "driver scenarios:" >&2
     driver_run baseline harness_baseline
     if want auth; then
@@ -204,6 +240,41 @@ for line in sys.stdin:
     fi
     if want cleanup; then driver_run cleanup harness_cleanup; fi
     if want channels; then driver_run channels harness_channels; fi
+    if want capture; then
+        # WP12b captured copies (ADR-0242). The scenarios create their files
+        # under /data/capture; the port-2225 sshd re-keys after 1 MiB.
+        driver_run capture-ok harness_capture_ok
+        for change in append truncate touch rename rewrite-restore; do
+            driver_run "capture-change-$change" harness_capture_change SB_CHANGE="$change"
+        done
+        # A delay scenario runs only once its netem qdisc is applied and read
+        # back; otherwise it is recorded as unavailable (passed: false) and
+        # the run fails. The scenarios also read the qdisc themselves.
+        if netem_apply 25 >/dev/null; then
+            driver_run capture-cancel-slow harness_capture_cancel SB_CANCEL_MODE=slow SB_NETEM_MS=25
+        else
+            unavailable capture-cancel-slow "netem delay 25ms could not be applied or read back"
+        fi
+        netem_clear || unavailable capture-netem-clear "netem could not be removed"
+        driver_run capture-cancel-stalled harness_capture_cancel SB_CANCEL_MODE=stalled
+        driver_run capture-rekey harness_capture_rekey
+        # M2 (part): one 96 MiB copy per in-flight count under server-egress
+        # netem delay (0 is no netem qdisc).
+        for delay in 0 25 50; do
+            if netem_apply "$delay" >/dev/null; then
+                for inflight in 8 16 32 64; do
+                    driver_run "capture-throughput-${delay}ms-if${inflight}" harness_capture_throughput \
+                        SB_INFLIGHT="$inflight" SB_NETEM_MS="$delay"
+                done
+            else
+                for inflight in 8 16 32 64; do
+                    unavailable "capture-throughput-${delay}ms-if${inflight}" \
+                        "netem delay ${delay}ms could not be applied or read back"
+                done
+            fi
+        done
+        netem_clear || unavailable capture-netem-clear "netem could not be removed"
+    fi
     if want hostkey; then driver_run hostkey-change harness_hostkey_change; fi
     DRIVER_COMMIT="$(cd "$REPO" && git rev-parse HEAD)"
     DRIVER_DIRTY="$(cd "$REPO" && git status --porcelain -- crates/prisena-core Cargo.toml Cargo.lock | wc -l | tr -d ' ')"
@@ -286,7 +357,7 @@ json.dump({
     "imageId": "$("$DOCKER" image inspect "$IMAGE" --format '{{.Id}}')",
     "openssh": "$("$DOCKER" exec "$CONTAINER" /usr/sbin/sshd -V 2>&1)",
     "fixtureSeconds": $FIXTURE_SECONDS,
-    "bindings": ["127.0.0.1:2222->ephemeral", "127.0.0.1:2223->ephemeral", "127.0.0.1:2224->ephemeral"],
+    "bindings": ["127.0.0.1:2222->ephemeral", "127.0.0.1:2223->ephemeral", "127.0.0.1:2224->ephemeral", "127.0.0.1:2225->ephemeral"],
     "driverCommit": "$DRIVER_COMMIT",
     "driverUncommittedPaths": "$DRIVER_DIRTY",
 }, open(sys.argv[1], "w"), indent=2)
