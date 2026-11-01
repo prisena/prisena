@@ -25,8 +25,8 @@
     },
     {
       "path": "src/mechanism.rs",
-      "bytes": 20343,
-      "sha256": "e08d6c5dce00fb91cd8e3f62e0dca47b691b2b5657b125d252f8dacc3a06b913",
+      "bytes": 20105,
+      "sha256": "d76b4a3cf50e7a2560081fd618af169d8a8027a1a03e9de0ba8239e7cfb1a121",
       "frozenV2Sha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993",
       "unchangedFromFrozenV2": false
     },
@@ -39,8 +39,8 @@
     },
     {
       "path": "src/transport.rs",
-      "bytes": 37823,
-      "sha256": "f54a8b13e6666f6d49ab7e290f1405891cdbe8c7d5e769940d29f05637a82717",
+      "bytes": 37880,
+      "sha256": "03c52f4fbcb788507e82681142c6c1a73fac4ec8e7765c3efccf8917a24a987c",
       "frozenV2Sha256": "6032d6e616a5cbd30f17cda2907df5a349643c18e38daa2382cdca97f7fe98b6",
       "unchangedFromFrozenV2": false
     }
@@ -283,16 +283,30 @@
     "publicInterfaceChanged": false,
     "nameNodeInteroperabilityExecuted": false
   },
-  "acceptorSubkeyRefusalCorrection": {
-    "reason": "ADR-0245 D-H8 requires an actual enctype20 acceptor subkey; refuse its absence before per-message token construction and SASL continuation",
-    "productionInput": {
-      "path": "src/mechanism.rs",
-      "inputBytes": 20038,
-      "inputSha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993",
-      "correctedBytes": 20343,
-      "correctedSha256": "e08d6c5dce00fb91cd8e3f62e0dca47b691b2b5657b125d252f8dacc3a06b913"
-    },
-    "unitCoverage": "mechanism::tests::refuses_missing_acceptor_subkey verifies ContextKeyPolicy, Terminal, no continuation and cleared local context/token owners; normal subkey and all existing defensive cases remain covered",
+  "defensiveConformanceCoverage": {
+    "baselineCommit": "980368cae0fb2cc979622fc4b9095dec7b2f7b16",
+    "reviewedCommit": "761a4149",
+    "reason": "HD-2 adds a test-only mechanism hook and extracts the unchanged private SASL selection parser for memory-only transport tests; review withdraws the mandatory-acceptor-subkey guard and restores RFC4121 optional-subkey behavior",
+    "productionInputs": [
+      {
+        "path": "crates/prisena-hdfs-nn/src/mechanism.rs",
+        "inputBytes": 20038,
+        "inputSha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993",
+        "correctedBytes": 20105,
+        "correctedSha256": "d76b4a3cf50e7a2560081fd618af169d8a8027a1a03e9de0ba8239e7cfb1a121"
+      },
+      {
+        "path": "crates/prisena-hdfs-nn/src/transport.rs",
+        "inputBytes": 37823,
+        "inputSha256": "f54a8b13e6666f6d49ab7e290f1405891cdbe8c7d5e769940d29f05637a82717",
+        "correctedBytes": 37880,
+        "correctedSha256": "03c52f4fbcb788507e82681142c6c1a73fac4ec8e7765c3efccf8917a24a987c"
+      }
+    ],
+    "productionBehaviorChanged": false,
+    "unitCoverage": "New HD-2 in-crate defensive tests, absent from the baseline: actual initiator/acceptor message-key roles, optional-subkey/flag consistency, algorithm/length refusal, peer maximum, exact binding/SASL selection, and local owner retirement; fixed-enum formatting is not independent whole-diagnostic secret-exclusion evidence",
+    "priorNormalEvidence": "The two historical normal NameNode cohorts observed acceptorSubkeyObserved=false and reached auth-conf; that agrees with restored policy, but their source/target/features/artifacts do not cover this changed source, tests or current caller",
+    "normalEvidenceInherited": false,
     "providerSourceChanged": false,
     "publicInterfaceChanged": false,
     "selectedQuotesAndCapsChanged": false,

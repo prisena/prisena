@@ -389,11 +389,21 @@ flowchart LR
 
 | ID | 层 | 用例（全部预期为拒绝且终止） | 证据类别 |
 | --- | --- | --- | --- |
-| T-N1 | NN 机制（进程内） | AP-REP 翻转字节、subkey 为 17/18、缺 subkey 或序号；layer offer 翻转、缺 0x04 机密位（降级）、offer 被加密而不是只做完整性保护、超长、对端最大值过小；auth-conf 之后收到未密封记录、密封记录翻转、序号重放、序号跳跃、乱序、缺 acceptor 方向位（反射）、超长；在错误相位调用；`now` 超过 endtime 或早于 starttime；SPN 与配置不符；票据 enctype 不是 20；诊断中不含密钥 | 设计正确性 |
+| T-N1 | NN 机制（进程内） | AP-REP 翻转字节、缺序号、标志与 subkey 实际存在性不一致、subkey 不是 20 或长度不是 32 字节；layer offer 翻转、缺 0x04 机密位（降级）、offer 被加密而不是只做完整性保护、超长、对端最大值过小；auth-conf 之后收到未密封记录、密封记录翻转、序号重放、序号跳跃、乱序、缺 acceptor 方向位（反射）、超长；在错误相位调用；`now` 超过 endtime 或早于 starttime；SPN 与配置不符；票据 enctype 不是 20；诊断中不含密钥 | 设计正确性 |
 | T-N2 | Host AS/TGS（进程内，测试 `HostIo`） | KRB-ERROR PREAUTH_FAILED、C_PRINCIPAL_UNKNOWN、CLIENT_REVOKED、KEY_EXPIRED（认证类，暂停）；ETYPE_NOSUPP（策略类，请求中只列 20，不回退）；KRB_AP_ERR_SKEW（环境类）；对其他主体或 realm 的回复；跨 realm referral；回复超过 64 KiB、长度前缀截断、零长度；KDC 不回答（deadline）；在每个 await 点取消；第一个 KDC 拒绝连接时切换到第二个，而收到 KRB-ERROR 后不切换 | 设计正确性 |
 | T-N3 | Check 组合（进程内） | supervisor 队列满（第 33 个被拒）；Check 期间 Revision 变化，发布被拒；vault 锁定时 KDC mock 收到 0 字节；两个身份并发，各自的 AS-REQ cname 正确；测试注入的 panic 让操作失败，任务被 join，付费按策略保留；账本回到基线 | 设计正确性 |
 | T-N4 | fixture 配置（协调者执行） | NN `integrity` 下 Check 被拒（降级不被接受）；主体没有 enctype 20 时被拒；配置里 SPN 写错；轮换 kvno 后，每次显式尝试在 KDC 日志里恰好留下 1 条失败、没有自动尝试；KDC 停止后退避；短票据下 Generation 到期（可选） | 协议库证明 |
 | T-N5 | DN 链路与 Reader（Stage F） | DN SASL 同 T-N1；包头超长、CRC 不符、包序号跳跃、block id 不符；ERROR_ACCESS_TOKEN 之后不换 token 重试；Reader 隔离探针（只在 test feature 下）连接 KDC 端口、DNS、canary 文件、普通 DN 端口都被拒，而 NN/DN 元组被允许；变异矩阵在屏障处注入 | 设计正确性 / 协议库证明 / 原生验收 |
+
+**T-N1 勘误（2026-11-01，协调者独立评审后的裁定）。** 原表的“缺 subkey”
+误把可选的 acceptor subkey 当作必需项。JDK 默认不发送它，先前两次 Hadoop
+3.5.0 normal 运行也都观测到 `acceptorSubkeyObserved=false`，并完成了 auth-conf。
+按 RFC 4121 与 ADR-0225，实际使用的保护密钥必须是 enctype 20、32 字节：
+acceptor subkey 存在时使用它，否则使用 initiator subkey；存在的 acceptor
+subkey 本身也必须满足 20/32，token 的 AcceptorSubkey 标志必须与其存在性一致。
+因此反向用例改为标志不一致、算法或长度错误；另加无 acceptor subkey 时通过
+AuthConf 和双向密封的正向对照。ADR-0245 D-H8 的相关语句按“存在时”理解，
+ADR 正文不改。先前 normal 记录仍只覆盖原来的源码与制品，不覆盖本次新源码。
 
 **AS-REP 篡改。** 构造一个合法的 AS-REP 需要可控的 nonce。如果 provider 的测试向量或现有接缝不足以在不改生产代码的前提下完成：
 
