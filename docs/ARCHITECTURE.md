@@ -1795,7 +1795,14 @@ prepare. `FSEventStreamStart` is a synchronous fseventsd IPC: in the test
 environment it took 192–955 ms alone and up to 2.3 s under the parallel suite,
 which had delayed the first window by the same amount. It now runs beside the
 first scan, in the task that owns the original payment, handoff and real
-`finish`; the pump never blocks on it. The first scan's rows are published as
+`finish`; the pump never blocks on it. That task checks the stop and the
+startup deadline both before and after Start. A watch whose owner released it,
+or whose deadline passed, while its startup waited is refused before Start: it
+never contacts fseventsd and returns its payment at once. A stop that arrives
+during Start still holds the payment until that call and the stream teardown
+return. Before this fence, the payment of a watch released while its startup
+waited outlived a needless Start (one measured at 5.9 s under load) and
+failed the 5 s B31 release wait. The first scan's rows are published as
 ordinary observation evidence, but an ordinary Local view does not become
 Observed (a tracking claim) until the started stream's post-start baseline
 completes. Until then it stays CatchingUp: an internal core control flag beside

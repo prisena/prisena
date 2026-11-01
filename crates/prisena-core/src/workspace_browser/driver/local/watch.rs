@@ -112,6 +112,9 @@ struct Shared {
     queue: Mutex<Queue>,
     notify: Notify,
     application_wake: Mutex<Option<Arc<Notify>>>,
+    /// FSEventStreamCreate/Start attempts for this watch.
+    #[cfg(test)]
+    native_starts: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -123,6 +126,10 @@ impl LocalHintControl {
     #[cfg(test)]
     pub(super) fn running(&self) -> bool {
         self.shared.stop.reason().is_none()
+    }
+    #[cfg(test)]
+    pub(crate) fn test_native_starts(&self) -> usize {
+        self.shared.native_starts.load(Ordering::Acquire)
     }
     pub(super) fn shared_operation(&self) -> OperationId {
         self.shared.stop.operation
@@ -215,6 +222,8 @@ impl Stream {
         active: ActiveWatch,
         latency: std::time::Duration,
     ) -> Result<Self, BrowserFailure> {
+        #[cfg(test)]
+        context.shared.native_starts.fetch_add(1, Ordering::AcqRel);
         let context = Box::new(context);
         // SAFETY: bounded root bytes are live through CF string construction.
         let string = unsafe {
@@ -557,6 +566,8 @@ impl ChangeHintSource for LocalDriver {
                 stop: self.new_stop_handle(watch),
                 notify: Notify::new(),
                 application_wake: Mutex::new(None),
+                #[cfg(test)]
+                native_starts: Default::default(),
                 queue: Mutex::new(Queue {
                     hints: VecDeque::new(),
                     bytes: 0,
@@ -727,9 +738,26 @@ impl LocalDriver {
     }
 }
 
+/// The stop and startup-deadline fence on each side of FSEventStreamStart.
+fn startup_fence(
+    stop: &LocalStop,
+    clock: &dyn BrowserClock,
+    deadline: Tick,
+) -> Result<(), BrowserFailure> {
+    stop.check()?;
+    if clock.now() >= deadline {
+        return Err(fail(BrowserErrorCode::OperationExpired));
+    }
+    Ok(())
+}
+
 impl LocalHintStartup {
-    /// FSEventStreamStart on a blocking worker, then the same stop and
-    /// startup-deadline fences; every refusal clears the funded queue.
+    /// FSEventStreamStart on a blocking worker, fenced on both sides by the
+    /// same stop and startup deadline; every refusal clears the funded queue.
+    /// The fence before Start refuses a watch whose owner released it, or
+    /// whose deadline passed, while startup waited, so it never contacts
+    /// fseventsd or holds its payment through that synchronous IPC. A stop
+    /// that arrives during Start still waits for it and the stream teardown.
     pub(super) async fn start(self) -> PreparationResult<LocalHintSubscription> {
         let Self {
             context,
@@ -745,7 +773,10 @@ impl LocalHintStartup {
         } = self;
         let stream_payment = Arc::clone(&payment);
         let checked = Arc::clone(&directory);
+        let fence_clock = Arc::clone(&clock);
+        let deadline = request.startup_deadline;
         let stream_result = tokio::task::spawn_blocking(move || {
+            startup_fence(&context.shared.stop, fence_clock.as_ref(), deadline)?;
             checked.validate()?;
             let stream = Stream::start(context, stream_payment, active, latency)?;
             checked.validate()?;
@@ -761,13 +792,11 @@ impl LocalHintStartup {
                 return Err(preparation_failure(request.watch, error));
             }
         };
-        if let Err(error) = control.shared.stop.check().and_then(|()| {
-            if clock.now() >= request.startup_deadline {
-                Err(fail(BrowserErrorCode::OperationExpired))
-            } else {
-                Ok(())
-            }
-        }) {
+        if let Err(error) = startup_fence(
+            &control.shared.stop,
+            clock.as_ref(),
+            request.startup_deadline,
+        ) {
             let _ = tokio::task::spawn_blocking(move || drop(stream)).await;
             clear_queue(&control);
             return Err(preparation_failure(request.watch, error));
@@ -1038,6 +1067,7 @@ mod tests {
             },
             notify: Notify::new(),
             application_wake: Mutex::new(None),
+            native_starts: Default::default(),
             queue: Mutex::new(Queue {
                 hints: VecDeque::new(),
                 bytes: 0,

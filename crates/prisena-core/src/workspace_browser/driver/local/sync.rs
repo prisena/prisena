@@ -244,7 +244,8 @@ impl LocalSync {
             return;
         };
         // Stop requests reach the starting stream: Drop or a later rebinding
-        // fences it after Start returns, before any batch is handed off.
+        // refuses it before Start (no fseventsd round trip, prompt payment
+        // release) or fences it after Start returns, before any handoff.
         *self.control.lock().unwrap_or_else(|p| p.into_inner()) = Some(control);
         #[cfg(test)]
         let gate = self
@@ -480,6 +481,14 @@ impl LocalSync {
         let (release, gate) = tokio::sync::oneshot::channel();
         *self.startup_gate.lock().unwrap_or_else(|p| p.into_inner()) = Some(gate);
         release
+    }
+    /// The admitted watch's control, to observe its native startup.
+    #[cfg(test)]
+    pub fn test_control(&self) -> Option<watch::LocalHintControl> {
+        self.control
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
     #[cfg(test)]
     pub fn test_polling(&self, reason: BrowserQualificationReason) {
