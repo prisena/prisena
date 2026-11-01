@@ -1048,23 +1048,78 @@ fn peak_rss_bytes() -> i64 {
 #[tokio::test]
 async fn watcher_start_failure_or_finish_releases_all_reserved_work() {
     let temp = temp();
-    let driver = driver(temp.path()).await;
+    let driver = driver_with_clock(temp.path(), Arc::new(|| Tick(0))).await;
     let directory = driver.bind_directory(b"").await.unwrap();
     let baseline = driver.budget.snapshot().0;
-    let request = watch_request(&driver, &directory, 71);
-    let control = driver.new_control(request.watch);
-    match driver.subscribe(request, control.clone()).await {
-        Ok(subscription) => {
-            subscription.finish().await;
+    for result in [Err(BrowserErrorCode::EndpointUnavailable), Ok(())] {
+        let request = watch_request(&driver, &directory, 71);
+        let control = driver.new_control(request.watch);
+        control.test_start_result(result);
+        match driver.subscribe(request, control.clone()).await {
+            Ok(subscription) => {
+                assert!(result.is_ok());
+                assert!(driver.watch_active.load(Ordering::Acquire));
+                assert!(driver.budget.snapshot().0.file_descriptors > baseline.file_descriptors);
+                subscription.finish().await;
+            }
+            Err(failure) => {
+                assert_eq!(result, Err(BrowserErrorCode::EndpointUnavailable));
+                assert_eq!(failure.failure.code, BrowserErrorCode::EndpointUnavailable);
+                assert!(failure.retained.is_none());
+            }
         }
-        Err(failure) => {
-            assert_eq!(failure.failure.code, BrowserErrorCode::EndpointUnavailable);
-            assert!(failure.retained.is_none());
-        }
+        assert_eq!(control.test_native_starts(), 0, "scripted startup only");
+        assert!(!driver.watch_active.load(Ordering::Acquire));
+        assert_eq!(driver.budget.snapshot().0, baseline);
+        assert!(control.request_flush(FlushId(1)).is_err());
     }
-    assert!(!driver.watch_active.load(Ordering::Acquire));
-    assert_eq!(driver.budget.snapshot().0, baseline);
-    assert!(control.request_flush(FlushId(1)).is_err());
+}
+
+#[tokio::test]
+async fn ps_e_retired_local_payment_wakes_collection_on_last_release() {
+    use crate::workspace_browser::policy::Policy;
+    use crate::workspace_browser::scheduler::{Account, Scheduler};
+    use crate::workspace_browser::sim::exec::poll_once;
+    use std::pin::pin;
+
+    let temp = temp();
+    let mut driver = driver_with_clock(temp.path(), Arc::new(|| Tick(0))).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let scheduler = Scheduler::new(policy, Tick(0));
+    let wake = Arc::new(tokio::sync::Notify::new());
+    driver.enable_sync(scheduler.clone(), wake.clone());
+    let baseline = scheduler.usage();
+    let resources = LiveResources {
+        file_descriptors: 1,
+        ..LiveResources::default()
+    };
+    let original = driver.budget.reserve(resources).unwrap();
+    let last_owner = original.clone();
+    let monitor = budget::PaymentWatch(Arc::downgrade(&original));
+    let payment = scheduler
+        .reserve(Account::observation(directory.binding(), None), resources)
+        .unwrap();
+    scheduler.retain_until_released(
+        payment,
+        Box::new(monitor),
+        ResourceSettlement::TransferredToObservation,
+    );
+    let _ = poll_once(pin!(wake.notified()));
+    drop(original);
+    scheduler.collect_retired();
+    assert_eq!(
+        scheduler.usage().file_descriptors,
+        baseline.file_descriptors + 1
+    );
+    assert!(poll_once(pin!(wake.notified())).is_pending());
+    drop(last_owner);
+    assert!(
+        poll_once(pin!(wake.notified())).is_ready(),
+        "actual Local release must wake a pump with no timer or queued work"
+    );
+    scheduler.collect_retired();
+    assert_eq!(scheduler.usage(), baseline);
 }
 
 #[tokio::test]

@@ -60,6 +60,7 @@ pub(crate) struct RecognitionStep {
 impl<D: NamespaceDriver> Lease<D> {
     fn recognition_candidate(&self) -> Option<&super::super::projection::Resident> {
         if self.traits.endpoint == EndpointKind::Hdfs
+            || !self.recognition_pending
             || self.released
             || self.rebound
             || !self.receipt_delivered
@@ -74,6 +75,9 @@ impl<D: NamespaceDriver> Lease<D> {
         if self.recognition_slots_valid {
             self.recognition_rows().find(eligible)
         } else {
+            #[cfg(test)]
+            self.recognition_fallback_scans
+                .set(self.recognition_fallback_scans.get() + 1);
             self.recognition_window
                 .iter()
                 .filter_map(|id| self.projection.by_id(id))
@@ -175,6 +179,13 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     #[cfg(test)]
     pub fn test_recognition_cache_work(&self) -> usize {
         self.test_recognition_cache_rows
+    }
+    #[cfg(test)]
+    pub fn test_recognition_fallback_scans(&self) -> usize {
+        self.leases
+            .iter()
+            .map(|lease| lease.recognition_fallback_scans.get())
+            .sum()
     }
     #[cfg(test)]
     pub fn test_bad_recognition_locator(&mut self, display: BrowserDisplayId) {

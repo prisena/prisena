@@ -115,6 +115,8 @@ struct Shared {
     /// FSEventStreamCreate/Start attempts for this watch.
     #[cfg(test)]
     native_starts: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    start_result: Mutex<Option<Result<(), BrowserErrorCode>>>,
 }
 
 #[derive(Clone)]
@@ -123,6 +125,12 @@ pub(crate) struct LocalHintControl {
 }
 
 impl LocalHintControl {
+    /// Exercise startup/teardown ownership without a synchronous fseventsd IPC.
+    /// Native watcher tests leave this unset.
+    #[cfg(test)]
+    pub(crate) fn test_start_result(&self, result: Result<(), BrowserErrorCode>) {
+        *self.shared.start_result.lock().unwrap() = Some(result);
+    }
     #[cfg(test)]
     pub(super) fn running(&self) -> bool {
         self.shared.stop.reason().is_none()
@@ -187,6 +195,8 @@ struct Stream {
     started: bool,
     _payment: Arc<Payment>,
     _active: ActiveWatch,
+    #[cfg(test)]
+    scripted: bool,
 }
 
 struct ActiveWatch(Arc<AtomicBool>);
@@ -222,6 +232,22 @@ impl Stream {
         active: ActiveWatch,
         latency: std::time::Duration,
     ) -> Result<Self, BrowserFailure> {
+        #[cfg(test)]
+        {
+            let result = context.shared.start_result.lock().unwrap().take();
+            if let Some(result) = result {
+                result.map_err(fail)?;
+                return Ok(Self {
+                    stream: ptr::null_mut(),
+                    dispatch: ptr::null_mut(),
+                    context: Box::into_raw(Box::new(context)),
+                    started: true,
+                    _payment: payment,
+                    _active: active,
+                    scripted: true,
+                });
+            }
+        }
         #[cfg(test)]
         context.shared.native_starts.fetch_add(1, Ordering::AcqRel);
         let context = Box::new(context);
@@ -298,6 +324,8 @@ impl Stream {
             started: false,
             _payment: payment,
             _active: active,
+            #[cfg(test)]
+            scripted: false,
         };
         // SAFETY: valid unscheduled stream and independently retained queue.
         unsafe {
@@ -313,6 +341,10 @@ impl Stream {
     }
 
     fn flush(&self) {
+        #[cfg(test)]
+        if self.scripted {
+            return;
+        }
         // SAFETY: only called on a started stream, outside its callback queue.
         // Async requests the flush; Sync supplies a finite API completion even
         // when Async returns zero/no event arrives. This is not a barrier for
@@ -328,6 +360,12 @@ unsafe extern "C" fn fence(_: *mut c_void) {}
 
 impl Drop for Stream {
     fn drop(&mut self) {
+        #[cfg(test)]
+        if self.scripted {
+            // SAFETY: the scripted stream owns this box and has no callbacks.
+            unsafe { drop(Box::from_raw(self.context)) };
+            return;
+        }
         // SAFETY: no concurrent native control calls, and never on dispatch.
         // Invalidate unschedules; the serial fence drains queued callbacks
         // before releasing their context. Payment outlives this entire body.
@@ -568,6 +606,8 @@ impl ChangeHintSource for LocalDriver {
                 application_wake: Mutex::new(None),
                 #[cfg(test)]
                 native_starts: Default::default(),
+                #[cfg(test)]
+                start_result: Mutex::new(None),
                 queue: Mutex::new(Queue {
                     hints: VecDeque::new(),
                     bytes: 0,
@@ -1068,6 +1108,7 @@ mod tests {
             notify: Notify::new(),
             application_wake: Mutex::new(None),
             native_starts: Default::default(),
+            start_result: Mutex::new(None),
             queue: Mutex::new(Queue {
                 hints: VecDeque::new(),
                 bytes: 0,

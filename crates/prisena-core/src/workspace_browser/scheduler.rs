@@ -174,8 +174,24 @@ impl Drop for Payment {
             .state
             .lock()
             .unwrap_or_else(|p| p.into_inner());
+        let window = state
+            .held
+            .iter()
+            .find(|held| held.id == self.id)
+            .map(|held| held.account.owner.window);
         state.held.retain(|held| held.id != self.id);
-        let wakes = self.scheduler.queued_wakes(&mut state);
+        let mut wakes = self.scheduler.queued_wakes(&mut state);
+        // A retired owner may have no queued work or installed engine left.
+        // Its final release must still wake the original Window's reaper.
+        if let Some(wake) = state
+            .wakes
+            .iter()
+            .find(|(owner, _)| Some(*owner) == window)
+            .and_then(|(_, wake)| wake.upgrade())
+            && !wakes.iter().any(|queued| Arc::ptr_eq(queued, &wake))
+        {
+            wakes.push(wake);
+        }
         drop(state);
         for wake in wakes {
             wake.notify_one();
@@ -366,13 +382,37 @@ impl Scheduler {
             if resources != ResourceSettlement::TransferredToObservation {
                 payment.quarantine();
             }
-            self.0
-                .state
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .retired
-                .push((payment, owner));
+            let wake = {
+                let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+                let window = state
+                    .held
+                    .iter()
+                    .find(|held| held.id == payment.0.id)
+                    .map(|held| held.account.owner.window);
+                state.retired.push((payment, owner));
+                state
+                    .wakes
+                    .iter()
+                    .find(|(owner, _)| Some(*owner) == window)
+                    .and_then(|(_, wake)| wake.upgrade())
+            };
+            if let Some(wake) = wake {
+                wake.notify_one();
+            }
         }
+    }
+    /// Closing a Window stops source work, not its original cleanup. A runner
+    /// can still hand an owner to the reaper after the engine has been dropped.
+    pub fn retirement_pending(&self, window: OwnerId) -> bool {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.held.iter().any(|held| {
+            held.account.owner.window == window
+                && (held.resources.tasks > 0
+                    || state
+                        .retired
+                        .iter()
+                        .any(|(payment, _)| payment.0.id == held.id))
+        })
     }
     pub fn collect_retired(&self) {
         let retired = {
@@ -480,6 +520,17 @@ impl Scheduler {
             },
             |a, h| add(a, h.resources),
         )
+    }
+    #[cfg(test)]
+    pub fn owner_usage(&self, owner: &NativeOwner) -> LiveResources {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state
+            .held
+            .iter()
+            .filter(|held| held.account.owner == *owner)
+            .fold(LiveResources::default(), |sum, held| {
+                add(sum, held.resources)
+            })
     }
     #[cfg(test)]
     pub fn class_usage(&self, account: &Account, class: BrowserInterest) -> LiveResources {

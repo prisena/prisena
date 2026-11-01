@@ -52,6 +52,7 @@ pub(crate) struct WindowPage {
     pub entries: Vec<BrowserEntry>,
     pub previous: Option<BrowserDisplayId>,
     pub next: Option<BrowserDisplayId>,
+    pub recognition_pending: bool,
 }
 pub(crate) struct Projection {
     raw_ordered: bool,
@@ -640,10 +641,18 @@ impl Projection {
         self.window_page(rows, query, anchor).entries
     }
     fn ordered_rows(&self, query: &BrowserQuery) -> Vec<&Resident> {
+        self.ordered_rows_and_unknown_pins(query).0
+    }
+    fn ordered_rows_and_unknown_pins(&self, query: &BrowserQuery) -> (Vec<&Resident>, bool) {
+        let mut unknown_pins = false;
         let mut visible: Vec<_> = self
             .rows
             .iter()
             .filter(|r| {
+                // Reuse the publication's resident traversal. Pins outside a
+                // name-filtered window must still schedule recognition.
+                unknown_pins |=
+                    r.pinned && matches!(r.wire.recognition, BrowserRecognition::Unknown);
                 r.visible
                     && query
                         .name_filter
@@ -674,7 +683,7 @@ impl Projection {
                 visible.sort_by(compare);
             }
         }
-        visible
+        (visible, unknown_pins)
     }
     #[cfg(test)]
     pub fn sorting_runs(&self) -> usize {
@@ -686,11 +695,17 @@ impl Projection {
         query: &BrowserQuery,
         start: Option<&BrowserDisplayId>,
     ) -> WindowPage {
-        let visible = self.ordered_rows(query);
+        let (visible, unknown_pins) = self.ordered_rows_and_unknown_pins(query);
         let start = start
             .and_then(|id| visible.iter().position(|r| r.wire.display_id == *id))
             .unwrap_or(0);
         WindowPage {
+            recognition_pending: unknown_pins
+                || visible
+                    .iter()
+                    .skip(start)
+                    .take(rows)
+                    .any(|row| matches!(row.wire.recognition, BrowserRecognition::Unknown)),
             previous: (start > 0)
                 .then(|| visible[start.saturating_sub(rows)].wire.display_id.clone()),
             next: visible

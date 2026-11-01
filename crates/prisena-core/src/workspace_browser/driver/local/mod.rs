@@ -378,6 +378,7 @@ impl LocalDriver {
         scheduler: crate::workspace_browser::scheduler::Scheduler,
         wake: Arc<tokio::sync::Notify>,
     ) -> Arc<LocalSync> {
+        self.budget.set_release_wake(&wake);
         let sync = Arc::new(LocalSync::new(scheduler, wake));
         self.sync = Some(sync.clone());
         sync

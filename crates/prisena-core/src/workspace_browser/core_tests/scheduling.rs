@@ -2,6 +2,40 @@
 use super::*;
 
 #[tokio::test]
+async fn ps_e_settled_recognition_deadlines_do_no_fallback_scans() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    // Exercise the same deadline/admission interface as an installed recognizer.
+    while let Some(work) = browser.next_recognition(&owner(1), &view).unwrap() {
+        browser
+            .commit_recognition(&owner(1), &work, BrowserRecognition::NotTarget)
+            .unwrap();
+    }
+    let before = browser.test_recognition_fallback_scans();
+    for _ in 0..100 {
+        browser.poll().unwrap();
+        assert_eq!(browser.recognition_deadline(&owner(1), &view), None);
+    }
+    assert_eq!(
+        browser.test_recognition_fallback_scans(),
+        before,
+        "settled windows and pins must not trigger resident lookups on idle turns"
+    );
+    browser.set_recognition_rules([1; 32]).unwrap();
+    assert!(browser.recognition_deadline(&owner(1), &view).is_some());
+}
+
+#[tokio::test]
 async fn ps_c_publish_without_recognizer_does_no_recognition_slot_work() {
     let driver = fake(false);
     driver.directories.store(true, Ordering::SeqCst);

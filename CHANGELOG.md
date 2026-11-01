@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Wake the Storage Browser pump when a retired owner's resources reach zero
+  and when a Root is removed (PS-E, performance record F13), so file
+  descriptors and tasks return as soon as their runner exits instead of on
+  the next idle turn. The recognition slot is invalidated at the start of
+  every publish, and a pump turn with no Unknown rows left in the window or
+  pins skips the deadline scan. Four Local sync tests that timed out under
+  heavy load now use a controlled clock and event-driven waits.
+
 - Refine Open Copy presentation (WP12g round three): oversized rows show only
   their refusal with an exact byte count, and the Copied metric retains its
   last transfer reading while the Worker opens the copy, including across

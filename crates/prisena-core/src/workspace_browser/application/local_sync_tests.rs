@@ -1,7 +1,9 @@
 //! Real Local filesystem/application adapter. Tests named fake_* inject feed
 //! failures; native_* require real process-local FSEvents, never a Browser Mock.
+//! Controlled startup tests exercise ownership without contacting fseventsd.
 use super::tests::{observe, outcome, service};
 use super::*;
+use crate::workspace_browser::sim::clock::SimClock;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,6 +18,17 @@ fn fixture() -> tempfile::TempDir {
         .prefix("local-")
         .tempdir_in(path)
         .unwrap()
+}
+
+fn controlled_browser(proposal: &BrowserPolicy) -> (Arc<ApplicationBrowser>, SimClock) {
+    let clock = SimClock::starting_at(Tick(0));
+    let policy = Policy::resolve(proposal).unwrap();
+    let browser = ApplicationBrowser::with_runtime(Arc::new(Runtime {
+        scheduler: Scheduler::new(policy, clock.now()),
+        clock: Arc::new(clock.clone()),
+    }))
+    .unwrap();
+    (browser, clock)
 }
 
 #[derive(Default)]
@@ -205,6 +218,31 @@ impl Harness {
         let view = self.observe(deferred);
         self.browser.start();
         view
+    }
+    /// Only notifications drive progress. Source time stays under test control;
+    /// a missing release/enqueue wake cannot be hidden by a polling timer.
+    async fn drive_until(&self, mut ready: impl FnMut() -> bool) {
+        loop {
+            self.browser.pump();
+            if ready() {
+                return;
+            }
+            self.browser.wake.notified().await;
+        }
+    }
+    async fn wait_driven(&self, ready: impl Fn(&Feed) -> bool) {
+        self.drive_until(|| ready(&self.feed.lock().unwrap())).await;
+    }
+    async fn wait_idle(&self) {
+        self.drive_until(|| {
+            let state = self.browser.state.lock().unwrap();
+            with_engine!(
+                state.engine.as_ref().unwrap(),
+                browser,
+                browser.stats().running == 0
+            )
+        })
+        .await;
     }
     /// Drive the real application pump explicitly so tests can freeze it at an
     /// exact boundary without changing owner liveness or command admission.
@@ -609,52 +647,55 @@ async fn local_b31_forward_reach_uses_default_and_small_slices() {
         {
             limits.entries = entries;
         }
-        let policy = Policy::resolve(&proposal).unwrap();
-        let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
-        let browser = ApplicationBrowser::with_runtime(Arc::new(Runtime {
-            scheduler: Scheduler::new(policy, clock.now()),
-            clock,
-        }))
-        .unwrap();
+        let (browser, _clock) = controlled_browser(&proposal);
+        let document = browser.document();
+        let scheduler = browser.runtime.scheduler.clone();
+        let baseline = scheduler.owner_usage(&document.0);
         let h = Harness::using(directory.path(), browser).await;
+        // Hold the independent watcher so fseventsd startup/teardown is not
+        // part of this forward-stream and original-payment regression.
+        let release = local_sync(&h).test_hold_startup();
         let traversal_started = Instant::now();
-        h.start(false);
+        h.observe(false);
         let mut names = HashSet::new();
-        tokio::time::timeout(Duration::from_secs(45), async {
-            loop {
-                let (navigation, view, count) = {
-                    let feed = h.feed.lock().unwrap();
-                    for entry in &feed.entries {
-                        names.insert(entry.name.display.clone());
-                    }
-                    (
-                        feed.status.as_ref().map(|s| s.navigation.clone()),
-                        feed.view.clone(),
-                        feed.ends,
-                    )
-                };
-                if names.len() >= baseline::LOCAL_VISIBLE_PER_DIRECTORY {
-                    break;
+        loop {
+            h.wait_driven(|f| f.status.is_some()).await;
+            let (navigation, view, count) = {
+                let feed = h.feed.lock().unwrap();
+                for entry in &feed.entries {
+                    names.insert(entry.name.display.clone());
                 }
-                if let (Some(navigation), Some(view)) = (navigation, view)
-                    && let Some(cursor) = navigation.next
-                {
-                    assert!(matches!(
-                        h.command(
-                            BrowserCommandKind::Advance,
-                            serde_json::json!({
-                    "view":view,"intent":{"kind":"next","cursor":cursor}})
-                        ),
-                        BrowserReceiptOutcome::Advanced { .. }
-                    ));
-                    h.wait(|f| f.ends > count).await;
-                } else {
-                    tokio::time::sleep(Duration::from_millis(2)).await;
-                }
+                (
+                    feed.status.as_ref().map(|s| s.navigation.clone()),
+                    feed.view.clone(),
+                    feed.ends,
+                )
+            };
+            if names.len() >= baseline::LOCAL_VISIBLE_PER_DIRECTORY {
+                break;
             }
-        })
-        .await
-        .expect("at least the existing 5,000 visible reach");
+            if let (Some(navigation), Some(view)) = (navigation, view)
+                && let Some(cursor) = navigation.next
+            {
+                assert!(matches!(
+                    h.command(
+                        BrowserCommandKind::Advance,
+                        serde_json::json!({
+                    "view":view,"intent":{"kind":"next","cursor":cursor}})
+                    ),
+                    BrowserReceiptOutcome::Advanced { .. }
+                ));
+                h.wait_driven(|f| f.ends > count).await;
+            } else {
+                h.wait_driven(|f| {
+                    f.ends > count
+                        || f.status
+                            .as_ref()
+                            .is_some_and(|s| s.navigation.next.is_some())
+                })
+                .await;
+            }
+        }
         if std::env::var_os("PRISENA_PSC_B31_MEASURE").is_some() {
             println!(
                 "PSC_B31 traversal_ms={:.3} slice={}",
@@ -679,13 +720,10 @@ async fn local_b31_forward_reach_uses_default_and_small_slices() {
             );
         }
         h.browser.remove_root("root-test");
-        tokio::time::timeout(Duration::from_secs(20), async {
-            while h.browser.runtime.scheduler.usage().file_descriptors > 0 {
-                tokio::time::sleep(Duration::from_millis(2)).await;
-            }
-        })
-        .await
-        .expect("directory streams keep payment until actual release");
+        drop(release);
+        h.drive_until(|| scheduler.owner_usage(&document.0) == baseline)
+            .await;
+        assert_eq!(scheduler.owner_usage(&document.0), baseline);
     }
 }
 
@@ -1030,9 +1068,14 @@ async fn fake_cr3_polling_reasons_survive_observed_rounds_status_and_complete() 
     ] {
         let directory = fixture();
         std::fs::write(directory.path().join("item"), b"one").unwrap();
-        let h = Harness::new(directory.path()).await;
-        h.start(false);
-        h.wait(|f| {
+        let (browser, clock) = controlled_browser(&BrowserPolicy::proposed_v1(PolicyEpoch(1)));
+        let h = Harness::using(directory.path(), browser).await;
+        // A synthetic tracked baseline, with no real startup that could later
+        // overwrite the injected polling reason. Directory I/O stays real.
+        let sync = local_sync(&h);
+        sync.test_started_watch(true);
+        h.observe(false);
+        h.wait_driven(|f| {
             f.status
                 .as_ref()
                 .is_some_and(|s| s.freshness.state == BrowserFreshnessState::Observed)
@@ -1041,13 +1084,18 @@ async fn fake_cr3_polling_reasons_survive_observed_rounds_status_and_complete() 
         .await;
         // Synthetic volume/startup finding; the directory reader and delivery
         // path are real. This is not a mounted-network-volume qualification.
-        local_sync(&h).test_polling(reason);
+        sync.test_polling(reason);
         h.browser.wake.notify_one();
-        h.wait(|f| f.standalone_reason == Some(Some(reason))).await;
+        h.wait_driven(|f| f.standalone_reason == Some(Some(reason)))
+            .await;
         for round in 1..=3 {
+            // A delivered End precedes actual runner exit. Settle it before
+            // injecting the next round, so no real-time dirty retry is needed.
+            h.wait_idle().await;
             std::fs::write(directory.path().join("item"), vec![b'x'; 3 + round]).unwrap();
+            clock.advance(Duration::from_millis(1));
             h.inject(InvalidationReason::Changed, round as u64);
-            h.wait(|f| {
+            h.wait_driven(|f| {
                 f.entries.iter().any(|e| e.size == Some((3 + round) as u64))
                     && f.status.as_ref().is_some_and(|s| {
                         s.freshness.state == BrowserFreshnessState::Observed
@@ -1075,7 +1123,7 @@ async fn fake_cr3_polling_reasons_survive_observed_rounds_status_and_complete() 
             ),
             BrowserReceiptOutcome::ResetAccepted { .. }
         ));
-        h.wait(|f| {
+        h.wait_driven(|f| {
             f.view.as_ref().is_some_and(|v| v.epoch > view.epoch)
                 && f.complete_reason == Some(Some(reason))
         })
@@ -1124,11 +1172,11 @@ async fn native_wp8_activation_retries_tracking_and_clears_polling_reason() {
 
 #[derive(Clone, Copy, PartialEq)]
 enum HeldStart {
-    /// Real fseventsd when reachable, otherwise the CR-3 fallback.
-    EitherOutcome,
+    /// Deterministic startup success; no platform IPC in the semantic test.
+    Scripted,
     /// Requires a real stream: the SinceNow re-baseline restores tracking.
     Tracking,
-    /// Released after the first prepare's real startup deadline (1 s wall).
+    /// Released after advancing past the first prepare's startup deadline.
     PastDeadline,
 }
 
@@ -1153,41 +1201,32 @@ async fn held_watcher_start(expect: HeldStart) {
     {
         limits.wall = wall;
     }
-    let policy = Policy::resolve(&proposal).unwrap();
-    let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
-    let h = Harness::using(
-        directory.path(),
-        ApplicationBrowser::with_runtime(Arc::new(Runtime {
-            scheduler: Scheduler::new(policy, clock.now()),
-            clock,
-        }))
-        .unwrap(),
-    )
-    .await;
+    let (browser, clock) = controlled_browser(&proposal);
+    let h = Harness::using(directory.path(), browser).await;
     let sync = local_sync(&h);
+    if expect != HeldStart::Tracking {
+        sync.test_start_result(Ok(()));
+    }
     let release = sync.test_hold_startup();
     let view = h.observe(false);
     let started = Instant::now();
     let mut passes = Vec::new();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let (running, _, _) = h.turn(&view, &mut passes);
-            if !running
-                && h.feed.lock().unwrap().status.as_ref().is_some_and(|s| {
-                    s.coverage.observed_entries == 3
-                        && matches!(
-                            s.coverage.traversal,
-                            BrowserTraversal::CompletedTraversal { .. }
-                        )
-                })
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+    h.drive_until(|| {
+        let (running, _, _) = h.turn(&view, &mut passes);
+        !running
+            && h.feed.lock().unwrap().status.as_ref().is_some_and(|s| {
+                s.coverage.observed_entries == 3
+                    && matches!(
+                        s.coverage.traversal,
+                        BrowserTraversal::CompletedTraversal { .. }
+                    )
+            })
     })
-    .await
-    .expect("first window and End while FSEventStreamStart is held");
+    .await;
+    // End publication precedes JoinHandle completion. Finish that runner
+    // before advancing time or releasing startup; otherwise its late cleanup
+    // can schedule the new dirty baseline at a still-frozen future deadline.
+    h.wait_idle().await;
     let first_window_ms = started.elapsed().as_secs_f64() * 1000.0;
     assert_eq!(passes.len(), 1);
     assert!(!sync.watching() && sync.polling_reason().is_none());
@@ -1204,13 +1243,12 @@ async fn held_watcher_start(expect: HeldStart) {
     }
     // After the first scan, before Start returns true: SinceNow never reports it.
     std::fs::write(directory.path().join("between"), b"x").unwrap();
-    let held = Instant::now();
-    while held.elapsed() < Duration::from_millis(300)
-        || (expect == HeldStart::PastDeadline && started.elapsed() < wall + wall / 4)
-    {
-        h.turn(&view, &mut passes);
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    clock.advance(if expect == HeldStart::PastDeadline {
+        wall + wall / 4
+    } else {
+        Duration::from_millis(300)
+    });
+    h.turn(&view, &mut passes);
     let held_history = {
         let feed = h.feed.lock().unwrap();
         assert_eq!(passes.len(), 1, "no follow-up while the watcher starts");
@@ -1223,45 +1261,38 @@ async fn held_watcher_start(expect: HeldStart) {
     };
     release.send(()).unwrap();
     let mut gaps = Vec::new();
-    tokio::time::timeout(Duration::from_secs(30), async {
-        loop {
-            let (running, dirty, gap) = h.turn(&view, &mut passes);
-            if let Some(gap) = gap
-                && gaps.last() != Some(&gap)
-            {
-                gaps.push(gap);
-            }
-            let (observed, reason, found) = {
-                let feed = h.feed.lock().unwrap();
-                let status = feed.status.as_ref().unwrap();
-                (
-                    status.freshness.state == BrowserFreshnessState::Observed,
-                    status.navigation.qualification.reason,
-                    feed.entries.iter().any(|e| e.name.display == "between"),
-                )
-            };
-            if observed && reason.is_none() {
-                // A tracking claim needs a started stream and a completed Pass
-                // that began after that stream's re-baseline invalidation.
-                assert!(sync.watching(), "tracking claimed without a stream");
-                assert!(
-                    passes.len() > 1 && !running && dirty == 0,
-                    "tracking claimed before the post-start baseline: {passes:?}"
-                );
-            }
-            if observed
-                && !running
-                && dirty == 0
-                && (sync.watching() || sync.polling_reason().is_some())
-                && found
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
+    h.drive_until(|| {
+        let (running, dirty, gap) = h.turn(&view, &mut passes);
+        if let Some(gap) = gap
+            && gaps.last() != Some(&gap)
+        {
+            gaps.push(gap);
         }
+        let (observed, reason, found) = {
+            let feed = h.feed.lock().unwrap();
+            let status = feed.status.as_ref().unwrap();
+            (
+                status.freshness.state == BrowserFreshnessState::Observed,
+                status.navigation.qualification.reason,
+                feed.entries.iter().any(|e| e.name.display == "between"),
+            )
+        };
+        if observed && reason.is_none() {
+            // A tracking claim needs a started stream and a completed Pass
+            // that began after that stream's re-baseline invalidation.
+            assert!(sync.watching(), "tracking claimed without a stream");
+            assert!(
+                passes.len() > 1 && !running && dirty == 0,
+                "tracking claimed before the post-start baseline: {passes:?}"
+            );
+        }
+        observed
+            && !running
+            && dirty == 0
+            && (sync.watching() || sync.polling_reason().is_some())
+            && found
     })
-    .await
-    .expect("one bounded post-start calibration observes the write");
+    .await;
     assert_eq!(passes.len(), 2, "exactly one bounded follow-up: {passes:?}");
     let feed = h.feed.lock().unwrap();
     assert!(
@@ -1280,10 +1311,12 @@ async fn held_watcher_start(expect: HeldStart) {
         .reason;
     drop(feed);
     match expect {
-        HeldStart::EitherOutcome => assert!(matches!(
-            reason,
-            None | Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
-        )),
+        HeldStart::Scripted => {
+            assert!(sync.watching());
+            assert_eq!(reason, None);
+            assert!(gaps.contains(&InvalidationReason::CheckpointExpired));
+            assert_eq!(sync.test_control().unwrap().test_native_starts(), 0);
+        }
         HeldStart::Tracking => {
             assert_watching(&h);
             assert_eq!(reason, None);
@@ -1313,7 +1346,7 @@ async fn held_watcher_start(expect: HeldStart) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_wp8_held_watcher_start_does_not_delay_first_window() {
-    held_watcher_start(HeldStart::EitherOutcome).await;
+    held_watcher_start(HeldStart::Scripted).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

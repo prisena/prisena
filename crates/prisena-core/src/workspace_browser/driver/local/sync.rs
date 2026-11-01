@@ -32,6 +32,8 @@ pub(crate) struct LocalSync {
     /// Test seam: the next startup waits here before FSEventStreamStart.
     #[cfg(test)]
     startup_gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    #[cfg(test)]
+    startup_result: Mutex<Option<Result<(), BrowserErrorCode>>>,
 }
 
 /// What the installed stream can support; the core alone decides Observed.
@@ -126,6 +128,8 @@ impl LocalSync {
             wake,
             #[cfg(test)]
             startup_gate: Mutex::new(None),
+            #[cfg(test)]
+            startup_result: Mutex::new(None),
         }
     }
 
@@ -218,6 +222,10 @@ impl LocalSync {
             )?;
             let control = driver.new_control(OperationId(next_id()?));
             control.wake_application(self.wake.clone());
+            #[cfg(test)]
+            if let Some(result) = self.startup_result.lock().unwrap().take() {
+                control.test_start_result(result);
+            }
             let startup = driver
                 .admit_hints(
                     ChangeHintRequest {
@@ -489,6 +497,10 @@ impl LocalSync {
         let (release, gate) = tokio::sync::oneshot::channel();
         *self.startup_gate.lock().unwrap_or_else(|p| p.into_inner()) = Some(gate);
         release
+    }
+    #[cfg(test)]
+    pub fn test_start_result(&self, result: Result<(), BrowserErrorCode>) {
+        *self.startup_result.lock().unwrap() = Some(result);
     }
     /// The admitted watch's control, to observe its native startup.
     #[cfg(test)]
