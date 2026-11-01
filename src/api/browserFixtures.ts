@@ -13,7 +13,9 @@ import { BUILD_QUERY, SELECTED_PLUGIN_MANIFESTS } from "../buildSelection";
 import { browserMockPublishedOverview } from "../formats/frontend/browserMock";
 import { mockSeedEntryId } from "../mockData";
 import { browserMockDocumentOverview, browserMockDocumentQueryRun, browserMockRecordedQuery } from "./browserMockDocuments";
-import type { RecordedQuery } from "./browserMockRecordings";
+import { fetchRecordedFixture, type RecordedQuery } from "./browserMockRecordings";
+import { decodeOpenDocument } from "../formats/frontend/documentModel";
+import type { BrowserEntry, BrowserOpenSelection, BrowserSourceCopy, BrowserViewRef, FormatJobEvent, HostCopyProtocol } from "../generated/wire/types";
 import { QueryFailedWithEvidence } from "./queryOperation";
 import type { Editable } from "../shared/editable";
 import type { PickResult } from "./types";
@@ -21,6 +23,8 @@ import type {
   DocumentOverview,
   QueryRun,
   RunInput,
+  SourceAccess,
+  SourceOpenResult,
   WorkspaceEntry,
   WorkspaceRoot,
 } from "../types";
@@ -110,14 +114,17 @@ export let browserConnectionRegistry: ConnectionRegistrySnapshot = {
  * Connection that has seen the server once and awaits fingerprint
  * confirmation, and one FTPS Connection whose server certificate awaits
  * confirmation (WP11b). Presentation only: no native sheet, vault, SSH or
- * TLS runs.
+ * TLS runs. The `openCopy` scenario preconfirms both example trust records.
  */
 function storageBrowserPreview(): boolean {
   return typeof window !== "undefined"
     && new URLSearchParams(window.location?.search ?? "").get("storageBrowser") === "mock";
 }
 
-if (storageBrowserPreview()) {
+function seedStorageBrowserPreviewConnections(): void {
+  if (!storageBrowserPreview()) return;
+  if (browserConnectionRegistry.connections.some((item) => item.connectionId === "connection.mock.sftp")
+    && browserConnectionRegistry.connections.some((item) => item.connectionId === "connection.mock.ftps")) return;
   browserConnectionRegistry = {
     ...browserConnectionRegistry,
     connections: [...browserConnectionRegistry.connections, {
@@ -189,6 +196,8 @@ if (storageBrowserPreview()) {
   };
 }
 
+seedStorageBrowserPreviewConnections();
+
 /** Mock capability guard; stored HDFS records never enter an S3 stand-in. */
 export function browserS3Access(connectionId: string, revision?: string) {
   const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === connectionId);
@@ -221,6 +230,7 @@ export function createOpenRequestId(): string {
 interface BrowserSessionRecord {
   entryId: string | null;
   overview: DocumentOverview;
+  copyOrigin?: BrowserCopyOrigin;
 }
 
 export const browserSessions = new Map<string, BrowserSessionRecord>();
@@ -326,6 +336,137 @@ export function loadBrowserMockSeed(): Promise<BrowserMockSeed | null> {
 }
 export const browserWorkspaceRoots = new Set<string>();
 export const browserMountedWorkspaceRoots = new Map<string, WorkspaceRoot>();
+let browserBoundRoot: WorkspaceRoot | null = null;
+let openCopyPreviewProtocol: HostCopyProtocol | null = null;
+
+export function setBrowserWindowWorkspaceRoot(root: WorkspaceRoot | null): void { browserBoundRoot = root; }
+export function forgetBrowserWindowWorkspaceRoot(rootId: string): void {
+  if (browserBoundRoot?.rootId === rootId) browserBoundRoot = null;
+}
+
+/** Two configured Mounts, one active Root: the normal Workspace lifetime. */
+export function browserOpenCopyPreviewRoot(): WorkspaceRoot | null {
+  const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location?.search ?? "");
+  if (!storageBrowserPreview() || params.get("storageBrowserScenario") !== "openCopy") return null;
+  const protocol = params.get("openCopyProtocol") === "ftps" ? "ftps" : "sftp";
+  if (openCopyPreviewProtocol !== protocol) {
+    seedStorageBrowserPreviewConnections();
+    browserConnectionRegistry = { ...browserConnectionRegistry, connections: browserConnectionRegistry.connections.map((connection) => {
+      if (connection.connectionId === "connection.mock.sftp" && connection.hostKeyObservation) {
+        const observed = connection.hostKeyObservation;
+        const { hostKeyObservation: _observation, ...rest } = connection;
+        return { ...rest, hostKeyTrust: { host: observed.host, port: observed.port, algorithm: observed.algorithm,
+          fingerprint: observed.fingerprint, trustEpoch: 1, confirmedAtUnixMs: observed.observedAtUnixMs } };
+      }
+      if (connection.connectionId === "connection.mock.ftps" && connection.certificateObservation) {
+        const observed = connection.certificateObservation;
+        const { certificateObservation: _observation, ...rest } = connection;
+        return { ...rest, certificateTrust: { host: observed.host, port: observed.port, fingerprint: observed.fingerprint,
+          facts: observed.facts, trustEpoch: 1, confirmedAtUnixMs: observed.observedAtUnixMs } };
+      }
+      return connection;
+    }) };
+    const sftp = browserSftpMountedRoot("mount.mock.sftp.exports");
+    const ftps = browserFtpsMountedRoot("mount.mock.ftps.outbox");
+    for (const root of [sftp, ftps]) if (root) {
+      browserWorkspaceRoots.add(root.rootId);
+      browserMountedWorkspaceRoots.set(root.rootId, root);
+    }
+    browserBoundRoot = protocol === "ftps" ? ftps : sftp;
+    openCopyPreviewProtocol = protocol;
+  }
+  return browserBoundRoot;
+}
+
+/** D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正. Mock display only. */
+export const BROWSER_MOCK_COPY_LIMIT_BYTES = 512 * 1024 * 1024;
+
+/** The mock observation port's retained views; these references grant no native access. */
+const browserStorageViews = new Map<string, { rootId: string; epoch: number; entries: readonly BrowserEntry[] }>();
+export function rememberBrowserStorageView(rootId: string, view: BrowserViewRef, entries: readonly BrowserEntry[]): void {
+  browserStorageViews.set(view.lease, { rootId, epoch: view.epoch, entries });
+}
+export function forgetBrowserStorageView(lease: string): void { browserStorageViews.delete(lease); }
+
+/** Finite illustrative Job events, not measured reads or native integration evidence. */
+export function browserMockCopyEvents(jobId: string, size: number, fail = false): FormatJobEvent[] {
+  return [
+    { kind: "submitted", jobId },
+    ...[0, Math.floor(size / 4), Math.floor(size / 2), size].map((completed): FormatJobEvent => ({
+      kind: "progress", jobId, state: "copyingSource", completed: String(completed), total: String(size),
+    })),
+    ...(fail ? [{ kind: "failed", jobId, code: "sourceChangedDuringCapture", subject: "capturedCopy" } as const]
+      : [{ kind: "progress", jobId, state: "running" } as const]),
+  ];
+}
+
+interface BrowserCopyOrigin {
+  readonly root: WorkspaceRoot;
+  readonly entry: BrowserEntry & { readonly size: number };
+  readonly limitBytes: number;
+  readonly protocol: HostCopyProtocol;
+  readonly key: string;
+}
+
+async function replayBrowserCopy(origin: BrowserCopyOrigin, openRequestId: string): Promise<SourceOpenResult> {
+  return browserOpen(openRequestId, async (control) => {
+    for (const event of browserMockCopyEvents(openRequestId, origin.entry.size, origin.entry.name.display === "copy-fails.parquet")) {
+      control.event(event);
+      await control.wait(650);
+    }
+    const recording = await (await fetchRecordedFixture("parquet", "captured-copy-open.json")).json();
+    const decoded = decodeOpenDocument(recording, { targetKind: "parquetFile" });
+    if (decoded.fileSize === undefined) throw new Error("captureSizeUnavailable");
+    const access: Extract<SourceAccess, { kind: "capturedCopy" }> = { kind: "capturedCopy", protocol: origin.protocol,
+      sizeBytes: decoded.fileSize, contentRevision: decoded.sourceRevision, lengthBasis: "exact" };
+    const overview = freshMockOverview({ ...decoded, sourceAccess: access }, origin.entry.displayId);
+    browserSessions.set(overview.sessionId, { ...browserSession(overview.sessionId), copyOrigin: origin });
+    return { kind: "opened", overview };
+  }, 0, discardBrowserOpenResult);
+}
+
+/** The Open Copy preview replays the real recorded Document unchanged. */
+export async function browserOpenStorageCopy(selection: BrowserOpenSelection, openRequestId: string, copy: BrowserSourceCopy): Promise<SourceOpenResult> {
+  const view = browserStorageViews.get(selection.view.lease);
+  const entry = view?.epoch === selection.view.epoch ? view.entries.find((item) => item.displayId === selection.displayId) : undefined;
+  const root = view ? browserMountedWorkspaceRoots.get(view.rootId) : undefined;
+  if (!storageBrowserPreview() || !root || !entry || selection.kind !== "currentNameBinding") throw new Error("unsupportedPath");
+  if (root.remote?.fileOpen.kind !== "copy" || root.remote.fileOpen.limitBytes !== copy.limitBytes) throw new Error("unsupportedPath");
+  if (entry.kind !== "file") throw new Error("captureNotRegularFile");
+  if (entry.size === undefined) throw new Error("captureSizeUnavailable");
+  if (entry.size > copy.limitBytes) throw new Error("captureTooLarge");
+  const recognition = entry.recognition;
+  const producer = SELECTED_PLUGIN_MANIFESTS.find((manifest) => manifest.sources.some((source) => source === "capturedCopy")
+    && recognition.kind === "candidates" && recognition.candidates.some((candidate) => candidate.formatId === manifest.formatId));
+  if (!producer || producer.id !== "parquet") throw new Error("unsupportedPath");
+  const protocol = root.remote.transport === "sshPinnedHostKey" ? "sftp"
+    : root.remote.transport === "ftpsPinnedCertificate" ? "ftps" : null;
+  if (!protocol) throw new Error("unsupportedPath");
+  const key = JSON.stringify([root.rootId, root.remote.connectionRevision, selection.view.lease,
+    entry.displayId, entry.observationGeneration, entry.size, entry.modified]);
+  const existing = [...browserSessions.values()].find((session) => session.copyOrigin?.key === key
+    && session.overview.sourceAccess?.kind === "capturedCopy");
+  if (existing?.overview.worker && existing.overview.sourceAccess?.kind === "capturedCopy") return {
+    kind: "focusSession", attachment: { sessionHandle: existing.overview.sessionId,
+      sourceReference: `mock-copy-source-${existing.overview.sessionId}`, worker: existing.overview.worker,
+      sourceAccess: existing.overview.sourceAccess },
+  };
+  return replayBrowserCopy({ root, entry: { ...entry, size: entry.size }, protocol, limitBytes: copy.limitBytes, key }, openRequestId);
+}
+
+/** Copy Again always captures into a new Session; the old record is immutable. */
+export async function browserCopyAgain(sessionId: string, openRequestId: string): Promise<SourceOpenResult> {
+  const source = browserSession(sessionId);
+  const origin = source.copyOrigin;
+  if (!origin || source.overview.sourceAccess?.kind !== "capturedCopy") throw new Error("unsupportedPath");
+  const root = browserBoundRoot;
+  if (!root || root.rootId !== origin.root.rootId || root.remote?.fileOpen.kind !== "copy"
+    || root.remote.connectionRevision !== origin.root.remote?.connectionRevision) throw new Error("connectionChanged");
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === root.remote?.connectionId);
+  if (!connection) throw new Error("revoked");
+  if (connection.connectionRevision !== root.remote.connectionRevision) throw new Error("connectionChanged");
+  return replayBrowserCopy({ ...origin, root, limitBytes: root.remote.fileOpen.limitBytes }, openRequestId);
+}
 
 /**
  * Open requests the Browser Mock has been asked to cancel.
@@ -713,8 +854,8 @@ export function browserSftpConnectionCheck(connectionId: string): boolean {
 
 /**
  * An SFTP Mount opened in the Browser Mock: in the Storage Browser preview,
- * a remote-directory Root the preview lists (files never open from it, as
- * natively); elsewhere refused as natively without the opt-in path.
+ * a remote-directory Root with illustrative Open Copy consent; elsewhere
+ * refused as natively without the opt-in path. No native copy is exercised.
  * `null` when the Mount is not SFTP.
  */
 export function browserSftpMountedRoot(mountId: string): WorkspaceRoot | null {
@@ -738,7 +879,7 @@ export function browserSftpMountedRoot(mountId: string): WorkspaceRoot | null {
       connectionName: connection.displayName,
       connectionRevision: connection.connectionRevision,
       transport: "sshPinnedHostKey",
-      fileOpen: { kind: "none" },
+      fileOpen: { kind: "copy", limitBytes: BROWSER_MOCK_COPY_LIMIT_BYTES },
     },
   };
 }
@@ -835,8 +976,8 @@ export function browserFtpsConnectionCheck(connectionId: string): boolean {
 
 /**
  * An FTPS Mount opened in the Browser Mock: in the Storage Browser preview,
- * a remote-directory Root with the pinned-certificate transport (files never
- * open from it, as natively); elsewhere refused as natively without the
+ * a remote-directory Root with the pinned-certificate transport and an
+ * illustrative Open Copy profile; elsewhere refused as natively without the
  * opt-in path. `null` when the Mount is not FTPS.
  */
 export function browserFtpsMountedRoot(mountId: string): WorkspaceRoot | null {
@@ -859,7 +1000,7 @@ export function browserFtpsMountedRoot(mountId: string): WorkspaceRoot | null {
       connectionName: connection.displayName,
       connectionRevision: connection.connectionRevision,
       transport: "ftpsPinnedCertificate",
-      fileOpen: { kind: "none" },
+      fileOpen: { kind: "copy", limitBytes: BROWSER_MOCK_COPY_LIMIT_BYTES },
     },
   };
 }
@@ -933,6 +1074,15 @@ export function browserFtpsRootTrusted(rootId: string): boolean | null {
   if (!mounted) return null;
   const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === mounted.connectionId);
   return connection?.certificateTrust !== undefined && connection.certificateObservation === undefined;
+}
+
+/** SFTP's equivalent first-contact gate for the presentation-only listing. */
+export function browserSftpRootTrusted(rootId: string): boolean | null {
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) =>
+    item.root.protocol === "sftp" && rootId === `mock-sftp-root-${item.mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`);
+  if (!mounted) return null;
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === mounted.connectionId);
+  return connection?.hostKeyTrust !== undefined && connection.hostKeyObservation === undefined;
 }
 
 /** Bumps and returns `browserBucketCursorSequence`. */

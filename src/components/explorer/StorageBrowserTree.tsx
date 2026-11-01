@@ -1,5 +1,5 @@
 import { useContextMenu } from "../overlays/ContextMenu";
-import { elementContextMenuAnchor, isContextMenuKey } from "../overlays/contextMenuModel";
+import { elementContextMenuAnchor, isContextMenuKey, pointerContextMenuAnchor, type ContextMenuAnchor } from "../overlays/contextMenuModel";
 import {
   useEffect,
   useId,
@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   type CSSProperties,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
@@ -15,7 +16,10 @@ import type { Formatters } from "../../format";
 import { cx } from "../../shared/classNames";
 import { useObservedSize } from "../../shared/useObservedSize";
 import type { BrowserEntry, BrowserOpenSelection } from "../../generated/wire/types";
-import type { WorkspaceRootBinding } from "../../types";
+import type { StorageBrowserOpenOptions, WorkspaceRootBinding } from "../../types";
+import { targetKindOfFormat } from "../../formats/frontend/catalog";
+import { beginWorkspaceEntryDrag, type WorkspaceEntryDragPayload } from "../workbench/DocumentTabSplitDrag";
+import { storageBrowserEntryContextMenuEntries } from "./explorerContextMenu";
 import {
   STORAGE_BROWSER_ROOT,
   type StorageBrowserDirectoryKey,
@@ -32,11 +36,14 @@ import {
   rootKindLabel,
   rootSummaryFacts,
   storageBrowserOpensFiles,
+  storageBrowserFileAction,
+  storageBrowserCopyServer,
   storageBrowserProtocol,
   STORAGE_BROWSER_ROW_HEIGHT,
   type StorageBrowserFact,
   type StorageBrowserProtocol,
   type StorageBrowserTreeRow,
+  type StorageBrowserFileAction,
 } from "./storageBrowserRows";
 
 /** The presentation state the Explorer keeps above the Dock host. */
@@ -67,6 +74,7 @@ export function formatStorageBrowserFact(
   for (const [name, param] of Object.entries(fact.params ?? {})) {
     switch (param.kind) {
       case "count": params[name] = formats.number(param.value); break;
+      case "bytes": params[name] = formats.bytes(param.value); break;
       case "time": {
         const iso = instantIso(param.unixMs);
         params[name] = iso === null
@@ -91,7 +99,8 @@ function sameLocalDay(left: number, right: number) {
  * shown, and a virtualized tree of the retained windows. Opening a file is
  * the separate source-admission path's: a row hands `onOpenSelection` an
  * intention, and without it file rows are not activatable. A source that
- * cannot open files yet (SFTP, WP12) is never handed `onOpenSelection`.
+ * cannot open files is never handed `onOpenSelection`. Open Copy echoes the
+ * Root's displayed cap; native still checks its current profile and authority.
  * `onShowConnections` shows the Window's Connections view, where a locked
  * vault is unlocked; a fact a locked vault stops offers it.
  */
@@ -103,6 +112,8 @@ export function StorageBrowserRootSection({
   onToggle,
   onRemove,
   onOpenSelection,
+  onEntryDragStart,
+  onEntryDragEnd,
   onShowConnections,
 }: {
   root: WorkspaceRootBinding;
@@ -111,7 +122,9 @@ export function StorageBrowserRootSection({
   expanded: boolean;
   onToggle(): void;
   onRemove(): void;
-  onOpenSelection?(selection: BrowserOpenSelection): void;
+  onOpenSelection?(selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions): void;
+  onEntryDragStart?(payload: WorkspaceEntryDragPayload): void;
+  onEntryDragEnd?(): void;
   onShowConnections?(): void;
 }) {
   const { t, formats } = useI18n();
@@ -120,7 +133,7 @@ export function StorageBrowserRootSection({
   const notice = browser.snapshot.notice;
   const summary = notice
     ? formatStorageBrowserFact(noticeFact(notice), t, formats)
-    : rootSummaryFacts(rootDirectory, protocol)
+    : rootSummaryFacts(rootDirectory, protocol, root.remote?.fileOpen)
       .map((fact) => formatStorageBrowserFact(fact, t, formats)).join(" · ");
   const busy = rootDirectory?.phase === "observing"
     || (rootDirectory?.projection ? projectionStaleness(rootDirectory.projection) !== null : false);
@@ -183,8 +196,11 @@ export function StorageBrowserRootSection({
             browser={browser}
             presentation={presentation}
             rootRemoving={root.removing}
+            root={root}
             protocol={protocol}
             onOpenSelection={storageBrowserOpensFiles(root) ? onOpenSelection : undefined}
+            onEntryDragStart={onEntryDragStart}
+            onEntryDragEnd={onEntryDragEnd}
             onShowConnections={onShowConnections}
           />
         </div>
@@ -197,15 +213,21 @@ function StorageBrowserTree({
   browser,
   presentation,
   rootRemoving,
+  root,
   protocol,
   onOpenSelection,
+  onEntryDragStart,
+  onEntryDragEnd,
   onShowConnections,
 }: {
   browser: StorageBrowserHandle;
   presentation: StorageBrowserTreePresentation;
   rootRemoving: boolean;
+  root: WorkspaceRootBinding;
   protocol: StorageBrowserProtocol | undefined;
-  onOpenSelection?(selection: BrowserOpenSelection): void;
+  onOpenSelection?(selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions): void;
+  onEntryDragStart?(payload: WorkspaceEntryDragPayload): void;
+  onEntryDragEnd?(): void;
   onShowConnections?(): void;
 }) {
   const { t, formats } = useI18n();
@@ -215,10 +237,16 @@ function StorageBrowserTree({
   const viewportRef = useRef<HTMLDivElement>(null);
   const { height: viewportHeight } = useObservedSize(viewportRef);
   const snapshot = browser.snapshot;
+  const copyActive = snapshot.directories.get(STORAGE_BROWSER_ROOT)?.projection?.status?.root.kind === "active";
+  const canOpen = onOpenSelection !== undefined;
   const canShowConnections = onShowConnections !== undefined;
   const rows = useMemo(
-    () => flattenStorageBrowser(snapshot, 1, { protocol, canShowConnections }),
-    [canShowConnections, protocol, snapshot],
+    () => flattenStorageBrowser(snapshot, 1, { protocol, canShowConnections }).map((row) => {
+      if (row.kind !== "entry" || !canOpen) return row;
+      const action = storageBrowserFileAction(root, row.entry);
+      return action?.kind === "copy" && copyActive ? { ...row, height: action.description && action.disabledReason ? 62 : 44 } : row;
+    }),
+    [canOpen, canShowConnections, copyActive, protocol, root, snapshot],
   );
   const geometry = useMemo(() => rowGeometry(rows), [rows]);
   const rowIndex = useMemo(() => new Map(rows.map((row, index) => [row.key, index])), [rows]);
@@ -351,22 +379,41 @@ function StorageBrowserTree({
     } else if (!extend) selectRow(row, "replace");
   };
 
+  const openOptions = (entry: BrowserEntry, action: StorageBrowserFileAction): StorageBrowserOpenOptions => ({
+    sourceName: entry.name.display,
+    ...(entry.recognition.kind === "candidates" ? { targetKind: targetKindOfFormat(entry.recognition.candidates[0]?.formatId) } : {}),
+    ...(action.copy ? { copy: action.copy, copyServer: storageBrowserCopyServer(root) } : {}),
+  });
   const openRow = (row: StorageBrowserTreeRow) => {
-    if (row.kind !== "entry" || row.entry.recognition.kind !== "candidates" || !onOpenSelection) return;
+    if (row.kind !== "entry" || !onOpenSelection || rootRemoving || halted) return;
+    const action = storageBrowserFileAction(root, row.entry);
+    if (!action || action.disabled || (action.kind === "copy" && !copyActive)) return;
     const selection = browser.openSelection(row.directoryKey, row.entry.displayId);
-    if (selection) onOpenSelection(selection);
+    if (selection) onOpenSelection(selection, openOptions(row.entry, action));
+  };
+
+  const openMenu = (row: Extract<StorageBrowserTreeRow, { kind: "entry" }>, anchor: ContextMenuAnchor,
+    target: HTMLElement, keyboard = false) => {
+    if (!onOpenSelection) return false;
+    const offered = storageBrowserFileAction(root, row.entry);
+    const action = offered?.kind === "copy" && !copyActive ? null : offered;
+    const description = actionDescription(action, t, formats);
+    const entries = storageBrowserEntryContextMenuEntries({ action, unavailable: rootRemoving || halted, description,
+      onOpen: () => openRow(row), t });
+    if (entries.length === 0) return false;
+    showContextMenu({ label: t("contextMenu.explorerAria", { name: row.entry.name.display }),
+      anchor, selectFirst: keyboard, returnFocusTo: () => target, entries });
+    return true;
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (isContextMenuKey(event) && activeIndex >= 0) {
       const row = rows[activeIndex];
-      if (row.kind === "entry" && row.entry.recognition.kind === "candidates" && onOpenSelection && event.target instanceof HTMLElement) {
+      if (row.kind === "entry" && event.target instanceof HTMLElement) {
         const target = event.target;
-        showContextMenu({ label: t("contextMenu.explorerAria", { name: row.entry.name.display }),
-          anchor: elementContextMenuAnchor(target), selectFirst: true, returnFocusTo: () => target,
-          entries: [{ kind: "action", id: "storageBrowser.open", label: t("contextMenu.open"), run: () => openRow(row) }],
-        });
-        event.preventDefault(); event.stopPropagation(); return;
+        if (openMenu(row, elementContextMenuAnchor(target), target, true)) {
+          event.preventDefault(); event.stopPropagation(); return;
+        }
       }
     }
     if (activeIndex < 0) return;
@@ -465,6 +512,8 @@ function StorageBrowserTree({
           // Until the recovery effect names an owner, the first stop is the tree's.
           const tabIndex = (activeIndex >= 0 ? activeIndex === index : index === fallbackStop) ? 0 : -1;
           if (row.kind === "entry") {
+            const offered = onOpenSelection ? storageBrowserFileAction(root, row.entry) : null;
+            const action = offered?.kind === "copy" && !copyActive ? null : offered;
             return (
               <StorageBrowserEntryRow
                 key={row.key}
@@ -473,12 +522,28 @@ function StorageBrowserTree({
                 style={style}
                 tabIndex={tabIndex}
                 disabled={rootRemoving}
-                openable={Boolean(onOpenSelection) && row.entry.recognition.kind === "candidates"}
+                action={action}
                 t={t}
                 formats={formats}
                 onFocus={() => setActiveRowKey(row.key)}
                 onClick={(event) => clickEntry(event, row)}
                 onOpen={() => openRow(row)}
+                onContextMenu={(event) => {
+                  if (openMenu(row, pointerContextMenuAnchor(event), event.currentTarget.querySelector("button") ?? event.currentTarget)) {
+                    event.preventDefault(); event.stopPropagation();
+                  }
+                }}
+                onDragStart={(event) => {
+                  if (!action || action.disabled || halted || rootRemoving) { event.preventDefault(); return; }
+                  const selection = browser.openSelection(row.directoryKey, row.entry.displayId);
+                  if (!selection) { event.preventDefault(); return; }
+                  const payload: WorkspaceEntryDragPayload = { rootId: root.rootId, entryId: row.entry.displayId,
+                    storageOpen: { selection, options: openOptions(row.entry, action) } };
+                  beginWorkspaceEntryDrag(event, payload);
+                  onEntryDragStart?.(payload);
+                }}
+                onDragEnd={onEntryDragEnd}
+                openDisabled={halted}
               />
             );
           }
@@ -569,31 +634,43 @@ function StorageBrowserEntryRow({
   style,
   tabIndex,
   disabled,
-  openable,
+  action,
+  openDisabled,
   t,
   formats,
   onFocus,
   onClick,
   onOpen,
+  onContextMenu,
+  onDragStart,
+  onDragEnd,
 }: {
   row: Extract<StorageBrowserTreeRow, { kind: "entry" }>;
   index: number;
   style: CSSProperties;
   tabIndex: number;
   disabled: boolean;
-  openable: boolean;
+  action: StorageBrowserFileAction | null;
+  openDisabled: boolean;
   t: Translate;
   formats: Formatters;
   onFocus(): void;
   onClick(event: ReactMouseEvent): void;
   onOpen(): void;
+  onContextMenu(event: ReactMouseEvent<HTMLElement>): void;
+  onDragStart(event: ReactDragEvent<HTMLButtonElement>): void;
+  onDragEnd?(): void;
 }) {
   const { entry } = row;
   const directory = row.childKey !== null || row.unresolvedDirectory;
-  const description = entryDescription(entry, t, formats);
+  const copy = action?.kind === "copy";
+  const openable = action !== null && !action.disabled && !openDisabled;
+  const copyDescription = actionDescription(action, t, formats);
+  const description = [entryDescription(entry, t, formats, !copy || !action.disabled), copyDescription].filter(Boolean).join(" · ");
+  const descriptionId = useId();
   return (
     <div
-      className="workspace-explorer-tree__row"
+      className={cx("workspace-explorer-tree__row", copy && "storage-browser-copy-entry")}
       role="treeitem"
       aria-level={row.depth + 1}
       aria-posinset={row.posInSet}
@@ -601,6 +678,7 @@ function StorageBrowserEntryRow({
       aria-expanded={row.childKey !== null ? row.expanded : undefined}
       aria-selected={row.selected}
       style={style}
+      onContextMenu={onContextMenu}
     >
       <button
         type="button"
@@ -610,9 +688,9 @@ function StorageBrowserEntryRow({
           row.selected && "is-selected",
         )}
         aria-expanded={row.childKey !== null ? row.expanded : undefined}
-        aria-disabled={row.unresolvedDirectory || undefined}
+        aria-disabled={row.unresolvedDirectory || (action !== null && !openable) || undefined}
         aria-description={description}
-        aria-keyshortcuts={openable ? "Shift+F10" : undefined}
+        aria-keyshortcuts={action ? "Shift+F10" : undefined}
         title={`${entry.name.display}\n${description}`}
         disabled={disabled}
         data-storage-row-index={index}
@@ -620,6 +698,9 @@ function StorageBrowserEntryRow({
         onFocus={onFocus}
         onClick={onClick}
         onDoubleClick={openable ? onOpen : undefined}
+        draggable={copy && openable && !disabled}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
       >
         {directory
           ? <WorkbenchIcon name={row.expanded ? "chevronDown" : "chevron"} />
@@ -630,8 +711,31 @@ function StorageBrowserEntryRow({
         </span>
         <EntryRecognition entry={entry} t={t} />
       </button>
+      {copy && <>
+        <button
+          type="button"
+          className="storage-browser-copy-entry__open"
+          aria-label={t("storageBrowser.copy.openNamed", { name: entry.name.display })}
+          aria-describedby={descriptionId}
+          aria-disabled={!openable || disabled || undefined}
+          title={copyDescription}
+          tabIndex={tabIndex}
+          onFocus={onFocus}
+          onClick={onOpen}
+          onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}
+        >{t("storageBrowser.copy.open")}</button>
+        <span className="storage-browser-copy-entry__description" id={descriptionId} title={copyDescription}>
+          {action.description && <span>{formatStorageBrowserFact(action.description, t, formats)}</span>}
+          {action.disabledReason && <span className="storage-browser-copy-entry__reason">{formatStorageBrowserFact(action.disabledReason, t, formats)}</span>}
+        </span>
+      </>}
     </div>
   );
+}
+
+function actionDescription(action: StorageBrowserFileAction | null, t: Translate, formats: Formatters): string {
+  return [action?.description, action?.disabledReason].filter((fact) => fact !== undefined)
+    .map((fact) => formatStorageBrowserFact(fact, t, formats)).join(" · ");
 }
 
 function EntryRecognition({ entry, t }: { entry: BrowserEntry; t: Translate }) {
@@ -668,9 +772,9 @@ const KIND_MESSAGES: Record<BrowserEntry["kind"], MessageKey> = {
 };
 
 /** The row's kind and whatever metadata native observed; nothing is invented for an absent field. */
-function entryDescription(entry: BrowserEntry, t: Translate, formats: Formatters): string {
+function entryDescription(entry: BrowserEntry, t: Translate, formats: Formatters, includeSize = true): string {
   const parts = [t(KIND_MESSAGES[entry.kind])];
-  if (entry.size !== undefined) parts.push(formats.bytes(entry.size));
+  if (includeSize && entry.size !== undefined) parts.push(formats.bytes(entry.size));
   if (entry.modified) {
     // Outside a Date's range the modification time is left out, not thrown.
     const iso = instantIso(entry.modified.unixSeconds * 1000 + Math.floor(entry.modified.nanoseconds / 1_000_000));

@@ -38,6 +38,7 @@ import type {
   RemoteGuardStrength,
   RunTargetBinding,
   SourceAccess,
+  SourceOpenResult,
   TargetKind,
   WorkerPresentationBinding,
   WorkspaceActivation,
@@ -244,6 +245,7 @@ interface OpeningRecord {
   status: "selecting" | "dispatching" | "running" | "succeeded" | "failed" | "canceled";
   jobId: string | null;
   latest: FormatJobReading | null;
+  sourceCopyProgress?: OpenAttemptSnapshot["sourceCopyProgress"];
   cancelRequested: boolean;
   sourceAcquisitionPending: boolean;
   acceptedPendingSource: boolean;
@@ -573,22 +575,6 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   ): Promise<DocumentOverview> {
     let performanceContext: PluginPerformanceContext | undefined;
     try {
-      if (opening.acceptance?.kind === "focusSession") {
-        const attachment = opening.acceptance.attachment;
-        const existing = session(attachment.sessionHandle);
-        if (existing.sourceReference !== attachment.sourceReference
-          || existing.worker.entryReference !== attachment.worker.entryReference
-          || existing.worker.epochReference !== attachment.worker.epochReference) throw new Error("Native focus returned another source");
-        const expected = existing.hostSourceAccess;
-        const actual = attachment.sourceAccess;
-        if (expected.kind !== actual.kind || (expected.kind === "capturedCopy" && actual.kind === "capturedCopy"
-          && (expected.protocol !== actual.protocol || expected.contentRevision !== actual.contentRevision
-            || expected.sizeBytes !== actual.sizeBytes || expected.lengthBasis !== actual.lengthBasis))) {
-          throw new Error("Native focus returned different copy facts");
-        }
-        opening.status = "succeeded";
-        return existing.overview;
-      }
       const impl = opening.implementation ?? await selectOpenImplementation(opening, formatId);
       performanceContext = enabledPluginPerformanceContext(
         "open", impl.workerGroupId, opening.openRequestId,
@@ -627,6 +613,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           },
           onReading: (reading) => {
             opening.latest = reading;
+            if (reading.state === "copyingSource") {
+              opening.sourceCopyProgress = { state: reading.state,
+                completed: reading.completed ?? opening.sourceCopyProgress?.completed,
+                total: reading.total ?? opening.sourceCopyProgress?.total };
+            } else if (opening.sourceCopyProgress && reading.state !== "succeeded" && reading.state !== "failed" && reading.state !== "canceled") {
+              opening.sourceCopyProgress = { ...opening.sourceCopyProgress, state: reading.state };
+            }
           },
         },
       );
@@ -634,7 +627,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         outcome.jobId,
         (payload) => withPluginPayloadPerformance(
           performanceContext && { context: performanceContext, jobId: outcome.jobId },
-          (performance) => decodeOpenResult(targetKind, payload, origin, performance),
+          (performance) => decodeOpenResult(targetKind, payload, performance),
         ),
         transport,
         performanceContext,
@@ -660,6 +653,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const overview: DocumentOverview = Object.freeze({
         ...claimed.value,
         sessionId: attachment.sessionHandle,
+        sourceAccess: attachedSourceAccess(attachment.sourceAccess, origin, claimed.value),
         worker,
       });
       sessions.set(attachment.sessionHandle, {
@@ -682,6 +676,38 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     } finally {
       if (performanceContext) void flushPerformance();
     }
+  }
+
+  /** A focus reply owns no new Job or Session and must never enter dispatch. */
+  async function openAcceptedSource(
+    opening: OpeningRecord,
+    formatId: FormatId,
+    origin: SourceOrigin,
+    openedFrom: SessionRecord["openedFrom"] = null,
+  ): Promise<SourceOpenResult> {
+    try {
+      const accepted = opening.acceptance;
+      if (!accepted) throw new Error("Native source acceptance is missing");
+      switch (accepted.kind) {
+        case "opening":
+          return { kind: "opened", overview: await openTracked(opening, formatId, origin, openedFrom) };
+        case "focusSession": {
+          const attachment = accepted.attachment;
+          const existing = session(attachment.sessionHandle);
+          if (existing.sourceReference !== attachment.sourceReference
+            || existing.worker.workerGroupId !== attachment.worker.workerGroupId
+            || existing.worker.entryReference !== attachment.worker.entryReference
+            || existing.worker.epochReference !== attachment.worker.epochReference
+            || !sameHostSourceAccess(existing.hostSourceAccess, attachment.sourceAccess)) {
+            throw new Error("Native focus returned another source or different copy facts");
+          }
+          opening.status = "succeeded";
+          return accepted;
+        }
+        default:
+          return unexpectedSource(accepted);
+      }
+    } catch (error) { return settleOpening(opening, error); }
   }
 
   function openingSnapshot(opening: OpeningRecord): OpenAttemptSnapshot {
@@ -710,7 +736,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         ? {}
         : { plugin: { pluginId: producer.pluginId, workerGroupId: producer.providerId } }),
       status,
-      progress: reading && latest !== null
+      ...(opening.sourceCopyProgress ? { sourceCopyProgress: opening.sourceCopyProgress } : {}),
+      progress: reading && latest !== null && latest.state !== "copyingSource"
         ? {
             phase: status === "canceling"
               ? "canceling"
@@ -748,7 +775,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         validateSessionPresentationResponse,
         "Session presentation",
       );
-      return presentation.state === "live";
+      const existing = sessions.get(handle);
+      return presentation.state === "live" && existing !== undefined
+        && sameHostSourceAccess(existing.hostSourceAccess, presentation.sourceAccess);
     } catch {
       return false;
     }
@@ -1247,7 +1276,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return raw;
     },
 
-    async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string): Promise<DocumentOverview> {
+    async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceRequest["copy"]): Promise<SourceOpenResult> {
+      if (copy && selection.kind !== "currentNameBinding") throw new Error("unsupportedPath");
       const target = validateWire(await host<unknown>("describe_browser_selection", { selection }), validateBrowserOpenTarget, "Browser Open target");
       if (target.entry.recognition.kind !== "candidates" || target.entry.recognition.candidates.length !== 1) {
         throw new Error("storageBrowserOpenUnavailable");
@@ -1265,11 +1295,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         // Metadata-file pickers need an additional held-entry selection seam.
         if (!manifest || manifest.open.picker === "tableWithMetadata") throw new Error("storageBrowserOpenUnavailable");
         await acceptTypedNativeSource(opening, () => host("accept_browser_entry_source", {
-          request: { workerGroupId: chosen.workerGroupId, operationKey: chosen.operationKey, openRequestId, selection } satisfies BrowserSourceRequest,
+          request: { workerGroupId: chosen.workerGroupId, operationKey: chosen.operationKey, openRequestId, selection,
+            ...(copy ? { copy } : {}),
+          } satisfies BrowserSourceRequest,
         }));
       } catch (error) { settleOpening(opening, error); }
       const origin: SourceOrigin = root.remote === undefined ? { kind: "local" } : { kind: "remote", facts: root.remote };
-      return openTracked(opening, formatId, origin);
+      return openAcceptedSource(opening, formatId, origin);
     },
 
     async activateWorkspaceEntry(
@@ -1357,7 +1389,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return pickSourceWithIntent("localFiles", openRequestId, "file", formats, presentingWindow);
     },
 
-    async openLatestRevision(sessionId: string, openRequestId: string): Promise<DocumentOverview> {
+    async openLatestRevision(sessionId: string, openRequestId: string): Promise<SourceOpenResult> {
       const owner = session(sessionId);
       const opening = trackOpening(openRequestId, owner.overview.sourceName);
       try {
@@ -1368,7 +1400,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       } catch (error) {
         settleOpening(opening, error);
       }
-      return openTracked(opening, owner.formatId, owner.origin, owner.openedFrom);
+      return openAcceptedSource(opening, owner.formatId, owner.origin, owner.openedFrom);
     },
 
     async getOpenRequests(openRequestIds: string[]): Promise<OpenAttemptSnapshot[]> {
@@ -1747,16 +1779,42 @@ export type NativeInspectorApi = ReturnType<typeof createNativeInspectorApi>;
 function decodeOpenResult(
   targetKind: TargetKind,
   payload: unknown,
-  origin: SourceOrigin,
   performance?: PluginPayloadPerformance,
 ): DocumentOverview {
-  const overview = decodeOpenDocument(payload, { targetKind }, performance);
+  const decoded = decodeOpenDocument(payload, { targetKind }, performance);
   return measurePluginPerformance(performance, "pluginModel", () => {
-    const sourceAccess: SourceAccess = origin.kind === "local"
-      ? { kind: "local" }
-      : remoteSourceAccess(origin.facts, overview.sourceRevision);
-    return Object.freeze({ ...overview, sourceAccess });
+    // The decoder's local default is not a Host source classification.
+    // Publish access facts only after the result's attachment is admitted.
+    const { sourceAccess: _unattachedAccess, ...overview } = decoded;
+    return Object.freeze(overview);
   });
+}
+
+function unexpectedSource(_value: never): never {
+  throw new Error("Native returned an unsupported source kind");
+}
+
+function sameHostSourceAccess(expected: HostSessionSourceAccess, actual: HostSessionSourceAccess): boolean {
+  switch (expected.kind) {
+    case "direct": return actual.kind === "direct";
+    case "capturedCopy": return actual.kind === "capturedCopy"
+      && expected.protocol === actual.protocol && expected.contentRevision === actual.contentRevision
+      && expected.sizeBytes === actual.sizeBytes && expected.lengthBasis === actual.lengthBasis;
+    default: return unexpectedSource(expected);
+  }
+}
+
+/** Complete copy facts come only from the Host attachment, after capture. */
+function attachedSourceAccess(access: HostSessionSourceAccess, origin: SourceOrigin, overview: DocumentOverview): SourceAccess {
+  switch (access.kind) {
+    case "direct": return origin.kind === "local" ? { kind: "local" } : remoteSourceAccess(origin.facts, overview.sourceRevision);
+    case "capturedCopy":
+      if (access.contentRevision !== overview.sourceRevision || (overview.fileSize !== undefined && access.sizeBytes !== overview.fileSize)) {
+        throw new Error("The copy attachment disagrees with the opened Document");
+      }
+      return access;
+    default: return unexpectedSource(access);
+  }
 }
 
 /**

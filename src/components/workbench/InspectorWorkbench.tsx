@@ -52,6 +52,7 @@ import {
 } from "../../workbenchState";
 import {
   DocumentTabDropTarget,
+  openDroppedWorkspaceEntry,
   type WorkspaceEntryDragPayload,
 } from "./DocumentTabSplitDrag";
 import {
@@ -718,10 +719,11 @@ function InspectorWorkbenchLayout({
                           onActiveChange={(active) => (
                             setDropTarget(active ? "new-column" : null)
                           )}
+                          draggingEntry={draggingWorkspaceEntry}
                           onDropWorkspaceEntry={(payload) => {
-                            void workspaceActions.activateWorkspaceEntry(
-                              payload.rootId,
-                              payload.entryId,
+                            void openDroppedWorkspaceEntry(
+                              payload,
+                              workspaceActions,
                               {
                                 mode: "fresh",
                                 targetPaneId: activePaneId,
@@ -946,11 +948,12 @@ const WorkspacePane = memo(function WorkspacePane() {
             onActiveChange={(next) => (
               workspaceEntryDrag.setDropTarget(next ? targetKey : null)
             )}
+            draggingEntry={workspaceEntryDrag.entry}
             onDropWorkspaceEntry={(payload) => {
               workspaceEntryDrag.finish();
-              void workspaceActions.activateWorkspaceEntry(
-                payload.rootId,
-                payload.entryId,
+              void openDroppedWorkspaceEntry(
+                payload,
+                workspaceActions,
                 { mode: "fresh", targetPaneId: pane.id },
               );
             }}
@@ -967,11 +970,12 @@ const WorkspacePane = memo(function WorkspacePane() {
             onActiveChange={(next) => (
               workspaceEntryDrag.setDropTarget(next ? targetKey : null)
             )}
+            draggingEntry={workspaceEntryDrag.entry}
             onDropWorkspaceEntry={(payload) => {
               workspaceEntryDrag.finish();
-              void workspaceActions.activateWorkspaceEntry(
-                payload.rootId,
-                payload.entryId,
+              void openDroppedWorkspaceEntry(
+                payload,
+                workspaceActions,
                 { mode: "fresh", targetPaneId: pane.id },
               );
             }}

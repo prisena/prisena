@@ -334,13 +334,14 @@ function reduceInspectorWorkspace(
     case "workspace/open-progress": {
       const attempt = state.openAttempts[action.openRequestId];
       if (!attempt || action.snapshot.openRequestId !== action.openRequestId) return state;
+      const snapshot = retainCopyReading(attempt.snapshot, action.snapshot);
       const tab = currentOpeningTab(state, action.openRequestId);
-      const advanced = tab ? advanceOpeningTab(tab, action.snapshot) : undefined;
+      const advanced = tab ? advanceOpeningTab(tab, snapshot) : undefined;
       return {
         ...state,
         openAttempts: { ...state.openAttempts, [action.openRequestId]: {
-          ...attempt, snapshot: action.snapshot,
-          cancelRequest: action.snapshot.status === "canceling"
+          ...attempt, snapshot,
+          cancelRequest: snapshot.status === "canceling"
             ? "accepted" : attempt.cancelRequest,
         } },
         tabs: advanced && advanced !== tab
@@ -1194,6 +1195,20 @@ function currentOpeningTab(state: InspectorWorkspaceState, id?: string) {
       tab.kind === "opening" && tab.openRequestId === id && tab.failure === null
     ),
   );
+}
+
+/** Later Worker snapshots cannot erase bytes already reported by the copy stage. */
+function retainCopyReading(previous: OpenAttemptSnapshot | null, snapshot: OpenAttemptSnapshot): OpenAttemptSnapshot {
+  const last = previous?.sourceCopyProgress;
+  if (!last) return snapshot;
+  const current = snapshot.sourceCopyProgress;
+  const completed = current?.completed ?? last.completed;
+  const total = current?.total ?? last.total;
+  if (current && completed === current.completed && total === current.total) return snapshot;
+  return { ...snapshot, sourceCopyProgress: {
+    state: current?.state ?? (snapshot.status === "queued" ? "queued" : snapshot.status === "canceling" ? "canceling" : "running"),
+    completed, total,
+  } };
 }
 
 /**

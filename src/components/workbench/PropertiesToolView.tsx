@@ -1,3 +1,4 @@
+import { capturedCopyAccessKey } from "../../workbench/sourceAccessPresentation";
 import type { ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { InspectionSessionBinding, TargetKind } from "../../types";
@@ -103,6 +104,7 @@ export function PropertiesToolView() {
     : properties.pageKind ?? t("document.pageKind");
   const subjectName = properties.isFile ? overview.sourceName : properties.title;
   const remoteAccess = overview.sourceAccess?.kind === "remote" ? overview.sourceAccess : null;
+  const copyAccess = capturedCopyAccessKey(overview.sourceAccess);
   const { groups, notes } = propertiesOf(properties.blocks, properties.pageId, targetIcon, t, formats);
   // A provenance every group shares is said once, on the subject line
   // (ADR-0158); where they differ, each group's head says its own. The
@@ -111,7 +113,7 @@ export function PropertiesToolView() {
   const provenances = new Set(groups.map((group) => group.provenance));
   const shared = provenances.size === 1 ? groups[0]!.provenance : null;
   const statedShared = shared !== null && shared !== DEFAULT_PROVENANCE ? shared : null;
-  const status = remoteAccess !== null || statedShared !== null || session.ui.busy !== null;
+  const status = copyAccess !== null || remoteAccess !== null || statedShared !== null || session.ui.busy !== null;
 
   return (
     <div className="properties-tool-view" role="region" aria-label={t("propertiesTool.ariaLabel")}>
@@ -123,6 +125,7 @@ export function PropertiesToolView() {
         <h2 className="properties-tool__name" title={subjectName}>{subjectName}</h2>
         {status && (
           <span className="properties-tool__status">
+            {copyAccess && <Tag tone="neutral">{t(copyAccess)}</Tag>}
             {remoteAccess && (
               <Tag tone={remoteAccess.httpWarning ? "warning" : "accent"}>
                 {remoteAccess.httpWarning ? t("source.httpCleartext") : t("source.remoteGuarded")}
@@ -181,6 +184,7 @@ function RunPropertiesView({ session, context }: {
   const statedShared = shared !== null && shared !== DEFAULT_PROVENANCE ? shared : null;
   const name = runOrdinalName(context.execution.displayOrdinal, t);
   const remote = access?.kind === "remote" ? access : null;
+  const copyAccess = capturedCopyAccessKey(access ?? undefined);
   return (
     <div className="properties-tool-view" role="region" aria-label={t("propertiesTool.runAriaLabel", { name })}>
       <header className="properties-tool__identity is-run">
@@ -188,8 +192,9 @@ function RunPropertiesView({ session, context }: {
           <WorkbenchIcon name="run" />
         </span>
         <h2 className="properties-tool__name" title={context.execution.runId}>{name}</h2>
-        {(remote !== null || statedShared !== null) && (
+        {(copyAccess !== null || remote !== null || statedShared !== null) && (
           <span className="properties-tool__status">
+            {copyAccess && <Tag tone="neutral">{t(copyAccess)}</Tag>}
             {remote && (
               <Tag tone={remote.httpWarning ? "warning" : "accent"}>
                 {remote.httpWarning ? t("source.httpCleartext") : t("source.remoteGuarded")}

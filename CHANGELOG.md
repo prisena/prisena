@@ -6,6 +6,34 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Refine Open Copy presentation (WP12g round three): oversized rows show only
+  their refusal with an exact byte count, and the Copied metric retains its
+  last transfer reading while the Worker opens the copy, including across
+  progress events or snapshots that omit counters.
+
+- Complete the typed Open Copy frontend (WP12g round two, ADR-0242): native
+  accept/reopen focus replies activate the existing Session without dispatch,
+  and captured-copy attachments drive File/Document/Properties access labels
+  and content-SHA-256 Revision facts. Copy Again captures into a new Session,
+  preserves the old copy, and asks for the current Root when authorization
+  changes. Failed retries re-accept with a fresh Opening id. Fix the Connection
+  picker's S3-only filtering so SFTP/FTPS Mounts are listed. The development
+  `storageBrowserScenario=openCopy` preview preconfirms both example Mounts
+  and opens one Root, selected by `openCopyProtocol=sftp|ftps`; its copy, focus,
+  recapture and refusal flows remain presentation evidence only.
+
+- Add the first Open Copy frontend slice (WP12g, ADR-0242 item 9): SFTP/FTPS
+  file actions follow the Root's `fileOpen` profile and selected plugins'
+  `capturedCopy` declarations, disclose temporary storage and the displayed
+  cap, disable oversized files, and carry explicit copy consent through row,
+  menu, keyboard and Pane-drop activation. Opening Tabs show formatted copy
+  bytes, Opening copy and the existing cancellation flow; typed copy failure
+  codes have exhaustive readable messages. Root summaries retain sign-in and
+  replacement limitations. The Browser Mock offers recorded-copy success,
+  transfer failure and oversize examples after trust review; it proves
+  presentation only. Native dispatch awaits WP12f, and File Tab access labels
+  and Copy Again await its typed Session marker.
+
 - Correct the Open Copy command fixture's remote-source state: borrowing the
   Local metadata driver no longer also prepays Local Open descriptors. Command
   tests retain the existing recognition share and assert the remote preparation

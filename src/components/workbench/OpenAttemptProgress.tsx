@@ -55,6 +55,10 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
   useLayoutEffect(() => feedbackKey
     ? pluginRenderPerformance.committed(feedbackKey) : undefined, [feedbackKey]);
   const snapshot = tab.attempt?.snapshot;
+  const copy = snapshot?.sourceCopyProgress;
+  const copiedBytes = copy?.completed
+    ?? (copy?.state !== "copyingSource" && copy?.state !== "canceling" ? copy?.total : undefined);
+  const openingCopy = tab.target.copyServer !== undefined || copy !== undefined;
   const progress = snapshot?.progress ?? undefined;
   const queued = snapshot?.status === "queued";
   // Which readings this Open *has* is declared by whoever asked for it; what
@@ -63,12 +67,19 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
   // read, moving the page's one control out from under the pointer — so the set
   // is fixed from the first frame and an unread value is `—`, exactly as it is
   // for every other reading here.
-  const isRemote = tab.target.remote;
+  const isRemote = tab.target.remote && !openingCopy;
   const remote = isRemote ? snapshot?.remoteReadProgress : undefined;
   const canceling = tab.closing || progress?.cancelRequested || snapshot?.status === "canceling";
   const awaitingSelection = awaitsNativeSelection(tab.target);
   const phase = failed ? t("workspace.openFailed")
     : canceling ? t("workspace.openPhaseCanceling")
+    : openingCopy ? copy?.state === "copyingSource" && (copy.completed === undefined || copy.total === undefined || copy.completed !== copy.total)
+      ? t("storageBrowser.copy.copying", {
+          server: tab.target.copyServer || t("storageBrowser.copy.serverUnknown"),
+          done: copy.completed === undefined ? "—" : formats.bytes(Number(copy.completed)),
+          total: copy.total === undefined ? "—" : formats.bytes(Number(copy.total)),
+        })
+      : t("storageBrowser.copy.opening")
     : queued ? t("workspace.openQueued")
     : progress ? t(openPhaseLabels[progress.phase])
     : t(awaitingSelection ? "workspace.openWaiting" : "workspace.openConnecting");
@@ -132,13 +143,14 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
   ];
   const message = tab.failure ?? (canceling ? t("workspace.openCancelDraining")
     : tab.attempt?.cancelRequest === "rejected" ? t("workspace.openCancelRejected")
+    : openingCopy ? t("storageBrowser.copy.help")
     : queued ? t(snapshot?.waitReason === "query" ? "workspace.openQueuedQuery" : "workspace.openQueuedReaders")
     : progress ? t("workspace.openReadingHelp")
     : t(awaitingSelection ? "workspace.openWaitingHelp" : "workspace.openConnectingHelp"));
 
   const report = (
     <>
-      <div className="opening-page__status-heading">
+      <div className={`opening-page__status-heading${openingCopy ? " is-copy" : ""}`}>
         <span className="opening-page__indicator" aria-hidden="true">
           {failed ? <WorkbenchIcon name="error" /> : queued ? <span className="opening-queued-icon" /> : <Spinner />}
         </span>
@@ -197,7 +209,11 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
               <span className="account-action__label">{t(failed ? "workspace.openClose" : canceling ? "workspace.openCanceling" : "workspace.openCancel")}</span>
             </button>
           </>}
-          claims={failed ? undefined : queued ? [
+          claims={failed ? undefined : openingCopy ? [
+            { id: "copy-bytes", icon: "dataFile", tone: "file", label: t("storageBrowser.copy.bytes"),
+              value: copiedBytes === undefined ? "—" : formats.bytes(Number(copiedBytes)),
+              of: t("storageBrowser.copy.bytesDetail") },
+          ] : queued ? [
             { id: "position", icon: "outline", tone: "file", label: t("workspace.openQueuePosition"), value: snapshot.queuePosition === undefined ? "—" : formats.number(snapshot.queuePosition), of: t("workspace.openQueuePositionDetail") },
             { id: "wait", icon: "run", tone: "file", label: t("workspace.openQueueWait"), value: snapshot.waitingMillis === undefined ? "—" : openElapsedText(snapshot.waitingMillis, formats), of: t("workspace.openQueueWaitDetail") },
           ] : claims}

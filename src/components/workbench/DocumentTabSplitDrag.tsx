@@ -2,7 +2,8 @@ import type {
   DragEvent as ReactDragEvent,
   ReactNode,
 } from "react";
-import type { PaneId } from "../../types";
+import type { InspectorWorkspaceActions, PaneId, StorageBrowserOpenOptions, WorkspaceEntryActivationOptions } from "../../types";
+import type { BrowserOpenSelection } from "../../generated/wire/types";
 import { cx } from "../../shared/classNames";
 
 const DOCUMENT_TAB_MIME = "application/x-prisena-inspection-tab";
@@ -16,6 +17,20 @@ export interface DocumentTabDragPayload {
 export interface WorkspaceEntryDragPayload {
   rootId: string;
   entryId: string;
+  /** A Browser view reference is an intention, never a legacy Entry grant. */
+  storageOpen?: { selection: BrowserOpenSelection; options: StorageBrowserOpenOptions };
+}
+
+/** Every Pane drop uses the same source-admission seam as the row gesture. */
+export function openDroppedWorkspaceEntry(
+  payload: WorkspaceEntryDragPayload,
+  actions: Pick<InspectorWorkspaceActions, "activateWorkspaceEntry" | "activateBrowserSelection">,
+  options: WorkspaceEntryActivationOptions,
+): Promise<void> | undefined {
+  if (payload.storageOpen) return actions.activateBrowserSelection?.(payload.storageOpen.selection, {
+    ...payload.storageOpen.options, targetPaneId: options.targetPaneId, openToSide: options.openToSide,
+  });
+  return actions.activateWorkspaceEntry(payload.rootId, payload.entryId, options);
 }
 
 export function beginDocumentTabDrag(
@@ -53,7 +68,8 @@ export function beginWorkspaceEntryDrag(
   payload: WorkspaceEntryDragPayload,
 ) {
   event.dataTransfer.effectAllowed = "copy";
-  event.dataTransfer.setData(WORKSPACE_ENTRY_MIME, JSON.stringify(payload));
+  // The typed Browser intention stays in the drag projection in this Window.
+  event.dataTransfer.setData(WORKSPACE_ENTRY_MIME, JSON.stringify({ rootId: payload.rootId, entryId: payload.entryId }));
 }
 
 export function readWorkspaceEntryDrag(
@@ -80,6 +96,7 @@ export function DocumentTabDropTarget({
   children,
   onDropTab,
   onDropWorkspaceEntry,
+  draggingEntry,
   onActiveChange,
 }: {
   label: string;
@@ -87,6 +104,7 @@ export function DocumentTabDropTarget({
   children?: ReactNode;
   onDropTab?(payload: DocumentTabDragPayload): void;
   onDropWorkspaceEntry?(payload: WorkspaceEntryDragPayload): void;
+  draggingEntry?: WorkspaceEntryDragPayload | null;
   onActiveChange(active: boolean): void;
 }) {
   const accepts = (types: readonly string[]) => (
@@ -125,7 +143,8 @@ export function DocumentTabDropTarget({
           return;
         }
         const workspaceEntry = readWorkspaceEntryDrag(event);
-        if (workspaceEntry) onDropWorkspaceEntry?.(workspaceEntry);
+        if (workspaceEntry) onDropWorkspaceEntry?.(draggingEntry?.rootId === workspaceEntry.rootId
+          && draggingEntry.entryId === workspaceEntry.entryId ? draggingEntry : workspaceEntry);
       }}
     >
       {children}

@@ -476,7 +476,7 @@ test("Reopen carries the draft and metrics choice, links the old Session, and st
   state = reduce(state, { type: "workers/directory-applied", directoryRevision: "2", workers: [] });
   const h = driveWorkspaceSources(state);
   const reopened = spyOn(inspectorApi, "openLatestRevision").mockResolvedValue(
-    { ...mockOverview, sessionId: "successor", worker: { ...worker, epochReference: "entry-1:2" } },
+    { kind: "opened", overview: { ...mockOverview, sessionId: "successor", worker: { ...worker, epochReference: "entry-1:2" } } },
   );
   try {
     await h.actions.reopenLostSession(SOURCE);

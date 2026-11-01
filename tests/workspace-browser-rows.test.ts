@@ -183,7 +183,7 @@ describe("the Root summary", () => {
     const projection = (state: BrowserViewStatus) => snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], state))))
       .directories.get(STORAGE_BROWSER_ROOT);
     const sftp = status({ freshness: { ...status().freshness, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" } });
-    expect(rootSummaryFacts(projection(sftp), "sftp").map((fact) => fact.message)).toEqual([
+    expect(rootSummaryFacts(projection(sftp), "sftp", { kind: "copy", limitBytes: 4096 }).map((fact) => fact.message)).toEqual([
       "storageBrowser.summary.shown",
       "storageBrowser.summary.serverReported",
       "storageBrowser.summary.sftpPerOperation",
@@ -403,7 +403,7 @@ describe("an FTPS Root's own words (WP11b)", () => {
     const projection = (state: BrowserViewStatus) => snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], state))))
       .directories.get(STORAGE_BROWSER_ROOT);
     const fresh = status({ freshness: { ...status().freshness, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" } });
-    expect(rootSummaryFacts(projection(fresh), "ftps").map((fact) => fact.message)).toEqual([
+    expect(rootSummaryFacts(projection(fresh), "ftps", { kind: "copy", limitBytes: 4096 }).map((fact) => fact.message)).toEqual([
       "storageBrowser.summary.shown",
       "storageBrowser.summary.ftpsServerReported",
       "storageBrowser.summary.ftpsPerOperation",
@@ -443,12 +443,12 @@ describe("protocol and Open are read from the transport (WP10b review)", () => {
     expect(rootKindLabel({ remote: undefined })).toBe("explorer.local");
   });
 
-  test("SFTP file rows offer no Open, and the summary says opening is not available yet", () => {
+  test("SFTP/FTPS none profiles offer no Open, while copy summaries disclose a limit", () => {
     expect(storageBrowserOpensFiles({ remote: remote("sshPinnedHostKey") })).toBe(false);
     expect(storageBrowserOpensFiles({ remote: remote("ftpsPinnedCertificate") })).toBe(false);
     expect(storageBrowserOpensFiles({ remote: remote("httpsSystemTrust") })).toBe(true);
     expect(storageBrowserOpensFiles({ remote: undefined })).toBe(true);
-    expect(en["storageBrowser.summary.sftpNoOpen"]).toMatch(/not available yet/);
+    expect(en["storageBrowser.summary.sftpNoOpen"]).toContain("temporary copy on this Mac (up to {limit})");
   });
 
   test("a refused Open reads as words, never as its native code", () => {
