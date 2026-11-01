@@ -229,9 +229,30 @@ async fn first_window_rows_driven(
     minimum_rows: usize,
     production: bool,
 ) -> Result<FirstWindow, (BrowserErrorCode, u64)> {
+    first_window_rows_driven_at(
+        browser,
+        document,
+        rows,
+        minimum_rows,
+        production,
+        BrowserDirectoryRef::Root,
+    )
+    .await
+}
+
+async fn first_window_rows_driven_at(
+    browser: &Arc<ApplicationBrowser>,
+    document: &BrowserDocument,
+    rows: usize,
+    minimum_rows: usize,
+    production: bool,
+    directory: BrowserDirectoryRef,
+) -> Result<FirstWindow, (BrowserErrorCode, u64)> {
     let (sink, events) = collector();
     let started = std::time::Instant::now();
-    let mut request = observe(1);
+    let request_sequence = browser.state.lock().unwrap().receipts.high_water + 1;
+    let mut request = observe(request_sequence);
+    request["directory"] = serde_json::to_value(directory).unwrap();
     request["windowRows"] = serde_json::json!(rows);
     assert!(matches!(
         outcome(browser.command(
@@ -246,7 +267,7 @@ async fn first_window_rows_driven(
     if production {
         browser.start();
     }
-    let mut sequence = 2;
+    let mut sequence = request_sequence + 1;
     let mut peak = browser.runtime.scheduler.usage().bytes;
     let deadline = started + browser.acquisition_timeout();
     let mut reset_epoch = None;
@@ -1062,7 +1083,7 @@ async fn ps_c_recognition_settles_siblings_in_one_turn() {
     for name in ["a", "b", "c", "d"] {
         std::fs::write(directory.path().join(name), b"data").unwrap();
     }
-    let browser = service();
+    let browser = ps_c::service();
     let document = local(&browser, directory.path()).await;
     let window = first_window_rows(&browser, &document, 4, 4).await.unwrap();
     browser.state.lock().unwrap().recognizer =

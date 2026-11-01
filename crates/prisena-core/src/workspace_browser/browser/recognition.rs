@@ -27,6 +27,32 @@ pub(crate) struct RecognitionWork {
     _operation: Reservation,
 }
 
+impl RecognitionWork {
+    pub fn parent_owner(&self, descriptors: u32, bytes: u64) -> Option<Arc<dyn Send + Sync>> {
+        let quote = self._operation.resources();
+        let markers = if self.entry.native.kind == BrowserEntryKind::Directory {
+            (prisena_format_plugin_contract::MAX_RECOGNITION_MARKERS
+                * (prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH + 1))
+                as u32
+        } else {
+            0
+        };
+        // Structural peak besides retained ancestry: the held candidate and
+        // two temporary Root-validation FDs. Preserve the marker allowance.
+        // Cache FDs use this original payment, never another reserve call.
+        if descriptors.saturating_add(markers).saturating_add(3) > quote.file_descriptors
+            || bytes > quote.bytes
+        {
+            return None;
+        }
+        Some(Arc::new(self._operation.clone()))
+    }
+
+    pub fn retained_owner(&self) -> Arc<dyn Send + Sync> {
+        Arc::new(self._operation.clone())
+    }
+}
+
 pub(crate) struct RecognitionStep {
     pub work: Option<RecognitionWork>,
     pub progressed: bool,
@@ -43,16 +69,40 @@ impl<D: NamespaceDriver> Lease<D> {
         {
             return None;
         }
-        self.projection.rows.iter().find(|r| {
-            r.visible
-                && !r.uncertain
-                && (r.pinned || self.recognition_window.contains(&r.wire.display_id))
-                && matches!(r.wire.recognition, BrowserRecognition::Unknown)
+        self.recognition_rows().find(|r| {
+            matches!(r.wire.recognition, BrowserRecognition::Unknown) && r.visible && !r.uncertain
         })
+    }
+
+    fn recognition_rows(&self) -> impl Iterator<Item = &super::super::projection::Resident> {
+        self.recognition_window.iter().filter_map(|(id, index)| {
+            self.projection
+                .rows
+                .get(*index)
+                .filter(|row| row.wire.display_id == *id)
+        })
+    }
+
+    fn recognition_row(
+        &self,
+        id: &BrowserDisplayId,
+    ) -> Option<&super::super::projection::Resident> {
+        let (_, index) = self
+            .recognition_window
+            .iter()
+            .find(|(candidate, _)| candidate == id)?;
+        self.projection
+            .rows
+            .get(*index)
+            .filter(|row| row.wire.display_id == *id)
     }
 }
 
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
+    #[cfg(test)]
+    pub fn test_bad_recognition_locator(&mut self, display: BrowserDisplayId) {
+        self.test_bad_locator = Some(display);
+    }
     /// Candidate-driven wake, including the existing shared rate window. No
     /// speculative worker is spawned when the visible/pinned rows are settled.
     pub fn recognition_deadline(&self, owner: &NativeOwner, view: &BrowserViewRef) -> Option<Tick> {
@@ -89,7 +139,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         view: &BrowserViewRef,
         entry: &BrowserDisplayId,
     ) -> Result<EntryWitness, BrowserCommandRefusal> {
-        self.prepare_entry_witness(owner, view, entry)?
+        self.prepare_entry_witness(owner, view, entry, false)?
     }
 
     /// Outer errors refuse lease resolution or resource acquisition; inner
@@ -99,6 +149,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         owner: &NativeOwner,
         view: &BrowserViewRef,
         entry: &BrowserDisplayId,
+        in_window: bool,
     ) -> Result<Result<EntryWitness, BrowserCommandRefusal>, BrowserCommandRefusal> {
         let i = self.lease_index(owner, view)?;
         let lease = &self.leases[i];
@@ -113,11 +164,12 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         if lease.rebound {
             return Ok(Err(BrowserCommandRefusal::StaleDirectoryBinding));
         }
-        let Some(row) = lease
-            .projection
-            .by_id(entry)
-            .filter(|r| r.visible && !r.uncertain)
-        else {
+        let Some(row) = (if in_window {
+            lease.recognition_row(entry)
+        } else {
+            lease.projection.by_id(entry)
+        })
+        .filter(|r| r.visible && !r.uncertain) else {
             return Ok(Err(BrowserCommandRefusal::StaleDirectoryBinding));
         };
         if row.evidence.capability_epoch != lease.traits.epoch {
@@ -137,6 +189,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 },
             )
             .map_err(refusal)?;
+        #[cfg(test)]
+        if self.test_bad_locator.as_ref() == Some(entry) {
+            return Ok(Err(refusal(failure(BrowserErrorCode::UnsupportedPath))));
+        }
         let locator = match self
             .driver
             .entry_locator(&lease.projection.directory, &row.native)
@@ -163,15 +219,30 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         owner: &NativeOwner,
         entry: &EntryWitness,
     ) -> Result<(), BrowserCommandRefusal> {
-        let i = self.lease_index(owner, &entry.view)?;
+        let i = self.validate_recognition_scope(owner, entry)?;
         let lease = &self.leases[i];
         let row = lease
             .projection
             .by_id(&entry.display)
             .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?;
-        if lease.rebound
-            || !row.visible
+        if !row.visible
             || row.uncertain
+            || row.native != entry.native
+            || row.evidence != entry.evidence
+        {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        Ok(())
+    }
+
+    fn validate_recognition_scope(
+        &self,
+        owner: &NativeOwner,
+        entry: &EntryWitness,
+    ) -> Result<usize, BrowserCommandRefusal> {
+        let i = self.lease_index(owner, &entry.view)?;
+        let lease = &self.leases[i];
+        if lease.rebound
             || lease.pause.as_ref().is_some_and(|e| {
                 matches!(
                     e.code,
@@ -182,13 +253,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             || lease.traits.binding != entry.binding
             || lease.traits.epoch != entry.evidence.capability_epoch
             || lease.local_directory != entry.local_directory
-            || row.native != entry.native
-            || row.evidence != entry.evidence
             || self.recognition_rules != entry.rule_version
         {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
-        Ok(())
+        Ok(i)
     }
 
     pub fn next_recognition(
@@ -224,10 +293,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let descriptors = if lease.traits.endpoint == EndpointKind::LocalVolume {
             if row.native.kind == BrowserEntryKind::Directory {
                 (prisena_format_plugin_contract::MAX_RECOGNITION_MARKERS
-                    * (prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH + 1)
-                    + 6) as u32
+                    * (prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH + 1))
+                    as u32
+                    + super::super::policy::local::RECOGNITION_FDS
             } else {
-                6
+                super::super::policy::local::RECOGNITION_FDS
             }
         } else {
             0
@@ -277,7 +347,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let lease = &self.leases[i];
         let account =
             Account::observation(&lease.projection.directory, lease.traits.binding.as_ref());
-        let prepared = self.prepare_entry_witness(owner, view, display)?;
+        let prepared = self.prepare_entry_witness(owner, view, display, true)?;
         if self
             .scheduler
             .admit_rate(
@@ -302,6 +372,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 };
                 // The observation/rule update path resets this to Unknown.
                 // A permanently unusable locator must not monopolize the head.
+                // Exclusion is effective in the engine immediately. During
+                // a batch it joins the final publication; abort/panic can leave
+                // it pending until a later publication (which may also be unrelated).
                 if let Some(row) = self.leases[i]
                     .projection
                     .rows
@@ -348,8 +421,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         first: &RecognitionWork,
         completed: &[BrowserDisplayId],
     ) -> Result<RecognitionStep, BrowserCommandRefusal> {
-        self.validate_entry(owner, &first.entry)?;
-        let i = self.lease_index(owner, &first.entry.view)?;
+        let i = self.validate_recognition_scope(owner, &first.entry)?;
         let lease = &self.leases[i];
         if lease.traits.endpoint == EndpointKind::Hdfs
             || !lease.receipt_delivered
@@ -361,13 +433,12 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 progressed: false,
             });
         }
-        let Some(row) = lease.projection.rows.iter().find(|r| {
-            r.visible
+        let Some(row) = lease.recognition_rows().find(|r| {
+            matches!(r.wire.recognition, BrowserRecognition::Unknown)
+                && r.visible
                 && !r.uncertain
                 && r.native.kind == first.entry.native.kind
-                && (r.pinned || lease.recognition_window.contains(&r.wire.display_id))
                 && !completed.contains(&r.wire.display_id)
-                && matches!(r.wire.recognition, BrowserRecognition::Unknown)
         }) else {
             return Ok(RecognitionStep {
                 work: None,
@@ -375,8 +446,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             });
         };
         let display = row.wire.display_id.clone();
-        self.fund_lease(i, MAX_BROWSER_CANDIDATES.saturating_mul(512 * 16))
-            .map_err(refusal)?;
+        // The first admission already paid the result envelope and original
+        // operation. Witnesses pay their own bytes; publication funds copies.
+        // Do not rescan the resident projection for funding on every sibling.
         self.recognition_entry_step(
             owner,
             &first.entry.view,

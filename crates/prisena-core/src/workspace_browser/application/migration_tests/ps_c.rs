@@ -2,6 +2,72 @@
 use super::*;
 use prisena_format_plugin_host::root_handle::HeldCandidate;
 use std::sync::Condvar;
+mod review;
+
+fn service_clock() -> (Arc<ApplicationBrowser>, Arc<ReviewClock>) {
+    let clock = Arc::new(ReviewClock::default());
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let browser = ApplicationBrowser::with_runtime(Arc::new(Runtime {
+        scheduler: Scheduler::new(policy, clock.now()),
+        clock: clock.clone(),
+    }))
+    .unwrap();
+    (browser, clock)
+}
+
+pub(super) fn service() -> Arc<ApplicationBrowser> {
+    service_clock().0
+}
+
+struct BatchPayment {
+    scheduler: Scheduler,
+    account: Account,
+    baseline: LiveResources,
+}
+impl BatchPayment {
+    fn new(
+        browser: &ApplicationBrowser,
+        document: &BrowserDocument,
+        view: &BrowserViewRef,
+    ) -> Self {
+        let state = browser.state.lock().unwrap();
+        let engine = state.engine.as_ref().unwrap();
+        let account = with_engine!(engine, core, {
+            let projection = core.view(&document.0, view).unwrap().0;
+            Account::observation(&projection.directory, None)
+        });
+        let scheduler = browser.runtime.scheduler.clone();
+        let baseline = scheduler.class_usage(&account, BrowserInterest::BackgroundRecognition);
+        Self {
+            scheduler,
+            account,
+            baseline,
+        }
+    }
+    fn usage(&self) -> LiveResources {
+        self.scheduler
+            .class_usage(&self.account, BrowserInterest::BackgroundRecognition)
+    }
+    fn assert_held(&self) {
+        let usage = self.usage();
+        assert_eq!(usage.permits, self.baseline.permits + 1);
+        assert_eq!(usage.tasks, self.baseline.tasks + 1);
+        assert_eq!(
+            usage.file_descriptors,
+            self.baseline.file_descriptors + super::super::super::policy::local::RECOGNITION_FDS
+        );
+        assert!(usage.bytes > self.baseline.bytes);
+    }
+    async fn released(&self) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while self.usage() != self.baseline {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("only the original recognition payment must return to baseline");
+    }
+}
 
 struct Names(Arc<AtomicUsize>);
 impl BoundWorkspaceFormatRecognizer for Names {
@@ -210,7 +276,10 @@ async fn ps_c_batch_row_limit_leaves_remaining_candidates_for_another_turn() {
     let (_directory, document, window, calls) = names(&browser, 50).await;
     browser.recognize_next().await;
     let first = calls.load(Ordering::Acquire);
-    assert!((1..=32).contains(&first));
+    assert_eq!(
+        first,
+        super::super::super::policy::local::RECOGNITION_BATCH_ROWS
+    );
     assert!(first < window.rows);
     for _ in 0..50 {
         if recognized(&browser, &document, &window.view) == 50 {
@@ -270,25 +339,11 @@ fn block(
     (Release(release), receiver)
 }
 
-async fn drained(browser: &ApplicationBrowser) {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            browser.runtime.scheduler.collect_retired();
-            let usage = browser.runtime.scheduler.usage();
-            if usage.tasks == 0 && usage.file_descriptors == 0 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .unwrap();
-}
-
 #[tokio::test]
 async fn ps_c_batch_wall_stops_admitting_after_one_slow_candidate() {
-    let browser = service();
+    let (browser, clock) = service_clock();
     let (_directory, document, window, calls) = names(&browser, 4).await;
+    let payment = BatchPayment::new(&browser, &document, &window.view);
     let (release, entered) = block(&browser, calls.clone());
     let worker = browser.clone();
     let task = tokio::spawn(async move { worker.recognize_next().await });
@@ -296,14 +351,17 @@ async fn ps_c_batch_wall_stops_admitting_after_one_slow_candidate() {
         .await
         .unwrap()
         .unwrap();
-    // Exceed the adopted admission wall without racing an arbitrary I/O delay.
-    tokio::time::sleep(Duration::from_millis(25)).await;
+    payment.assert_held();
+    clock.0.store(
+        super::super::super::policy::local::RECOGNITION_BATCH_WALL.as_millis() as u64,
+        Ordering::Release,
+    );
     drop(release);
     task.await.unwrap();
     assert_eq!(calls.load(Ordering::Acquire), 1);
     assert_eq!(recognized(&browser, &document, &window.view), 1);
+    payment.released().await;
     browser.close();
-    drained(&browser).await;
 }
 
 #[tokio::test]
@@ -311,6 +369,7 @@ async fn ps_c_batch_cancellation_keeps_payment_until_blocking_work_exits() {
     for cancellation in ["abort", "document", "view", "close"] {
         let browser = service();
         let (_directory, document, window, calls) = names(&browser, 4).await;
+        let payment = BatchPayment::new(&browser, &document, &window.view);
         let (release, entered) = block(&browser, calls.clone());
         let worker = browser.clone();
         let task = tokio::spawn(async move { worker.recognize_next().await });
@@ -318,6 +377,7 @@ async fn ps_c_batch_cancellation_keeps_payment_until_blocking_work_exits() {
             .await
             .unwrap()
             .unwrap();
+        payment.assert_held();
         match cancellation {
             "abort" => task.abort(),
             "document" => browser.replace_document(),
@@ -337,29 +397,18 @@ async fn ps_c_batch_cancellation_keeps_payment_until_blocking_work_exits() {
         if cancellation == "abort" {
             // Await the abort so the future's stop guard has certainly fired.
             assert!(task.await.unwrap_err().is_cancelled());
-            assert!(browser.runtime.scheduler.usage().tasks > 0);
-            assert!(browser.runtime.scheduler.usage().file_descriptors > 1);
+            payment.assert_held();
             drop(release);
-            tokio::time::timeout(Duration::from_secs(5), async {
-                // The blocking task has no joined handle after abort. Wait for
-                // its operation payment rather than assuming abort joined it.
-                while browser.runtime.scheduler.usage().permits > 0 {
-                    browser.pump();
-                    tokio::time::sleep(Duration::from_millis(1)).await;
-                }
-            })
-            .await
-            .unwrap();
+            payment.released().await;
             assert_eq!(recognized(&browser, &document, &window.view), 0);
         } else {
-            assert!(browser.runtime.scheduler.usage().tasks > 0);
-            assert!(browser.runtime.scheduler.usage().file_descriptors > 0);
+            payment.assert_held();
             drop(release);
             task.await.unwrap();
         }
         assert_eq!(calls.load(Ordering::Acquire), 1, "{cancellation}");
+        payment.released().await;
         browser.close();
-        drained(&browser).await;
     }
 }
 
@@ -375,6 +424,7 @@ async fn ps_c_parent_replacement_during_batch_refuses_completed_results() {
     let document = local(&browser, &selected).await;
     let window = first_window_rows(&browser, &document, 2, 2).await.unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
+    let payment = BatchPayment::new(&browser, &document, &window.view);
     let (release, entered) = block(&browser, calls);
     let worker = browser.clone();
     let task = tokio::spawn(async move { worker.recognize_next().await });
@@ -403,71 +453,98 @@ async fn ps_c_parent_replacement_during_batch_refuses_completed_results() {
             );
         });
     }
+    payment.released().await;
     browser.close();
-    drained(&browser).await;
 }
 
 #[tokio::test]
 async fn ps_c_deep_parent_uses_existing_walk_when_cache_fd_quote_cannot_fit() {
     let browser = service();
     let directory = fixture();
-    let mut selected = directory.path().to_owned();
-    let cap = browser
-        .runtime
-        .scheduler
-        .policy()
-        .scheduler
-        .per_root
-        .file_descriptors;
-    for _ in 0..cap {
-        selected.push("child");
-    }
+    let relative = std::path::Path::new("child/child/child/child");
+    let selected = directory.path().join(relative);
     std::fs::create_dir_all(&selected).unwrap();
-    for name in ["a", "b"] {
-        std::fs::write(selected.join(name), b"source").unwrap();
+    std::fs::write(selected.join("a.parquet"), b"PAR1PAR1").unwrap();
+    std::fs::write(selected.join("b.parquet"), b"ordinary").unwrap();
+    let document = local(&browser, directory.path()).await;
+    let mut window = first_window_rows(&browser, &document, 2, 1).await.unwrap();
+    for depth in 0..4 {
+        let reference = {
+            let state = browser.state.lock().unwrap();
+            let engine = state.engine.as_ref().unwrap();
+            with_engine!(engine, core, {
+                let row = &core.view(&document.0, &window.view).unwrap().0.rows[0].wire;
+                BrowserDirectoryRef::Entry {
+                    view: window.view.clone(),
+                    display_id: row.display_id.clone(),
+                    directory_binding_epoch: row.directory_binding_epoch,
+                }
+            })
+        };
+        window = first_window_rows_driven_at(
+            &browser,
+            &document,
+            2,
+            if depth == 3 { 2 } else { 1 },
+            false,
+            reference,
+        )
+        .await
+        .unwrap();
     }
-    let document = local(&browser, &selected).await;
-    let window = first_window_rows(&browser, &document, 2, 2).await.unwrap();
+    let bound = {
+        let mut state = browser.state.lock().unwrap();
+        let root = state.local_handle.clone().unwrap();
+        let engine = state.engine.as_mut().unwrap();
+        let work = with_engine!(
+            engine,
+            core,
+            core.next_recognition(&document.0, &window.view)
+        )
+        .unwrap()
+        .unwrap();
+        let observed = work.entry.local_directory.as_ref().unwrap();
+        let (fds, bytes) = root.recognition_parent_resources(observed).unwrap();
+        assert_eq!(fds, 4);
+        assert!(work.parent_owner(fds, bytes).is_none());
+        let parent = root
+            .walking_recognition_parent(observed, work.retained_owner())
+            .unwrap();
+        assert!(!parent.is_cached());
+        drop(parent);
+        drop(work);
+        let bound = wpp::MagicFormats.bind_shared_root(root).unwrap();
+        state.recognizer = Some(recognition::Recognizer::Local(bound.clone()));
+        bound
+    };
+    let payment = BatchPayment::new(&browser, &document, &window.view);
+    assert!(browser.recognize_next().await);
+    assert_eq!(recognized(&browser, &document, &window.view), 2);
     {
         let state = browser.state.lock().unwrap();
         let engine = state.engine.as_ref().unwrap();
-        let entry = with_engine!(engine, core, {
-            let display = &core.view(&document.0, &window.view).unwrap().0.rows[0]
-                .wire
-                .display_id;
-            core.entry_witness(&document.0, &window.view, display)
-                .unwrap()
+        with_engine!(engine, core, {
+            for row in &core.view(&document.0, &window.view).unwrap().0.rows {
+                match bound.recognize(&relative.join(&row.wire.name.display)) {
+                    WorkspaceFormatRecognition::NotTarget => {
+                        assert_eq!(row.wire.recognition, BrowserRecognition::NotTarget)
+                    }
+                    WorkspaceFormatRecognition::Candidate { format_id } => assert_eq!(
+                        row.wire.recognition,
+                        BrowserRecognition::Candidates {
+                            candidates: vec![BrowserFormatCandidate {
+                                format_id,
+                                callability: BrowserQualificationState::Unknown
+                            }]
+                        }
+                    ),
+                    result => panic!("reference recognition failed: {result:?}"),
+                }
+            }
         });
-        let root = state.local_handle.as_ref().unwrap();
-        let (file_descriptors, bytes) = root
-            .recognition_parent_resources(entry.local_directory.as_ref().unwrap())
-            .unwrap();
-        assert!(file_descriptors > cap);
-        assert!(
-            browser
-                .runtime
-                .scheduler
-                .reserve(
-                    Account::observation(&entry.directory, entry.binding.as_ref()),
-                    LiveResources {
-                        file_descriptors,
-                        bytes,
-                        ..Default::default()
-                    },
-                )
-                .is_err()
-        );
     }
-    let calls = Arc::new(AtomicUsize::new(0));
-    browser.state.lock().unwrap().recognizer = Some(recognition::Recognizer::Local(Arc::new(
-        Names(calls.clone()),
-    )));
-    browser.recognize_next().await;
-    browser.recognize_next().await;
-    assert_eq!(calls.load(Ordering::Acquire), 2);
-    assert_eq!(recognized(&browser, &document, &window.view), 2);
+    payment.released().await;
     browser.close();
-    drained(&browser).await;
 }
 
 #[tokio::test]
@@ -489,6 +566,7 @@ async fn ps_c_entry_replacement_inside_recognizer_refuses_the_result() {
     }
     let browser = service();
     let (_directory, document, window, _) = names(&browser, 1).await;
+    let payment = BatchPayment::new(&browser, &document, &window.view);
     browser.state.lock().unwrap().recognizer =
         Some(recognition::Recognizer::Local(Arc::new(ReplaceEntry)));
     browser.recognize_next().await;
@@ -506,6 +584,6 @@ async fn ps_c_entry_replacement_inside_recognizer_refuses_the_result() {
             )
         ));
     }
+    payment.released().await;
     browser.close();
-    drained(&browser).await;
 }

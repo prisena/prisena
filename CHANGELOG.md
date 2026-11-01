@@ -9,15 +9,20 @@ interfaces are still experimental.
 - Fix Storage Browser recognition throughput and repeated directory opens
   (PS-C, WP-P card C3, map #912): sibling candidates share one blocking task
   and one publication/Patch, with the existing rate charged per candidate.
-  A temporary paid no-follow ancestry chain replaces repeated Root-to-parent
-  opens; every candidate still checks named ancestor links, identity, kind
-  and observed metadata. Root/parent/entry replacement and symlinks refuse;
+  A Root-relative no-follow ancestry chain uses the recognition operation's
+  existing FD share, preserving Open/Pass/watch headroom; deeper paths fall
+  back to bounded walks. One pre/post fence per candidate checks ancestor
+  links, identity, kind and observed metadata. Root/parent/entry replacement and symlinks refuse;
   cancellation retains unfinished work's payment until its actual exit.
   Existing aggregate FD limits and the ordinary Open/Session path are
   unchanged; insufficient cache headroom uses the original descriptor walk.
   D8 batch admission limits are 32 candidates / 20 ms, **已按 owner 授权委托
   采纳（2026-10-31），WP-P 测量可修正**. In-flight synchronous I/O can exceed
-  the admission wall. Performance/native remeasurement remains separate.
+  the admission wall. Tests use an injected clock and assert the batch's own
+  payment returns to baseline independently of FSEvents cleanup. Recognition
+  candidates cannot enter Open/Session authority. A conservative final batch
+  fence can mark A-B-A results Unavailable until fresh observation.
+  Performance/native remeasurement remains separate.
 
 - Add the source-only HDFS DataNode transport (HD-11, ADR-0245 D-H1/D-H9/D-H14
   and decision 17): one paid mapped-GSS READ_BLOCK with the NN's now-public

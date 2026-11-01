@@ -3,7 +3,7 @@
 mod deadlines;
 mod recognition;
 mod s3_refresh;
-pub(crate) use recognition::EntryWitness;
+pub(crate) use recognition::{EntryWitness, RecognitionWork};
 use s3_refresh::S3Refresh;
 
 use super::authority::{Authority, RequestLimit, add_cost};
@@ -89,7 +89,9 @@ struct Lease<D: NamespaceDriver> {
     rows: usize,
     projection: Projection,
     local_directory: Option<prisena_format_plugin_host::root_handle::DirectoryWitness>,
-    recognition_window: Vec<BrowserDisplayId>,
+    // Window order followed by off-window pins, with checked resident slots.
+    // Rebuilt at publication; admission traverses W slots, never R rows.
+    recognition_window: Vec<(BrowserDisplayId, usize)>,
     reconcile: Reconcile,
     delivery: Delivery,
     pending: Option<Pending<D::Continuation>>,
@@ -157,6 +159,8 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     retired: Vec<Running<D>>,
     pub total_cost: WorkCost,
     recognition_rules: [u8; 32],
+    #[cfg(test)]
+    test_bad_locator: Option<BrowserDisplayId>,
     hint_flush_pending: bool,
     /// The installed pump's wake, notified by each runner after enqueueing.
     wake: Option<Arc<tokio::sync::Notify>>,
@@ -191,6 +195,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             retired: Vec::new(),
             total_cost: WorkCost::default(),
             recognition_rules: [0; 32],
+            #[cfg(test)]
+            test_bad_locator: None,
             hint_flush_pending: false,
             wake: None,
         })
@@ -1197,11 +1203,12 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     .map_or(0, |w| w.retained_bytes()) as u64,
             )
             .saturating_add(
-                (lease.recognition_window.capacity() * std::mem::size_of::<BrowserDisplayId>()
+                (lease.recognition_window.capacity()
+                    * std::mem::size_of::<(BrowserDisplayId, usize)>()
                     + lease
                         .recognition_window
                         .iter()
-                        .map(|id| id.0.capacity())
+                        .map(|(id, _)| id.0.capacity())
                         .sum::<usize>()) as u64,
             )
             .saturating_add(lease.projection.retained_bytes() as u64)
@@ -1219,11 +1226,21 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     fn publish(&mut self, i: usize) -> Result<(), BrowserFailure> {
         // Four retained view roles, event/patch copies, and up to sixfold JSON
         // string escaping. Reserve from this actual window, not all policy caps.
+        let pin_quote = self.leases[i]
+            .projection
+            .rows
+            .iter()
+            .filter(|row| row.pinned)
+            .map(|row| {
+                std::mem::size_of::<(BrowserDisplayId, usize)>() + row.wire.display_id.0.capacity()
+            })
+            .sum::<usize>();
         self.fund_lease(
             i,
             self.leases[i]
                 .projection
                 .window_quote(self.leases[i].rows)
+                .saturating_add(pin_quote)
                 .saturating_mul(16),
         )?;
         let source_available = self.source_available(i);
@@ -1240,11 +1257,36 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             lease
                 .projection
                 .window_page(lease.rows, &lease.query, lease.window_anchor.as_ref());
-        lease.recognition_window = page
+        let slots: std::collections::HashMap<_, _> = page
             .entries
             .iter()
-            .map(|entry| entry.display_id.clone())
+            .enumerate()
+            .map(|(slot, entry)| (entry.display_id.0.as_str(), slot))
             .collect();
+        let mut recognition = Vec::with_capacity(
+            page.entries.len()
+                + lease
+                    .projection
+                    .rows
+                    .iter()
+                    .filter(|row| row.pinned)
+                    .count(),
+        );
+        recognition.extend(
+            page.entries
+                .iter()
+                .map(|entry| (entry.display_id.clone(), usize::MAX)),
+        );
+        for (index, row) in lease.projection.rows.iter().enumerate() {
+            if let Some(slot) = slots.get(row.wire.display_id.0.as_str()) {
+                if let Some((_, position)) = recognition.get_mut(*slot) {
+                    *position = index;
+                }
+            } else if row.pinned {
+                recognition.push((row.wire.display_id.clone(), index));
+            }
+        }
+        lease.recognition_window = recognition;
         lease.window_anchor = page.entries.first().map(|entry| entry.display_id.clone());
         let boundary = page.entries.last().map(|entry| entry.display_id.clone());
         let next_available = !lease.rebound

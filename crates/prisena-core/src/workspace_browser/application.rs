@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use super::browser::{Command, EntryWitness, RootRegistration, StorageBrowser};
+use super::browser::{Command, EntryWitness, RecognitionWork, RootRegistration, StorageBrowser};
 use super::contract::*;
 use super::delivery::Receipts;
 use super::driver::local::{LocalBudget, LocalDriver, LocalLimits};
@@ -196,6 +196,8 @@ pub struct ApplicationBrowser {
     initializing: tokio::sync::Mutex<()>,
     started: std::sync::atomic::AtomicBool,
     recognizing: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    recognition_hooks: Mutex<recognition::RecognitionHooks>,
     recognition_retry_at: std::sync::atomic::AtomicU64,
     wake: Arc<tokio::sync::Notify>,
 }
@@ -252,6 +254,8 @@ impl ApplicationBrowser {
             initializing: tokio::sync::Mutex::new(()),
             started: std::sync::atomic::AtomicBool::new(false),
             recognizing: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            recognition_hooks: Mutex::new(recognition::RecognitionHooks::default()),
             recognition_retry_at: std::sync::atomic::AtomicU64::new(0),
             wake: Arc::new(tokio::sync::Notify::new()),
         }))

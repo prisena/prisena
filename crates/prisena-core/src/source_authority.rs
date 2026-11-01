@@ -205,6 +205,9 @@ impl DelegatedSource {
         candidate: Arc<prisena_format_plugin_host::root_handle::HeldCandidate>,
     ) -> Result<Self, SelectedHostError> {
         require_reference(&source_reference)?;
+        if candidate.is_recognition_only() {
+            return Err(authority_error("recognition-candidate-not-openable"));
+        }
         candidate
             .open()
             .map_err(|_| authority_error("browser-entry-changed"))?;
@@ -822,6 +825,25 @@ mod tests {
                 },
             )
             .unwrap();
+        let parent = root
+            .recognition_parent(&directory.witness(), Arc::new(()))
+            .unwrap();
+        let recognition = parent
+            .observed_candidate(
+                &directory.witness(),
+                Path::new("data.db"),
+                CandidateWitness {
+                    identity: entry.identity.unwrap(),
+                    directory: false,
+                    size: entry.size,
+                    modified: entry.modified,
+                },
+            )
+            .unwrap();
+        recognition.finish_recognition().unwrap();
+        assert!(
+            DelegatedSource::local_held("recognition-only".into(), Arc::new(recognition)).is_err()
+        );
         let source =
             DelegatedSource::local_held("source-held".into(), Arc::new(candidate)).unwrap();
         let mut policy = LocalFileReadLeasePolicyV1 {

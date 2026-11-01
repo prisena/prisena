@@ -270,6 +270,93 @@ async fn ps_c_batch_bad_locator_is_progress_without_another_worker() {
 }
 
 #[tokio::test]
+async fn ps_c_changed_first_row_does_not_cancel_unchanged_siblings() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let mut first = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    let first_id = first.entry.display.clone();
+    // Differ the retained first-row snapshot from the current observation;
+    // its directory/lease/binding/epoch still exactly match.
+    first.entry.native.size = Some(999);
+    let sibling = browser
+        .next_recognition_in_batch(&owner(1), &first, std::slice::from_ref(&first_id))
+        .unwrap()
+        .work
+        .expect("row-local change must not cancel the directory batch");
+    let sibling_id = sibling.entry.display.clone();
+    browser
+        .commit_recognition_batch(
+            &owner(1),
+            vec![
+                (first, BrowserRecognition::NotTarget),
+                (sibling, BrowserRecognition::NotTarget),
+            ],
+            false,
+        )
+        .unwrap();
+    let projection = browser.view(&owner(1), &view).unwrap().0;
+    assert_eq!(
+        projection.by_id(&first_id).unwrap().wire.recognition,
+        BrowserRecognition::Unknown
+    );
+    assert_eq!(
+        projection.by_id(&sibling_id).unwrap().wire.recognition,
+        BrowserRecognition::NotTarget
+    );
+}
+
+#[tokio::test]
+async fn ps_c_recognition_follows_window_order_before_off_window_pins() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let pinned = browser.view(&owner(1), &view).unwrap().0.rows[0]
+        .wire
+        .display_id
+        .clone();
+    let Command::Observe(mut update) = observe(2) else {
+        unreachable!()
+    };
+    update.existing = Some(view.clone());
+    update.directory = BrowserDirectoryRef::ExistingObservation;
+    update.window_rows = 1;
+    update.query.name_filter = Some("name-2".into());
+    update.pins.selected = vec![pinned];
+    let view = observed(browser.command(&owner(1), Command::Observe(update)));
+    let first = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    assert_eq!(first.entry.native.key.name.bytes(), b"name-2");
+    let second = browser
+        .next_recognition_in_batch(
+            &owner(1),
+            &first,
+            std::slice::from_ref(&first.entry.display),
+        )
+        .unwrap()
+        .work
+        .expect("off-window pins remain eligible after the current window");
+    assert_eq!(second.entry.native.key.name.bytes(), b"name-0");
+}
+
+#[tokio::test]
 async fn ps_c_batch_last_token_runs_then_recovers_exactly_at_rate_end() {
     let driver = fake(false);
     driver.directories.store(true, Ordering::SeqCst);

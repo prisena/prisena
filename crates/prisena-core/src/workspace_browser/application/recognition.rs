@@ -1,5 +1,6 @@
 //! Paid, offline recognition of the current observed candidate. It cannot
 //! enumerate a directory, acquire credentials or authorize a Session.
+use super::super::policy::local::{RECOGNITION_BATCH_ROWS, RECOGNITION_BATCH_WALL};
 use super::*;
 use crate::workspace_root::{
     BoundWorkspaceFormatRecognizer, RemoteRecognition, WorkspaceFormatRecognition,
@@ -10,13 +11,17 @@ use prisena_format_plugin_host::root_handle::{
 };
 use std::os::unix::ffi::OsStrExt;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
 
-// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
-// The wall bound stops admission between candidates; an in-flight synchronous
-// filesystem call must finish before its original reservations can be released.
-const RECOGNITION_BATCH_ROWS: usize = 32;
-const RECOGNITION_BATCH_WALL: Duration = Duration::from_millis(20);
+#[cfg(test)]
+type RecognitionHook = Option<Box<dyn FnOnce() + Send>>;
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct RecognitionHooks {
+    pub(super) before_batch: RecognitionHook,
+    pub(super) after_candidate: RecognitionHook,
+    pub(super) before_final: RecognitionHook,
+    pub(super) after_final: RecognitionHook,
+}
 
 struct RecognitionStop(Arc<AtomicBool>);
 impl Drop for RecognitionStop {
@@ -98,23 +103,30 @@ impl ApplicationBrowser {
     fn recognition_parent(
         &self,
         root: &Arc<RootHandle>,
-        entry: &EntryWitness,
+        work: &RecognitionWork,
     ) -> Option<Arc<RecognitionParent>> {
-        let observed = entry.local_directory.as_ref()?;
+        let observed = work.entry.local_directory.as_ref()?;
         let (file_descriptors, bytes) = root.recognition_parent_resources(observed).ok()?;
-        let payment = self
-            .runtime
-            .scheduler
-            .reserve(
-                Account::observation(&entry.directory, entry.binding.as_ref()),
-                LiveResources {
-                    file_descriptors,
-                    bytes,
-                    ..Default::default()
-                },
-            )
-            .ok()?;
-        root.recognition_parent(observed, Arc::new(payment)).ok()
+        if let Some(owner) = work.parent_owner(file_descriptors, bytes) {
+            root.recognition_parent(observed, owner).ok()
+        } else {
+            root.walking_recognition_parent(observed, work.retained_owner())
+                .ok()
+        }
+    }
+
+    #[cfg(test)]
+    fn recognition_hook(&self, select: fn(&mut RecognitionHooks) -> &mut RecognitionHook) {
+        let hook = select(
+            &mut self
+                .recognition_hooks
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()),
+        )
+        .take();
+        if let Some(hook) = hook {
+            hook();
+        }
     }
 
     pub(super) async fn recognize_next(self: &Arc<Self>) -> bool {
@@ -157,28 +169,21 @@ impl ApplicationBrowser {
         // The blocking job owns its original observation/work reservations
         // until it exits, including after document retirement or Root close.
         let result = tokio::task::spawn_blocking(move || {
-            let started = Instant::now();
+            let started = service.runtime.clock.now();
+            let expired = || {
+                u128::from(service.runtime.clock.now().0.saturating_sub(started.0))
+                    >= RECOGNITION_BATCH_WALL.as_millis()
+            };
             let mut results = Vec::with_capacity(RECOGNITION_BATCH_ROWS);
             let mut completed = Vec::with_capacity(RECOGNITION_BATCH_ROWS);
-            let current = {
-                let state = service.state.lock().unwrap_or_else(|p| p.into_inner());
-                state.live
-                    && state.owner == owner
-                    && state.recognizer.as_ref().map(Recognizer::version)
-                        == Some(recognizer.version())
-                    && state.engine.as_ref().is_some_and(|engine| {
-                        with_engine!(engine, browser, browser.validate_entry(&owner, &work.entry))
-                            .is_ok()
-                    })
-            };
-            if !current || stopped.load(Ordering::Acquire) {
-                return (owner, results, false);
-            }
-            // A deep ancestry may not fit the existing FD budget. Preserve
-            // the original per-candidate path rather than weakening checks.
+            #[cfg(test)]
+            service.recognition_hook(|hooks| &mut hooks.before_batch);
+            // The first candidate was paid and validated under the state lock.
+            // It must do work even if that observation has since gone stale;
+            // the ordinary commit fence still refuses its late result.
             let parent = if matches!(recognizer, Recognizer::Local(_)) {
                 root.as_ref()
-                    .and_then(|root| service.recognition_parent(root, &work.entry))
+                    .and_then(|root| service.recognition_parent(root, &work))
             } else {
                 None
             };
@@ -195,9 +200,11 @@ impl ApplicationBrowser {
                     completed.push(work.entry.display.clone());
                     results.push((work, result));
                     processed += 1;
+                    #[cfg(test)]
+                    service.recognition_hook(|hooks| &mut hooks.after_candidate);
                 }
                 if processed == RECOGNITION_BATCH_ROWS
-                    || started.elapsed() >= RECOGNITION_BATCH_WALL
+                    || expired()
                     || stopped.load(Ordering::Acquire)
                 {
                     break;
@@ -205,7 +212,7 @@ impl ApplicationBrowser {
                 let mut state = service.state.lock().unwrap_or_else(|p| p.into_inner());
                 if !state.live
                     || state.owner != owner
-                    || started.elapsed() >= RECOGNITION_BATCH_WALL
+                    || expired()
                     || state.recognizer.as_ref().map(Recognizer::version)
                         != Some(recognizer.version())
                 {
@@ -214,10 +221,13 @@ impl ApplicationBrowser {
                 let Some(engine) = &mut state.engine else {
                     break;
                 };
+                let Some((first, _)) = results.first() else {
+                    break;
+                };
                 match with_engine!(
                     engine,
                     browser,
-                    browser.next_recognition_in_batch(&owner, &results[0].0, &completed)
+                    browser.next_recognition_in_batch(&owner, first, &completed)
                 ) {
                     Ok(step) if step.work.is_some() => next = step.work,
                     Ok(step) if step.progressed => {
@@ -229,6 +239,8 @@ impl ApplicationBrowser {
                     _ => break,
                 }
             }
+            #[cfg(test)]
+            service.recognition_hook(|hooks| &mut hooks.before_final);
             if parent
                 .as_ref()
                 .is_some_and(|parent| parent.validate().is_err())
@@ -237,6 +249,8 @@ impl ApplicationBrowser {
                     *result = recognition_result(unavailable_result());
                 }
             }
+            #[cfg(test)]
+            service.recognition_hook(|hooks| &mut hooks.after_final);
             (owner, results, excluded)
         })
         .await;
@@ -273,12 +287,13 @@ fn recognize_one(
     let result = match recognizer {
         Recognizer::Local(recognizer) => {
             let candidate = root
+                .filter(|_| parent.is_some())
                 .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)
                 .and_then(|root| local_candidate_with_parent(root, entry, parent));
             match candidate {
                 Ok(candidate) => {
                     let result = recognizer.recognize_held(&candidate);
-                    if candidate.open().is_err() {
+                    if candidate.finish_recognition().is_err() {
                         unavailable_result()
                     } else {
                         result

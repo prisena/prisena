@@ -477,6 +477,18 @@ impl Scheduler {
             |a, h| add(a, h.resources),
         )
     }
+    #[cfg(test)]
+    pub fn class_usage(&self, account: &Account, class: BrowserInterest) -> LiveResources {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state
+            .held
+            .iter()
+            .filter(|held| held.account == *account && held.class == Some(class))
+            .fold(LiveResources::default(), |sum, held| {
+                add(sum, held.resources)
+            })
+    }
+
     pub fn reserve_shared_memory(&self, bytes: u64) -> Result<SharedMemory, BrowserFailure> {
         let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         let total = state

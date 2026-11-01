@@ -22,6 +22,7 @@ macro_rules! count_browser_io {
 #[cfg(test)]
 thread_local! {
     static DIRECTORY_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static NAME_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 pub const BULK_BUFFER_BYTES: usize = 32 * 1024;
@@ -41,12 +42,16 @@ impl DirectoryIdentity {
     fn read(file: &File) -> io::Result<Self> {
         count_browser_io!(Stat);
         let m = file.metadata()?;
-        Ok(Self {
+        Ok(Self::from_metadata(&m))
+    }
+
+    fn from_metadata(m: &std::fs::Metadata) -> Self {
+        Self {
             device: m.st_dev(),
             inode: m.st_ino(),
             birth_seconds: m.st_birthtime(),
             birth_nanos: m.st_birthtime_nsec() as u32,
-        })
+        }
     }
 }
 
@@ -168,7 +173,7 @@ impl RootHandle {
             directory: parent.witness(),
             name: names.last().ok_or_else(changed)?.clone(),
             expected,
-            recognition_parent: None,
+            recognition: None,
         };
         candidate.open()?;
         Ok(candidate)
@@ -196,7 +201,7 @@ impl RootHandle {
             directory: parent.witness(),
             name: names.last().ok_or_else(changed)?.clone(),
             expected,
-            recognition_parent: None,
+            recognition: None,
         };
         candidate.open()?;
         Ok(candidate)
@@ -212,71 +217,81 @@ impl RootHandle {
         if self.identity != observed.root {
             return Err(changed());
         }
-        let count = self.path.components().count() + observed.ancestors.len();
+        let count = observed.ancestors.len();
         let bytes = std::mem::size_of::<RecognitionParent>()
             .saturating_add(observed.retained_bytes())
             .saturating_add(count.saturating_mul(std::mem::size_of::<RecognitionAncestor>()))
-            .saturating_add(self.path.as_os_str().len())
             .saturating_add(observed.relative.as_os_str().len())
             .saturating_add(count)
             .saturating_add(2 * std::mem::size_of::<usize>());
         Ok((u32::try_from(count).map_err(|_| changed())?, bytes as u64))
     }
 
-    /// Retain a no-follow chain from '/' through the selected Root and the
-    /// observed parent. Each candidate still checks every named link, using
-    /// fstatat on its held parent rather than reopening the chain from Root.
-    /// This temporary authority is for synchronous offline recognition only.
+    /// Retain only the no-follow ancestry below the already held Root. Root
+    /// selection/name validation stays with RootHandle, as in the walking path.
+    /// The owner must fund these FDs from the original recognition quote.
     pub fn recognition_parent(
         self: &Arc<Self>,
         observed: &DirectoryWitness,
         owner: Arc<dyn Send + Sync>,
     ) -> io::Result<Arc<RecognitionParent>> {
         let (count, _) = self.recognition_parent_resources(observed)?;
-        let mut ancestors = Vec::with_capacity(count as usize);
-        let descriptor = open_at(libc::AT_FDCWD, c"/")?;
-        let identity = DirectoryIdentity::read(&descriptor)?;
-        ancestors.push(RecognitionAncestor {
-            descriptor,
-            name: c"/".into(),
-            identity,
-        });
-        for part in self.path.components() {
-            match part {
-                Component::RootDir => {}
-                Component::Normal(name) => {
-                    push_recognition_ancestor(
-                        &mut ancestors,
-                        CString::new(name.as_bytes()).map_err(|_| changed())?,
-                    )?;
-                }
-                _ => return Err(changed()),
-            }
-        }
-        if ancestors.last().ok_or_else(changed)?.identity != self.identity {
-            return Err(changed());
-        }
+        self.validate()?;
         let names = relative_components(&observed.relative)?;
         if names.len() != observed.ancestors.len() {
             return Err(changed());
         }
+        let mut ancestors: Vec<RecognitionAncestor> = Vec::with_capacity(count as usize);
         for (name, expected) in names.into_iter().zip(&observed.ancestors) {
-            push_recognition_ancestor(&mut ancestors, name)?;
-            if ancestors.last().ok_or_else(changed)?.identity != *expected {
+            let parent = ancestors
+                .last()
+                .map_or(self.descriptor.as_raw_fd(), |a| a.descriptor.as_raw_fd());
+            let descriptor = open_at(parent, &name)?;
+            let identity = DirectoryIdentity::read(&descriptor)?;
+            if identity != *expected {
                 return Err(changed());
             }
+            ancestors.push(RecognitionAncestor {
+                descriptor,
+                name,
+                identity,
+            });
         }
-        if ancestors.last().ok_or_else(changed)?.identity != observed.identity {
+        if ancestors.last().map_or(self.identity, |a| a.identity) != observed.identity {
             return Err(changed());
         }
         let parent = Arc::new(RecognitionParent {
             ancestors,
+            walking: None,
             observed: observed.clone(),
             root: self.clone(),
             _owner: owner,
         });
         parent.validate()?;
         Ok(parent)
+    }
+
+    /// Preserve the original bounded descriptor walk when retaining all
+    /// below-Root ancestors cannot fit the recognition operation's own quote.
+    pub fn walking_recognition_parent(
+        self: &Arc<Self>,
+        observed: &DirectoryWitness,
+        owner: Arc<dyn Send + Sync>,
+    ) -> io::Result<Arc<RecognitionParent>> {
+        if self.identity != observed.root {
+            return Err(changed());
+        }
+        let directory = self.open_directory(&observed.relative)?;
+        if directory.witness() != *observed {
+            return Err(changed());
+        }
+        Ok(Arc::new(RecognitionParent {
+            ancestors: Vec::new(),
+            walking: Some(directory),
+            observed: observed.clone(),
+            root: self.clone(),
+            _owner: owner,
+        }))
     }
 
     pub(crate) fn recognition_directory(&self) -> io::Result<super::SecureDirectory> {
@@ -451,6 +466,7 @@ struct RecognitionAncestor {
 /// candidate aliases; it is never installed in a Session or used to enumerate.
 pub struct RecognitionParent {
     ancestors: Vec<RecognitionAncestor>,
+    walking: Option<DirectoryHandle>,
     observed: DirectoryWitness,
     root: Arc<RootHandle>,
     _owner: Arc<dyn Send + Sync>,
@@ -465,16 +481,38 @@ impl std::fmt::Debug for RecognitionParent {
 }
 
 impl RecognitionParent {
+    pub fn is_cached(&self) -> bool {
+        self.walking.is_none()
+    }
+
+    fn parent_fd(&self) -> RawFd {
+        if let Some(directory) = &self.walking {
+            return directory.descriptor.as_raw_fd();
+        }
+        self.ancestors
+            .last()
+            .map_or(self.root.descriptor.as_raw_fd(), |a| {
+                a.descriptor.as_raw_fd()
+            })
+    }
+
     pub fn validate(&self) -> io::Result<()> {
-        for pair in self.ancestors.windows(2) {
+        if let Some(directory) = &self.walking {
+            return directory.validate();
+        }
+        self.root.validate()?;
+        let mut parent = self.root.descriptor.as_raw_fd();
+        for ancestor in &self.ancestors {
             let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
             count_browser_io!(Stat);
+            #[cfg(test)]
+            NAME_LOOKUPS.with(|count| count.set(count.get() + 1));
             // SAFETY: both descriptors are live; the single name and output
             // buffer have their stated sizes. No symlink is followed.
             if unsafe {
                 libc::fstatat(
-                    pair[0].descriptor.as_raw_fd(),
-                    pair[1].name.as_ptr(),
+                    parent,
+                    ancestor.name.as_ptr(),
                     stat.as_mut_ptr(),
                     libc::AT_SYMLINK_NOFOLLOW,
                 )
@@ -490,9 +528,10 @@ impl RecognitionParent {
                 birth_seconds: stat.st_birthtime,
                 birth_nanos: stat.st_birthtime_nsec as u32,
             };
-            if stat.st_mode & libc::S_IFMT != libc::S_IFDIR || identity != pair[1].identity {
+            if stat.st_mode & libc::S_IFMT != libc::S_IFDIR || identity != ancestor.identity {
                 return Err(changed());
             }
+            parent = ancestor.descriptor.as_raw_fd();
         }
         Ok(())
     }
@@ -503,35 +542,48 @@ impl RecognitionParent {
         relative: &Path,
         expected: CandidateWitness,
     ) -> io::Result<HeldCandidate> {
+        self.observed_candidate_between(observed, relative, expected, || {})
+    }
+
+    fn observed_candidate_between(
+        self: &Arc<Self>,
+        observed: &DirectoryWitness,
+        relative: &Path,
+        expected: CandidateWitness,
+        between: impl FnOnce(),
+    ) -> io::Result<HeldCandidate> {
         let names = candidate_components(relative)?;
         if self.observed != *observed || relative.parent() != Some(observed.relative.as_path()) {
             return Err(changed());
         }
-        let candidate = HeldCandidate {
+        self.validate()?;
+        between();
+        let mut candidate = HeldCandidate {
             root: self.root.clone(),
             directory: observed.clone(),
             name: names.last().ok_or_else(changed)?.clone(),
             expected,
-            recognition_parent: Some(self.clone()),
+            recognition: None,
         };
-        candidate.open()?;
+        let descriptor = candidate.open_at_parent(self.parent_fd())?;
+        candidate.recognition = Some(RecognitionFile {
+            descriptor,
+            parent: self.clone(),
+        });
         Ok(candidate)
     }
 }
 
-fn push_recognition_ancestor(
-    ancestors: &mut Vec<RecognitionAncestor>,
-    name: CString,
-) -> io::Result<()> {
-    let parent = ancestors.last().ok_or_else(changed)?;
-    let descriptor = open_at(parent.descriptor.as_raw_fd(), &name)?;
-    let identity = DirectoryIdentity::read(&descriptor)?;
-    ancestors.push(RecognitionAncestor {
-        descriptor,
-        name,
-        identity,
-    });
-    Ok(())
+struct RecognitionFile {
+    descriptor: File,
+    parent: Arc<RecognitionParent>,
+}
+impl std::fmt::Debug for RecognitionFile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RecognitionFile")
+            .finish_non_exhaustive()
+    }
 }
 
 /// The original Root descriptor and observed ancestry, retained through Open.
@@ -542,7 +594,7 @@ pub struct HeldCandidate {
     directory: DirectoryWitness,
     name: CString,
     expected: CandidateWitness,
-    recognition_parent: Option<Arc<RecognitionParent>>,
+    recognition: Option<RecognitionFile>,
 }
 impl HeldCandidate {
     pub fn display_path(&self) -> PathBuf {
@@ -555,25 +607,43 @@ impl HeldCandidate {
         self.expected.directory
     }
     pub fn open(&self) -> io::Result<File> {
-        if let Some(parent) = &self.recognition_parent {
-            parent.validate()?;
-            let file = self.open_at_parent(
-                parent
-                    .ancestors
-                    .last()
-                    .ok_or_else(changed)?
-                    .descriptor
-                    .as_raw_fd(),
-            )?;
-            parent.validate()?;
-            return Ok(file);
+        self.open_between(|| {})
+    }
+    fn open_between(&self, between: impl FnOnce()) -> io::Result<File> {
+        if let Some(recognition) = &self.recognition {
+            // The application owns one pre/post fence around the entire
+            // recognition. Reopen only the checked single name, so callers
+            // retain independent file offsets (dup/try_clone would share one).
+            between();
+            return self.open_at_parent(recognition.parent.parent_fd());
         }
         let parent = self.open_parent()?;
+        between();
         let file = self.open_at_parent(parent.descriptor.as_raw_fd())?;
         parent.validate()?;
         Ok(file)
     }
+    pub fn is_recognition_only(&self) -> bool {
+        self.recognition.is_some()
+    }
+
+    /// One final fence after all magic/marker reads. No source authority or
+    /// Session may retain this candidate, even after this fence succeeds.
+    pub fn finish_recognition(&self) -> io::Result<()> {
+        let Some(recognition) = &self.recognition else {
+            return Err(changed());
+        };
+        self.check_file(&recognition.descriptor)?;
+        // Recheck the current name before the ancestry post-fence, matching
+        // ordinary open's ordering. Drop its temporary FD before Root's walk.
+        self.open_at_parent(recognition.parent.parent_fd())?;
+        recognition.parent.validate()?;
+        Ok(())
+    }
+
     fn open_at_parent(&self, parent: RawFd) -> io::Result<File> {
+        #[cfg(test)]
+        NAME_LOOKUPS.with(|count| count.set(count.get() + 1));
         // SAFETY: the held parent and checked single component remain live.
         let raw = unsafe {
             libc::openat(
@@ -610,7 +680,7 @@ impl HeldCandidate {
     fn check_file(&self, file: &File) -> io::Result<()> {
         count_browser_io!(Stat);
         let m = file.metadata()?;
-        if DirectoryIdentity::read(file)? != self.expected.identity
+        if DirectoryIdentity::from_metadata(&m) != self.expected.identity
             || m.is_dir() != self.expected.directory
             || !(m.is_dir() || m.is_file())
             || self
@@ -649,6 +719,9 @@ impl HeldCandidate {
         policy: &crate::FileReadLeasePolicy,
         deadline: std::time::Instant,
     ) -> Result<crate::FileReadLease, crate::FileReadLeaseError> {
+        if self.is_recognition_only() {
+            return Err(crate::FileReadLeaseError::source_changed());
+        }
         let map = |_: io::Error| crate::FileReadLeaseError::source_changed();
         self.open().map_err(map)?;
         let parent = self.open_parent().map_err(map)?;
@@ -749,6 +822,8 @@ fn open_at(parent: RawFd, name: &CStr) -> io::Result<File> {
     count_browser_io!(DirectoryOpen);
     #[cfg(test)]
     DIRECTORY_OPENS.with(|count| count.set(count.get() + 1));
+    #[cfg(test)]
+    NAME_LOOKUPS.with(|count| count.set(count.get() + 1));
     let extra = if name.to_bytes() == b"/" {
         0
     } else {
@@ -1030,6 +1105,115 @@ mod tests {
     }
 
     #[test]
+    fn ps_c_parent_quote_counts_only_directories_below_root() {
+        let (_tree, root, observed, _) = recognition_fixture();
+        assert_eq!(root.recognition_parent_resources(&observed).unwrap().0, 2);
+    }
+
+    #[test]
+    fn ps_c_replacement_between_precheck_and_open_cannot_pass_the_post_fence() {
+        for walking in [false, true] {
+            for replacement in ["entry", "entry-symlink", "ancestor", "ancestor-symlink"] {
+                let (tree, root, observed, expected) = recognition_fixture();
+                let parent = if walking {
+                    root.walking_recognition_parent(&observed, Arc::new(()))
+                        .unwrap()
+                } else {
+                    root.recognition_parent(&observed, Arc::new(())).unwrap()
+                };
+                let result = parent
+                    .observed_candidate_between(
+                        &observed,
+                        Path::new("parent/child/file"),
+                        expected,
+                        || {
+                            let path = tree.path().join(if replacement.starts_with("entry") {
+                                "root/parent/child/file"
+                            } else {
+                                "root/parent"
+                            });
+                            let old = tree.path().join("old");
+                            std::fs::rename(&path, &old).unwrap();
+                            if replacement.ends_with("symlink") {
+                                std::os::unix::fs::symlink(&old, &path).unwrap();
+                            } else if replacement == "entry" {
+                                std::fs::write(&path, b"source").unwrap();
+                            } else {
+                                std::fs::create_dir(&path).unwrap();
+                                std::fs::rename(old.join("child"), path.join("child")).unwrap();
+                            }
+                        },
+                    )
+                    .and_then(|candidate| candidate.finish_recognition());
+                assert!(result.is_err(), "walking={walking}, {replacement}");
+            }
+        }
+    }
+
+    #[test]
+    fn ps_c_ordinary_open_postcheck_catches_same_leaf_under_replaced_parent() {
+        let (tree, root, observed, expected) = recognition_fixture();
+        let candidate = root
+            .observed_candidate(&observed, Path::new("parent/child/file"), expected)
+            .unwrap();
+        let result = candidate.open_between(|| {
+            std::fs::rename(tree.path().join("root/parent"), tree.path().join("old")).unwrap();
+            std::fs::create_dir(tree.path().join("root/parent")).unwrap();
+            std::fs::rename(
+                tree.path().join("old/child"),
+                tree.path().join("root/parent/child"),
+            )
+            .unwrap();
+        });
+        assert!(
+            result.is_err(),
+            "opening the original file must still reject the replaced ancestry"
+        );
+    }
+
+    #[test]
+    fn ps_c_above_root_ancestry_is_owned_by_root_handle_validation() {
+        let (tree, root, observed, expected) = recognition_fixture();
+        let parent = root.recognition_parent(&observed, Arc::new(())).unwrap();
+        let old = tree.path().with_extension("old");
+        std::fs::rename(tree.path(), &old).unwrap();
+        std::fs::create_dir(tree.path()).unwrap();
+        std::fs::rename(old.join("root"), tree.path().join("root")).unwrap();
+        root.validate().unwrap();
+        parent
+            .observed_candidate(&observed, Path::new("parent/child/file"), expected)
+            .unwrap()
+            .finish_recognition()
+            .unwrap();
+        std::fs::remove_dir(old).unwrap();
+    }
+
+    #[test]
+    fn ps_c_recognition_candidate_cannot_issue_a_file_read_lease() {
+        let (_tree, root, observed, expected) = recognition_fixture();
+        let parent = root.recognition_parent(&observed, Arc::new(())).unwrap();
+        let candidate = parent
+            .observed_candidate(&observed, Path::new("parent/child/file"), expected)
+            .unwrap();
+        candidate.finish_recognition().unwrap();
+        let policy = crate::FileReadLeasePolicy::new(
+            crate::FileReadLeaseMode::SharedOfdWholeFile,
+            1024,
+            &[],
+        )
+        .unwrap();
+        assert!(candidate.is_recognition_only());
+        assert!(
+            candidate
+                .file_read_lease(
+                    &policy,
+                    std::time::Instant::now() + std::time::Duration::from_secs(1)
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
     fn ps_c_batch_opens_ancestry_once_and_preserves_candidate_reads() {
         use std::io::Read;
         let (_tree, root, observed, expected) = recognition_fixture();
@@ -1045,25 +1229,33 @@ mod tests {
         DIRECTORY_OPENS.set(0);
         let parent = root.recognition_parent(&observed, Arc::new(())).unwrap();
         let ancestry_opens = DIRECTORY_OPENS.get();
-        assert_eq!(
-            ancestry_opens as u32,
-            root.recognition_parent_resources(&observed).unwrap().0
-        );
+        let root_lookups = root.path().components().count();
+        assert_eq!(ancestry_opens, 2 * root_lookups + 2);
         assert!(original_opens > ancestry_opens * 4);
         for _ in 0..50 {
+            NAME_LOOKUPS.set(0);
             let candidate = parent
                 .observed_candidate(&observed, relative, expected)
                 .unwrap();
+            assert_eq!(NAME_LOOKUPS.get(), root_lookups + 2 + 1);
+            let before_aliases = NAME_LOOKUPS.get();
             for _ in 0..3 {
                 let mut bytes = Vec::new();
                 candidate.open().unwrap().read_to_end(&mut bytes).unwrap();
                 assert_eq!(bytes, b"source");
             }
+            assert_eq!(
+                NAME_LOOKUPS.get(),
+                before_aliases + 3,
+                "catalog reopens only the single candidate name, never ancestry"
+            );
+            candidate.finish_recognition().unwrap();
+            assert_eq!(NAME_LOOKUPS.get(), 2 * (root_lookups + 2 + 1) + 3);
         }
         assert_eq!(
             DIRECTORY_OPENS.get(),
-            ancestry_opens,
-            "no ancestry reopen per row"
+            ancestry_opens + 50 * 2 * root_lookups,
+            "only RootHandle validation reopens; below-Root ancestors stay held"
         );
     }
 
@@ -1083,7 +1275,7 @@ mod tests {
         )
         .unwrap();
         assert!(parent.validate().is_err());
-        assert!(candidate.open().is_err());
+        assert!(candidate.finish_recognition().is_err());
         assert!(root.recognition_parent(&observed, Arc::new(())).is_err());
     }
 
@@ -1110,7 +1302,7 @@ mod tests {
                     _ => unreachable!(),
                 }
             }
-            assert!(candidate.open().is_err(), "{replacement}");
+            assert!(candidate.finish_recognition().is_err(), "{replacement}");
             assert!(
                 parent
                     .observed_candidate(&observed, relative, expected)
@@ -1138,7 +1330,7 @@ mod tests {
                     std::fs::create_dir(&path).unwrap();
                 }
                 assert!(parent.validate().is_err(), "{replaced}, symlink={symlink}");
-                assert!(candidate.open().is_err());
+                assert!(candidate.finish_recognition().is_err());
                 assert!(root.recognition_parent(&observed, Arc::new(())).is_err());
             }
         }
