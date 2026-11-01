@@ -11,7 +11,9 @@ delegation, not separate literal human answers. This guide owns their server
 contract. [The implementation plan](HDFS_IMPLEMENTATION_PLAN.md) owns progress;
 [HDFS Connections](HDFS_CONNECTIONS.md), [Reader](HDFS_READER.md) and
 [remote reading](HDFS_REMOTE_READING.md) retain their client authority/lifecycle
-contracts. Current application remote access remains S3.
+contracts. Current application remote file reading remains S3; SFTP and FTPS
+browsing exist only on the opt-in Storage Browser path
+(`PRISENA_STORAGE_BROWSER=1`), and HDFS has no application path yet.
 
 ## Roles, advertisement and exact client mapping
 

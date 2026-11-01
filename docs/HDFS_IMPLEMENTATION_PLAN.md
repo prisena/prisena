@@ -643,7 +643,8 @@ no Stage C, E or F exit and no application HDFS path is complete, and HDFS
 Check, browse, Open, Preview and SQL remain unavailable. The
 [research note](research/hdfs-browse-and-open-path-20261031.md) and the HD
 cards of the [storage browser execution plan](research/storage-browser-execution-plan-20261029.md)
-hold the path and evidence plan; the D-H10 issue updates follow after merge.
+hold the path and evidence plan. The D-H10 issue updates were posted on
+2026-11-01: #760, #804, #813, #814 and #788 were retargeted and #850 was closed.
 
 ### ADR-0245 work packages — merged commits
 
