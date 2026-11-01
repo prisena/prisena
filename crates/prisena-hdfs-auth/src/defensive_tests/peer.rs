@@ -160,6 +160,8 @@ pub(super) enum Mutation {
     Expired,
     FutureStart,
     Flags,
+    RenewTill,
+    Renewable,
     ChangedCipher,
     WrongKeyVersion,
 }
@@ -210,6 +212,8 @@ fn reply(tgs: bool, nonce: u32, mutation: Mutation) -> Vec<u8> {
                 3,
                 if matches!(mutation, Mutation::Flags) {
                     &[0, 0x40, 0, 0, 0]
+                } else if matches!(mutation, Mutation::Renewable) {
+                    &[0, 0, 0x80, 0, 0]
                 } else {
                     &[0; 5]
                 },
@@ -220,18 +224,21 @@ fn reply(tgs: bool, nonce: u32, mutation: Mutation) -> Vec<u8> {
     if matches!(mutation, Mutation::FutureStart) {
         inner.push(field(6, tlv(0x18, b"20231114221321Z")));
     }
-    inner.extend([
-        field(
-            7,
-            tlv(
-                0x18,
-                if matches!(mutation, Mutation::Expired) {
-                    b"20231114221320Z"
-                } else {
-                    b"20231114231320Z"
-                },
-            ),
+    inner.push(field(
+        7,
+        tlv(
+            0x18,
+            if matches!(mutation, Mutation::Expired) {
+                b"20231114221320Z"
+            } else {
+                b"20231114231320Z"
+            },
         ),
+    ));
+    if matches!(mutation, Mutation::RenewTill) {
+        inner.push(field(8, tlv(0x18, b"20231114231320Z")));
+    }
+    inner.extend([
         field(9, tlv(0x1b, inner_service.realm.as_bytes())),
         field(10, name(&inner_service)),
     ]);

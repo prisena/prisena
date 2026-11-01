@@ -1,6 +1,7 @@
 //! Refuse terminal preauthentication failure before the provider can apply its
-//! informational-PA compatibility retry. This is refusal only, not KDC error
-//! classification or admission of a reply; provider preflight remains required.
+//! informational-PA compatibility retry. Match the identities against the
+//! preflighted AS request first; foreign identities retain provider diagnostics.
+//! This is refusal only, not full KDC error classification or reply admission.
 
 use krb5::checked::CheckedTime;
 use krb5::host::{ExchangeAllowance, HostFailure, HostIo, HostResult};
@@ -45,42 +46,70 @@ impl<I: HostIo> HostIo for AcquisitionIo<I> {
         let body = reply.as_ref();
         // Oversized input retains the provider's existing bounded rejection.
         // This bounded DER recognizer only refuses; it never admits a reply.
-        if body.len() <= allowance.max_reply_bytes && preauth_failed(body) {
+        if body.len() <= allowance.max_reply_bytes && preauth_failed(request, body) {
             return Err(HostFailure::Protocol);
         }
         Ok(reply)
     }
 }
 
-fn preauth_failed(mut message: &[u8]) -> bool {
-    let Some((0x7e, mut outer)) = der_value(&mut message) else {
-        return false;
-    };
-    if !message.is_empty() {
-        return false;
+fn preauth_failed(request: &[u8], message: &[u8]) -> bool {
+    matched_preauth_failed(request, message).is_some()
+}
+
+fn matched_preauth_failed(request: &[u8], message: &[u8]) -> Option<()> {
+    // HostAcquisition preflights this exact request before dispatch. Its AS
+    // request carries both the client and same-realm requested TGT identity.
+    // TGS has no informational-PA retry; leave its complete reply admission
+    // (including optional client identity) entirely with the provider.
+    let request = explicit_fields::<5>(der_content(der_content(request, 0x6a)?, 0x30)?)?;
+    let body = explicit_fields::<12>(der_content(request[4]?, 0x30)?)?;
+    let realm = body[2]?;
+    let client = body[1]?;
+    let service = body[3]?;
+    let error = explicit_fields::<13>(der_content(der_content(message, 0x7e)?, 0x30)?)?;
+    if error[0]? != [2, 1, 5]
+        || error[1]? != [2, 1, 30]
+        || error[6]? != [2, 1, 24]
+        || error[9]? != realm
+        || !same_principal(error[10]?, service)
+        || error[7].is_some_and(|actual| actual != realm)
+        || error[8].is_some_and(|actual| !same_principal(actual, client))
+    {
+        return None;
     }
-    let Some((0x30, mut fields)) = der_value(&mut outer) else {
-        return false;
+    Some(())
+}
+
+fn same_principal(actual: &[u8], expected: &[u8]) -> bool {
+    let check = || {
+        let actual = explicit_fields::<2>(der_content(actual, 0x30)?)?;
+        let expected = explicit_fields::<2>(der_content(expected, 0x30)?)?;
+        // Name type is a hint, as in provider identity preflight. The exact
+        // canonical component sequence must equal the preflighted request.
+        Some(matches!(actual[0]?, [2, 1, 1..=3]) && actual[1]? == expected[1]?)
     };
-    if !outer.is_empty() {
-        return false;
-    }
+    check().unwrap_or(false)
+}
+
+fn explicit_fields<const N: usize>(mut bytes: &[u8]) -> Option<[Option<&[u8]>; N]> {
+    let mut fields = [None; N];
     let mut previous = None;
-    let mut failed = false;
-    while !fields.is_empty() {
-        let Some((tag @ 0xa0..=0xac, value)) = der_value(&mut fields) else {
-            return false;
-        };
-        if previous.is_some_and(|old| tag <= old) {
-            return false;
+    while !bytes.is_empty() {
+        let (tag, value) = der_value(&mut bytes)?;
+        if tag & 0xe0 != 0xa0 || previous.is_some_and(|old| tag <= old) {
+            return None;
         }
+        let index = usize::from(tag & 0x1f);
+        *fields.get_mut(index)? = Some(value);
         previous = Some(tag);
-        if tag == 0xa6 {
-            // RFC 4120 KRB-ERROR.error-code[6], canonical INTEGER24.
-            failed = value == [2, 1, 24];
-        }
     }
-    failed
+    Some(fields)
+}
+
+fn der_content(mut bytes: &[u8], expected: u8) -> Option<&[u8]> {
+    let (tag, content) = der_value(&mut bytes)?;
+    (tag == expected && bytes.is_empty()).then_some(content)
 }
 
 // Borrowed, nonrecursive DER TLV walk. The outer reply's existing allowance

@@ -413,6 +413,16 @@ fn refuses_invalid_as_and_tgs_replies() {
                 FailureCheckpoint::DecryptedReplyPreflight,
                 Some(CheckedError::Flags),
             ),
+            (
+                Mutation::RenewTill,
+                FailureCheckpoint::DecryptedReplyPreflight,
+                Some(CheckedError::Flags),
+            ),
+            (
+                Mutation::Renewable,
+                FailureCheckpoint::DecryptedReplyPreflight,
+                Some(CheckedError::Flags),
+            ),
         ];
         for (mutation, checkpoint, checked) in cases {
             let mut steps = Vec::new();
@@ -493,10 +503,14 @@ fn refuses_short_preauth_failed_replies_in_as_and_tgs() {
             steps,
             HostFailure::Protocol,
             if tgs { 2 } else { 1 },
-            FailureCheckpoint::ExternalIo,
+            if tgs {
+                FailureCheckpoint::TgsProcessing
+            } else {
+                FailureCheckpoint::ExternalIo
+            },
             None,
             if tgs { KdcPhase::Tgs } else { KdcPhase::As },
-            rejected_bytes,
+            if tgs { 0 } else { rejected_bytes },
         );
     }
 }
@@ -551,6 +565,14 @@ fn refuses_repeated_preauth_challenges_without_restart() {
 /// supported preauth enctype must refuse with no weaker request or retry.
 #[test]
 fn refuses_preauth_required_without_enctype20() {
+    assert_refused_script(
+        vec![Step::Bytes(peer::krb_error(25, None))],
+        HostFailure::Protocol,
+        1,
+        FailureCheckpoint::AsProcessing,
+        None,
+        KdcPhase::As,
+    );
     for enctypes in [vec![], vec![17], vec![18], vec![19], vec![17, 18, 19]] {
         assert_refused_script(
             vec![Step::Bytes(peer::krb_error(25, Some(&enctypes)))],
@@ -583,27 +605,69 @@ fn refuses_preauth_required_without_enctype20() {
 /// KRB-ERROR identities may not influence the provider's preauth state.
 #[test]
 fn refuses_krb_errors_with_unadmitted_identities() {
-    let error = peer::krb_error(25, Some(&[20]));
-    for (original, replacement) in [
-        (&b"PRISENA.TEST"[..], &b"FOREIGN.TEST"[..]),
-        (&b"reader"[..], &b"others"[..]),
-        (&b"krbtgt"[..], &b"others"[..]),
-    ] {
-        let mut changed = error.clone();
-        let position = changed
-            .windows(original.len())
-            .position(|bytes| bytes == original)
-            .unwrap();
-        changed[position..position + replacement.len()].copy_from_slice(replacement);
-        assert_refused_script(
-            vec![Step::Bytes(changed)],
-            HostFailure::Protocol,
-            1,
-            FailureCheckpoint::OuterReplyPreflight,
-            Some(CheckedError::Identity),
-            KdcPhase::As,
-        );
+    for code in [24, 25] {
+        let error = peer::krb_error(code, Some(&[20]));
+        for (original, replacement) in [
+            (&b"PRISENA.TEST"[..], &b"FOREIGN.TEST"[..]),
+            (&b"reader"[..], &b"others"[..]),
+            (&b"krbtgt"[..], &b"others"[..]),
+        ] {
+            let mut changed = error.clone();
+            let position = changed
+                .windows(original.len())
+                .position(|bytes| bytes == original)
+                .unwrap();
+            changed[position..position + replacement.len()].copy_from_slice(replacement);
+            assert_refused_script(
+                vec![Step::Bytes(changed)],
+                HostFailure::Protocol,
+                1,
+                FailureCheckpoint::OuterReplyPreflight,
+                Some(CheckedError::Identity),
+                KdcPhase::As,
+            );
+        }
     }
+    let mut reply = peer::minimal_preauth_failed(true);
+    let position = reply
+        .windows(b"fixture.test".len())
+        .position(|bytes| bytes == b"fixture.test")
+        .unwrap();
+    reply[position..position + b"foreign.test".len()].copy_from_slice(b"foreign.test");
+    assert_refused_script(
+        vec![Step::Reply(Mutation::None), Step::Bytes(reply)],
+        HostFailure::Protocol,
+        2,
+        FailureCheckpoint::OuterReplyPreflight,
+        Some(CheckedError::Identity),
+        KdcPhase::Tgs,
+    );
+}
+
+/// ADR-0224 exact identity: a foreign-realm PREAUTH_FAILED must retain the
+/// provider's Identity diagnostic rather than being treated as a bound refusal.
+#[test]
+fn refuses_foreign_realm_preauth_failed_with_identity_diagnostic() {
+    let mut reply = peer::krb_error(24, None);
+    let original = b"PRISENA.TEST";
+    let replacement = b"FOREIGN.TEST";
+    let mut start = 0;
+    while let Some(position) = reply[start..]
+        .windows(original.len())
+        .position(|bytes| bytes == original)
+    {
+        let at = start + position;
+        reply[at..at + original.len()].copy_from_slice(replacement);
+        start = at + original.len();
+    }
+    assert_refused_script(
+        vec![Step::Bytes(reply)],
+        HostFailure::Protocol,
+        1,
+        FailureCheckpoint::OuterReplyPreflight,
+        Some(CheckedError::Identity),
+        KdcPhase::As,
+    );
 }
 
 /// ADR-0224 bounded input: empty, oversized, truncated and duplicate DER bodies

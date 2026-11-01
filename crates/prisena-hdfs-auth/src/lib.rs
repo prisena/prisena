@@ -147,6 +147,8 @@ impl<'config, 'key, P> PreparedAuth<'config, 'key, P> {
     }
     /// Create a single-use provider owner. Caller keeps this owner outside the
     /// cancellable run future, then actually closes/joins IO before dropping it.
+    /// IO must be wrapped in AcquisitionIo; it retains the original IO owner
+    /// and enforces the selected AS preauthentication no-retry policy.
     pub fn begin<'owner, I: HostIo, F: HostFunding>(
         &'owner mut self,
         io: &'owner AcquisitionIo<I>,
