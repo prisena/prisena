@@ -38,6 +38,7 @@ const SFTP_ROOT: WorkspaceRootBinding = {
   remote: {
     mountId: "mount-1", connectionId: "connection-1", connectionName: "Archive",
     connectionRevision: "revision-1", transport: "sshPinnedHostKey",
+    fileOpen: { kind: "none" },
   },
   removing: false,
   entries: { status: "idle", items: [], truncated: false, error: null },
@@ -52,6 +53,7 @@ const FTPS_ROOT: WorkspaceRootBinding = {
   remote: {
     mountId: "mount-1", connectionId: "connection-1", connectionName: "Partner",
     connectionRevision: "revision-1", transport: "ftpsPinnedCertificate",
+    fileOpen: { kind: "none" },
   },
   removing: false,
   entries: { status: "idle", items: [], truncated: false, error: null },

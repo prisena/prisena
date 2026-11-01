@@ -22,9 +22,9 @@ export interface QueryOperationObserver {
 
 export type QueryCancelDisposition = "accepted" | "tooLate" | "notRegistered";
 
-/** The observer's reading of one pushed Job reading; `null` once the Job is terminal. */
+/** The Query reading; Host-only Open progress and terminal states have none. */
 export function queryJobReading(reading: FormatJobReading): QueryExecutionReading | null {
-  if (reading.state === "succeeded" || reading.state === "failed" || reading.state === "canceled") return null;
+  if (reading.state === "copyingSource" || reading.state === "succeeded" || reading.state === "failed" || reading.state === "canceled") return null;
   return {
     state: reading.state,
     phase: reading.phase ?? null,

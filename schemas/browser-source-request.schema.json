@@ -72,6 +72,22 @@
         }
       ]
     },
+    "BrowserSourceCopy": {
+      "additionalProperties": false,
+      "properties": {
+        "limitBytes": {
+          "description": "D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。 Echoes a Root's displayed cap; it cannot raise the native policy cap.",
+          "format": "uint64",
+          "maximum": 536870912,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limitBytes"
+      ],
+      "type": "object"
+    },
     "BrowserViewRef": {
       "additionalProperties": false,
       "description": "Only the exact retained window of this lease may interpret these values.",
@@ -95,6 +111,14 @@
   },
   "description": "A Browser row as an Opening's source. Native revalidates its observation.",
   "properties": {
+    "copy": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/BrowserSourceCopy"
+        }
+      ],
+      "description": "Explicit consent to the displayed copy limit. Refused until the Host's Open Copy orchestration is connected (WP12f)."
+    },
     "openRequestId": {
       "maxLength": 96,
       "minLength": 1,

@@ -429,6 +429,7 @@ describe("an FTPS Root's own words (WP11b)", () => {
 describe("protocol and Open are read from the transport (WP10b review)", () => {
   const remote = (transport: RemoteRootFacts["transport"]): RemoteRootFacts => ({
     mountId: "mount-1", connectionId: "connection-1", connectionName: "Archive", connectionRevision: "revision-1", transport,
+    fileOpen: { kind: transport === "sshPinnedHostKey" || transport === "ftpsPinnedCertificate" ? "none" : "direct" },
   });
 
   test("an SFTP Root is the pinned SSH host-key transport, whatever its kind", () => {

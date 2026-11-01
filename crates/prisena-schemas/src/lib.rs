@@ -696,6 +696,98 @@ mod tests {
     }
 
     #[test]
+    fn open_copy_wire_exposes_only_consent_capability_progress_and_fixed_codes() {
+        use prisena_core::host_api::{BrowserSourceRequest, FormatJobEvent, OpenCopyFailureCode};
+        use prisena_core::workspace_root::WorkspaceRootSummary;
+
+        let rendered = render_roots(vec![
+            Root::output::<WorkspaceRootSummary>(),
+            Root::input::<BrowserSourceRequest>(),
+            Root::output::<FormatJobEvent>(),
+            Root::output::<OpenCopyFailureCode>(),
+        ])
+        .unwrap();
+        let schemas: Vec<Value> = rendered
+            .iter()
+            .map(|root| serde_json::from_str(&root.contents).unwrap())
+            .collect();
+        let file_open = &schemas[0]["definitions"]["RemoteRootFileOpen"]["oneOf"];
+        let variants = file_open.as_array().unwrap();
+        assert_eq!(variants.len(), 3);
+        for kind in ["direct", "copy", "none"] {
+            let variant = variants
+                .iter()
+                .find(|variant| variant["properties"]["kind"]["enum"][0] == kind)
+                .unwrap();
+            assert_eq!(variant["additionalProperties"], false);
+            if kind == "copy" {
+                assert_eq!(
+                    variant["required"],
+                    serde_json::json!(["kind", "limitBytes"])
+                );
+                for keyword in ["type", "format", "minimum", "maximum"] {
+                    assert_eq!(
+                        variant["properties"]["limitBytes"][keyword],
+                        schemas[1]["definitions"]["BrowserSourceCopy"]["properties"]["limitBytes"]
+                            [keyword]
+                    );
+                }
+                assert_eq!(variant["properties"]["limitBytes"]["minimum"], 1);
+            } else {
+                assert_eq!(variant["required"], serde_json::json!(["kind"]));
+                assert_eq!(variant["properties"].as_object().unwrap().len(), 1);
+            }
+        }
+        assert!(
+            schemas[0]["definitions"]["RemoteRootFacts"]["required"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("fileOpen"))
+        );
+        assert!(
+            !schemas[1]["required"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("copy"))
+        );
+        assert_eq!(
+            schemas[1]["properties"]["copy"]["allOf"],
+            serde_json::json!([{ "$ref": "#/definitions/BrowserSourceCopy" }])
+        );
+        assert_eq!(
+            schemas[1]["definitions"]["BrowserSourceCopy"]["additionalProperties"],
+            false
+        );
+        assert!(
+            schemas[2]["definitions"]["FormatJobProgressState"]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("copyingSource"))
+        );
+        let failed = schemas[2]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|variant| variant["properties"]["kind"]["enum"][0] == "failed")
+            .unwrap();
+        let bound = prisena_format_plugin_contract::MAX_OPERATION_FAILURE_VALUE_BYTES;
+        assert_eq!(failed["properties"]["code"]["maxLength"], bound);
+        assert_eq!(schemas[3]["maxLength"], bound);
+        assert!(
+            schemas[3]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("connectionChanged"))
+        );
+        assert!(
+            schemas[3]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("vaultCanceled"))
+        );
+    }
+
+    #[test]
     fn file_names_are_kebab_case() {
         assert_eq!(
             kebab_case("OpenDocumentResultV1"),

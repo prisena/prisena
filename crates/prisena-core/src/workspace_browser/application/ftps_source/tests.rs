@@ -173,6 +173,7 @@ async fn fixture_with(script: Script) -> Fixture {
                 connection_name: connection.display_name.clone(),
                 connection_revision: connection.connection_revision.clone(),
                 transport: RemoteRootTransport::FtpsPinnedCertificate,
+                file_open: crate::workspace_root::RemoteRootFileOpen::None,
             },
             "Data".into(),
             "ftps://spike@127.0.0.1/data".into(),

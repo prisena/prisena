@@ -368,6 +368,7 @@ describe("FTPS wire decoding", () => {
   const remote = {
     mountId: "mount.ftps", connectionId: "connection.ftps", connectionName: "Partner",
     connectionRevision: "revision.ftps.1", transport: "ftpsPinnedCertificate",
+    fileOpen: { kind: "none" },
   } as const;
 
   test("a pinned FTPS certificate belongs only to a remote directory; the transport names the protocol", () => {

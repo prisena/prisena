@@ -6,6 +6,7 @@
       "enum": [
         "queued",
         "awaitingCredentials",
+        "copyingSource",
         "running",
         "canceling"
       ],
@@ -256,8 +257,9 @@
       "description": "The Worker's failure code and subject, or the Host's own when it could no longer follow the Job (a lost epoch, a closed Window, a fenced source).",
       "properties": {
         "code": {
-          "maxLength": 256,
-          "pattern": "^[^\\u0000]+$",
+          "maxLength": 96,
+          "minLength": 1,
+          "pattern": "^[\\u0020-\\u007e]+$",
           "type": "string"
         },
         "detailOmitted": {

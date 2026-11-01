@@ -2802,6 +2802,7 @@ mod tests {
                     connection_name: connection.display_name,
                     connection_revision: connection.connection_revision,
                     transport: TransportSecurity::HttpCleartext.into(),
+                    file_open: prisena_core::workspace_root::RemoteRootFileOpen::Direct,
                 },
                 display_name: mount.display_name,
                 display_path: "s3://bucket/".into(),

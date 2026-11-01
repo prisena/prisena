@@ -54,12 +54,15 @@ pub const HOST_REFERENCE_PATTERN: &str = "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+
 pub const EXACT_DECIMAL_PATTERN: &str = "^(0|[1-9][0-9]{0,19})$";
 /// Text of a Job snapshot or published output: non-empty, no NUL.
 pub const JOB_TEXT_PATTERN: &str = "^[^\\u0000]+$";
+/// Job failure values use the existing operation failure contract: printable
+/// ASCII, at most `MAX_OPERATION_FAILURE_VALUE_BYTES` bytes.
+pub const JOB_FAILURE_CODE_PATTERN: &str = r"^[\u0020-\u007e]+$";
 /// A bucket region as `HeadBucket` states it.
 pub const BUCKET_REGION_PATTERN: &str = "^[A-Za-z0-9._-]+$";
 /// A plugin-declared Query switch's key, as `plugin_setting_key` admits it
 /// (the engine's own keys are refused by the Host, not the pattern).
 pub const PLUGIN_QUERY_SETTING_KEY_PATTERN: &str = "^[a-z][A-Za-z0-9]{0,63}$";
-/// Characters of a Job snapshot's phase, table, format or failure code.
+/// Characters of a Job snapshot's phase, table, format or failure subject.
 pub const MAX_JOB_TEXT_CHARS: usize = 256;
 /// Characters of a published output's relative display path.
 pub const MAX_OUTPUT_PATH_CHARS: usize = 1_024;
@@ -208,13 +211,76 @@ pub struct FormatDispatchResponse {
 }
 
 /// A nonterminal Job state, as a `progress` event reports it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FormatJobProgressState {
     Queued,
     AwaitingCredentials,
+    // Only the Host's pre-submission Open Copy stage may emit this state.
+    // Worker Job states have no corresponding value.
+    CopyingSource,
     Running,
     Canceling,
+}
+
+/// The closed subset of Job failure codes for Host Open Copy failures, under
+/// the `capturedCopy` subject. Other Host and Worker Job codes remain extensible.
+/// The kernel's fixed list is the source of truth; only cancellation of the
+/// native unlock sheet belongs to orchestration rather than the kernel.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct OpenCopyFailureCode(String);
+
+fn open_copy_failure_codes() -> impl Iterator<Item = &'static str> {
+    crate::captured_copy::CaptureFailureCode::ALL
+        .iter()
+        .map(|code| code.as_str())
+        .chain(["vaultCanceled"])
+}
+
+impl TryFrom<String> for OpenCopyFailureCode {
+    type Error = &'static str;
+
+    fn try_from(code: String) -> Result<Self, Self::Error> {
+        if open_copy_failure_codes().any(|allowed| allowed == code) {
+            Ok(Self(code))
+        } else {
+            Err("invalidOpenCopyFailureCode")
+        }
+    }
+}
+
+impl From<OpenCopyFailureCode> for String {
+    fn from(code: OpenCopyFailureCode) -> Self {
+        code.0
+    }
+}
+
+impl JsonSchema for OpenCopyFailureCode {
+    fn schema_name() -> String {
+        "OpenCopyFailureCode".into()
+    }
+
+    fn json_schema(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+        use schemars::schema::{InstanceType, SchemaObject, StringValidation};
+        SchemaObject {
+            instance_type: Some(InstanceType::String.into()),
+            enum_values: Some(
+                open_copy_failure_codes()
+                    .map(serde_json::Value::from)
+                    .collect(),
+            ),
+            string: Some(Box::new(StringValidation {
+                min_length: Some(1),
+                max_length: Some(
+                    prisena_format_plugin_contract::MAX_OPERATION_FAILURE_VALUE_BYTES as u32,
+                ),
+                pattern: Some(JOB_FAILURE_CODE_PATTERN.into()),
+            })),
+            ..Default::default()
+        }
+        .into()
+    }
 }
 
 /// The longest Worker duration a terminal Job event forwards: the one hour a
@@ -376,7 +442,13 @@ pub enum FormatJobEvent {
     Failed {
         #[schemars(regex = "HOST_ID_PATTERN")]
         job_id: String,
-        #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
+        #[schemars(
+            regex = "JOB_FAILURE_CODE_PATTERN",
+            length(
+                min = 1,
+                max = "prisena_format_plugin_contract::MAX_OPERATION_FAILURE_VALUE_BYTES"
+            )
+        )]
         code: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
@@ -624,10 +696,10 @@ pub struct WorkspaceSourceRequest {
 }
 
 /// A Browser row as an Opening's source. Native revalidates its observation.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserSourceRequest {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         skip_serializing_if = "Option::is_none",
         length(min = 1, max = 96),
@@ -642,14 +714,47 @@ pub struct BrowserSourceRequest {
     #[schemars(length(min = 1, max = 96), regex = "WIRE_ID_PATTERN")]
     pub open_request_id: String,
     pub selection: crate::workspace_browser::wire::BrowserOpenSelection,
+    /// Explicit consent to the displayed copy limit. Refused until the
+    /// Host's Open Copy orchestration is connected (WP12f).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "BrowserSourceCopy::deserialize_present"
+    )]
+    pub copy: Option<BrowserSourceCopy>,
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BrowserSourceCopy {
+    /// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+    /// Echoes a Root's displayed cap; it cannot raise the native policy cap.
+    #[schemars(range(
+        min = 1,
+        max = "crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES"
+    ))]
+    pub limit_bytes: u64,
+}
+
+impl BrowserSourceCopy {
+    fn deserialize_present<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Self>, D::Error> {
+        Self::deserialize(deserializer).map(Some)
+    }
+}
+
 impl BrowserSourceRequest {
     pub fn validate(&self) -> Result<(), crate::workspace_browser::wire::BrowserCommandRefusal> {
         self.selection.validate()?;
-        if !prisena_format_plugin_contract::grpc::valid_wire_id(
-            &self.operation_key,
-            prisena_format_plugin_contract::MAX_OPERATION_KEY_BYTES,
-        ) || !prisena_format_plugin_contract::grpc::valid_wire_id(&self.open_request_id, 96)
+        // The command calls this before any Root/source preparation or
+        // credential acquisition. f0 refuses copy consent for every Root.
+        if self.copy.is_some()
+            || !prisena_format_plugin_contract::grpc::valid_wire_id(
+                &self.operation_key,
+                prisena_format_plugin_contract::MAX_OPERATION_KEY_BYTES,
+            )
+            || !prisena_format_plugin_contract::grpc::valid_wire_id(&self.open_request_id, 96)
             || self
                 .worker_group_id
                 .as_ref()
@@ -2697,6 +2802,145 @@ pub struct PluginPerformanceSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_file_open_shapes_round_trip_without_native_authority() {
+        use crate::workspace_root::RemoteRootFileOpen;
+        let limit = crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES;
+        for (file_open, expected) in [
+            (
+                RemoteRootFileOpen::Direct,
+                serde_json::json!({ "kind": "direct" }),
+            ),
+            (
+                RemoteRootFileOpen::Copy { limit_bytes: limit },
+                serde_json::json!({ "kind": "copy", "limitBytes": limit }),
+            ),
+            (
+                RemoteRootFileOpen::None,
+                serde_json::json!({ "kind": "none" }),
+            ),
+        ] {
+            let encoded = serde_json::to_value(file_open).unwrap();
+            assert_eq!(encoded, expected);
+            assert_eq!(
+                serde_json::from_value::<RemoteRootFileOpen>(encoded).unwrap(),
+                file_open
+            );
+        }
+        assert!(
+            serde_json::from_value::<RemoteRootFileOpen>(serde_json::json!({
+                "kind": "copy", "limitBytes": limit, "path": "/private/copy"
+            }))
+            .is_err()
+        );
+    }
+
+    fn browser_source_request(lease: &str) -> serde_json::Value {
+        serde_json::json!({
+            "operationKey": "parquet.open.v1",
+            "openRequestId": "open-copy-test",
+            "selection": {
+                "kind": "currentNameBinding",
+                "view": { "lease": lease, "epoch": 1 },
+                "displayId": "file-1"
+            }
+        })
+    }
+
+    #[test]
+    fn browser_source_copy_consent_round_trips_present_or_absent() {
+        let without = browser_source_request("sftp-view");
+        let mut with = without.clone();
+        with["copy"] = serde_json::json!({
+            "limitBytes": crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES
+        });
+        for value in [without, with] {
+            let request: BrowserSourceRequest = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(request.copy.is_some(), value.get("copy").is_some());
+            assert_eq!(serde_json::to_value(request).unwrap(), value);
+        }
+    }
+
+    #[test]
+    fn browser_source_copy_refuses_null_and_unknown_fields() {
+        for copy in [
+            serde_json::Value::Null,
+            serde_json::json!({}),
+            serde_json::json!({ "limitBytes": -1 }),
+            serde_json::json!({ "limitBytes": 1, "descriptor": 7 }),
+        ] {
+            let mut request = browser_source_request("sftp-view");
+            request["copy"] = copy;
+            assert!(serde_json::from_value::<BrowserSourceRequest>(request).is_err());
+        }
+    }
+
+    #[test]
+    fn accept_browser_source_validation_refuses_copy_for_every_root() {
+        use crate::workspace_browser::wire::BrowserCommandRefusal;
+        // The command invokes this gate before resolving a view's Root. A
+        // well-formed request must fail there for every protocol, including
+        // the direct Local/S3 sources and the browse-only SFTP/FTPS sources.
+        for lease in ["sftp-view", "ftps-view", "s3-view", "local-view"] {
+            let mut value = browser_source_request(lease);
+            let request: BrowserSourceRequest = serde_json::from_value(value.clone()).unwrap();
+            assert!(request.validate().is_ok(), "{lease}");
+            for limit in [
+                0,
+                1,
+                crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES,
+                u64::MAX,
+            ] {
+                value["copy"] = serde_json::json!({ "limitBytes": limit });
+                let request: BrowserSourceRequest = serde_json::from_value(value.clone()).unwrap();
+                assert_eq!(
+                    request.validate(),
+                    Err(BrowserCommandRefusal::InvalidRequest),
+                    "{lease}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn copying_source_is_a_nonterminal_wire_progress_state() {
+        let state = FormatJobProgressState::CopyingSource;
+        let encoded = serde_json::to_value(state).unwrap();
+        assert_eq!(encoded, "copyingSource");
+        assert_eq!(
+            serde_json::from_value::<FormatJobProgressState>(encoded).unwrap(),
+            state
+        );
+    }
+
+    #[test]
+    fn open_copy_job_failure_codes_cover_the_kernel_and_are_bounded_ascii() {
+        let schema = serde_json::to_value(schemars::schema_for!(OpenCopyFailureCode)).unwrap();
+        let codes = schema["enum"].as_array().unwrap();
+        let kernel: Vec<_> = crate::captured_copy::CaptureFailureCode::ALL
+            .iter()
+            .map(|code| serde_json::Value::from(code.as_str()))
+            .collect();
+        assert_eq!(&codes[..kernel.len()], kernel);
+        assert_eq!(&codes[kernel.len()..], [serde_json::json!("vaultCanceled")]);
+        let mut seen = std::collections::BTreeSet::new();
+        for code in codes {
+            let text = code.as_str().unwrap();
+            assert!(!text.is_empty());
+            assert!(
+                text.len() <= prisena_format_plugin_contract::MAX_OPERATION_FAILURE_VALUE_BYTES
+            );
+            assert!(text.bytes().all(|byte| (0x20..=0x7e).contains(&byte)));
+            assert!(seen.insert(text));
+            let decoded: OpenCopyFailureCode = serde_json::from_value(code.clone()).unwrap();
+            assert_eq!(serde_json::to_value(decoded).unwrap(), *code);
+        }
+        assert!(
+            serde_json::from_value::<OpenCopyFailureCode>(serde_json::json!("arbitraryServerText"))
+                .is_err()
+        );
+    }
 
     #[test]
     fn query_menu_state_admits_only_the_closed_entries_within_their_count() {

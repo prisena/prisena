@@ -738,6 +738,7 @@ export function browserSftpMountedRoot(mountId: string): WorkspaceRoot | null {
       connectionName: connection.displayName,
       connectionRevision: connection.connectionRevision,
       transport: "sshPinnedHostKey",
+      fileOpen: { kind: "none" },
     },
   };
 }
@@ -858,6 +859,7 @@ export function browserFtpsMountedRoot(mountId: string): WorkspaceRoot | null {
       connectionName: connection.displayName,
       connectionRevision: connection.connectionRevision,
       transport: "ftpsPinnedCertificate",
+      fileOpen: { kind: "none" },
     },
   };
 }

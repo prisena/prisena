@@ -1162,7 +1162,7 @@ export type FormatJobEvent = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatJobProgressState".
  */
-export type FormatJobProgressState = ("queued" | "awaitingCredentials" | "running" | "canceling");
+export type FormatJobProgressState = ("queued" | "awaitingCredentials" | "copyingSource" | "running" | "canceling");
 export type FormatJobTarget = ({
     readonly kind: "opening";
     readonly openRequestId: string;
@@ -1431,6 +1431,7 @@ export type ObservedValueV1 = ({
 } | {
     readonly variant: "custom";
 });
+export type OpenCopyFailureCode = ("credentialUnavailable" | "trustChanged" | "unauthorized" | "connectionAttemptLimit" | "captureTooLarge" | "captureSizeUnavailable" | "captureWitnessUnavailable" | "captureDiskSpace" | "captureQuota" | "captureBusy" | "captureNotRegularFile" | "sourceUnavailable" | "sourceAccessDenied" | "sourceChangedDuringCapture" | "captureIncomplete" | "captureTlsNotQualified" | "protocol" | "endpointUnavailable" | "captureDeadline" | "revoked" | "connectionChanged" | "canceled" | "unsupportedPath" | "captureStorageUnavailable" | "vaultCanceled");
 /**
  * Where a Mounted Root opens.
  *
@@ -1955,6 +1956,23 @@ export type RemoteDiscoveryOperation = ("bucketDiscovery" | "bucketRegionResolut
 export type RemoteReadLimitingAxis = ("operationDeadline" | "httpAttempts" | "listPages" | "listItems" | "wireBodyBytes");
 export type RemoteReadOutcome = ("succeeded" | "failed");
 /**
+ * How files in a mounted Root can be opened. This is presentation, not source authority; native acceptance revalidates the selected Root.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RemoteRootFileOpen".
+ */
+export type RemoteRootFileOpen = ({
+    readonly kind: "direct";
+} | {
+    readonly kind: "copy";
+    /**
+     * D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。 Reuses the capture policy's per-copy cap (ADR-0242 item 7).
+     */
+    readonly limitBytes: number;
+} | {
+    readonly kind: "none";
+});
+/**
  * How a mounted Root's connection is protected, for presentation only.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2383,6 +2401,7 @@ export interface WireRoots {
     readonly NativeMenuEventTarget: NativeMenuEventTarget;
     readonly NewPluginOperationKind: NewPluginOperationKind;
     readonly NewPluginOperationSelection: NewPluginOperationSelection;
+    readonly OpenCopyFailureCode: OpenCopyFailureCode;
     readonly OpenDocumentResultV1: OpenDocumentResultV1;
     readonly OpenRootDisposition: OpenRootDisposition;
     readonly PaimonOpenRequest: PaimonOpenRequest;
@@ -2781,6 +2800,12 @@ export interface BrowserSnapshotWindow {
     readonly entries: readonly BrowserEntry[];
     readonly status: BrowserViewStatus;
 }
+export interface BrowserSourceCopy {
+    /**
+     * D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。 Echoes a Root's displayed cap; it cannot raise the native policy cap.
+     */
+    readonly limitBytes: number;
+}
 /**
  * A Browser row as an Opening's source. Native revalidates its observation.
  *
@@ -2788,6 +2813,10 @@ export interface BrowserSnapshotWindow {
  * via the `definition` "BrowserSourceRequest".
  */
 export interface BrowserSourceRequest {
+    /**
+     * Explicit consent to the displayed copy limit. Refused until the Host's Open Copy orchestration is connected (WP12f).
+     */
+    readonly copy?: BrowserSourceCopy;
     readonly openRequestId: string;
     readonly operationKey: string;
     readonly selection: BrowserOpenSelection;
@@ -5748,6 +5777,7 @@ export interface RemoteRootFacts {
     readonly connectionId: string;
     readonly connectionName: string;
     readonly connectionRevision: string;
+    readonly fileOpen: RemoteRootFileOpen;
     readonly mountId: string;
     readonly transport: RemoteRootTransport;
 }

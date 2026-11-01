@@ -162,6 +162,7 @@ async fn fixture() -> Fixture {
                 connection_name: connection.display_name.clone(),
                 connection_revision: connection.connection_revision.clone(),
                 transport: RemoteRootTransport::SshPinnedHostKey,
+                file_open: crate::workspace_root::RemoteRootFileOpen::None,
             },
             "Data".into(),
             "sftp://browse@sftp.example.com:22/data".into(),
