@@ -213,7 +213,6 @@ impl<I: HostIo> HostIo for ObservedIo<'_, I> {
     }
 }
 fn matched_error(request: &[u8], reply: &[u8], client: &str) -> Option<HdfsKdcFailure> {
-    complete(reply)?;
     let request_tag = *request.first()?;
     if !matches!(request_tag, 0x6a | 0x6c) {
         return None;
@@ -223,14 +222,28 @@ fn matched_error(request: &[u8], reply: &[u8], client: &str) -> Option<HdfsKdcFa
     let realm = body[2]?;
     let service = body[3]?;
     let error = fields::<13>(content(content(reply, 0x7e)?, 0x30)?)?;
-    if integer(error[0]?)? != 5
-        || integer(error[1]?)? != 30
+    if unsigned_integer(error[0]?)? != 5
+        || unsigned_integer(error[1]?)? != 30
         || error[9]? != realm
         || !same_principal(error[10]?, service)
         || error[7].is_some_and(|actual| actual != realm)
         || error[8].is_some_and(|actual| !principal_text(actual, client))
         || (request_tag == 0x6a && !principal_text(body[1]?, client))
-        || !time(error[4]?)
+    {
+        return None;
+    }
+    // A matched authentication refusal is sufficient for conservative pause,
+    // even if unrelated metadata is noncanonical or unsupported. This refuses
+    // the acquisition; it never admits malformed credentials or foreign peers.
+    match unsigned_integer(error[6]?)? {
+        24 => return Some(HdfsKdcFailure::Preauthentication),
+        6 => return Some(HdfsKdcFailure::ClientUnknown),
+        18 => return Some(HdfsKdcFailure::ClientRevoked),
+        23 => return Some(HdfsKdcFailure::KeyExpired),
+        _ => {}
+    }
+    complete(reply)?;
+    if !time(error[4]?)
         || error[2].is_some_and(|value| !time(value))
         || error[3].is_some_and(|value| integer(value).is_none_or(|value| value >= 1_000_000))
         || integer(error[5]?)? >= 1_000_000
@@ -261,7 +274,8 @@ fn matched_error(request: &[u8], reply: &[u8], client: &str) -> Option<HdfsKdcFa
 }
 // These are the existing selected provider preflight ceilings, not new policy
 // values (third_party/krb5/src/client/host/wire.rs). This recognizer accepts only
-// that bounded KRB-ERROR schema before a peer error may influence AuthPaused.
+// that bounded KRB-ERROR schema for policy/environment classification. Matched
+// authentication refusals use the conservative identity-only path above.
 fn complete(bytes: &[u8]) -> Option<()> {
     fn walk(mut bytes: &[u8], depth: usize, nodes: &mut usize) -> Option<()> {
         if depth > 16 {
@@ -401,7 +415,7 @@ fn principal_text(actual: &[u8], expected: &str) -> bool {
     let check = || {
         let (name, _) = expected.rsplit_once('@')?;
         let actual = fields::<2>(content(actual, 0x30)?)?;
-        if !(1..=3).contains(&integer(actual[0]?)?) {
+        if !(1..=3).contains(&unsigned_integer(actual[0]?)?) {
             return None;
         }
         let mut components = content(actual[1]?, 0x30)?;
@@ -419,9 +433,18 @@ fn same_principal(actual: &[u8], expected: &[u8]) -> bool {
     let check = || {
         let actual = fields::<2>(content(actual, 0x30)?)?;
         let expected = fields::<2>(content(expected, 0x30)?)?;
-        Some((1..=3).contains(&integer(actual[0]?)?) && actual[1]? == expected[1]?)
+        Some((1..=3).contains(&unsigned_integer(actual[0]?)?) && actual[1]? == expected[1]?)
     };
     check().unwrap_or(false)
+}
+fn unsigned_integer(bytes: &[u8]) -> Option<u32> {
+    let bytes = content(bytes, 2)?;
+    if bytes.is_empty() || bytes[0] & 0x80 != 0 {
+        return None;
+    }
+    bytes.iter().try_fold(0u32, |number, byte| {
+        number.checked_mul(256)?.checked_add(u32::from(*byte))
+    })
 }
 fn integer(bytes: &[u8]) -> Option<u32> {
     let bytes = content(bytes, 2)?;

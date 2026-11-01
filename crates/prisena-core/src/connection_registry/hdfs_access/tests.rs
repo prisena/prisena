@@ -9,6 +9,8 @@ use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
 use zeroize::Zeroizing;
 pub(super) mod peer;
+mod review;
+pub(super) static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Default)]
 pub(super) struct Gate {
@@ -215,292 +217,300 @@ pub(super) fn assert_retired(account: &ledger::OperationAccount) {
     assert!(!ledger::HdfsAggregate::global().snapshot().accounting_fault);
 }
 
-#[tokio::test]
-async fn refuses_invalid_host_acquisition_authority_and_drains_every_stage() {
-    // Positive two-identity composition proves each AS-REQ carries only its own
-    // explicit cname and the service set/NN configuration never crosses owners.
-    {
-        let mut fixture = Fixture::new();
-        let mut alice = fixture.operation("alice");
-        let mut bob = fixture.operation("bob");
-        let accounts = [alice.account(), bob.account()];
-        let alice_peer = peer::Peer::new("alice");
-        let bob_peer = peer::Peer::new("bob");
-        let nn = TestNameNode::default();
-        let (a, b) = tokio::join!(
-            alice.run_with(&alice_peer, &nn),
-            bob.run_with(&bob_peer, &nn)
-        );
-        assert_eq!(a.as_ref().unwrap().identity.connection_id, "alice");
-        assert_eq!(b.as_ref().unwrap().identity.connection_id, "bob");
-        assert_eq!(alice_peer.calls.load(Ordering::SeqCst), 2);
-        assert_eq!(bob_peer.calls.load(Ordering::SeqCst), 2);
-        assert!(!a.as_ref().unwrap().proof.acceptor_subkey);
-        drop((a, b));
-        assert!(alice.drain().await.vault_owner_retired);
-        assert!(bob.drain().await.vault_owner_retired);
-        drop((alice, bob));
-        for account in &accounts {
-            assert_retired(account);
-        }
-    }
-    // Every AS/TGS failure is fixed, redacted and final for this acquisition.
-    for (case, at, class) in [
-        (peer::Case::Error(24), 1, HdfsFailureClass::Authentication),
-        (peer::Case::Error(6), 1, HdfsFailureClass::Authentication),
-        (peer::Case::Error(18), 1, HdfsFailureClass::Authentication),
-        (peer::Case::Error(23), 1, HdfsFailureClass::Authentication),
-        (peer::Case::WrongKey, 1, HdfsFailureClass::Authentication),
-        (
-            peer::Case::Error(37),
-            1,
-            HdfsFailureClass::EnvironmentPolicy,
-        ),
-        (
-            peer::Case::Error(14),
-            1,
-            HdfsFailureClass::EnvironmentPolicy,
-        ),
-        (
-            peer::Case::EmptyEnctypes,
-            1,
-            HdfsFailureClass::EnvironmentPolicy,
-        ),
-        (peer::Case::Enctype, 1, HdfsFailureClass::EnvironmentPolicy),
-        (
-            peer::Case::ForeignError("client"),
-            1,
-            HdfsFailureClass::Protection,
-        ),
-        (
-            peer::Case::ForeignError("realm"),
-            1,
-            HdfsFailureClass::Protection,
-        ),
-        (
-            peer::Case::ForeignError("service"),
-            1,
-            HdfsFailureClass::Protection,
-        ),
-        (peer::Case::Error(24), 2, HdfsFailureClass::Authentication),
-        (peer::Case::Client, 1, HdfsFailureClass::Protection),
-        (peer::Case::Realm, 1, HdfsFailureClass::Protection),
-        (peer::Case::Service, 2, HdfsFailureClass::Protection),
-        (peer::Case::Expired, 2, HdfsFailureClass::Protection),
-    ] {
-        let mut fixture = Fixture::new();
-        let mut operation = fixture.operation("alice");
-        let account = operation.account();
-        let mut io = peer::Peer::new("alice");
-        io.case = case;
-        io.case_at = at;
-        let nn = TestNameNode::default();
-        let failure = operation.run_with(&io, &nn).await.err().unwrap();
-        assert_eq!(failure.class(), class, "{failure:?}");
-        assert_eq!(io.calls.load(Ordering::SeqCst), at);
-        assert_eq!(nn.calls.load(Ordering::SeqCst), 0);
-        let text = format!("{failure:?} {failure}");
-        assert!(!text.contains(peer::PRIVATE_TEXT));
-        assert!(!text.contains(&hex::encode(peer::KEY)));
-        let snapshot = fixture
-            .authority
-            .hdfs_kdc_budget(
-                "alice",
-                "revision.alice",
-                HdfsAcquisitionKind::ForegroundDirect,
-            )
-            .unwrap();
-        assert_eq!(
-            snapshot.auth_paused,
-            class == HdfsFailureClass::Authentication
-        );
-        assert_eq!(
-            snapshot.automatic_paused,
-            class == HdfsFailureClass::EnvironmentPolicy
-        );
-        operation.drain().await;
-        drop(operation);
-        assert_retired(&account);
-    }
-    // Cancellation after a matched authentication refusal suppresses the
-    // result but cannot erase AuthPaused for that same original Binding.
-    {
-        use krb5::host::{ExchangeAllowance, HostIo, HostResult};
-        struct CancelAfterReply<'a> {
-            io: &'a peer::Peer,
-            cancel: &'a HdfsCancelHandle,
-        }
-        impl HostIo for CancelAfterReply<'_> {
-            type Reply = Vec<u8>;
-            fn checkpoint(&self) -> HostResult<CheckedTime> {
-                self.io.checkpoint()
+#[test]
+fn refuses_invalid_host_acquisition_authority_and_drains_every_stage() {
+    let host_runtime = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host_runtime
+        .block_on(async {
+            let _serial = TEST_LOCK.lock().await;
+            // Positive two-identity composition proves each AS-REQ carries only its own
+            // explicit cname and the service set/NN configuration never crosses owners.
+            {
+                let mut fixture = Fixture::new();
+                let mut alice = fixture.operation("alice");
+                let mut bob = fixture.operation("bob");
+                let accounts = [alice.account(), bob.account()];
+                let alice_peer = peer::Peer::new("alice");
+                let bob_peer = peer::Peer::new("bob");
+                let nn = TestNameNode::default();
+                let (a, b) = tokio::join!(
+                    alice.run_with(&alice_peer, &nn),
+                    bob.run_with(&bob_peer, &nn)
+                );
+                assert_eq!(a.as_ref().unwrap().identity.connection_id, "alice");
+                assert_eq!(b.as_ref().unwrap().identity.connection_id, "bob");
+                assert_eq!(alice_peer.calls.load(Ordering::SeqCst), 2);
+                assert_eq!(bob_peer.calls.load(Ordering::SeqCst), 2);
+                assert!(!a.as_ref().unwrap().proof.acceptor_subkey);
+                drop((a, b));
+                assert!(alice.drain().await.vault_owner_retired);
+                assert!(bob.drain().await.vault_owner_retired);
+                drop((alice, bob));
+                for account in &accounts {
+                    assert_retired(account);
+                }
             }
-            async fn exchange(
-                &self,
-                request: &[u8],
-                allowance: ExchangeAllowance,
-            ) -> HostResult<Vec<u8>> {
-                let reply = self.io.exchange(request, allowance).await?;
-                self.cancel.cancel();
-                Ok(reply)
+            // Every AS/TGS failure is fixed, redacted and final for this acquisition.
+            for (case, at, class) in [
+                (peer::Case::Error(24), 1, HdfsFailureClass::Authentication),
+                (peer::Case::Error(6), 1, HdfsFailureClass::Authentication),
+                (peer::Case::Error(18), 1, HdfsFailureClass::Authentication),
+                (peer::Case::Error(23), 1, HdfsFailureClass::Authentication),
+                (peer::Case::WrongKey, 1, HdfsFailureClass::Authentication),
+                (
+                    peer::Case::Error(37),
+                    1,
+                    HdfsFailureClass::EnvironmentPolicy,
+                ),
+                (
+                    peer::Case::Error(14),
+                    1,
+                    HdfsFailureClass::EnvironmentPolicy,
+                ),
+                (
+                    peer::Case::EmptyEnctypes,
+                    1,
+                    HdfsFailureClass::EnvironmentPolicy,
+                ),
+                (peer::Case::Enctype, 1, HdfsFailureClass::EnvironmentPolicy),
+                (
+                    peer::Case::ForeignError("client"),
+                    1,
+                    HdfsFailureClass::Protection,
+                ),
+                (
+                    peer::Case::ForeignError("realm"),
+                    1,
+                    HdfsFailureClass::Protection,
+                ),
+                (
+                    peer::Case::ForeignError("service"),
+                    1,
+                    HdfsFailureClass::Protection,
+                ),
+                (peer::Case::Error(24), 2, HdfsFailureClass::Authentication),
+                (peer::Case::Client, 1, HdfsFailureClass::Protection),
+                (peer::Case::Realm, 1, HdfsFailureClass::Protection),
+                (peer::Case::Service, 2, HdfsFailureClass::Protection),
+                (peer::Case::Expired, 2, HdfsFailureClass::Protection),
+            ] {
+                let mut fixture = Fixture::new();
+                let mut operation = fixture.operation("alice");
+                let account = operation.account();
+                let mut io = peer::Peer::new("alice");
+                io.case = case;
+                io.case_at = at;
+                let nn = TestNameNode::default();
+                let failure = operation.run_with(&io, &nn).await.err().unwrap();
+                assert_eq!(failure.class(), class, "{failure:?}");
+                assert_eq!(io.calls.load(Ordering::SeqCst), at);
+                assert_eq!(nn.calls.load(Ordering::SeqCst), 0);
+                let text = format!("{failure:?} {failure}");
+                assert!(!text.contains(peer::PRIVATE_TEXT));
+                assert!(!text.contains(&hex::encode(peer::KEY)));
+                let snapshot = fixture
+                    .authority
+                    .hdfs_kdc_budget(
+                        "alice",
+                        "revision.alice",
+                        HdfsAcquisitionKind::ForegroundDirect,
+                    )
+                    .unwrap();
+                assert_eq!(
+                    snapshot.auth_paused,
+                    class == HdfsFailureClass::Authentication
+                );
+                assert_eq!(
+                    snapshot.automatic_paused,
+                    class == HdfsFailureClass::EnvironmentPolicy
+                );
+                operation.drain().await;
+                drop(operation);
+                assert_retired(&account);
             }
-        }
-        let mut fixture = Fixture::new();
-        let mut operation = fixture.operation("alice");
-        let account = operation.account();
-        let cancel = operation.cancel_handle();
-        let mut io = peer::Peer::new("alice");
-        io.case = peer::Case::Error(24);
-        let adapter = CancelAfterReply {
-            io: &io,
-            cancel: &cancel,
-        };
-        assert!(matches!(
-            operation.run_with(&adapter, &TestNameNode::default()).await,
-            Err(HdfsAccessFailure::Canceled)
-        ));
-        assert!(
-            fixture
-                .authority
-                .hdfs_kdc_budget(
-                    "alice",
-                    "revision.alice",
-                    HdfsAcquisitionKind::ForegroundDirect
-                )
-                .unwrap()
-                .auth_paused
-        );
-        operation.drain().await;
-        drop(operation);
-        drop(cancel);
-        assert_retired(&account);
-    }
-    // Locked or mismatched vault material reaches neither KDC nor NameNode.
-    for locked in [true, false] {
-        let mut fixture = Fixture::new();
-        fixture.vault.locked.store(locked, Ordering::Release);
-        fixture.vault.wrong_client.store(!locked, Ordering::Release);
-        let mut operation = fixture.operation("alice");
-        let account = operation.account();
-        let io = peer::Peer::new("alice");
-        let nn = TestNameNode::default();
-        assert!(matches!(
-            operation.run_with(&io, &nn).await,
-            Err(HdfsAccessFailure::Credential(_))
-        ));
-        assert_eq!(io.calls.load(Ordering::SeqCst), 0);
-        assert_eq!(
-            fixture
-                .authority
-                .hdfs_kdc_budget(
-                    "alice",
-                    "revision.alice",
-                    HdfsAcquisitionKind::ConnectionCheck
-                )
-                .unwrap()
-                .used,
-            0
-        );
-        operation.drain().await;
-        drop(operation);
-        assert_retired(&account);
-    }
-    // Cancellation at vault, AS, TGS and NN waits drops actual futures, then
-    // awaits the one original late vault supply before issuing a drain report.
-    for stage in 0..4 {
-        let mut fixture = Fixture::new();
-        fixture.vault.hold.store(stage == 0, Ordering::Release);
-        let mut operation = fixture.operation("alice");
-        let account = operation.account();
-        let cancel = operation.cancel_handle();
-        let mut io = peer::Peer::new("alice");
-        io.hold_at = if stage == 1 || stage == 2 { stage } else { 0 };
-        let nn = TestNameNode {
-            hold: stage == 3,
-            ..TestNameNode::default()
-        };
-        let mut running = Box::pin(operation.run_with(&io, &nn));
-        assert!(poll(running.as_mut()).is_pending());
-        cancel.cancel();
-        assert!(matches!(running.await, Err(HdfsAccessFailure::Canceled)));
-        let mut draining = Box::pin(operation.drain());
-        if stage == 0 {
-            assert!(poll(draining.as_mut()).is_pending());
-            fixture.vault.gate.release();
-        }
-        let report = draining.await;
-        assert!(report.vault_future_completed && report.vault_owner_retired);
-        if stage == 0 {
-            assert_eq!(fixture.vault.late.load(Ordering::SeqCst), 1);
-            assert_eq!(io.calls.load(Ordering::SeqCst), 0);
-        }
-        drop(cancel);
-        drop(operation);
-        assert_retired(&account);
-    }
-    // Revocation and a backwards or invalid wall clock stop a held acquisition;
-    // none can be laundered into a successful late Check.
-    for mode in 0..4 {
-        let mut fixture = Fixture::new();
-        let mut operation = fixture.operation("alice");
-        let account = operation.account();
-        let mut io = peer::Peer::new("alice");
-        io.hold_at = 1;
-        let nn = TestNameNode::default();
-        let mut running = Box::pin(operation.run_with(&io, &nn));
-        assert!(poll(running.as_mut()).is_pending());
-        match mode {
-            0 => {
-                fixture.authority.revoke_all("alice");
-            }
-            1 => {
-                *fixture.clock.lock().unwrap() = UNIX_EPOCH + Duration::from_secs(peer::NOW - 1);
-            }
-            2 => {
-                *fixture.clock.lock().unwrap() = UNIX_EPOCH - Duration::from_secs(1);
-            }
-            _ => {
-                *fixture.clock.lock().unwrap() = UNIX_EPOCH + Duration::from_secs(peer::NOW + 7200);
-            }
-        }
-        io.gate.release();
-        let failure = running.await.err().unwrap();
-        assert!(
-            matches!(
-                (mode, failure),
-                (0, HdfsAccessFailure::Revoked)
-                    | (1 | 2, HdfsAccessFailure::Clock)
-                    | (3, HdfsAccessFailure::NameNode(NnFailure::Expired))
-            ),
-            "{mode}: {failure:?}"
-        );
-        operation.drain().await;
-        drop(operation);
-        assert_retired(&account);
-    }
-    // An endpoint mismatch fails before publishing a protected NN observation.
-    {
-        let mut fixture = Fixture::new();
-        let mut operation = fixture.operation("alice");
-        let account = operation.account();
-        assert!(matches!(
-            operation
-                .run_with(
-                    &peer::Peer::new("alice"),
-                    &TestNameNode {
-                        wrong_endpoint: true,
-                        ..TestNameNode::default()
+            // Cancellation after a matched authentication refusal suppresses the
+            // result but cannot erase AuthPaused for that same original Binding.
+            {
+                use krb5::host::{ExchangeAllowance, HostIo, HostResult};
+                struct CancelAfterReply<'a> {
+                    io: &'a peer::Peer,
+                    cancel: &'a HdfsCancelHandle,
+                }
+                impl HostIo for CancelAfterReply<'_> {
+                    type Reply = Vec<u8>;
+                    fn checkpoint(&self) -> HostResult<CheckedTime> {
+                        self.io.checkpoint()
                     }
-                )
-                .await,
-            Err(HdfsAccessFailure::NameNode(NnFailure::InvalidBinding))
-        ));
-        operation.drain().await;
-        drop(operation);
-        assert_retired(&account);
-    }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    super::supervisor::test_support::exercise().await;
+                    async fn exchange(
+                        &self,
+                        request: &[u8],
+                        allowance: ExchangeAllowance,
+                    ) -> HostResult<Vec<u8>> {
+                        let reply = self.io.exchange(request, allowance).await?;
+                        self.cancel.cancel();
+                        Ok(reply)
+                    }
+                }
+                let mut fixture = Fixture::new();
+                let mut operation = fixture.operation("alice");
+                let account = operation.account();
+                let cancel = operation.cancel_handle();
+                let mut io = peer::Peer::new("alice");
+                io.case = peer::Case::Error(24);
+                let adapter = CancelAfterReply {
+                    io: &io,
+                    cancel: &cancel,
+                };
+                assert!(matches!(
+                    operation.run_with(&adapter, &TestNameNode::default()).await,
+                    Err(HdfsAccessFailure::Canceled)
+                ));
+                assert!(
+                    fixture
+                        .authority
+                        .hdfs_kdc_budget(
+                            "alice",
+                            "revision.alice",
+                            HdfsAcquisitionKind::ForegroundDirect
+                        )
+                        .unwrap()
+                        .auth_paused
+                );
+                operation.drain().await;
+                drop(operation);
+                drop(cancel);
+                assert_retired(&account);
+            }
+            // Locked or mismatched vault material reaches neither KDC nor NameNode.
+            for locked in [true, false] {
+                let mut fixture = Fixture::new();
+                fixture.vault.locked.store(locked, Ordering::Release);
+                fixture.vault.wrong_client.store(!locked, Ordering::Release);
+                let mut operation = fixture.operation("alice");
+                let account = operation.account();
+                let io = peer::Peer::new("alice");
+                let nn = TestNameNode::default();
+                assert!(matches!(
+                    operation.run_with(&io, &nn).await,
+                    Err(HdfsAccessFailure::Credential(_))
+                ));
+                assert_eq!(io.calls.load(Ordering::SeqCst), 0);
+                assert_eq!(
+                    fixture
+                        .authority
+                        .hdfs_kdc_budget(
+                            "alice",
+                            "revision.alice",
+                            HdfsAcquisitionKind::ConnectionCheck
+                        )
+                        .unwrap()
+                        .used,
+                    0
+                );
+                operation.drain().await;
+                drop(operation);
+                assert_retired(&account);
+            }
+            // Cancellation at vault, AS, TGS and NN waits drops actual futures, then
+            // awaits the one original late vault supply before issuing a drain report.
+            for stage in 0..4 {
+                let mut fixture = Fixture::new();
+                fixture.vault.hold.store(stage == 0, Ordering::Release);
+                let mut operation = fixture.operation("alice");
+                let account = operation.account();
+                let cancel = operation.cancel_handle();
+                let mut io = peer::Peer::new("alice");
+                io.hold_at = if stage == 1 || stage == 2 { stage } else { 0 };
+                let nn = TestNameNode {
+                    hold: stage == 3,
+                    ..TestNameNode::default()
+                };
+                let mut running = Box::pin(operation.run_with(&io, &nn));
+                assert!(poll(running.as_mut()).is_pending());
+                cancel.cancel();
+                assert!(matches!(running.await, Err(HdfsAccessFailure::Canceled)));
+                let mut draining = Box::pin(operation.drain());
+                if stage == 0 {
+                    assert!(poll(draining.as_mut()).is_pending());
+                    fixture.vault.gate.release();
+                }
+                let report = draining.await;
+                assert!(report.vault_future_completed && report.vault_owner_retired);
+                if stage == 0 {
+                    assert_eq!(fixture.vault.late.load(Ordering::SeqCst), 1);
+                    assert_eq!(io.calls.load(Ordering::SeqCst), 0);
+                }
+                drop(cancel);
+                drop(operation);
+                assert_retired(&account);
+            }
+            // Revocation and a backwards or invalid wall clock stop a held acquisition;
+            // none can be laundered into a successful late Check.
+            for mode in 0..4 {
+                let mut fixture = Fixture::new();
+                let mut operation = fixture.operation("alice");
+                let account = operation.account();
+                let mut io = peer::Peer::new("alice");
+                io.hold_at = 1;
+                let nn = TestNameNode::default();
+                let mut running = Box::pin(operation.run_with(&io, &nn));
+                assert!(poll(running.as_mut()).is_pending());
+                match mode {
+                    0 => {
+                        fixture.authority.revoke_all("alice");
+                    }
+                    1 => {
+                        *fixture.clock.lock().unwrap() =
+                            UNIX_EPOCH + Duration::from_secs(peer::NOW - 1);
+                    }
+                    2 => {
+                        *fixture.clock.lock().unwrap() = UNIX_EPOCH - Duration::from_secs(1);
+                    }
+                    _ => {
+                        *fixture.clock.lock().unwrap() =
+                            UNIX_EPOCH + Duration::from_secs(peer::NOW + 7200);
+                    }
+                }
+                io.gate.release();
+                let failure = running.await.err().unwrap();
+                assert!(
+                    matches!(
+                        (mode, failure),
+                        (0, HdfsAccessFailure::Revoked)
+                            | (1 | 2, HdfsAccessFailure::Clock)
+                            | (3, HdfsAccessFailure::NameNode(NnFailure::Expired))
+                    ),
+                    "{mode}: {failure:?}"
+                );
+                operation.drain().await;
+                drop(operation);
+                assert_retired(&account);
+            }
+            // An endpoint mismatch fails before publishing a protected NN observation.
+            {
+                let mut fixture = Fixture::new();
+                let mut operation = fixture.operation("alice");
+                let account = operation.account();
+                assert!(matches!(
+                    operation
+                        .run_with(
+                            &peer::Peer::new("alice"),
+                            &TestNameNode {
+                                wrong_endpoint: true,
+                                ..TestNameNode::default()
+                            }
+                        )
+                        .await,
+                    Err(HdfsAccessFailure::NameNode(NnFailure::InvalidBinding))
+                ));
+                operation.drain().await;
+                drop(operation);
+                assert_retired(&account);
+            }
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            super::supervisor::test_support::exercise(&host_runtime).await;
+        })
+        .unwrap();
 }
 
 pub(super) struct Backend {

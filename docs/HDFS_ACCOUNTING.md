@@ -149,21 +149,47 @@ only the crate-private actual resource destruction path may acknowledge release.
 The native driver conservatively retains its TaskCell obligation for process
 life even after actual join; a ready JoinHandle does not prove last runtime-waker
 backing release. **Residual risk (ADR-0245 D-H2, HD-1):** the Host-only
-`DriverTaskQualification::selected` now uses the build-pinned Tokio 1.53.1 and
-Rust 1.98.1 plus the selected future/boxed-Cell Layout probes. Operation tests
-cover success, refusal, cancellation, panic, full queues and capacity; their
-original owners and payments must retire before returning to baseline. The
-process task debit and the fixed native Binding-budget table stay paid until
+`DriverTaskQualification::selected(&HdfsHostRuntime)` binds the exact workspace
+Tokio pin, the toolchain-file pin and measured future/boxed-Cell Layouts to the
+actual runtime ID. Host compilation refuses `tokio_unstable` and
+`tokio_taskdump`; stable Tokio cfg and no runtime hooks remain selected cohort
+requirements. The closed Host runtime constructor installs no hooks and cannot
+accept an external Builder; source tests guard that construction, and a Handle
+from another runtime is refused. These checks cannot audit a separately
+instrumented dependency artifact. The Rust pin binds `rust-toolchain.toml`, not
+the executing rustc: `cargo +...` or `RUSTUP_TOOLCHAIN` overrides still require
+cohort verification. The lock is checked by a runtime unit test, not embedded or
+scanned during const evaluation. Tests cover success, refusal, cancellation,
+panic, queues and capacity; confirmed owners and payments return to baseline.
+The process task debit and fixed native Binding-budget table stay paid until
 process exit. Tokio scheduler queues, timers, I/O-driver registration and
 allocator overhead are not paid item by item: the unchanged 256 MiB aggregate
-is an accounting bound, not an RSS or complete native-memory bound. The
-provider's fixed AS-processing diagnostic includes wrong-key decryption and
-some post-decryption nonce/lifetime refusals; the Host conservatively applies
-AuthPaused to this ambiguous class and does not diagnose a proven bad saved
-key. A panicked vault adapter with unconfirmed native retirement retains its
-original owner/payment and produces no successful cleanup receipt. This finite
-Host qualification grants no Reader partition, DNS, application entry or native
-acceptance; the earlier [source record](research/hdfs-host-owned-acquisition-verification-20261029.md)
+is an accounting bound, not an RSS or complete native-memory bound.
+
+The provider's fixed AS-processing diagnostic includes wrong-key decryption
+and some post-decryption nonce/lifetime refusals; the Host conservatively uses
+AuthPaused without claiming a proven bad saved key. Identity-matched
+KRB-ERROR codes 24/6/18/23 also pause when unrelated metadata is noncanonical;
+foreign realm/client/service replies do not. **D8: 已按 owner 授权委托采纳
+（2026-10-31），WP-P 测量可修正。** Until a Binding has a recorded success within
+the rolling window, it has at most one in-flight acquisition. Another attempt
+is RateLimited with a retry time; cancellation releases that in-flight hold
+without refunding its window debit. AuthPaused and window counters are
+process-local and clear on restart. This is accepted because D3 restoration or
+import leaves Roots unactivated and never acquires automatically; a restart
+can enable another explicit user attempt, so repeated manual attempts across
+restarts are not covered by a persistent lockout budget.
+
+A panicked vault adapter with unconfirmed hold retirement stays in the
+supervisor's paid quarantine, using its existing 32-slot capacity. Hold
+retirement wakes the driver; it then drops the original operation and releases
+its lease. No panic failure is published as successful cleanup. Only capacity
+overflow uses the original permanent-retention fallback; if overflow occurs,
+**credential cleanup is delayed until process exit**. Losing the supervisor
+before stop/join also retains its unresolved bounded owners under the existing
+lost-driver policy. Host qualification grants no Reader partition, DNS,
+application entry or native acceptance; the earlier
+[source record](research/hdfs-host-owned-acquisition-verification-20261029.md)
 remains historical.
 
 ## Frozen ceilings and retirement

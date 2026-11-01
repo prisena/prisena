@@ -487,6 +487,9 @@ impl HdfsCheckOperation {
                 Ok(result) => result,
                 Err(error) => {
                     self.vault_future_panicked = true;
+                    // Never poll an unwound adapter future again. Its hold may
+                    // retire here or remain with the original native producer.
+                    drop(self.pending_vault.take());
                     return Err(error);
                 }
             },
@@ -595,6 +598,12 @@ impl HdfsCheckOperation {
             _payment: payment,
         })
     }
+    fn poll_vault_retired(&self, context: &std::task::Context<'_>) -> std::task::Poll<()> {
+        match &self.vault_retired {
+            Some(watch) => watch.poll_retired(context),
+            None => std::task::Poll::Ready(()),
+        }
+    }
     /// Stop admission, wake actual numeric IO, and complete the original vault
     /// adapter future if one remains. This must be driven by the real supervisor,
     /// not a timer used to claim producer/account zero.
@@ -619,6 +628,7 @@ impl HdfsCheckOperation {
                     // The adapter future cannot be polled after unwinding. Its
                     // original hold still decides whether native work retired.
                     self.vault_future_panicked = true;
+                    drop(self.pending_vault.take());
                     self.vault_future_completed = self
                         .vault_retired
                         .as_ref()

@@ -5,8 +5,10 @@ use super::*;
 use process::{DriverJoinOutcome, DriverTaskQualification, HdfsProcessDriver};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub(in crate::connection_registry::hdfs_access) async fn exercise() {
-    let qualification = DriverTaskQualification::selected().unwrap();
+pub(in crate::connection_registry::hdfs_access) async fn exercise(
+    host_runtime: &process::HdfsHostRuntime,
+) {
+    let qualification = DriverTaskQualification::selected(host_runtime).unwrap();
     let measured = process::selected_driver_future_requested_layout();
     assert!(measured.0 > 0 && measured.1.is_power_of_two());
     let (submitter, driver) =
@@ -200,35 +202,206 @@ pub(in crate::connection_registry::hdfs_access) async fn exercise() {
 
 /// Global exact-baseline proof runs alone because unrelated tests share the one
 /// production HdfsAggregate and may intentionally retain their own payments.
-#[tokio::test]
+/// TEST_LOCK serializes only these Host fixtures, not other ledger modules; an
+/// exact process-wide baseline is therefore not deterministic in the default suite.
+#[test]
 #[ignore = "run alone: cargo test -p prisena-core --locked --lib hdfs_process_aggregate_baseline -- --ignored --test-threads=1"]
-async fn hdfs_process_aggregate_baseline() {
-    let fixture = Fixture::new();
-    fixture
-        .authority
-        .hdfs_kdc_budget(
-            "alice",
-            "revision.alice",
-            super::super::HdfsAcquisitionKind::ConnectionCheck,
+fn hdfs_process_aggregate_baseline() {
+    let host_runtime = process::HdfsHostRuntime::new().unwrap();
+    host_runtime
+        .block_on(async {
+            let fixture = Fixture::new();
+            fixture
+                .authority
+                .hdfs_kdc_budget(
+                    "alice",
+                    "revision.alice",
+                    super::super::HdfsAcquisitionKind::ConnectionCheck,
+                )
+                .unwrap();
+            drop(fixture);
+            let qualification = DriverTaskQualification::selected(&host_runtime).unwrap();
+            // Synthetic aggregate pressure tests the original256MiB refusal without
+            // allocating that amount or changing any production quote or ceiling.
+            let aggregate = ledger::HdfsAggregate::global();
+            let available = 256 * 1024 * 1024 - aggregate.snapshot().live.bytes;
+            let mut pressure = aggregate
+                .reserve_persistent_owned(
+                    std::alloc::Layout::from_size_align(available, 1).unwrap(),
+                )
+                .unwrap();
+            assert!(
+                HdfsProcessDriver::start(&tokio::runtime::Handle::current(), &qualification)
+                    .is_err()
+            );
+            pressure.retired_after_owned_drop();
+            drop(pressure);
+            let before = ledger::HdfsAggregate::global().snapshot().live;
+            let bytes = process::selected_task_debit_bytes(&host_runtime);
+            exercise(&host_runtime).await;
+            exercise_vault_panic_quarantine().await;
+            exercise_owner_cancellation().await;
+            let mut expected = before;
+            expected.bytes += bytes;
+            expected.tasks += 1;
+            assert_eq!(ledger::HdfsAggregate::global().snapshot().live, expected);
+        })
+        .unwrap();
+}
+
+/// F6/F7: an outer vault future panics after moving its hold into a blocked
+/// producer. The failure is immediate; the original lease must retire later
+/// when that producer releases the hold, without any KDC call or retry.
+#[tokio::test]
+async fn refuses_vault_panic_output_and_releases_the_quarantined_lease_after_retirement() {
+    exercise_vault_panic_quarantine().await;
+}
+
+async fn exercise_vault_panic_quarantine() {
+    use super::super::tests::{Gate, TEST_LOCK};
+    use std::task::{Context, Wake, Waker};
+    let _serial = TEST_LOCK.lock().await;
+    let mut fixture = Fixture::new();
+    let gate = Arc::new(Gate::default());
+    let producer = Arc::new(std::sync::Mutex::new(None));
+    let worker_gate = Arc::clone(&gate);
+    let worker_join = Arc::clone(&producer);
+    fixture.authority.native_credential_store = Some(
+        crate::connection_registry::NativeCredentialStore::new(
+            |_, _| async { Ok(()) },
+            |_| async { Err(crate::connection_registry::NativeCredentialStoreError::Unavailable) },
+            |_| async { Ok(()) },
         )
-        .unwrap();
-    drop(fixture);
-    let qualification = DriverTaskQualification::selected().unwrap();
-    // Synthetic aggregate pressure tests the original256MiB refusal without
-    // allocating that amount or changing any production quote or ceiling.
-    let aggregate = ledger::HdfsAggregate::global();
-    let available = 256 * 1024 * 1024 - aggregate.snapshot().live.bytes;
-    let mut pressure = aggregate
-        .reserve_persistent_owned(std::alloc::Layout::from_size_align(available, 1).unwrap())
-        .unwrap();
-    assert!(HdfsProcessDriver::start(&tokio::runtime::Handle::current(), &qualification).is_err());
-    pressure.retired_after_owned_drop();
-    drop(pressure);
-    let before = ledger::HdfsAggregate::global().snapshot().live;
-    let bytes = process::selected_task_debit_bytes();
-    exercise().await;
-    let mut expected = before;
-    expected.bytes += bytes;
-    expected.tasks += 1;
-    assert_eq!(ledger::HdfsAggregate::global().snapshot().live, expected);
+        .with_hdfs_read(move |hold| {
+            let gate = Arc::clone(&worker_gate);
+            let join = Arc::clone(&worker_join);
+            async move {
+                *join.lock().unwrap() = Some(tokio::spawn(async move {
+                    gate.wait().await;
+                    drop(hold);
+                }));
+                fn fail_outer() -> Result<
+                    super::super::HdfsVaultReadResult,
+                    crate::connection_registry::NativeCredentialStoreError,
+                > {
+                    panic!("fictitious outer vault failure");
+                }
+                fail_outer()
+            }
+        }),
+    );
+    let operation = fixture.operation("alice");
+    let binding = operation.identity.credential_binding_id.clone();
+    let account = operation.account();
+    let workbenches = Arc::new(crate::ProcessWorkbenchRuntime::default());
+    let owner = Arc::new(workbenches.create_workbench("hdfs.quarantine").unwrap());
+    let (submitter, mut driver, controller) = HdfsCheckDriver::<AggregateDriverPayment>::prepare(
+        &AggregatePersistentDriverFunding::selected().unwrap(),
+    )
+    .unwrap();
+    let grant = PersistentDriverRunGrant { _private: () };
+    let mut run = Box::pin(driver.run(&grant));
+    let mut request = Box::pin(submitter.check(owner, operation));
+    assert!(poll(request.as_mut()).is_pending());
+    struct WakeCount(AtomicUsize);
+    impl Wake for WakeCount {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let wakes = Arc::new(WakeCount(AtomicUsize::new(0)));
+    let waker = Waker::from(Arc::clone(&wakes));
+    assert!(
+        run.as_mut()
+            .poll(&mut Context::from_waker(&waker))
+            .is_pending()
+    );
+    assert_eq!(request.await.err(), Some(HdfsAccessFailure::Authority));
+    assert!(fixture.authority.binding_has_active_lease(&binding));
+    let before = wakes.0.load(Ordering::SeqCst);
+    gate.release();
+    let join = producer.lock().unwrap().take().unwrap();
+    join.await.unwrap();
+    assert!(
+        run.as_mut()
+            .poll(&mut Context::from_waker(&waker))
+            .is_pending()
+    );
+    assert!(
+        !fixture.authority.binding_has_active_lease(&binding),
+        "retired quarantine must release the operation's original lease"
+    );
+    assert!(
+        wakes.0.load(Ordering::SeqCst) > before,
+        "retirement must wake the supervised driver"
+    );
+    assert_retired(&account);
+    submitter.stop();
+    assert!(matches!(poll(run.as_mut()), Poll::Ready(Ok(()))));
+    drop(run);
+    drop(submitter);
+    drop(driver);
+    drop(controller);
+}
+
+/// Closing the Workbench and dropping the requester must both cancel the owned
+/// operation, keep draining the original vault future and deliver no KDC bytes.
+#[tokio::test]
+async fn refuses_workbench_close_and_requester_drop_without_abandoning_vault_drain() {
+    exercise_owner_cancellation().await;
+}
+
+async fn exercise_owner_cancellation() {
+    use super::super::tests::TEST_LOCK;
+    let _serial = TEST_LOCK.lock().await;
+    for close_window in [true, false] {
+        let mut fixture = Fixture::new();
+        fixture.vault.hold.store(true, Ordering::Release);
+        let mut operation = fixture.operation("alice");
+        let binding = operation.identity.credential_binding_id.clone();
+        let account = operation.account();
+        let backend = Arc::new(Backend {
+            io: peer::Peer::new("alice"),
+            nn: TestNameNode::default(),
+        });
+        operation.backend = Some(Arc::clone(&backend));
+        let workbenches = Arc::new(crate::ProcessWorkbenchRuntime::default());
+        let owner = Arc::new(workbenches.create_workbench("hdfs.cancel").unwrap());
+        let (submitter, mut driver, controller) =
+            HdfsCheckDriver::<AggregateDriverPayment>::prepare(
+                &AggregatePersistentDriverFunding::selected().unwrap(),
+            )
+            .unwrap();
+        let grant = PersistentDriverRunGrant { _private: () };
+        let mut run = Box::pin(driver.run(&grant));
+        let mut request = Some(Box::pin(submitter.check(Arc::clone(&owner), operation)));
+        assert!(poll(request.as_mut().unwrap().as_mut()).is_pending());
+        assert!(poll(run.as_mut()).is_pending());
+        assert_eq!(fixture.vault.reads.load(Ordering::SeqCst), 1);
+        if close_window {
+            owner.fence();
+        } else {
+            drop(request.take());
+        }
+        assert!(poll(run.as_mut()).is_pending());
+        assert!(fixture.authority.binding_has_active_lease(&binding));
+        assert!(account.snapshot().live.tasks > 0);
+        assert_eq!(backend.io.calls.load(Ordering::SeqCst), 0);
+        fixture.vault.gate.release();
+        assert!(poll(run.as_mut()).is_pending());
+        if let Some(request) = request.take() {
+            assert_eq!(request.await.err(), Some(HdfsAccessFailure::Canceled));
+        }
+        drop(request);
+        assert_eq!(fixture.vault.late.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.io.calls.load(Ordering::SeqCst), 0);
+        assert!(!fixture.authority.binding_has_active_lease(&binding));
+        assert_retired(&account);
+        submitter.stop();
+        assert!(matches!(poll(run.as_mut()), Poll::Ready(Ok(()))));
+        drop(run);
+        drop(submitter);
+        drop(driver);
+        drop(controller);
+    }
 }

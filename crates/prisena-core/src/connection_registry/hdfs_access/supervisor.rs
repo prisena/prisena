@@ -285,6 +285,7 @@ struct Produced {
     result: Result<HdfsCheckResult, HdfsAccessFailure>,
     drain: HdfsDrainReport,
     control: ControlArc<AuthorityControl>,
+    quarantine: Option<HdfsCheckOperation>,
 }
 impl Pending {
     fn new(command: Command) -> Result<Self, HdfsAccessFailure> {
@@ -313,20 +314,20 @@ impl Pending {
             // This awaits the original actual native vault JoinHandle. It has no
             // cleanup timer, replacement producer or synthetic account-zero.
             let drain = operation.drain().await;
-            if drain.vault_owner_retired
+            let quarantine = if drain.vault_owner_retired
                 && (!drain.vault_read_requested || drain.vault_future_completed)
             {
                 drop(operation);
+                None
             } else {
-                // No join/retirement receipt: retain the original producer,
-                // handles and payments rather than detaching a replacement.
-                std::mem::forget(operation);
-            }
+                Some(operation)
+            };
             Produced {
                 owner,
                 result,
                 drain,
                 control,
+                quarantine,
             }
         };
         let bytes = std::mem::size_of_val(&future)
@@ -349,17 +350,32 @@ impl Pending {
             response.send(Err(HdfsAccessFailure::Authority));
         }
     }
-    fn poll(&mut self, context: &mut Context<'_>) -> Poll<()> {
+    fn poll(
+        &mut self,
+        context: &mut Context<'_>,
+        quarantine: &mut [Option<HdfsCheckOperation>; SLOTS],
+    ) -> Poll<()> {
         if self.response.as_ref().is_none_or(ResponseSender::is_closed) {
             self.cancellation.cancel();
         }
-        let produced = match self.future.as_mut() {
+        let mut produced = match self.future.as_mut() {
             Some(future) => match future.as_mut().poll(context) {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(produced) => produced,
             },
             None => return Poll::Ready(()),
         };
+        if let Some(operation) = produced.quarantine.take() {
+            if operation.poll_vault_retired(context).is_ready() {
+                drop(operation);
+            } else if let Some(slot) = quarantine.iter_mut().find(|slot| slot.is_none()) {
+                *slot = Some(operation);
+            } else {
+                // The existing fixed capacity is exhausted. Retain unresolved
+                // ownership/payment; credential cleanup then waits for process exit.
+                std::mem::forget(operation);
+            }
+        }
         // Actual run+vault drain completed. Release allocation before payment;
         // the final bounded result/control keep their independent original holds.
         drop(self.future.take());
@@ -390,6 +406,7 @@ impl Pending {
 #[must_use = "the real process must continuously drive and actually join this owner"]
 struct DriverState {
     active: [Option<Pending>; SLOTS],
+    quarantine: [Option<HdfsCheckOperation>; SLOTS],
 }
 pub struct HdfsCheckDriver<P: PersistentDriverLease> {
     state: Option<Box<DriverState>>,
@@ -430,6 +447,7 @@ impl<P: PersistentDriverLease> HdfsCheckDriver<P> {
             Self {
                 state: Some(Box::new(DriverState {
                     active: std::array::from_fn(|_| None),
+                    quarantine: std::array::from_fn(|_| None),
                 })),
                 mailbox,
                 _persistent: persistent.clone(),
@@ -462,11 +480,20 @@ impl<P: PersistentDriverLease> HdfsCheckDriver<P> {
                 if self._persistent.checkpoint().is_err() {
                     self.stop();
                 }
-                let active = &mut self.state.as_mut().expect("owned driver state").active;
+                let DriverState { active, quarantine } =
+                    self.state.as_mut().expect("owned driver state").as_mut();
+                for slot in quarantine.iter_mut() {
+                    if slot
+                        .as_ref()
+                        .is_some_and(|operation| operation.poll_vault_retired(context).is_ready())
+                    {
+                        drop(slot.take());
+                    }
+                }
                 for slot in active.iter_mut() {
                     if slot
                         .as_mut()
-                        .is_some_and(|pending| pending.poll(context).is_ready())
+                        .is_some_and(|pending| pending.poll(context, quarantine).is_ready())
                     {
                         drop(slot.take());
                     }
@@ -520,7 +547,10 @@ impl<P: PersistentDriverLease> HdfsCheckDriver<P> {
                     }
                     state.closed && state.len == 0
                 };
-                if closed_and_empty && active.iter().all(Option::is_none) {
+                if closed_and_empty
+                    && active.iter().all(Option::is_none)
+                    && quarantine.iter().all(Option::is_none)
+                {
                     Poll::Ready(true)
                 } else if added || changed.as_mut().poll(context).is_ready() {
                     Poll::Ready(false)
@@ -540,7 +570,9 @@ impl<P: PersistentDriverLease> Drop for HdfsCheckDriver<P> {
     fn drop(&mut self) {
         self.stop();
         if let Some(state) = &mut self.state {
-            if state.active.iter().any(Option::is_some) {
+            if state.active.iter().any(Option::is_some)
+                || state.quarantine.iter().any(Option::is_some)
+            {
                 self._persistent.abandon();
             }
             for slot in &mut state.active {
@@ -592,8 +624,19 @@ impl<P: PersistentDriverLease> Drop for HdfsCheckDriver<P> {
             }
         }
         self.mailbox.changed.notify_waiters();
-        // Free selected driver Box backing before the final payment alias.
-        drop(self.state.take());
+        // A lost supervisor cannot discard unretired quarantine owners. This
+        // is the pre-existing lost-driver retention policy, never a join receipt.
+        if self
+            .state
+            .as_ref()
+            .is_some_and(|state| state.quarantine.iter().any(Option::is_some))
+        {
+            if let Some(state) = self.state.take() {
+                std::mem::forget(state);
+            }
+        } else {
+            drop(self.state.take());
+        }
     }
 }
 

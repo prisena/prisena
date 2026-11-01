@@ -30,10 +30,11 @@ fn hdfs_failure_classes_are_fixed_and_do_not_include_peer_diagnostics() {
     }
 }
 
-// ADR-0245 D-H5/D-H9: malformed error metadata must not pause a Binding.
+// ADR-0245 D-H5/D-H9: identity-matched auth refusals pause conservatively;
+// foreign or unidentifiable messages still cannot influence that Binding.
 // Both the request identity and the error are fictitious in-process messages.
 #[test]
-fn refuses_auth_pause_classification_for_unadmitted_error_shapes() {
+fn refuses_to_retry_identity_matched_auth_failures_with_noncanonical_metadata() {
     use super::super::tests::peer::{error_reply, field, int, seq, tlv};
     fn name(parts: &[&str]) -> Vec<u8> {
         seq(&[
@@ -108,7 +109,20 @@ fn refuses_auth_pause_classification_for_unadmitted_error_shapes() {
             seq(&[seq(&[field(1, int(2)), field(2, tlv(4, &[1]))])]),
         ),
     ] {
-        assert_eq!(matched_error(&request, &bytes, "alice@PRISENA.TEST"), None);
+        assert_eq!(
+            matched_error(&request, &bytes, "alice@PRISENA.TEST"),
+            Some(HdfsKdcFailure::Preauthentication)
+        );
+    }
+    for identity in ["client", "realm", "service"] {
+        assert_eq!(
+            matched_error(
+                &request,
+                &error_reply("alice", 24, false, Some(identity), false),
+                "alice@PRISENA.TEST"
+            ),
+            None
+        );
     }
     assert_eq!(
         matched_error(

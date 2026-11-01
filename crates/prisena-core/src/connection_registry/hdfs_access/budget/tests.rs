@@ -3,18 +3,23 @@ use super::*;
 const CHECK: HdfsAcquisitionKind = HdfsAcquisitionKind::ConnectionCheck;
 const DIRECT: HdfsAcquisitionKind = HdfsAcquisitionKind::ForegroundDirect;
 const AUTO: HdfsAcquisitionKind = HdfsAcquisitionKind::AutomaticVisible;
+fn completed(state: &mut State, kind: HdfsAcquisitionKind, now: Instant) -> u64 {
+    let ordinal = state.debit(kind, now).unwrap();
+    state.settle(ordinal, kind, None, now);
+    ordinal
+}
 #[test]
 fn refuses_acquisitions_after_the_shared_window_and_preserves_foreground_reserve() {
     let now = Instant::now();
     let mut state = State::new(now);
     for _ in 0..11 {
-        state.debit(DIRECT, now).unwrap();
+        completed(&mut state, DIRECT, now);
     }
     assert_eq!(
         state.query(AUTO, now).refusal,
         Some(HdfsKdcRefusal::RateLimited)
     );
-    state.debit(CHECK, now).unwrap();
+    completed(&mut state, CHECK, now);
     assert_eq!(
         state.query(DIRECT, now).refusal,
         Some(HdfsKdcRefusal::RateLimited)
@@ -96,11 +101,9 @@ fn refuses_automatic_policy_retries_and_applies_bounded_network_backoff() {
 fn refuses_bursts_across_window_boundaries_and_preserves_concurrent_auth_failures() {
     let now = Instant::now();
     let mut state = State::new(now);
-    state.debit(DIRECT, now).unwrap();
+    completed(&mut state, DIRECT, now);
     for _ in 0..11 {
-        state
-            .debit(DIRECT, now + WINDOW - Duration::from_secs(1))
-            .unwrap();
+        completed(&mut state, DIRECT, now + WINDOW - Duration::from_secs(1));
     }
     assert_eq!(state.query(DIRECT, now + WINDOW).used, 11);
     state.debit(DIRECT, now + WINDOW).unwrap();
@@ -110,6 +113,7 @@ fn refuses_bursts_across_window_boundaries_and_preserves_concurrent_auth_failure
     );
     let now = now + WINDOW * 2;
     let mut state = State::new(now);
+    completed(&mut state, DIRECT, now);
     let old = state.debit(DIRECT, now).unwrap();
     let newer = state.debit(DIRECT, now).unwrap();
     state.settle(newer, DIRECT, Some(HdfsFailureClass::Network), now);
@@ -125,12 +129,38 @@ fn refuses_automatic_work_until_both_rate_constraints_have_headroom() {
     let now = Instant::now();
     let mut state = State::new(now);
     for _ in 0..10 {
-        state.debit(DIRECT, now).unwrap();
+        completed(&mut state, DIRECT, now);
     }
     state.debit(AUTO, now + Duration::from_secs(10)).unwrap();
-    state.debit(DIRECT, now + Duration::from_secs(20)).unwrap();
+    completed(&mut state, DIRECT, now + Duration::from_secs(20));
     let snapshot = state.query(AUTO, now + Duration::from_secs(20));
     assert_eq!(snapshot.refusal, Some(HdfsKdcRefusal::RateLimited));
     assert_eq!(snapshot.retry_at, Some(now + Duration::from_secs(70)));
     assert_eq!(state.query(AUTO, snapshot.retry_at.unwrap()).refusal, None);
+}
+
+#[test]
+fn refuses_a_new_unproven_burst_after_success_leaves_the_rolling_window() {
+    let now = Instant::now();
+    let mut state = State::new(now);
+    let first = state.debit(DIRECT, now).unwrap();
+    assert_eq!(
+        state.query(DIRECT, now).refusal,
+        Some(HdfsKdcRefusal::RateLimited)
+    );
+    assert!(state.query(DIRECT, now).retry_at.is_some());
+    state.settle(first, DIRECT, None, now);
+    let second = state.debit(DIRECT, now).unwrap();
+    let third = state.debit(DIRECT, now).unwrap();
+    state.release_flight(second);
+    state.release_flight(third);
+    let later = now + WINDOW;
+    let next = state.debit(DIRECT, later).unwrap();
+    assert_eq!(
+        state.query(DIRECT, later).refusal,
+        Some(HdfsKdcRefusal::RateLimited)
+    );
+    state.release_flight(next);
+    assert_eq!(state.query(DIRECT, later).refusal, None);
+    assert_eq!(state.query(DIRECT, later).used, 1);
 }

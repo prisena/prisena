@@ -1,28 +1,62 @@
 //! Exact original Binding ownership moved into the actual platform vault reader.
 use super::{AuthorityControl, ControlArc, HdfsAccessFailure, control_arc_layout, ledger};
 use crate::connection_registry::{NativeCredentialPayload, NativeCredentialStoreError};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, Waker};
 
 /// One explicit original payment follows the retirement flag through every
 /// private strong alias. Hold retirement does not refund a retained watch.
 struct RetirementState {
     retired: AtomicBool,
+    waiter: Mutex<Option<Waker>>,
     _payment: ledger::Permit,
 }
 #[derive(Clone)]
 pub(super) struct RetirementWatch(ControlArc<RetirementState>);
 impl RetirementWatch {
     fn new(account: &ledger::OperationAccount) -> Result<Self, HdfsAccessFailure> {
+        let mutex_backing = if cfg!(target_vendor = "apple") {
+            64 + 8 - 1
+        } else {
+            0
+        };
         let payment = account
-            .reserve_kerberos_owned(control_arc_layout::<RetirementState>()?)
+            .reserve_kerberos_owned(control_arc_layout::<RetirementState>()? + mutex_backing)
             .map_err(|_| HdfsAccessFailure::Funding)?;
+        let waiter = Mutex::new(None);
+        // Warm the paid native mutex before publishing any strong alias.
+        match waiter.lock() {
+            Ok(guard) => drop(guard),
+            Err(poison) => drop(poison.into_inner()),
+        }
         Ok(Self(ControlArc::new(RetirementState {
             retired: AtomicBool::new(false),
+            waiter,
             _payment: payment,
         })))
     }
     pub(super) fn retired(&self) -> bool {
         self.0.retired.load(Ordering::Acquire)
+    }
+    pub(super) fn poll_retired(&self, context: &Context<'_>) -> Poll<()> {
+        // Register under the same mutex used by retirement, then recheck the
+        // atomic. Retirement before/after registration cannot lose its wake.
+        let mut waiter = self
+            .0
+            .waiter
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if self.retired() {
+            return Poll::Ready(());
+        }
+        if waiter
+            .as_ref()
+            .is_none_or(|waker| !waker.will_wake(context.waker()))
+        {
+            *waiter = Some(context.waker().clone());
+        }
+        Poll::Pending
     }
 }
 
@@ -92,6 +126,16 @@ impl Drop for HdfsVaultReadHold {
             .active_leases
             .fetch_sub(1, Ordering::AcqRel);
         self.retired.0.retired.store(true, Ordering::Release);
+        let wake = self
+            .retired
+            .0
+            .waiter
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take();
+        if let Some(wake) = wake {
+            wake.wake();
+        }
     }
 }
 /// Payload precedes its hold in Drop order. No extraction that loses the original

@@ -10,6 +10,10 @@ use super::pins::{CONNECTIONS, ID_BYTES};
 const WINDOW: Duration = Duration::from_secs(60);
 const FOREGROUND: u8 = 12;
 const AUTOMATIC: u8 = 1;
+// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+// Until a success is recorded in this rolling window, serialize acquisitions
+// for the Binding so an initial parallel burst cannot multiply failed preauth.
+const UNPROVEN_IN_FLIGHT: usize = 1;
 const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,6 +84,8 @@ struct State {
     network_failures: u32,
     next: u64,
     last_success: u64,
+    last_success_at: Option<Instant>,
+    flights: [Option<u64>; FOREGROUND as usize],
     last_network: u64,
     auth_pause_at: u64,
     policy_pause_at: u64,
@@ -98,6 +104,8 @@ impl State {
             network_failures: 0,
             next: 0,
             last_success: 0,
+            last_success_at: None,
+            flights: [None; FOREGROUND as usize],
             last_network: 0,
             auth_pause_at: 0,
             policy_pause_at: 0,
@@ -141,6 +149,15 @@ impl State {
                     refusal = Some(HdfsKdcRefusal::Backoff);
                     retry_at = Some(retry);
                 }
+            }
+            if refusal.is_none()
+                && !self
+                    .last_success_at
+                    .is_some_and(|success| now.duration_since(success) < WINDOW)
+                && self.flights.iter().flatten().count() >= UNPROVEN_IN_FLIGHT
+            {
+                refusal = Some(HdfsKdcRefusal::RateLimited);
+                retry_at = now.checked_add(WINDOW);
             }
             if refusal.is_none()
                 && (self.used >= FOREGROUND
@@ -199,6 +216,12 @@ impl State {
             .find(|slot| slot.is_none())
             .ok_or(HdfsAccessFailure::Funding)?;
         *slot = Some((now, kind.automatic()));
+        let flight = self
+            .flights
+            .iter_mut()
+            .find(|flight| flight.is_none())
+            .ok_or(HdfsAccessFailure::Funding)?;
+        *flight = Some(self.next);
         self.used += 1;
         if kind.automatic() {
             self.automatic_used += 1;
@@ -208,6 +231,15 @@ impl State {
         }
         Ok(self.next)
     }
+    fn release_flight(&mut self, ordinal: u64) {
+        if let Some(flight) = self
+            .flights
+            .iter_mut()
+            .find(|flight| **flight == Some(ordinal))
+        {
+            *flight = None;
+        }
+    }
     fn settle(
         &mut self,
         ordinal: u64,
@@ -215,6 +247,7 @@ impl State {
         class: Option<HdfsFailureClass>,
         now: Instant,
     ) {
+        self.release_flight(ordinal);
         // Cancellation/lock/revocation never resets a pause or erases a newer
         // result. In-flight work admitted before a successful Check cannot undo it.
         if now < self.last_now {
@@ -223,6 +256,7 @@ impl State {
         match class {
             None => {
                 self.last_success = self.last_success.max(ordinal);
+                self.last_success_at = Some(now);
                 if ordinal >= self.auth_pause_at {
                     self.auth_paused = false;
                 }
@@ -372,17 +406,25 @@ impl ConnectionAuthority {
     }
     /// Burn one acquisition immediately before starting KDC work. All Host
     /// callers share this singleton; dropping a debit never refunds attempts.
-    pub fn debit_hdfs_kdc_budget(
+    #[allow(
+        dead_code,
+        reason = "reserved crate-only admission seam for HD-5; no application entry is connected"
+    )]
+    pub(crate) fn debit_hdfs_kdc_budget(
         &self,
         id: &str,
         revision: &str,
         kind: HdfsAcquisitionKind,
     ) -> Result<HdfsKdcDebit> {
+        if kind == HdfsAcquisitionKind::ConnectionCheck {
+            return Err(HdfsAccessFailure::Authority);
+        }
         with_current(self, id, revision, |state, key, now| {
             Ok(HdfsKdcDebit {
                 key,
                 ordinal: state.debit(kind, now)?,
                 kind,
+                finished: false,
             })
         })
     }
@@ -392,10 +434,11 @@ pub struct HdfsKdcDebit {
     key: BindingKey,
     ordinal: u64,
     kind: HdfsAcquisitionKind,
+    finished: bool,
 }
 impl HdfsKdcDebit {
     /// Native-only outcome, never a credential cache or renderer authority.
-    pub fn record(self, class: Option<HdfsFailureClass>) -> Result<()> {
+    pub(super) fn record(mut self, class: Option<HdfsFailureClass>) -> Result<()> {
         let mut guard = table()?;
         if let Some(entry) = guard.as_mut().and_then(|table| {
             table
@@ -408,7 +451,26 @@ impl HdfsKdcDebit {
                 .state
                 .settle(self.ordinal, self.kind, class, Instant::now());
         }
+        self.finished = true;
         Ok(())
+    }
+}
+impl Drop for HdfsKdcDebit {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        if let Ok(mut guard) = table()
+            && let Some(entry) = guard.as_mut().and_then(|table| {
+                table
+                    .entries
+                    .iter_mut()
+                    .flatten()
+                    .find(|entry| entry.key == self.key)
+            })
+        {
+            entry.state.release_flight(self.ordinal);
+        }
     }
 }
 pub(super) fn debit(binding: &str, kind: HdfsAcquisitionKind) -> Result<HdfsKdcDebit> {
@@ -428,6 +490,7 @@ pub(super) fn debit(binding: &str, kind: HdfsAcquisitionKind) -> Result<HdfsKdcD
         key,
         ordinal: state.state.debit(kind, Instant::now())?,
         kind,
+        finished: false,
     })
 }
 

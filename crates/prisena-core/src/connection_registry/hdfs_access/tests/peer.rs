@@ -103,6 +103,7 @@ fn member(mut bytes: &[u8], index: u8) -> &[u8] {
 pub(in crate::connection_registry::hdfs_access) enum Case {
     Normal,
     Error(u32),
+    NoncanonicalError(u32, Option<&'static str>),
     EmptyEnctypes,
     ForeignError(&'static str),
     Client,
@@ -235,6 +236,8 @@ pub(in crate::connection_registry::hdfs_access) struct Peer {
     client: String,
     pub calls: AtomicUsize,
     pub hold_at: usize,
+    pub preauth: bool,
+    pub timestamp_requests: AtomicUsize,
     pub gate: Gate,
     pub case: Case,
     pub case_at: usize,
@@ -245,6 +248,8 @@ impl Peer {
             client: client.into(),
             calls: AtomicUsize::new(0),
             hold_at: 0,
+            preauth: false,
+            timestamp_requests: AtomicUsize::new(0),
             gate: Gate::default(),
             case: Case::Normal,
             case_at: 1,
@@ -272,6 +277,35 @@ impl HostIo for Peer {
         if !tgs {
             assert_eq!(member(body, 1), name(&client));
         }
+        if self.preauth && !tgs {
+            if ordinal == 1 {
+                let reply = error_reply(&self.client, 25, false, None, false);
+                let outer = content(content(&reply, 0x7e), 0x30);
+                let methods = seq(&[seq(&[
+                    field(1, int(19)),
+                    field(2, tlv(4, &seq(&[seq(&[field(0, int(20))])]))),
+                ])]);
+                return Ok(tlv(
+                    0x7e,
+                    &tlv(0x30, &[outer, &field(12, tlv(4, &methods))].concat()),
+                ));
+            }
+            assert_eq!(ordinal, 2);
+            let mut methods = content(member(outer, 3), 0x30);
+            let mut timestamp = false;
+            while !methods.is_empty() {
+                let (tag, method, rest) = take(methods);
+                assert_eq!(tag, 0x30);
+                if member(method, 1) == int(2) {
+                    let encrypted = content(content(member(method, 2), 4), 0x30);
+                    assert_eq!(member(encrypted, 0), int(20));
+                    timestamp = true;
+                }
+                methods = rest;
+            }
+            assert!(timestamp, "second AS request must carry PA-ENC-TIMESTAMP");
+            self.timestamp_requests.fetch_add(1, Ordering::SeqCst);
+        }
         let nonce = content(member(body, 7), 2)
             .iter()
             .fold(0u32, |n, b| n * 256 + u32::from(*b));
@@ -285,6 +319,17 @@ impl HostIo for Peer {
         };
         Ok(match case {
             Case::Error(code) => error_reply(&self.client, code, false, None, tgs),
+            Case::NoncanonicalError(code, foreign) => {
+                let reply = error_reply(&self.client, code, false, foreign, tgs);
+                let mut members = content(content(&reply, 0x7e), 0x30);
+                let mut fields = Vec::new();
+                while !members.is_empty() {
+                    let (tag, value, rest) = take(members);
+                    fields.extend(tlv(tag, if tag == 0xa5 { &[2, 2, 0, 5] } else { value }));
+                    members = rest;
+                }
+                tlv(0x7e, &tlv(0x30, &fields))
+            }
             Case::ForeignError(identity) => {
                 error_reply(&self.client, 24, false, Some(identity), tgs)
             }

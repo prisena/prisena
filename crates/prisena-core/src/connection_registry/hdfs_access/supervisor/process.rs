@@ -20,6 +20,10 @@ use tokio::task::{Id, JoinError, JoinHandle};
 type Output = Result<(), HdfsAccessFailure>;
 type Driver = HdfsCheckDriver<AggregateDriverPayment>;
 type Submitter = HdfsCheckSubmitter<AggregateDriverPayment>;
+#[path = "runtime.rs"]
+mod host_runtime;
+pub use host_runtime::HdfsHostRuntime;
+
 type HookPointerShape = Option<Arc<dyn Fn(&()) + Send + Sync>>;
 
 /// ADR-0245 D-H2: build pins plus the selected runtime Layout probes. No caller
@@ -27,15 +31,13 @@ type HookPointerShape = Option<Arc<dyn Fn(&()) + Send + Sync>>;
 pub struct DriverTaskQualification {
     future: Layout,
     cell: Layout,
-    tokio_version: [u16; 3],
-    rust_version: [u16; 3],
+    runtime_id: tokio::runtime::Id,
 }
-use super::super::pins::{RUST_VERSION, TOKIO_VERSION};
 impl DriverTaskQualification {
     /// Finite Host-only qualification. Tokio scheduler/timer/I/O-driver and
     /// allocator overhead remain the documented D-H2 residual risk. The process
     /// task debit is never refunded merely because a JoinHandle becomes ready.
-    pub fn selected() -> Result<Self, HdfsAccessFailure> {
+    pub fn selected(runtime: &HdfsHostRuntime) -> Result<Self, HdfsAccessFailure> {
         let (size, align) = selected_driver_future_requested_layout();
         let future =
             Layout::from_size_align(size, align).map_err(|_| HdfsAccessFailure::Funding)?;
@@ -44,8 +46,7 @@ impl DriverTaskQualification {
         Ok(Self {
             future,
             cell,
-            tokio_version: TOKIO_VERSION,
-            rust_version: RUST_VERSION,
+            runtime_id: runtime.handle().id(),
         })
     }
 }
@@ -182,7 +183,7 @@ impl HdfsProcessDriver {
         let make = move || owned_driver_future((driver, controller_hold));
         let future = future_layout(&make);
         let cell = boxed_cell_layout()?;
-        require_qualification(qualification, future, cell)?;
+        require_qualification(qualification, runtime.id(), future, cell)?;
         let task_request = process_task_request(future, cell)?;
         let reservation = HdfsAggregate::global()
             .reserve_persistent_task(task_request)
@@ -367,11 +368,11 @@ where
 }
 fn require_qualification(
     qualification: &DriverTaskQualification,
+    runtime_id: tokio::runtime::Id,
     future: Layout,
     cell: Layout,
 ) -> Result<(), HdfsAccessFailure> {
-    if qualification.tokio_version != TOKIO_VERSION
-        || qualification.rust_version != RUST_VERSION
+    if qualification.runtime_id != runtime_id
         || qualification.future != future
         || qualification.cell != cell
     {
@@ -452,8 +453,8 @@ fn join_notify_backing() -> Result<usize, HdfsAccessFailure> {
 }
 
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
-pub(super) fn selected_task_debit_bytes() -> usize {
-    let qualification = DriverTaskQualification::selected().unwrap();
+pub(super) fn selected_task_debit_bytes(runtime: &HdfsHostRuntime) -> usize {
+    let qualification = DriverTaskQualification::selected(runtime).unwrap();
     process_task_request(qualification.future, qualification.cell)
         .unwrap()
         .size()
@@ -463,21 +464,49 @@ pub(super) fn selected_task_debit_bytes() -> usize {
 mod tests {
     use super::*;
     #[test]
-    fn refuses_a_qualification_with_changed_pins_or_future_layout() {
-        let mut qualification = DriverTaskQualification::selected().unwrap();
-        let future = qualification.future;
-        let cell = qualification.cell;
-        qualification.rust_version = [0; 3];
+    fn refuses_an_external_runtime_that_can_install_callbacks() {
+        let host = HdfsHostRuntime::new().unwrap();
+        let foreign = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .on_thread_park(|| {})
+            .build()
+            .unwrap();
+        let qualification = DriverTaskQualification::selected(&host).unwrap();
         assert_eq!(
-            require_qualification(&qualification, future, cell),
+            require_qualification(
+                &qualification,
+                foreign.handle().id(),
+                qualification.future,
+                qualification.cell
+            ),
             Err(HdfsAccessFailure::Funding)
         );
-        qualification.rust_version = RUST_VERSION;
-        qualification.future =
-            Layout::from_size_align(future.size() + future.align(), future.align()).unwrap();
         assert_eq!(
-            require_qualification(&qualification, future, cell),
-            Err(HdfsAccessFailure::Funding)
+            require_qualification(
+                &qualification,
+                host.handle().id(),
+                qualification.future,
+                qualification.cell
+            ),
+            Ok(())
         );
+    }
+    #[test]
+    fn hdfs_host_runtime_constructor_has_no_callback_installation_or_builder_escape() {
+        let source = include_str!("runtime.rs");
+        assert!(
+            !source.contains(".on_"),
+            "qualified constructor must not install Tokio callbacks"
+        );
+        assert!(
+            !source.contains("-> Builder"),
+            "callers must not receive a mutable builder"
+        );
+        let host = HdfsHostRuntime::new().unwrap();
+        host.block_on(async {
+            assert_eq!(tokio::spawn(async { 7 }).await.unwrap(), 7);
+            assert!(host.block_on(async {}).is_err());
+        })
+        .unwrap();
     }
 }
