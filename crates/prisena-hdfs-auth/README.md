@@ -18,6 +18,34 @@ validates the exact authorized service subset and reserves preparation ownership
 `begin` creates one acquisition owner; its async `run` returns checked service
 credentials, retaining the immutable nonsecret configuration binding.
 
+The caller wraps its original IO in `AcquisitionIo::new(io)` and passes that
+owner to `begin`. This allocation-free, transparent wrapper first matches the
+error's realm/service and any supplied client identity against the provider's
+preflighted AS request. Only a matching bounded DER `PREAUTH_FAILED` is refused
+as the existing fixed `Protocol` failure before the informational-PA
+compatibility retry. Foreign identities continue to provider preflight and
+retain `OuterReplyPreflight` / `Identity`. TGS replies remain entirely with the
+provider, which has no corresponding retry. Normal `PREAUTH_REQUIRED`
+negotiation continues unchanged. A wrapper-refused reply is dropped
+at the IO boundary (`ExternalIo` diagnostic checkpoint) and is absent from
+provider reply-byte progress; the Host's original actual IO accounting still
+includes it. Authentication, policy and environment errors remain **not further
+classified** here. The original IO/owner/payment retirement obligations survive.
+`Protocol` / `ExternalIo` remains a local refusal marker, not an AuthPaused
+classification; HD-1 must not infer a bound authentication failure from an
+unadmitted peer error.
+
+The earlier 10,473,545-byte requested-layout record and normal Linux auth/read
+cohorts predate `AcquisitionIo` and do **not** cover this wrapper, its changed
+exchange future or current source/caller cohort. Independent review forced
+native `HdfsCheckOperation::run` codegen at `761a4149` and observed the selected
+provider's 8 KiB run-layout gate pass. The dedicated Core codegen unit test now
+forces that native instantiation without polling it. Ordinary auth/NN tests and
+`cargo check` alone do not instantiate `AcquisitionIo<KdcIo>`; prior ordinary
+Core tests did not force it either. This one compile-time gate is not a complete
+Working/caller allocation proof or a normal/native runtime qualification. Those
+source-bound qualifications still require fresh evidence for this wrapper.
+
 ## Identity, current key and output
 
 The complete keytab is validated before selection: at most 45 KiB, 64 live entries

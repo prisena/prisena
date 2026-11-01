@@ -3,7 +3,7 @@
 
 use krb5::host::{HostFunding, HostIo};
 use prisena_hdfs_auth::{
-    AcquisitionLimits, AuthAcquisition, AuthResult, AuthServiceSet, PreparedAuth,
+    AcquisitionIo, AcquisitionLimits, AuthAcquisition, AuthResult, AuthServiceSet, PreparedAuth,
 };
 use prisena_hdfs_contract::{HdfsConnectionConfigV1, ServiceBinding};
 
@@ -18,7 +18,7 @@ pub fn prepare_compile_only<'config, 'key, F: HostFunding>(
 
 pub fn begin_compile_only<'owner, 'config, 'key, P, I: HostIo, F: HostFunding>(
     prepared: &'owner mut PreparedAuth<'config, 'key, P>,
-    io: &'owner I,
+    io: &'owner AcquisitionIo<I>,
     funding: &'owner F,
     limits: AcquisitionLimits,
 ) -> AuthResult<AuthAcquisition<'owner, 'config, I, F>> {

@@ -1,0 +1,293 @@
+//! T-N1 transport regressions with fictitious credentials and memory-only peers.
+//! No test opens a socket or runs a task. Connection funding always refuses, so
+//! even an unexpected connection attempt stops before TcpSocket construction.
+//! Permit counters cover these test owners, not native account/FD retirement.
+
+use super::*;
+use crate::mechanism::{Phase, tests as fixture};
+use crate::{ConnectionAllowance, TraversalEntryCeilings};
+use prisena_hdfs_contract::{
+    DataNodeMappingInput, EndpointInput, HdfsConnectionConfigV1, ServiceBindingInput,
+};
+use std::future::{Future, pending};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll, Waker};
+
+#[derive(Default)]
+struct TestFunding {
+    live: Arc<AtomicUsize>,
+    connections: AtomicUsize,
+}
+struct TestPermit(Arc<AtomicUsize>);
+impl Drop for TestPermit {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+impl Funding for TestFunding {
+    type Permit = TestPermit;
+    fn reserve_connection(&self, _: Claim, _: ConnectionAllowance) -> Result<TestPermit> {
+        self.connections.fetch_add(1, Ordering::SeqCst);
+        Err(Failure::Funding)
+    }
+    fn reserve(&self, _: Claim) -> Result<TestPermit> {
+        self.live.fetch_add(1, Ordering::SeqCst);
+        Ok(TestPermit(Arc::clone(&self.live)))
+    }
+    fn record(&self, _: Spending) {}
+}
+
+struct TestControl;
+impl Control for TestControl {
+    fn checkpoint(&self) -> Result<CheckedTime> {
+        Ok(CheckedTime::new(fixture::NOW, 0).unwrap())
+    }
+    fn changed(&self) -> impl Future<Output = ()> + Send {
+        pending()
+    }
+}
+
+fn config(client: &str, service: &str) -> HdfsConnectionConfigV1 {
+    HdfsConnectionConfigV1::new(
+        "PRISENA.TEST",
+        client,
+        &[EndpointInput {
+            host: "127.0.0.1",
+            port: 18088,
+        }],
+        ServiceBindingInput {
+            endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: 18020,
+            },
+            principal: service,
+        },
+        &[DataNodeMappingInput {
+            advertised: EndpointInput {
+                host: "127.0.0.1",
+                port: 19866,
+            },
+            connect: EndpointInput {
+                host: "127.0.0.1",
+                port: 19868,
+            },
+            principal: "dn/fixture.test@PRISENA.TEST",
+        }],
+    )
+    .unwrap()
+}
+
+fn limits() -> Limits {
+    Limits {
+        deadline: Instant::now() + Duration::from_secs(3600),
+        connection: ConnectionAllowance {
+            max_calls: 1,
+            max_stream_bytes: 1024,
+            max_admitted_logical_bytes: 1024,
+        },
+        traversal_entries: TraversalEntryCeilings {
+            max_inspected_entries: 1,
+            max_directory_entries: 1,
+        },
+    }
+}
+
+fn complete<F: Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    let Poll::Ready(result) = future
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()))
+    else {
+        panic!("memory-only transport case unexpectedly waited for IO");
+    };
+    result
+}
+
+fn client<'a>(
+    config: &'a HdfsConnectionConfigV1,
+    control: &'a TestControl,
+    funding: &'a TestFunding,
+    mechanism: Mechanism,
+) -> NnClient<'a, TestControl, TestFunding> {
+    let limits = limits();
+    NnClient {
+        stream: None,
+        mechanism,
+        pending: None,
+        binding: NameNodeBinding {
+            config,
+            numeric: "127.0.0.1:18020".parse().unwrap(),
+        },
+        scope: None,
+        control,
+        funding,
+        limits,
+        deadline: limits.deadline,
+        expires_at: fixture::END,
+        last_time: wall_tick(control.checkpoint().unwrap()).unwrap(),
+        client_id: [1; 16],
+        next_call: 0,
+        progress: Progress::default(),
+        failed: false,
+        busy: false,
+        directory_started: false,
+        _context_payment: funding
+            .reserve(Claim::bytes(ResourceKind::Context, CONTEXT_BYTES))
+            .unwrap(),
+        _connection_payment: funding
+            .reserve(Claim::bytes(ResourceKind::Connection, CONNECTION_BYTES))
+            .unwrap(),
+    }
+}
+
+/// ADR-0224 exact service/endpoint binding: mismatched client, service, address
+/// or port must refuse before connection funding and all socket construction.
+#[test]
+fn refuses_wrong_credentials_and_numeric_bindings_before_connect() {
+    let funding = TestFunding::default();
+    let control = TestControl;
+    let credential = fixture::credential();
+    for (client, service, numeric, expected) in [
+        (
+            "other@PRISENA.TEST",
+            "nn/fixture.test@PRISENA.TEST",
+            "127.0.0.1:18020",
+            Failure::WrongCredential,
+        ),
+        (
+            "reader@PRISENA.TEST",
+            "nn/other.test@PRISENA.TEST",
+            "127.0.0.1:18020",
+            Failure::WrongCredential,
+        ),
+        (
+            "reader@PRISENA.TEST",
+            "nn/fixture.test@PRISENA.TEST",
+            "127.0.0.1:18021",
+            Failure::InvalidBinding,
+        ),
+        (
+            "reader@PRISENA.TEST",
+            "nn/fixture.test@PRISENA.TEST",
+            "127.0.0.2:18020",
+            Failure::InvalidBinding,
+        ),
+    ] {
+        let config = config(client, service);
+        let result = complete(NnClient::connect(
+            NameNodeBinding {
+                config: &config,
+                numeric: numeric.parse().unwrap(),
+            },
+            None,
+            &credential,
+            &control,
+            &funding,
+            limits(),
+        ));
+        assert_eq!(result.err(), Some(expected));
+        assert_eq!(funding.connections.load(Ordering::SeqCst), 0);
+        assert_eq!(funding.live.load(Ordering::SeqCst), 0);
+    }
+    // A correctly bound control reaches the funding tripwire, still no socket.
+    let config = config("reader@PRISENA.TEST", "nn/fixture.test@PRISENA.TEST");
+    let result = complete(NnClient::connect(
+        NameNodeBinding {
+            config: &config,
+            numeric: "127.0.0.1:18020".parse().unwrap(),
+        },
+        None,
+        &credential,
+        &control,
+        &funding,
+        limits(),
+    ));
+    assert_eq!(result.err(), Some(Failure::Funding));
+    assert_eq!(funding.connections.load(Ordering::SeqCst), 1);
+    assert_eq!(funding.live.load(Ordering::SeqCst), 0);
+}
+
+fn authentication(protocol: Option<&str>, server: Option<&str>) -> Vec<u8> {
+    let mut auth = Builder::new();
+    auth.text(1, "KERBEROS").unwrap();
+    auth.text(2, "GSSAPI").unwrap();
+    if let Some(protocol) = protocol {
+        auth.text(3, protocol).unwrap();
+    }
+    if let Some(server) = server {
+        auth.text(4, server).unwrap();
+    }
+    let mut outer = Builder::new();
+    outer.bytes(4, &auth.finish()).unwrap();
+    outer.finish()
+}
+
+/// ADR-0225 SASL GSSAPI selection: the protocol and serverId must exactly match
+/// the configured SPN; absent or different values produce no selection bytes.
+#[test]
+fn refuses_sasl_protocol_and_server_id_mismatches() {
+    let valid = authentication(Some("nn"), Some("fixture.test"));
+    let selected = select_sasl_authentication(Message(&valid), "nn", "fixture.test").unwrap();
+    assert_eq!(Message(&selected).bytes(3).unwrap(), Some(&b"nn"[..]));
+    assert_eq!(
+        Message(&selected).bytes(4).unwrap(),
+        Some(&b"fixture.test"[..])
+    );
+    for (protocol, server) in [
+        (None, Some("fixture.test")),
+        (Some("nn"), None),
+        (Some("other"), Some("fixture.test")),
+        (Some("nn"), Some("other.test")),
+    ] {
+        let message = authentication(protocol, server);
+        assert_eq!(
+            select_sasl_authentication(Message(&message), "nn", "fixture.test"),
+            Err(Failure::Protection)
+        );
+    }
+}
+
+/// ADR-0224 local retirement: a broken mechanism cannot publish Check proof;
+/// poison clears pending plaintext, close drops the original test permits, and
+/// an independent valid context remains usable. No kernel receipt is claimed.
+#[test]
+fn refuses_check_proof_after_mechanism_failure_and_retires_local_owners() {
+    let config = config("reader@PRISENA.TEST", "nn/fixture.test@PRISENA.TEST");
+    let control = TestControl;
+    let funding = TestFunding::default();
+    let mut broken = client(&config, &control, &funding, fixture::start());
+    broken.pending = Some(Pending {
+        bytes: vec![0x31; 8],
+        position: 0,
+        _payment: funding
+            .reserve(Claim::bytes(ResourceKind::DecodedRecord, 8))
+            .unwrap(),
+    });
+    assert_eq!(
+        broken.mechanism.receive_ap_rep(&[0], fixture::NOW).err(),
+        Some(crate::mechanism::Failure::ContextReply)
+    );
+    assert_eq!(broken.check_proof().err(), Some(Failure::Protection));
+    assert!(broken.failed);
+    assert!(broken.pending.is_none());
+    assert_eq!(broken.mechanism.phase(), Phase::Terminal);
+    assert_eq!(broken.check_proof().err(), Some(Failure::Terminal));
+    assert_eq!(funding.live.load(Ordering::SeqCst), 2);
+    let report = broken.close();
+    assert!(report.stream_owner_released);
+    assert!(!report.shutdown_requested_successfully);
+    assert_eq!(funding.live.load(Ordering::SeqCst), 0);
+    let mut independent = client(
+        &config,
+        &control,
+        &funding,
+        fixture::at_phase(Phase::AuthConf),
+    );
+    let proof = independent.check_proof().unwrap();
+    assert_eq!(proof.message_key_enctype, 20);
+    assert!(proof.auth_conf_selected);
+    independent.close();
+    assert_eq!(funding.live.load(Ordering::SeqCst), 0);
+    assert_eq!(funding.connections.load(Ordering::SeqCst), 0);
+}

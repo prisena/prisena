@@ -9,6 +9,8 @@
 )]
 mod keytab;
 
+mod acquisition_io;
+pub use acquisition_io::AcquisitionIo;
 pub mod reader_supply;
 
 use core::fmt;
@@ -145,9 +147,11 @@ impl<'config, 'key, P> PreparedAuth<'config, 'key, P> {
     }
     /// Create a single-use provider owner. Caller keeps this owner outside the
     /// cancellable run future, then actually closes/joins IO before dropping it.
+    /// IO must be wrapped in AcquisitionIo; it retains the original IO owner
+    /// and enforces the selected AS preauthentication no-retry policy.
     pub fn begin<'owner, I: HostIo, F: HostFunding>(
         &'owner mut self,
-        io: &'owner I,
+        io: &'owner AcquisitionIo<I>,
         funding: &'owner F,
         limits: AcquisitionLimits,
     ) -> AuthResult<AuthAcquisition<'owner, 'config, I, F>> {
@@ -188,7 +192,7 @@ impl<'config, 'key, P> PreparedAuth<'config, 'key, P> {
 /// Native wrapper retaining the actual provider work owner and its private TGT.
 /// A dropped run future does not drop this owner or its preparation borrow.
 pub struct AuthAcquisition<'owner, 'config, I: HostIo, F: HostFunding> {
-    provider: HostAcquisition<'owner, I, F>,
+    provider: HostAcquisition<'owner, AcquisitionIo<I>, F>,
     selected: [Option<&'config ServiceBinding>; MAX_SELECTED_BINDINGS],
     selected_to_unique: [u8; MAX_SELECTED_BINDINGS],
     selected_count: usize,
@@ -448,3 +452,6 @@ fn select_current_key<'key>(raw: &'key [u8], client: &Principal) -> AuthResult<S
     }
     selected.ok_or(AuthFailure::CurrentKeyMissing)
 }
+
+#[cfg(test)]
+mod defensive_tests;

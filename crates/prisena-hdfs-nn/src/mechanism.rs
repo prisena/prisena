@@ -541,3 +541,7 @@ fn validate_principal(principal: &Principal, service: bool) -> Result<(), Failur
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "mechanism_tests.rs"]
+pub(crate) mod tests;

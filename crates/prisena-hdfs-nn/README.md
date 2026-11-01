@@ -20,6 +20,11 @@ establishes a mutual 20-only checked context and RFC4752 auth-conf, then sends t
 ClientProtocol connection context. It makes no application RPC. Its proof labels
 the actual context/message-protection observations; connection context has no
 application acknowledgement and supplies no directory, DataNode or source proof.
+The actual per-message protection key must be enctype20 and 32 bytes: the
+acceptor subkey when present, otherwise the initiator subkey (RFC 4121).
+Any supplied acceptor subkey must also be20/32. Token AcceptorSubkey flags must
+match its actual presence. An AP-REP without that optional subkey is accepted;
+this preserves the ordinary JDK/Hadoop cohort without a new JVM setting.
 
 Directory discovery uses basic `getFileInfo` to require a directory, then
 `getListing(needLocation=false)`. Basic `getFileInfo` avoids the block locations
@@ -121,6 +126,25 @@ order and continuation progress to Hadoop's Java signed-byte name order
 (`DFSUtilClient.compareBytes`) instead of Rust's unsigned byte order. Its
 in-crate unit tests use synthetic responses only; RPC methods, caps, quotes and
 funding are unchanged.
+
+The appended `defensiveConformanceCoverage` records the HD-2 changes relative
+to `980368ca`: a test-only mechanism hook, and extraction of the unchanged
+SASL selection parser into a private function for memory-only transport tests.
+The new in-crate tests cover both message-key roles, subkey/flag consistency,
+bounded negotiation/application records, identity binding and local retirement.
+These tests were added in HD-2; they were not present in that baseline. Their
+evidence category is design correctness, not native interoperability or complete
+account/FD retirement. Formatting fixed error enums checks only those surfaces;
+it is not independent evidence of secret exclusion from all diagnostics.
+
+The two earlier normal NameNode cohorts observed `acceptorSubkeyObserved=false`
+([normal record](../../docs/research/hdfs-nn-directory-normal-verification-20261029.md),
+[caller record](../../docs/research/hdfs-nn-directory-caller-b-normal-verification-20261029.md)).
+That is consistent with the restored optional-subkey policy. Their source,
+target, feature and artifact bindings remain historical: neither normal run
+covers this changed source, its new tests or the current caller. No layout or
+native acceptance is inherited. D-H9's new in-process tests do not resume the
+separately stopped validation.
 
 ```sh
 cargo +1.98.1 check -p prisena-hdfs-nn --lib --offline --locked
