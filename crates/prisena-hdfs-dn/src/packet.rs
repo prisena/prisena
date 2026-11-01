@@ -22,14 +22,8 @@ pub(crate) struct Packet {
 impl Packets {
     pub fn response(raw: &[u8], segment: Segment<'_>) -> Result<Self> {
         let response = Fields::parse(raw, &[1, 2, 4, 5])?;
-        // Peer explanatory fields are bounded but never formatted or retained.
-        for tag in [2, 5] {
-            if let Some(text) = response.bytes(tag)?
-                && (text.len() > 4096 || std::str::from_utf8(text).is_err())
-            {
-                return Err(Failure::Protocol);
-            }
-        }
+        // The bounded envelope and field walk already cover opaque error text.
+        // Classify refusal first; private explanatory bytes never alter it.
         match response.need_uint(1)? {
             0 => {}
             5 => return Err(Failure::AccessToken),

@@ -18,6 +18,6 @@ krb5 = { workspace = true, features = ["prisena-checked"] }
 tokio = { version = "=1.53.1", default-features = false, features = ["net", "time", "macros"] }
 
 [dev-dependencies]
-tokio = { version = "=1.53.1", default-features = false, features = ["rt", "macros"] }
+tokio = { version = "=1.53.1", default-features = false, features = ["rt", "macros", "test-util"] }
 prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
 prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation" }

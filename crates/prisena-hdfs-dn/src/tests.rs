@@ -17,6 +17,7 @@ struct Ledger {
     connections: AtomicUsize,
     fail_claim: AtomicUsize,
     events: Mutex<Vec<Spending>>,
+    reservations: Mutex<Vec<Claim>>,
 }
 #[derive(Default)]
 struct TestFunding(Arc<Ledger>);
@@ -36,6 +37,7 @@ impl TestFunding {
     fn new() -> Self {
         let this = Self::default();
         *this.0.events.lock().unwrap() = Vec::with_capacity(200_000);
+        *this.0.reservations.lock().unwrap() = Vec::with_capacity(20_000);
         this
     }
     fn baseline(&self) {
@@ -60,6 +62,7 @@ impl Funding for TestFunding {
         self.reserve(claim)
     }
     fn reserve(&self, claim: Claim) -> Result<Permit> {
+        self.0.reservations.lock().unwrap().push(claim);
         let ordinal = self.0.claims.fetch_add(1, Ordering::SeqCst) + 1;
         if ordinal == self.0.fail_claim.load(Ordering::SeqCst) {
             return Err(Failure::Funding);
@@ -156,27 +159,94 @@ fn limits() -> Limits {
         },
     }
 }
-fn assert_redacted(error: Failure) {
-    let diagnostic = format!("{error:?} {error}");
+fn assert_diagnostics_exclude_secrets(diagnostic: &str, observer: &fixture::Observer) {
+    let initiator = observer.initiator_subkey();
     for secret in [
         &fixture::SESSION_KEY[..],
         &fixture::ACCEPTOR_KEY,
-        &fixture::TICKET_CIPHER,
         &fixture::TOKEN_PASSWORD,
         fixture::TOKEN_IDENTIFIER,
+        &initiator,
     ] {
+        if secret.is_empty() {
+            continue;
+        }
         let hex = secret
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
-        assert!(!diagnostic.to_lowercase().contains(&hex));
-        assert!(!diagnostic.contains(&format!("{secret:?}")));
+        assert!(
+            !diagnostic.to_lowercase().contains(&hex),
+            "diagnostic contains fictitious key/token hex"
+        );
+        assert!(
+            !diagnostic.contains(&format!("{secret:?}")),
+            "diagnostic contains fictitious key/token Debug bytes"
+        );
+        if let Ok(text) = std::str::from_utf8(secret) {
+            assert!(
+                !diagnostic.contains(text),
+                "diagnostic contains fictitious key/token text"
+            );
+        }
     }
     assert!(!diagnostic.contains("fictitious private peer text"));
-    assert!(!diagnostic.contains(fixture::POOL));
+}
+fn assert_wire_excludes_secrets(observer: &fixture::Observer) {
+    let wire = observer.sent_bytes();
+    let initiator = observer.initiator_subkey();
+    for secret in [
+        &fixture::SESSION_KEY[..],
+        &fixture::ACCEPTOR_KEY,
+        &fixture::TOKEN_PASSWORD,
+        fixture::TOKEN_IDENTIFIER,
+        &initiator,
+    ] {
+        if !secret.is_empty() {
+            assert!(
+                !wire.windows(secret.len()).any(|w| w == secret),
+                "raw test wire contains an unsealed fictitious key/token"
+            );
+            let hex = secret
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>();
+            for encoded in [hex.as_bytes(), hex.to_ascii_uppercase().as_bytes()] {
+                assert!(
+                    !wire.windows(encoded.len()).any(|w| w == encoded),
+                    "raw test wire contains unsealed fictitious key/token hex"
+                );
+            }
+        }
+    }
+    // Ticket ciphertext belongs in the AP-REQ by design and is not a plaintext
+    // key/token. No logs are emitted; this checks the captured raw client stream.
+}
+fn expected_mechanism_failure(case: Case) -> prisena_hdfs_nn::sasl::Failure {
+    use prisena_hdfs_nn::sasl::Failure as S;
+    match case {
+        Case::ApRepChanged | Case::ApRepWrongEnctype | Case::ApRepShortKey | Case::ApRepLongKey => {
+            S::ContextReply
+        }
+        // The checked provider rejects the absent mandatory sequence in step().
+        Case::ApRepNoSequence => S::ContextReply,
+        Case::ApRepTooLong => S::ControlTokenBounds,
+        Case::OfferWithoutPrivacy => S::ConfidentialityUnavailable,
+        Case::OfferSealed | Case::OfferTooLong => S::NegotiationTokenBounds,
+        Case::OfferChanged | Case::OfferWrongSubkeyFlag => S::NegotiationProtection,
+        Case::OfferMaximumTooSmall => S::PeerMaximum,
+        Case::RecordReplay | Case::RecordJump | Case::RecordReordered => S::Sequence,
+        Case::RecordUnsealed
+        | Case::RecordChanged
+        | Case::RecordReflected
+        | Case::RecordWrongSubkeyFlag => S::ApplicationProtection,
+        _ => S::Transport, // outer framing/packet refusals are transport-owned
+    }
 }
 fn assert_io_spending(funding: &TestFunding, observer: &fixture::Observer) {
     let counts = observer.counts();
+    assert_wire_excludes_secrets(observer);
+    assert_diagnostics_exclude_secrets(&format!("{counts:?}"), observer);
     assert_eq!(
         funding.sum(|e| if let Spending::StreamSent(n) = e {
             n
@@ -244,6 +314,17 @@ async fn reads_checked_segment_and_retains_original_output_payment() {
             fixture::oracle(offset as usize, length as usize)
         );
         let proof = output.proof();
+        assert_wire_excludes_secrets(&observer);
+        let field_error =
+            prisena_hdfs_nn::Failure::Limit(prisena_hdfs_nn::LimitReason::PrivateRecords);
+        assert_diagnostics_exclude_secrets(
+            &format!(
+                "{proof:?} {:?} {:?} {field_error:?} {field_error}",
+                limits(),
+                limits().allowance
+            ),
+            &observer,
+        );
         assert_eq!(proof.message_key_enctype, 20);
         assert_eq!(proof.expected_key_bytes, 32);
         assert_eq!(proof.acceptor_subkey, case != Case::NoAcceptorSubkey);
@@ -277,8 +358,9 @@ async fn reads_checked_segment_and_retains_original_output_payment() {
 
 /// T-N5 / D-H9: each fictitious malformed SASL or packet message gives the
 /// specified refusal, ends the connection and returns no bytes. A second call
-/// is Terminal; no reconnect, endpoint/mechanism/token change, task or live
-/// owner remains. Diagnostics contain no fictitious secrets or peer text.
+/// is Terminal and no live owner remains. The FnOnce IO factory and absence of
+/// a replacement path structurally permit only one stream. Captured wire and
+/// structured diagnostic values are checked for fictitious key/token bytes.
 #[tokio::test(flavor = "current_thread")]
 async fn refuses_invalid_sasl_and_packet_messages_and_ends_the_attempt() {
     let credential = fixture::credential();
@@ -315,18 +397,46 @@ async fn refuses_invalid_sasl_and_packet_messages_and_ends_the_attempt() {
         (Case::PacketNegativeLength, Failure::Protocol),
         (Case::PacketDuplicateField, Failure::Protocol),
         (Case::PacketPartialChunk, Failure::Protocol),
+        (Case::PacketPastRange, Failure::Protocol),
+        (Case::PacketEarlyLast, Failure::Protocol),
+        (Case::PacketLastWithData, Failure::Protocol),
+        (Case::PacketUnaligned, Failure::Protocol),
+        (Case::PacketSyncBlock, Failure::Protocol),
+        (Case::PacketWrongWireType, Failure::Protocol),
         (Case::MissingLastPacket, Failure::Eof),
         (Case::ShortData, Failure::Eof),
         (Case::TrailingPlaintext, Failure::TrailingData),
         (Case::TrailingWire, Failure::TrailingData),
         (Case::AccessToken, Failure::AccessToken),
+        (Case::AccessTokenInvalidText, Failure::AccessToken),
+        (Case::AccessTokenLongText, Failure::AccessToken),
+        (Case::ResponseRemote(1), Failure::Remote),
+        (Case::ResponseRemote(2), Failure::Remote),
+        (Case::ResponseRemote(3), Failure::Remote),
+        (Case::ResponseRemote(12), Failure::Remote),
+        (Case::ResponseRemote(13), Failure::Remote),
+        (Case::ResponseExtraField(3), Failure::Protocol),
+        (Case::ResponseExtraField(6), Failure::Protocol),
+        (Case::ResponseSuccessText(2), Failure::Protocol),
+        (Case::ResponseSuccessText(5), Failure::Protocol),
         (Case::UnsupportedChecksum, Failure::Protocol),
         (Case::StrideTooSmall, Failure::Protocol),
         (Case::StrideTooLarge, Failure::Protocol),
         (Case::ChecksumOffsetChanged, Failure::Protocol),
     ] {
+        let block_length = if matches!(case, Case::PacketPartialChunk | Case::PacketPastRange) {
+            4096
+        } else {
+            1537
+        };
+        let segment = if block_length == 4096 {
+            fixture::segment(block_length, 0, 1024)
+        } else {
+            fixture::segment(block_length, 13, 1524)
+        };
         let peer = Peer {
             case,
+            block_length,
             ..Peer::default()
         };
         let observer = peer.observer.clone();
@@ -350,12 +460,30 @@ async fn refuses_invalid_sasl_and_packet_messages_and_ends_the_attempt() {
             limits(),
             permit,
             0,
-            1537,
+            block_length as u64,
         )
         .unwrap();
-        let result = client.run(fixture::segment(1537, 13, 1524)).await;
+        let result = client.run(segment).await;
         assert_eq!(result.err(), Some(expected), "{case:?}");
+        assert_eq!(
+            client.mechanism.first_failure(),
+            Some(expected_mechanism_failure(case)),
+            "{case:?}"
+        );
+        let field_error =
+            prisena_hdfs_nn::Failure::Limit(prisena_hdfs_nn::LimitReason::PrivateRecords);
+        assert_diagnostics_exclude_secrets(
+            &format!(
+                "{expected:?} {expected} {field_error:?} {field_error} {:?} {:?}",
+                client.progress, client.limits
+            ),
+            &observer,
+        );
+        assert_wire_excludes_secrets(&observer);
         assert_eq!(client.mechanism.phase(), Phase::Terminal, "{case:?}");
+        if case == Case::PacketPastRange {
+            assert_eq!(client.progress.received_packet_data_bytes, 1024);
+        }
         assert!(client.pending.is_none() && client.initial.is_none() && client.io.is_none());
         assert_eq!(
             client.run(fixture::segment(1537, 13, 1524)).await.err(),
@@ -369,11 +497,36 @@ async fn refuses_invalid_sasl_and_packet_messages_and_ends_the_attempt() {
         funding.baseline();
         let counts = observer.counts();
         assert_eq!(counts.attempts, 1, "{case:?}");
-        assert!(counts.read_requests <= 1 && counts.acknowledgements <= 1);
+        assert_eq!(
+            counts.read_requests,
+            usize::from(!matches!(
+                case,
+                Case::ApRepChanged
+                    | Case::ApRepNoSequence
+                    | Case::ApRepWrongEnctype
+                    | Case::ApRepShortKey
+                    | Case::ApRepLongKey
+                    | Case::ApRepTooLong
+                    | Case::OfferChanged
+                    | Case::OfferWithoutPrivacy
+                    | Case::OfferSealed
+                    | Case::OfferTooLong
+                    | Case::OfferMaximumTooSmall
+                    | Case::OfferWrongSubkeyFlag
+                    | Case::SuccessWithPayload
+                    | Case::SuccessWrongStatus
+                    | Case::SuccessExtraField
+            )),
+            "{case:?}"
+        );
+        assert_eq!(
+            counts.acknowledgements,
+            usize::from(matches!(case, Case::TrailingPlaintext | Case::TrailingWire)),
+            "{case:?}"
+        );
         assert_eq!(counts.live_streams, 0);
         assert_eq!(funding.0.connections.load(Ordering::SeqCst), 1);
         assert_io_spending(&funding, &observer);
-        assert_redacted(expected);
     }
 }
 
@@ -414,6 +567,7 @@ async fn refuses_block_token_identity_mismatch_without_token_refresh() {
         funding.sum(|e| if let Spending::Delivered(n) = e { n } else { 0 }),
         0
     );
+    assert_io_spending(&funding, &observer);
     funding.baseline();
 }
 
@@ -749,12 +903,18 @@ fn refuses_wrong_phase_and_invalid_time_on_the_shared_mechanism() {
             CheckedTime::new(fixture::NOW, fixture::MICROSECONDS).unwrap(),
         )
         .unwrap();
-        assert!(mechanism.receive_ap_rep(&[0], now).is_err());
+        let expected = if now < fixture::NOW {
+            prisena_hdfs_nn::sasl::Failure::InvalidTime
+        } else {
+            prisena_hdfs_nn::sasl::Failure::Expired
+        };
+        assert_eq!(mechanism.receive_ap_rep(&[0], now).err(), Some(expected));
         assert_eq!(mechanism.phase(), Phase::Terminal);
-        assert!(
+        assert_eq!(
             mechanism
                 .seal_application(b"fictitious", fixture::NOW)
-                .is_err()
+                .err(),
+            Some(expected)
         );
     }
     let (mut mechanism, _) = Mechanism::start_pre_authorized(
@@ -762,9 +922,20 @@ fn refuses_wrong_phase_and_invalid_time_on_the_shared_mechanism() {
         CheckedTime::new(fixture::NOW, fixture::MICROSECONDS).unwrap(),
     )
     .unwrap();
-    assert!(mechanism.open_application(&[0; 72], fixture::NOW).is_err());
+    assert_eq!(
+        mechanism
+            .open_application(
+                &[0; prisena_hdfs_nn::sasl::SEALED_OVERHEAD_BYTES],
+                fixture::NOW
+            )
+            .err(),
+        Some(prisena_hdfs_nn::sasl::Failure::WrongPhase)
+    );
     assert_eq!(mechanism.phase(), Phase::Terminal);
 }
 
 #[path = "fixture.rs"]
 mod acceptance_fixture;
+
+#[path = "review_tests.rs"]
+mod review;

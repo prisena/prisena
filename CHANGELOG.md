@@ -14,6 +14,11 @@ interfaces are still experimental.
   entry. No external dependency, Host edge or application/Reader activation is
   added; fixture and native acceptance remain separate. Leaf policy values are
   D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正.
+  Review follow-up adds DN clock/deadline and captured-wire checks, exact SASL
+  refusal reasons and packet/response boundaries, shared mock/native admission,
+  an 8192-record receive cap and NN-aligned 64 KiB decoded-record payments.
+  ACK/EOF proof fields now reflect observed completion; NN source records cover
+  HD-4 interfaces, shared SASL exposure and its unchanged overhead export.
 
 - Split HDFS NameNode metadata failures (HD-4, ADR-0245 D-H4, B-HD8/B26):
   distinguish file replacement, unresolved paths, invalid child names,

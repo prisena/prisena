@@ -102,6 +102,23 @@ or kernel receipts.
 
 ## Source and checks
 
+The public `sasl` module is the same single-owner RFC 4752 mechanism used by
+the NN and now by `prisena-hdfs-dn`. It accepts only preauthorized checked
+credentials and supplies no acquisition or source/transport authority. Its
+`SEALED_OVERHEAD_BYTES` exposes the selected provider's existing overhead for
+DN preflight; exporting it changes no mechanism behavior. The Host depends on
+this NN crate and therefore can see that API, but remains metadata-only and
+does not depend on the DN transport or read DN bodies (ADR-0228/ADR-0245 §17).
+
+HD-4 added the public `LimitReason`, `Failure::Limit(LimitReason)` and distinct
+NotDirectory/UnresolvedPath/InvalidChildName/UnsupportedEntry failures. Existing
+ceilings are unchanged. The optional `test-support` feature exports synthetic,
+paid bounded metadata/page/cursor constructors; it is off by default and grants
+no source or network authority. SOURCE records these changes and the public
+SASL exposure separately, rather than inheriting old `publicInterfaceChanged=false`
+claims. Current production hashes include the overhead export; historical
+mechanism hashes bind the earlier source at its own commit.
+
 `SOURCE.prisena.json` binds the current five production hashes while preserving
 frozen V2 origin, original hashes, exact Hadoop 3.5.0 declarations and initial
 provider/root-lock fields as historical installation evidence. The unchanged

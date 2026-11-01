@@ -3,7 +3,7 @@ use crate::packet::Packets;
 use crate::proto::{self, Builder, Fields};
 use crate::*;
 use krb5::checked::CheckedServiceCredential;
-use prisena_hdfs_nn::sasl::{Mechanism, OutboundToken};
+use prisena_hdfs_nn::sasl::{Mechanism, OutboundToken, Phase, SEALED_OVERHEAD_BYTES};
 use std::io;
 use std::time::Duration;
 use tokio::net::{TcpSocket, TcpStream};
@@ -13,9 +13,55 @@ use tokio::net::{TcpSocket, TcpStream};
 const CONTEXT_BYTES: usize = 2 * 1024 * 1024;
 const CRYPTO_BYTES: usize = 1024 * 1024;
 const CONTROL_BYTES: usize = 256 * 1024;
+// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+// Same complete decoded-record quote and Kerberos purpose as NN.
+const DECODED_RECORD_BYTES: usize = 64 * 1024;
 const CONNECTION_BYTES: usize =
     prisena_hdfs_nn::CONNECTION_PLATFORM_BYTES + prisena_hdfs_nn::CONNECTION_RUST_OWNER_BYTES;
-const SEALED_OVERHEAD: usize = 72;
+
+fn monotonic_now() -> Instant {
+    tokio::time::Instant::now().into_std()
+}
+struct Admission<P> {
+    limits: Limits,
+    last_time: u64,
+    admitted_data: u64,
+    connection_payment: P,
+}
+fn admit<C: Control, F: Funding>(
+    binding: DataNodeBinding<'_>,
+    segment: Segment<'_>,
+    credential: &CheckedServiceCredential,
+    control: &C,
+    funding: &F,
+    limits: Limits,
+) -> Result<Admission<F::Permit>> {
+    validate(binding, segment, credential, limits)?;
+    let now = control.checkpoint()?;
+    credential.validate_at(now).map_err(|_| Failure::Expired)?;
+    let deadline = limits
+        .deadline
+        .min(monotonic_now() + Duration::from_secs(15));
+    if monotonic_now() >= deadline {
+        return Err(Failure::Deadline);
+    }
+    let connection_payment = funding.reserve_connection(
+        Claim {
+            kind: ResourceKind::Connection,
+            bytes: CONNECTION_BYTES,
+        },
+        limits.allowance,
+    )?;
+    funding.record(Spending::SegmentAdmitted);
+    let admitted_data = data_ceiling(segment)?;
+    funding.record(Spending::DataAdmitted(admitted_data));
+    Ok(Admission {
+        limits: Limits { deadline, ..limits },
+        last_time: wall_tick(now),
+        admitted_data,
+        connection_payment,
+    })
+}
 
 pub(crate) trait Io: Send {
     fn ready(&self, write: bool) -> impl Future<Output = io::Result<()>> + Send;
@@ -91,25 +137,12 @@ pub async fn read_segment<C: Control, F: Funding>(
     funding: &F,
     limits: Limits,
 ) -> Result<SegmentData<F::Permit>> {
-    validate(binding, segment, credential, limits)?;
-    let now = control.checkpoint()?;
-    credential.validate_at(now).map_err(|_| Failure::Expired)?;
-    let deadline = limits
-        .deadline
-        .min(Instant::now() + Duration::from_secs(15));
-    if Instant::now() >= deadline {
-        return Err(Failure::Deadline);
-    }
-    let connection_payment = funding.reserve_connection(
-        Claim {
-            kind: ResourceKind::Connection,
-            bytes: CONNECTION_BYTES,
-        },
-        limits.allowance,
-    )?;
-    funding.record(Spending::SegmentAdmitted);
-    let admitted_data = data_ceiling(segment)?;
-    funding.record(Spending::DataAdmitted(admitted_data));
+    let Admission {
+        limits,
+        mut last_time,
+        admitted_data,
+        connection_payment,
+    } = admit(binding, segment, credential, control, funding, limits)?;
     let socket = if binding.numeric.is_ipv4() {
         TcpSocket::new_v4()
     } else {
@@ -129,8 +162,9 @@ pub async fn read_segment<C: Control, F: Funding>(
     }
     let connecting = socket.connect(binding.numeric);
     tokio::pin!(connecting);
-    let mut last_time = wall_tick(now);
-    let connect_deadline = deadline.min(Instant::now() + Duration::from_secs(5));
+    let connect_deadline = limits
+        .deadline
+        .min(monotonic_now() + Duration::from_secs(5));
     let stream = loop {
         checkpoint(
             control,
@@ -154,7 +188,7 @@ pub async fn read_segment<C: Control, F: Funding>(
         credential,
         control,
         funding,
-        Limits { deadline, ..limits },
+        limits,
         connection_payment,
         last_time,
         admitted_data,
@@ -173,19 +207,12 @@ pub(crate) async fn read_test_peer<C: Control, F: Funding, I: Io>(
     limits: Limits,
     make_io: impl FnOnce() -> I,
 ) -> Result<SegmentData<F::Permit>> {
-    validate(binding, segment, credential, limits)?;
-    let now = control.checkpoint()?;
-    credential.validate_at(now).map_err(|_| Failure::Expired)?;
-    let connection_payment = funding.reserve_connection(
-        Claim {
-            kind: ResourceKind::Connection,
-            bytes: CONNECTION_BYTES,
-        },
-        limits.allowance,
-    )?;
-    let admitted_data = data_ceiling(segment)?;
-    funding.record(Spending::SegmentAdmitted);
-    funding.record(Spending::DataAdmitted(admitted_data));
+    let Admission {
+        limits,
+        last_time,
+        admitted_data,
+        connection_payment,
+    } = admit(binding, segment, credential, control, funding, limits)?;
     let mut connection = Connection::new(
         make_io(),
         credential,
@@ -193,7 +220,7 @@ pub(crate) async fn read_test_peer<C: Control, F: Funding, I: Io>(
         funding,
         limits,
         connection_payment,
-        wall_tick(now),
+        last_time,
         admitted_data,
     )?;
     connection.run(segment).await
@@ -504,6 +531,9 @@ impl<'a, I: Io, C: Control, F: Funding> Connection<'a, I, C, F> {
         Ok(())
     }
     async fn refill(&mut self) -> Result<()> {
+        if self.progress.received_private_records >= MAX_PRIVATE_RECORDS {
+            return Err(Failure::PrivateRecordLimit);
+        }
         if self
             .pending
             .as_ref()
@@ -520,14 +550,14 @@ impl<'a, I: Io, C: Control, F: Funding> Connection<'a, I, C, F> {
             .negotiated_limits()
             .ok_or(Failure::Protection)?
             .local_advertised_receive_token_max;
-        if !(SEALED_OVERHEAD..=maximum).contains(&length) {
+        if !(SEALED_OVERHEAD_BYTES..=maximum).contains(&length) {
             return Err(Failure::Protection);
         }
         let mut token = PaidBytes::zeroed(self.funding, ResourceKind::CryptoControl, length)?;
         self.read_raw(&mut token.bytes).await?;
         let payment = self.funding.reserve(Claim {
-            kind: ResourceKind::CryptoControl,
-            bytes: CRYPTO_BYTES,
+            kind: ResourceKind::DecodedRecord,
+            bytes: DECODED_RECORD_BYTES,
         })?;
         let now = self.check()?.seconds();
         let plaintext = self
@@ -582,17 +612,20 @@ impl<'a, I: Io, C: Control, F: Funding> Connection<'a, I, C, F> {
             return Err(Failure::TrailingData);
         }
         self.pending = None;
-        self.check()?;
-        let io = self.io.as_mut().ok_or(Failure::Terminal)?;
-        tokio::select! {
-            biased;
-            _=self.control.changed()=>{self.control.checkpoint()?; return Err(Failure::Terminal);},
-            _=tokio::time::sleep_until(self.limits.deadline.into())=>return Err(Failure::Deadline),
-            result=io.shutdown_write()=>result.map_err(|_| Failure::Io)?,
+        loop {
+            self.check()?;
+            let io = self.io.as_mut().ok_or(Failure::Terminal)?;
+            tokio::select! {
+                biased;
+                _=self.control.changed()=>{self.check()?;},
+                _=tokio::time::sleep_until(self.limits.deadline.into())=>return Err(Failure::Deadline),
+                result=io.shutdown_write()=>{result.map_err(|_| Failure::Io)?; break;},
+            }
         }
         if self.read_some(&mut [0; 1]).await? != 0 {
             return Err(Failure::TrailingData);
         }
+        self.progress.observed_eofs += 1;
         Ok(())
     }
     async fn read_inner(&mut self, segment: Segment<'_>) -> Result<SegmentData<F::Permit>> {
@@ -675,6 +708,7 @@ impl<'a, I: Io, C: Control, F: Funding> Connection<'a, I, C, F> {
         status.uint(1, 6)?; // CHECKSUM_OK
         self.send_plain(&proto::delimited(&status.finish())?)
             .await?;
+        self.progress.completed_acknowledgements += 1;
         self.finish().await?;
         self.check()?;
         let observation = self
@@ -691,9 +725,9 @@ impl<'a, I: Io, C: Control, F: Funding> Connection<'a, I, C, F> {
                 expected_key_bytes: observation.expected_encryption_key_bytes,
                 acceptor_subkey: observation.has_acceptor_subkey,
                 requested_flags: observation.requested_flags,
-                auth_conf: true,
-                acknowledged: true,
-                eof: true,
+                auth_conf: self.mechanism.phase() == Phase::AuthConf,
+                acknowledged: self.progress.completed_acknowledgements == 1,
+                eof: self.progress.observed_eofs == 1,
             },
             _payment: output._payment,
         })
@@ -722,7 +756,7 @@ fn checkpoint<C: Control>(
     if now.seconds() >= expires {
         return Err(Failure::Expired);
     }
-    if Instant::now() >= deadline {
+    if monotonic_now() >= deadline {
         return Err(Failure::Deadline);
     }
     Ok(now)

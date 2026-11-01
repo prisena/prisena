@@ -30,7 +30,8 @@ const SASL_CONFIDENTIALITY: u8 = 0x04;
 const NEGOTIATION_PLAINTEXT_BYTES: usize = 4;
 const NEGOTIATION_TOKEN_BYTES: usize = 44;
 // Fixed krb5 1.0.0 emit_wrap: header + confounder + protected header + HMAC.
-const SEALED_OVERHEAD_BYTES: usize = 16 + 16 + 16 + 24;
+/// Exact selected-provider sealed-token overhead, shared by preflight callers.
+pub const SEALED_OVERHEAD_BYTES: usize = 16 + 16 + 16 + 24;
 const LOCAL_RECEIVE_TOKEN_BYTES: usize = MAX_PLAINTEXT_BYTES + SEALED_OVERHEAD_BYTES;
 const REQUESTED_FLAGS: u32 = GSS_C_MUTUAL_FLAG
     | GSS_C_REPLAY_FLAG

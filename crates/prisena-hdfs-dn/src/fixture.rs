@@ -142,9 +142,9 @@ impl HostIo for KdcIo {
         socket
             .read_exact(&mut reply)
             .map_err(|_| HostFailure::Transport)?;
-        socket
-            .shutdown(Shutdown::Both)
-            .map_err(|_| HostFailure::Transport)?;
+        // The KDC may already have closed its side; macOS then reports
+        // ENOTCONN, which is not a failed exchange.
+        let _ = socket.shutdown(Shutdown::Both);
         Ok(reply)
     }
 }

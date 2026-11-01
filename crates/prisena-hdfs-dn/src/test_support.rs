@@ -10,6 +10,7 @@ use crate::transport::Io;
 use crate::*;
 use krb5::checked::{CheckedServiceCredential, ServiceCredentialParts};
 use krb5::token::{ContextKey, PerMessageTokens, Role};
+use prisena_hdfs_nn::sasl;
 use std::collections::VecDeque;
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -64,11 +65,22 @@ pub enum Case {
     PacketNegativeLength,
     PacketDuplicateField,
     PacketPartialChunk,
+    PacketPastRange,
+    PacketEarlyLast,
+    PacketLastWithData,
+    PacketUnaligned,
+    PacketSyncBlock,
+    PacketWrongWireType,
     MissingLastPacket,
     ShortData,
     TrailingPlaintext,
     TrailingWire,
     AccessToken,
+    AccessTokenInvalidText,
+    AccessTokenLongText,
+    ResponseRemote(u64),
+    ResponseExtraField(u32),
+    ResponseSuccessText(u32),
     UnsupportedChecksum,
     StrideTooSmall,
     StrideTooLarge,
@@ -86,12 +98,26 @@ pub struct Counts {
     pub eof: usize,
     pub sent: usize,
     pub received: usize,
+    pub would_block: usize,
+    pub interrupted: usize,
+}
+#[derive(Default)]
+struct Captured {
+    sent: Vec<u8>,
+    initiator_subkey: Vec<u8>,
 }
 #[derive(Clone, Default)]
-pub struct Observer(Arc<Mutex<Counts>>);
+pub struct Observer(Arc<Mutex<Counts>>, Arc<Mutex<Captured>>);
 impl Observer {
     pub fn counts(&self) -> Counts {
         *self.0.lock().unwrap()
+    }
+    /// Fictitious client bytes only, never production credentials or traffic.
+    pub fn sent_bytes(&self) -> Vec<u8> {
+        self.1.lock().unwrap().sent.clone()
+    }
+    pub fn initiator_subkey(&self) -> Vec<u8> {
+        self.1.lock().unwrap().initiator_subkey.clone()
     }
 }
 /// Configures a finite memory-only test peer. `record_bytes` fragments the
@@ -103,6 +129,8 @@ pub struct Peer {
     pub block_length: usize,
     pub record_bytes: usize,
     pub io_bytes: usize,
+    /// Emit one WouldBlock and one Interrupted on each direction's first calls.
+    pub transient_io: bool,
     pub observer: Observer,
 }
 impl Default for Peer {
@@ -114,6 +142,7 @@ impl Default for Peer {
             block_length: 1537,
             record_bytes: 701,
             io_bytes: 19,
+            transient_io: false,
             observer: Observer::default(),
         }
     }
@@ -142,7 +171,7 @@ impl Peer {
         .await
     }
     pub(crate) fn into_io(self) -> MemoryIo {
-        assert!((1..=16 * 1024).contains(&self.record_bytes));
+        assert!((1..=sasl::MAX_PLAINTEXT_BYTES).contains(&self.record_bytes));
         assert!(self.io_bytes > 0);
         {
             let mut counts = self.observer.0.lock().unwrap();
@@ -159,6 +188,8 @@ impl Peer {
             server_sequence: SERVER_SEQUENCE + 1,
             application: Vec::new(),
             stopped: false,
+            read_calls: 0,
+            write_calls: 0,
         }
     }
 }
@@ -196,6 +227,8 @@ pub(crate) struct MemoryIo {
     server_sequence: u64,
     application: Vec<u8>,
     stopped: bool,
+    read_calls: usize,
+    write_calls: usize,
 }
 impl Drop for MemoryIo {
     fn drop(&mut self) {
@@ -210,6 +243,8 @@ impl Io for MemoryIo {
         Ok(())
     }
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.read_calls += 1;
+        self.transient(self.read_calls)?;
         let count = bytes.len().min(self.output.len()).min(self.peer.io_bytes);
         for byte in &mut bytes[..count] {
             *byte = self.output.pop_front().unwrap();
@@ -222,7 +257,14 @@ impl Io for MemoryIo {
         Ok(count)
     }
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.write_calls += 1;
+        self.transient(self.write_calls)?;
         let count = bytes.len().min(self.peer.io_bytes);
+        let mut capture = self.peer.observer.1.lock().unwrap();
+        // Finite test-scaffolding capture, independent of native policy quotes.
+        assert!(capture.sent.len() + count <= 16 * 1024 * 1024);
+        capture.sent.extend_from_slice(&bytes[..count]);
+        drop(capture);
         self.input.extend_from_slice(&bytes[..count]);
         self.peer.observer.0.lock().unwrap().sent += count;
         self.process()
@@ -235,6 +277,19 @@ impl Io for MemoryIo {
     }
 }
 impl MemoryIo {
+    fn transient(&self, call: usize) -> io::Result<()> {
+        if self.peer.transient_io && call <= 2 {
+            let mut counts = self.peer.observer.0.lock().unwrap();
+            return Err(io::Error::from(if call == 1 {
+                counts.would_block += 1;
+                io::ErrorKind::WouldBlock
+            } else {
+                counts.interrupted += 1;
+                io::ErrorKind::Interrupted
+            }));
+        }
+        Ok(())
+    }
     fn process(&mut self) -> Result<()> {
         loop {
             if self.stage == 0 {
@@ -314,8 +369,10 @@ impl MemoryIo {
             let payload = fields.need_bytes(2)?;
             match self.stage {
                 1 => {
+                    let initiator = initiator_subkey(payload);
+                    self.peer.observer.1.lock().unwrap().initiator_subkey = initiator.clone();
                     let (subkey, acceptor) = if self.peer.case == Case::NoAcceptorSubkey {
-                        (initiator_subkey(payload), false)
+                        (initiator, false)
                     } else {
                         (ACCEPTOR_KEY.to_vec(), true)
                     };
@@ -330,7 +387,7 @@ impl MemoryIo {
                 2 => {
                     assert!(payload.is_empty());
                     let maximum = if self.peer.case == Case::OfferMaximumTooSmall {
-                        72u32
+                        sasl::SEALED_OVERHEAD_BYTES as u32
                     } else {
                         65_536u32
                     };
@@ -345,7 +402,18 @@ impl MemoryIo {
                         max[2],
                         max[3],
                     ];
-                    let tokens = self.tokens.as_ref().unwrap();
+                    // Correct key, deliberately inconsistent subkey bit. This
+                    // token must pass MAC verification before the flag check.
+                    let inconsistent = PerMessageTokens::new(
+                        ContextKey::new(20, &ACCEPTOR_KEY).unwrap(),
+                        Role::Acceptor,
+                        false,
+                    );
+                    let tokens = if self.peer.case == Case::OfferWrongSubkeyFlag {
+                        &inconsistent
+                    } else {
+                        self.tokens.as_ref().unwrap()
+                    };
                     let mut token = if self.peer.case == Case::OfferSealed {
                         tokens
                             .emit_wrap_full(SERVER_SEQUENCE, &offer, 0, 0, Some(&[0x29; 16]))
@@ -358,8 +426,17 @@ impl MemoryIo {
                     match self.peer.case {
                         Case::OfferChanged => *token.last_mut().unwrap() ^= 1,
                         Case::OfferTooLong => token.push(0),
-                        Case::OfferWrongSubkeyFlag => token[2] ^= 4,
                         _ => {}
+                    }
+                    if self.peer.case == Case::OfferWrongSubkeyFlag {
+                        let verified = PerMessageTokens::new(
+                            ContextKey::new(20, &ACCEPTOR_KEY).unwrap(),
+                            Role::Initiator,
+                            true,
+                        )
+                        .verify_wrap_unsealed(&token)
+                        .unwrap();
+                        assert_eq!(verified.flags, 1); // authenticated, no subkey bit
                     }
                     self.control(&token)?;
                 }
@@ -436,10 +513,27 @@ impl MemoryIo {
             self.stopped = true;
             return Ok(());
         }
-        if wrong_block || self.peer.case == Case::AccessToken {
+        if wrong_block
+            || matches!(
+                self.peer.case,
+                Case::AccessToken | Case::AccessTokenInvalidText | Case::AccessTokenLongText
+            )
+        {
             let mut response = Builder::new();
             response.uint(1, 5)?;
-            response.bytes(5, b"fictitious private peer text")?;
+            let text = match self.peer.case {
+                Case::AccessTokenInvalidText => vec![0xff],
+                Case::AccessTokenLongText => vec![b'x'; 4097],
+                _ => b"fictitious private peer text".to_vec(),
+            };
+            response.bytes(5, &text)?;
+            self.record(&proto::delimited(&response.finish())?);
+            return Ok(());
+        }
+        if let Case::ResponseRemote(status) = self.peer.case {
+            let mut response = Builder::new();
+            response.uint(1, status)?;
+            response.bytes(5, &[0xff])?;
             self.record(&proto::delimited(&response.finish())?);
             return Ok(());
         }
@@ -477,19 +571,45 @@ impl MemoryIo {
         let mut response = Builder::new();
         response.uint(1, 0)?;
         response.bytes(4, &info.finish())?;
+        match self.peer.case {
+            Case::ResponseExtraField(6) => response.uint(6, 1)?,
+            Case::ResponseExtraField(tag) | Case::ResponseSuccessText(tag) => {
+                response.bytes(tag, b"fictitious private peer text")?
+            }
+            _ => {}
+        }
         let mut bytes = proto::delimited(&response.finish())?;
         let mut pos = start;
         let mut seq = 0;
         // Fit every generated body under 256KiB, with full checksum chunks.
         let packet_bytes = (MAX_PACKET_BODY_BYTES / (stride + 4)).max(1) * stride;
         while pos < end {
-            let len = (end - pos).min(packet_bytes);
-            bytes.extend(self.packet(pos, seq, false, len));
+            if seq == 0 && self.peer.case == Case::PacketEarlyLast {
+                bytes.extend(self.packet(pos, seq, true, 0));
+                break;
+            }
+            let len = if seq == 0 && self.peer.case == Case::PacketPartialChunk {
+                700
+            } else {
+                (end - pos).min(packet_bytes)
+            };
+            let last = self.peer.case == Case::PacketLastWithData;
+            bytes.extend(self.packet(pos, seq, last, len));
             pos += len;
             seq += 1;
         }
+        if self.peer.case == Case::PacketPastRange {
+            bytes.extend(self.packet(end, seq, false, stride));
+            seq += 1;
+            pos = end + stride;
+        }
+        if self.peer.case == Case::PacketUnaligned {
+            bytes.extend(self.packet(end, seq, false, 1));
+            seq += 1;
+            pos = end + 1;
+        }
         if self.peer.case != Case::MissingLastPacket {
-            bytes.extend(self.packet(end, seq, true, 0));
+            bytes.extend(self.packet(pos, seq, true, 0));
         }
         if self.peer.case == Case::TrailingPlaintext {
             bytes.push(7);
@@ -497,7 +617,16 @@ impl MemoryIo {
         let record_bytes = self.peer.record_bytes;
         let mut records = Vec::new();
         for plain in bytes.chunks(record_bytes) {
-            let tokens = self.tokens.as_ref().unwrap();
+            let inconsistent = PerMessageTokens::new(
+                ContextKey::new(20, &ACCEPTOR_KEY).unwrap(),
+                Role::Acceptor,
+                false,
+            );
+            let tokens = if self.peer.case == Case::RecordWrongSubkeyFlag {
+                &inconsistent
+            } else {
+                self.tokens.as_ref().unwrap()
+            };
             let sequence = if self.peer.case == Case::RecordJump {
                 self.server_sequence + 1
             } else {
@@ -513,14 +642,26 @@ impl MemoryIo {
             match self.peer.case {
                 Case::RecordChanged => *token.last_mut().unwrap() ^= 1,
                 Case::RecordReflected => token[2] &= !1,
-                Case::RecordWrongSubkeyFlag => token[2] ^= 4,
-                Case::RecordTooLong => token.resize(16 * 1024 + 73, 0),
+                Case::RecordTooLong => token.resize(
+                    sasl::MAX_PLAINTEXT_BYTES + sasl::SEALED_OVERHEAD_BYTES + 1,
+                    0,
+                ),
                 Case::RecordEmpty => {
                     token = tokens
                         .emit_wrap_full(sequence, &[], 0, 0, Some(&[0x29; 16]))
                         .unwrap()
                 }
                 _ => {}
+            }
+            if self.peer.case == Case::RecordWrongSubkeyFlag {
+                let verified = PerMessageTokens::new(
+                    ContextKey::new(20, &ACCEPTOR_KEY).unwrap(),
+                    Role::Initiator,
+                    true,
+                )
+                .unwrap(&token)
+                .unwrap();
+                assert_eq!(verified.flags, 3); // authenticated sealed token
             }
             let mut record = (token.len() as u32).to_be_bytes().to_vec();
             record.extend(token);
@@ -557,16 +698,19 @@ impl MemoryIo {
             sequence + u64::from(first && case == Case::PacketSequenceJump),
         );
         header.uint(3, u64::from(last)).unwrap();
-        header.fixed32(
-            4,
-            if first && case == Case::PacketNegativeLength {
-                u32::MAX
-            } else if first && case == Case::PacketPartialChunk {
-                length as u32 - 1
-            } else {
-                length as u32
-            },
-        );
+        let data_len = if first && case == Case::PacketNegativeLength {
+            u32::MAX
+        } else {
+            length as u32
+        };
+        if first && case == Case::PacketWrongWireType {
+            header.uint(4, data_len as u64).unwrap();
+        } else {
+            header.fixed32(4, data_len);
+        }
+        if first && case == Case::PacketSyncBlock {
+            header.uint(5, 1).unwrap();
+        }
         if first && case == Case::PacketDuplicateField {
             header.fixed64(2, sequence);
         }
@@ -739,7 +883,7 @@ fn ap_rep(case: Case) -> Vec<u8> {
         *token.last_mut().unwrap() ^= 1;
     }
     if case == Case::ApRepTooLong {
-        token.resize(65_537, 0);
+        token.resize(sasl::MAX_CONTROL_TOKEN_BYTES + 1, 0);
     }
     token
 }

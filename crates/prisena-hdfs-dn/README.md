@@ -21,7 +21,7 @@ auth-conf selection and empty outer SUCCESS all precede READ_BLOCK. The actual
 message-protection key is enctype 20 and 32 bytes: the acceptor subkey when
 present, otherwise the initiator subkey. Per-message flags must match that
 choice and direction, and sequence numbers are strict. NN behavior is unchanged;
-only its existing mechanism module is now public as `sasl`.
+its mechanism and selected-provider sealed overhead are public as `sasl`.
 
 The request contains the full pool/opaque block ID/generation/declared length
 and original READ token, with checksums requested. BlockOpResponse is preflighted
@@ -53,6 +53,7 @@ are wire/cohort facts, not policy values.
 | Surface | Bound |
 | --- | --- |
 | Segment requested bytes | 8 MiB, clipped to one captured block |
+| Native field shapes | Match the file-observation leaf: nonempty pool at most 4096 UTF-8 bytes without controls; nonzero opaque 64-bit block ID/generation; block length 1..i64::MAX, checked nonnegative contained range; token identifier 1..4096 B, password exactly 32 B, kind exactly `HDFS_BLOCK_TOKEN`, service 0..1024 UTF-8 bytes without controls |
 | Packet header | 256 B, checked before reading the header |
 | Checksum + packet data | 256 KiB, checked before body allocation |
 | Queued packets | At most 2 per segment; implementation materializes one and has no prefetch or packet queue |
@@ -61,9 +62,11 @@ are wire/cohort facts, not policy values.
 | Stream share | Caller-assigned, at most the existing Query operation's 3 GiB; received + sent, including handshake, checksums and framing |
 | SASL/control protobuf envelope | 128 KiB (same envelope ceiling as NN); strict fixed-schema, allocation-free, nonrecursive field preflight |
 | Actual shared GSS records | Existing `sasl` limits: 64 KiB control token; 16 KiB plaintext and 16 KiB + 72 B advertised protected receive token |
+| Received protected records | At most 8192 per segment, checked before the next record read/allocation; D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正 |
+| Decoded protected record quote | 64 KiB `DecodedRecord` through actual Pending/plaintext release, aligned with NN; raw token and seal/control scratch have separate payments. This quote alone is not complete provider allocation qualification |
 | Socket/context/scratch quotes | Existing NN socket quote (2 MiB platform + 16 KiB Rust owner), 2 MiB context, 1 MiB crypto workspace; DN request/control workspace 256 KiB |
 | Socket backing | Request 64 KiB each receive/send; refuse reported backing above 1 MiB each, as NN |
-| Deadlines | Original deadline, clamped to 15 s per segment and 5 s for connect, as NN; never extended by progress |
+| Deadlines | Original deadline, additionally clamped to 15 s per segment and 5 s for connect; the segment clamp is taken from the source guide's 15 s aggregate retry window. The caller supplies the original 30 s complete random-range deadline and remaining shared retry deadline through `limits.deadline`; the leaf never starts/resets that window or extends it by progress |
 
 `reserve_connection` prepays the resource and disjoint original stream/data
 share before socket construction. `reserve` prepays each live context, scratch,
@@ -82,16 +85,39 @@ validated packet data. Spending is never refunded when live permits retire.
 Returned `SegmentData` exposes only borrowed bytes and safe proof metadata; its
 original payment survives through actual byte release, with no unpaid Vec or
 clone escape. This transport success is still provisional to Reader fences.
+The proof's AuthConf flag is read from the live mechanism phase. Its ACK flag
+comes from a completed protected CHECKSUM_OK write, and its EOF flag from an
+actual zero-byte read. Progress retains those two completion counters even on
+later refusal; tests independently compare them to the peer's observations.
+Every failure ends this attempt. Only Connect/Io/Eof are candidates for an
+externally qualified same-source replica attempt; all other classes, including
+Protocol/Protection/AccessToken/Remote and limits, stop the original read.
+Opaque bounded error text is skipped after status classification, never copied
+into errors, so malformed explanatory text cannot reclassify a token refusal.
 
 ## Checks and evidence
 
 T-N5 / B-HD32 unit tests use fictitious keys and a memory-only protocol peer.
 They check positive controls (both CRCs, both subkey choices, partial IO and
-fragmented records), malformed SASL/packets, block/token mismatch, no retry,
-typed refusal/Terminal/no delivery, diagnostic redaction and live-owner baseline.
+fragmented records, WouldBlock/Interrupted), malformed SASL/packets, block/token
+mismatch, typed refusal/Terminal/no delivery and live-owner baseline. Exact
+request/ACK counts identify the refusal phase; the FnOnce connection factory
+and absence of a replacement path structurally admit one stream, rather than
+being evidence from a real reconnect experiment. SASL cases also assert the
+mechanism's specific first failure; wrong-subkey-flag tokens pass independent
+MAC verification under the correct key before testing the flag check.
 Every checkpoint and allocation admission is tested, along with dropped waiting
-futures. The NN's unchanged complete T-N1 suite tests the shared mechanism's
-remaining phase/time/credential/key cases. These are design evidence, not native
+futures. DN tests program Ok-valued wall-clock rollback/expiry and use paused
+Tokio time for admission/deadline and the silent-peer timeout branch.
+Captured raw client bytes are searched for fictitious token identifier/password,
+session/acceptor keys and the actual fictitious initiator subkey. The peer also
+confirms the token in the decoded sealed READ_BLOCK. Ticket ciphertext in the
+AP-REQ is expected protocol data and is excluded from this plaintext-key search.
+Actual ReadProof/Progress/Limits/SegmentAllowance Debug output and field-bearing
+NN errors are searched for raw, Debug-byte and hex forms of the same secrets.
+Formatting fixed error enums checks only those surfaces; it is not independent
+evidence of secret exclusion from all diagnostics. This leaf emits no logs.
+The NN's complete T-N1 suite still tests the shared mechanism. These are design evidence, not native
 socket/confinement or real Reader/Job ledger evidence. The optional `test-support`
 feature exports the fictitious `Peer` for later HD-12 tests; it is off by default.
 
@@ -116,6 +142,18 @@ EOF. DN connects use only `127.0.0.1:19868`; the advertised `19866` is checked
 as metadata and never connected. This is protocol-library proof only; C2,
 confinement, final fences, operator deployment/restart/rolling upgrade (#826)
 and application/native acceptance remain separate (D-H1/D-H14).
+
+The NN RPC transport in this test is explicitly scaffolding. At this source,
+`prisena-hdfs-nn::NnClient` exposes Check and directory getFileInfo/getListing;
+it has no public getLocatedFileInfo transport, and its generic RPC call is private.
+The test reuses the public checked RFC 4752 mechanism and the real bounded
+file-observation decoder, but cannot reuse the NN socket owner for this RPC.
+Do not expose unrestricted RPC or add Reader file authority just for the test.
+Replace `FixtureNn` with the admitted NN API when HD-10 supplies it. B-HD31
+proves the DN leaf with that scaffolding, not NN/application activation. Preserve
+the coordinator's KDC shutdown handling: ENOTCONN after a complete reply does
+not turn that successful exchange into failure. Coordinator reruns should retain
+only nonsecret packet/received-record counts to calibrate the D8 record cap.
 
 From the repository root, outside the sandbox, with the cached HD-8 image:
 

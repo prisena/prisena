@@ -22,12 +22,19 @@ pub use transport::read_segment;
 pub const MAX_RANGE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PACKET_HEADER_BYTES: usize = 256;
 pub const MAX_PACKET_BODY_BYTES: usize = 256 * 1024;
-pub const MAX_QUEUED_PACKETS: usize = 2;
 pub const MIN_CHECKSUM_STRIDE: usize = 512;
 pub const MAX_CHECKSUM_STRIDE: usize = 65_536;
 pub const MAX_SEGMENT_DATA_BYTES: u64 = (MAX_RANGE_BYTES + 2 * (MAX_CHECKSUM_STRIDE - 1)) as u64;
+// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+// Match NN's per-client receive ceiling, applied to one DN segment attempt.
+pub const MAX_PRIVATE_RECORDS: u64 = 8192;
 
 /// Fixed failures contain no peer text, token, key, block identity or endpoint.
+/// Every variant ends this physical attempt. Only Connect/Io/Eof may be
+/// considered for an externally qualified same-source replica attempt within
+/// the original budget; they never authorize one here. All other variants,
+/// including Protocol, Protection, AccessToken, unclassified Remote and limits,
+/// stop the original read. None alone establishes permanent source drift.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Failure {
     InvalidBinding,
@@ -51,6 +58,7 @@ pub enum Failure {
     PacketBodyLimit,
     StreamLimit,
     DataLimit,
+    PrivateRecordLimit,
     TrailingData,
     Terminal,
 }
@@ -78,6 +86,7 @@ impl fmt::Display for Failure {
             Self::PacketBodyLimit => "HDFS DataNode packet body limit",
             Self::StreamLimit => "HDFS DataNode stream allowance",
             Self::DataLimit => "HDFS DataNode data allowance",
+            Self::PrivateRecordLimit => "HDFS DataNode private record limit",
             Self::TrailingData => "HDFS DataNode trailing data",
             Self::Terminal => "HDFS DataNode attempt is terminal",
         })
@@ -146,6 +155,7 @@ pub enum ResourceKind {
     Connection,
     Context,
     CryptoControl,
+    DecodedRecord,
     Control,
     Packet,
     Output,
@@ -192,6 +202,8 @@ pub struct Progress {
     pub validated_checksums: u64,
     pub packets: u64,
     pub received_private_records: u64,
+    pub completed_acknowledgements: u32,
+    pub observed_eofs: u32,
     pub delivered_bytes: u64,
 }
 /// Successful transport proof only. NN post-range/final fences are still

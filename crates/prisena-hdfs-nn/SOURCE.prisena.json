@@ -1,6 +1,6 @@
 {
   "schema": "prisena-hdfs-nn-installed-source-v1",
-  "scope": "Internal engine-free NN Check/directory library; no application caller or runtime authority",
+  "scope": "Internal engine-free NN Check/directory library and shared preauthorized RFC4752 sasl API; no application caller or file-source authority",
   "baseCommit": "310c79138b2f0888e6de5b0719e8adc73e1af027",
   "frozenV2Origin": {
     "inventorySha256": "65fd9127e599a263acce7b11ced8c7e6c749dcfda4d706070041b02352cd4f59",
@@ -11,36 +11,36 @@
   "productionFiles": [
     {
       "path": "src/lib.rs",
-      "bytes": 9034,
-      "sha256": "4afaf2f1bb8ad1395977e4383ed87375256ed63c8ce3b9316f4ff888a08309b3",
+      "bytes": 12181,
+      "sha256": "b225c2bd073d7aad9aa664d1a7cdd4c41bebd6e721cd782851893ce374ec54d7",
       "frozenV2Sha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463",
       "unchangedFromFrozenV2": false
     },
     {
       "path": "src/listing.rs",
-      "bytes": 24017,
-      "sha256": "cfb5f942572a8707d3b1ab94f6d5d0b43b41944be3e819ce4351334403f6e3b5",
+      "bytes": 45181,
+      "sha256": "07242cfba7b135487d03ace50ed042271688d3a5a89ae80b60dbdcd659738227",
       "frozenV2Sha256": "55c99f7bb609094aa6aaae4b87005601af6a17d94dfc391db8939d283c0e302f",
       "unchangedFromFrozenV2": false
     },
     {
       "path": "src/mechanism.rs",
-      "bytes": 20105,
-      "sha256": "d76b4a3cf50e7a2560081fd618af169d8a8027a1a03e9de0ba8239e7cfb1a121",
+      "bytes": 20189,
+      "sha256": "1adbe44697541f1314d85e5a25075803778d1623251bc7d06f83d9807396436a",
       "frozenV2Sha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993",
       "unchangedFromFrozenV2": false
     },
     {
       "path": "src/proto.rs",
-      "bytes": 8549,
-      "sha256": "774041ce7560626d952ada29a9f0121dca7ca9ef0d50902b365caa4f4b6cb33a",
+      "bytes": 9185,
+      "sha256": "042023234fc04db905fe30187bc2197171e56a5c68e9528f9abcc85cb6b3c056",
       "frozenV2Sha256": "774041ce7560626d952ada29a9f0121dca7ca9ef0d50902b365caa4f4b6cb33a",
-      "unchangedFromFrozenV2": true
+      "unchangedFromFrozenV2": false
     },
     {
       "path": "src/transport.rs",
-      "bytes": 37880,
-      "sha256": "03c52f4fbcb788507e82681142c6c1a73fac4ec8e7765c3efccf8917a24a987c",
+      "bytes": 40146,
+      "sha256": "fd7eef5f29a81413d0502f84f009c4ae7cfd29c24c08f3f6f77c3a3203f9d827",
       "frozenV2Sha256": "6032d6e616a5cbd30f17cda2907df5a349643c18e38daa2382cdca97f7fe98b6",
       "unchangedFromFrozenV2": false
     }
@@ -311,5 +311,103 @@
     "publicInterfaceChanged": false,
     "selectedQuotesAndCapsChanged": false,
     "nativeAcceptanceExecuted": false
+  },
+  "metadataFailureClassification": {
+    "baselineCommit": "e2017978c2a606526e9221eca66af924c8c6bd58",
+    "introducedCommit": "495088cde7237cb5ca9935c51206f28ba4af22b5",
+    "reason": "HD-4 current source reconciliation: distinguish local metadata/limit causes and optional paid synthetic test-support constructors; prior productionFiles were not refreshed at HD-4",
+    "productionInputs": [
+      {
+        "path": "crates/prisena-hdfs-nn/src/lib.rs",
+        "inputBytes": 9034,
+        "inputSha256": "4afaf2f1bb8ad1395977e4383ed87375256ed63c8ce3b9316f4ff888a08309b3",
+        "correctedBytes": 12085,
+        "correctedSha256": "154048a117c9a581e1ac818f31940355fb1ad2f362cc46764ece4f4a9aa7c68f"
+      },
+      {
+        "path": "crates/prisena-hdfs-nn/src/listing.rs",
+        "inputBytes": 24017,
+        "inputSha256": "cfb5f942572a8707d3b1ab94f6d5d0b43b41944be3e819ce4351334403f6e3b5",
+        "correctedBytes": 45181,
+        "correctedSha256": "07242cfba7b135487d03ace50ed042271688d3a5a89ae80b60dbdcd659738227"
+      },
+      {
+        "path": "crates/prisena-hdfs-nn/src/proto.rs",
+        "inputBytes": 8549,
+        "inputSha256": "774041ce7560626d952ada29a9f0121dca7ca9ef0d50902b365caa4f4b6cb33a",
+        "correctedBytes": 9185,
+        "correctedSha256": "042023234fc04db905fe30187bc2197171e56a5c68e9528f9abcc85cb6b3c056"
+      },
+      {
+        "path": "crates/prisena-hdfs-nn/src/transport.rs",
+        "inputBytes": 37880,
+        "inputSha256": "03c52f4fbcb788507e82681142c6c1a73fac4ec8e7765c3efccf8917a24a987c",
+        "correctedBytes": 40146,
+        "correctedSha256": "fd7eef5f29a81413d0502f84f009c4ae7cfd29c24c08f3f6f77c3a3203f9d827"
+      },
+      {
+        "path": "crates/prisena-hdfs-nn/Cargo.toml",
+        "inputBytes": 477,
+        "inputSha256": "af887b045b2f2efdb224cf6e0c6ecbe5a06fd412b38ba5099aa36b909b6e5ffa",
+        "correctedBytes": 580,
+        "correctedSha256": "e1afffab537b6b1cc33b6403631098f64f64a6e58142b29f95e333bf896c5446"
+      }
+    ],
+    "publicInterfaceChanged": true,
+    "publicChanges": [
+      "LimitReason",
+      "Failure::Limit(LimitReason)",
+      "Failure::NotDirectory",
+      "Failure::UnresolvedPath",
+      "Failure::InvalidChildName",
+      "Failure::UnsupportedEntry(UnsupportedEntry)",
+      "optional test-support feature and listing::test_support re-export"
+    ],
+    "productionBehaviorChanged": true,
+    "selectedQuotesAndCapsChanged": false,
+    "applicationCallerInstalled": false,
+    "nativeAcceptanceInherited": false
+  },
+  "sharedSaslExposure": {
+    "baselineCommit": "495088cd",
+    "introducedCommit": "36a7d2a7",
+    "reason": "HD-11 exposes the unchanged private mechanism as prisena_hdfs_nn::sasl for NN/DN reuse, retaining its NN-internal alias",
+    "productionInputs": [
+      {
+        "path": "crates/prisena-hdfs-nn/src/lib.rs",
+        "inputBytes": 12085,
+        "inputSha256": "154048a117c9a581e1ac818f31940355fb1ad2f362cc46764ece4f4a9aa7c68f",
+        "correctedBytes": 12181,
+        "correctedSha256": "b225c2bd073d7aad9aa664d1a7cdd4c41bebd6e721cd782851893ce374ec54d7"
+      }
+    ],
+    "unchangedMechanismAtExposure": {
+      "path": "src/mechanism.rs",
+      "bytes": 20105,
+      "sha256": "d76b4a3cf50e7a2560081fd618af169d8a8027a1a03e9de0ba8239e7cfb1a121"
+    },
+    "publicInterfaceChanged": true,
+    "productionBehaviorChanged": false,
+    "consumer": "prisena-hdfs-dn",
+    "hostBoundary": "prisena-core depends on this NN crate and can name sasl; no DN dependency, DN body read, application activation or credential/source authority is granted (ADR-0228; ADR-0245 decision 17)",
+    "nativeAcceptanceInherited": false
+  },
+  "sharedSaslOverheadExport": {
+    "baselineCommit": "36a7d2a7",
+    "reason": "HD-11 review P3-6 exports existing SEALED_OVERHEAD_BYTES rather than duplicating selected-provider overhead in DN preflight",
+    "productionInputs": [
+      {
+        "path": "crates/prisena-hdfs-nn/src/mechanism.rs",
+        "inputBytes": 20105,
+        "inputSha256": "d76b4a3cf50e7a2560081fd618af169d8a8027a1a03e9de0ba8239e7cfb1a121",
+        "correctedBytes": 20189,
+        "correctedSha256": "1adbe44697541f1314d85e5a25075803778d1623251bc7d06f83d9807396436a"
+      }
+    ],
+    "publicInterfaceChanged": true,
+    "productionBehaviorChanged": false,
+    "providerSourceChanged": false,
+    "selectedQuotesAndCapsChanged": false,
+    "nativeAcceptanceInherited": false
   }
 }
