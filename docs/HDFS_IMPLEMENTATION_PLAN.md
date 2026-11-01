@@ -643,4 +643,17 @@ no Stage C, E or F exit and no application HDFS path is complete, and HDFS
 Check, browse, Open, Preview and SQL remain unavailable. The
 [research note](research/hdfs-browse-and-open-path-20261031.md) and the HD
 cards of the [storage browser execution plan](research/storage-browser-execution-plan-20261029.md)
-hold the path and evidence plan; the D-H10 issue updates follow after merge.
+hold the path and evidence plan. The D-H10 issue updates were posted on
+2026-11-01: #760, #804, #813, #814 and #788 were retargeted and #850 was closed.
+
+### ADR-0245 work packages — merged commits
+
+| Card | State |
+| --- | --- |
+| HD-0 decisions and documents | ADR-0245, the ADR-0224 to ADR-0228 prefaces, the research note and the C1/C2 split above merged with the storage browser wave 4 designs in [#939](https://github.com/prisena/prisena/pull/939) (`3c24650c`). The alignment of the remote reading, Connections, Reader and controlled DataNode guides is the change that adds this table. |
+| HD-8 acceptance fixture | Merged in [#941](https://github.com/prisena/prisena/pull/941) (`980368ca`): `spikes/hdfs-app-acceptance/`, a loopback-only Hadoop 3.5.0 and MIT KDC fixture with `browse` and `read` profiles, a seeded namespace, audit/atime/RPC/DataNode observation, configuration-only negative switches, guarded teardown and the owner checklist draft. Its [verification record](../spikes/hdfs-app-acceptance/VERIFICATION.md) is protocol-library proof of the fixture only. |
+| HD-2 NN/KDC defensive conformance tests | Merged in [#946](https://github.com/prisena/prisena/pull/946) (`4e55d91d`): deterministic in-process tests with fictitious keys and test-double peers for the RFC 4752 mechanism (T-N1) and KDC acquisition (T-N2). One production refusal came with them: `AcquisitionIo` refuses a matching first PREAUTH_FAILED before the provider's compatibility retry. The tests also confirm the existing protection-key rule: the key in use (the acceptor subkey when present, otherwise the initiator subkey) must be enctype 20 and 32 bytes, with a consistent AcceptorSubkey flag. Evidence: design correctness; earlier normal cohorts do not cover the new code. |
+| HD-1 Host acquisition (C1) | In progress: in review, not merged. |
+
+No other HD card has merged. HDFS Check, browse, Open, Preview and SQL remain
+unavailable.

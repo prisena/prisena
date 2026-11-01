@@ -6,6 +6,29 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Align the HDFS owning guides with ADR-0245 (HD-0, #912). Documentation only;
+  nothing is implemented or natively accepted, and each guide states the
+  current code behind the decisions.
+  - HDFS remote reading: basic `getFileInfo` for Host discovery only (D-H3),
+    Host Activation and preparation observations with `needBlockToken=false`
+    (D-H12), one directory per browsing slice with no cross-slice
+    continuation (D-H4), and no file-source storage in the Host graph
+    (decision 17).
+  - HDFS Connections: one Host-level KDC budget per Binding (12 foreground
+    acquisitions per 60 s, 1 automatic within them) with `AuthPaused`, the
+    failure classes, the HD-7 calibration floors and the 4-per-minute
+    fallback (D-H5); bounded host-name resolution (D-H6); ordered KDC
+    failover (D-H7); HDFS rows saved but unavailable on the legacy path
+    (D-H11); and what Check and browsing disclose to KDC and NameNode
+    operators.
+  - HDFS Reader: the C2 activation of the Reader role (D-H1) and the finite
+    opening criteria and residual risk of its partition gates (D-H2).
+  - Controlled DataNode: #826 stays off the owned-fixture application
+    acceptance path; restart, rolling upgrade, rollback and multiple
+    DataNodes remain operator deployment qualification (D-H14).
+  - HDFS implementation plan: the merged HD cards (HD-8 in #941, HD-2 in
+    #946); HD-1 in progress.
+
 - Fix Storage Browser S3-compatible endpoint page ordering (PS-B, WP-P C2):
   merge Contents and CommonPrefixes within each native page by raw unsigned
   key bytes. Entry comparators remain `NoGlobalOrder`; global source ordering

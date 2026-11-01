@@ -11,7 +11,9 @@ delegation, not separate literal human answers. This guide owns their server
 contract. [The implementation plan](HDFS_IMPLEMENTATION_PLAN.md) owns progress;
 [HDFS Connections](HDFS_CONNECTIONS.md), [Reader](HDFS_READER.md) and
 [remote reading](HDFS_REMOTE_READING.md) retain their client authority/lifecycle
-contracts. Current application remote access remains S3.
+contracts. Current application remote file reading remains S3; SFTP and FTPS
+browsing exist only on the opt-in Storage Browser path
+(`PRISENA_STORAGE_BROWSER=1`), and HDFS has no application path yet.
 
 ## Roles, advertisement and exact client mapping
 
@@ -329,6 +331,35 @@ substitutes for that gate. All full modern/native/source/funding/rollout and
 application acceptance obligations remain pending in their owning tasks.
 
 [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826) owns the derivative source/configuration freeze, implementation and finite positive verification. [Choose ordinary-client coexistence for controlled DataNodes](https://github.com/prisena/prisena/issues/824) owns the human policy resolution; neither closes application or full credential/source qualification.
+
+## Owned-fixture acceptance and operator deployment — decided 2026-10-31
+
+[ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md)
+D-H14, decided under the owner's 2026-10-31 delegation, keeps
+[#826](https://github.com/prisena/prisena/issues/826) off the application
+acceptance path on the owned fixture. Stage F uses the controlled DataNode
+derivative that passed the normal cohort H, the ordinary TCP-reuse case D and
+the four-peer overlap case A recorded below. Restart, rolling upgrade,
+rollback and multiple DataNodes remain operator deployment qualification under
+#826, so the rollout-scope gate above stays open. A deployment needs an
+operator-installed controlled Hadoop 3.5.0 DataNode cohort, and its restart
+and rolling upgrade are not qualified. Acceptance on the owned fixture is
+evidence about the client and the Reader, not a product capability or
+deployment claim; the coexistence and runtime gates of
+[ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) and
+[ADR-0231](decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) still
+apply to deployment and to any support claim.
+
+The [HD-8 acceptance fixture](../spikes/hdfs-app-acceptance/README.md), merged
+in [#941](https://github.com/prisena/prisena/pull/941), supplies that
+derivative: its `read` profile rebuilds the controlled DataNode inside the
+container and requires every class of the two JDK module overlays,
+`receiver-only.jar` and `dual-listener.jar` to equal the H cohort's byte for
+byte. Its [verification record](../spikes/hdfs-app-acceptance/VERIFICATION.md)
+shows the rebuilt DataNode listening on its GSS port while the NameNode still
+advertises the stock endpoint. No GSS READ_BLOCK client has run against it
+yet; the first is the Rust DataNode transport of HD-11 and HD-12. That record
+is protocol-library proof of the fixture, not application acceptance.
 
 ## Current excluded development source
 
