@@ -84,9 +84,13 @@ use std::time::Duration;
 use crate::workspace_browser::contract::{BindingRevision, CleanupLimits, OperationId};
 use crate::workspace_browser::wire::BrowserModifiedTime;
 
-// The seam WP12b, WP12c and WP12f build on; until they land only tests use it.
-#[allow(unused_imports)]
+// Native capture, transport and Host delivery seams. Sibling modules use
+// these reexports as well, keeping the independently implemented seams visible.
 pub(crate) use self::{
+    delivery::{
+        CaptureAuthorityOracle, CaptureAuthorityState, CapturedCopyDelivery,
+        CapturedCopyDeliveryFence,
+    },
     failure::{
         AdmissionRefusal, AuthorityRefusal, CAPTURE_FAILURE_SUBJECT, CaptureDetail, CaptureFailure,
         CaptureFailureCode, ObservedField, RequestRefusal, SinkRefusal,
@@ -109,24 +113,10 @@ pub(crate) use self::{
         ObservedUnique, SizeBasis, UniqueCheck,
     },
 };
-// WP12d's delivery seam: what `DelegatedSource::captured_copy` consumes and
-// asks, and the one witness-to-provenance path.
-#[allow(unused_imports)]
-pub(crate) use self::{
-    delivery::{
-        CaptureAuthorityOracle, CaptureAuthorityState, CapturedCopyDelivery,
-        CapturedCopyDeliveryFence,
-    },
-    provenance::{
-        CHECK_SOURCES, contract_checks, contract_protocol, provenance_of_sealed,
-        representable_before_transfer,
-    },
-};
 
 /// The in-memory fake transport and harness WP12b, WP12c and WP12f test with.
 #[cfg(test)]
 pub(crate) mod tests_support {
-    #[allow(unused_imports)]
     pub(crate) use super::fake::{
         CountedAttempts, FakeCapture, FakeChange, FakeEvent, FakeRemote, FakeScript, FakeSize,
         FakeStop, FakeTransport, Harness, ManualClock, RecordedProgress, test_binding, test_clock,

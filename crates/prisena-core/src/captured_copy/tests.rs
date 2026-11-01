@@ -10,7 +10,6 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use crate::connection_registry::ConnectionAvailability;
-use crate::connection_registry::ftps_access::FtpsAcquisitionError;
 use crate::connection_registry::sftp_access::SftpAcquisitionError;
 use crate::workspace_browser::contract::{
     BrowserClock, BrowserFailure, CleanupAction, CleanupAllowance, CleanupLimits, CleanupTicket,
@@ -1182,28 +1181,6 @@ fn acquisition_refusals_keep_their_meaning() {
     ] {
         assert_eq!(
             CaptureFailure::from_sftp_acquisition(error).code(),
-            code,
-            "{error:?}"
-        );
-    }
-    for (error, code) in [
-        (
-            FtpsAcquisitionError::ConfigurationChanged,
-            C::ConnectionChanged,
-        ),
-        (FtpsAcquisitionError::TrustUnresolved, C::TrustChanged),
-        (
-            FtpsAcquisitionError::CredentialUnavailable(ConnectionAvailability::Missing),
-            C::CredentialUnavailable,
-        ),
-        (
-            FtpsAcquisitionError::CredentialUnavailable(ConnectionAvailability::Revoked),
-            C::Revoked,
-        ),
-        (FtpsAcquisitionError::ObservationCapacity, C::Busy),
-    ] {
-        assert_eq!(
-            CaptureFailure::from_ftps_acquisition(error).code(),
             code,
             "{error:?}"
         );

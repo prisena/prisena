@@ -18,22 +18,27 @@ impl BrowserOpenSource {
     pub fn is_captured_copy(&self) -> bool {
         self.capture.is_some()
     }
-    pub(crate) fn capture_seed(&self) -> Option<&super::captured_open::CaptureSeed> {
-        self.capture.as_ref()
-    }
-
     pub(crate) async fn bind_capture(
         &mut self,
         mount: &str,
         registry: &impl BrowserMountAccess,
         probe: super::captured_open::OpenCopyBindingProbe,
-    ) -> Result<Arc<super::captured_open::CapturedOpenIntent>, SelectedHostError> {
-        let mut seed = self
+    ) -> Result<
+        (
+            Arc<super::captured_open::CapturedOpenIntent>,
+            super::captured_open::CaptureFactory,
+        ),
+        SelectedHostError,
+    > {
+        let seed = self
             .capture
             .take()
             .ok_or_else(|| open_error(BrowserCommandRefusal::InvalidRequest))?;
-        seed.owner = Arc::new((seed.owner.clone(), self._preparation.clone()));
         super::captured_open::CapturedOpenIntent::bind(seed, mount, registry, probe).await
+    }
+
+    pub(crate) fn capture_preparation(&self) -> Reservation {
+        self._preparation.clone()
     }
 
     pub fn validate_copy_consent(

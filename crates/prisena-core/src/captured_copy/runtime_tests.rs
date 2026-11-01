@@ -210,7 +210,7 @@ async fn the_envelope_is_paid_while_a_capture_runs_and_a_stop_ends_it() {
     // A type-erased stop, as WP12f keeps for every running capture.
     let stop = task.stopper();
     stop(StopReason::Cancelled);
-    task.request_stop(StopReason::Revoked);
+    (task.stopper())(StopReason::Revoked);
     let report = task.finished().await;
     assert_eq!(
         report.result.unwrap_err().code(),
@@ -461,7 +461,7 @@ async fn a_copy_write_still_running_after_a_stop_keeps_its_envelope_slot_and_quo
         .await
         .unwrap()
         .expect("the first copy write is running");
-    task.request_stop(StopReason::Cancelled);
+    (task.stopper())(StopReason::Cancelled);
     // The stop ends the transport's wait at once; the write is still held.
     let report = tokio::time::timeout(Duration::from_secs(10), task.finished())
         .await

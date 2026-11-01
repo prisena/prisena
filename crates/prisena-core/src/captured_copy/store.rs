@@ -160,14 +160,26 @@ impl CaptureStore {
     }
 
     /// Leftover copy names removed when the store was opened.
-    #[cfg(test)]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn leftovers_removed(&self) -> usize {
         self.0.cleanup.removed
     }
 
     /// Leftover copy names (or a listing) that opening the store could not
     /// remove and skipped.
-    #[cfg(test)]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn leftovers_skipped(&self) -> usize {
         self.0.cleanup.skipped
     }
@@ -327,13 +339,17 @@ fn private_parent(path: &Path, owner: u32) -> Result<File, CaptureFailure> {
 /// with mode 0700, opened without following links, whose name still refers
 /// to it. Ownership is checked before the directory is changed or opened.
 pub(super) fn store_directory(parent: &File, owner: u32) -> Result<File, CaptureFailure> {
-    match rustix::fs::mkdirat(parent, STORE_DIRECTORY_NAME, Mode::RWXU) {
+    match rustix::fs::mkdirat(parent, super::STORE_DIRECTORY_NAME, Mode::RWXU) {
         Ok(()) => {}
         Err(error) if error == Errno::EXIST => {}
         Err(error) => return Err(storage("store.create", error)),
     }
-    let entry = rustix::fs::statat(parent, STORE_DIRECTORY_NAME, AtFlags::SYMLINK_NOFOLLOW)
-        .map_err(|error| storage("store.stat", error))?;
+    let entry = rustix::fs::statat(
+        parent,
+        super::STORE_DIRECTORY_NAME,
+        AtFlags::SYMLINK_NOFOLLOW,
+    )
+    .map_err(|error| storage("store.stat", error))?;
     if !FileType::from_raw_mode(entry.st_mode).is_dir() || entry.st_uid != owner {
         return Err(refused("store.owner"));
     }
@@ -345,7 +361,7 @@ pub(super) fn store_directory(parent: &File, owner: u32) -> Result<File, Capture
     if u32::from(entry.st_mode) & 0o700 != 0o700 {
         rustix::fs::chmodat(
             parent,
-            STORE_DIRECTORY_NAME,
+            super::STORE_DIRECTORY_NAME,
             Mode::RWXU,
             AtFlags::SYMLINK_NOFOLLOW,
         )
@@ -354,7 +370,7 @@ pub(super) fn store_directory(parent: &File, owner: u32) -> Result<File, Capture
     let directory = File::from(
         rustix::fs::openat(
             parent,
-            STORE_DIRECTORY_NAME,
+            super::STORE_DIRECTORY_NAME,
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
         )
@@ -373,7 +389,8 @@ pub(super) fn store_directory(parent: &File, owner: u32) -> Result<File, Capture
     {
         return Err(refused("store.mode"));
     }
-    if entry_identity(parent, STORE_DIRECTORY_NAME).map_err(|error| storage("store.stat", error))?
+    if entry_identity(parent, super::STORE_DIRECTORY_NAME)
+        .map_err(|error| storage("store.stat", error))?
         != Some(identity)
     {
         return Err(refused("store.replaced"));
@@ -511,7 +528,6 @@ pub(crate) struct SealedCopy {
 }
 
 impl SealedCopy {
-    #[cfg(test)]
     pub(crate) fn length(&self) -> u64 {
         self.length
     }

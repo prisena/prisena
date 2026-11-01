@@ -547,14 +547,18 @@ pub(crate) fn copy_submitted(
     job: &prisena_core::workspace_browser::application::OpenCopyJob,
     channel: &JobEventChannel,
 ) -> bool {
-    crate::performance_capture::recorder().job_started(workbench.window_id(), job.job_id());
+    copy_submitted_id(workbench, job.job_id(), channel)
+}
+
+fn copy_submitted_id(workbench: &Workbench, job_id: &str, channel: &JobEventChannel) -> bool {
+    crate::performance_capture::recorder().job_started(workbench.window_id(), job_id);
     let sent = channel
         .send(FormatJobEvent::Submitted {
-            job_id: job.job_id().into(),
+            job_id: job_id.into(),
         })
         .is_ok();
     if !sent {
-        crate::performance_capture::recorder().job_settled(workbench.window_id(), job.job_id());
+        crate::performance_capture::recorder().job_settled(workbench.window_id(), job_id);
     }
     sent
 }
@@ -1132,6 +1136,67 @@ mod tests {
             events
                 .iter()
                 .filter(|event| event["kind"] == "failed")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_copy_stage_precedes_worker_events_without_a_second_submitted_or_terminal() {
+        let worker = TestWorker::start("epoch-events-copy-boundary");
+        let (_process, workbench) = worker.workbench("window-events-copy-boundary");
+        let sequence = prepare_open(&workbench, "open-copy-boundary", r#"{"holdMillis":120}"#);
+        let dispatched = submit(&workbench, sequence);
+        let (channel, recorded) = recording_channel();
+        assert!(copy_submitted_id(&workbench, &dispatched.job_id, &channel));
+        // The core tests drive the real transport and progress throttle. This
+        // shell seam forwards that Host stage before handing off to the hub.
+        channel
+            .send(FormatJobEvent::Progress {
+                job_id: dispatched.job_id.clone(),
+                state: FormatJobProgressState::CopyingSource,
+                phase: None,
+                completed: Some("7".into()),
+                total: Some("7".into()),
+                current_table: None,
+                current_format: None,
+                acknowledged_rows: None,
+                completed_outputs: None,
+                total_outputs: None,
+            })
+            .unwrap();
+        JobEventHub::default().watch_after_copy(
+            workbench,
+            &dispatched,
+            channel,
+            Arc::new(NoCredentials),
+        );
+        let events = wait_until(&recorded, terminal);
+        assert_eq!(events[0]["kind"], "submitted");
+        assert_eq!(events[1]["state"], "copyingSource");
+        assert!(events[2..].iter().any(|event| event["state"] == "running"));
+        assert_eq!(events.last().unwrap()["kind"], "completed");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["kind"] == "submitted")
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(
+                    event["kind"].as_str(),
+                    Some("completed" | "failed" | "canceled")
+                ))
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["state"] == "copyingSource")
                 .count(),
             1
         );

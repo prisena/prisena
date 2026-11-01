@@ -62,6 +62,7 @@ import {
   validatePickGenerationDirectoryResponse,
   validatePickWorkspaceRootResponse,
   validateSessionPresentationResponse,
+  validateSourceAcceptance,
 } from "../generated/wire/validators";
 import type {
   DocumentBytesRequestV1,
@@ -80,6 +81,8 @@ import type {
   WorkspaceSourceSelection,
   BrowserOpenSelection,
   BrowserSourceRequest,
+  SourceAcceptance,
+  HostSessionSourceAccess,
 } from "../generated/wire/types";
 
 // One port and one ordered command stream per WebView document, including
@@ -244,6 +247,7 @@ interface OpeningRecord {
   cancelRequested: boolean;
   sourceAcquisitionPending: boolean;
   acceptedPendingSource: boolean;
+  acceptance?: SourceAcceptance;
   dispatchedAt: number | null;
   failure: string | null;
 }
@@ -259,6 +263,7 @@ interface SessionRecord {
   overview: DocumentOverview;
   worker: WorkerPresentationBinding;
   sourceReference: string;
+  hostSourceAccess: HostSessionSourceAccess;
   origin: SourceOrigin;
   /** The Explorer entry this Session was opened from, when it was. */
   openedFrom: { rootId: string; entryId: string } | null;
@@ -568,6 +573,22 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   ): Promise<DocumentOverview> {
     let performanceContext: PluginPerformanceContext | undefined;
     try {
+      if (opening.acceptance?.kind === "focusSession") {
+        const attachment = opening.acceptance.attachment;
+        const existing = session(attachment.sessionHandle);
+        if (existing.sourceReference !== attachment.sourceReference
+          || existing.worker.entryReference !== attachment.worker.entryReference
+          || existing.worker.epochReference !== attachment.worker.epochReference) throw new Error("Native focus returned another source");
+        const expected = existing.hostSourceAccess;
+        const actual = attachment.sourceAccess;
+        if (expected.kind !== actual.kind || (expected.kind === "capturedCopy" && actual.kind === "capturedCopy"
+          && (expected.protocol !== actual.protocol || expected.contentRevision !== actual.contentRevision
+            || expected.sizeBytes !== actual.sizeBytes || expected.lengthBasis !== actual.lengthBasis))) {
+          throw new Error("Native focus returned different copy facts");
+        }
+        opening.status = "succeeded";
+        return existing.overview;
+      }
       const impl = opening.implementation ?? await selectOpenImplementation(opening, formatId);
       performanceContext = enabledPluginPerformanceContext(
         "open", impl.workerGroupId, opening.openRequestId,
@@ -622,6 +643,16 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (attachment === undefined) {
         throw new Error(`The Open did not attach a Session (${claimed.receipt.disposition})`);
       }
+      const accepted = opening.acceptance;
+      if (accepted?.kind === "opening") {
+        const expected = accepted.sourceAccess;
+        const actual = attachment.sourceAccess;
+        if (attachment.sourceReference !== accepted.sourceReference || expected.kind !== actual.kind
+          || (expected.kind === "capturedCopy" && actual.kind === "capturedCopy"
+            && (expected.protocol !== actual.protocol || actual.sizeBytes > expected.limitBytes))) {
+          throw new Error("Native attachment differs from its accepted source");
+        }
+      }
       const worker = attachment.worker;
       if (worker.workerGroupId !== impl.workerGroupId || worker.entryReference !== impl.entryReference) {
         throw new Error("The Open attached a different provider than the accepted selection");
@@ -637,6 +668,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         overview,
         worker,
         sourceReference: attachment.sourceReference,
+        hostSourceAccess: attachment.sourceAccess,
         origin,
         openedFrom,
       });
@@ -1054,6 +1086,18 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     });
   }
 
+  async function acceptTypedNativeSource(opening: OpeningRecord, acquire: () => Promise<unknown>): Promise<void> {
+    await acquiringNativeSource(opening, async () => {
+      const accepted = validateWire(await acquire(), validateSourceAcceptance, "Native source acceptance");
+      if (accepted.kind === "opening" && accepted.openRequestId !== opening.openRequestId) {
+        throw new Error("Native acceptance returned another Opening");
+      }
+      opening.acceptance = accepted;
+      opening.acceptedPendingSource = accepted.kind === "opening";
+      if (opening.cancelRequested) throw new FormatJobFailure("", "canceled", null);
+    });
+  }
+
   async function chooseNativeSource(opening: OpeningRecord, request: LocalOpenSourceRequest): Promise<Extract<LocalOpenSourceResponse, { kind: "accepted" }> | null> {
     return acquiringNativeSource(opening, async () => {
       const raw = validateWire(await host<unknown>("pick_local_open_source", { request }),
@@ -1220,7 +1264,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const manifest = selectedManifestForPlugin(descriptor.pluginId);
         // Metadata-file pickers need an additional held-entry selection seam.
         if (!manifest || manifest.open.picker === "tableWithMetadata") throw new Error("storageBrowserOpenUnavailable");
-        await acceptNativeSource(opening, () => host("accept_browser_entry_source", {
+        await acceptTypedNativeSource(opening, () => host("accept_browser_entry_source", {
           request: { workerGroupId: chosen.workerGroupId, operationKey: chosen.operationKey, openRequestId, selection } satisfies BrowserSourceRequest,
         }));
       } catch (error) { settleOpening(opening, error); }
@@ -1318,7 +1362,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const opening = trackOpening(openRequestId, owner.overview.sourceName);
       try {
         await selectOpenImplementation(opening, owner.formatId, owner.worker.workerGroupId);
-        await acceptNativeSource(opening, () => host("reopen_session_source", {
+        await acceptTypedNativeSource(opening, () => host("reopen_session_source", {
           request: { sessionHandle: owner.handle, openRequestId } satisfies SessionSourceReopenRequest,
         }));
       } catch (error) {

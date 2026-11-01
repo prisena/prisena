@@ -2,6 +2,77 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "HostCopyLengthBasis": {
+      "enum": [
+        "exact",
+        "streamEnd"
+      ],
+      "type": "string"
+    },
+    "HostCopyProtocol": {
+      "enum": [
+        "sftp",
+        "ftps"
+      ],
+      "type": "string"
+    },
+    "HostSessionSourceAccess": {
+      "description": "Session facts, independent of the current Root or credential availability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "direct"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "contentRevision": {
+              "maxLength": 71,
+              "minLength": 71,
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "capturedCopy"
+              ],
+              "type": "string"
+            },
+            "lengthBasis": {
+              "$ref": "#/definitions/HostCopyLengthBasis"
+            },
+            "protocol": {
+              "$ref": "#/definitions/HostCopyProtocol"
+            },
+            "sizeBytes": {
+              "format": "uint64",
+              "maximum": 536870912,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "contentRevision",
+            "kind",
+            "lengthBasis",
+            "protocol",
+            "sizeBytes"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "SessionPresentationState": {
       "enum": [
         "live",
@@ -48,6 +119,9 @@
       "minimum": 0,
       "type": "integer"
     },
+    "sourceAccess": {
+      "$ref": "#/definitions/HostSessionSourceAccess"
+    },
     "sourceReference": {
       "type": "string"
     },
@@ -61,6 +135,7 @@
   "required": [
     "fileReferences",
     "runReferences",
+    "sourceAccess",
     "sourceReference",
     "state",
     "worker"

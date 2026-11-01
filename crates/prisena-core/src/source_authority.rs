@@ -244,8 +244,6 @@ impl DelegatedSource {
     /// closes it. A copy is never reopened under a fresh reference: Copy
     /// Again captures anew. The fence must name the endpoint the copy was
     /// read from.
-    // The Open Copy dispatch (WP12f) is its first caller; until then only
-    // the tests below construct it.
     pub(crate) fn captured_copy(
         source_reference: String,
         delivery: CapturedCopyDelivery,

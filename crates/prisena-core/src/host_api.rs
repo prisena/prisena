@@ -917,6 +917,7 @@ pub struct SessionPresentationResponse {
     pub state: SessionPresentationState,
     pub worker: WorkerPresentationBinding,
     pub source_reference: String,
+    pub source_access: crate::HostSessionSourceAccess,
     pub file_references: u32,
     pub run_references: u32,
 }

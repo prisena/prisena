@@ -17,12 +17,29 @@
       ],
       "type": "string"
     },
+    "HostCopyLengthBasis": {
+      "enum": [
+        "exact",
+        "streamEnd"
+      ],
+      "type": "string"
+    },
+    "HostCopyProtocol": {
+      "enum": [
+        "sftp",
+        "ftps"
+      ],
+      "type": "string"
+    },
     "HostSessionAttachment": {
       "additionalProperties": false,
       "properties": {
         "sessionHandle": {
           "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
           "type": "string"
+        },
+        "sourceAccess": {
+          "$ref": "#/definitions/HostSessionSourceAccess"
         },
         "sourceReference": {
           "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
@@ -34,10 +51,68 @@
       },
       "required": [
         "sessionHandle",
+        "sourceAccess",
         "sourceReference",
         "worker"
       ],
       "type": "object"
+    },
+    "HostSessionSourceAccess": {
+      "description": "Session facts, independent of the current Root or credential availability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "direct"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "contentRevision": {
+              "maxLength": 71,
+              "minLength": 71,
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "capturedCopy"
+              ],
+              "type": "string"
+            },
+            "lengthBasis": {
+              "$ref": "#/definitions/HostCopyLengthBasis"
+            },
+            "protocol": {
+              "$ref": "#/definitions/HostCopyProtocol"
+            },
+            "sizeBytes": {
+              "format": "uint64",
+              "maximum": 536870912,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "contentRevision",
+            "kind",
+            "lengthBasis",
+            "protocol",
+            "sizeBytes"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "PublishedGeneratedOutput": {
       "additionalProperties": false,

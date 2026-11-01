@@ -262,6 +262,29 @@ impl FormatPluginRuntime {
             .map_err(availability_error)
     }
 
+    pub(crate) fn validate_captured_copy_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<(), String> {
+        self.supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
+            .validate_captured_copy_source(selection)
+            .map_err(|_| {
+                crate::host::command_error(prisena_core::SelectedHostError {
+                    code: prisena_core::SelectedHostErrorCode::InvalidAuthority,
+                    subject: "capturedCopy".into(),
+                    operation_failure: Some(
+                        prisena_format_plugin_host::contract::OperationFailureV1 {
+                            code: "unsupportedPath".into(),
+                            subject: "capturedCopy".into(),
+                            diagnostic: None,
+                            detail_omitted: false,
+                        },
+                    ),
+                })
+            })
+    }
+
     /// A whole-plugin default names a described plugin that opens `format_id`.
     pub(crate) fn validate_plugin_default(
         &self,
@@ -564,6 +587,60 @@ mod selected_tests {
         .unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
         FormatPluginRuntime::from_worker_executable(Some(executable), host_platform())
+    }
+
+    #[test]
+    fn a_development_orc_file_is_recognized_but_refused_before_capture() {
+        let declaration: serde_json::Value =
+            serde_json::from_str(include_str!("../../plugins/formats/orc/plugin.json")).unwrap();
+        assert_eq!(declaration["sources"], serde_json::json!(["localFile"]));
+        let mut orc = plugin("orc");
+        orc.format_id = "orc".into();
+        orc.target_kind =
+            prisena_format_plugin_host::contract::InspectionTargetKindV1::from_static("orcFile");
+        orc.recognition.extensions = vec![
+            declaration["recognition"]["extensions"][0]
+                .as_str()
+                .unwrap()
+                .into(),
+        ];
+        orc.recognition.magic_start_hex = Some(
+            declaration["recognition"]["magic"]["start"]
+                .as_str()
+                .unwrap()
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        );
+        orc.functions = vec!["orc.open".into(), "orc.recognize".into()];
+        orc.operation_catalog.inspection_target_kinds = vec![orc.target_kind.clone()];
+        orc.operation_catalog.operations.retain(|operation| {
+            operation.class == prisena_format_plugin_host::contract::OperationClassV1::Open
+        });
+        let open = &mut orc.operation_catalog.operations[0];
+        open.operation_key = "orc.open.v1".into();
+        open.function_id = "orc.open".into();
+        open.opened_target_kind = Some(orc.target_kind.clone());
+        open.required_authority =
+            vec![prisena_format_plugin_host::contract::OperationAuthorityKindV1::LocalFileRead];
+        let runtime = described_runtime(vec![orc]);
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("sample.orc"), b"ORCfixture").unwrap();
+        assert!(
+            matches!(runtime.bind_local_root(root.path()).unwrap().recognize(std::path::Path::new("sample.orc")), WorkspaceFormatRecognition::Candidate { format_id } if format_id == "orc")
+        );
+        let selected = runtime
+            .select_operation("orc.open.v1", Some(&plugin_provider_id("orc")))
+            .unwrap();
+        let error: serde_json::Value = serde_json::from_str(
+            &runtime
+                .validate_captured_copy_source(&selected)
+                .unwrap_err(),
+        )
+        .unwrap();
+        assert_eq!(error["operationFailure"]["code"], "unsupportedPath");
+        assert_eq!(error["operationFailure"]["subject"], "capturedCopy");
     }
 
     #[test]

@@ -2917,81 +2917,105 @@ separate integration gates; this is not a new native acceptance.
 #### Host Open Copy orchestration (WP12f)
 
 `application/captured_open.rs` owns the process capture service and retained
-capture intentions. The native Host opens the private store at startup (with
-its existing leftover cleanup), and creates the policy's two-thread capture
-runtime and quota. An accepted file keeps its original Connection, Mount,
-Binding, trust epoch, raw relative locator and original metadata payment.
-`CurrentNameBinding` is the only accepted intention; directories,
-`SameObservedObject`, an unconfirmed pin and pending trust review refuse
-before an unlock sheet or any body read. Local and S3 retain direct Open.
-The Drivers opt files into the existing bounded `entry_locator` method;
-directory navigation and the frozen Namespace contract are unchanged.
+capture intentions. When Storage Browser is enabled, the native Host opens
+the private store after installing the application settings registry and its
+lifecycle lock, cleans leftovers, then creates the policy's two-thread capture
+runtime and quota. Initialization failure emits only the fixed diagnostic
+`captured-copy-initialization-unavailable` and copy admission fails closed.
+An accepted file retains its original Connection, Mount, Binding, trust epoch,
+raw relative locator and original metadata payment. `CurrentNameBinding` is
+the only accepted intention; directories, `SameObservedObject`, unconfirmed
+pins and pending trust review refuse before unlock or body reads. Local and S3
+retain direct Open. The selected plugin must declare `capturedCopy` for its
+file Open; otherwise admission returns `unsupportedPath` before capture.
+The frozen Namespace contract is unchanged.
 
 The dispatch sequence is:
 
-1. Make the chosen Worker epoch ready, without submitting a Worker Job.
-   Revalidate the retained authority and reserve Host capture concurrency.
-2. Mint one Host Job id and publish `submitted`. Check the native registry
-   before showing the explicit vault unlock sheet. Canceling that sheet
-   fails with `vaultCanceled`; Job cancellation produces `canceled`.
-3. Acquire an operation permit from the original browsing Driver's pool and
-   start the kernel on its capture runtime. FTPS consumes that exact permit
-   in its capture constructor. SFTP's composition adapter keeps it through
-   cleanup and quarantine until the underlying work actually exits. Permit
-   queueing consumes the capture wall, not a fresh wall per stage.
-4. The kernel acquires material once, debits one foreground connection
-   attempt, checks observations, and reserves quota and disk space before
-   accepting data. Host progress forwards exact decimal byte counts at the
-   existing 250 ms policy interval (`copyingSource`, at most four per second).
-5. After settlement, recheck cancellation, owner liveness, quota, the
-   original Binding/trust and the chosen Worker epoch. Inside `captured_copy`,
-   `content.into_delivery()` and `CapturedCopyDelivery::seal` pair the
-   descriptor with its own witness. The lease stays with a Host Session
-   record; `DelegatedSource::captured_copy` consumes the sealed delivery.
-   Its fence is checked again during grant preparation and before Submit.
-6. Prepare and submit the Worker Open using the same Host Job id, then hand
-   its Channel to the existing Job hub without a second `submitted`.
-   The Worker's Open deadline starts here, independently of the capture wall.
+1. Revalidate the accepted capture authority, then await the native vault
+   unlock sheet inside the dispatch future. Its cancellation belongs to the
+   pending Opening from acceptance onward. Closing/canceling that Opening or
+   its Window drops the unlock future, dismisses its sheet and releases the
+   presentation mutex. There is no capture slot or Worker Job during unlock.
+   User dismissal returns `vaultCanceled` under the `capturedCopy` subject.
+2. Make the selected Worker epoch ready, without submitting a Worker Job,
+   revalidate authority and reserve Host capture concurrency. Mint the Host
+   Job id and publish `submitted`.
+3. Acquire an operation permit from the Driver of the currently mounted Root
+   for that Binding. FTPS consumes that exact permit in its capture constructor;
+   SFTP's adapter retains it through cleanup and quarantine until the work exits.
+   Permit queueing consumes the capture wall; insufficient remaining connect
+   time returns `captureDeadline`.
+4. The kernel acquires material once, debits one foreground attempt, checks
+   observations, then reserves quota and disk space before accepting data.
+   Host progress forwards exact decimal bytes at the capture policy's 250 ms
+   interval (`copyingSource`, at most four per second).
+5. After settlement, recheck cancellation, owner liveness, quota, original
+   Binding/trust and Worker epoch. Inside `captured_copy`, `content.into_delivery()`
+   and `CapturedCopyDelivery::seal` pair the descriptor with its witness.
+   The lease stays with the Host Session; `DelegatedSource::captured_copy`
+   consumes the delivery. Its capture fence applies only to the first Open's
+   descriptor handoff, including grant preparation and Submit.
+6. Submit Worker Open with the same Host Job id, release the Browser Open
+   preparation reservation, and hand its Channel to the Job hub without a
+   second `submitted`. Worker Open has its own deadline, starting here.
 
-No Worker Job slot is occupied during copying. The process owns the running
-future: dropping the invocation requests stop and retains settlement. Job
-cancel, Window close, explicit revocation/deletion, deadline and application
-exit stop the capture; late results cannot publish. Shutdown stops captures
-and waits for their settlement before dropping the kernel. Registry reads
-and descriptor preparation occur outside Workbench locks. Connection edits
-and trust epoch changes allow issued captures to finish but refuse delivery
-as `connectionChanged`. Vault lock changes later acquisition only.
+Copying occupies no Worker Job slot. The process owns the running future:
+caller loss requests stop and retains settlement. Job cancellation, Window
+close, explicit revocation/deletion, deadline and application exit stop capture;
+late results cannot publish. Shutdown stops captures and awaits settlement
+before dropping the kernel. Registry reads and route resolution stay outside
+Workbench locks; installation rechecks closed under its lock. Issued captures
+may finish across Connection edits or changed trust epochs, but delivery fails
+with `connectionChanged`; pending trust review yields `trustChanged`. Vault lock
+stops subsequent acquisition only. Every failed Opening is closed and releases
+its preparation payment; retry requires a new accept with a new `openRequestId`.
+A caller must not retry dispatch on the failed Opening's id.
 
-Published copies have no remote credential authority. Their Preview/Query
-does not require the vault, and lock, Connection edit or deletion does not
-revoke their bytes. Copy Again uses the Session's retained intention under
-a new capture id and source reference; it checks current authority and
-cannot reuse the old descriptor. It remains independent of Browser Root/view
-lifetime, while each acquisition still checks the original registry Binding.
+Published copies have no remote credential authority. Preview, Page detail,
+Page bytes and SQL do not repeat the capture fence or require the vault; lock,
+Connection edit/deletion/revocation, Mount deletion and pending trust review
+cannot revoke published bytes. Copy Again retains only capture authority and
+metadata payment, never a Driver or its permit pool. It needs current authority
+and a currently mounted matching Root, then uses that Root's current Driver
+for a new capture id/source reference and Session. If the Root is absent or
+stale it refuses, and the UI should ask the user to open from the current Root.
 
-Focus matching uses Connection, Mount, raw relative path and the capture's
-pre-observation size/mtime (including precision). A matching live File Session
-causes `accept_browser_entry_source` to return its existing opaque
-`source_reference`, without installing another Opening or making a connection.
-WP12g must correlate that reference with its File Tab and focus it rather
-than dispatch an Open. A mismatch installs a fresh capture intention. Explicit
-Copy Again always captures anew. This key provides observational matching,
-not object identity or detection of same-size rewrites with unchanged mtime.
+Focus matching uses Connection, Mount, raw relative path and pre-observation
+size/mtime (including precision); it provides observational matching, not object
+identity. `accept_browser_entry_source` and `reopen_session_source` return the
+Rust-defined `SourceAcceptance` union: `opening` carries `sourceReference`,
+`openRequestId` and `sourceAccess` (`direct` or `capturedCopy` with protocol and
+limit); `focusSession` carries the existing Session attachment, so the caller
+can focus that Tab without dispatching. Explicit Copy Again always creates a
+new Opening. `HostSessionAttachment.sourceAccess` and Session presentation
+carry either `{ kind: "direct" }` or `{ kind: "capturedCopy", protocol,
+sizeBytes, contentRevision, lengthBasis }`; the revision is `sha256:<hex>` and
+length basis is `exact` or `streamEnd`. No copy path, descriptor, credential,
+pin or user name enters these types. Fresh copies acquire their final facts
+only at attachment; an Opening cannot state uncaptured bytes.
 
-Quota is explicitly released only after Worker source/owner-release
-acknowledgement or loss of its epoch. A forgotten failed/unclaimed Worker
-Open also requests owner release. A missing acknowledgement keeps the lease
-paid even after Host Session references disappear. Release waits for Host
-descriptor preparation/Submit to finish, so an earlier `NotFound` cannot
-forgive a later Submit or a descriptor still staged in Host. One process monitor checks
-epoch liveness without an RPC, at the existing progress interval; blocking
-Worker handles are reclaimed off async threads. Actual disk blocks still
-follow the last descriptor close. Capture failures use only the fixed
-`OpenCopyFailureCode` and `capturedCopy` subject, without diagnostic detail.
+Quota is released on Worker Session/owner-release acknowledgement (including
+`NotFound`) or epoch loss, once Host descriptor preparation/Submit finishes.
+This is an accepted accounting approximation: release acknowledges retirement
+of that source authority, while physical blocks can remain until the last
+Worker descriptor alias closes. The free-space floor is independently measured
+with `fstatvfs` at each capture admission. Missing acknowledgement retains the
+lease even after Host references disappear. Failed/unclaimed Worker Opens
+request owner release through the same queue.
 
-The capture cap, byte quota, free-space floor, concurrency, runtime sizes and
-intervals reuse WP12a's D8 values: 已按 owner 授权委托采纳（2026-10-31），
-WP-P 测量可修正. No new numeric policy bound is introduced by WP12f.
+One process monitor owns a bounded release queue; it uses a separate
+`EPOCH_MONITOR_INTERVAL` (250 ms) and reclaims Worker handles off async threads.
+The queue holds at most 256 live copy records, including pending releases;
+additional delivery returns `captureBusy` before Submit. Each tick makes at
+most one due control call outside the queue lock. Missing acknowledgements
+retry with exponential backoff capped at 30 s, retaining quota until an
+acknowledgement or epoch loss. No per-copy retry thread is created. The
+monitor's 250 ms interval, 256-record bound and 30 s backoff cap are D8:
+已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正.
+The cap, byte quota, free-space floor, concurrency and runtime sizes retain
+WP12a's D8 values. Capture failures expose only fixed `OpenCopyFailureCode`
+values under `capturedCopy`, without diagnostic detail.
 
 #### Capture kernel and transports
 

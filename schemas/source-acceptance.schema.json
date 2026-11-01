@@ -1,0 +1,225 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "HostCopyLengthBasis": {
+      "enum": [
+        "exact",
+        "streamEnd"
+      ],
+      "type": "string"
+    },
+    "HostCopyProtocol": {
+      "enum": [
+        "sftp",
+        "ftps"
+      ],
+      "type": "string"
+    },
+    "HostOpeningSourceAccess": {
+      "description": "A copy Opening has consent/profile facts, not the as-yet uncaptured bytes.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "direct"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "capturedCopy"
+              ],
+              "type": "string"
+            },
+            "limitBytes": {
+              "format": "uint64",
+              "maximum": 536870912,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "protocol": {
+              "$ref": "#/definitions/HostCopyProtocol"
+            }
+          },
+          "required": [
+            "kind",
+            "limitBytes",
+            "protocol"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HostSessionAttachment": {
+      "additionalProperties": false,
+      "properties": {
+        "sessionHandle": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        },
+        "sourceAccess": {
+          "$ref": "#/definitions/HostSessionSourceAccess"
+        },
+        "sourceReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        },
+        "worker": {
+          "$ref": "#/definitions/WorkerPresentationBinding"
+        }
+      },
+      "required": [
+        "sessionHandle",
+        "sourceAccess",
+        "sourceReference",
+        "worker"
+      ],
+      "type": "object"
+    },
+    "HostSessionSourceAccess": {
+      "description": "Session facts, independent of the current Root or credential availability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "direct"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "contentRevision": {
+              "maxLength": 71,
+              "minLength": 71,
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "capturedCopy"
+              ],
+              "type": "string"
+            },
+            "lengthBasis": {
+              "$ref": "#/definitions/HostCopyLengthBasis"
+            },
+            "protocol": {
+              "$ref": "#/definitions/HostCopyProtocol"
+            },
+            "sizeBytes": {
+              "format": "uint64",
+              "maximum": 536870912,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "contentRevision",
+            "kind",
+            "lengthBasis",
+            "protocol",
+            "sizeBytes"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WorkerPresentationBinding": {
+      "additionalProperties": false,
+      "description": "Safe presentation correlation for one exact admitted Worker epoch.\n\nThese references can be shown to the renderer, but they are not routing authority. Native dispatch still resolves a Window-owned Host Session Handle and its private Worker Session identity.",
+      "properties": {
+        "entryReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "epochReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "workerGroupId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entryReference",
+        "epochReference",
+        "workerGroupId"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Native accept/reopen result: an actual new Opening or an existing Session.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "opening"
+          ],
+          "type": "string"
+        },
+        "openRequestId": {
+          "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
+          "type": "string"
+        },
+        "sourceAccess": {
+          "$ref": "#/definitions/HostOpeningSourceAccess"
+        },
+        "sourceReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "openRequestId",
+        "sourceAccess",
+        "sourceReference"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "attachment": {
+          "$ref": "#/definitions/HostSessionAttachment"
+        },
+        "kind": {
+          "enum": [
+            "focusSession"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment",
+        "kind"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "SourceAcceptance",
+  "x-prisena-direction": "output"
+}

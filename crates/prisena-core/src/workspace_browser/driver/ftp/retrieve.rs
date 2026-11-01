@@ -721,7 +721,7 @@ impl FtpCapture {
             }
             // No guard/select here. Dropping an unfinished write poisons
             // the copy store; a stop is checked by the sink and next read.
-            sink.write_at(sink.contiguous(), &buffer[..count]).await?;
+            sink.append(&buffer[..count]).await?;
         }
     }
 

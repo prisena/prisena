@@ -952,6 +952,15 @@ async fn ftps_open_copy_delivers_a_retr_body_to_a_worker_using_the_browser_permi
             .iter()
             .any(|command| command.starts_with("REST "))
     );
+    assert!(matches!(
+        attachment.source_access,
+        crate::HostSessionSourceAccess::CapturedCopy {
+            protocol: crate::HostCopyProtocol::Ftps,
+            size_bytes: 3,
+            length_basis: crate::HostCopyLengthBasis::StreamEnd,
+            ..
+        }
+    ));
     assert_eq!(service.kernel.quota().usage().live_bytes, 3);
     f.workbench
         .release_session_reference(&attachment.session_handle, SessionReferenceKind::File)
@@ -959,6 +968,177 @@ async fn ftps_open_copy_delivers_a_retr_body_to_a_worker_using_the_browser_permi
     copy::wait_quota(&service, 0).await;
     copy::shutdown(f.workbench.clone(), worker, runtime).await;
     assert!(f.server.wait_idle().await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ftps_copy_stops_real_retrieve_and_refuses_late_or_pending_trust_delivery() {
+    use super::super::captured_open::tests as copy;
+    use crate::host::{FormatJobTarget, PrivateFormatPayload, tests as host};
+    for action in [
+        "cancel-retrieve",
+        "revoke-retrieve",
+        "late-cancel",
+        "pending-certificate",
+        "published-pending-certificate",
+    ] {
+        let f = fixture().await;
+        let (view, _) = f.trusted().await;
+        f.clock.0.store(60_001, Ordering::Release);
+        f.server.update(|script| {
+            script.mlst_reply =
+                b"250-File\r\n type=file;size=3;modify=20261029101112; /data/a.txt\r\n250 End\r\n"
+                    .to_vec();
+            if action.ends_with("retrieve") {
+                script.command_delay = Some(("RETR", Duration::from_millis(200)));
+            }
+        });
+        let document = f.browser.document();
+        let selection = {
+            let state = f.browser.state.lock().unwrap();
+            let display_id = with_engine!(
+                state.engine.as_ref().unwrap(),
+                core,
+                core.view(&document.0, &view)
+                    .unwrap()
+                    .0
+                    .rows
+                    .iter()
+                    .find(|row| row.wire.name.display == "a.txt")
+                    .unwrap()
+                    .wire
+                    .display_id
+                    .clone()
+            );
+            BrowserOpenSelection::CurrentNameBinding { view, display_id }
+        };
+        let source = f.browser.prepare_open(&document, &selection).unwrap();
+        let (_parent, service) = copy::service(&f.browser);
+        host::bind_copy_test_runtime(&f.workbench, f.browser.clone(), service.clone());
+        let (worker, runtime) = copy::worker(f._process.clone()).await;
+        host::accept_browser_copy_for_test(
+            &f.workbench,
+            source,
+            "ftps-repair",
+            &f.registry,
+            copy::probe(f.registry.authority.clone()),
+        )
+        .await
+        .unwrap();
+        if action == "published-pending-certificate" {
+            let job = f
+                .workbench
+                .reserve_open_copy(
+                    "lifecycle.open",
+                    &FormatJobTarget::Opening {
+                        open_request_id: "ftps-repair".into(),
+                    },
+                    Arc::new(|_| true),
+                )
+                .unwrap();
+            let (attachment, _) = copy::run(f.workbench.clone(), job).await.unwrap();
+            f.server.rotate_certificate();
+            let (_, events) = f.gesture().await;
+            f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
+                .await;
+            let wb = f.workbench.clone();
+            let session = attachment.session_handle.clone();
+            tokio::task::spawn_blocking(move || host::assert_copy_session_reads(&wb, &session))
+                .await
+                .unwrap();
+            let wb = f.workbench.clone();
+            let session = attachment.session_handle;
+            let error = tokio::task::spawn_blocking(move || {
+                wb.reopen_session_source(&session, "copy-again-refused", None)
+            })
+            .await
+            .unwrap()
+            .unwrap_err();
+            assert_eq!(error.operation_failure.unwrap().code, "trustChanged");
+        } else {
+            let gate = if action.starts_with("late") || action == "pending-certificate" {
+                Some(host::gate_copy_for_test(&f.workbench, "ftps-repair", true))
+            } else {
+                None
+            };
+            let (progress_tx, progress_rx) = tokio::sync::oneshot::channel();
+            let progress = Arc::new(Mutex::new(Some(progress_tx)));
+            let job = f
+                .workbench
+                .reserve_open_copy(
+                    "lifecycle.open",
+                    &FormatJobTarget::Opening {
+                        open_request_id: "ftps-repair".into(),
+                    },
+                    Arc::new(move |_| {
+                        if let Some(tx) = progress.lock().unwrap().take() {
+                            let _ = tx.send(());
+                        }
+                        true
+                    }),
+                )
+                .unwrap();
+            let wb = f.workbench.clone();
+            let running_job = job.clone();
+            let running = tokio::spawn(async move {
+                wb.run_open_copy(
+                    running_job,
+                    "lifecycle.open".into(),
+                    PrivateFormatPayload::new(b"open".to_vec()).unwrap(),
+                    host::frozen_policy(),
+                )
+                .await
+            });
+            progress_rx.await.unwrap();
+            let release = if let Some((entered, release)) = gate {
+                entered.await.unwrap();
+                Some(release)
+            } else {
+                None
+            };
+            assert_eq!(
+                service.kernel.quota().usage().live_bytes,
+                if action.ends_with("retrieve") {
+                    crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES
+                } else {
+                    3
+                }
+            );
+            match action {
+                "revoke-retrieve" => {
+                    let revision = f.registry.authority.lock().unwrap().snapshot().connections[0]
+                        .connection_revision
+                        .clone();
+                    f.workbench.revoke_connection_revision(&revision).unwrap();
+                }
+                "pending-certificate" => {
+                    f.server.rotate_certificate();
+                    let (_, events) = f.gesture().await;
+                    f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
+                        .await;
+                }
+                _ => {
+                    f.workbench.cancel_job(job.job_id()).unwrap();
+                }
+            }
+            if let Some(release) = release {
+                release.send(()).unwrap();
+            }
+            let error = running.await.unwrap().unwrap_err();
+            assert_eq!(
+                error.operation_failure.unwrap().code,
+                match action {
+                    "revoke-retrieve" => "revoked",
+                    "pending-certificate" => "trustChanged",
+                    _ => "canceled",
+                },
+                "{action}"
+            );
+            assert_eq!(f.workbench.ownership_snapshot().sessions, 0);
+            drop(job);
+            copy::wait_quota(&service, 0).await;
+        }
+        copy::shutdown(f.workbench.clone(), worker, runtime).await;
+    }
 }
 
 async fn check(f: &Fixture, runtime: &Runtime) -> FtpsMountedRootCheckOutcome {

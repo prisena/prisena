@@ -145,7 +145,8 @@ macro_rules! with_engine {
 pub(crate) mod captured_open;
 mod open;
 pub use captured_open::{
-    OpenCopyAuthorityStatus, OpenCopyBindingProbe, OpenCopyEventSink, OpenCopyJob,
+    OpenCopyAuthorityStatus, OpenCopyBindingProbe, OpenCopyCancellation, OpenCopyEventSink,
+    OpenCopyJob, captured_copy_binding_status,
 };
 mod recognition;
 pub use open::{BrowserOpenSource, open_refusal_code};

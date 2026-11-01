@@ -49,26 +49,7 @@ pub(super) fn seed(
     .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?;
     let target = CaptureTarget::new(mount, relative)
         .map_err(|_| super::unavailable(BrowserErrorCode::UnsupportedPath))?;
-    let (protocol, factory) = match state
-        .engine
-        .as_ref()
-        .ok_or(BrowserCommandRefusal::UnknownLease)?
-    {
-        Engine::Sftp(browser) => (
-            CaptureProtocol::Sftp,
-            sftp_factory(browser.driver().driver.clone(), runtime)?,
-        ),
-        #[cfg(test)]
-        Engine::SftpScripted(browser) => (
-            CaptureProtocol::Sftp,
-            sftp_factory(browser.driver().driver.clone(), runtime)?,
-        ),
-        Engine::Ftps(browser) => (
-            CaptureProtocol::Ftps,
-            ftps_factory(browser.driver().driver.clone(), runtime),
-        ),
-        _ => return Err(super::unavailable(BrowserErrorCode::UnsupportedPath)),
-    };
+    let (protocol, factory) = current_factory(state, runtime)?;
     Ok(CaptureSeed {
         protocol,
         binding: binding.clone(),
@@ -83,6 +64,34 @@ pub(super) fn seed(
     })
 }
 
+fn current_factory(
+    state: &State,
+    runtime: &Runtime,
+) -> Result<(CaptureProtocol, CaptureFactory), BrowserCommandRefusal> {
+    Ok(
+        match state
+            .engine
+            .as_ref()
+            .ok_or(BrowserCommandRefusal::UnknownLease)?
+        {
+            Engine::Sftp(browser) => (
+                CaptureProtocol::Sftp,
+                sftp_factory(browser.driver().driver.clone(), runtime)?,
+            ),
+            #[cfg(test)]
+            Engine::SftpScripted(browser) => (
+                CaptureProtocol::Sftp,
+                sftp_factory(browser.driver().driver.clone(), runtime)?,
+            ),
+            Engine::Ftps(browser) => (
+                CaptureProtocol::Ftps,
+                ftps_factory(browser.driver().driver.clone(), runtime),
+            ),
+            _ => return Err(super::unavailable(BrowserErrorCode::UnsupportedPath)),
+        },
+    )
+}
+
 fn remaining(request: CaptureRequest, started: Instant) -> Result<CaptureRequest, CaptureFailure> {
     let mut limits = *request.limits();
     limits.wall = limits
@@ -90,6 +99,9 @@ fn remaining(request: CaptureRequest, started: Instant) -> Result<CaptureRequest
         .checked_sub(started.elapsed())
         .filter(|wall| !wall.is_zero())
         .ok_or_else(|| CaptureFailure::stopped(StopReason::Deadline))?;
+    if limits.wall < limits.connect {
+        return Err(CaptureFailure::stopped(StopReason::Deadline));
+    }
     CaptureRequest::new(
         request.id(),
         request.protocol(),
@@ -248,11 +260,50 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Native-only answer from the registry. It never crosses the WebView.
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OpenCopyAuthorityStatus {
     Current,
     Changed,
     Revoked,
+    TrustChanged,
+}
+
+/// Pure current-binding classification shared by the native adapter and tests.
+pub fn captured_copy_binding_status(
+    snapshot: Option<&crate::connection_registry::ConnectionRegistrySnapshot>,
+    retained_mount: &MountedRootProjection,
+    retained_connection: &ConnectionProjection,
+) -> OpenCopyAuthorityStatus {
+    let Some(snapshot) = snapshot else {
+        return OpenCopyAuthorityStatus::Changed;
+    };
+    let Some(connection) = snapshot
+        .connections
+        .iter()
+        .find(|connection| connection.connection_id == retained_connection.connection_id)
+    else {
+        return OpenCopyAuthorityStatus::Revoked;
+    };
+    if connection.availability == crate::connection_registry::ConnectionAvailability::Revoked {
+        return OpenCopyAuthorityStatus::Revoked;
+    }
+    if connection.host_key_observation.is_some() || connection.certificate_observation.is_some() {
+        return OpenCopyAuthorityStatus::TrustChanged;
+    }
+    let current = snapshot.mounted_roots.iter().any(|mount| {
+        mount.mount_id == retained_mount.mount_id
+            && mount.connection_id == retained_mount.connection_id
+            && mount.root == retained_mount.root
+    }) && connection.connection_revision == retained_connection.connection_revision
+        && connection.credential_binding_id == retained_connection.credential_binding_id
+        && connection.access == retained_connection.access
+        && connection.host_key_trust == retained_connection.host_key_trust
+        && connection.certificate_trust == retained_connection.certificate_trust;
+    if current {
+        OpenCopyAuthorityStatus::Current
+    } else {
+        OpenCopyAuthorityStatus::Changed
+    }
 }
 
 /// Called only on a blocking Host thread, immediately before delivery.
@@ -260,6 +311,47 @@ pub type OpenCopyBindingProbe = Arc<
     dyn Fn(&MountedRootProjection, &ConnectionProjection) -> OpenCopyAuthorityStatus + Send + Sync,
 >;
 pub type OpenCopyEventSink = Arc<dyn Fn(FormatJobEvent) -> bool + Send + Sync>;
+
+/// Opening/Job cancellation exists before any capture slot is reserved.
+#[derive(Clone, Default)]
+pub struct OpenCopyCancellation(Arc<CopyCancellationState>);
+#[derive(Default)]
+struct CopyCancellationState {
+    reason: Mutex<Option<(StopReason, Option<CaptureFailureCode>)>>,
+    changed: tokio::sync::Notify,
+}
+impl OpenCopyCancellation {
+    pub fn cancel(&self) {
+        self.request(StopReason::Cancelled);
+    }
+    pub(crate) fn request(&self, reason: StopReason) {
+        lock(&self.0.reason).get_or_insert((reason, None));
+        self.0.changed.notify_waiters();
+    }
+    pub(crate) fn request_failure(&self, reason: StopReason, code: CaptureFailureCode) {
+        lock(&self.0.reason).get_or_insert((reason, Some(code)));
+        self.0.changed.notify_waiters();
+    }
+    fn reason(&self) -> Option<StopReason> {
+        lock(&self.0.reason).map(|(reason, _)| reason)
+    }
+    pub fn failure(&self) -> Option<SelectedHostError> {
+        lock(&self.0.reason).map(|(reason, code)| {
+            failure(code.unwrap_or_else(|| CaptureFailure::stopped(reason).code()))
+        })
+    }
+    pub async fn stopped(&self) {
+        loop {
+            let changed = self.0.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.reason().is_some() {
+                return;
+            }
+            changed.await;
+        }
+    }
+}
 
 pub(crate) fn failure(code: CaptureFailureCode) -> SelectedHostError {
     SelectedHostError {
@@ -310,7 +402,6 @@ pub(crate) struct CaptureSeed {
 pub(crate) struct CapturedOpenIntent {
     pub request: CaptureRequest,
     pub account: Account,
-    pub factory: CaptureFactory,
     mount: MountedRootProjection,
     connection: ConnectionProjection,
     probe: OpenCopyBindingProbe,
@@ -318,12 +409,71 @@ pub(crate) struct CapturedOpenIntent {
 }
 
 impl CapturedOpenIntent {
+    pub(crate) fn for_current_root(
+        self: &Arc<Self>,
+        browser: &super::ApplicationBrowser,
+    ) -> Result<(Arc<Self>, CaptureFactory, super::Reservation), SelectedHostError> {
+        self.current()?;
+        let state = lock(&browser.state);
+        if !state.live
+            || state.rebinding
+            || state.binding.as_ref() != Some(self.request.binding())
+            || state.remote_root.as_deref() != Some(self.request.target().mount_path())
+        {
+            return Err(failure(CaptureFailureCode::ConnectionChanged));
+        }
+        let root = state
+            .root
+            .clone()
+            .ok_or_else(|| failure(CaptureFailureCode::ConnectionChanged))?;
+        let (_, factory) = current_factory(&state, &browser.runtime)
+            .map_err(|_| failure(CaptureFailureCode::ConnectionChanged))?;
+        let mut account = self.account.clone();
+        account.owner = state.owner.clone();
+        account.root = root;
+        account.pass = None;
+        let payment = browser
+            .runtime
+            .scheduler
+            .reserve(
+                account.clone(),
+                LiveResources {
+                    bytes: browser
+                        .runtime
+                        .scheduler
+                        .policy()
+                        .lease_bytes()
+                        .map_err(|_| failure(CaptureFailureCode::Busy))?,
+                    tasks: 1,
+                    ..Default::default()
+                },
+            )
+            .map_err(|_| failure(CaptureFailureCode::Busy))?;
+        let intent = Arc::new(Self {
+            request: self.request.clone(),
+            account,
+            mount: self.mount.clone(),
+            connection: self.connection.clone(),
+            probe: self.probe.clone(),
+            _entry_owner: self._entry_owner.clone(),
+        });
+        Ok((intent, factory, payment))
+    }
+    pub(crate) fn opening_access(&self) -> crate::host::HostOpeningSourceAccess {
+        crate::host::HostOpeningSourceAccess::CapturedCopy {
+            protocol: match self.request.protocol() {
+                CaptureProtocol::Sftp => crate::host::HostCopyProtocol::Sftp,
+                CaptureProtocol::Ftps => crate::host::HostCopyProtocol::Ftps,
+            },
+            limit_bytes: self.request.limits().max_bytes,
+        }
+    }
     pub(crate) async fn bind(
         seed: CaptureSeed,
         mount_id: &str,
         registry: &impl BrowserMountAccess,
         probe: OpenCopyBindingProbe,
-    ) -> Result<Arc<Self>, SelectedHostError> {
+    ) -> Result<(Arc<Self>, CaptureFactory), SelectedHostError> {
         let (mount, connection) = registry
             .configuration(mount_id)
             .await
@@ -388,15 +538,18 @@ impl CapturedOpenIntent {
             CaptureLimits::from_policy(),
         )
         .map_err(|error| failure(error.code()))?;
-        Ok(Arc::new(Self {
-            request,
-            account: seed.account,
-            factory: seed.factory,
-            mount,
-            connection,
-            probe,
-            _entry_owner: seed.owner,
-        }))
+        let factory = seed.factory;
+        Ok((
+            Arc::new(Self {
+                request,
+                account: seed.account,
+                mount,
+                connection,
+                probe,
+                _entry_owner: seed.owner,
+            }),
+            factory,
+        ))
     }
 
     pub(crate) fn status(&self) -> OpenCopyAuthorityStatus {
@@ -408,6 +561,7 @@ impl CapturedOpenIntent {
             OpenCopyAuthorityStatus::Current => Ok(()),
             OpenCopyAuthorityStatus::Changed => Err(failure(CaptureFailureCode::ConnectionChanged)),
             OpenCopyAuthorityStatus::Revoked => Err(failure(CaptureFailureCode::Revoked)),
+            OpenCopyAuthorityStatus::TrustChanged => Err(failure(CaptureFailureCode::TrustChanged)),
         }
     }
 
@@ -427,7 +581,9 @@ impl CaptureAuthorityOracle for CapturedOpenIntent {
         }
         match self.status() {
             OpenCopyAuthorityStatus::Current => CaptureAuthorityState::Current,
-            OpenCopyAuthorityStatus::Changed => CaptureAuthorityState::Changed,
+            OpenCopyAuthorityStatus::Changed | OpenCopyAuthorityStatus::TrustChanged => {
+                CaptureAuthorityState::Changed
+            }
             OpenCopyAuthorityStatus::Revoked => CaptureAuthorityState::Revoked,
         }
     }
@@ -435,16 +591,39 @@ impl CaptureAuthorityOracle for CapturedOpenIntent {
 
 /// The process's one store/kernel. The registry of active captures owns no
 /// detached future: shutdown stops them and waits for their settlement.
-type EpochHold = (
-    Arc<CapturedSession>,
-    Arc<prisena_format_plugin_host::WorkerConnection>,
-);
+// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+const EPOCH_MONITOR_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
+// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+const RELEASE_RETRY_MAX_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+// D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+const RELEASE_QUEUE_CAPACITY: usize = 256;
+
+#[derive(Clone)]
+struct PendingRelease {
+    owner: prisena_format_plugin_contract::grpc_wire::OwnerReference,
+    session: Option<String>,
+    next_try: Instant,
+    delay: std::time::Duration,
+}
+struct EpochHold {
+    held: Arc<CapturedSession>,
+    worker: Arc<prisena_format_plugin_host::WorkerConnection>,
+    release: Option<PendingRelease>,
+}
+
+pub(crate) struct CopyExecution {
+    pub factory: CaptureFactory,
+    pub cancellation: OpenCopyCancellation,
+    pub request: CaptureRequest,
+}
 
 pub(crate) struct OpenCopyService {
     pub kernel: Arc<CaptureKernel>,
     active: Mutex<(bool, BTreeMap<String, Arc<OpenCopyJob>>)>,
     settled: Condvar,
     epoch_holds: Mutex<(bool, Vec<EpochHold>)>,
+    #[cfg(test)]
+    refuse_release: std::sync::atomic::AtomicBool,
 }
 
 impl Drop for OpenCopyService {
@@ -461,16 +640,16 @@ impl Drop for OpenCopyService {
         // release waits and drop blocking Worker runtimes on a native thread.
         std::thread::spawn(move || {
             loop {
-                holds.retain(|(held, worker)| {
-                    if !worker.is_live() {
-                        held.try_release_after_host();
+                holds.retain(|entry| {
+                    if !entry.worker.is_live() {
+                        entry.held.try_release_after_host();
                     }
-                    lock(&held.lease).is_some()
+                    lock(&entry.held.lease).is_some()
                 });
                 if holds.is_empty() {
                     return;
                 }
-                std::thread::sleep(policy::PROGRESS_INTERVAL);
+                std::thread::sleep(EPOCH_MONITOR_INTERVAL);
             }
         });
     }
@@ -484,6 +663,8 @@ impl OpenCopyService {
             active: Mutex::new((false, BTreeMap::new())),
             settled: Condvar::new(),
             epoch_holds: Mutex::default(),
+            #[cfg(test)]
+            refuse_release: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -504,6 +685,8 @@ impl OpenCopyService {
             active: Mutex::new((false, BTreeMap::new())),
             settled: Condvar::new(),
             epoch_holds: Mutex::default(),
+            #[cfg(test)]
+            refuse_release: std::sync::atomic::AtomicBool::new(false),
         }))
     }
 
@@ -512,9 +695,14 @@ impl OpenCopyService {
         id: String,
         window: String,
         intent: Arc<CapturedOpenIntent>,
-        request: CaptureRequest,
+        execution: CopyExecution,
         sink: OpenCopyEventSink,
     ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
+        let CopyExecution {
+            factory,
+            cancellation,
+            request,
+        } = execution;
         let slot = self
             .kernel
             .reserve(&request)
@@ -531,8 +719,10 @@ impl OpenCopyService {
             window,
             intent,
             request,
+            cancellation,
             state: Mutex::new(CopyJobState {
                 slot: Some(slot),
+                factory: Some(factory),
                 stop: None,
                 stopper: None,
                 last_progress: None,
@@ -540,7 +730,6 @@ impl OpenCopyService {
                 started: false,
             }),
             sink,
-            stopped: tokio::sync::Notify::new(),
         });
         active.1.insert(id, job.clone());
         Ok(job)
@@ -577,7 +766,7 @@ impl OpenCopyService {
 
     pub(crate) fn validate_quota(&self, bytes: u64) -> Result<(), SelectedHostError> {
         let quota = self.kernel.quota();
-        let usage = quota.usage();
+        let usage: QuotaUsage = quota.usage();
         let limits = quota.limits();
         if usage.live_bytes < bytes
             || usage.live_bytes > limits.process_bytes
@@ -594,11 +783,20 @@ impl OpenCopyService {
         self: &Arc<Self>,
         held: Arc<CapturedSession>,
         worker: Arc<prisena_format_plugin_host::WorkerConnection>,
-    ) {
+    ) -> Result<(), SelectedHostError> {
         let mut records = lock(&self.epoch_holds);
-        records.1.push((held, worker));
+        records.1.retain(|entry| lock(&entry.held.lease).is_some());
+        if records.1.len() >= RELEASE_QUEUE_CAPACITY {
+            return Err(failure(CaptureFailureCode::Busy));
+        }
+        *lock(&held.release_queue) = Some(Arc::downgrade(self));
+        records.1.push(EpochHold {
+            held,
+            worker,
+            release: None,
+        });
         if records.0 {
-            return;
+            return Ok(());
         }
         records.0 = true;
         let service = Arc::downgrade(self);
@@ -607,30 +805,113 @@ impl OpenCopyService {
                 let Some(service) = service.upgrade() else {
                     return;
                 };
-                // WorkerConnection owns a blocking runtime. Its last Arc is
-                // dropped on the blocking pool, never on an async task.
                 let pending =
                     tokio::task::spawn_blocking(move || service.collect_epoch_holds()).await;
                 if !matches!(pending, Ok(true)) {
                     return;
                 }
-                tokio::time::sleep(policy::PROGRESS_INTERVAL).await;
+                tokio::time::sleep(EPOCH_MONITOR_INTERVAL).await;
             }
         });
+        Ok(())
+    }
+
+    fn request_release(
+        &self,
+        held: &CapturedSession,
+        owner: prisena_format_plugin_contract::grpc_wire::OwnerReference,
+        session: Option<String>,
+    ) {
+        let mut records = lock(&self.epoch_holds);
+        if let Some(entry) = records
+            .1
+            .iter_mut()
+            .find(|entry| std::ptr::eq(Arc::as_ptr(&entry.held), held))
+            && entry.release.is_none()
+        {
+            entry.release = Some(PendingRelease {
+                owner,
+                session,
+                next_try: Instant::now(),
+                delay: EPOCH_MONITOR_INTERVAL,
+            });
+        }
     }
 
     fn collect_epoch_holds(&self) -> bool {
-        let mut records = lock(&self.epoch_holds);
-        records.1.retain(|(held, worker)| {
-            if !worker.is_live() {
-                held.try_release_after_host();
+        let candidate = {
+            let mut records = lock(&self.epoch_holds);
+            records.1.retain(|entry| {
+                if !entry.worker.is_live() {
+                    entry.held.try_release_after_host();
+                }
+                lock(&entry.held.lease).is_some()
+            });
+            if records.1.is_empty() {
+                records.0 = false;
+                return false;
             }
-            lock(&held.lease).is_some()
-        });
-        if records.1.is_empty() {
-            records.0 = false;
+            records
+                .1
+                .iter()
+                .filter_map(|entry| {
+                    entry
+                        .release
+                        .as_ref()
+                        .filter(|release| release.next_try <= Instant::now())
+                        .map(|release| (entry.held.clone(), entry.worker.clone(), release.clone()))
+                })
+                .min_by_key(|(_, _, release)| release.next_try)
+        };
+        // One bounded control call per tick; the queue mutex never spans RPC.
+        if let Some((held, worker, release)) = candidate
+            && let Some(_delivery) = held.try_delivery_lock()
+        {
+            #[cfg(test)]
+            let refused = self
+                .refuse_release
+                .load(std::sync::atomic::Ordering::Acquire);
+            #[cfg(not(test))]
+            let refused = false;
+            let reply = if refused {
+                Err(prisena_format_plugin_host::WorkerConnectionError::ControlTimeout)
+            } else if let Some(session) = &release.session {
+                worker.release_session(release.owner.clone(), session.clone())
+            } else {
+                worker.release_owner(release.owner.clone())
+            };
+            match reply {
+                Ok(
+                    prisena_format_plugin_contract::grpc_wire::AckDisposition::Released
+                    | prisena_format_plugin_contract::grpc_wire::AckDisposition::NotFound,
+                )
+                | Err(prisena_format_plugin_host::WorkerConnectionError::WorkerLost) => {
+                    held.release()
+                }
+                _ => {
+                    let mut records = lock(&self.epoch_holds);
+                    if let Some(entry) = records
+                        .1
+                        .iter_mut()
+                        .find(|entry| Arc::ptr_eq(&entry.held, &held))
+                        && let Some(pending) = &mut entry.release
+                    {
+                        pending.next_try = Instant::now() + pending.delay;
+                        pending.delay = pending
+                            .delay
+                            .saturating_mul(2)
+                            .min(RELEASE_RETRY_MAX_INTERVAL);
+                    }
+                }
+            }
         }
-        records.0
+        true
+    }
+
+    #[cfg(test)]
+    pub(crate) fn refuse_release_for_test(&self) {
+        self.refuse_release
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 
     pub(crate) fn wait_owner(&self, window: Option<&str>) {
@@ -659,6 +940,7 @@ impl OpenCopyService {
 }
 
 struct CopyJobState {
+    factory: Option<CaptureFactory>,
     slot: Option<CaptureSlot>,
     stop: Option<StopReason>,
     stopper: Option<Arc<dyn Fn(StopReason) + Send + Sync>>,
@@ -673,9 +955,9 @@ pub struct OpenCopyJob {
     window: String,
     pub(crate) intent: Arc<CapturedOpenIntent>,
     pub(crate) request: CaptureRequest,
+    cancellation: OpenCopyCancellation,
     state: Mutex<CopyJobState>,
     sink: OpenCopyEventSink,
-    stopped: tokio::sync::Notify,
 }
 
 impl OpenCopyJob {
@@ -684,19 +966,23 @@ impl OpenCopyJob {
     }
 
     pub(crate) fn stop(&self, reason: StopReason) {
+        self.cancellation.request(reason);
         let mut state = lock(&self.state);
         let reason = *state.stop.get_or_insert(reason);
         if !state.started {
             state.slot.take();
+            state.factory.take();
         }
         if let Some(stop) = &state.stopper {
             stop(reason);
         }
-        self.stopped.notify_waiters();
     }
 
     pub(crate) fn bind_stop(&self, stop: Arc<dyn Fn(StopReason) + Send + Sync>) {
         let mut state = lock(&self.state);
+        if let Some(reason) = self.cancellation.reason() {
+            state.stop.get_or_insert(reason);
+        }
         if let Some(reason) = state.stop {
             stop(reason);
         }
@@ -704,30 +990,12 @@ impl OpenCopyJob {
     }
 
     pub(crate) fn check(&self) -> Result<(), SelectedHostError> {
+        if let Some(error) = self.cancellation.failure() {
+            return Err(error);
+        }
         lock(&self.state).stop.map_or(Ok(()), |reason| {
             Err(failure(CaptureFailure::stopped(reason).code()))
         })
-    }
-
-    pub async fn stopped(&self) {
-        loop {
-            let notified = self.stopped.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if lock(&self.state).stop.is_some() {
-                return;
-            }
-            notified.await;
-        }
-    }
-
-    pub fn stopped_failure(&self) -> Option<SelectedHostError> {
-        self.check().err()
-    }
-
-    pub fn validate_authority(&self) -> Result<(), SelectedHostError> {
-        self.check()?;
-        self.intent.current()
     }
 
     pub(crate) fn hand_off(&self) {
@@ -763,18 +1031,23 @@ impl OpenCopyJob {
         self: &Arc<Self>,
         service: &OpenCopyService,
     ) -> Result<CaptureReport, SelectedHostError> {
-        let slot = {
+        let (slot, factory) = {
             let mut state = lock(&self.state);
             if let Some(reason) = state.stop {
                 return Err(failure(CaptureFailure::stopped(reason).code()));
             }
             state.started = true;
-            state
+            let slot = state
                 .slot
                 .take()
-                .ok_or_else(|| failure(CaptureFailureCode::Protocol))?
+                .ok_or_else(|| failure(CaptureFailureCode::Protocol))?;
+            let factory = state
+                .factory
+                .take()
+                .ok_or_else(|| failure(CaptureFailureCode::Protocol))?;
+            (slot, factory)
         };
-        (self.intent.factory)(
+        factory(
             service.kernel.clone(),
             slot,
             self.request.clone(),
@@ -823,9 +1096,24 @@ pub(crate) struct CapturedSession {
     pub witness: CaptureWitness,
     lease: Mutex<Option<QuotaLease>>,
     delivery: Mutex<()>,
+    release_queue: Mutex<Option<std::sync::Weak<OpenCopyService>>>,
 }
 
 impl CapturedSession {
+    pub(crate) fn source_access(&self) -> crate::host::HostSessionSourceAccess {
+        crate::host::HostSessionSourceAccess::CapturedCopy {
+            protocol: match self.witness.protocol() {
+                CaptureProtocol::Sftp => crate::host::HostCopyProtocol::Sftp,
+                CaptureProtocol::Ftps => crate::host::HostCopyProtocol::Ftps,
+            },
+            size_bytes: self.witness.length(),
+            content_revision: self.witness.revision(),
+            length_basis: match self.witness.basis() {
+                LengthBasis::Exact => crate::host::HostCopyLengthBasis::Exact,
+                LengthBasis::StreamEnd => crate::host::HostCopyLengthBasis::StreamEnd,
+            },
+        }
+    }
     pub(crate) fn compose(
         intent: Arc<CapturedOpenIntent>,
         copy: CapturedCopy,
@@ -845,6 +1133,7 @@ impl CapturedSession {
             witness,
             lease: Mutex::new(Some(lease)),
             delivery: Mutex::new(()),
+            release_queue: Mutex::new(None),
         });
         let source = DelegatedSource::captured_copy(reference, delivery, fence)?
             .with_browser_owner(held.clone());
@@ -861,22 +1150,29 @@ impl CapturedSession {
         lock(&self.delivery)
     }
 
-    fn try_release_after_host(&self) {
-        let _delivery = match self.delivery.try_lock() {
-            Ok(guard) => guard,
-            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return,
-        };
-        self.release();
+    fn try_delivery_lock(&self) -> Option<MutexGuard<'_, ()>> {
+        match self.delivery.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(std::sync::TryLockError::Poisoned(error)) => Some(error.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
     }
-
-    pub(crate) fn matches(&self, seed: &CaptureSeed, mount_id: &str) -> bool {
-        self.matches_name(
-            &seed.binding.connection,
-            mount_id,
-            seed.target.relative_path(),
-            &seed.listed,
-        )
+    fn try_release_after_host(&self) {
+        if let Some(_delivery) = self.try_delivery_lock() {
+            self.release();
+        }
+    }
+    pub(crate) fn request_release(
+        &self,
+        owner: prisena_format_plugin_contract::grpc_wire::OwnerReference,
+        session: Option<String>,
+    ) {
+        let service = lock(&self.release_queue)
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade);
+        if let Some(service) = service {
+            service.request_release(self, owner, session);
+        }
     }
 
     pub(crate) fn matches_intent(&self, intent: &CapturedOpenIntent) -> bool {
@@ -978,7 +1274,9 @@ pub(crate) mod tests {
                         .map(|size| size.bytes),
                     modified: capture.witness.before().modified.clone(),
                 },
-                factory: capture.intent.factory.clone(),
+                factory: Arc::new(|_, _, _, _, _| {
+                    Box::pin(async { unreachable!("focus never captures") })
+                }),
                 owner: Arc::new(()),
             };
             let mount = if changed == 1 {
@@ -996,8 +1294,33 @@ pub(crate) mod tests {
                 4 => seed.listed.modified.as_mut().unwrap().unix_seconds += 1,
                 _ => {}
             }
-            assert_eq!(capture.matches(&seed, mount), changed == 5);
+            assert_eq!(
+                capture.matches_name(
+                    &seed.binding.connection,
+                    mount,
+                    seed.target.relative_path(),
+                    &seed.listed
+                ),
+                changed == 5
+            );
         }
+    }
+
+    #[test]
+    fn permit_queue_with_less_than_connect_wall_is_a_deadline() {
+        let request = crate::captured_copy::tests_support::test_request(
+            CaptureProtocol::Sftp,
+            b"file.parquet",
+            CaptureLimits::from_policy(),
+            None,
+        );
+        let spent =
+            request.limits().wall - request.limits().connect + std::time::Duration::from_millis(1);
+        let started = Instant::now().checked_sub(spent).unwrap();
+        assert_eq!(
+            remaining(request, started).unwrap_err().code(),
+            CaptureFailureCode::Deadline
+        );
     }
 
     pub(crate) fn service(
@@ -1023,27 +1346,7 @@ pub(crate) mod tests {
 
     pub(crate) fn probe(authority: Arc<Mutex<ConnectionAuthority>>) -> OpenCopyBindingProbe {
         Arc::new(move |mount, connection| {
-            let registry = lock(&authority).snapshot();
-            let Some(now) = registry
-                .connections
-                .iter()
-                .find(|now| now.connection_id == connection.connection_id)
-            else {
-                return OpenCopyAuthorityStatus::Revoked;
-            };
-            if registry
-                .mounted_roots
-                .iter()
-                .any(|now| now.mount_id == mount.mount_id && now.root == mount.root)
-                && now.connection_revision == connection.connection_revision
-                && now.credential_binding_id == connection.credential_binding_id
-                && now.host_key_trust == connection.host_key_trust
-                && now.certificate_trust == connection.certificate_trust
-            {
-                OpenCopyAuthorityStatus::Current
-            } else {
-                OpenCopyAuthorityStatus::Changed
-            }
+            captured_copy_binding_status(Some(&lock(&authority).snapshot()), mount, connection)
         })
     }
 
@@ -1134,8 +1437,32 @@ pub(crate) mod tests {
         .unwrap()
     }
 
+    pub(crate) fn assert_release_retry_backoff_is_bounded(service: &OpenCopyService) {
+        for _ in 0..12 {
+            {
+                let mut records = lock(&service.epoch_holds);
+                assert_eq!(records.1.len(), 1);
+                let pending = records.1[0]
+                    .release
+                    .as_mut()
+                    .expect("one queued source release");
+                assert!(pending.delay <= RELEASE_RETRY_MAX_INTERVAL);
+                pending.next_try = Instant::now();
+            }
+            assert!(service.collect_epoch_holds());
+        }
+        let records = lock(&service.epoch_holds);
+        let pending = records.1[0].release.as_ref().unwrap();
+        assert_eq!(pending.delay, RELEASE_RETRY_MAX_INTERVAL);
+        assert!(
+            pending.next_try > Instant::now(),
+            "unanswered releases must back off"
+        );
+    }
+
     pub(crate) async fn wait_quota(service: &OpenCopyService, bytes: u64) {
-        for _ in 0..1000 {
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while Instant::now() < deadline {
             if service.kernel.quota().usage().live_bytes == bytes {
                 return;
             }

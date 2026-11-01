@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Repair Host Open Copy lifecycle and admission (WP12f, ADR-0242): published
+  copies stay readable after Connection changes, preparation payments end at
+  Worker submission, unlock sheets cancel with their Opening, and Copy Again
+  uses the current Root's permit pool. Accept/reopen now return a typed
+  Opening/focus union; Session attachments carry typed copy facts. A bounded
+  process release queue replaces per-copy retry threads.
+
 - Connect Host Open Copy orchestration (WP12f, ADR-0242): SFTP/FTPS files
   advertise bounded copy consent, run as a cancellable Host pre-submission
   Job, and deliver one sealed read-only descriptor after authority/epoch

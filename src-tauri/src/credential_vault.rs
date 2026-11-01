@@ -154,6 +154,14 @@ impl CredentialVaultState {
         self.ensure_ready_under_guard(window).await
     }
 
+    pub(crate) async fn ensure_ready_for_copy<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+        cancellation: &prisena_core::workspace_browser::application::OpenCopyCancellation,
+    ) -> Result<(), prisena_core::SelectedHostError> {
+        await_copy_unlock(cancellation, self.ensure_ready(window)).await
+    }
+
     /// Serialize a static credential sheet and its stage/settings commit with
     /// resets and protection changes, without holding the registry mutex in UI.
     pub(crate) async fn begin_static_entry<R: Runtime>(
@@ -331,6 +339,34 @@ impl CredentialVaultState {
         _: CredentialVaultAction,
     ) -> Result<bool, String> {
         Err("vaultSheetUnavailable".to_owned())
+    }
+}
+
+async fn await_copy_unlock(
+    cancellation: &prisena_core::workspace_browser::application::OpenCopyCancellation,
+    ready: impl std::future::Future<Output = Result<bool, String>>,
+) -> Result<(), prisena_core::SelectedHostError> {
+    tokio::pin!(ready);
+    tokio::select! {
+        biased;
+        _ = cancellation.stopped() => Err(cancellation.failure().unwrap_or_else(|| copy_unlock_error("canceled"))),
+        ready = &mut ready => match ready {
+            Ok(true) => Ok(()), Ok(false) => Err(copy_unlock_error("vaultCanceled")),
+            Err(_) => Err(copy_unlock_error("credentialUnavailable")),
+        },
+    }
+}
+
+pub(crate) fn copy_unlock_error(code: &str) -> prisena_core::SelectedHostError {
+    prisena_core::SelectedHostError {
+        code: prisena_core::SelectedHostErrorCode::InvalidAuthority,
+        subject: "capturedCopy".into(),
+        operation_failure: Some(prisena_format_plugin_host::contract::OperationFailureV1 {
+            code: code.into(),
+            subject: "capturedCopy".into(),
+            diagnostic: None,
+            detail_omitted: false,
+        }),
     }
 }
 
@@ -606,5 +642,62 @@ mod tests {
         assert!(other_window.presentation.try_lock().is_err());
         drop(guard);
         assert!(other_window.presentation.try_lock().is_ok());
+    }
+    #[tokio::test]
+    async fn copy_unlock_cancellation_drops_the_prompt_and_returns_presentation_ownership() {
+        use prisena_core::workspace_browser::application::OpenCopyCancellation;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        struct Prompt(Arc<AtomicBool>);
+        impl Drop for Prompt {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let presentation = Arc::new(tokio::sync::Mutex::new(()));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let cancellation = OpenCopyCancellation::default();
+        let stop = cancellation.clone();
+        let observed = dropped.clone();
+        let owned = presentation.clone();
+        let (shown, shown_rx) = tokio::sync::oneshot::channel();
+        let unlock = tokio::spawn(async move {
+            await_copy_unlock(&stop, async move {
+                let _ownership = owned.lock().await;
+                let _prompt = Prompt(observed);
+                let _ = shown.send(());
+                std::future::pending::<Result<bool, String>>().await
+            })
+            .await
+        });
+        shown_rx.await.unwrap();
+        assert!(presentation.try_lock().is_err());
+        cancellation.cancel();
+        let failure = unlock
+            .await
+            .unwrap()
+            .unwrap_err()
+            .operation_failure
+            .unwrap();
+        assert_eq!(failure.code, "canceled");
+        assert_eq!(failure.subject, "capturedCopy");
+        assert!(dropped.load(Ordering::Acquire));
+        assert!(presentation.try_lock().is_ok());
+    }
+
+    #[tokio::test]
+    async fn copy_unlock_user_cancel_has_the_specific_failure_code() {
+        let failure = await_copy_unlock(&Default::default(), async { Ok(false) })
+            .await
+            .unwrap_err()
+            .operation_failure
+            .unwrap();
+        assert_eq!(failure.code, "vaultCanceled");
+        assert_eq!(failure.subject, "capturedCopy");
+        assert!(failure.diagnostic.is_none());
+        assert!(
+            await_copy_unlock(&Default::default(), async { Ok(true) })
+                .await
+                .is_ok()
+        );
     }
 }
