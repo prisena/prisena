@@ -989,6 +989,217 @@ struct CopyFixture {
     selection: BrowserOpenSelection,
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_at_copy_publication_releases_quota_and_reports_canceled() {
+    use super::super::captured_open::tests as copy;
+    use crate::host::{PrivateFormatPayload, tests as host};
+    let scene = CopyFixture::new().await;
+    let job = scene.job();
+    let owner = scene.f.workbench.clone();
+    job.on_publication_for_test(move || {
+        assert!(owner.close_opening("copy-case").unwrap());
+    });
+    let error = scene
+        .f
+        .workbench
+        .run_open_copy(
+            job,
+            "lifecycle.open".into(),
+            PrivateFormatPayload::new(b"open".to_vec()).unwrap(),
+            host::frozen_policy(),
+        )
+        .await
+        .unwrap_err();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let live = scene.service.kernel.quota().usage().live_bytes;
+    let code = error.operation_failure.map(|failure| failure.code);
+    scene.worker.abort();
+    copy::wait_quota(&scene.service, 0).await;
+    scene.close().await;
+    assert_eq!((live, code), (0, Some("canceled".into())));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn release_queue_drains_a_worker_batch_in_one_round() {
+    use super::super::captured_open::tests as copy;
+    let scene = CopyFixture::new().await;
+    scene.service.pause_releases_for_test(true);
+    let (first, _) = copy::run(scene.f.workbench.clone(), scene.job())
+        .await
+        .unwrap();
+    scene
+        .f
+        .workbench
+        .reopen_session_source(&first.session_handle, "copy-batch", None)
+        .unwrap();
+    let second_job = scene
+        .f
+        .workbench
+        .reserve_open_copy(
+            "lifecycle.open",
+            &crate::FormatJobTarget::Opening {
+                open_request_id: "copy-batch".into(),
+            },
+            Arc::new(|_| true),
+        )
+        .unwrap();
+    let (second, _) = copy::run(scene.f.workbench.clone(), second_job)
+        .await
+        .unwrap();
+    for attachment in [&first, &second] {
+        scene
+            .f
+            .workbench
+            .release_session_reference(
+                &attachment.session_handle,
+                crate::SessionReferenceKind::File,
+            )
+            .unwrap();
+    }
+    let service = scene.service.clone();
+    tokio::task::spawn_blocking(move || service.release_round_for_test())
+        .await
+        .unwrap();
+    let live = scene.service.kernel.quota().usage().live_bytes;
+    scene.service.pause_releases_for_test(false);
+    copy::wait_quota(&scene.service, 0).await;
+    scene.close().await;
+    assert_eq!(
+        live, 0,
+        "one Worker batch should not need another 250 ms round"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_full_release_queue_refuses_before_capture_starts() {
+    use super::super::captured_open::tests as copy;
+    let scene = CopyFixture::new().await;
+    let (first, _) = copy::run(scene.f.workbench.clone(), scene.job())
+        .await
+        .unwrap();
+    scene
+        .f
+        .workbench
+        .reopen_session_source(&first.session_handle, "copy-full", None)
+        .unwrap();
+    scene.service.fill_release_queue_for_test();
+    let connects = scene.f.server.connects.load(Ordering::SeqCst);
+    let result = scene.f.workbench.reserve_open_copy(
+        "lifecycle.open",
+        &crate::FormatJobTarget::Opening {
+            open_request_id: "copy-full".into(),
+        },
+        Arc::new(|_| true),
+    );
+    let code = result
+        .err()
+        .and_then(|error| error.operation_failure)
+        .map(|failure| failure.code);
+    scene.f.workbench.close_opening("copy-full").unwrap();
+    assert_eq!(scene.f.server.connects.load(Ordering::SeqCst), connects);
+    scene.close().await;
+    assert_eq!(code.as_deref(), Some("captureBusy"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_blocked_worker_release_does_not_delay_another_workers_batch() {
+    use super::super::captured_open::tests as copy;
+    let scene = CopyFixture::new().await;
+    scene.service.pause_releases_for_test(true);
+    let (session, _) = copy::run(scene.f.workbench.clone(), scene.job())
+        .await
+        .unwrap();
+    let template =
+        crate::host::tests::copy_hold_for_test(&scene.f.workbench, &session.session_handle);
+    let (peer, runtime) = tokio::task::spawn_blocking(crate::host::tests::connected_copy_worker)
+        .await
+        .unwrap();
+    copy::unsubmitted_hold_for_test(
+        &scene.service,
+        &template,
+        scene.worker.clone(),
+        "blocked-release",
+    )
+    .await;
+    copy::unsubmitted_hold_for_test(&scene.service, &template, peer.clone(), "fast-release").await;
+    let (entered, blocked) = tokio::sync::oneshot::channel();
+    let (release, resumed) = std::sync::mpsc::sync_channel(1);
+    let gate = Mutex::new(Some((entered, resumed)));
+    let slow = Arc::downgrade(&scene.worker);
+    scene
+        .service
+        .set_release_hook_for_test(Arc::new(move |worker| {
+            if std::ptr::eq(worker, slow.as_ptr())
+                && let Some((entered, resumed)) = gate.lock().unwrap().take()
+            {
+                let _ = entered.send(());
+                resumed.recv().unwrap();
+            }
+        }));
+    scene.service.pause_releases_for_test(false);
+    blocked.await.unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(2), async {
+        while scene.service.kernel.quota().usage().live_bytes != 14 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    release.send(()).unwrap();
+    copy::wait_quota(&scene.service, 7).await;
+    scene.close().await;
+    tokio::task::spawn_blocking(move || {
+        peer.shutdown().unwrap();
+        runtime.join().unwrap().unwrap();
+    })
+    .await
+    .unwrap();
+    assert!(
+        result.is_ok(),
+        "another Worker must release while the first RPC remains blocked"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_root_change_during_dispatch_cannot_install_a_stale_capture_factory() {
+    for workspace_only in [false, true] {
+        let scene = CopyFixture::new().await;
+        let code = crate::host::tests::reserve_copy_during_root_change(
+            &scene.f.workbench,
+            &scene.f.browser,
+            workspace_only,
+        )
+        .err()
+        .and_then(|error| error.operation_failure)
+        .map(|failure| failure.code);
+        scene.close().await;
+        assert_eq!(code.as_deref(), Some("connectionChanged"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn first_copy_refuses_a_driver_replaced_after_acceptance() {
+    let scene = CopyFixture::new().await;
+    scene.f.browser.remove_root(&scene.f.root_id);
+    scene.f.prepare(true).await.unwrap();
+    let connects = scene.f.server.connects.load(Ordering::SeqCst);
+    let code = scene
+        .f
+        .workbench
+        .reserve_open_copy(
+            "lifecycle.open",
+            &crate::FormatJobTarget::Opening {
+                open_request_id: "copy-case".into(),
+            },
+            Arc::new(|_| true),
+        )
+        .err()
+        .and_then(|error| error.operation_failure)
+        .map(|failure| failure.code);
+    assert_eq!(scene.f.server.connects.load(Ordering::SeqCst), connects);
+    scene.close().await;
+    assert_eq!(code.as_deref(), Some("connectionChanged"));
+}
+
 impl CopyFixture {
     async fn new() -> Self {
         use super::super::captured_open::tests as copy;

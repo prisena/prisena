@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Close the remaining Host Open Copy races (WP12f review R-1–R-7): reserve
+  release capacity before capture, register delivery before publication, and
+  drain releases independently per Worker epoch. Remounted pending Opens
+  require new acceptance; completed vault changes notify despite canceled
+  waiters. Direct-source Open Latest retains its default route. Command-level
+  tests cover captured-copy scope, event order and failure/cancel termination;
+  WebView contracts remain unchanged.
+
 - Repair Host Open Copy lifecycle and admission (WP12f, ADR-0242): published
   copies stay readable after Connection changes, preparation payments end at
   Worker submission, unlock sheets cancel with their Opening, and Copy Again

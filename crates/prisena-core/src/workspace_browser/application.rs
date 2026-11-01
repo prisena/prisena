@@ -16,6 +16,8 @@ use super::policy::{Policy, directory_epoch, encoded_size, failure, issue, next_
 use super::scheduler::{Account, Reservation, Scheduler};
 use super::wire::*;
 use crate::connection_registry::AccessLease;
+#[cfg(feature = "host-test-support")]
+pub mod host_test_support;
 mod s3_source;
 use s3_source::{MountCheck, MountFactory, MountFailure, MountedS3Source};
 mod source;
@@ -166,6 +168,8 @@ struct Subscription {
 }
 
 struct State {
+    #[cfg(feature = "host-test-support")]
+    copy_fixture: Option<host_test_support::CopyFixture>,
     owner: NativeOwner,
     live: bool,
     root: Option<BrowserRootId>,
@@ -236,6 +240,8 @@ impl ApplicationBrowser {
         Ok(Arc::new(Self {
             runtime,
             state: Mutex::new(State {
+                #[cfg(feature = "host-test-support")]
+                copy_fixture: None,
                 owner,
                 live: true,
                 root: None,
@@ -374,6 +380,10 @@ impl ApplicationBrowser {
     }
 
     fn remove_inner(state: &mut State) {
+        #[cfg(feature = "host-test-support")]
+        {
+            state.copy_fixture = None;
+        }
         state.preparation_version = state.preparation_version.saturating_add(1);
         if let (Some(engine), Some(root)) = (&mut state.engine, &state.root) {
             with_engine!(

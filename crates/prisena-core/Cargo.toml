@@ -7,6 +7,8 @@ edition = "2024"
 rust-version = "1.91"
 
 [features]
+# Native command tests only; no production default or dependency changes.
+host-test-support = []
 # Test/benchmark counters only; no dependency or production default changes.
 storage-browser-measurements = ["prisena-format-plugin-host/storage-browser-measurements"]
 

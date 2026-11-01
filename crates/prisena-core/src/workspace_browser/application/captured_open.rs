@@ -24,6 +24,10 @@ pub(super) fn seed(
     entry: &EntryWitness,
     runtime: &Runtime,
 ) -> Result<CaptureSeed, BrowserCommandRefusal> {
+    #[cfg(feature = "host-test-support")]
+    if let Some(fixture) = &state.copy_fixture {
+        return fixture.seed(state, entry);
+    }
     let binding = state
         .binding
         .clone()
@@ -51,6 +55,7 @@ pub(super) fn seed(
         .map_err(|_| super::unavailable(BrowserErrorCode::UnsupportedPath))?;
     let (protocol, factory) = current_factory(state, runtime)?;
     Ok(CaptureSeed {
+        browser_mount: state.mount,
         protocol,
         binding: binding.clone(),
         account: Account::observation(&entry.directory, Some(&binding)),
@@ -68,6 +73,10 @@ fn current_factory(
     state: &State,
     runtime: &Runtime,
 ) -> Result<(CaptureProtocol, CaptureFactory), BrowserCommandRefusal> {
+    #[cfg(feature = "host-test-support")]
+    if let Some(fixture) = &state.copy_fixture {
+        return Ok((CaptureProtocol::Sftp, fixture.factory()));
+    }
     Ok(
         match state
             .engine
@@ -388,6 +397,7 @@ pub(crate) type CaptureFactory = Arc<
 >;
 
 pub(crate) struct CaptureSeed {
+    pub browser_mount: MountAuthorityEpoch,
     pub protocol: CaptureProtocol,
     pub binding: BindingRevision,
     pub account: Account,
@@ -400,6 +410,7 @@ pub(crate) struct CaptureSeed {
 /// Retained authority for both the initial capture and Copy Again. It owns
 /// no issued credential and does not consult vault availability.
 pub(crate) struct CapturedOpenIntent {
+    browser_mount: MountAuthorityEpoch,
     pub request: CaptureRequest,
     pub account: Account,
     mount: MountedRootProjection,
@@ -409,6 +420,34 @@ pub(crate) struct CapturedOpenIntent {
 }
 
 impl CapturedOpenIntent {
+    /// An accepted first capture may reuse its factory only while the exact
+    /// Browser mount/engine remains installed. A remount requires new consent.
+    pub(crate) fn validate_current_root(
+        &self,
+        browser: &super::ApplicationBrowser,
+    ) -> Result<(), SelectedHostError> {
+        self.with_current_root(browser, || Ok(()))
+    }
+
+    pub(crate) fn with_current_root<T>(
+        &self,
+        browser: &super::ApplicationBrowser,
+        install: impl FnOnce() -> Result<T, SelectedHostError>,
+    ) -> Result<T, SelectedHostError> {
+        let state = lock(&browser.state);
+        if !state.live
+            || state.rebinding
+            || state.engine.is_none()
+            || state.mount != self.browser_mount
+            || state.root.as_ref() != Some(&self.account.root)
+            || state.binding.as_ref() != Some(self.request.binding())
+            || state.remote_root.as_deref() != Some(self.request.target().mount_path())
+        {
+            return Err(failure(CaptureFailureCode::ConnectionChanged));
+        }
+        install()
+    }
+
     pub(crate) fn for_current_root(
         self: &Arc<Self>,
         browser: &super::ApplicationBrowser,
@@ -450,6 +489,7 @@ impl CapturedOpenIntent {
             )
             .map_err(|_| failure(CaptureFailureCode::Busy))?;
         let intent = Arc::new(Self {
+            browser_mount: state.mount,
             request: self.request.clone(),
             account,
             mount: self.mount.clone(),
@@ -541,6 +581,7 @@ impl CapturedOpenIntent {
         let factory = seed.factory;
         Ok((
             Arc::new(Self {
+                browser_mount: seed.browser_mount,
                 request,
                 account: seed.account,
                 mount,
@@ -602,13 +643,40 @@ const RELEASE_QUEUE_CAPACITY: usize = 256;
 struct PendingRelease {
     owner: prisena_format_plugin_contract::grpc_wire::OwnerReference,
     session: Option<String>,
-    next_try: Instant,
-    delay: std::time::Duration,
 }
 struct EpochHold {
     held: Arc<CapturedSession>,
     worker: Arc<prisena_format_plugin_host::WorkerConnection>,
     release: Option<PendingRelease>,
+}
+
+#[derive(Default)]
+struct ReleaseQueue {
+    records: Vec<EpochHold>,
+    workers: Vec<ReleaseWorker>,
+    reserved_slots: usize,
+}
+struct ReleaseWorker {
+    worker: std::sync::Weak<prisena_format_plugin_host::WorkerConnection>,
+    next_try: Instant,
+    delay: std::time::Duration,
+}
+
+/// A paid position in the existing process release bound, reserved before
+/// capture starts and transferred to the epoch hold before publication.
+pub(crate) struct ReleaseSlot {
+    service: std::sync::Weak<OpenCopyService>,
+    reserved: bool,
+}
+impl Drop for ReleaseSlot {
+    fn drop(&mut self) {
+        if self.reserved
+            && let Some(service) = self.service.upgrade()
+        {
+            let mut queue = lock(&service.epoch_holds);
+            queue.reserved_slots = queue.reserved_slots.saturating_sub(1);
+        }
+    }
 }
 
 pub(crate) struct CopyExecution {
@@ -621,18 +689,24 @@ pub(crate) struct OpenCopyService {
     pub kernel: Arc<CaptureKernel>,
     active: Mutex<(bool, BTreeMap<String, Arc<OpenCopyJob>>)>,
     settled: Condvar,
-    epoch_holds: Mutex<(bool, Vec<EpochHold>)>,
+    epoch_holds: Mutex<ReleaseQueue>,
     #[cfg(test)]
     refuse_release: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pause_releases: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    release_hook: Mutex<Option<ReleaseHook>>,
 }
+#[cfg(test)]
+type ReleaseHook = Arc<dyn Fn(&prisena_format_plugin_host::WorkerConnection) + Send + Sync>;
 
 impl Drop for OpenCopyService {
     fn drop(&mut self) {
-        let (_, holds) = self
+        let queue = self
             .epoch_holds
             .get_mut()
             .unwrap_or_else(|p| p.into_inner());
-        let mut holds = std::mem::take(holds);
+        let mut holds = std::mem::take(&mut queue.records);
         if holds.is_empty() {
             return;
         }
@@ -658,6 +732,11 @@ impl Drop for OpenCopyService {
 impl OpenCopyService {
     #[cfg(test)]
     pub(crate) fn for_tests(kernel: CaptureKernel) -> Arc<Self> {
+        Self::from_kernel(kernel)
+    }
+
+    #[cfg(any(test, feature = "host-test-support"))]
+    pub(crate) fn from_kernel(kernel: CaptureKernel) -> Arc<Self> {
         Arc::new(Self {
             kernel: Arc::new(kernel),
             active: Mutex::new((false, BTreeMap::new())),
@@ -665,6 +744,10 @@ impl OpenCopyService {
             epoch_holds: Mutex::default(),
             #[cfg(test)]
             refuse_release: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            pause_releases: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            release_hook: Mutex::new(None),
         })
     }
 
@@ -687,6 +770,10 @@ impl OpenCopyService {
             epoch_holds: Mutex::default(),
             #[cfg(test)]
             refuse_release: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            pause_releases: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            release_hook: Mutex::new(None),
         }))
     }
 
@@ -703,6 +790,7 @@ impl OpenCopyService {
             cancellation,
             request,
         } = execution;
+        let release_slot = self.reserve_release_slot()?;
         let slot = self
             .kernel
             .reserve(&request)
@@ -721,7 +809,10 @@ impl OpenCopyService {
             request,
             cancellation,
             state: Mutex::new(CopyJobState {
+                #[cfg(test)]
+                publication_hook: None,
                 slot: Some(slot),
+                release_slot: Some(release_slot),
                 factory: Some(factory),
                 stop: None,
                 stopper: None,
@@ -760,7 +851,10 @@ impl OpenCopyService {
     }
 
     pub(crate) fn settled(&self, id: &str) {
-        lock(&self.active).1.remove(id);
+        let job = lock(&self.active).1.remove(id);
+        if let Some(job) = job {
+            lock(&job.state).release_slot.take();
+        }
         self.settled.notify_all();
     }
 
@@ -779,34 +873,82 @@ impl OpenCopyService {
         }
     }
 
+    fn reserve_release_slot(self: &Arc<Self>) -> Result<ReleaseSlot, SelectedHostError> {
+        let mut queue = lock(&self.epoch_holds);
+        queue
+            .records
+            .retain(|entry| lock(&entry.held.lease).is_some());
+        if queue.records.len().saturating_add(queue.reserved_slots) >= RELEASE_QUEUE_CAPACITY {
+            return Err(failure(CaptureFailureCode::Busy));
+        }
+        queue.reserved_slots += 1;
+        Ok(ReleaseSlot {
+            service: Arc::downgrade(self),
+            reserved: true,
+        })
+    }
+
     pub(crate) fn retain_until_epoch(
         self: &Arc<Self>,
         held: Arc<CapturedSession>,
         worker: Arc<prisena_format_plugin_host::WorkerConnection>,
+        mut slot: ReleaseSlot,
     ) -> Result<(), SelectedHostError> {
-        let mut records = lock(&self.epoch_holds);
-        records.1.retain(|entry| lock(&entry.held.lease).is_some());
-        if records.1.len() >= RELEASE_QUEUE_CAPACITY {
+        if !slot.reserved || !std::sync::Weak::ptr_eq(&slot.service, &Arc::downgrade(self)) {
+            return Err(failure(CaptureFailureCode::Protocol));
+        }
+        let mut queue = lock(&self.epoch_holds);
+        queue
+            .records
+            .retain(|entry| lock(&entry.held.lease).is_some());
+        if queue.records.len() >= RELEASE_QUEUE_CAPACITY || queue.reserved_slots == 0 {
             return Err(failure(CaptureFailureCode::Busy));
         }
         *lock(&held.release_queue) = Some(Arc::downgrade(self));
-        records.1.push(EpochHold {
+        queue.reserved_slots -= 1;
+        slot.reserved = false;
+        queue.records.push(EpochHold {
             held,
-            worker,
+            worker: worker.clone(),
             release: None,
         });
-        if records.0 {
+        let weak_worker = Arc::downgrade(&worker);
+        if queue
+            .workers
+            .iter()
+            .any(|watch| std::sync::Weak::ptr_eq(&watch.worker, &weak_worker))
+        {
             return Ok(());
         }
-        records.0 = true;
+        queue.workers.push(ReleaseWorker {
+            worker: weak_worker.clone(),
+            next_try: Instant::now(),
+            delay: EPOCH_MONITOR_INTERVAL,
+        });
         let service = Arc::downgrade(self);
+        // Each exact Worker epoch advances independently. A control timeout
+        // occupies only that epoch's blocking call, never another Worker.
         tokio::spawn(async move {
             loop {
                 let Some(service) = service.upgrade() else {
                     return;
                 };
-                let pending =
-                    tokio::task::spawn_blocking(move || service.collect_epoch_holds()).await;
+                #[cfg(test)]
+                if service
+                    .pause_releases
+                    .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    drop(service);
+                    tokio::time::sleep(EPOCH_MONITOR_INTERVAL).await;
+                    continue;
+                }
+                let worker = weak_worker.clone();
+                let pending = tokio::task::spawn_blocking(move || {
+                    worker
+                        .upgrade()
+                        .is_some_and(|worker| service.collect_worker_releases(&worker))
+                })
+                .await;
                 if !matches!(pending, Ok(true)) {
                     return;
                 }
@@ -822,51 +964,71 @@ impl OpenCopyService {
         owner: prisena_format_plugin_contract::grpc_wire::OwnerReference,
         session: Option<String>,
     ) {
-        let mut records = lock(&self.epoch_holds);
-        if let Some(entry) = records
-            .1
+        let mut queue = lock(&self.epoch_holds);
+        if let Some(entry) = queue
+            .records
             .iter_mut()
             .find(|entry| std::ptr::eq(Arc::as_ptr(&entry.held), held))
             && entry.release.is_none()
         {
-            entry.release = Some(PendingRelease {
-                owner,
-                session,
-                next_try: Instant::now(),
-                delay: EPOCH_MONITOR_INTERVAL,
-            });
+            entry.release = Some(PendingRelease { owner, session });
         }
     }
 
-    fn collect_epoch_holds(&self) -> bool {
-        let candidate = {
-            let mut records = lock(&self.epoch_holds);
-            records.1.retain(|entry| {
-                if !entry.worker.is_live() {
+    fn collect_worker_releases(
+        &self,
+        worker: &Arc<prisena_format_plugin_host::WorkerConnection>,
+    ) -> bool {
+        let weak_worker = Arc::downgrade(worker);
+        let candidates = {
+            let mut queue = lock(&self.epoch_holds);
+            queue.records.retain(|entry| {
+                if Arc::ptr_eq(&entry.worker, worker) && !worker.is_live() {
                     entry.held.try_release_after_host();
                 }
                 lock(&entry.held.lease).is_some()
             });
-            if records.1.is_empty() {
-                records.0 = false;
+            if !queue
+                .records
+                .iter()
+                .any(|entry| Arc::ptr_eq(&entry.worker, worker))
+            {
+                queue
+                    .workers
+                    .retain(|watch| !std::sync::Weak::ptr_eq(&watch.worker, &weak_worker));
                 return false;
             }
-            records
-                .1
+            if queue.workers.iter().any(|watch| {
+                std::sync::Weak::ptr_eq(&watch.worker, &weak_worker)
+                    && watch.next_try > Instant::now()
+            }) {
+                return true;
+            }
+            // The existing process capacity also bounds one Worker's batch;
+            // no independent per-round numerical policy is introduced.
+            queue
+                .records
                 .iter()
+                .filter(|entry| Arc::ptr_eq(&entry.worker, worker))
                 .filter_map(|entry| {
                     entry
                         .release
                         .as_ref()
-                        .filter(|release| release.next_try <= Instant::now())
-                        .map(|release| (entry.held.clone(), entry.worker.clone(), release.clone()))
+                        .map(|release| (entry.held.clone(), release.clone()))
                 })
-                .min_by_key(|(_, _, release)| release.next_try)
+                .collect::<Vec<_>>()
         };
-        // One bounded control call per tick; the queue mutex never spans RPC.
-        if let Some((held, worker, release)) = candidate
-            && let Some(_delivery) = held.try_delivery_lock()
-        {
+        for (held, release) in candidates {
+            let Some(_delivery) = held.try_delivery_lock() else {
+                continue;
+            };
+            #[cfg(test)]
+            {
+                let hook = lock(&self.release_hook).clone();
+                if let Some(hook) = hook {
+                    hook(worker);
+                }
+            }
             #[cfg(test)]
             let refused = self
                 .refuse_release
@@ -875,10 +1037,10 @@ impl OpenCopyService {
             let refused = false;
             let reply = if refused {
                 Err(prisena_format_plugin_host::WorkerConnectionError::ControlTimeout)
-            } else if let Some(session) = &release.session {
-                worker.release_session(release.owner.clone(), session.clone())
+            } else if let Some(session) = release.session {
+                worker.release_session(release.owner, session)
             } else {
-                worker.release_owner(release.owner.clone())
+                worker.release_owner(release.owner)
             };
             match reply {
                 Ok(
@@ -889,21 +1051,29 @@ impl OpenCopyService {
                     held.release()
                 }
                 _ => {
-                    let mut records = lock(&self.epoch_holds);
-                    if let Some(entry) = records
-                        .1
+                    let mut queue = lock(&self.epoch_holds);
+                    if let Some(watch) = queue
+                        .workers
                         .iter_mut()
-                        .find(|entry| Arc::ptr_eq(&entry.held, &held))
-                        && let Some(pending) = &mut entry.release
+                        .find(|watch| std::sync::Weak::ptr_eq(&watch.worker, &weak_worker))
                     {
-                        pending.next_try = Instant::now() + pending.delay;
-                        pending.delay = pending
+                        watch.next_try = Instant::now() + watch.delay;
+                        watch.delay = watch
                             .delay
                             .saturating_mul(2)
                             .min(RELEASE_RETRY_MAX_INTERVAL);
                     }
+                    return true;
                 }
             }
+        }
+        let mut queue = lock(&self.epoch_holds);
+        if let Some(watch) = queue
+            .workers
+            .iter_mut()
+            .find(|watch| std::sync::Weak::ptr_eq(&watch.worker, &weak_worker))
+        {
+            watch.delay = EPOCH_MONITOR_INTERVAL;
         }
         true
     }
@@ -912,6 +1082,43 @@ impl OpenCopyService {
     pub(crate) fn refuse_release_for_test(&self) {
         self.refuse_release
             .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pause_releases_for_test(&self, paused: bool) {
+        self.pause_releases
+            .store(paused, std::sync::atomic::Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn release_round_for_test(&self) {
+        let workers = lock(&self.epoch_holds)
+            .workers
+            .iter()
+            .filter_map(|watch| watch.worker.upgrade())
+            .collect::<Vec<_>>();
+        for worker in workers {
+            self.collect_worker_releases(&worker);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_release_hook_for_test(&self, hook: ReleaseHook) {
+        *lock(&self.release_hook) = Some(hook);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fill_release_queue_for_test(&self) {
+        let mut records = lock(&self.epoch_holds);
+        while records.records.len() < RELEASE_QUEUE_CAPACITY {
+            let held = records.records[0].held.clone();
+            let worker = records.records[0].worker.clone();
+            records.records.push(EpochHold {
+                held,
+                worker,
+                release: None,
+            });
+        }
     }
 
     pub(crate) fn wait_owner(&self, window: Option<&str>) {
@@ -940,8 +1147,11 @@ impl OpenCopyService {
 }
 
 struct CopyJobState {
+    #[cfg(test)]
+    publication_hook: Option<Box<dyn FnOnce() + Send>>,
     factory: Option<CaptureFactory>,
     slot: Option<CaptureSlot>,
+    release_slot: Option<ReleaseSlot>,
     stop: Option<StopReason>,
     stopper: Option<Arc<dyn Fn(StopReason) + Send + Sync>>,
     last_progress: Option<Instant>,
@@ -961,6 +1171,18 @@ pub struct OpenCopyJob {
 }
 
 impl OpenCopyJob {
+    #[cfg(test)]
+    pub(crate) fn on_publication_for_test(&self, hook: impl FnOnce() + Send + 'static) {
+        lock(&self.state).publication_hook = Some(Box::new(hook));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn publication_hook_for_test(&self) {
+        let hook = lock(&self.state).publication_hook.take();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
     pub fn job_id(&self) -> &str {
         &self.id
     }
@@ -971,6 +1193,7 @@ impl OpenCopyJob {
         let reason = *state.stop.get_or_insert(reason);
         if !state.started {
             state.slot.take();
+            state.release_slot.take();
             state.factory.take();
         }
         if let Some(stop) = &state.stopper {
@@ -998,6 +1221,13 @@ impl OpenCopyJob {
         })
     }
 
+    pub(crate) fn take_release_slot(&self) -> Result<ReleaseSlot, SelectedHostError> {
+        lock(&self.state)
+            .release_slot
+            .take()
+            .ok_or_else(|| failure(CaptureFailureCode::Canceled))
+    }
+
     pub(crate) fn hand_off(&self) {
         lock(&self.state).handed_off = true;
     }
@@ -1009,7 +1239,7 @@ impl OpenCopyJob {
         lock(&self.state).started
     }
 
-    fn start_task<T: CaptureTransport>(
+    pub(super) fn start_task<T: CaptureTransport>(
         self: &Arc<Self>,
         kernel: &CaptureKernel,
         slot: CaptureSlot,
@@ -1261,6 +1491,7 @@ pub(crate) mod tests {
         let template = &capture.intent.request;
         for changed in 0..6 {
             let mut seed = CaptureSeed {
+                browser_mount: capture.intent.browser_mount,
                 protocol: template.protocol(),
                 binding: template.binding().clone(),
                 account: capture.intent.account.clone(),
@@ -1437,25 +1668,85 @@ pub(crate) mod tests {
         .unwrap()
     }
 
+    pub(crate) async fn unsubmitted_hold_for_test(
+        service: &Arc<OpenCopyService>,
+        template: &Arc<CapturedSession>,
+        worker: Arc<prisena_format_plugin_host::WorkerConnection>,
+        reference: &str,
+    ) {
+        use crate::captured_copy::tests_support::{FakeRemote, FakeScript, FakeTransport};
+        let request = template.intent.renewed_request().unwrap();
+        let slot = service.kernel.reserve(&request).unwrap();
+        let transport = Arc::new(FakeTransport::new(
+            CaptureProtocol::Sftp,
+            FakeRemote::file(b"copy123"),
+            FakeScript::default(),
+        ));
+        let task = service
+            .kernel
+            .start(
+                slot,
+                transport,
+                request,
+                template.intent.account.clone(),
+                None,
+            )
+            .unwrap();
+        let copy = task.finished().await.result.unwrap();
+        let (source, held) =
+            CapturedSession::compose(template.intent.clone(), copy, reference.into()).unwrap();
+        drop(source);
+        let release_slot = service.reserve_release_slot().unwrap();
+        service
+            .retain_until_epoch(held.clone(), worker, release_slot)
+            .unwrap();
+        held.request_release(
+            prisena_format_plugin_contract::grpc_wire::OwnerReference {
+                kind: prisena_format_plugin_contract::grpc_wire::OwnerKind::Open as i32,
+                window_id: Some("queue-window".into()),
+                owner_id: Some(reference.into()),
+            },
+            None,
+        );
+    }
+
+    #[test]
+    fn release_slots_cover_pending_captures_and_unwind_without_publication() {
+        let browser = super::super::tests::service();
+        let (_parent, service) = self::service(&browser);
+        let slots = (0..RELEASE_QUEUE_CAPACITY)
+            .map(|_| service.reserve_release_slot().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            service
+                .reserve_release_slot()
+                .err()
+                .unwrap()
+                .operation_failure
+                .unwrap()
+                .code,
+            "captureBusy"
+        );
+        drop(slots);
+        assert!(service.reserve_release_slot().is_ok());
+    }
+
     pub(crate) fn assert_release_retry_backoff_is_bounded(service: &OpenCopyService) {
         for _ in 0..12 {
             {
-                let mut records = lock(&service.epoch_holds);
-                assert_eq!(records.1.len(), 1);
-                let pending = records.1[0]
-                    .release
-                    .as_mut()
-                    .expect("one queued source release");
-                assert!(pending.delay <= RELEASE_RETRY_MAX_INTERVAL);
-                pending.next_try = Instant::now();
+                let mut queue = lock(&service.epoch_holds);
+                assert_eq!(queue.records.len(), 1);
+                let watch = &mut queue.workers[0];
+                assert!(watch.delay <= RELEASE_RETRY_MAX_INTERVAL);
+                watch.next_try = Instant::now();
             }
-            assert!(service.collect_epoch_holds());
+            service.release_round_for_test();
         }
-        let records = lock(&service.epoch_holds);
-        let pending = records.1[0].release.as_ref().unwrap();
-        assert_eq!(pending.delay, RELEASE_RETRY_MAX_INTERVAL);
+        let queue = lock(&service.epoch_holds);
+        let watch = &queue.workers[0];
+        assert_eq!(watch.delay, RELEASE_RETRY_MAX_INTERVAL);
         assert!(
-            pending.next_try > Instant::now(),
+            watch.next_try > Instant::now(),
             "unanswered releases must back off"
         );
     }

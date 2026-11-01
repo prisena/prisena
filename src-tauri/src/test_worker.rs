@@ -282,6 +282,23 @@ impl TestWorker {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
         });
+        Self::start_with_catalog(epoch, adapter, catalog)
+    }
+
+    pub(crate) fn start_with_catalog(
+        epoch: &str,
+        adapter: Arc<dyn FormatWorkerAdapter>,
+        catalog: prisena_format_plugin_host::contract::OperationCatalogV1,
+    ) -> Self {
+        Self::start_with_catalog_and_group(epoch, adapter, catalog, WORKER_GROUP)
+    }
+
+    pub(crate) fn start_with_catalog_and_group(
+        epoch: &str,
+        adapter: Arc<dyn FormatWorkerAdapter>,
+        catalog: prisena_format_plugin_host::contract::OperationCatalogV1,
+        worker_group: &str,
+    ) -> Self {
         let launch_nonce = "d".repeat(64);
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
@@ -293,7 +310,7 @@ impl TestWorker {
             GrpcWorkerRuntimeConfig {
                 operation_contract: catalog.operation_contract.clone(),
                 operation_catalog: catalog.clone(),
-                worker_group_id: WORKER_GROUP.into(),
+                worker_group_id: worker_group.into(),
                 launch_nonce: launch_nonce.clone(),
                 process_epoch: epoch.into(),
                 connection_epoch: 1,

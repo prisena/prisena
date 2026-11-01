@@ -1675,6 +1675,20 @@ pub struct Workbench {
 }
 
 impl Workbench {
+    #[cfg(feature = "host-test-support")]
+    pub(crate) fn install_copy_fixture(
+        &self,
+        browser: Arc<crate::workspace_browser::application::ApplicationBrowser>,
+        service: Arc<OpenCopyService>,
+    ) -> Result<(), &'static str> {
+        self.storage_browser
+            .set(browser)
+            .map_err(|_| "fixtureBrowserAlreadySet")?;
+        self.process
+            .captures
+            .set(Ok(service))
+            .map_err(|_| "fixtureCaptureAlreadySet")
+    }
     /// Exact native owner liveness; an Editor projects this owner rather than
     /// manufacturing its own HDFS owner from a renderer Window label.
     pub(crate) fn hdfs_owner_current(&self) -> bool {
@@ -2661,6 +2675,23 @@ impl Workbench {
             return Err(error);
         }
         intent.current()?;
+        let browser = self
+            .existing_storage_browser()
+            .ok_or_else(|| captured_open::failure(Code::ConnectionChanged))?;
+        let root = self
+            .workspace
+            .current()?
+            .filter(|root| root.root_id == intent.account.root.0)
+            .and_then(|root| root.remote)
+            .filter(|root| {
+                root.mount_id == intent.request.mount_id()
+                    && root.connection_id == intent.request.binding().connection
+            });
+        if root.is_none() {
+            return Err(captured_open::failure(Code::ConnectionChanged));
+        }
+        intent.validate_current_root(&browser)?;
+
         let route = match &opening.route {
             OpeningRoute::AwaitingProvider(provider) => {
                 self.process.workers.route_provider(provider)?
@@ -2722,15 +2753,33 @@ impl Workbench {
             service.settled(&id);
             return Err(captured_open::failure(Code::Canceled));
         }
-        let current = state
-            .openings
-            .get_mut(open_request_id)
-            .ok_or_else(|| captured_open::failure(Code::Canceled))?;
-        current.capture_request.take();
-        current.capture_factory.take();
-        current.route = OpeningRoute::Bound(Box::new(route));
-        current.capture_job = Some(job.clone());
-        current.job_id = Some(id);
+        // Keep the same Workbench -> Browser order as source acceptance.
+        // The generation fence spans installation, including a rebind racing
+        // with route/slot preparation outside the locks.
+        let installed = intent.with_current_root(&browser, || {
+            if !self
+                .workspace
+                .current()?
+                .is_some_and(|root| root.root_id == intent.account.root.0)
+            {
+                return Err(captured_open::failure(Code::ConnectionChanged));
+            }
+            let current = state
+                .openings
+                .get_mut(open_request_id)
+                .ok_or_else(|| captured_open::failure(Code::Canceled))?;
+            current.capture_request.take();
+            current.capture_factory.take();
+            current.route = OpeningRoute::Bound(Box::new(route));
+            current.capture_job = Some(job.clone());
+            current.job_id = Some(id.clone());
+            Ok(())
+        });
+        if let Err(error) = installed {
+            job.stop(StopReason::OwnerReleased);
+            service.settled(&id);
+            return Err(error);
+        }
         Ok(job)
     }
 
@@ -2868,6 +2917,31 @@ impl Workbench {
         source
             .captured_copy_delivery_current()
             .map_err(captured_open::delivery_failure)?;
+        let owner = owner_reference(OwnerKind::Open, &self.window_id, &open_request_id)?;
+        self.process.capture_service()?.retain_until_epoch(
+            held.clone(),
+            route.connection.clone(),
+            job.take_release_slot()?,
+        )?;
+        struct UnpublishedCopy<'a> {
+            held: &'a CapturedSession,
+            owner: OwnerReference,
+            submitted: bool,
+        }
+        impl Drop for UnpublishedCopy<'_> {
+            fn drop(&mut self) {
+                if !self.submitted {
+                    self.held.request_release(self.owner.clone(), None);
+                }
+            }
+        }
+        let mut unpublished = UnpublishedCopy {
+            held: &held,
+            owner,
+            submitted: false,
+        };
+        #[cfg(test)]
+        job.publication_hook_for_test();
         {
             let mut state = lock(&self.state)?;
             job.check()?;
@@ -2886,15 +2960,16 @@ impl Workbench {
             opening.source = Some(source);
             opening.capture_session = Some(held.clone());
         }
-        self.process
-            .capture_service()?
-            .retain_until_epoch(held.clone(), route.connection.clone())?;
         let target = FormatJobTarget::Opening {
             open_request_id: open_request_id.clone(),
         };
         let sequence = self
             .prepare_job(operation_key, &target, private_payload, policy)
-            .map_err(captured_open::delivery_failure)?;
+            .map_err(|error| {
+                job.check()
+                    .err()
+                    .unwrap_or_else(|| captured_open::delivery_failure(error))
+            })?;
         {
             let mut state = lock(&self.state)?;
             job.check()?;
@@ -2908,6 +2983,7 @@ impl Workbench {
             .submit_prepared(sequence)
             .map_err(captured_open::delivery_failure)?;
         job.hand_off();
+        unpublished.submitted = true;
         Ok(submitted)
     }
 
@@ -10106,6 +10182,28 @@ pub(crate) mod tests {
             },
             Arc::new(|_| true),
             || workbench.fence(),
+        )
+    }
+
+    pub(crate) fn reserve_copy_during_root_change(
+        workbench: &Workbench,
+        browser: &crate::workspace_browser::application::ApplicationBrowser,
+        workspace_only: bool,
+    ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
+        let root = workbench.workspace.current().unwrap().unwrap();
+        workbench.reserve_open_copy_after(
+            "lifecycle.open",
+            &FormatJobTarget::Opening {
+                open_request_id: "copy-case".into(),
+            },
+            Arc::new(|_| true),
+            || {
+                if workspace_only {
+                    workbench.workspace.bind_prepared(crate::workspace_root::SelectedWorkspaceRegistry::prepare_browser_remote(
+                        root.remote.unwrap(), root.display_name, root.display_path, crate::workspace_root::RemoteRecognition::default(),
+                    )).unwrap();
+                } else { browser.remove_root(&root.root_id); }
+            },
         )
     }
 

@@ -44,6 +44,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSProcessInfo", "NSNotification", "NSObject", "NSOperation", "NSString", "block2", "objc2-core-foundation"] }
 
 [dev-dependencies]
+prisena-core = { path = "../crates/prisena-core", features = ["host-test-support"] }
 prisena-format-worker-runtime = { path = "../crates/prisena-format-worker-runtime" }
 tauri = { version = "2", features = ["test"] }
 tempfile = "3"

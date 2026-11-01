@@ -2938,14 +2938,22 @@ The dispatch sequence is:
    its Window drops the unlock future, dismisses its sheet and releases the
    presentation mutex. There is no capture slot or Worker Job during unlock.
    User dismissal returns `vaultCanceled` under the `capturedCopy` subject.
+   Once a submitted password starts the blocking vault mutation, that producer
+   owns the state notification: it still emits the completed vault state if
+   the Opening's waiter is canceled.
 2. Make the selected Worker epoch ready, without submitting a Worker Job,
-   revalidate authority and reserve Host capture concurrency. Mint the Host
-   Job id and publish `submitted`.
+   revalidate authority and reserve Host capture concurrency and a position
+   in the release queue. A full queue returns `captureBusy` before capture,
+   never after transferring the file. Mint the Host Job id and publish `submitted`.
 3. Acquire an operation permit from the Driver of the currently mounted Root
    for that Binding. FTPS consumes that exact permit in its capture constructor;
    SFTP's adapter retains it through cleanup and quarantine until the work exits.
-   Permit queueing consumes the capture wall; insufficient remaining connect
-   time returns `captureDeadline`.
+   Dispatch also checks the exact Browser mount/engine generation accepted
+   before unlock. If it was removed or remounted in the meantime, the first
+   capture returns `connectionChanged` and requires a new accept. Copy Again
+   resolves the current Root when installing its new Opening. Permit queueing
+   consumes the capture wall; insufficient remaining connect time returns
+   `captureDeadline`.
 4. The kernel acquires material once, debits one foreground attempt, checks
    observations, then reserves quota and disk space before accepting data.
    Host progress forwards exact decimal bytes at the capture policy's 250 ms
@@ -2953,8 +2961,12 @@ The dispatch sequence is:
 5. After settlement, recheck cancellation, owner liveness, quota, original
    Binding/trust and Worker epoch. Inside `captured_copy`, `content.into_delivery()`
    and `CapturedCopyDelivery::seal` pair the descriptor with its witness.
-   The lease stays with the Host Session; `DelegatedSource::captured_copy`
-   consumes the delivery. Its capture fence applies only to the first Open's
+   The reserved release position becomes an epoch hold before the copy is
+   attached to the Opening. An unpublished-delivery guard requests owner
+   release on every pre-Submit exit, including a close between registration
+   and attachment; a disappeared Opening yields `canceled`. The lease stays
+   with the Host Session; `DelegatedSource::captured_copy` consumes the delivery.
+   Its capture fence applies only to the first Open's
    descriptor handoff, including grant preparation and Submit.
 6. Submit Worker Open with the same Host Job id, release the Browser Open
    preparation reservation, and hand its Channel to the Job hub without a
@@ -2964,8 +2976,8 @@ Copying occupies no Worker Job slot. The process owns the running future:
 caller loss requests stop and retains settlement. Job cancellation, Window
 close, explicit revocation/deletion, deadline and application exit stop capture;
 late results cannot publish. Shutdown stops captures and awaits settlement
-before dropping the kernel. Registry reads and route resolution stay outside
-Workbench locks; installation rechecks closed under its lock. Issued captures
+before dropping the kernel. Connection registry reads and Worker route resolution
+stay outside Workbench locks; installation rechecks closed under its lock. Issued captures
 may finish across Connection edits or changed trust epochs, but delivery fails
 with `connectionChanged`; pending trust review yields `trustChanged`. Vault lock
 stops subsequent acquisition only. Every failed Opening is closed and releases
@@ -2993,7 +3005,10 @@ carry either `{ kind: "direct" }` or `{ kind: "capturedCopy", protocol,
 sizeBytes, contentRevision, lengthBasis }`; the revision is `sha256:<hex>` and
 length basis is `exact` or `streamEnd`. No copy path, descriptor, credential,
 pin or user name enters these types. Fresh copies acquire their final facts
-only at attachment; an Opening cannot state uncaptured bytes.
+only at attachment; an Opening cannot state uncaptured bytes. Default Open
+Latest for direct sources retains its existing unqualified reopen path; only
+copy Sessions add implicit current-provider selection. An explicit operation
+selection for a direct source retains its existing qualified path.
 
 Quota is released on Worker Session/owner-release acknowledgement (including
 `NotFound`) or epoch loss, once Host descriptor preparation/Submit finishes.
@@ -3004,18 +3019,30 @@ with `fstatvfs` at each capture admission. Missing acknowledgement retains the
 lease even after Host references disappear. Failed/unclaimed Worker Opens
 request owner release through the same queue.
 
-One process monitor owns a bounded release queue; it uses a separate
-`EPOCH_MONITOR_INTERVAL` (250 ms) and reclaims Worker handles off async threads.
-The queue holds at most 256 live copy records, including pending releases;
-additional delivery returns `captureBusy` before Submit. Each tick makes at
-most one due control call outside the queue lock. Missing acknowledgements
-retry with exponential backoff capped at 30 s, retaining quota until an
-acknowledgement or epoch loss. No per-copy retry thread is created. The
-monitor's 250 ms interval, 256-record bound and 30 s backoff cap are D8:
+The process owns one bounded release queue, with independent monitors for
+Worker connection epochs. Each uses `EPOCH_MONITOR_INTERVAL` (250 ms) and
+reclaims Worker handles off async threads. The existing 256-position bound
+includes reserved captures and live copy records, so concurrent captures
+cannot overbook a position or encounter capacity refusal after transfer.
+A round drains each Worker's ready batch; the existing total queue capacity
+also bounds that batch, without a separate numerical policy. A control call
+runs outside the queue lock, and an unanswered Worker cannot block another
+Worker's monitor. Its own retries use exponential backoff capped at 30 s;
+epoch liveness is still checked every 250 ms. Missing acknowledgements retain
+quota. No per-copy retry thread is created. The existing 250 ms interval,
+256-position bound and 30 s backoff cap remain D8:
 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正.
 The cap, byte quota, free-space floor, concurrency and runtime sizes retain
 WP12a's D8 values. Capture failures expose only fixed `OpenCopyFailureCode`
 values under `capturedCopy`, without diagnostic detail.
+
+Native command tests use the core's non-default `host-test-support` feature,
+enabled only by the Tauri dev-dependency. They call the actual accept and
+dispatch command bodies with a Mock Tauri caller, real kernel/store, simulated
+namespace/capture transport and an in-process Worker. They verify ordered
+Host/Worker events, `captured_copy` descriptor scope and single failure/cancel
+termination. These fixtures add no shipping entry point or wire shape and do
+not qualify a protocol or native application acceptance.
 
 #### Capture kernel and transports
 

@@ -188,6 +188,13 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
 }
 
 impl ApplicationRegistryState {
+    #[cfg(test)]
+    pub(crate) fn ready_for_test(authority: ConnectionAuthority) -> Self {
+        Self {
+            runtime: Arc::new(Mutex::new(ApplicationRegistryRuntime::Ready(authority))),
+        }
+    }
+
     /// Synchronous delivery fence, called only from a blocking Host thread.
     /// Locking the vault changes availability, not this issued authority.
     pub(crate) fn captured_copy_binding_probe(
