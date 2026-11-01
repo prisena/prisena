@@ -20,6 +20,9 @@ establishes a mutual 20-only checked context and RFC4752 auth-conf, then sends t
 ClientProtocol connection context. It makes no application RPC. Its proof labels
 the actual context/message-protection observations; connection context has no
 application acknowledgement and supplies no directory, DataNode or source proof.
+The verified AP-REP must include an actual enctype20 acceptor subkey (D-H8).
+Omission is a terminal context-key policy failure, exposed as `Protection` by
+the transport, before any SASL continuation or layer negotiation is sent.
 
 Directory discovery uses basic `getFileInfo` to require a directory, then
 `getListing(needLocation=false)`. Basic `getFileInfo` avoids the block locations

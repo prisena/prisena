@@ -18,6 +18,16 @@ validates the exact authorized service subset and reserves preparation ownership
 `begin` creates one acquisition owner; its async `run` returns checked service
 credentials, retaining the immutable nonsecret configuration binding.
 
+The caller wraps its original IO in `AcquisitionIo::new(io)` and passes that
+owner to `begin`. This allocation-free, transparent wrapper refuses bounded
+DER `PREAUTH_FAILED` replies as the existing fixed `Protocol` failure before
+the provider can perform its informational-PA compatibility retry. Normal
+`PREAUTH_REQUIRED` negotiation continues unchanged. A refused reply is dropped
+at the IO boundary (`ExternalIo` diagnostic checkpoint) and is absent from
+provider reply-byte progress; the Host's original actual IO accounting still
+includes it. Authentication, policy and environment errors remain **not further
+classified** here. The original IO/owner/payment retirement obligations survive.
+
 ## Identity, current key and output
 
 The complete keytab is validated before selection: at most 45 KiB, 64 live entries

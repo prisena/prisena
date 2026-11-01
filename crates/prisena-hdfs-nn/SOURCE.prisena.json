@@ -25,10 +25,10 @@
     },
     {
       "path": "src/mechanism.rs",
-      "bytes": 20038,
-      "sha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993",
+      "bytes": 20343,
+      "sha256": "e08d6c5dce00fb91cd8e3f62e0dca47b691b2b5657b125d252f8dacc3a06b913",
       "frozenV2Sha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993",
-      "unchangedFromFrozenV2": true
+      "unchangedFromFrozenV2": false
     },
     {
       "path": "src/proto.rs",
@@ -282,5 +282,20 @@
     "selectedQuotesAndCapsChanged": false,
     "publicInterfaceChanged": false,
     "nameNodeInteroperabilityExecuted": false
+  },
+  "acceptorSubkeyRefusalCorrection": {
+    "reason": "ADR-0245 D-H8 requires an actual enctype20 acceptor subkey; refuse its absence before per-message token construction and SASL continuation",
+    "productionInput": {
+      "path": "src/mechanism.rs",
+      "inputBytes": 20038,
+      "inputSha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993",
+      "correctedBytes": 20343,
+      "correctedSha256": "e08d6c5dce00fb91cd8e3f62e0dca47b691b2b5657b125d252f8dacc3a06b913"
+    },
+    "unitCoverage": "mechanism::tests::refuses_missing_acceptor_subkey verifies ContextKeyPolicy, Terminal, no continuation and cleared local context/token owners; normal subkey and all existing defensive cases remain covered",
+    "providerSourceChanged": false,
+    "publicInterfaceChanged": false,
+    "selectedQuotesAndCapsChanged": false,
+    "nativeAcceptanceExecuted": false
   }
 }

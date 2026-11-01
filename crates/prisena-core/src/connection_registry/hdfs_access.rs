@@ -12,7 +12,7 @@ use super::*;
 use crate::hdfs_credential::borrowed_hdfs_keytab;
 use crate::hdfs_settings::HdfsConnectionSettingsV1;
 use krb5::checked::CheckedTime;
-use prisena_hdfs_auth::{AcquisitionLimits, AuthFailure};
+use prisena_hdfs_auth::{AcquisitionIo, AcquisitionLimits, AuthFailure};
 use prisena_hdfs_nn::{Control, Failure as NnFailure};
 use std::net::SocketAddr;
 use std::sync::atomic::AtomicU64;
@@ -444,9 +444,13 @@ impl HdfsCheckOperation {
         let subset = [self.config.config().namenode()];
         let _io_payment = self
             .account
-            .reserve_kerberos_owned(std::mem::size_of::<kdc::KdcIo<'_>>())
+            .reserve_kerberos_owned(std::mem::size_of::<AcquisitionIo<kdc::KdcIo<'_>>>())
             .map_err(|_| HdfsAccessFailure::Funding)?;
-        let io = kdc::KdcIo::new(self.numeric_kdc, &self.control, &self.account);
+        let io = AcquisitionIo::new(kdc::KdcIo::new(
+            self.numeric_kdc,
+            &self.control,
+            &self.account,
+        ));
         let preparation_funding = self.account.preparation_funding();
         let mut prepared =
             prisena_hdfs_auth::prepare(self.config.config(), raw, &subset, &preparation_funding)

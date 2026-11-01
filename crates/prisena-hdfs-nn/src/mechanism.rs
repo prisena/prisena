@@ -247,6 +247,11 @@ impl Mechanism {
         if context.flags() != REQUESTED_FLAGS {
             return Err(Failure::ContextFlags);
         }
+        // ADR-0245 D-H8 requires the acceptor's actual subkey; the
+        // initiator-subkey alternative does not meet this selected policy.
+        if !context.has_acceptor_subkey() {
+            return Err(Failure::ContextKeyPolicy);
+        }
         let tokens = context
             .per_message_tokens()
             .map_err(|_| Failure::ContextKeyPolicy)?;
@@ -541,3 +546,7 @@ fn validate_principal(principal: &Principal, service: bool) -> Result<(), Failur
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "mechanism_tests.rs"]
+mod tests;
