@@ -37,25 +37,27 @@
 //! after it.
 //!
 //! The process side (WP12a):
-//! - `CaptureStore` keeps the copies in one owner-only directory under the
-//!   per-user temporary directory; each `CaptureFile` is unlinked before any
-//!   byte is written (item 6).
+//! - `CaptureStore` keeps the copies in one directory of this user, mode
+//!   0700, under the process's private `$TMPDIR` (ownership proven by uid);
+//!   each `CaptureFile` is unlinked before any byte is written (item 6).
 //! - `CaptureQuota` bounds concurrency (two per process, one per Binding),
 //!   the live copies (2 GiB) and the volume's free space (2 GiB floor),
-//!   reserving each copy at admission (item 7).
+//!   refusing a capture with no room before its attempt and reserving each
+//!   copy at admission (item 7).
 //! - `CaptureKernel` runs captures on the dedicated `CaptureRuntime` (two
-//!   threads, a bounded blocking pool for the one-deep write queue), pays
-//!   each capture's envelope into the Browser scheduler, debits its attempt
-//!   through `SchedulerAttempts`, and retains quarantined work there with
-//!   the capture's slot (items 3, 7 and 8).
+//!   threads, a bounded blocking pool for staging, the one-deep write queue
+//!   and the seal), pays each capture's envelope into the Browser scheduler,
+//!   debits its attempt through `SchedulerAttempts`, and retains quarantined
+//!   work and still-running copy writes there with the capture's slot (items
+//!   3, 7 and 8).
 //! - `CaptureLimits::from_policy` and `QuotaLimits::from_policy` read the D8
 //!   proposals of `policy::captured_copy`.
 //!
 //! The SFTP (WP12b) and FTPS (WP12c) transports implement the seams;
 //! `tests_support` provides an in-memory fake transport and a harness for
 //! their tests. Nothing outside tests calls this module yet: WP12f opens the
-//! store after the settings lifetime lock, builds the kernel and delivers
-//! the copies.
+//! store, builds the kernel and delivers the copies, and before dropping the
+//! kernel stops every capture and awaits its settlement.
 
 // The kernel lands before its first non-test caller (WP12f removes this
 // allowance); test builds still report dead code.

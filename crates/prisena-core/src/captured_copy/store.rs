@@ -1,13 +1,24 @@
-//! The owner-only copy directory and its unlinked copy files (ADR-0242
-//! item 6).
+//! The private copy directory and its unlinked copy files (ADR-0242 item 6).
 //!
-//! One directory, `prisena-captured-copies`, lives under the per-user
-//! temporary directory. It is reached without following links, created or
-//! reused with mode 0700, and owned by this user: only the owner (or a
-//! privileged process, inside the trust model) can change its mode, so
-//! `fchmod` both proves ownership and closes group and other access. Opening
-//! it removes leftover copy names, which only a crash between a copy's
-//! creation and its unlink can leave, and those hold no byte.
+//! One directory, `prisena-captured-copies`, lives under the process's
+//! `$TMPDIR`. It is reached without following links. Ownership is proven by
+//! uid, never by `fchmod`: the parent must belong to the effective user and
+//! have no group or other mode bits, and the store directory must belong to
+//! the effective user and is kept at mode 0700. A shared `$TMPDIR` (such as
+//! `/tmp`) therefore fails closed, and a directory another user created first
+//! is refused whatever ACL it carries. (Such an ACL can grant this user
+//! `writesecurity`, which lets `fchmod` succeed without ownership, so a
+//! successful `fchmod` proves nothing.) ACLs are not parsed: on a directory
+//! this user owns, only this user or root can set one (or a process one of
+//! them granted `writesecurity`), so an entry there, including an inheritable
+//! one that new copies would carry, is inside the trust model.
+//!
+//! Every open of the store holds a shared `flock` on the store directory for
+//! its life. Only an open that takes the exclusive lock, so that no other
+//! store of this user is open anywhere, removes leftover copy names. Only a
+//! crash between a copy's creation and its unlink leaves one, and it holds no
+//! byte. A leftover that cannot be removed is skipped and counted; it never
+//! makes the store unavailable.
 //!
 //! Each copy is created exclusively (`O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC`,
 //! 0600). A read-only twin is opened through the same name and its identity
@@ -24,7 +35,7 @@ use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::Path;
 use std::sync::Arc;
 
-use rustix::fs::{AtFlags, FileType, Mode, OFlags};
+use rustix::fs::{AtFlags, FileType, FlockOperation, Mode, OFlags};
 use rustix::io::Errno;
 
 use super::failure::{CaptureFailure, CaptureFailureCode};
@@ -35,12 +46,20 @@ pub(crate) const STORE_DIRECTORY_NAME: &str = "prisena-captured-copies";
 /// Every copy name starts with this; startup cleanup removes only such names.
 const COPY_NAME_PREFIX: &str = "copy-";
 
+// The structural bounds below are D8 proposals, adopted under the owner's
+// 2026-10-31 delegation (ADR-0242); WP-P measurement may revise them.
+
 /// Fresh random names tried before creation gives up.
 const NAME_ATTEMPTS: usize = 8;
 
-/// Directory entries one startup cleanup inspects (a structural bound: only
-/// crashes between creation and unlink leave entries).
+/// Directory entries one startup cleanup inspects: only crashes between a
+/// copy's creation and its unlink leave entries.
 const MAX_CLEANUP_ENTRIES: usize = 4096;
+
+/// Non-blocking tries for the store's shared lock while another open holds
+/// it exclusively for its bounded cleanup, `LOCK_RETRY` apart (2 s at most).
+const LOCK_ATTEMPTS: u32 = 200;
+const LOCK_RETRY: std::time::Duration = std::time::Duration::from_millis(10);
 
 fn storage(step: &'static str, error: impl Into<io::Error>) -> CaptureFailure {
     let error: io::Error = error.into();
@@ -78,17 +97,32 @@ fn entry_identity(directory: &File, name: impl rustix::path::Arg) -> io::Result<
     }
 }
 
+/// The effective user, whom the store directory and its parent must belong
+/// to.
+fn effective_owner() -> u32 {
+    rustix::process::geteuid().as_raw()
+}
+
 /// The process's copy directory (ADR-0242 item 6). Cloning shares it.
 ///
-/// Invariants: the directory was reached without following links, is a
-/// directory of mode 0700 owned by this user, and its name referred to the
-/// opened directory when it was validated.
+/// Invariants: the directory and its parent were reached without following
+/// links; the parent belongs to the effective user with no group or other
+/// mode bits; the directory belongs to the effective user with mode 0700 and
+/// its name referred to the opened directory when it was validated; this
+/// store holds a shared `flock` on it for its whole life.
 #[derive(Clone)]
 pub(crate) struct CaptureStore(Arc<StoreInner>);
 
 struct StoreInner {
     directory: File,
-    leftovers_removed: usize,
+    cleanup: Cleanup,
+}
+
+/// What one startup cleanup did.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct Cleanup {
+    removed: usize,
+    skipped: usize,
 }
 
 impl std::fmt::Debug for CaptureStore {
@@ -96,16 +130,16 @@ impl std::fmt::Debug for CaptureStore {
         // Never the directory's descriptor or path.
         formatter
             .debug_struct("CaptureStore")
-            .field("leftovers_removed", &self.0.leftovers_removed)
+            .field("leftovers_removed", &self.0.cleanup.removed)
+            .field("leftovers_skipped", &self.0.cleanup.skipped)
             .finish_non_exhaustive()
     }
 }
 
 impl CaptureStore {
-    /// The per-user temporary directory, canonical, where the copy directory
-    /// lives: what the process passes to `open`, once, after the settings
-    /// lifetime lock is held, so that removing leftovers can never touch
-    /// another live process's names.
+    /// The process's `$TMPDIR`, canonical, where the copy directory lives:
+    /// what the process passes to `open`. `open` refuses it unless it is this
+    /// user's private directory.
     pub(crate) fn default_parent() -> Result<std::path::PathBuf, CaptureFailure> {
         std::env::temp_dir()
             .canonicalize()
@@ -113,51 +147,27 @@ impl CaptureStore {
     }
 
     /// Opens (creating if needed) the copy directory under `parent`, a
-    /// canonical directory path reached without following links, and removes
-    /// leftover copy names.
+    /// canonical path to a directory of this user with no group or other mode
+    /// bits, reached without following links, and removes leftover copy names
+    /// unless another store of this user is open. Synchronous file-system
+    /// work: call it from a blocking context.
     pub(crate) fn open(parent: &Path) -> Result<Self, CaptureFailure> {
-        let parent = prisena_format_plugin_host::open_without_links(parent, true)
-            .map_err(|error| storage("store.parent", error))?;
-        match rustix::fs::mkdirat(&parent, STORE_DIRECTORY_NAME, Mode::RWXU) {
-            Ok(()) => {}
-            Err(error) if error == Errno::EXIST => {}
-            Err(error) => return Err(storage("store.create", error)),
-        }
-        let directory = File::from(
-            rustix::fs::openat(
-                &parent,
-                STORE_DIRECTORY_NAME,
-                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::empty(),
-            )
-            .map_err(|error| storage("store.open", error))?,
-        );
-        // Refused unless this user owns it: ownership proven, access closed.
-        rustix::fs::fchmod(&directory, Mode::RWXU)
-            .map_err(|error| storage("store.owner", error))?;
-        let metadata = directory
-            .metadata()
-            .map_err(|error| storage("store.stat", error))?;
-        if !metadata.is_dir() || metadata.mode() & 0o777 != 0o700 {
-            return Err(refused("store.mode"));
-        }
-        let identity = Identity::of(&metadata);
-        if entry_identity(&parent, STORE_DIRECTORY_NAME)
-            .map_err(|error| storage("store.stat", error))?
-            != Some(identity)
-        {
-            return Err(refused("store.replaced"));
-        }
-        let leftovers_removed = remove_leftovers(&directory)?;
-        Ok(Self(Arc::new(StoreInner {
-            directory,
-            leftovers_removed,
-        })))
+        let owner = effective_owner();
+        let parent = private_parent(parent, owner)?;
+        let directory = store_directory(&parent, owner)?;
+        let cleanup = lock_and_clean(&directory)?;
+        Ok(Self(Arc::new(StoreInner { directory, cleanup })))
     }
 
     /// Leftover copy names removed when the store was opened.
     pub(crate) fn leftovers_removed(&self) -> usize {
-        self.0.leftovers_removed
+        self.0.cleanup.removed
+    }
+
+    /// Leftover copy names (or a listing) that opening the store could not
+    /// remove and skipped.
+    pub(crate) fn leftovers_skipped(&self) -> usize {
+        self.0.cleanup.skipped
     }
 
     /// The copy volume's free bytes for an unprivileged writer, now.
@@ -196,17 +206,28 @@ impl CaptureStore {
                 name: name.as_c_str(),
                 identity: None,
             };
-            let created = write
-                .metadata()
-                .map_err(|error| storage("copy.stat", error))?;
+            let created = match checkpoint(FileStage::Opened).and_then(|()| write.metadata()) {
+                Ok(created) => created,
+                Err(error) => {
+                    // The descriptor's identity is unknown, but the exclusive
+                    // create made this name an instant ago: it is removed if
+                    // it still refers to the entry seen now (a same-user swap
+                    // in between is inside the trust model).
+                    provisional.identity =
+                        entry_identity(directory, name.as_c_str()).ok().flatten();
+                    return Err(storage("copy.stat", error));
+                }
+            };
             let identity = Identity::of(&created);
             provisional.identity = Some(identity);
             checkpoint(FileStage::Created).map_err(|error| storage("copy.checkpoint", error))?;
+            // Non-blocking: a name swapped for a FIFO cannot hold a capture
+            // runtime thread; the identity check below then refuses it.
             let read = File::from(
                 rustix::fs::openat(
                     directory,
                     name.as_c_str(),
-                    OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                    OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                     Mode::empty(),
                 )
                 .map_err(|error| storage("copy.twin", error))?,
@@ -252,6 +273,9 @@ impl CaptureStore {
 /// Where `create_file_with` stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum FileStage {
+    /// The exclusive create returned; the descriptor is not checked yet (a
+    /// failure here takes the path of a failed `fstat`).
+    Opened,
     /// The name exists, nothing is written.
     Created,
     /// The name is gone; both descriptors are open.
@@ -283,14 +307,115 @@ fn random_name() -> Result<CString, CaptureFailure> {
         .map_err(|_| refused("copy.name"))
 }
 
+/// Opens `path` without following links and checks that it is a directory
+/// of `owner` with no group or other mode bits.
+fn private_parent(path: &Path, owner: u32) -> Result<File, CaptureFailure> {
+    let parent = prisena_format_plugin_host::open_without_links(path, true)
+        .map_err(|error| storage("store.parent", error))?;
+    let metadata = parent
+        .metadata()
+        .map_err(|error| storage("store.parent", error))?;
+    if !metadata.is_dir() || metadata.uid() != owner || metadata.mode() & 0o077 != 0 {
+        return Err(refused("store.parentShared"));
+    }
+    Ok(parent)
+}
+
+/// Creates or reuses the store directory in `parent`: a directory of `owner`
+/// with mode 0700, opened without following links, whose name still refers
+/// to it. Ownership is checked before the directory is changed or opened.
+pub(super) fn store_directory(parent: &File, owner: u32) -> Result<File, CaptureFailure> {
+    match rustix::fs::mkdirat(parent, STORE_DIRECTORY_NAME, Mode::RWXU) {
+        Ok(()) => {}
+        Err(error) if error == Errno::EXIST => {}
+        Err(error) => return Err(storage("store.create", error)),
+    }
+    let entry = rustix::fs::statat(parent, STORE_DIRECTORY_NAME, AtFlags::SYMLINK_NOFOLLOW)
+        .map_err(|error| storage("store.stat", error))?;
+    if !FileType::from_raw_mode(entry.st_mode).is_dir() || entry.st_uid != owner {
+        return Err(refused("store.owner"));
+    }
+    let seen = Identity {
+        device: entry.st_dev as u64,
+        inode: entry.st_ino,
+    };
+    // A restrictive umask may have created it without the owner's bits.
+    if u32::from(entry.st_mode) & 0o700 != 0o700 {
+        rustix::fs::chmodat(
+            parent,
+            STORE_DIRECTORY_NAME,
+            Mode::RWXU,
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .map_err(|error| storage("store.owner", error))?;
+    }
+    let directory = File::from(
+        rustix::fs::openat(
+            parent,
+            STORE_DIRECTORY_NAME,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|error| storage("store.open", error))?,
+    );
+    // The owner's own directory: this closes group and other access.
+    rustix::fs::fchmod(&directory, Mode::RWXU).map_err(|error| storage("store.owner", error))?;
+    let metadata = directory
+        .metadata()
+        .map_err(|error| storage("store.stat", error))?;
+    let identity = Identity::of(&metadata);
+    if !metadata.is_dir()
+        || metadata.uid() != owner
+        || metadata.mode() & 0o777 != 0o700
+        || identity != seen
+    {
+        return Err(refused("store.mode"));
+    }
+    if entry_identity(parent, STORE_DIRECTORY_NAME).map_err(|error| storage("store.stat", error))?
+        != Some(identity)
+    {
+        return Err(refused("store.replaced"));
+    }
+    Ok(directory)
+}
+
+/// Takes the store's lock: exclusively, then removing leftovers, when no
+/// other store of this user is open; shared in every case afterwards.
+fn lock_and_clean(directory: &File) -> Result<Cleanup, CaptureFailure> {
+    let cleanup = match rustix::fs::flock(directory, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => remove_leftovers(directory),
+        Err(error) if error == Errno::WOULDBLOCK => Cleanup::default(),
+        Err(error) => return Err(storage("store.lock", error)),
+    };
+    // From exclusive (not atomic on Darwin) or from none. Another open's
+    // exclusive hold lasts one bounded cleanup.
+    for _ in 0..LOCK_ATTEMPTS {
+        match rustix::fs::flock(directory, FlockOperation::NonBlockingLockShared) {
+            Ok(()) => return Ok(cleanup),
+            Err(error) if error == Errno::WOULDBLOCK || error == Errno::INTR => {
+                std::thread::sleep(LOCK_RETRY);
+            }
+            Err(error) => return Err(storage("store.lock", error)),
+        }
+    }
+    Err(refused("store.lock"))
+}
+
 /// Removes leftover copy names without following links: a regular file or
-/// a link is unlinked itself, anything else is left alone.
-fn remove_leftovers(directory: &File) -> Result<usize, CaptureFailure> {
-    let entries =
-        rustix::fs::Dir::read_from(directory).map_err(|error| storage("store.list", error))?;
+/// a link is unlinked itself, anything else is left alone. A name (or the
+/// listing) that cannot be handled is skipped and counted.
+fn remove_leftovers(directory: &File) -> Cleanup {
+    let mut cleanup = Cleanup::default();
+    let Ok(entries) = rustix::fs::Dir::read_from(directory) else {
+        cleanup.skipped += 1;
+        return cleanup;
+    };
     let mut names = Vec::new();
     for entry in entries.take(MAX_CLEANUP_ENTRIES) {
-        let entry = entry.map_err(|error| storage("store.list", error))?;
+        let Ok(entry) = entry else {
+            cleanup.skipped += 1;
+            break;
+        };
         if entry
             .file_name()
             .to_bytes()
@@ -299,23 +424,25 @@ fn remove_leftovers(directory: &File) -> Result<usize, CaptureFailure> {
             names.push(entry.file_name().to_owned());
         }
     }
-    let mut removed = 0;
     for name in names {
         let kind = match rustix::fs::statat(directory, name.as_c_str(), AtFlags::SYMLINK_NOFOLLOW) {
             Ok(stat) => FileType::from_raw_mode(stat.st_mode),
             Err(error) if error == Errno::NOENT => continue,
-            Err(error) => return Err(storage("store.cleanup", error)),
+            Err(_) => {
+                cleanup.skipped += 1;
+                continue;
+            }
         };
         if !kind.is_file() && !kind.is_symlink() {
             continue;
         }
         match rustix::fs::unlinkat(directory, name.as_c_str(), AtFlags::empty()) {
-            Ok(()) => removed += 1,
+            Ok(()) => cleanup.removed += 1,
             Err(error) if error == Errno::NOENT => {}
-            Err(error) => return Err(storage("store.cleanup", error)),
+            Err(_) => cleanup.skipped += 1,
         }
     }
-    Ok(removed)
+    cleanup
 }
 
 /// One unlinked copy file being written (ADR-0242 item 6): the only writable

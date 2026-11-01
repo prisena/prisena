@@ -182,6 +182,9 @@ pub(crate) enum SinkRefusal {
     ReorderFull,
     /// The seal found bytes missing.
     Incomplete,
+    /// A write's future was dropped before it completed: its bytes were
+    /// never accepted, so the copy cannot be complete.
+    Abandoned,
 }
 
 /// The observation field that differed.

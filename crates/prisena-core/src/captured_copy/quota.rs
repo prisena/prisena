@@ -2,13 +2,16 @@
 //! volume's free-space floor (ADR-0242 item 7).
 //!
 //! A capture first takes a concurrency slot (two per process, one per
-//! Binding), held until its settlement has nothing live. At admission it
-//! reserves its copy's bytes: the exact size, or the per-copy cap for a
-//! stream end, shrunk to the actual length once sealed. The reservation is
-//! refused, before any data byte, past the process quota or when the volume
-//! would keep less than the floor. A lease stays charged until it is dropped,
-//! which the delivery path does only on the Worker's source-release
-//! acknowledgement or at the Worker epoch's end (B-R21).
+//! Binding), held until its settlement has nothing live. Before its
+//! connection attempt it is refused when the quota or the volume leaves no
+//! room at all (`precheck`). At admission it reserves its copy's bytes: the
+//! exact size, or the per-copy cap for a stream end, shrunk to the actual
+//! length once sealed. The reservation is refused, before any data byte, past
+//! the process quota or when the volume would keep less than the floor. A
+//! lease stays charged until it is dropped, which the delivery path does only
+//! on the Worker's source-release acknowledgement or at the Worker epoch's
+//! end (B-R21), and a copy write still running after its sink was dropped
+//! keeps it until it exits.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -141,13 +144,42 @@ impl CaptureQuota {
         })
     }
 
+    /// Refuses a capture that cannot store even one byte, before its
+    /// connection attempt is debited: `captureQuota` when the live copies
+    /// fill the process quota, then `captureDiskSpace` when `available` (the
+    /// volume's free bytes now) would not keep the floor beside every
+    /// unsealed reservation and one byte. The copy's size is not known yet;
+    /// `reserve` checks it after the pre-observation.
+    pub(crate) fn precheck(&self, available: u64) -> Result<(), CaptureFailure> {
+        self.admits(1, available, &lock(&self.0.state)).map(|_| ())
+    }
+
     /// Reserves `bytes` of live copy, before any data byte is read. Refused
     /// as `captureQuota` past the process quota, then as `captureDiskSpace`
-    /// when `available` (the volume's free bytes now) would not keep the
-    /// floor beside this and every unsealed reservation.
+    /// when `available` (the volume's free bytes measured before the capture
+    /// connected) would not keep the floor beside this and every unsealed
+    /// reservation.
     pub(crate) fn reserve(&self, bytes: u64, available: u64) -> Result<QuotaLease, CaptureFailure> {
-        let limits = self.0.limits;
         let mut state = lock(&self.0.state);
+        let live_bytes = self.admits(bytes, available, &state)?;
+        state.live_bytes = live_bytes;
+        state.unsealed_bytes = state.unsealed_bytes.saturating_add(bytes);
+        Ok(QuotaLease {
+            quota: self.clone(),
+            bytes,
+            sealed: false,
+        })
+    }
+
+    /// The live bytes after reserving `bytes`, if the quota and the floor
+    /// allow it.
+    fn admits(
+        &self,
+        bytes: u64,
+        available: u64,
+        state: &QuotaState,
+    ) -> Result<u64, CaptureFailure> {
+        let limits = self.0.limits;
         let Some(live_bytes) = state
             .live_bytes
             .checked_add(bytes)
@@ -170,13 +202,7 @@ impl CaptureQuota {
                 None,
             ));
         }
-        state.live_bytes = live_bytes;
-        state.unsealed_bytes = state.unsealed_bytes.saturating_add(bytes);
-        Ok(QuotaLease {
-            quota: self.clone(),
-            bytes,
-            sealed: false,
-        })
+        Ok(live_bytes)
     }
 
     fn same_as(&self, other: &Self) -> bool {

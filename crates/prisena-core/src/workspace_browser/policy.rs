@@ -622,11 +622,14 @@ impl BrowserPolicy {
 /// One copy is bounded by its size, wall and paid memory; the process by its
 /// live-copy quota, concurrency and the copy volume's free-space floor. The
 /// connect, handshake and cleanup values repeat the Browser Slice's proposals
-/// (5 s, 1 MiB; 8 messages, 1 MiB, 4 joins, 5 s grace). The reorder budget
-/// covers the SFTP read window after measurement (64 × 32 KiB) twice; with
-/// one 256 KiB write it leaves the transport 3.75 MiB of the 8 MiB. The
-/// scheduler envelope adds the copy's two descriptors, FTPS's two sockets, the
-/// capture task and one connection task, and the Binding operation permit.
+/// (5 s, 1 MiB; 8 messages, 1 MiB, 4 joins, 5 s grace); a test keeps them
+/// equal to `BrowserPolicy::proposed_v1`. The reorder budget covers the SFTP
+/// read window after measurement (64 × 32 KiB) twice; with one 256 KiB write
+/// it leaves the transport 3.75 MiB of the 8 MiB. Besides the memory, the
+/// scheduler envelope is the Browser's own per-Pass envelope for the same
+/// SFTP/FTPS transport (8 descriptors, 2 sockets, 4 tasks, 1 permit): the
+/// connection and session tasks, the address lookup and key decode, and the
+/// copy's descriptors and write job.
 pub(crate) mod captured_copy {
     use std::time::Duration;
 
@@ -660,12 +663,19 @@ pub(crate) mod captured_copy {
     pub(crate) const CLEANUP_GRACE: Duration = Duration::from_secs(5);
     /// The capture runtime's worker threads, never the Tauri main thread.
     pub(crate) const RUNTIME_THREADS: usize = 2;
-    /// Blocking threads: one copy write and one key decode per capture.
+    /// Blocking threads, two per concurrent capture. A capture's blocking
+    /// work is its address lookup (SFTP resolves on this pool, and FTPS's
+    /// resolver never runs on the async workers either), its key decode, its
+    /// staging and seal, and its one copy write job. These follow each other,
+    /// so a capture holds at most two at once. A lookup that never returns
+    /// leaves its capture quarantined with its slot, so no third capture
+    /// starts beside it.
     pub(crate) const RUNTIME_BLOCKING_THREADS: usize = 4;
-    /// The scheduler envelope besides `MEMORY_BYTES`.
-    pub(crate) const FILE_DESCRIPTORS: u32 = 2;
+    /// The scheduler envelope besides `MEMORY_BYTES`: a Browser Pass's
+    /// (`per_pass`) for the same transport.
+    pub(crate) const FILE_DESCRIPTORS: u32 = 8;
     pub(crate) const SOCKETS: u32 = 2;
-    pub(crate) const TASKS: u32 = 2;
+    pub(crate) const TASKS: u32 = 4;
     pub(crate) const PERMITS: u32 = 1;
     /// The Open Job's `copyingSource` events: at most four per second.
     pub(crate) const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);

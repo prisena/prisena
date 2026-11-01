@@ -17,6 +17,7 @@ use crate::workspace_browser::scheduler::{Account, Scheduler};
 use crate::workspace_browser::wire::{BrowserErrorCode, BrowserLimitReason, BrowserRootId};
 
 use super::runtime::attempt_refusal;
+use super::sink::WriteFaults;
 use super::tests_support::*;
 use super::*;
 
@@ -26,8 +27,14 @@ fn pattern(length: usize) -> Vec<u8> {
         .collect()
 }
 
+/// A canonical, private temporary parent (macOS temporary paths go through
+/// links; the store refuses a parent open to group or other).
 fn temp_parent() -> (tempfile::TempDir, PathBuf) {
-    let directory = tempfile::tempdir().expect("temporary directory");
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .expect("temporary directory");
     let path = directory.path().canonicalize().expect("canonical path");
     (directory, path)
 }
@@ -183,7 +190,16 @@ async fn the_envelope_is_paid_while_a_capture_runs_and_a_stop_ends_it() {
     wait_for_stall(&transport).await;
     let paid = fixture.scheduler.usage();
     assert_eq!(paid.bytes, request.limits().memory_bytes);
-    assert_eq!(paid.permits, 1);
+    // The Browser's per-Pass envelope for the same transport.
+    assert_eq!(
+        (
+            paid.file_descriptors,
+            paid.sockets,
+            paid.tasks,
+            paid.permits
+        ),
+        (8, 2, 4, 1)
+    );
     // One capture per Binding while it runs.
     assert_eq!(
         fixture.kernel.reserve(&request).unwrap_err().code(),
@@ -370,6 +386,115 @@ async fn a_capture_refused_by_the_quota_reads_no_byte_and_names_nothing() {
     );
     assert_eq!(store_entries(&fixture.parent), 0);
     assert_eq!(fixture.kernel.quota().usage(), QuotaUsage::default());
+}
+
+#[tokio::test]
+async fn a_quota_or_volume_without_room_refuses_before_the_connection_attempt() {
+    // An earlier copy holds the whole quota.
+    let full = fixture(QuotaLimits {
+        process_bytes: 1_000,
+        ..open_quota()
+    });
+    let held = full.kernel.quota().reserve(1_000, u64::MAX).unwrap();
+    let transport = sftp(&pattern(10), FakeScript::default());
+    let refused = full
+        .capture(&transport, request())
+        .await
+        .result
+        .unwrap_err();
+    assert_eq!(refused.code(), CaptureFailureCode::Quota);
+    // Not prepared, no attempt debited, no copy file.
+    assert!(transport.events().is_empty());
+    assert_eq!(store_entries(&full.parent), 0);
+    drop(held);
+    assert_eq!(full.kernel.quota().usage(), QuotaUsage::default());
+    assert_eq!(full.scheduler.usage(), LiveResources::default());
+    // The Binding's four attempts of the minute are all still there.
+    for id in 1..=4 {
+        let report = full
+            .capture(&transport, request().renewed(OperationId(id), None))
+            .await;
+        assert!(report.result.is_ok(), "capture {id}");
+    }
+
+    let floor = fixture(QuotaLimits {
+        free_space_floor: u64::MAX / 2,
+        ..open_quota()
+    });
+    let transport = sftp(&pattern(10), FakeScript::default());
+    let refused = floor
+        .capture(&transport, request())
+        .await
+        .result
+        .unwrap_err();
+    assert_eq!(refused.code(), CaptureFailureCode::DiskSpace);
+    assert!(transport.events().is_empty());
+    assert_eq!(store_entries(&floor.parent), 0);
+}
+
+#[tokio::test]
+async fn a_copy_write_still_running_after_a_stop_keeps_its_envelope_slot_and_quota() {
+    let (release, gate) = std::sync::mpsc::channel();
+    let (entered, job_running) = std::sync::mpsc::channel();
+    let Fixture {
+        _directory,
+        parent,
+        scheduler,
+        kernel,
+    } = fixture(open_quota());
+    let kernel = kernel.with_write_faults(WriteFaults::held(gate, Some(entered)));
+    let transport = sftp(&pattern(100_000), FakeScript::default());
+    let request = request();
+    let slot = kernel.reserve(&request).unwrap();
+    let task = kernel
+        .start(
+            slot,
+            Arc::clone(&transport),
+            request.clone(),
+            account(&request),
+            None,
+        )
+        .unwrap();
+    tokio::task::spawn_blocking(move || job_running.recv_timeout(Duration::from_secs(10)))
+        .await
+        .unwrap()
+        .expect("the first copy write is running");
+    task.request_stop(StopReason::Cancelled);
+    // The stop ends the transport's wait at once; the write is still held.
+    let report = tokio::time::timeout(Duration::from_secs(10), task.finished())
+        .await
+        .expect("settled without waiting for the write");
+    assert_eq!(
+        report.result.unwrap_err().code(),
+        CaptureFailureCode::Canceled
+    );
+    assert!(report.quarantined);
+    assert_eq!(scheduler.retired_count(), 1);
+    assert_eq!(scheduler.usage().bytes, request.limits().memory_bytes);
+    assert_eq!(kernel.quota().usage().captures, 1);
+    assert_eq!(kernel.quota().usage().live_bytes, 100_000);
+    assert_eq!(
+        kernel.reserve(&request).unwrap_err().code(),
+        CaptureFailureCode::Busy
+    );
+    // Once the write exits, the next reservation collects everything.
+    drop(release);
+    let slot = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match kernel.reserve(&request) {
+                Ok(slot) => break slot,
+                Err(_) => tokio::time::sleep(Duration::from_millis(1)).await,
+            }
+        }
+    })
+    .await
+    .expect("released once the write exited");
+    assert_eq!(scheduler.retired_count(), 0);
+    assert_eq!(scheduler.usage(), LiveResources::default());
+    assert_eq!(kernel.quota().usage().live_bytes, 0);
+    drop(slot);
+    assert_eq!(kernel.quota().usage(), QuotaUsage::default());
+    assert_eq!(store_entries(&parent), 0);
 }
 
 #[tokio::test]

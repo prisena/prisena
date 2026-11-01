@@ -456,17 +456,40 @@ impl RetainedOwnership for FaultedCleanup {
 
 /// The kernel's record of a capture's stop (ADR-0242 item 8): the first
 /// reason wins and is never cleared. The authority and the sink read it
-/// before every attempt, data connection and write.
+/// before every attempt, data connection and write, and the sink also waits
+/// on it while a copy write is in flight.
 #[derive(Clone, Default)]
-pub(crate) struct StopSignal(Arc<Mutex<Option<StopReason>>>);
+pub(crate) struct StopSignal(Arc<StopState>);
+
+#[derive(Default)]
+struct StopState {
+    reason: Mutex<Option<StopReason>>,
+    recorded: tokio::sync::Notify,
+}
 
 impl StopSignal {
     fn record(&self, reason: StopReason) {
-        lock(&self.0).get_or_insert(reason);
+        lock(&self.0.reason).get_or_insert(reason);
+        self.0.recorded.notify_waiters();
     }
 
     pub(crate) fn reason(&self) -> Option<StopReason> {
-        *lock(&self.0)
+        *lock(&self.0.reason)
+    }
+
+    /// Resolves with the first stop's reason, at once when one was already
+    /// recorded. Cancel-safe.
+    pub(crate) async fn stopped(&self) -> StopReason {
+        loop {
+            let recorded = self.0.recorded.notified();
+            let mut recorded = std::pin::pin!(recorded);
+            // Registered before the check, so a stop in between still wakes it.
+            recorded.as_mut().enable();
+            if let Some(reason) = self.reason() {
+                return reason;
+            }
+            recorded.await;
+        }
     }
 
     fn same_as(&self, other: &Self) -> bool {
@@ -580,7 +603,12 @@ pub(crate) trait CaptureOperation: Send + Sized + 'static {
     ///    `CaptureSink::window_end`; SFTP revalidates the handle's `FSTAT`
     ///    with `CaptureSink::revalidate` after each `revalidation_bytes`, and
     ///    FTPS opens its one data connection through
-    ///    `CaptureAuthority::admit_data_connection`;
+    ///    `CaptureAuthority::admit_data_connection`. Each
+    ///    `CaptureSink::write_at` is awaited to completion: its bytes count
+    ///    as accepted only when it returns `Ok`. Dropping a write future
+    ///    before then abandons the capture (the sink is poisoned,
+    ///    `captureIncomplete`); after a stop a write returns promptly, so a
+    ///    transport awaits it rather than dropping it;
     /// 5. the protocol's after-checks, then `CaptureTransferred` naming the
     ///    checks passed.
     ///
