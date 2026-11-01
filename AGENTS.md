@@ -59,7 +59,14 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
   contract, native admission and Worker runtime; `prisena-credential-vault`
   owns the SQLCipher vault; `prisena-default-worker` compiles every selected
-  plugin into one binary. `spikes/` stays outside the workspace.
+  plugin into one binary. The HDFS crates (ADR-0245) are `prisena-hdfs-contract`
+  (non-secret connection/namespace contracts), `prisena-hdfs-auth` (Host keytab
+  authentication), `prisena-hdfs-nn` (NameNode transport and the shared `sasl`
+  mechanism), `prisena-hdfs-dn` (DataNode READ_BLOCK transport, not yet used by
+  any role), `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
+  (bounded file observations and their storage); the Host never depends on
+  `prisena-hdfs-mapped-storage` or `prisena-hdfs-dn`. `spikes/` stays outside
+  the workspace.
 - **Format plugins (ADR-0155, ADR-0153):** read `docs/PLUGINS.md`,
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
