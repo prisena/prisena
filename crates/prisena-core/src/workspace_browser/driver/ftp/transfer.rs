@@ -40,6 +40,19 @@ pub(crate) enum ControlPhase {
     Unknown,
 }
 
+/// The same reply-stream policy for browsing and capture: a stop may leave
+/// a reply pending, a consumed failure reply is idle, and an unreadable
+/// stream is retired without further protocol.
+pub(super) fn after_control_error(error: &FtpError, on_stop: ControlPhase) -> ControlPhase {
+    if error.is_stop() {
+        on_stop
+    } else if matches!(error.detail, FtpDetail::Reply { .. }) {
+        ControlPhase::Idle
+    } else {
+        ControlPhase::Unknown
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct TransferFacts {
     pub passive: PassiveFacts,

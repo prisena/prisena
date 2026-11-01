@@ -1,8 +1,8 @@
 //! WP12c design-correctness tests over the real TLS transport and the
 //! WP11b scripted server. Containers qualify interoperability separately.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::fake_server::{self, DataEndMode, FakeServer, PASSWORD, Script};
@@ -12,22 +12,27 @@ use crate::captured_copy::tests_support::{
 };
 use crate::captured_copy::{
     CaptureDetail, CaptureFailureCode as Code, CaptureLimits, CaptureOutcome, CaptureProtocol,
-    CaptureRequest, CaptureTarget, LengthBasis, ObservedField, UniqueCheck,
+    CaptureRequest, CaptureTarget, CaptureTransport, LengthBasis, ObservedField, UniqueCheck,
 };
-use crate::workspace_browser::contract::StopReason;
+use crate::workspace_browser::contract::{NamespaceOperation, StopHandle, StopReason};
 
 pub(super) struct Credentials {
     pub binding: BindingRevision,
     pub password: Vec<u8>,
     pub acquisitions: Arc<AtomicUsize>,
-    pub after_acquire: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub after_acquire: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    pub refusal: Mutex<Option<BrowserErrorCode>>,
 }
 
 impl FtpCredentialSource for Credentials {
     async fn acquire(&self, binding: &BindingRevision) -> Result<FtpCredentials, BrowserFailure> {
         self.acquisitions.fetch_add(1, Ordering::SeqCst);
         assert_eq!(binding, &self.binding);
-        if let Some(hook) = &self.after_acquire {
+        if let Some(code) = *self.refusal.lock().unwrap() {
+            return Err(crate::workspace_browser::policy::failure(code));
+        }
+        let hook = self.after_acquire.lock().unwrap().clone();
+        if let Some(hook) = hook {
             hook();
         }
         Ok(FtpCredentials::new(
@@ -56,7 +61,7 @@ pub(super) fn request(endpoint: &FtpsEndpoint, limits: CaptureLimits) -> Capture
     .unwrap()
 }
 
-pub(super) fn transport(
+pub(super) fn driver(
     endpoint: FtpsEndpoint,
     trust: FtpsTrust,
     request: &CaptureRequest,
@@ -73,14 +78,15 @@ pub(super) fn transport(
             capability_epoch: CapabilityEpoch(1),
             limits: FtpProtocolLimits::prototype(),
             passive: PassivePolicy::EpsvThenPasv,
-            max_operations: 1,
+            max_operations: 2,
             tls,
         },
         Credentials {
             binding: request.binding().clone(),
             password: password.to_vec(),
             acquisitions: Arc::default(),
-            after_acquire: None,
+            after_acquire: Mutex::default(),
+            refusal: Mutex::default(),
         },
         test_clock(),
     )
@@ -108,8 +114,27 @@ fn script(size: bool) -> Script {
 
 struct Fixture {
     server: FakeServer,
-    driver: FtpDriver<Credentials>,
+    driver: Arc<FtpDriver<Credentials>>,
+    transport: FtpCaptureTransport<Credentials>,
     harness: Harness<FtpStop>,
+}
+
+pub(super) async fn capture_transport(
+    driver: Arc<FtpDriver<Credentials>>,
+) -> FtpCaptureTransport<Credentials> {
+    let stop = FtpStop::new(OperationId(7));
+    let permit = driver
+        .acquire_operation_permit(&stop, Tick(u64::MAX))
+        .await
+        .unwrap();
+    FtpCaptureTransport::new(driver, permit).unwrap()
+}
+
+impl Fixture {
+    async fn replace_driver(&mut self, driver: FtpDriver<Credentials>) {
+        self.driver = Arc::new(driver);
+        self.transport = capture_transport(Arc::clone(&self.driver)).await;
+    }
 }
 
 async fn fixture(script: Script) -> Fixture {
@@ -126,17 +151,20 @@ async fn fixture(script: Script) -> Fixture {
     )
     .unwrap();
     let request = request(&endpoint, test_limits());
-    let driver = transport(
+    let driver = driver(
         endpoint,
         FtpsTrust::PinnedLeafSha256(tls::sha256(server.pki.leaf.as_ref())),
         &request,
         PASSWORD,
         TlsProfile::default(),
     );
-    let harness = Harness::new(&driver, request);
+    let driver = Arc::new(driver);
+    let transport = capture_transport(Arc::clone(&driver)).await;
+    let harness = Harness::new(&transport, request);
     Fixture {
         server,
         driver,
+        transport,
         harness,
     }
 }
@@ -157,14 +185,15 @@ async fn capture_ok_with_size_and_authenticated_stream_end_in_both_tls_modes() {
                 ..script(size)
             })
             .await;
-            f.driver = transport(
+            let replacement = driver(
                 f.driver.shared.endpoint.clone(),
                 FtpsTrust::PinnedLeafSha256(tls::sha256(f.server.pki.leaf.as_ref())),
                 &f.harness.request,
                 PASSWORD,
                 TlsProfile::for_test(tls12, true),
             );
-            let outcome = f.harness.run(&f.driver).await;
+            f.replace_driver(replacement).await;
+            let outcome = f.harness.run(&f.transport).await;
             let copy = outcome.result.as_ref().unwrap();
             assert_eq!(copy.content.bytes(), b"abc");
             assert_eq!(*copy.witness.sha256(), tls::sha256(b"abc"));
@@ -234,8 +263,8 @@ async fn capture_rejects_growth_short_stream_and_stream_cap() {
             max_bytes: cap,
             ..test_limits()
         };
-        f.harness = Harness::new(&f.driver, request(&f.driver.shared.endpoint, limits));
-        let outcome = f.harness.run(&f.driver).await;
+        f.harness = Harness::new(&f.transport, request(&f.driver.shared.endpoint, limits));
+        let outcome = f.harness.run(&f.transport).await;
         failure(&outcome, expected);
         assert!(f.server.wait_idle().await);
         assert_eq!(f.harness.attempts.used(), 1);
@@ -251,7 +280,7 @@ async fn capture_mlst_size_is_approximate_and_size_supplies_the_exact_length() {
             ..script(offered)
         })
         .await;
-        let outcome = f.harness.run(&f.driver).await;
+        let outcome = f.harness.run(&f.transport).await;
         let copy = outcome.result.unwrap();
         assert_eq!(copy.content.bytes(), b"four");
         assert_eq!(copy.witness.length(), 4);
@@ -286,7 +315,7 @@ async fn capture_requires_close_notify_and_226_or_250_after_eof() {
             ..script(true)
         })
         .await;
-        failure(&f.harness.run(&f.driver).await, Code::Incomplete);
+        failure(&f.harness.run(&f.transport).await, Code::Incomplete);
         assert_eq!(
             f.server
                 .commands()
@@ -301,7 +330,7 @@ async fn capture_requires_close_notify_and_226_or_250_after_eof() {
         ..script(true)
     })
     .await;
-    assert!(f.harness.run(&f.driver).await.result.is_ok());
+    assert!(f.harness.run(&f.transport).await.result.is_ok());
 }
 
 #[tokio::test]
@@ -334,7 +363,7 @@ async fn capture_compares_mlst_facts_and_exact_size_independently() {
             ..script(true)
         })
         .await;
-        let outcome = f.harness.run(&f.driver).await;
+        let outcome = f.harness.run(&f.transport).await;
         failure(&outcome, Code::SourceChanged);
         assert_eq!(
             outcome.result.unwrap_err().detail(),
@@ -346,13 +375,13 @@ async fn capture_compares_mlst_facts_and_exact_size_independently() {
         ..script(true)
     })
     .await;
-    failure(&f.harness.run(&f.driver).await, Code::SourceChanged);
+    failure(&f.harness.run(&f.transport).await, Code::SourceChanged);
     let f = fixture(Script {
         mlst_after: Some(b"550 disappeared\r\n".to_vec()),
         ..script(true)
     })
     .await;
-    failure(&f.harness.run(&f.driver).await, Code::SourceChanged);
+    failure(&f.harness.run(&f.transport).await, Code::SourceChanged);
 }
 
 #[tokio::test]
@@ -368,7 +397,7 @@ async fn capture_hashes_long_and_empty_unique_without_silent_omission() {
         .await;
         assert_eq!(
             f.harness
-                .run(&f.driver)
+                .run(&f.transport)
                 .await
                 .result
                 .unwrap()
@@ -384,7 +413,7 @@ async fn capture_hashes_long_and_empty_unique_without_silent_omission() {
             ..script(false)
         })
         .await;
-        failure(&f.harness.run(&f.driver).await, Code::SourceChanged);
+        failure(&f.harness.run(&f.transport).await, Code::SourceChanged);
     }
 }
 
@@ -401,10 +430,7 @@ async fn capture_refuses_bad_pre_observations_without_epsv_or_retr() {
         ),
         (b"type=file;modify=20261029101112;", Code::SizeUnavailable),
         (b"type=file;size=3;", Code::WitnessUnavailable),
-        (
-            b"type=file;size=3;modify=not-a-time;",
-            Code::WitnessUnavailable,
-        ),
+        (b"type=file;size=3;modify=not-a-time;", Code::Protocol),
         (
             b"type=file;size=1048577;modify=20261029101112;",
             Code::TooLarge,
@@ -419,7 +445,7 @@ async fn capture_refuses_bad_pre_observations_without_epsv_or_retr() {
             ..script(true)
         })
         .await;
-        failure(&f.harness.run(&f.driver).await, expected);
+        failure(&f.harness.run(&f.transport).await, expected);
         assert!(
             !f.server
                 .commands()
@@ -432,7 +458,7 @@ async fn capture_refuses_bad_pre_observations_without_epsv_or_retr() {
         ..script(true)
     })
     .await;
-    failure(&f.harness.run(&f.driver).await, Code::TooLarge);
+    failure(&f.harness.run(&f.transport).await, Code::TooLarge);
     assert!(!f.server.commands().iter().any(|line| line == "EPSV"));
 }
 
@@ -448,7 +474,7 @@ async fn capture_size_when_offered_never_falls_back_and_epsv_never_uses_pasv() {
             ..script(true)
         })
         .await;
-        assert!(f.harness.run(&f.driver).await.result.is_err());
+        assert!(f.harness.run(&f.transport).await.result.is_err());
         assert!(!f.server.commands().iter().any(|line| line == "EPSV"));
     }
     let f = fixture(Script {
@@ -456,7 +482,7 @@ async fn capture_size_when_offered_never_falls_back_and_epsv_never_uses_pasv() {
         ..script(true)
     })
     .await;
-    assert!(f.harness.run(&f.driver).await.result.is_err());
+    assert!(f.harness.run(&f.transport).await.result.is_err());
     assert!(
         !f.server
             .commands()
@@ -469,7 +495,7 @@ async fn capture_size_when_offered_never_falls_back_and_epsv_never_uses_pasv() {
 async fn capture_rejects_data_certificate_change_and_non_resumed_channel() {
     let f = fixture(script(true)).await;
     f.server.rotate_data_certificate();
-    failure(&f.harness.run(&f.driver).await, Code::TlsNotQualified);
+    failure(&f.harness.run(&f.transport).await, Code::TlsNotQualified);
     assert!(
         f.harness
             .progress
@@ -482,11 +508,15 @@ async fn capture_rejects_data_certificate_change_and_non_resumed_channel() {
         ..script(true)
     })
     .await;
-    f.driver.shared = Arc::new(Shared {
-        tls_profile: TlsProfile::for_test(false, false),
-        ..Arc::try_unwrap(f.driver.shared).ok().unwrap()
-    });
-    failure(&f.harness.run(&f.driver).await, Code::TlsNotQualified);
+    let replacement = driver(
+        f.driver.shared.endpoint.clone(),
+        FtpsTrust::PinnedLeafSha256(tls::sha256(f.server.pki.leaf.as_ref())),
+        &f.harness.request,
+        PASSWORD,
+        TlsProfile::for_test(false, false),
+    );
+    f.replace_driver(replacement).await;
+    failure(&f.harness.run(&f.transport).await, Code::TlsNotQualified);
     assert!(
         f.harness
             .progress
@@ -497,7 +527,7 @@ async fn capture_rejects_data_certificate_change_and_non_resumed_channel() {
 }
 
 #[tokio::test]
-async fn capture_prepare_rejects_cr_lf_and_small_writes_before_secret_or_network() {
+async fn capture_prepare_rejects_cr_lf_before_secret_or_network() {
     for path in [b"file\r.bin".as_slice(), b"file\n.bin", b"file\xff.bin"] {
         let mut f = fixture(script(true)).await;
         let request = CaptureRequest::new(
@@ -510,64 +540,74 @@ async fn capture_prepare_rejects_cr_lf_and_small_writes_before_secret_or_network
             test_limits(),
         )
         .unwrap();
-        f.harness = Harness::new(&f.driver, request);
-        failure(&f.harness.run(&f.driver).await, Code::UnsupportedPath);
+        f.harness = Harness::new(&f.transport, request);
+        failure(&f.harness.run(&f.transport).await, Code::UnsupportedPath);
         assert_eq!(f.harness.attempts.used(), 0);
         assert_eq!(f.driver.credentials.acquisitions.load(Ordering::SeqCst), 0);
         assert_eq!(f.server.connections.load(Ordering::SeqCst), 0);
     }
-    let mut f = fixture(script(true)).await;
-    let limits = CaptureLimits {
-        max_write_bytes: (FtpProtocolLimits::prototype().data_buffer_bytes - 1) as u64,
-        ..test_limits()
-    };
-    f.harness = Harness::new(&f.driver, request(&f.driver.shared.endpoint, limits));
-    failure(&f.harness.run(&f.driver).await, Code::Protocol);
-    assert_eq!(f.driver.credentials.acquisitions.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
 async fn capture_first_contact_reads_no_vault_and_stopped_runs_debit_nothing() {
     let mut f = fixture(script(true)).await;
     let endpoint = f.driver.shared.endpoint.clone();
-    f.driver = transport(
+    let replacement = driver(
         endpoint,
         FtpsTrust::Unpinned,
         &f.harness.request,
         PASSWORD,
         TlsProfile::default(),
     );
-    failure(&f.harness.run(&f.driver).await, Code::TrustChanged);
+    f.replace_driver(replacement).await;
+    failure(&f.harness.run(&f.transport).await, Code::TrustChanged);
     assert_eq!(f.driver.credentials.acquisitions.load(Ordering::SeqCst), 0);
     assert_eq!(f.harness.attempts.used(), 0);
     assert_eq!(f.server.connections.load(Ordering::SeqCst), 0);
     let f = fixture(script(true)).await;
     f.harness.control.request_stop(StopReason::Revoked);
-    failure(&f.harness.run(&f.driver).await, Code::Revoked);
+    failure(&f.harness.run(&f.transport).await, Code::Revoked);
     assert_eq!(f.harness.attempts.used(), 0);
     assert_eq!(f.driver.credentials.acquisitions.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
 async fn capture_attempt_refusal_precedes_dns_and_tcp() {
-    let mut f = fixture(script(true)).await;
-    let attempts = CountedAttempts::new(0);
-    f.harness = Harness::with_attempts(&f.driver, f.harness.request.clone(), Arc::clone(&attempts));
-    failure(
-        &f.harness.run(&f.driver).await,
-        Code::ConnectionAttemptLimit,
+    static RESOLVED: AtomicUsize = AtomicUsize::new(0);
+    fn counting_resolve(_: &str, port: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+        RESOLVED.fetch_add(1, Ordering::SeqCst);
+        Ok(vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))])
+    }
+    let f = fixture(script(true)).await;
+    let endpoint =
+        FtpsEndpoint::new("localhost", f.server.addr.port(), FtpsMode::Explicit).unwrap();
+    let request = request(&endpoint, test_limits());
+    let driver = Arc::new(
+        driver(
+            endpoint,
+            FtpsTrust::PinnedLeafSha256(tls::sha256(f.server.pki.leaf.as_ref())),
+            &request,
+            PASSWORD,
+            TlsProfile::default(),
+        )
+        .with_resolver(counting_resolve),
     );
+    let transport = capture_transport(driver).await;
+    let attempts = CountedAttempts::new(0);
+    let h = Harness::with_attempts(&transport, request, Arc::clone(&attempts));
+    failure(&h.run(&transport).await, Code::ConnectionAttemptLimit);
     assert_eq!(attempts.used(), 0);
+    assert_eq!(RESOLVED.load(Ordering::SeqCst), 0);
     assert_eq!(f.server.connections.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
 async fn capture_stop_during_preparation_never_debits_an_attempt() {
-    let mut f = fixture(script(true)).await;
+    let f = fixture(script(true)).await;
     let control = f.harness.control.clone();
-    f.driver.credentials.after_acquire =
+    *f.driver.credentials.after_acquire.lock().unwrap() =
         Some(Arc::new(move || control.request_stop(StopReason::Revoked)));
-    failure(&f.harness.run(&f.driver).await, Code::Revoked);
+    failure(&f.harness.run(&f.transport).await, Code::Revoked);
     assert_eq!(f.harness.attempts.used(), 0);
     assert_eq!(f.driver.credentials.acquisitions.load(Ordering::SeqCst), 1);
     assert_eq!(f.server.connections.load(Ordering::SeqCst), 0);
@@ -592,14 +632,14 @@ async fn capture_cleanup_exhaustion_retires_without_spending_fresh_attempts() {
             },
             ..test_limits()
         };
-        f.harness = Harness::new(&f.driver, request(&f.driver.shared.endpoint, limits));
+        f.harness = Harness::new(&f.transport, request(&f.driver.shared.endpoint, limits));
         let control = f.harness.control.clone();
         f.harness.progress.on_report(move |progress| {
             if progress.copied > 0 {
                 control.request_stop(StopReason::Cancelled);
             }
         });
-        let outcome = f.harness.run(&f.driver).await;
+        let outcome = f.harness.run(&f.transport).await;
         failure(&outcome, Code::Canceled);
         assert_eq!(f.harness.attempts.used(), 1);
         assert!(outcome.settlement.cost.cleanup_calls <= calls);
@@ -636,7 +676,7 @@ async fn capture_cancel_closes_data_then_aborts_sentinels_and_quits_without_retr
                 control.request_stop(StopReason::Cancelled);
             }
         });
-        let outcome = f.harness.run(&f.driver).await;
+        let outcome = f.harness.run(&f.transport).await;
         failure(&outcome, Code::Canceled);
         assert_eq!(f.harness.attempts.used(), 1);
         assert_eq!(f.harness.authority.data_connections(), 1);
@@ -669,7 +709,7 @@ async fn capture_zero_length_file_and_large_buffer_write_are_complete() {
         .await;
         assert_eq!(
             f.harness
-                .run(&f.driver)
+                .run(&f.transport)
                 .await
                 .result
                 .unwrap()
@@ -698,7 +738,7 @@ async fn capture_stop_during_dns_keeps_the_unexited_resolver_paid() {
         ..test_limits()
     };
     let request = request(&endpoint, limits);
-    let driver = transport(
+    let driver = driver(
         endpoint,
         FtpsTrust::PinnedLeafSha256(tls::sha256(f.server.pki.leaf.as_ref())),
         &request,
@@ -706,18 +746,410 @@ async fn capture_stop_during_dns_keeps_the_unexited_resolver_paid() {
         TlsProfile::default(),
     )
     .with_resolver(slow_resolve);
-    let h = Harness::new(&driver, request);
+    let driver = Arc::new(driver);
+    let transport = capture_transport(Arc::clone(&driver)).await;
+    let h = Harness::new(&transport, request);
     let stopper = async {
         while h.attempts.used() == 0 {
             tokio::task::yield_now().await;
         }
         h.control.request_stop(StopReason::Cancelled);
     };
-    let (outcome, ()) = tokio::join!(h.run(&driver), stopper);
+    let (outcome, ()) = tokio::join!(h.run(&transport), stopper);
     assert_eq!(outcome.result.unwrap_err().code(), Code::Canceled);
     assert_eq!(outcome.settlement.live().tasks, 1);
+    assert_eq!(outcome.settlement.live().permits, 1);
+    assert_eq!(driver.shared.permits.available_permits(), 1);
     assert_eq!(h.attempts.used(), 1);
     tokio::time::sleep(Duration::from_millis(350)).await;
     assert_eq!(outcome.settlement.live(), LiveResources::default());
+    assert_eq!(driver.shared.permits.available_permits(), 2);
     assert_eq!(f.server.connections.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn capture_and_browsing_share_the_two_binding_permits() {
+    let f = fixture(Script {
+        slow: true,
+        body: vec![0; 512 * 1024],
+        mlst_reply: mlst(b"type=file;size=524288;modify=20261029101112;"),
+        size_reply: b"213 524288\r\n".to_vec(),
+        ..script(true)
+    })
+    .await;
+    let mut request = super::tests::preparation(
+        21,
+        b"/data",
+        f.driver.capability_epoch(),
+        super::tests::slice_limits(),
+    );
+    request.binding = Some(f.driver.shared.binding.clone());
+    let stop = NamespaceDriver::new_stop_handle(&*f.driver, request.id);
+    let prepared = NamespaceDriver::prepare(&*f.driver, request, stop.clone())
+        .await
+        .unwrap();
+    let authority = super::tests::TestAuthority::new(Arc::clone(&f.driver.shared.clock));
+    let mut browsing = f
+        .driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop.clone(),
+            authority,
+        )
+        .unwrap();
+    assert!(matches!(
+        browsing.next(super::tests::demand(1)).await,
+        crate::workspace_browser::contract::DriverStep::Batch(_)
+    ));
+    let observer = async {
+        assert!(f.server.wait_for("RETR /data/file.bin").await);
+        assert_eq!(f.server.sessions.load(Ordering::SeqCst), 2);
+        assert_eq!(f.driver.shared.permits.available_permits(), 0);
+        let third_stop = FtpStop::new(OperationId(22));
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(30),
+                f.driver
+                    .acquire_operation_permit(&third_stop, Tick(u64::MAX))
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(f.server.connections.load(Ordering::SeqCst), 2);
+        f.harness.control.request_stop(StopReason::Cancelled);
+    };
+    let (outcome, ()) = tokio::join!(f.harness.run(&f.transport), observer);
+    failure(&outcome, Code::Canceled);
+    assert_eq!(f.driver.shared.permits.available_permits(), 1);
+    stop.request_stop(StopReason::Cancelled);
+    browsing
+        .finish(crate::workspace_browser::contract::FinishReason::Stopped(
+            StopReason::Cancelled,
+        ))
+        .await;
+    assert_eq!(f.driver.shared.permits.available_permits(), 2);
+}
+
+#[tokio::test]
+async fn capture_constructor_refuses_a_permit_from_a_new_driver_pool() {
+    let f = fixture(script(true)).await;
+    let permit = f
+        .driver
+        .acquire_operation_permit(&FtpStop::new(OperationId(8)), Tick(u64::MAX))
+        .await
+        .unwrap();
+    let other = Arc::new(driver(
+        f.driver.shared.endpoint.clone(),
+        FtpsTrust::PinnedLeafSha256(tls::sha256(f.server.pki.leaf.as_ref())),
+        &f.harness.request,
+        PASSWORD,
+        TlsProfile::default(),
+    ));
+    let error = FtpCaptureTransport::new(other, permit).err().unwrap();
+    assert_eq!(error.code(), Code::ConnectionChanged);
+    assert_eq!(f.driver.shared.permits.available_permits(), 1);
+}
+
+#[tokio::test]
+async fn capture_refuses_ciphertext_over_budget_but_accepts_full_records() {
+    for (chunk, expected) in [(1, false), (2048, true)] {
+        let mut f = fixture(Script {
+            body: vec![b'x'; 2048],
+            chunk_bytes: Some(chunk),
+            mlst_reply: mlst(b"type=file;size=2048;modify=20261029101112;"),
+            size_reply: b"213 2048\r\n".to_vec(),
+            ..script(true)
+        })
+        .await;
+        let limits = CaptureLimits {
+            handshake_input_bytes: 8 * 1024,
+            ..test_limits()
+        };
+        f.harness = Harness::new(&f.transport, request(&f.driver.shared.endpoint, limits));
+        let outcome = f.harness.run(&f.transport).await;
+        if expected {
+            assert_eq!(outcome.result.unwrap().content.length(), 2048);
+        } else {
+            failure(&outcome, Code::Protocol);
+            assert_eq!(
+                outcome.result.unwrap_err().detail(),
+                CaptureDetail::Transport {
+                    step: "ftps.cipherBudget",
+                    code: None
+                }
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn capture_clamps_reads_to_small_max_write_bytes() {
+    for max_write_bytes in [1, 32 * 1024] {
+        let body = vec![b'x'; 64 * 1024 + 17];
+        let n = body.len();
+        let mut f = fixture(Script {
+            body: body.clone(),
+            mlst_reply: mlst(format!("type=file;size={n};modify=20261029101112;").as_bytes()),
+            size_reply: format!("213 {n}\r\n").into_bytes(),
+            ..script(true)
+        })
+        .await;
+        let limits = CaptureLimits {
+            max_write_bytes,
+            ..test_limits()
+        };
+        f.harness = Harness::new(&f.transport, request(&f.driver.shared.endpoint, limits));
+        let outcome = f.harness.run(&f.transport).await;
+        assert_eq!(outcome.result.unwrap().content.bytes(), body);
+        assert!(
+            f.harness
+                .progress
+                .reports()
+                .windows(2)
+                .all(|pair| pair[1].copied - pair[0].copied <= max_write_bytes)
+        );
+    }
+}
+
+#[tokio::test]
+async fn capture_stopped_control_commands_sync_with_noop_then_quit() {
+    for (verb, line) in [
+        ("FEAT", "FEAT"),
+        ("TYPE", "TYPE I"),
+        ("MLST", "MLST /data/file.bin"),
+        ("SIZE", "SIZE /data/file.bin"),
+    ] {
+        let f = fixture(Script {
+            command_delay: Some((verb, Duration::from_millis(200))),
+            ..script(true)
+        })
+        .await;
+        let stopper = async {
+            assert!(f.server.wait_for(line).await);
+            f.harness.control.request_stop(StopReason::Cancelled);
+        };
+        let (outcome, ()) = tokio::join!(f.harness.run(&f.transport), stopper);
+        failure(&outcome, Code::Canceled);
+        assert!(f.server.wait_idle().await);
+        let log = f.server.commands();
+        assert!(!log.iter().any(|line| line == "ABOR" || line == "EPSV"));
+        let cleanup: Vec<_> = log
+            .iter()
+            .filter(|line| matches!(line.as_str(), "NOOP" | "QUIT"))
+            .map(String::as_str)
+            .collect();
+        assert_eq!(cleanup, ["NOOP", "QUIT"], "{verb}");
+        assert_eq!(outcome.settlement.cost.cleanup_calls, 2);
+    }
+}
+
+#[tokio::test]
+async fn capture_maps_protocol_refusals_revocation_and_malformed_facts() {
+    for reply in [
+        b"500 no RETR\r\n".as_slice(),
+        b"501 bad argument\r\n",
+        b"502 unavailable\r\n",
+        b"504 unavailable\r\n",
+        b"553 refused\r\n",
+    ] {
+        let f = fixture(Script {
+            mlsd_refusal: Some(reply),
+            ..script(true)
+        })
+        .await;
+        failure(&f.harness.run(&f.transport).await, Code::Protocol);
+    }
+    let f = fixture(Script {
+        epsv: false,
+        ..script(true)
+    })
+    .await;
+    failure(&f.harness.run(&f.transport).await, Code::Protocol);
+    for (facts, step) in [
+        (
+            b"type=file;size=bad;modify=20261029101112;".as_slice(),
+            "ftps.mlstSize",
+        ),
+        (b"type=file;size=3;modify=bad;", "ftps.mlstModify"),
+    ] {
+        let f = fixture(Script {
+            mlst_reply: mlst(facts),
+            ..script(true)
+        })
+        .await;
+        let outcome = f.harness.run(&f.transport).await;
+        failure(&outcome, Code::Protocol);
+        assert_eq!(
+            outcome.result.unwrap_err().detail(),
+            CaptureDetail::Transport { step, code: None }
+        );
+        assert!(!f.server.commands().iter().any(|line| line == "EPSV"));
+    }
+    let f = fixture(script(true)).await;
+    *f.driver.credentials.refusal.lock().unwrap() = Some(BrowserErrorCode::Revoked);
+    failure(&f.harness.run(&f.transport).await, Code::Revoked);
+    assert_eq!(f.harness.attempts.used(), 0);
+}
+
+#[tokio::test]
+async fn capture_control_certificate_rotation_stops_before_user_and_pass() {
+    let f = fixture(script(true)).await;
+    f.server.rotate_certificate();
+    failure(&f.harness.run(&f.transport).await, Code::TrustChanged);
+    assert!(!f.server.sent_credentials());
+    assert_eq!(f.harness.attempts.used(), 1);
+    assert_eq!(f.harness.authority.data_connections(), 0);
+}
+
+#[tokio::test]
+async fn capture_stop_closes_data_before_finish_can_send_abor() {
+    use crate::captured_copy::{
+        CaptureAdmission, CaptureAuthority, CaptureEnd, CaptureOperation, CaptureProgress,
+        tests_support::RecordedProgress,
+    };
+    let f = fixture(Script {
+        slow: true,
+        body: vec![0; 512 * 1024],
+        mlst_reply: mlst(b"type=file;size=524288;modify=20261029101112;"),
+        size_reply: b"213 524288\r\n".to_vec(),
+        ..script(true)
+    })
+    .await;
+    let request = f.harness.request.clone();
+    let authority = CaptureAuthority::new(&request, test_clock(), CountedAttempts::new(4)).unwrap();
+    let stop = FtpStop::new(request.id());
+    let mut operation =
+        CaptureTransport::prepare(&f.transport, request.clone(), stop.clone(), authority)
+            .await
+            .unwrap();
+    let progress = Arc::new(RecordedProgress::default());
+    progress.on_report(move |report| {
+        if report.copied > 0 {
+            stop.request_stop(StopReason::Cancelled);
+        }
+    });
+    let admission =
+        CaptureAdmission::in_memory(&request, Some(progress as Arc<dyn CaptureProgress>));
+    let error = operation.run(admission).await.unwrap_err();
+    assert_eq!(error.code(), Code::Canceled);
+    assert!(f.server.wait_for("<data write failed>").await);
+    assert!(!f.server.commands().iter().any(|line| line == "ABOR"));
+    let settlement = operation.finish(CaptureEnd::Failed(error)).await;
+    assert_eq!(settlement.live(), LiveResources::default());
+    let log = f.server.commands();
+    assert!(
+        log.iter()
+            .position(|line| line == "<data write failed>")
+            .unwrap()
+            < log.iter().position(|line| line == "ABOR").unwrap()
+    );
+}
+
+#[tokio::test]
+async fn capture_missing_completion_reaches_wall_and_aborts_with_sentinel() {
+    let mut f = fixture(Script {
+        completion: Vec::new(),
+        ..script(true)
+    })
+    .await;
+    let limits = CaptureLimits {
+        wall: Duration::from_secs(2),
+        connect: Duration::from_secs(1),
+        ..test_limits()
+    };
+    f.harness = Harness::new(&f.transport, request(&f.driver.shared.endpoint, limits));
+    let outcome = f.harness.run(&f.transport).await;
+    failure(&outcome, Code::Deadline);
+    let log = f.server.commands();
+    let cleanup: Vec<_> = log
+        .iter()
+        .filter(|line| matches!(line.as_str(), "ABOR" | "NOOP" | "QUIT"))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(cleanup, ["ABOR", "NOOP", "QUIT"]);
+}
+
+#[tokio::test]
+async fn capture_missing_mlst_feature_or_refused_type_reads_no_data() {
+    for script in [
+        Script {
+            feat_reply: b"211-Features\r\n SIZE\r\n211 End\r\n".to_vec(),
+            ..script(true)
+        },
+        Script {
+            type_reply: b"500 TYPE refused\r\n",
+            ..script(true)
+        },
+    ] {
+        let f = fixture(script).await;
+        failure(&f.harness.run(&f.transport).await, Code::Protocol);
+        let log = f.server.commands();
+        assert!(
+            !log.iter()
+                .any(|line| line.starts_with("MLST") || line == "EPSV" || line.starts_with("RETR"))
+        );
+        assert_eq!(f.harness.authority.data_connections(), 0);
+    }
+}
+
+#[tokio::test]
+async fn capture_stalled_data_hits_idle_timeout_and_cleans_up() {
+    let mut f = fixture(Script {
+        stall_data: true,
+        ..script(true)
+    })
+    .await;
+    let mut replacement = driver(
+        f.driver.shared.endpoint.clone(),
+        FtpsTrust::PinnedLeafSha256(tls::sha256(f.server.pki.leaf.as_ref())),
+        &f.harness.request,
+        PASSWORD,
+        TlsProfile::default(),
+    );
+    Arc::get_mut(&mut replacement.shared)
+        .unwrap()
+        .limits
+        .data_idle_timeout = Duration::from_millis(50);
+    f.replace_driver(replacement).await;
+    failure(
+        &f.harness.run(&f.transport).await,
+        Code::EndpointUnavailable,
+    );
+    assert!(f.server.commands().iter().any(|line| line == "ABOR"));
+}
+
+#[tokio::test]
+async fn capture_fixture_worker_waits_outside_the_progress_callback() {
+    let f = fixture(Script {
+        mlst_after: Some(mlst(
+            b"type=file;size=3;modify=20261029101113;unique=id-before;",
+        )),
+        ..script(true)
+    })
+    .await;
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let transport = f.transport.with_final_observation_gate(receiver);
+    let ready = Arc::new(tokio::sync::Notify::new());
+    let trigger = Arc::clone(&ready);
+    f.harness.progress.on_report(move |report| {
+        if report.copied > 0 {
+            trigger.notify_one();
+        }
+    });
+    let worker = async {
+        ready.notified().await;
+        tokio::task::yield_now().await;
+        assert_eq!(
+            f.server
+                .commands()
+                .iter()
+                .filter(|line| line.starts_with("MLST "))
+                .count(),
+            1
+        );
+        sender.send(()).unwrap();
+    };
+    let (outcome, ()) = tokio::join!(f.harness.run(&transport), worker);
+    failure(&outcome, Code::SourceChanged);
 }

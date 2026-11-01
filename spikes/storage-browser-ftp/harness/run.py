@@ -3,9 +3,10 @@
 
 Subcommands: up, matrix, perf (the WP11a-0 prototype routes), driver (the
 formal prisena-core FTPS Driver: matrix through its ignored harness tests,
-with a [::1] truncation relay, then performance passes), down, and all
+with a [::1] truncation relay, capture, then performance passes), capture,
+down, and all
 (up + the selected routes + down; --driver formal|prototype|both, default
-formal). Containers, the fixture volume and generated secrets are always
+formal; --with-nosize adds only the opt-in capture cohort). Containers, the fixture volume and generated secrets are always
 removed by `down` (and by `all` in a finally block). Nothing here contacts a
 remote host except Docker/APK fetches while building the images.
 """
@@ -87,19 +88,29 @@ SERVERS = [
         "env": {},
         "version_cmd": "proftpd -v 2>&1",
     },
-    {
-        # WP12c fixture variant of the exact pinned Pure-FTPd source.
-        "name": "pure-ftpd-no-size",
-        "image": "pure-ftpd",
-        "explicit": 2126,
-        "passive": [30070, 30079],
-        "mlsd": True,
-        "ports": {21: 2126},
-        "env": {"PASV_MIN": "30070", "PASV_MAX": "30079", "LIST_LIMIT": "2000:5",
-                "CAPTURE_NO_SIZE": "1"},
-        "version_cmd": "pure-ftpd-no-size --help 2>&1 | head -1",
-    },
 ]
+
+NO_SIZE_SERVER = {
+    # WP12c fixture variant of the exact pinned Pure-FTPd source.
+    "name": "pure-ftpd-no-size",
+    "image": "pure-ftpd",
+    "explicit": 2126,
+    "passive": [30070, 30079],
+    "mlsd": True,
+    "ports": {21: 2126},
+    "env": {"PASV_MIN": "30070", "PASV_MAX": "30079", "LIST_LIMIT": "2000:5",
+            "CAPTURE_NO_SIZE": "1"},
+    "version_cmd": "pure-ftpd-no-size --help 2>&1 | head -1",
+}
+
+def selected_servers(with_nosize=False):
+    return SERVERS + ([NO_SIZE_SERVER] if with_nosize else [])
+
+
+def configured_servers():
+    config = WORK / "config.json"
+    enabled = config.exists() and json.loads(config.read_text()).get("with_nosize", False)
+    return selected_servers(enabled)
 
 
 def log(message):
@@ -134,9 +145,9 @@ def host_ports(server):
     return ports
 
 
-def assert_ports_free():
+def assert_ports_free(servers):
     busy = []
-    for server in SERVERS:
+    for server in servers:
         for port in host_ports(server):
             for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
                 probe = socket.socket(family, socket.SOCK_STREAM)
@@ -155,9 +166,10 @@ def build_binary():
     run(["cargo", "build", "--release", "--locked", "--manifest-path", str(SPIKE / "Cargo.toml")])
 
 
-def up():
+def up(with_nosize=False):
+    servers = selected_servers(with_nosize)
     run(["docker", "version", "--format", "{{.Server.Version}}"], capture=True)
-    assert_ports_free()
+    assert_ports_free(servers)
     build_binary()
     if WORK.exists():
         shutil.rmtree(WORK)
@@ -171,7 +183,8 @@ def up():
     run([str(BINARY), "gen-certs", "--out", str(WORK / "tls")])
     for name, image in IMAGES.items():
         log(f"building image {image}")
-        run(["docker", "build", "--quiet", "-t", image, str(HARNESS / name)], capture=True, timeout=900)
+        extra = ["--build-arg", "WITH_NOSIZE=1"] if with_nosize and name == "pure-ftpd" else []
+        run(["docker", "build", "--quiet", "-t", image, *extra, str(HARNESS / name)], capture=True, timeout=900)
     run(["docker", "volume", "create", VOLUME], capture=True)
     log("seeding fixtures (small, 100k, 1M entries)")
     started = time.monotonic()
@@ -192,7 +205,7 @@ def up():
     ))
     (WORK / "fixtures" / "seed.log").write_text(seeded.stderr)
     log(f"seeded in {time.monotonic() - started:.1f}s: {seeded.stderr.strip()}")
-    for server in SERVERS:
+    for server in servers:
         args = [
             "docker", "run", "-d", "--name", container(server),
             "--security-opt", "no-new-privileges",
@@ -210,7 +223,7 @@ def up():
             args += ["-e", f"{key}={value}"]
         args.append(IMAGES[server["image"]])
         run(args, capture=True)
-    for server in SERVERS:
+    for server in servers:
         wait_ready(server)
     config = {
         "tls_dir": str(WORK / "tls"),
@@ -227,6 +240,11 @@ def up():
             for server in SERVERS
         ],
     }
+    config["with_nosize"] = with_nosize
+    config["capture_servers"] = [
+        {key: server[key] for key in ("name", "explicit", "implicit", "plain", "mlsd") if key in server}
+        for server in servers
+    ]
     (WORK / "config.json").write_text(json.dumps(config, indent=2))
     log("servers ready")
 
@@ -267,7 +285,7 @@ def server_connections(server):
 
 def all_server_connections():
     time.sleep(2)
-    return {server["name"]: server_connections(server) for server in SERVERS}
+    return {server["name"]: server_connections(server) for server in configured_servers()}
 
 
 def matrix():
@@ -433,18 +451,31 @@ def driver_capture(executable):
     config = WORK / "config.json"
     out = WORK / "driver-capture.json"
     out.unlink(missing_ok=True)
-    result = run(
-        [executable, "--ignored", "--exact",
-         DRIVER_TESTS + "capture_cases::container_capture_matrix", "--nocapture", "--test-threads=1"],
-        check=False, capture=True, timeout=1200, env=harness_env(config, out),
-    )
-    report = json.loads(out.read_text()) if out.exists() else {"error": "no capture report"}
-    report["test_exit"] = result.returncode
+    result = None
+    failure = None
+    try:
+        result = run(
+            [executable, "--ignored", "--exact",
+             DRIVER_TESTS + "capture_cases::container_capture_matrix", "--nocapture", "--test-threads=1"],
+            check=False, capture=True, timeout=1200, env=harness_env(config, out),
+        )
+    except subprocess.TimeoutExpired:
+        failure = "captureTimeout"
+    except OSError:
+        failure = "captureLaunchFailed"
+    try:
+        report = json.loads(out.read_text())
+    except (OSError, ValueError):
+        report = {"error": failure or "no valid capture report"}
+    if failure:
+        report["error"] = failure
+    report["test_exit"] = result.returncode if result is not None else None
+    report["pass"] = result is not None and result.returncode == 0 and report.get("pass") is True and not report.get("error")
     report["environment"] = environment()
     report["server_established_connections_after"] = all_server_connections()
     out.write_text(json.dumps(report, indent=2))
-    if result.returncode or report.get("error"):
-        raise SystemExit("capture matrix failed; see work/driver-capture.json")
+    log(f"capture matrix recorded (pass={report['pass']}); continuing remaining passes")
+    return report["pass"]
 
 
 DRIVER_PERF_CASES = [
@@ -491,7 +522,7 @@ def environment():
     for name, image in IMAGES.items():
         images[name] = output(["docker", "image", "inspect", "--format", "{{.Id}}", image])
     versions = {}
-    for server in SERVERS:
+    for server in configured_servers():
         versions[server["name"]] = output(
             ["docker", "exec", container(server), "sh", "-c", server["version_cmd"]]
         )
@@ -527,9 +558,10 @@ def source_hashes():
     }
 
 
-def down(remove_images=False):
+def down(remove_images=False, with_nosize=None):
     log("removing containers and the fixture volume")
-    for server in SERVERS:
+    servers = configured_servers() if with_nosize is None else selected_servers(with_nosize)
+    for server in servers:
         run(["docker", "rm", "-f", container(server)], check=False, capture=True)
     run(["docker", "volume", "rm", "-f", VOLUME], check=False, capture=True)
     if remove_images:
@@ -546,16 +578,32 @@ def down(remove_images=False):
     return {"leftover_containers": leftover or None, "leftover_volumes": volumes or None}
 
 
+def save_results(combined, record, names=("matrix", "perf", "driver-matrix", "driver-capture", "driver-perf")):
+    for name in names:
+        path = WORK / f"{name}.json"
+        if path.exists():
+            combined[name.replace("-", "_")] = json.loads(path.read_text())
+    (WORK / "results.json").write_text(json.dumps(combined, indent=2))
+    if record:
+        pathlib.Path(record).write_text(json.dumps(combined, indent=2) + "\n")
+    log(f"results: {WORK / 'results.json'}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["up", "matrix", "perf", "driver", "capture", "down", "all"])
     parser.add_argument("--remove-images", action="store_true")
+    parser.add_argument("--with-nosize", action="store_true",
+                        help="opt-in capture-only no-SIZE server (up/all; down for failed setup)")
     parser.add_argument("--driver", choices=["formal", "prototype", "both"], default="formal",
                         help="routes `all` runs (default: the formal prisena-core Driver)")
     parser.add_argument("--record", help="copy the combined result JSON to this path")
     args = parser.parse_args()
+    if args.with_nosize and args.command not in ("up", "all", "down"):
+        parser.error("start with up --with-nosize, then run capture or driver")
+    passed = True
     if args.command == "up":
-        up()
+        up(args.with_nosize)
     elif args.command == "matrix":
         matrix()
     elif args.command == "perf":
@@ -563,17 +611,20 @@ def main():
     elif args.command == "driver":
         executable = build_driver_harness()
         driver_matrix(executable)
-        driver_capture(executable)
+        passed = driver_capture(executable)
         driver_perf(executable)
+        save_results({"routes": "formal", "environment": environment()}, args.record,
+                     names=("driver-matrix", "driver-capture", "driver-perf"))
     elif args.command == "capture":
-        driver_capture(build_driver_harness())
+        passed = driver_capture(build_driver_harness())
+        save_results({"routes": "capture"}, args.record, names=("driver-capture",))
     elif args.command == "down":
-        down(args.remove_images)
+        down(args.remove_images, with_nosize=True if args.with_nosize else None)
     else:
         combined = {"routes": args.driver}
         executable = build_driver_harness() if args.driver in ("formal", "both") else None
         try:
-            up()
+            up(args.with_nosize)
             combined["environment"] = environment()
             combined["environment"]["driver_test_binary"] = executable
             if args.driver in ("prototype", "both"):
@@ -581,18 +632,13 @@ def main():
                 perf()
             if executable:
                 driver_matrix(executable)
-                driver_capture(executable)
+                passed = driver_capture(executable)
                 driver_perf(executable)
         finally:
-            combined["cleanup"] = down(args.remove_images)
-        for name in ("matrix", "perf", "driver-matrix", "driver-capture", "driver-perf"):
-            path = WORK / f"{name}.json"
-            if path.exists():
-                combined[name.replace("-", "_")] = json.loads(path.read_text())
-        (WORK / "results.json").write_text(json.dumps(combined, indent=2))
-        if args.record:
-            pathlib.Path(args.record).write_text(json.dumps(combined, indent=2) + "\n")
-        log(f"results: {WORK / 'results.json'}")
+            combined["cleanup"] = down(args.remove_images, with_nosize=args.with_nosize)
+        save_results(combined, args.record)
+    if not passed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

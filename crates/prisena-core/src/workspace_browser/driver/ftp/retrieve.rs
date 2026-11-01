@@ -1,15 +1,15 @@
 //! One finite FTPS captured copy (WP12c, ADR-0242 items 3, 4, 7, 8).
 //!
-//! `FtpDriver` also implements the capture seam, independently of its
-//! NamespaceDriver path. The caller holds the original Binding's operation
-//! permit, capture memory and concurrency reservation through settlement,
-//! including quarantine. No browsing connection or Driver permit is taken.
+//! The capture constructor consumes a permit from the installed browsing
+//! Driver's Binding pool. It stays held through cleanup and, when DNS has
+//! not exited, moves to the resolver's quarantine. The caller holds the
+//! capture memory and concurrency reservation through that settlement.
 //! Every sink write is awaited directly to completion, with no select,
 //! timeout or retry: only a completed Ok write has accepted its bytes.
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -17,18 +17,19 @@ use tokio_rustls::client::TlsStream;
 
 use super::control::{CleanupBudget, ControlSession, EstablishRecord};
 use super::failure::{FtpDetail, FtpError, FtpStep};
-use super::limits::FtpProtocolLimits;
+use super::limits::{FtpProtocolLimits, capture_ciphertext_limit};
 use super::mlsd::{parse_modify, parse_u64};
-use super::network::{MeteredTcp, Network};
+use super::network::{MeteredTcp, Network, NetworkLimit};
 use super::operation::{Resolver, ResolverQuarantine};
 use super::reply::Reply;
 use super::stop::Guard;
 use super::transfer::{
-    AbortFacts, ControlPhase, DataCommand, TransferFacts, open_data, send_abort, sentinel,
+    AbortFacts, ControlPhase, DataCommand, TransferFacts, after_control_error, open_data,
+    send_abort, sentinel,
 };
 use super::{
-    FtpCredentialSource, FtpCredentials, FtpDriver, FtpStop, PassivePolicy, Shared, tls,
-    validate_locator,
+    FtpCredentialSource, FtpCredentials, FtpDriver, FtpOperationPermit, FtpReservation, FtpStop,
+    PassivePolicy, Shared, tls, validate_locator,
 };
 use crate::captured_copy::{
     CaptureAdmission, CaptureAuthority, CaptureCheck, CaptureChecks, CaptureCounters,
@@ -37,7 +38,87 @@ use crate::captured_copy::{
     CaptureTransferred, CaptureTransport, ObservedKind, ObservedSize, ObservedUnique,
     RequestRefusal, SizeBasis,
 };
-use crate::workspace_browser::contract::{CleanupAction, CleanupTicket, WorkCost};
+use crate::workspace_browser::contract::{CleanupAction, CleanupTicket, Tick, WorkCost};
+
+struct CaptureStart {
+    permit: FtpOperationPermit,
+    /// A container-test timing gate after all writes and completion, before
+    /// the final observations. Its worker runs outside the progress callback.
+    #[cfg(test)]
+    final_observation: Option<tokio::sync::oneshot::Receiver<()>>,
+}
+
+/// A one-shot capture adapter over the installed browsing Driver. Its
+/// constructor cannot omit the Binding permit, and prepare consumes it
+/// exactly once; no capture operation acquires a permit of its own.
+pub(crate) struct FtpCaptureTransport<C> {
+    driver: Arc<FtpDriver<C>>,
+    start: Mutex<Option<CaptureStart>>,
+}
+
+impl<C: FtpCredentialSource> FtpCaptureTransport<C> {
+    pub(crate) fn new(
+        driver: Arc<FtpDriver<C>>,
+        permit: FtpOperationPermit,
+    ) -> Result<Self, CaptureFailure> {
+        if !Arc::ptr_eq(&driver.shared.permits, &permit.source) {
+            return Err(CaptureFailure::request(
+                Code::ConnectionChanged,
+                RequestRefusal::Mismatch,
+            ));
+        }
+        Ok(Self {
+            driver,
+            start: Mutex::new(Some(CaptureStart {
+                permit,
+                #[cfg(test)]
+                final_observation: None,
+            })),
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_final_observation_gate(
+        mut self,
+        gate: tokio::sync::oneshot::Receiver<()>,
+    ) -> Self {
+        if let Some(start) = self
+            .start
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_mut()
+        {
+            start.final_observation = Some(gate);
+        }
+        self
+    }
+}
+
+impl<C: FtpCredentialSource> FtpDriver<C> {
+    /// Caller-owned reservation from the same pool NamespaceDriver uses.
+    /// The stop and reservation deadline also bound queueing; no credential
+    /// acquisition or connection attempt is made while waiting.
+    pub(crate) async fn acquire_operation_permit(
+        &self,
+        stop: &FtpStop,
+        deadline: Tick,
+    ) -> Result<FtpOperationPermit, CaptureFailure> {
+        let source = Arc::clone(&self.shared.permits);
+        let permit = Guard::operation(stop, &*self.shared.clock, deadline)
+            .run(
+                FtpStep::Reservation,
+                Duration::MAX,
+                Arc::clone(&source).acquire_owned(),
+            )
+            .await
+            .map_err(|error| mapped(error, "ftps.permit"))?
+            .map_err(|_| CaptureFailure::transport(Code::Busy, "ftps.permit", None))?;
+        Ok(FtpOperationPermit {
+            source,
+            reservation: FtpReservation { _permit: permit },
+        })
+    }
+}
 
 fn protocol(step: &'static str) -> CaptureFailure {
     CaptureFailure::transport(Code::Protocol, step, None)
@@ -46,6 +127,17 @@ fn protocol(step: &'static str) -> CaptureFailure {
 fn mapped(error: FtpError, step: &'static str) -> CaptureFailure {
     match error.detail {
         FtpDetail::Stopped(reason) => CaptureFailure::stopped(reason),
+        // These replies reject the protocol/profile, not the local path's
+        // representation. Preserve 550's ambiguous missing/denied meaning
+        // and 530's authenticated access denial from the a0 code set.
+        FtpDetail::Reply {
+            step: FtpStep::Epsv,
+            code: code @ 500..=599,
+        }
+        | FtpDetail::Reply {
+            step: FtpStep::Preliminary,
+            code: code @ (500..=529 | 531..=549 | 551..=599),
+        } => CaptureFailure::transport(Code::Protocol, step, Some(u32::from(code))),
         FtpDetail::Reply { code, .. } => CaptureFailure::transport(
             CaptureFailure::from_browser(&error.browser_failure(), step).code(),
             step,
@@ -56,7 +148,7 @@ fn mapped(error: FtpError, step: &'static str) -> CaptureFailure {
     }
 }
 
-impl<C: FtpCredentialSource + 'static> CaptureTransport for FtpDriver<C> {
+impl<C: FtpCredentialSource + 'static> CaptureTransport for FtpCaptureTransport<C> {
     type Stop = FtpStop;
     type Capture = FtpCapture;
 
@@ -74,9 +166,16 @@ impl<C: FtpCredentialSource + 'static> CaptureTransport for FtpDriver<C> {
         stop: FtpStop,
         authority: Arc<CaptureAuthority>,
     ) -> Result<FtpCapture, CaptureFailure> {
-        let limits = self.shared.limits.clone().for_mlst_probe();
+        let start = self
+            .start
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+            .ok_or_else(|| protocol("ftps.captureConsumed"))?;
+        let driver = &self.driver;
+        let limits = driver.shared.limits.clone().for_mlst_probe();
         if request.protocol() != CaptureProtocol::Ftps
-            || request.binding() != &self.shared.binding
+            || request.binding() != &driver.shared.binding
             || stop.operation() != request.id()
             || authority.capture() != request.id()
             || authority.protocol() != request.protocol()
@@ -90,7 +189,7 @@ impl<C: FtpCredentialSource + 'static> CaptureTransport for FtpDriver<C> {
         // A capture never makes first contact or reads a secret without a
         // confirmed leaf pin. The credential source rechecks the original
         // Binding and registry pin exactly as on the browsing path.
-        if self.shared.unpinned || self.shared.leaf.is_none() {
+        if driver.shared.unpinned || driver.shared.leaf.is_none() {
             return Err(CaptureFailure::request(
                 Code::TrustChanged,
                 RequestRefusal::Unpinned,
@@ -99,16 +198,16 @@ impl<C: FtpCredentialSource + 'static> CaptureTransport for FtpDriver<C> {
         validate_locator(request.target().locator(), &limits)
             .map_err(|failure| CaptureFailure::from_browser(&failure, "ftps.path"))?;
         let capture_limits = request.limits();
-        // Reuse the Driver's measured fixed read buffer (64 KiB in the
-        // prototype profile). A whole read fits one awaited sink write.
+        // Narrow the Driver buffer to the kernel's single-write allowance.
+        // A whole read fits one awaited sink write, even for small policies.
         // The bounded control reply and MLST parse remain paid beside it.
         let memory = limits
             .fixed_buffer_bytes()
+            .saturating_sub(limits.data_buffer_bytes as u64)
+            .saturating_add((limits.data_buffer_bytes as u64).min(capture_limits.max_write_bytes))
             .saturating_add(limits.reply_total_bytes as u64)
             .saturating_add(limits.mlsd_line_bytes as u64);
-        if capture_limits.max_write_bytes < limits.data_buffer_bytes as u64
-            || capture_limits.transport_memory_bytes() < memory
-        {
+        if capture_limits.transport_memory_bytes() < memory {
             return Err(CaptureFailure::request(
                 Code::Protocol,
                 RequestRefusal::Limits,
@@ -120,7 +219,7 @@ impl<C: FtpCredentialSource + 'static> CaptureTransport for FtpDriver<C> {
             .map_err(|error| mapped(error, "ftps.acquire"))?;
         // Acquisition may own blocking work. Never drop it on stop/wall:
         // prepare returns only once its work has really exited.
-        let credentials = self
+        let credentials = driver
             .credentials
             .acquire(request.binding())
             .await
@@ -136,12 +235,15 @@ impl<C: FtpCredentialSource + 'static> CaptureTransport for FtpDriver<C> {
             ));
         }
         Ok(FtpCapture {
-            shared: Arc::clone(&self.shared),
+            shared: Arc::clone(&driver.shared),
             request,
             authority,
             stop,
             limits,
             credentials: Some(credentials),
+            permit: Some(start.permit),
+            #[cfg(test)]
+            final_observation: start.final_observation,
             resolver: None,
             control: None,
             data: None,
@@ -161,6 +263,9 @@ pub(crate) struct FtpCapture {
     stop: FtpStop,
     limits: FtpProtocolLimits,
     credentials: Option<FtpCredentials>,
+    permit: Option<FtpOperationPermit>,
+    #[cfg(test)]
+    final_observation: Option<tokio::sync::oneshot::Receiver<()>>,
     resolver: Option<Resolver>,
     control: Option<ControlSession>,
     data: Option<TlsStream<MeteredTcp>>,
@@ -253,12 +358,29 @@ impl FtpCapture {
         guard
             .check(FtpStep::Mlst)
             .map_err(|error| mapped(error, "ftps.command"))?;
-        self.phase = ControlPhase::Unknown;
+        self.phase = ControlPhase::AwaitingReply;
         self.control
             .as_mut()
             .ok_or_else(|| protocol("ftps.control"))?
             .set_read_budget(self.limits.reply_total_bytes as u64);
         Ok(())
+    }
+
+    fn command_result<T>(
+        &mut self,
+        result: Result<T, FtpError>,
+        step: &'static str,
+    ) -> Result<T, CaptureFailure> {
+        match result {
+            Ok(value) => {
+                self.phase = ControlPhase::Idle;
+                Ok(value)
+            }
+            Err(error) => {
+                self.phase = after_control_error(&error, ControlPhase::AwaitingReply);
+                Err(mapped(error, step))
+            }
+        }
     }
 
     async fn observe(
@@ -276,11 +398,8 @@ impl FtpCapture {
             .control
             .as_mut()
             .ok_or_else(|| protocol("ftps.control"))?;
-        let reply = control
-            .mlst(self.request.target().locator(), &guard)
-            .await
-            .map_err(|error| mapped(error, "ftps.mlst"))?;
-        self.phase = ControlPhase::Idle;
+        let result = control.mlst(self.request.target().locator(), &guard).await;
+        let reply = self.command_result(result, "ftps.mlst")?;
         if reply.code != 250 {
             return Err(observation_reply(FtpStep::Mlst, reply.code, after));
         }
@@ -298,14 +417,13 @@ impl FtpCapture {
                 self.authority.clock(),
                 self.authority.deadline(),
             );
-            let reply = self
+            let result = self
                 .control
                 .as_mut()
                 .ok_or_else(|| protocol("ftps.control"))?
                 .size(self.request.target().locator(), &guard)
-                .await
-                .map_err(|error| mapped(error, "ftps.size"))?;
-            self.phase = ControlPhase::Idle;
+                .await;
+            let reply = self.command_result(result, "ftps.size")?;
             if reply.code != 213 {
                 return Err(observation_reply(FtpStep::Size, reply.code, after));
             }
@@ -331,14 +449,13 @@ impl FtpCapture {
             self.authority.clock(),
             self.authority.deadline(),
         );
-        let feat = self
+        let result = self
             .control
             .as_mut()
             .ok_or_else(|| protocol("ftps.control"))?
             .feat(&guard)
-            .await
-            .map_err(|error| mapped(error, "ftps.feat"))?;
-        self.phase = ControlPhase::Idle;
+            .await;
+        let feat = self.command_result(result, "ftps.feat")?;
         if feat.implemented && !feat.mlst {
             return Err(CaptureFailure::transport(
                 Code::Protocol,
@@ -352,14 +469,13 @@ impl FtpCapture {
             self.authority.clock(),
             self.authority.deadline(),
         );
-        let reply = self
+        let result = self
             .control
             .as_mut()
             .ok_or_else(|| protocol("ftps.control"))?
             .binary_type(&guard)
-            .await
-            .map_err(|error| mapped(error, "ftps.type"))?;
-        self.phase = ControlPhase::Idle;
+            .await;
+        let reply = self.command_result(result, "ftps.type")?;
         if reply.code != 200 {
             return Err(mapped(
                 FtpError::reply(FtpStep::Type, reply.code),
@@ -440,6 +556,14 @@ impl FtpCapture {
             ));
         }
         self.phase = ControlPhase::Idle;
+        #[cfg(test)]
+        if let Some(gate) = self.final_observation.take() {
+            guard
+                .run(FtpStep::Mlst, Duration::MAX, gate)
+                .await
+                .map_err(|error| mapped(error, "ftps.fixtureGate"))?
+                .map_err(|_| protocol("ftps.fixtureGate"))?;
+        }
         let (after, after_mlst_size) = self.observe(feat.size, true).await?;
         if before_mlst_size != after_mlst_size {
             return Err(CaptureFailure::new(
@@ -475,19 +599,20 @@ impl FtpCapture {
         let authority = Arc::clone(&self.authority);
         let stop = self.stop.clone();
         let guard = Guard::operation(&stop, authority.clock(), authority.deadline());
-        let mut buffer = vec![0; self.limits.data_buffer_bytes];
+        let read_bytes = self
+            .limits
+            .data_buffer_bytes
+            .min(usize::try_from(sink.max_write_bytes()).unwrap_or(usize::MAX));
+        let mut buffer = vec![0; read_bytes];
         let data = self.data.as_mut().ok_or_else(|| protocol("ftps.data"))?;
         let network = &data.get_ref().0.network;
-        // D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
-        // A finite encrypted-input allowance: twice the admitted body cap
-        // plus the existing handshake allowance. Excess TLS padding/empty
-        // records fail rather than making wire input unbounded.
-        network.input_limit(
-            network
-                .received()
-                .saturating_add(sink.limit().saturating_mul(2))
-                .saturating_add(self.request.limits().handshake_input_bytes),
-        );
+        // Start at actual handshake input; its bytes never consume the
+        // body's D8 allowance (limits::CIPHERTEXT_ALLOWANCE_FACTOR).
+        network.input_limit(capture_ciphertext_limit(
+            network.received(),
+            sink.limit(),
+            self.request.limits().handshake_input_bytes,
+        ));
         loop {
             let room = sink.limit().saturating_sub(sink.contiguous());
             // One look-ahead byte detects growth at the end (also for a
@@ -503,7 +628,16 @@ impl FtpCapture {
                 )
                 .await
                 .map_err(|error| mapped(error, "ftps.read"))?
-                .map_err(|error| CaptureFailure::io(Code::Incomplete, "ftps.read", error.kind()))?;
+                .map_err(|error| {
+                    if error
+                        .get_ref()
+                        .is_some_and(|inner| inner.is::<NetworkLimit>())
+                    {
+                        CaptureFailure::transport(Code::Protocol, "ftps.cipherBudget", None)
+                    } else {
+                        CaptureFailure::io(Code::Incomplete, "ftps.read", error.kind())
+                    }
+                })?;
             self.cost.decoded_bytes += count as u64;
             if count == 0 {
                 // tokio-rustls returns Ok(0) only after close_notify;
@@ -609,7 +743,11 @@ impl CaptureOperation for FtpCapture {
         &mut self,
         admission: CaptureAdmission,
     ) -> Result<CaptureTransferred, CaptureFailure> {
-        self.transfer(admission).await
+        let result = self.transfer(admission).await;
+        if result.is_err() {
+            drop(self.data.take());
+        }
+        result
     }
 
     async fn finish(mut self, _end: CaptureEnd) -> CaptureSettlement {
@@ -636,6 +774,9 @@ impl CaptureOperation for FtpCapture {
                 self.completed_cleanup(ticket, 0, 0);
             }
             if !joined {
+                if let Some(permit) = self.permit.take() {
+                    drop(resolver.hand_over(Box::new(permit)));
+                }
                 return CaptureSettlement::quarantined(
                     Box::new(ResolverQuarantine(resolver)),
                     self.cost,
@@ -742,12 +883,12 @@ fn observation(
                 ObservedKind::Other
             };
         } else if key.eq_ignore_ascii_case(b"size") {
-            out.size = parse_u64(value).map(|bytes| ObservedSize {
-                bytes,
+            out.size = Some(ObservedSize {
+                bytes: parse_u64(value).ok_or_else(|| protocol("ftps.mlstSize"))?,
                 basis: SizeBasis::Approximate,
             });
         } else if key.eq_ignore_ascii_case(b"modify") {
-            out.modified = parse_modify(value);
+            out.modified = Some(parse_modify(value).ok_or_else(|| protocol("ftps.mlstModify"))?);
         } else if key.eq_ignore_ascii_case(b"unique") {
             out.unique = Some(ObservedUnique::new(value));
         }

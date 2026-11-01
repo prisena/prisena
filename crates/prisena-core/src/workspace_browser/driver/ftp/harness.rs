@@ -50,6 +50,8 @@ struct HarnessConfig {
     small_manifest: PathBuf,
     skips_manifest: Option<PathBuf>,
     servers: Vec<ServerEntry>,
+    /// Optional capture-only cohort; browsing keeps the original four.
+    capture_servers: Option<Vec<ServerEntry>>,
     /// The `[::1]` truncation relay, when run.py started one.
     relay_host: Option<String>,
     /// WP12c's fixed fixture-only mtime mutator (no credential arguments).
@@ -1011,14 +1013,18 @@ mod capture_cases {
         Cancel,
     }
 
-    fn mutate(helper: &Path, action: &str) -> bool {
-        std::process::Command::new("sh")
-            .arg(helper)
-            .arg(action)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
+    async fn mutate(helper: PathBuf, action: &'static str) -> bool {
+        tokio::task::spawn_blocking(move || {
+            std::process::Command::new("sh")
+                .arg(helper)
+                .arg(action)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+        })
+        .await
+        .unwrap_or(false)
     }
 
     async fn capture_case(
@@ -1045,31 +1051,49 @@ mod capture_cases {
             *seed.limits(),
         )
         .expect("request");
-        let driver = retrieve_tests::transport(
+        let driver = Arc::new(retrieve_tests::driver(
             endpoint,
             FtpsTrust::PinnedLeafSha256(context.pin),
             &request,
             &context.password,
             TlsProfile::for_test(tls12, true),
-        );
-        let h = Harness::new(&driver, request);
+        ));
+        let mut transport = retrieve_tests::capture_transport(Arc::clone(&driver)).await;
+        let h = Harness::new(&transport, request);
         let changed = Arc::new(AtomicBool::new(false));
         let helper_ok = Arc::new(AtomicBool::new(true));
         let mut reset = true;
+        let finished = Arc::new(tokio::sync::Notify::new());
+        let mut mutator = None;
         if scenario == Scenario::Change {
             let helper = context
                 .config
                 .capture_change_helper
                 .clone()
                 .expect("capture_change_helper (run up again)");
-            reset = mutate(&helper, "reset");
+            reset = mutate(helper.clone(), "reset").await;
             let changed = Arc::clone(&changed);
             let helper_ok = Arc::clone(&helper_ok);
+            let ready = Arc::new(tokio::sync::Notify::new());
+            let trigger = Arc::clone(&ready);
             h.progress.on_report(move |progress| {
-                if progress.copied > 0 && !changed.swap(true, Ordering::SeqCst) {
-                    helper_ok.store(mutate(&helper, "change"), Ordering::SeqCst);
+                if progress.copied > 0 {
+                    trigger.notify_one();
                 }
             });
+            let (gate, receiver) = tokio::sync::oneshot::channel();
+            transport = transport.with_final_observation_gate(receiver);
+            let finished = Arc::clone(&finished);
+            mutator = Some(tokio::spawn(async move {
+                tokio::select! {
+                    () = ready.notified() => {},
+                    () = finished.notified() => return,
+                }
+                let ok = mutate(helper, "change").await;
+                changed.store(ok, Ordering::SeqCst);
+                helper_ok.store(ok, Ordering::SeqCst);
+                let _ = gate.send(());
+            }));
         } else if scenario == Scenario::Cancel {
             let stop = h.control.clone();
             h.progress.on_report(move |progress| {
@@ -1079,16 +1103,22 @@ mod capture_cases {
             });
         }
         let started = Instant::now();
-        let outcome = h.run(&driver).await;
+        let outcome = h.run(&transport).await;
+        finished.notify_one();
+        if let Some(mutator) = mutator {
+            reset &= mutator.await.is_ok();
+        }
         if scenario == Scenario::Change {
             reset &= mutate(
                 context
                     .config
                     .capture_change_helper
                     .as_ref()
-                    .expect("helper"),
+                    .expect("helper")
+                    .clone(),
                 "reset",
-            );
+            )
+            .await;
         }
         let released = outcome.settlement.live() == LiveResources::default()
             && !outcome.settlement.faults.any();
@@ -1171,7 +1201,12 @@ mod capture_cases {
             return;
         };
         let mut cases = serde_json::Map::new();
-        for server in &context.config.servers {
+        for server in context
+            .config
+            .capture_servers
+            .as_ref()
+            .unwrap_or(&context.config.servers)
+        {
             for (label, scenario, tls12) in [
                 ("capture-ok", Scenario::Ok, false),
                 ("capture-ok-tls12", Scenario::Ok, true),

@@ -39,7 +39,7 @@ use super::mlsd::ParseCounters;
 use super::stop::{FtpStop, Guard};
 use super::transfer::{
     AbortFacts, ControlPhase, ListingCommand, ListingTransfer, TransferFacts, WindowCaps,
-    WindowEnd, open_listing, send_abort, sentinel,
+    WindowEnd, after_control_error, open_listing, send_abort, sentinel,
 };
 use super::{
     FtpContinuation, FtpGrant, FtpQualificationFinding, ResolveFn, RootProbe, Shared, tls,
@@ -192,7 +192,7 @@ impl Resolver {
 
     /// Hands the connection permit to the resolver still running. Returns it
     /// when the resolver's closure has already ended, for release now.
-    fn hand_over(
+    pub(super) fn hand_over(
         &self,
         reservations: Box<dyn RetainedOwnership>,
     ) -> Option<Box<dyn RetainedOwnership>> {
@@ -324,17 +324,6 @@ fn omissions(counters: &ParseCounters, known_truncated: bool) -> OmissionCounts 
         // FTP never discloses what a server skipped.
         server_skipped: None,
         known_truncated,
-    }
-}
-
-/// The control-phase consequence of a failed control wait.
-fn after_control_error(error: &FtpError, on_stop: ControlPhase) -> ControlPhase {
-    if error.is_stop() {
-        on_stop
-    } else if matches!(error.detail, FtpDetail::Reply { .. }) {
-        ControlPhase::Idle
-    } else {
-        ControlPhase::Unknown
     }
 }
 

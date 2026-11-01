@@ -95,6 +95,10 @@ pub(crate) use limits::FtpProtocolLimits;
 pub(crate) use operation::FtpOperation;
 #[cfg(test)]
 use operation::FtpOperationFacts;
+// WP12f's construction entry point; until it lands only the test harness
+// calls the capture adapter (as for the a0 kernel's exported seam).
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(crate) use retrieve::FtpCaptureTransport;
 pub(crate) use stop::FtpStop;
 pub(crate) use tls::{CertificateDecision, FtpsCertificateReporter, FtpsTrust, TlsProfile};
 
@@ -233,6 +237,21 @@ pub(crate) struct FtpGrant {
 /// is released only by `finish`, after both sockets are closed.
 struct FtpReservation {
     _permit: OwnedSemaphorePermit,
+}
+
+/// One move-only capture reservation from the browsing Driver's Binding
+/// pool. Only that Driver can issue it; a capture constructor checks the
+/// pool identity before consuming it. Never create another Driver to obtain
+/// a capture permit for an already installed Binding.
+pub(crate) struct FtpOperationPermit {
+    source: Arc<Semaphore>,
+    reservation: FtpReservation,
+}
+
+impl RetainedOwnership for FtpOperationPermit {
+    fn live_resources(&self) -> LiveResources {
+        self.reservation.live_resources()
+    }
 }
 
 impl RetainedOwnership for FtpReservation {

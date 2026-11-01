@@ -43,6 +43,12 @@ pub(crate) struct Script {
     pub size_after: Option<Vec<u8>>,
     /// RETR body; unlike MLSD these bytes have no line framing.
     pub body: Vec<u8>,
+    /// Flush each chunk as its own TLS record (ciphertext-budget tests).
+    pub chunk_bytes: Option<usize>,
+    /// Delay a selected command after receipt, before replying.
+    pub command_delay: Option<(&'static str, Duration)>,
+    /// Keep the data connection open without delivering bytes.
+    pub stall_data: bool,
     /// Replaces the MLSD preliminary reply; no data connection is used.
     pub mlsd_refusal: Option<&'static [u8]>,
     pub epsv: bool,
@@ -81,6 +87,9 @@ impl Default for Script {
             size_reply: b"213 3\r\n".to_vec(),
             size_after: None,
             body: b"abc".to_vec(),
+            chunk_bytes: None,
+            command_delay: None,
+            stall_data: false,
             mlsd_refusal: None,
             epsv: true,
             pasv_ip: Ipv4Addr::new(127, 0, 0, 2),
@@ -393,6 +402,11 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
             .unwrap_or_default()
             .to_ascii_uppercase();
         let out = io.get_mut();
+        if let Some((delayed, duration)) = script.command_delay
+            && verb == delayed
+        {
+            tokio::time::sleep(duration).await;
+        }
         match verb.as_str() {
             "PBSZ" => out.write_all(b"200 PBSZ=0\r\n").await?,
             "PROT" => out.write_all(script.prot_reply).await?,
@@ -488,12 +502,18 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 let log = Arc::clone(&log);
                 transfer = Some(tokio::spawn(async move {
                     let mut data_tls = data_tls;
+                    if script.stall_data {
+                        std::future::pending::<()>().await;
+                    }
                     let body = if verb == "RETR" {
                         &script.body
                     } else {
                         &script.listing
                     };
-                    let chunk = if script.slow { 1024 } else { body.len().max(1) };
+                    let chunk = script
+                        .chunk_bytes
+                        .unwrap_or_else(|| if script.slow { 1024 } else { body.len().max(1) })
+                        .max(1);
                     for piece in body.chunks(chunk) {
                         let written = async {
                             data_tls.write_all(piece).await?;

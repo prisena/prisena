@@ -3,6 +3,7 @@
 # after the first `cargo fetch`). The container matrix is ./run.sh.
 set -eu
 cd "$(dirname "$0")"
+python3 -B -I -m unittest discover -s harness -p test_run.py
 cargo fmt -- --check
 cargo test --locked --offline
 cargo test --locked --offline --no-default-features

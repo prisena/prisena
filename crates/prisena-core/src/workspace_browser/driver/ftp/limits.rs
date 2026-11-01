@@ -11,6 +11,18 @@ use std::time::Duration;
 
 use crate::workspace_browser::wire::MAX_BROWSER_RAW_NAME_BYTES;
 
+/// D8: adopted under the owner's 2026-10-31 delegation; WP-P measurement
+/// may revise this factor. After the data handshake the finite ciphertext
+/// allowance is this factor times the admitted body limit, plus the
+/// capture's existing handshake allowance for tickets and stream closure.
+pub(super) const CIPHERTEXT_ALLOWANCE_FACTOR: u64 = 2;
+
+pub(super) fn capture_ciphertext_limit(handshake_received: u64, body: u64, allowance: u64) -> u64 {
+    handshake_received
+        .saturating_add(body.saturating_mul(CIPHERTEXT_ALLOWANCE_FACTOR))
+        .saturating_add(allowance)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct FtpProtocolLimits {
     /// One control-reply line without CRLF, checked before it is copied.
