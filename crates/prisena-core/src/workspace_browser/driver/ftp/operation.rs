@@ -39,7 +39,7 @@ use super::mlsd::ParseCounters;
 use super::stop::{FtpStop, Guard};
 use super::transfer::{
     AbortFacts, ControlPhase, ListingCommand, ListingTransfer, TransferFacts, WindowCaps,
-    WindowEnd, open_listing, send_abort, sentinel,
+    WindowEnd, after_control_error, open_listing, send_abort, sentinel,
 };
 use super::{
     FtpContinuation, FtpGrant, FtpQualificationFinding, ResolveFn, RootProbe, Shared, tls,
@@ -173,13 +173,13 @@ impl Drop for ReleaseOnExit {
 /// A host-name resolution on a blocking task this operation owns. The system
 /// resolver cannot be cancelled, so the task is joined, or it takes over the
 /// connection permit at settlement and releases it itself as it exits.
-struct Resolver {
-    task: JoinHandle<Resolution>,
+pub(super) struct Resolver {
+    pub(super) task: JoinHandle<Resolution>,
     holder: Arc<Mutex<PermitHolder>>,
 }
 
 impl Resolver {
-    fn spawn(resolve: ResolveFn, host: String, port: u16) -> Self {
+    pub(super) fn spawn(resolve: ResolveFn, host: String, port: u16) -> Self {
         let holder = Arc::new(Mutex::new(PermitHolder::Operation));
         let release = ReleaseOnExit(Arc::clone(&holder));
         let task = tokio::task::spawn_blocking(move || {
@@ -192,7 +192,7 @@ impl Resolver {
 
     /// Hands the connection permit to the resolver still running. Returns it
     /// when the resolver's closure has already ended, for release now.
-    fn hand_over(
+    pub(super) fn hand_over(
         &self,
         reservations: Box<dyn RetainedOwnership>,
     ) -> Option<Box<dyn RetainedOwnership>> {
@@ -210,7 +210,7 @@ impl Resolver {
 /// reach zero on their own: the resolver releases the permit it took over as
 /// its closure ends, then its task finishes. Dropping this owner early
 /// releases nothing sooner; the running resolver keeps paying the permit.
-struct ResolverQuarantine(Resolver);
+pub(super) struct ResolverQuarantine(pub(super) Resolver);
 
 impl RetainedOwnership for ResolverQuarantine {
     fn live_resources(&self) -> LiveResources {
@@ -324,17 +324,6 @@ fn omissions(counters: &ParseCounters, known_truncated: bool) -> OmissionCounts 
         // FTP never discloses what a server skipped.
         server_skipped: None,
         known_truncated,
-    }
-}
-
-/// The control-phase consequence of a failed control wait.
-fn after_control_error(error: &FtpError, on_stop: ControlPhase) -> ControlPhase {
-    if error.is_stop() {
-        on_stop
-    } else if matches!(error.detail, FtpDetail::Reply { .. }) {
-        ControlPhase::Idle
-    } else {
-        ControlPhase::Unknown
     }
 }
 

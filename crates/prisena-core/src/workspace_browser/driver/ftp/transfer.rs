@@ -40,6 +40,19 @@ pub(crate) enum ControlPhase {
     Unknown,
 }
 
+/// The same reply-stream policy for browsing and capture: a stop may leave
+/// a reply pending, a consumed failure reply is idle, and an unreadable
+/// stream is retired without further protocol.
+pub(super) fn after_control_error(error: &FtpError, on_stop: ControlPhase) -> ControlPhase {
+    if error.is_stop() {
+        on_stop
+    } else if matches!(error.detail, FtpDetail::Reply { .. }) {
+        ControlPhase::Idle
+    } else {
+        ControlPhase::Unknown
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct TransferFacts {
     pub passive: PassiveFacts,
@@ -98,6 +111,14 @@ pub(crate) struct ListingCommand<'a> {
     pub incarnation: HandleIncarnation,
 }
 
+/// The command carried by a protected data connection, with no namespace
+/// identity or listing parser attached (MLSD for browsing, RETR for capture).
+pub(super) struct DataCommand<'a> {
+    pub verb: &'a [u8],
+    pub path: &'a [u8],
+    pub passive: PassivePolicy,
+}
+
 /// Opens the passive connection, sends `<verb> <path>` and waits for both
 /// the preliminary reply and the data TLS handshake. A failure reports the
 /// control phase it leaves behind.
@@ -109,11 +130,47 @@ pub(crate) async fn open_listing(
     facts: &mut TransferFacts,
     data_network: &mut Option<Network>,
 ) -> Result<ListingTransfer, (FtpError, ControlPhase)> {
-    let ListingCommand {
+    let data = open_data(
+        control,
+        DataCommand {
+            verb: command.verb,
+            path: command.path,
+            passive: command.passive,
+        },
+        limits,
+        guard,
+        facts,
+        data_network,
+    )
+    .await?;
+    Ok(ListingTransfer {
+        network: data.get_ref().0.network.clone(),
+        data: Some(data),
+        splitter: LineSplitter::new(limits),
+        incarnation: command.incarnation,
+        carry: None,
+        read_ahead_reported: false,
+        counters: ParseCounters::default(),
+        facts: *facts,
+    })
+}
+
+/// Shared protected data connection for MLSD and captured RETR. This does
+/// not read application bytes or allocate a listing buffer. The caller
+/// admits its data connection before entering and owns its network meter
+/// even when the handshake fails.
+pub(super) async fn open_data(
+    control: &mut ControlSession,
+    command: DataCommand<'_>,
+    limits: &FtpProtocolLimits,
+    guard: &Guard<'_>,
+    facts: &mut TransferFacts,
+    data_network: &mut Option<Network>,
+) -> Result<TlsStream<MeteredTcp>, (FtpError, ControlPhase)> {
+    let DataCommand {
         verb,
         path,
         passive: policy,
-        incarnation,
     } = command;
     let control_phase = |error: &FtpError, otherwise: ControlPhase| {
         if error.is_stop() {
@@ -210,16 +267,7 @@ pub(crate) async fn open_listing(
         )
     })?;
     facts.data_tls = Some(TlsFacts::of(data.get_ref().1));
-    Ok(ListingTransfer {
-        network: data.get_ref().0.network.clone(),
-        data: Some(data),
-        splitter: LineSplitter::new(limits),
-        incarnation,
-        carry: None,
-        read_ahead_reported: false,
-        counters: ParseCounters::default(),
-        facts: *facts,
-    })
+    Ok(data)
 }
 
 impl ListingTransfer {
@@ -404,6 +452,10 @@ pub(crate) struct AbortFacts {
     /// Codes read after NOOP; the last is 200 when in step (at most four).
     pub sentinel_replies: Vec<u16>,
     pub synced: bool,
+    /// Sanitized transport failures, distinguishing a closed control
+    /// connection from a reply-order difference. Never server reply text.
+    pub abort_failure: Option<FtpError>,
+    pub sentinel_failure: Option<FtpError>,
 }
 
 const SETTLEMENT_REPLIES: usize = 4;
@@ -425,7 +477,8 @@ pub(crate) async fn send_abort(
     }
     control.set_read_budget(budget.bytes);
     let answered = async {
-        if control.send(b"ABOR", guard, FtpStep::Abort).await.is_err() {
+        if let Err(error) = control.send(b"ABOR", guard, FtpStep::Abort).await {
+            facts.abort_failure = Some(error);
             return false;
         }
         facts.abort_sent = true;
@@ -437,7 +490,10 @@ pub(crate) async fn send_abort(
                         return true;
                     }
                 }
-                Err(_) => return false,
+                Err(error) => {
+                    facts.abort_failure = Some(error);
+                    return false;
+                }
             }
         }
         true
@@ -460,7 +516,8 @@ pub(crate) async fn sentinel(
     }
     control.set_read_budget(budget.bytes);
     let synced = async {
-        if control.send(b"NOOP", guard, FtpStep::Noop).await.is_err() {
+        if let Err(error) = control.send(b"NOOP", guard, FtpStep::Noop).await {
+            facts.sentinel_failure = Some(error);
             return false;
         }
         facts.noop_sent = true;
@@ -473,7 +530,10 @@ pub(crate) async fn sentinel(
                         return true;
                     }
                 }
-                Err(_) => return false,
+                Err(error) => {
+                    facts.sentinel_failure = Some(error);
+                    return false;
+                }
             }
         }
         false

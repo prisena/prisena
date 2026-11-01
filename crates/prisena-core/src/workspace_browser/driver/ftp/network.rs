@@ -138,6 +138,34 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     #[tokio::test]
+    async fn capture_ciphertext_allowance_starts_after_actual_handshake_input() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tcp = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let network = Network::new(3);
+        let mut stream = MeteredTcp::new(tcp, network.clone());
+        peer.write_all(b"abc12345!").await.unwrap();
+        let mut bytes = [0; 16];
+        assert_eq!(stream.read(&mut bytes).await.unwrap(), 3);
+        let handshake = network.received();
+        network.input_limit(super::super::limits::capture_ciphertext_limit(
+            handshake, 2, 1,
+        ));
+        assert_eq!(stream.read(&mut bytes).await.unwrap(), 5);
+        assert_eq!(network.received() - handshake, 5);
+        assert!(
+            stream
+                .read(&mut bytes)
+                .await
+                .unwrap_err()
+                .get_ref()
+                .unwrap()
+                .is::<NetworkLimit>()
+        );
+    }
+    #[tokio::test]
     async fn handshake_input_and_bidirectional_cleanup_limits_are_socket_bounds() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let tcp = TcpStream::connect(listener.local_addr().unwrap())

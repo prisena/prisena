@@ -123,6 +123,144 @@ containers did) and prototype measurement. A passing container run is
 protocol-library evidence for this finite cohort only; it is not native
 application acceptance.
 
+## Captured-copy transport (WP12c; container evidence pending)
+
+`FtpCaptureTransport<C>` implements `captured_copy::CaptureTransport` in
+`driver/ftp/retrieve.rs`, a separate Host operation under
+[ADR-0242](../../docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md).
+WP12f must reuse the installed browsing Driver and its permit source;
+it must not construct a new Driver for capture. First obtain a move-only
+`FtpOperationPermit` through `driver.acquire_operation_permit`, then pass
+it to `FtpCaptureTransport::new(Arc::clone(&driver), permit)`. The constructor
+rejects another pool's token. Prepare consumes it once, and capture holds
+it through cleanup; an unexited resolver takes it into paid quarantine
+and releases it on actual exit. Drop the adapter after the kernel returns,
+including an early refusal that never called prepare. The caller still
+holds the capture's other reservations through settlement and quarantine.
+There is no application Open wiring in WP12c.
+
+The transport shares the control connection, per-operation LeafVerifier,
+session cache, metered sockets, bounded MLST time/decimal parsers and
+ABOR/NOOP/QUIT settlement with browsing. It sends TYPE I, observes MLST
+and SIZE when offered, admits the sink before EPSV, then sends one RETR
+from zero. It requires actual data-session resumption and the control
+leaf, an authenticated TLS end before the final 226/250, and matching
+final MLST/SIZE facts. MLST's approximate size is compared independently
+of exact SIZE; the entire bounded unique fact is hashed for comparison,
+including empty values and values above the listing identity ceiling.
+Every sink write is awaited once, to completion. Missing MLST modify is
+refused under ADR-0242 items 4/7; there is no MDTM fallback. The Driver's
+[README](../../crates/prisena-core/src/workspace_browser/driver/ftp/README.md)
+records the capture failure-code mapping and its a0 basis.
+
+`harness/run.py capture` runs the ignored formal-Driver test
+`workspace_browser::driver::ftp::harness::capture_cases::container_capture_matrix`.
+These new scenarios have **not been run in WP12c's sandbox**:
+
+| Scenario | Servers | Assertion / acceptance ID |
+| --- | --- | --- |
+| `capture-ok`, `capture-ok-tls12` | Pure-FTPd, Pure-FTPd raised, ProFTPD; TLS 1.2 also runs on the opt-in no-SIZE variant | One attempt/acquisition and one resumed, pinned data channel; TYPE I, SIZE when offered, authenticated end, equal before/after facts, SHA-256 equals the 1 MiB zero fixture; B-R2 |
+| `capture-change` | The same servers, plus the no-SIZE variant | After the first accepted write a fixed helper changes only `change.bin`'s mtime; final observation fails as `sourceChangedDuringCapture`; B-R3 |
+| `capture-cancel` | The same servers, plus the no-SIZE variant | Stop after the first accepted bytes; close data, attempt ABOR, then NOOP/QUIT while the reply stream permits, otherwise retire; bounded cleanup, released sockets/permits, no delivered copy; B-R13 |
+| `capture-no-size` | Pure-FTPd no-SIZE fixture variant | FEAT omits SIZE, the command is disabled, MLST still supplies size/modify, and the length basis is `StreamEnd`; B-R30 |
+| `capture-not-qualified` | vsftpd | No MLST/MLSD profile; refused before a data connection, never promoted by RETR; B-R2 boundary |
+
+The no-SIZE server is an **opt-in, capture-only test variant** (`--with-nosize`), built after the ordinary
+Pure-FTPd binary from the same SHA-512-checked 1.0.54 archive: two checked
+source substitutions remove the SIZE feature and replace its dispatcher
+with 502. A normal `up` builds only the original binary and starts the original four
+containers. Browsing/prototype matrices and the relay use those four even
+when the extra capture server is enabled. The extra listener uses
+loopback port 2126 and passive ports 30070–30079. It is not evidence that
+an unmodified Pure-FTPd lacks SIZE.
+
+`seed.sh` creates `/capture/{ok,change,cancel}.bin` (1 MiB of zeros each).
+FTP servers keep the fixture volume read-only. `capture-change.sh` uses a
+network-disabled helper container against that volume, changes only the
+fixed change fixture's mtime, and resets it between cases; it never
+receives a password, pin or copy location. Progress only notifies an
+asynchronous worker; its Docker call and reset run on blocking workers
+and are joined. A test-only final-observation gate waits after all writes
+and completion, so the mutation precedes the actual final MLST/SIZE
+without blocking the progress callback. The transfer is still between
+the real server and the formal capture transport. Reports contain only
+counts, statuses, checks and hash equality, with no unique value or secret.
+
+Capture narrows the measured Driver read buffer (64 KiB in this profile)
+to `max_write_bytes`, including policies below 64 KiB. The new encrypted
+input bound is **D8**, adopted under the owner's 2026-10-31 delegation and
+revisable by WP-P measurement: `CIPHERTEXT_ALLOWANCE_FACTOR = 2` permits,
+after the actual data handshake, at most twice the admitted body limit
+plus the capture's handshake allowance. Excess ciphertext is `protocol`
+at `ftps.cipherBudget`: it exceeded a protocol input bound, rather than
+establishing a truncated authenticated stream or excess plaintext length.
+One application look-ahead byte detects growth at SIZE/the stream cap
+and is never accepted by the sink.
+
+The fake-server unit tests additionally cover missing close_notify,
+426/451 after EOF, excess/short data, cap and missing-fact refusals,
+MLST/unique/SIZE changes, data-certificate substitution and full-handshake
+refusal, CR/LF/IAC paths, attempt refusal before hostname resolution,
+stops during FEAT/TYPE/MLST/SIZE, missing completion, idle timeout,
+first contact without a vault read, shared browsing/capture permits and
+an unexited resolver retaining its permit
+(B-R3, B-R6, B-R7, B-R10, B-R11, B-R13, B-R18, B-R30).
+
+Run only in the coordinator's exclusive container slot, from this directory:
+
+```sh
+./run.sh --driver formal --with-nosize --record results/<wp12c-run>.json
+# Capture alone on an opt-in cohort; down must also run if capture fails:
+python3 -I harness/run.py up --with-nosize
+python3 -I harness/run.py capture
+python3 -I harness/run.py down
+```
+
+`./run.sh` includes the capture matrix and tears down in `finally`.
+The standalone matrix writes `work/driver-capture.json`; the combined
+`--record` includes it under `driver_capture`. A failed/timed-out capture
+is recorded; perf and cleanup continue, and `results.json` plus `--record`
+are written before a nonzero exit. Offline orchestration checks run with
+`python3 -B -I -m unittest discover -s harness -p test_run.py`; every
+external operation in those checks is mocked. These are protocol-library
+checks only; copy-store, Host lifecycle and owner native acceptance stay
+with WP12a/WP12f/WP12h.
+
+### Cancellation verdict and reply evidence
+
+The coordinator's `wp12c-review.json` run passed browsing and 16/17 capture
+cases. `proftpd:capture-cancel` was `canceled`, released its resources and
+used one cleanup call / 52 bytes. The original verdict nevertheless required
+exactly three calls. ADR-0236 item 7 permits retirement when the control
+reply stream cannot be synchronized; a canceled transfer is never a
+completed capture, and a retired connection must not be forced to send NOOP
+or QUIT. The call count is now evidence, not a fixed success requirement.
+
+The verdict still requires the canceled failure code, one acquisition and
+attempt, one data connection, data closure before control cleanup, an ABOR
+attempt (or an actual cleanup-authority refusal), NOOP after an answered
+ABOR, QUIT after synchronization (or its authority refusal), all sockets
+retired, returned permits, no live/quarantined resources or audit fault, and
+calls/bytes within the frozen cleanup allowance. The Python wrapper also
+requires known zero established server connections; an unavailable server
+observation is unknown, not zero.
+
+Each capture case now records `cleanup`: its phase, attempted commands,
+ABOR/sentinel reply codes and sanitized errors, synchronization and QUIT
+status, data/control closure and control bytes received/sent. No reply text,
+credential, pin or object identity is recorded. The previous capture report
+did not retain its reply sequence, so its 52-byte aggregate alone is not a
+claimed control trace. Its browsing report did record ProFTPD's
+`ABOR -> 226; NOOP -> 426, 200; QUIT -> 221` sequence.
+
+Fake-server regression tests exercise that recorded browsing order and a
+control TLS close after ABOR without any FTP reply. The latter independently
+reproduces the capture aggregate exactly: ABOR's TLS record is 28 bytes and
+the server close_notify is 24 bytes, leaving a canceled, released operation
+with one call / 52 bytes. This is a compatible reproduction, not a recovered
+trace of the original capture. Fresh container evidence for the repaired
+verdict and precise ProFTPD capture sequence must come from the coordinator.
+
 ## Container harness
 
 `harness/run.py` (driven by `run.sh`) builds three images from
@@ -173,10 +311,10 @@ Pure-FTPd tarball).
 
 ```sh
 ./check.sh                       # offline: fmt, tests and Clippy, both feature modes
-./run.sh                         # up, formal Driver matrix + perf, down
+./run.sh                         # up, formal Driver + capture matrices + perf, down
 ./run.sh --driver prototype     # the WP11a-0 routes, as recorded on 2026-10-29
 ./run.sh --remove-images --record results/<name>.json
-python3 -I harness/run.py up     # or step by step: up, driver | matrix, perf, down
+python3 -I harness/run.py up     # or step by step: up, driver | capture | matrix, perf, down
 python3 -I harness/run.py down --remove-images
 ```
 

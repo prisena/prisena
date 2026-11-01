@@ -7,6 +7,14 @@ set -eu
 umask 022
 root=/srv/ftp
 mkdir -p "$root/small/subdir" "$root/skips/subdir" "$root/n100k" "$root/n1m" "$root/locked"
+# WP12c finite capture fixtures: bytes are never parsed as a format. The
+# servers keep the volume read-only; the isolated change helper changes
+# only change.bin's mtime between the capture's two observations.
+mkdir -p "$root/capture"
+for name in ok change cancel; do
+  head -c 1048576 /dev/zero > "$root/capture/$name.bin"
+done
+touch -m -t 202001010000 "$root/capture/change.bin"
 # WP11b MLST probe: a directory the FTP user cannot search or read, with a
 # child it therefore cannot stat (MLST answers 550 for the child; the
 # directory itself is typed, then MLSD answers 550).

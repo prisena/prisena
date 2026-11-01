@@ -14,9 +14,21 @@ RUN wget -q https://download.pureftpd.org/pub/pure-ftpd/releases/pure-ftpd-1.0.5
  && make -j4 >/dev/null \
  && install -m 0755 src/pure-ftpd /usr/sbin/pure-ftpd
 
+# Opt-in WP12c fixture only. A normal up builds the original binary once.
+ARG WITH_NOSIZE=0
+RUN mkdir /capture-server \
+ && if [ "$WITH_NOSIZE" = 1 ]; then cd /src/pure-ftpd-1.0.54 \
+ && test "$(grep -c '" SIZE" CRLF' src/ftpd.c)" = 1 \
+ && test "$(grep -c 'dosize(arg);' src/ftp_parser.c)" = 1 \
+ && sed -i 's/ " SIZE" CRLF//' src/ftpd.c \
+ && sed -i 's/dosize(arg);/addreply(502, "SIZE disabled in capture fixture");/' src/ftp_parser.c \
+ && make -j4 >/dev/null \
+ && install -m 0755 src/pure-ftpd /capture-server/pure-ftpd-no-size; fi
+
 FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
 RUN apk add --no-cache libssl3 libsodium \
  && adduser -D -H -h /srv/ftp -s /bin/sh -u 1000 spike
 COPY --from=build /usr/sbin/pure-ftpd /usr/sbin/pure-ftpd
+COPY --from=build /capture-server/ /usr/sbin/
 COPY entrypoint.sh /entrypoint.sh
 ENTRYPOINT ["/bin/sh", "/entrypoint.sh"]

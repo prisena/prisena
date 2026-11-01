@@ -108,6 +108,9 @@ fn acquisition_failure(error: FtpsAcquisitionError) -> BrowserFailure {
         FtpsAcquisitionError::ConfigurationChanged => BrowserErrorCode::ContinuationInvalid,
         // No connection while a current observation awaits the user (B14).
         FtpsAcquisitionError::TrustUnresolved => BrowserErrorCode::TrustChanged,
+        FtpsAcquisitionError::CredentialUnavailable(ConnectionAvailability::Revoked) => {
+            BrowserErrorCode::Revoked
+        }
         FtpsAcquisitionError::CredentialUnavailable(_) => BrowserErrorCode::CredentialUnavailable,
         FtpsAcquisitionError::ObservationCapacity => {
             return super::super::policy::limited(BrowserLimitReason::ResourceCapacity);

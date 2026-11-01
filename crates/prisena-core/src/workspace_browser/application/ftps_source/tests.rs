@@ -19,6 +19,31 @@ use crate::workspace_root::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[tokio::test]
+async fn revoked_acquisition_preserves_the_revoked_code() {
+    let binding = crate::captured_copy::tests_support::test_binding(
+        crate::captured_copy::CaptureProtocol::Ftps,
+    );
+    let source = ApplicationFtpsSource {
+        binding: binding.clone(),
+        pin: Some([0; 32]),
+        check: None,
+        acquire: Arc::new(|_| {
+            Box::pin(async {
+                Err(FtpsAcquisitionError::CredentialUnavailable(
+                    ConnectionAvailability::Revoked,
+                ))
+            })
+        }),
+        admit: Arc::new(|_| Box::pin(async { Ok(()) })),
+        refusal: Arc::default(),
+    };
+    assert_eq!(
+        source.acquire(&binding).await.unwrap_err().code,
+        BrowserErrorCode::Revoked
+    );
+}
+
 #[derive(Default)]
 struct Clock(AtomicU64);
 impl BrowserClock for Clock {
