@@ -341,6 +341,7 @@ impl ApplicationBrowser {
                             connection: connection.connection_id.clone(),
                             endpoint: mount.mount_id.clone(),
                             binding: connection.credential_binding_id.clone(),
+                            local: false,
                         };
                         let admitted_at = browser.runtime.clock.now();
                         browser.runtime.scheduler.admit_s3_acquisition(

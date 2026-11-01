@@ -341,6 +341,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             connection: "browser-control".into(),
             endpoint: "browser-control".into(),
             binding: "browser-control".into(),
+            local: false,
         };
         let payment = self.scheduler.reserve(
             account,
@@ -438,6 +439,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 .binding
                 .as_ref()
                 .map_or_else(|| registration.root.0.clone(), |b| b.binding.clone()),
+            local: registration.binding.is_none(),
         };
         self.scheduler.reserve(
             account,

@@ -22,7 +22,7 @@ seeds per property, including 100k/1M bounded-prefix fixtures).
    uses a Tokio monotonic idle timer so backpressure stops work without poll.
    Supply a fully `Decided` `BrowserPolicy`; `pending_d8`
    deliberately fails admission; `BrowserPolicy::proposed_v1` runs in the core;
-   each Driver derives effective source limits. Values await owner review. The numbers in `core_tests::fixture_policy`
+   each Driver derives effective source limits. Values are D8 values adopted under the owner's delegated authorization (2026-10-31), revisable by measurement (WP-P). The numbers in `core_tests::fixture_policy`
    are small test capacities, not D8 defaults or measured production limits.
 2. Construct `browser::StorageBrowser::new(Arc<D>, Arc<dyn BrowserClock>, policy)` with
    a fake implementing the frozen `NamespaceDriver`. Native callers install
@@ -233,10 +233,11 @@ old evidence. Only current enumeration settlement can update Pass omissions.
 Lease payment covers bounded fixed state, then grows before retaining actual
 projection/baseline/probe/hint/window state. It has no synthetic Pass account.
 D8 baselines/staging follow resident bytes, unacknowledged.count counts rows,
-and the proposed 500-row snapshot uses four 128-row chunks with separate
+and the adopted 500-row snapshot uses four 128-row chunks with separate
 Abort + Reset capacity. Authentication and acquisition share a per-binding
-minute window, independent of physical request throttling. D8 values still
-await owner review; source Drivers own effective-limit conversion.
+minute window, independent of physical request throttling. D8 values are
+adopted under the owner's delegated authorization (2026-10-31), revisable by
+measurement; source Drivers own effective-limit conversion.
 
 WP7 still owns native gesture derivation, receipt-before-event delivery,
 watcher startup/flush integration, source-specific qualification and native

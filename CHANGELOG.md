@@ -20,11 +20,20 @@ interfaces are still experimental.
     the channel. A Driver-side wake could precede the enqueue and leave the
     handoff to the 100 ms fallback timer (S3 first windows of ~225 ms instead
     of ~125 ms).
+  - Fix (review F1, card C4(c)): a re-observation of an unchanged file
+    (same kind, identity, size, modification time and ETag, no capability
+    change) keeps its settled recognition. Every calibration used to reset
+    it to Unknown, so the Explorer dropped the format mark and Open until
+    recognition ran again.
   - D8, from measurement: `background_recognition` 16 → 256 requests per
     interval (a 50-row window took 3–4 s to recognize) and
     `background_calibration` 32 → 512 (Local rescans were cut by the class
     rate and the live view froze after a few changes in a 4,000-entry
-    directory).
+    directory). Only LocalVolume accounts get them above the visible rate
+    (review F5): a remote account is capped at the visible rate in both
+    background classes, and a non-gesture Observe accepts only the visible
+    and expanded interests. The report states that C1, C4 and C6 are P1
+    fixes required before the default switch and that C2 gates it.
   - D8 values and coordinator recommended defaults are now labelled “adopted
     under the owner's delegated authorization (2026-10-31), revisable by
     measurement” (已按 owner 授权委托采纳（2026-10-31），可由测量修正) in the

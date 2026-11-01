@@ -42,7 +42,7 @@ container-harness records already cover; running it natively only confirms
 them again. Record a skipped Extended step as "not run, covered by …", never
 as passed. D8 values and the other recommended defaults are not reviewed
 here: the owner delegated them on 2026-10-31 and the coordinator adopted the
-recommendations (#912); WP-P updates their “提议值，待 owner 复核” labels.
+recommendations (#912); WP-P relabelled them “已按 owner 授权委托采纳（2026-10-31），可由测量修正”.
 
 | Track | What runs | Attended time |
 | --- | --- | --- |

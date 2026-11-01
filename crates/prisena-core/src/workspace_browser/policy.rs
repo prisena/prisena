@@ -584,17 +584,27 @@ impl BrowserPolicy {
             expanded_directory: fairness(1, 2000, 128),
             // WP-P: Local dirty follow-ups and calibration rescans run in this
             // class, and every `getattrlistbulk` refill is one admitted
-            // request (~15 per 4,000 entries). At 32 per 1 s window a burst of
-            // changes in a 4,000-entry directory cut a rescan with
-            // Limit(Requests); the no-progress rule then froze the live view
-            // (release build, 4 of 40 changes shown). 512 covers a 10,000-entry
-            // rescan per 100 ms dirty interval; one permit still serializes.
+            // request (13 per 4,000 entries with 20-byte names; longer names
+            // need more). At 32 per 1 s window a burst of changes in a
+            // 4,000-entry directory cut a rescan with Limit(Requests); the
+            // no-progress rule then froze the live view (release build, 4 of
+            // 40 changes shown). 512 covers one 10,000-entry rescan per 100 ms
+            // dirty interval; one permit still serializes. The window is
+            // shared by every directory of a Root, so several dirty
+            // ceiling-sized directories can still exceed it (C6). Remote
+            // accounts get at most the visible rate from this class
+            // (`Scheduler::requests_per_interval`, WP-P review F5) and a
+            // WebView Observe cannot select it; remote Drivers never use it.
             background_calibration: fairness(1, 30_000, 512),
             // WP-P (storage-browser-performance-20261031.md): at 16 per 1 s
             // window the default 50-row window took 3.2–4.4 s to recognize
             // (legacy: 2–8 ms) and a 500-row window about 31 s. 256 admits a
             // 50-row window in one interval and 500 rows in two, still one
-            // permit at a time; per-candidate work stays a few local opens.
+            // permit at a time. A Local candidate costs about 30 directory
+            // opens (C3), so a Root on a network volume may see up to 16x the
+            // former metadata round trips per second: not measured. Remote
+            // recognition is name-only (no I/O) and is capped at the visible
+            // rate like the class above.
             background_recognition: fairness(1, 30_000, 256),
             rate_interval: Duration::from_secs(1),
             // Adopted 2026-10-31, revisable by measurement: at most four acquisitions/login

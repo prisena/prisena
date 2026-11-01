@@ -1375,7 +1375,14 @@ WP-P adjusted two scheduler class rates from measurement:
 `background_recognition` 16 → 256 and `background_calibration` 32 → 512
 requests per 1 s interval (a 50-row window took 3–4 s to recognize, and Local
 rescans cut by the class rate froze the live view through the no-progress
-rule); the remaining findings are recorded as cards in
+rule). Only a LocalVolume account (no Binding) gets these rates above the
+visible-directory rate: `Scheduler::requests_per_interval` caps a remote
+account at the visible rate in both background classes, and a non-gesture
+Observe accepts only the visible and expanded interests (a WebView cannot
+select a background or foreground class). A re-observation of an unchanged
+file (same kind, identity, size, modification time and ETag, no capability
+change) keeps its settled recognition (Candidates or NotTarget) instead of
+returning to Unknown. The remaining findings are recorded as cards in
 [WP-P](research/storage-browser-performance-20261031.md).
 
 

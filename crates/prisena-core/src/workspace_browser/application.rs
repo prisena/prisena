@@ -1156,6 +1156,7 @@ impl ApplicationBrowser {
                 .binding
                 .as_ref()
                 .map_or_else(|| request.root.0.clone(), |b| b.binding.clone()),
+            local: state.binding.is_none(),
         };
         let payment = self
             .runtime
@@ -1295,6 +1296,7 @@ fn control_account(owner: &NativeOwner) -> Account {
         connection: key.clone(),
         endpoint: key.clone(),
         binding: key,
+        local: false,
     }
 }
 
@@ -1331,11 +1333,17 @@ fn decode_command(
         BrowserCommandKind::Observe | BrowserCommandKind::Gesture => {
             let mut request = BrowserObserveRequest::deserialize(payload).map_err(invalid)?;
             request.validate()?;
+            // A non-gesture Observe selects only the visible or expanded
+            // class: the foreground class is a gesture's, and the two
+            // background classes carry Local rescan and recognition budgets
+            // above the visible rate (WP-P review F5).
             if matches!(kind, BrowserCommandKind::Gesture) {
                 request.interest = BrowserInterest::ForegroundDirect;
                 request.activation = BrowserActivationIntent::ActivateForBrowsing;
-            } else if request.interest == BrowserInterest::ForegroundDirect
-                || request.activation == BrowserActivationIntent::ActivateForBrowsing
+            } else if !matches!(
+                request.interest,
+                BrowserInterest::VisibleDirectory | BrowserInterest::ExpandedDirectory
+            ) || request.activation == BrowserActivationIntent::ActivateForBrowsing
                 || request.freshness != BrowserFreshnessDemand::CachedAllowed
             {
                 return Err(BrowserCommandRefusal::InvalidRequest);

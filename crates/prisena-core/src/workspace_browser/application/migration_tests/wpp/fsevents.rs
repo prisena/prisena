@@ -78,6 +78,9 @@ const SCENARIOS: &[Scenario] = &[
 /// The separate writer process: `modify` rewrites 20 files in the observed
 /// directory with changing sizes; `subtree` alternately creates and deletes
 /// files in its unobserved `busy/` child. Paced to `rate` operations/second.
+/// It stops at the parent's stop file, and on its own when the parent test
+/// process is gone (reparented) or after `PRISENA_WPP_LOAD_MAX_SECONDS`
+/// (default 900 s), so an aborted run cannot keep loading fseventsd.
 pub(super) async fn load_child() -> Value {
     let directory = PathBuf::from(std::env::var("PRISENA_WPP_LOAD_DIR").unwrap());
     let kind = std::env::var("PRISENA_WPP_LOAD_KIND").unwrap();
@@ -85,13 +88,24 @@ pub(super) async fn load_child() -> Value {
         .unwrap()
         .parse()
         .unwrap();
+    let longest = Duration::from_secs(
+        std::env::var("PRISENA_WPP_LOAD_MAX_SECONDS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(900),
+    );
+    let parent = std::os::unix::process::parent_id();
     let stop = directory.with_extension("stop");
     tokio::task::spawn_blocking(move || {
         let interval = Duration::from_secs_f64(1.0 / rate as f64);
         let started = Instant::now();
         let mut ops: u64 = 0;
         loop {
-            if ops.is_multiple_of(50) && stop.exists() {
+            if ops.is_multiple_of(50)
+                && (stop.exists()
+                    || std::os::unix::process::parent_id() != parent
+                    || started.elapsed() >= longest)
+            {
                 break;
             }
             match kind.as_str() {

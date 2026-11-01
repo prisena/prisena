@@ -1280,6 +1280,51 @@ fn metadata_growth_rechecks_pinned_bytes_without_losing_focus() {
     assert!(p.by_id(&id).unwrap().pinned);
     assert!(p.by_id(&id).unwrap().wire.etag.is_none());
 }
+/// WP-P review F5: the raised background rates are Local-only. A remote
+/// account (every remote Driver reports a Binding) gets at most the
+/// visible-directory rate from either background class, in the cap and in
+/// actual admission; a Local account keeps each class's own rate.
+#[test]
+fn background_rates_above_visible_apply_to_local_accounts_only() {
+    let p = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let scheduler = Scheduler::new(p, Tick(0));
+    let visible = p.scheduler.visible_directory.requests_per_interval;
+    assert!(
+        p.scheduler.background_calibration.requests_per_interval > visible,
+        "premise: the Local rescan budget is above the visible rate"
+    );
+    let binding = BindingRevision {
+        connection: "c".into(),
+        revision: "r".into(),
+        binding: "b".into(),
+        endpoint: "endpoint".into(),
+        trust_epoch: 1,
+    };
+    let local = Account::directory(&directory(), None, PassId(1));
+    let remote = Account::directory(&directory(), Some(&binding), PassId(2));
+    assert!(local.local && !remote.local);
+    for (class, rate) in [
+        (
+            BrowserInterest::BackgroundCalibration,
+            p.scheduler.background_calibration.requests_per_interval,
+        ),
+        (
+            BrowserInterest::BackgroundRecognition,
+            p.scheduler.background_recognition.requests_per_interval,
+        ),
+    ] {
+        assert_eq!(scheduler.requests_per_interval(&local, class), rate);
+        assert_eq!(
+            scheduler.requests_per_interval(&remote, class),
+            rate.min(visible)
+        );
+        let mut admitted = 0u32;
+        while admitted <= rate && scheduler.admit_rate(&remote, class, false, Tick(0)).is_ok() {
+            admitted += 1;
+        }
+        assert_eq!(admitted, rate.min(visible), "{class:?} on a remote account");
+    }
+}
 #[test]
 fn fairness_selects_aged_background_and_rate_history_is_bounded() {
     let p = Policy::resolve(&fixture_policy()).unwrap();
