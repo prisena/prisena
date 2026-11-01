@@ -221,7 +221,7 @@
 - **现象**：新路径里展开任何 Local 子目录，子视图都停在 `paused`（`continuationInvalid`，恢复方式 `rebuildPass`），traversal 为 `Partial(Cancelled, restartRequired)`；该错误码不在自动恢复列表里，只有用户再点一次刷新/重试才能看到内容。旧路径没有这个问题。此前没有测试用真实 Local Driver 展开子目录（核心测试用的 fake Driver 只在 finish 时报告 finding）。
 - **定位**：未准备的子目录在 `LocalDriver::source_traits` 里只能给出 `unknown_volume_traits()`；首次 `prepare` 绑定目录后得到真实卷特性，`operation.rs` 在首个 Batch 之前交出 `DriverStep::Capability`。核心在 `browser.rs` 的 `apply_step(Capability)` 采纳新特性、换新的 capability epoch 并 `reconcile.capability_changed()`（清空当前 Pass）；同一个操作随后交来的 Batch 在 `apply_step(Batch)` 找不到 Pass，返回 `ContinuationInvalid`，`poll` 把它记为 pause 并以 Cancelled 停止操作。
 - **修复**（`browser.rs` 的 Step 处理）：提交的 Capability 若改变了 lease 的 capability epoch（且不是 Probe），立即以 Cancelled 停止该操作，并把同一用途记入 `deferred`；操作结束后 `poll` 在新 epoch 下排一个新的 Pass。这与 ADR-0238 的规则一致：旧 Pass 退役，新证据只来自采纳后的 epoch，旧证据不被重新标注。
-- **测试**：`driver::local::tests::core_first_child_observation_restarts_after_adopted_finding`（真实 Local Driver + 核心，展开 `child/` 后得到 3 行且 `CompletedTraversal`）；修复前失败、修复后通过。修复后新路径展开 1k/100k/1M 子目录为 5.8–6.2 ms（4.1 节）。
+- **测试**：`driver::local::tests::core_first_child_observation_restarts_after_adopted_finding`（真实 Local Driver + 核心，展开 `child/` 后得到 3 行且 `CompletedTraversal`）；修复前失败、修复后通过。修复后新路径展开 1k/100k/1M 子目录的中位数为 5.6–6.5 ms（4.1 节，批次 3）。评审在回退修复后复现了失败（状态为 `Partial{Cancelled, restartRequired}`），恢复后通过。
 
 ### 6.2 已修复：运行器消息先唤醒、后入队，泵退回 100 ms 兜底计时器
 
