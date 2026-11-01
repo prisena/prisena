@@ -8,8 +8,8 @@
 use super::*;
 use krb5::checked::{CheckedError, ServiceCredentialParts};
 
-const NOW: i64 = 1_700_000_000;
-const END: i64 = NOW + 3600;
+pub(crate) const NOW: i64 = 1_700_000_000;
+pub(crate) const END: i64 = NOW + 3600;
 const MICROSECONDS: u32 = 123_456;
 const PEER_SEQUENCE: u32 = 41;
 const SESSION_KEY: [u8; SESSION_KEY_BYTES] = [0x45; SESSION_KEY_BYTES];
@@ -108,7 +108,7 @@ fn parts<'a>(
     }
 }
 
-fn credential() -> CheckedServiceCredential {
+pub(crate) fn credential() -> CheckedServiceCredential {
     let client = client();
     let service = service();
     CheckedServiceCredential::import(
@@ -120,7 +120,7 @@ fn credential() -> CheckedServiceCredential {
     .unwrap()
 }
 
-fn start() -> Mechanism {
+pub(crate) fn start() -> Mechanism {
     let (mechanism, initial) = Mechanism::start_pre_authorized(
         &credential(),
         CheckedTime::new(NOW, MICROSECONDS).unwrap(),
@@ -192,7 +192,7 @@ fn sealed(sequence: u64, message: &[u8]) -> Vec<u8> {
 
 // Every later-phase case first verifies the ordinary earlier transitions and
 // the actual observation, so a malformed positive control cannot pass a case.
-fn at_phase(phase: Phase) -> Mechanism {
+pub(crate) fn at_phase(phase: Phase) -> Mechanism {
     let mut mechanism = start();
     if phase == Phase::AwaitApRep {
         return mechanism;
@@ -351,6 +351,16 @@ fn refuses_invalid_ap_replies() {
             ),
             Failure::ContextReply,
         ),
+        (
+            "long subkey",
+            ap_rep(Some((20, &[0x53; 33])), Some(PEER_SEQUENCE), MICROSECONDS),
+            Failure::ContextReply,
+        ),
+        (
+            "empty subkey",
+            ap_rep(Some((20, &[])), Some(PEER_SEQUENCE), MICROSECONDS),
+            Failure::ContextReply,
+        ),
     ];
     for (purpose, token, expected) in cases {
         let mut mechanism = start();
@@ -360,14 +370,198 @@ fn refuses_invalid_ap_replies() {
     }
 }
 
-/// ADR-0245 D-H8 requires an actual enctype20 acceptor subkey. An otherwise
-/// valid AP-REP that omits it must not advance to layer negotiation.
+// Read only this test's locally generated AP-REQ. Its fictitious session key
+// opens the authenticator so the peer can use the actual initiator subkey.
+fn take_test_der(bytes: &[u8]) -> (u8, &[u8], &[u8]) {
+    let tag = bytes[0];
+    let first = bytes[1];
+    let (header, length) = if first < 128 {
+        (2, usize::from(first))
+    } else {
+        let count = usize::from(first & 0x7f);
+        let length = bytes[2..2 + count]
+            .iter()
+            .fold(0usize, |length, byte| length * 256 + usize::from(*byte));
+        (2 + count, length)
+    };
+    (
+        tag,
+        &bytes[header..header + length],
+        &bytes[header + length..],
+    )
+}
+
+fn test_field(mut fields: &[u8], index: u8) -> &[u8] {
+    loop {
+        assert!(!fields.is_empty(), "test fixture requires a DER field");
+        let (tag, value, rest) = take_test_der(fields);
+        if tag == 0xa0 | index {
+            return value;
+        }
+        fields = rest;
+    }
+}
+
+fn initiator_context() -> (Mechanism, Vec<u8>) {
+    let (mechanism, initial) = Mechanism::start_pre_authorized(
+        &credential(),
+        CheckedTime::new(NOW, MICROSECONDS).unwrap(),
+    )
+    .unwrap();
+    let (tag, framed, rest) = take_test_der(initial.as_bytes());
+    assert_eq!(tag, 0x60);
+    assert!(rest.is_empty());
+    let (tag, _, rest) = take_test_der(framed);
+    assert_eq!(tag, 0x06);
+    assert_eq!(&rest[..2], &[1, 0]);
+    let (tag, ap_req, rest) = take_test_der(&rest[2..]);
+    assert_eq!(tag, 0x6e);
+    assert!(rest.is_empty());
+    let (_, fields, _) = take_test_der(ap_req);
+    let (_, encrypted, _) = take_test_der(test_field(fields, 4));
+    let (_, cipher, _) = take_test_der(test_field(encrypted, 2));
+    let plain = krb5::Key::new(ENCTYPE, SESSION_KEY.to_vec())
+        .unwrap()
+        .decrypt(11, cipher)
+        .unwrap();
+    let (tag, authenticator, _) = take_test_der(&plain);
+    assert_eq!(tag, 0x62);
+    let (_, fields, _) = take_test_der(authenticator);
+    let (_, key, _) = take_test_der(test_field(fields, 6));
+    assert_eq!(test_field(key, 0), int(20));
+    let (_, bytes, _) = take_test_der(test_field(key, 1));
+    assert_eq!(bytes.len(), SESSION_KEY_BYTES);
+    (mechanism, bytes.to_vec())
+}
+
+fn initiator_peer(key: &[u8], acceptor_subkey: bool) -> MessageTokens {
+    PerMessageTokens::new(
+        ContextKey::new(ENCTYPE, key).unwrap(),
+        Role::Acceptor,
+        acceptor_subkey,
+    )
+}
+
+fn establish_initiator_context(application: bool) -> (Mechanism, Vec<u8>) {
+    let (mut mechanism, key) = initiator_context();
+    assert!(
+        mechanism
+            .receive_ap_rep(&ap_rep(None, Some(PEER_SEQUENCE), MICROSECONDS), NOW)
+            .unwrap()
+            .as_bytes()
+            .is_empty()
+    );
+    if application {
+        let offer = initiator_peer(&key, false)
+            .emit_wrap_unsealed(u64::from(PEER_SEQUENCE), &[4, 1, 0, 0], 0)
+            .unwrap();
+        mechanism.receive_layer_offer(&offer, NOW).unwrap();
+        mechanism.confirm_server_success(NOW).unwrap();
+    }
+    (mechanism, key)
+}
+
+/// ADR-0225 actual protection-key policy and the D-H8 erratum: the default JDK
+/// shape omits the optional acceptor subkey. RFC 4121 then uses the initiator
+/// subkey, with no AcceptorSubkey bit, through negotiation and both directions.
 #[test]
-fn refuses_missing_acceptor_subkey() {
-    let mut mechanism = start();
-    let token = ap_rep(None, Some(PEER_SEQUENCE), MICROSECONDS);
-    let result = mechanism.receive_ap_rep(&token, NOW);
-    assert_refusal(&mut mechanism, result, Failure::ContextKeyPolicy, &token);
+fn accepts_jdk_default_context_with_initiator_subkey() {
+    let (mut mechanism, key) = establish_initiator_context(false);
+    let peer = initiator_peer(&key, false);
+    let observation = mechanism.context_observation().unwrap();
+    assert!(!observation.has_acceptor_subkey);
+    assert_eq!(observation.message_key_enctype, ENCTYPE);
+    assert_eq!(observation.expected_encryption_key_bytes, SESSION_KEY_BYTES);
+    let offer = peer
+        .emit_wrap_unsealed(u64::from(PEER_SEQUENCE), &[4, 1, 0, 0], 0)
+        .unwrap();
+    let selection = mechanism.receive_layer_offer(&offer, NOW).unwrap();
+    let selection = peer.verify_wrap_unsealed(selection.as_bytes()).unwrap();
+    assert_eq!(selection.flags, 0);
+    assert_eq!(selection.message[0], 4);
+    assert_eq!(selection.seq, observation.initial_send_sequence);
+    mechanism.confirm_server_success(NOW).unwrap();
+    assert_eq!(mechanism.phase(), Phase::AuthConf);
+    for offset in 1..=2 {
+        let record = peer
+            .emit_wrap_full(
+                u64::from(PEER_SEQUENCE) + offset,
+                MESSAGE,
+                0,
+                0,
+                Some(&[0x29; 16]),
+            )
+            .unwrap();
+        assert_eq!(
+            mechanism.open_application(&record, NOW).unwrap().as_bytes(),
+            MESSAGE
+        );
+        let outbound = mechanism.seal_application(MESSAGE, NOW).unwrap();
+        let opened = peer.unwrap(outbound.as_bytes()).unwrap();
+        assert_eq!(opened.flags, FLAG_SEALED);
+        assert_eq!(opened.message, MESSAGE);
+        assert_eq!(opened.seq, observation.initial_send_sequence + offset);
+    }
+}
+
+/// ADR-0225: a verified token cannot claim an acceptor subkey when AP-REP did
+/// not supply one, even when the token otherwise uses the correct message key.
+#[test]
+fn refuses_acceptor_subkey_flag_without_acceptor_subkey() {
+    for application in [false, true] {
+        let (mut mechanism, key) = establish_initiator_context(application);
+        let peer = initiator_peer(&key, true);
+        let (token, result, expected) = if application {
+            let token = peer
+                .emit_wrap_full(
+                    u64::from(PEER_SEQUENCE) + 1,
+                    MESSAGE,
+                    0,
+                    0,
+                    Some(&[0x29; 16]),
+                )
+                .unwrap();
+            let result = mechanism.open_application(&token, NOW).map(|_| ());
+            (token, result, Failure::ApplicationProtection)
+        } else {
+            let token = peer
+                .emit_wrap_unsealed(u64::from(PEER_SEQUENCE), &[4, 1, 0, 0], 0)
+                .unwrap();
+            let result = mechanism.receive_layer_offer(&token, NOW).map(|_| ());
+            (token, result, Failure::NegotiationProtection)
+        };
+        assert_refusal(&mut mechanism, result, expected, &token);
+    }
+}
+
+/// RFC 4121: in the initiator-subkey path the ticket session key does not
+/// protect negotiation or application records; a peer using it is refused.
+#[test]
+fn refuses_tokens_keyed_by_ticket_session_key() {
+    for application in [false, true] {
+        let (mut mechanism, _) = establish_initiator_context(application);
+        let peer = initiator_peer(&SESSION_KEY, false);
+        let (token, result, expected) = if application {
+            let token = peer
+                .emit_wrap_full(
+                    u64::from(PEER_SEQUENCE) + 1,
+                    MESSAGE,
+                    0,
+                    0,
+                    Some(&[0x29; 16]),
+                )
+                .unwrap();
+            let result = mechanism.open_application(&token, NOW).map(|_| ());
+            (token, result, Failure::ApplicationProtection)
+        } else {
+            let token = peer
+                .emit_wrap_unsealed(u64::from(PEER_SEQUENCE), &[4, 1, 0, 0], 0)
+                .unwrap();
+            let result = mechanism.receive_layer_offer(&token, NOW).map(|_| ());
+            (token, result, Failure::NegotiationProtection)
+        };
+        assert_refusal(&mut mechanism, result, expected, &token);
+    }
 }
 
 /// ADR-0225 RFC 4752: only the exact integrity-only four-octet offer that
@@ -654,6 +848,33 @@ fn refuses_exhausted_sequences_and_oversized_plaintext() {
     assert_refusal(&mut mechanism, result, Failure::ApplicationBounds, MESSAGE);
 }
 
+/// RFC 4752: a smaller peer maximum constrains outbound ciphertext independently
+/// of the local plaintext cap. A 256-byte token allows 184 plaintext bytes;
+/// the next byte must be refused and terminalize the mechanism.
+#[test]
+fn refuses_plaintext_above_the_negotiated_peer_maximum() {
+    let mut mechanism = at_phase(Phase::AwaitLayerOffer);
+    let offer = peer(Role::Acceptor, true)
+        .emit_wrap_unsealed(u64::from(PEER_SEQUENCE), &[4, 0, 1, 0], 0)
+        .unwrap();
+    mechanism.receive_layer_offer(&offer, NOW).unwrap();
+    mechanism.confirm_server_success(NOW).unwrap();
+    let limits = mechanism.negotiated_limits().unwrap();
+    assert_eq!(limits.effective_send_token_max, 256);
+    assert_eq!(limits.effective_send_plaintext_max, 184);
+    let token = mechanism.seal_application(&[0x31; 184], NOW).unwrap();
+    assert_eq!(token.as_bytes().len(), 256);
+    assert_eq!(
+        peer(Role::Acceptor, true)
+            .unwrap(token.as_bytes())
+            .unwrap()
+            .message,
+        [0x31; 184]
+    );
+    let result = mechanism.seal_application(&[0x31; 185], NOW);
+    assert_refusal(&mut mechanism, result, Failure::ApplicationBounds, MESSAGE);
+}
+
 /// ADR-0224 exact independent identities and ADR-0225 all-role enctype20:
 /// the checked constructor refuses unadmitted fields before a mechanism exists.
 #[test]
@@ -670,6 +891,8 @@ fn refuses_unadmitted_service_credential_fields() {
         ("missing realm", CheckedError::Bounds),
         ("missing client", CheckedError::Bounds),
         ("missing service", CheckedError::Bounds),
+        ("renew-till", CheckedError::Flags),
+        ("renewable", CheckedError::Flags),
     ] {
         let mut supplied = parts(&client, &service, &ticket);
         let mut other_client = client.clone();
@@ -694,6 +917,8 @@ fn refuses_unadmitted_service_credential_fields() {
                 other_client.components.clear();
                 supplied.client = &other_client;
             }
+            "renew-till" => supplied.renew_till = Some(END),
+            "renewable" => supplied.flags = 0x0080_0000,
             _ => {
                 other_service.components.clear();
                 supplied.service = &other_service;
