@@ -28,7 +28,8 @@
   "sources": [
     "localFile",
     "localDirectory",
-    "remote"
+    "remote",
+    "capturedCopy"
   ],
   "recognition": {
     "extensions": [

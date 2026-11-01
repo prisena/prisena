@@ -1811,6 +1811,13 @@ struct OutcomeStatements {
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
+    // WP12e can refresh its supplemental Document without rewriting the
+    // existing local-source crawl or its timing-dependent Query recordings.
+    #[cfg(feature = "plugin-parquet")]
+    if std::env::var("PRISENA_RECORD_CAPTURED_COPY_ONLY").as_deref() == Ok("1") {
+        captured_copy_documents::record_open();
+        return;
+    }
     #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
     {
         use datafusion::arrow::array::{Array, Float64Array, Int64Array, StringArray};
@@ -2206,6 +2213,8 @@ ORDER BY c."id";
         None,
         |_| {},
     );
+    #[cfg(feature = "plugin-parquet")]
+    captured_copy_documents::record_open();
 }
 
 /// The modification time every recorded copy carries: 2026-08-08T03:35:04.240Z.
@@ -3554,4 +3563,409 @@ fn mint_test_local_reply(
             .map_or_else(|| AdapterFailure::new("fixtureWrite", "result"), failure)
     })?;
     writer.mint(context).map_err(|e| failure(e.error()))
+}
+
+/// WP12e tests the production descriptor/Session/Query paths. Open Copy's
+/// Workbench entry is WP12f; these tests submit the private grant directly on
+/// the existing Host connection, without manufacturing an adapter context.
+#[cfg(feature = "plugin-parquet")]
+mod captured_copy_documents {
+    use super::*;
+    use prisena_format_plugin_contract::captured_copy::{
+        CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyModifiedTime, CapturedCopyProtocol,
+        CapturedCopyProvenance, CapturedCopyTimePrecision,
+    };
+    use prisena_format_plugin_contract::grpc_wire::{
+        LocalSourceAuthority, LocalSourceForm, OwnerKind, OwnerReference, SourceAuthority,
+        source_authority,
+    };
+    use prisena_format_plugin_host::HostJobRequest;
+    use prisena_model::document::{DocumentPageResultV1, OpenDocumentResultV1};
+    use sha2::{Digest, Sha256};
+    use std::fs::File;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+
+    struct Reply {
+        payload: Vec<u8>,
+        session: Option<String>,
+        envelope: Option<prisena_format_plugin_contract::QueryRunEnvelopeV1>,
+        evidence: Vec<u8>,
+    }
+
+    fn invoke(
+        hosted: &HostedPlugin,
+        session: Option<&str>,
+        source: &str,
+        operation: &str,
+        payload: &[u8],
+        grant: Option<(SourceAuthority, File)>,
+    ) -> Reply {
+        let prepared = hosted
+            .connection
+            .prepare_job(HostJobRequest {
+                operation_key: operation.into(),
+                owner: OwnerReference {
+                    kind: if session.is_some() {
+                        OwnerKind::Session
+                    } else {
+                        OwnerKind::Open
+                    } as i32,
+                    window_id: Some("window-e2e".into()),
+                    owner_id: Some(session.unwrap_or(source).into()),
+                },
+                session_id: session.map(Into::into),
+                private_request: payload.to_vec(),
+                source_reference: session.map(|_| source.into()),
+                connection_revision: None,
+                source_authority: grant.as_ref().map(|(wire, _)| wire.clone()),
+                output_authority: None,
+            })
+            .unwrap();
+        let prepared = if let Some((_, file)) = grant {
+            prepared.with_source_descriptor(file).unwrap()
+        } else {
+            prepared
+        };
+        let mut job = hosted.connection.submit_on_channel(&prepared).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let terminal = loop {
+            let snapshot = job.current().unwrap().unwrap();
+            if matches!(
+                state(&snapshot),
+                JobState::Succeeded | JobState::Failed | JobState::Canceled
+            ) {
+                break snapshot;
+            }
+            assert!(
+                snapshot.credential_request.is_none(),
+                "a copy must never ask for credentials"
+            );
+            assert!(Instant::now() < deadline, "copy fixture Job did not settle");
+            job.wait_changed(Duration::from_millis(100)).unwrap();
+        };
+        assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
+        assert!(terminal.credential_request.is_none());
+        let reference = terminal.result.unwrap();
+        let result = hosted.connection.fetch_result(reference.clone()).unwrap();
+        let mut evidence = Vec::new();
+        if let Some(segment) = &reference.evidence_segment {
+            for ordinal in 0..segment.chunks {
+                evidence.extend(
+                    hosted
+                        .connection
+                        .fetch_evidence_chunk(reference.clone(), ordinal)
+                        .unwrap(),
+                );
+            }
+        }
+        job.acknowledge_result(reference.clone()).unwrap();
+        Reply {
+            payload: result.private_result,
+            session: reference
+                .published_session
+                .and_then(|session| session.session_id),
+            envelope: result.query_run,
+            evidence,
+        }
+    }
+
+    fn copy_grant(
+        protocol: CapturedCopyProtocol,
+        source: &str,
+    ) -> (SourceAuthority, File, CapturedCopyProvenance) {
+        let bytes = std::fs::read(demo_fixture()).unwrap();
+        let directory =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/wp12e-checks/copies");
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join(format!(
+            "prisena-wp12e-private-copy-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut writable = File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap();
+        let file = File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        use std::io::Write;
+        writable.write_all(&bytes).unwrap();
+        writable
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_millis(RECORDED_MODIFIED_MILLIS))
+            .unwrap();
+        drop(writable);
+        let endpoint = match protocol {
+            CapturedCopyProtocol::Sftp => "sftp://example.invalid:22",
+            CapturedCopyProtocol::Ftps => "ftps://example.invalid:21",
+        };
+        let provenance = CapturedCopyProvenance {
+            protocol,
+            endpoint_display: endpoint.into(),
+            path_display: format!("{endpoint}/data/prisena-demo.parquet"),
+            size: bytes.len() as u64,
+            content_sha256: Sha256::digest(&bytes).into(),
+            server_modified: CapturedCopyModifiedTime {
+                unix_seconds: 1_793_404_800,
+                nanoseconds: 0,
+                precision: CapturedCopyTimePrecision::Seconds,
+            },
+            capture_started_unix_millis: 1_793_404_800_000,
+            capture_completed_unix_millis: 1_793_404_800_250,
+            checks: match protocol {
+                CapturedCopyProtocol::Sftp => vec![
+                    CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+                    CapturedCopyCheck::OpenHandleAgreed,
+                    CapturedCopyCheck::EndOfFileAtSize,
+                ],
+                CapturedCopyProtocol::Ftps => vec![
+                    CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+                    CapturedCopyCheck::AuthenticatedStreamEnd,
+                    CapturedCopyCheck::UniqueFactUnchanged,
+                ],
+            },
+            length_basis: CapturedCopyLengthBasis::Exact,
+        };
+        let wire = SourceAuthority {
+            source_reference: Some(source.into()),
+            scope: Some(source_authority::Scope::CapturedCopy(Box::new(
+                provenance.to_wire().unwrap(),
+            ))),
+        };
+        (wire, file, provenance)
+    }
+
+    fn open_copy(
+        hosted: &HostedPlugin,
+        protocol: CapturedCopyProtocol,
+    ) -> (String, String, Reply, CapturedCopyProvenance) {
+        let source = format!("source-copy-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let (wire, file, provenance) = copy_grant(protocol, &source);
+        let reply = invoke(
+            hosted,
+            None,
+            &source,
+            "parquet.open.v1",
+            b"{}",
+            Some((wire, file)),
+        );
+        (reply.session.clone().unwrap(), source, reply, provenance)
+    }
+
+    pub(super) fn record_open() {
+        let hosted = HostedPlugin::start("parquet");
+        let (_, _, reply, _) = open_copy(&hosted, CapturedCopyProtocol::Sftp);
+        let document: OpenDocumentResultV1 = serde_json::from_slice(&reply.payload).unwrap();
+        document.validate().unwrap();
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-data/mock/documents/parquet");
+        std::fs::create_dir_all(&directory).unwrap();
+        // Supplemental real Worker Open reply for the copy presentation. The
+        // ordinary Browser Mock's local crawl and index remain independently
+        // usable; WP12g can select this Document for its copy-label smoke.
+        std::fs::write(directory.join("captured-copy-open.json"), reply.payload).unwrap();
+    }
+
+    #[test]
+    fn captured_copy_matches_local_oracle_and_keeps_copy_evidence() {
+        for protocol in [CapturedCopyProtocol::Sftp, CapturedCopyProtocol::Ftps] {
+            let hosted = HostedPlugin::start("parquet");
+            let (copy_session, copy_source, copied, provenance) = open_copy(&hosted, protocol);
+            let path = demo_fixture().canonicalize().unwrap();
+            let local_source = "source-copy-oracle";
+            let local = invoke(
+                &hosted,
+                None,
+                local_source,
+                "parquet.open.v1",
+                b"{}",
+                Some((
+                    SourceAuthority {
+                        source_reference: Some(local_source.into()),
+                        scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
+                            form: LocalSourceForm::StandaloneFile as i32,
+                            canonical_path: path.as_os_str().as_bytes().to_vec(),
+                            canonical_metadata_path: Vec::new(),
+                            descriptor_ticket: None,
+                            sandbox_extension: None,
+                        })),
+                    },
+                    File::open(&path).unwrap(),
+                )),
+            );
+            let local_session = local.session.unwrap();
+            let copied_doc: OpenDocumentResultV1 = serde_json::from_slice(&copied.payload).unwrap();
+            let local_doc: OpenDocumentResultV1 = serde_json::from_slice(&local.payload).unwrap();
+            copied_doc.validate().unwrap();
+            assert_eq!(copied_doc.overview.source_path, provenance.path_display);
+            assert_eq!(
+                copied_doc.overview.source_revision,
+                provenance.content_revision()
+            );
+            assert_eq!(copied_doc.overview.file_size, local_doc.overview.file_size);
+            assert_eq!(
+                copied_doc.overview.query_columns,
+                local_doc.overview.query_columns
+            );
+            // Structural metric strip and Quick Look request are byte-identical.
+            assert_eq!(
+                &copied_doc.document.pages[0].blocks[..2],
+                &local_doc.document.pages[0].blocks[..2]
+            );
+            for (operation, request) in [
+                ("parquet.schema.v1", b"{}".as_slice()),
+                ("parquet.row-groups.v1", b"{}".as_slice()),
+                ("parquet.column-chunks.v1", br#"{"rowGroup":0}"#.as_slice()),
+                (
+                    "parquet.pages.v1",
+                    br#"{"rowGroup":0,"column":0}"#.as_slice(),
+                ),
+            ] {
+                let mut copy: DocumentPageResultV1 = serde_json::from_slice(
+                    &hosted
+                        .connection
+                        .project_retained(operation, copy_session.clone(), request.to_vec())
+                        .unwrap(),
+                )
+                .unwrap();
+                let local: DocumentPageResultV1 = serde_json::from_slice(
+                    &hosted
+                        .connection
+                        .project_retained(operation, local_session.clone(), request.to_vec())
+                        .unwrap(),
+                )
+                .unwrap();
+                copy.validate().unwrap();
+                assert!(!copy.page.tags.is_empty());
+                copy.page.tags.truncate(local.page.tags.len());
+                copy.page.blocks.truncate(local.page.blocks.len());
+                assert_eq!(copy, local);
+            }
+            let mut inspected = String::from_utf8(copied.payload).unwrap();
+            for (operation, payload) in [
+                (
+                    "parquet.preview.v1",
+                    br#"{"request":{"scope":{"kind":"file"}},"offset":0,"limit":10}"#.as_slice(),
+                ),
+                (
+                    "parquet.page-introspect.v1",
+                    br#"{"rowGroup":0,"column":0,"page":0}"#.as_slice(),
+                ),
+                (
+                    "parquet.page-bytes.v1",
+                    br#"{"request":{"rowGroup":0,"column":0,"page":0,"view":"stored"},"window":0}"#
+                        .as_slice(),
+                ),
+            ] {
+                let copy = invoke(
+                    &hosted,
+                    Some(&copy_session),
+                    &copy_source,
+                    operation,
+                    payload,
+                    None,
+                );
+                let local = invoke(
+                    &hosted,
+                    Some(&local_session),
+                    local_source,
+                    operation,
+                    payload,
+                    None,
+                );
+                match operation {
+                    "parquet.preview.v1" => {
+                        let (copy_head, _, copy_rows) = decode_frame(&copy.payload);
+                        let (_, _, local_rows) = decode_frame(&local.payload);
+                        assert_eq!(copy_rows, local_rows);
+                        let labels = copy_head.to_string();
+                        assert!(labels.contains("Copy ·"));
+                        assert!(labels.contains(&provenance.content_revision()));
+                        assert!(labels.contains("Same-size rewrites"));
+                        inspected.push_str(&labels);
+                    }
+                    "parquet.page-introspect.v1" => {
+                        let mut copy_page: DocumentPageResultV1 =
+                            serde_json::from_slice(&copy.payload).unwrap();
+                        let local_page: DocumentPageResultV1 =
+                            serde_json::from_slice(&local.payload).unwrap();
+                        copy_page.validate().unwrap();
+                        inspected.push_str(std::str::from_utf8(&copy.payload).unwrap());
+                        assert!(
+                            copy_page
+                                .page
+                                .tags
+                                .iter()
+                                .any(|tag| serde_json::to_string(tag).unwrap().contains("Copy ·"))
+                        );
+                        copy_page.page.tags.truncate(local_page.page.tags.len());
+                        copy_page.page.blocks.truncate(local_page.page.blocks.len());
+                        assert_eq!(copy_page, local_page);
+                    }
+                    _ => assert_eq!(copy.payload, local.payload),
+                }
+            }
+            #[cfg(feature = "query")]
+            {
+                let statement = br#"{"sql":"SELECT trip_id, vendor_id FROM data ORDER BY trip_id LIMIT 10","captureProfile":{"runtimeMetrics":"collect"}}"#;
+                let copy = invoke(
+                    &hosted,
+                    Some(&copy_session),
+                    &copy_source,
+                    "parquet.query.v1",
+                    statement,
+                    None,
+                );
+                let local = invoke(
+                    &hosted,
+                    Some(&local_session),
+                    local_source,
+                    "parquet.query.v1",
+                    statement,
+                    None,
+                );
+                let (head, _, rows) = decode_frame(&copy.payload);
+                assert_eq!(rows, decode_frame(&local.payload).2);
+                assert_eq!(head["targetRevision"], provenance.content_revision());
+                let envelope = copy.envelope.unwrap();
+                assert_eq!(
+                    envelope.target.revision,
+                    prisena_plugin_sdk::plugin_support::query_revision(
+                        &provenance.content_revision()
+                    )
+                );
+                assert!(
+                    envelope
+                        .target
+                        .private_binding_schema
+                        .profile_id
+                        .contains("captured-copy")
+                );
+                inspected.push_str(&serde_json::to_string(&envelope).unwrap());
+                let evidence = String::from_utf8(copy.evidence).unwrap();
+                assert!(evidence.contains(&provenance.content_revision()));
+                assert!(evidence.contains("prisena-captured-copy-"));
+                inspected.push_str(&evidence);
+            }
+            for private in [
+                path.to_str().unwrap(),
+                "prisena-wp12e-private-copy",
+                "descriptorTicket",
+                "descriptor_ticket",
+                "username",
+                "password",
+                "pinValue",
+            ] {
+                assert!(
+                    !inspected.contains(private),
+                    "private fixture metadata escaped"
+                );
+            }
+        }
+    }
 }

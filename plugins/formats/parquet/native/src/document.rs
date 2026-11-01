@@ -54,6 +54,9 @@
 //! Chunk in every Row Group, or a group's Members.
 
 use datafusion::arrow::datatypes::SchemaRef;
+use prisena_format_worker_runtime::{
+    CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyProvenance,
+};
 use prisena_model::document::{
     BYTE_WINDOW_BYTES, Block, BlockProvenance, BlockTone, BlockTool, Breadcrumb, ByteFact,
     ByteField, ByteSegment, ByteTone, ByteView, ColumnTone, DetailPart, DocumentOverviewV1,
@@ -72,6 +75,10 @@ use prisena_parquet::{
     RowRangeSource, SchemaField, SortingKey,
 };
 use prisena_plugin_parquet_wire::quick_look::{QuickLookSeedV1, QuickLookSubject};
+
+use crate::source::{
+    COPY_EVIDENCE_LIMITATION, COPY_UNDETECTABLE_CHANGES, copy_access_label, copy_precision_label,
+};
 use prisena_plugin_sdk::adapter::MetadataTable;
 use prisena_plugin_sdk::document_support::{
     BoundedJsonRows, bounded_utf8 as bounded, query_columns, query_tables,
@@ -1041,6 +1048,7 @@ pub(crate) fn open_document(
     overview: &ParquetOverview,
     arrow_schema: &SchemaRef,
     account: &OpenAccount,
+    copy: Option<&CapturedCopyProvenance>,
 ) -> InspectionDocumentV1 {
     let outline = vec![OutlineNode {
         id: "file".into(),
@@ -1079,7 +1087,7 @@ pub(crate) fn open_document(
         ],
         ..OutlineNode::default()
     }];
-    InspectionDocumentV1::new(
+    let mut document = InspectionDocumentV1::new(
         label_of(&overview.source_name),
         outline,
         vec![
@@ -1109,7 +1117,110 @@ pub(crate) fn open_document(
                 actions: Vec::new(),
             },
         ],
-    )
+    );
+    if let Some(copy) = copy {
+        for page in &mut document.pages {
+            label_copy_page(page, copy);
+        }
+        // Replace the local source account rather than showing a descriptor's
+        // stamp as evidence about the server file.
+        if let Some(source) = document.pages[0].blocks.iter_mut().find(|block| {
+            matches!(block, Block::KeyValues { title: Some(title), .. } if title == "Source")
+        }) {
+            *source = copy_source_facts(overview, copy);
+        }
+    }
+    document
+}
+
+fn copy_source_facts(overview: &ParquetOverview, copy: &CapturedCopyProvenance) -> Block {
+    let mut rows = vec![
+        key("Access", text(copy_access_label(copy))).lead(),
+        key("Provenance", text("Captured copy (observational)")),
+        key("Copied from", Value::path(text_of(&copy.path_display))),
+        key("Copy size", Value::bytes(copy.size)),
+        key("Copy Revision", Value::revision(copy.content_revision())),
+        key("Content SHA-256", Value::code(copy.content_sha256_hex())),
+        key(
+            "Capture started",
+            Value::timestamp(copy_time(copy.capture_started_unix_millis)),
+        )
+        .with_detail("Host wall clock; display only"),
+        key(
+            "Capture completed",
+            Value::timestamp(copy_time(copy.capture_completed_unix_millis)),
+        )
+        .with_detail("Host wall clock; display only"),
+        // The common Timestamp renderer uses Date (millisecond precision).
+        // Keep the server's exact RFC 3339 text so a nanosecond fact is not
+        // silently rounded while its precision label still says Nanoseconds.
+        key("Server modified", Value::code(overview.modified_at.clone())),
+        key("Modification precision", text(copy_precision_label(copy))),
+        key(
+            "Revision binding",
+            text("Copy content SHA-256 and local descriptor witness"),
+        ),
+        key(
+            "Length basis",
+            text(match copy.length_basis {
+                CapturedCopyLengthBasis::Exact => "Exact server length",
+                CapturedCopyLengthBasis::StreamEnd => "Authenticated stream end",
+            }),
+        ),
+    ];
+    rows.extend(copy.checks.iter().map(|check| key("Passed check", text(match check {
+        CapturedCopyCheck::SizeAndModifiedTimeUnchanged => "Regular file; size and modification time agreed before and after transfer",
+        CapturedCopyCheck::OpenHandleAgreed => "LSTAT and open-handle FSTAT agreed at open, periodic checks and completion; CLOSE OK",
+        CapturedCopyCheck::EndOfFileAtSize => "Exact received length; READ at the stated size returned EOF",
+        CapturedCopyCheck::AuthenticatedStreamEnd => "TYPE I; pinned TLS data channel; close_notify, EOF, then 226/250; SIZE checked when offered",
+        CapturedCopyCheck::UniqueFactUnchanged => "MLST unique agreed before and after on this control connection",
+    }))));
+    properties("Source", icon::DATA_FILE, rows).with_provenance(BlockProvenance::ObservedRead)
+}
+
+fn copy_time(millis: u64) -> String {
+    // Worker admission already bounded these values. Keep the fallback free
+    // of any supplied value if a caller violates that invariant.
+    i64::try_from(millis)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        .unwrap_or_else(|| "Unavailable".into())
+}
+
+/// Every retained or completed page keeps the Session's copy identity. The
+/// Bytes route is this same Page, so byte windows need no new wire fields.
+pub(crate) fn label_copy_page(page: &mut Page, copy: &CapturedCopyProvenance) {
+    page.tags.push(text(copy_access_label(copy)));
+    // Deferred pages carry no blocks. Their loaded projection gets the same
+    // source account through ParquetSession::encode_page.
+    if page.load.is_some() {
+        return;
+    }
+    if page.id != OVERVIEW {
+        page.blocks.push(
+            properties(
+                "Copy source",
+                icon::DATA_FILE,
+                vec![
+                    key("Access", text(copy_access_label(copy))),
+                    key("Copy Revision", Value::revision(copy.content_revision())),
+                    key("Provenance", text("Captured copy (observational)")),
+                    key("Modification precision", text(copy_precision_label(copy))),
+                ],
+            )
+            .with_provenance(BlockProvenance::ObservedRead),
+        );
+    }
+    if let Some(warnings) = scoped_warnings(
+        &[
+            COPY_EVIDENCE_LIMITATION.into(),
+            COPY_UNDETECTABLE_CHANGES.into(),
+        ],
+        Some("Captured copy (observational)"),
+    ) {
+        page.blocks.push(warnings.with_tool(BlockTool::Properties));
+    }
 }
 
 /// The file's four headline readings, the metric strip the Overview opens
@@ -4003,10 +4114,109 @@ mod tests {
     }
 
     #[test]
+    fn captured_copy_source_facts_state_the_two_evidence_layers_without_local_identity() {
+        use crate::source::{apply_copy_provenance, copy_fixture};
+        use prisena_format_worker_runtime::{
+            CapturedCopyLengthBasis, CapturedCopyProtocol, CapturedCopyTimePrecision,
+        };
+        for (protocol, precision, basis) in [
+            (
+                CapturedCopyProtocol::Sftp,
+                CapturedCopyTimePrecision::Seconds,
+                CapturedCopyLengthBasis::Exact,
+            ),
+            (
+                CapturedCopyProtocol::Ftps,
+                CapturedCopyTimePrecision::Milliseconds,
+                CapturedCopyLengthBasis::Exact,
+            ),
+            (
+                CapturedCopyProtocol::Ftps,
+                CapturedCopyTimePrecision::Nanoseconds,
+                CapturedCopyLengthBasis::StreamEnd,
+            ),
+        ] {
+            let (subject, mut overview) = demo();
+            let local_path = overview.source_path.clone();
+            let local_revision = overview.source_revision.clone();
+            let mut copy = copy_fixture(overview.file_size, protocol, precision);
+            copy.length_basis = basis;
+            copy.validate().unwrap();
+            apply_copy_provenance(&mut overview, &copy).unwrap();
+            assert_eq!(overview.source_path, copy.path_display);
+            assert_eq!(overview.source_revision, copy.content_revision());
+            assert!(overview.modified_at.ends_with(match precision {
+                CapturedCopyTimePrecision::Seconds => "00Z",
+                CapturedCopyTimePrecision::Milliseconds => ".123Z",
+                CapturedCopyTimePrecision::Nanoseconds => ".123456789Z",
+            }));
+            let schema = parquet_arrow_schema(&subject).unwrap();
+            let doc = open_document(&overview, &schema, &account(&subject), Some(&copy));
+            doc.validate().unwrap();
+            let value = serde_json::to_value(&doc).unwrap();
+            let text = value.to_string();
+            for required in [
+                copy_access_label(&copy),
+                copy_precision_label(&copy),
+                "Copied from",
+                "Content SHA-256",
+                "Capture started",
+                "Capture completed",
+                "Server modified",
+                "Length basis",
+                "Passed check",
+                "Captured copy (observational)",
+                COPY_EVIDENCE_LIMITATION,
+                COPY_UNDETECTABLE_CHANGES,
+            ] {
+                assert!(text.contains(required), "missing {required}");
+            }
+            for private in [
+                local_path.as_str(),
+                local_revision.as_str(),
+                "descriptor_ticket",
+                "canonicalPath",
+                "username",
+                "password",
+                "pinValue",
+            ] {
+                assert!(
+                    !text.contains(private),
+                    "private source fact escaped: {private}"
+                );
+            }
+            for page in &doc.pages {
+                assert_eq!(page.tags, vec![Value::text(copy_access_label(&copy))]);
+            }
+            // The Bytes route and a completed Page keep exactly this same
+            // label; neither the raw byte window nor the Page names a path.
+            let chunk = get_column_chunks(&subject, 0, 0, 1)
+                .unwrap()
+                .items
+                .remove(0);
+            let physical = get_parquet_pages(&subject, 0, 0, 0, 1)
+                .unwrap()
+                .items
+                .remove(0);
+            let detail = inspect_parquet_page_detail(&subject, 0, 0, 0).unwrap();
+            for detail in [None, Some(&detail)] {
+                let mut page = physical_page_page(&chunk, &physical, detail);
+                label_copy_page(&mut page, &copy);
+                let page = whole(page);
+                let text = serde_json::to_string(&page).unwrap();
+                assert!(text.contains(copy_access_label(&copy)));
+                assert!(text.contains(&copy.content_revision()));
+                assert!(!text.contains(&copy.path_display));
+                assert!(!text.contains(&local_path));
+            }
+        }
+    }
+
+    #[test]
     fn the_open_document_lists_the_landing_schema_and_row_groups_pages() {
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
-        let document = open_document(&overview, &schema, &account(&subject));
+        let document = open_document(&overview, &schema, &account(&subject), None);
         document.validate().unwrap();
         let ids = document
             .pages
@@ -4141,7 +4351,7 @@ mod tests {
     fn every_metric_has_a_caption_including_absent_and_zero_readings() {
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
-        let document = open_document(&overview, &schema, &account(&subject));
+        let document = open_document(&overview, &schema, &account(&subject), None);
         let groups = get_row_groups(&subject, 0, 100).unwrap();
         let chunks = get_column_chunks(&subject, 0, 0, 100).unwrap();
         let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
@@ -5811,7 +6021,7 @@ mod tests {
         use prisena_plugin_sdk::document_support::drawn::Glyphs;
         let (subject, overview) = demo();
         let schema = parquet_arrow_schema(&subject).unwrap();
-        let document = open_document(&overview, &schema, &account(&subject));
+        let document = open_document(&overview, &schema, &account(&subject), None);
         let mut glyphs = Glyphs::default();
         glyphs.outline(&document.outline);
         document.pages.iter().for_each(|page| glyphs.page(page));

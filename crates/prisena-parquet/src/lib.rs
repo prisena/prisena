@@ -4753,3 +4753,182 @@ mod tests {
         assert!(refused.contains("at most 8388608 bytes"), "{refused}");
     }
 }
+
+#[cfg(test)]
+mod captured_copy_open_measurements {
+    use super::*;
+    use std::os::unix::fs::FileExt;
+
+    /// A local file at the remote Open seam. Counts every delivered byte,
+    /// including repeated/overlapping footer, index and 1 MiB read-ahead reads.
+    struct CountedFile {
+        file: File,
+        length: u64,
+        bytes: AtomicU64,
+        requests: AtomicU64,
+        cap: Option<u64>,
+    }
+
+    impl CountedFile {
+        fn open(path: &Path, cap: Option<u64>) -> Self {
+            let file = File::open(path).expect("generate the M1 fixtures first");
+            Self {
+                length: file.metadata().unwrap().len(),
+                file,
+                bytes: AtomicU64::new(0),
+                requests: AtomicU64::new(0),
+                cap,
+            }
+        }
+    }
+
+    impl ParquetRandomAccess for CountedFile {
+        fn len(&self) -> u64 {
+            self.length
+        }
+
+        fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+            Box::pin(async move {
+                let length = range
+                    .end
+                    .checked_sub(range.start)
+                    .filter(|_| range.end <= self.length)
+                    .ok_or_else(|| "measurement range outside fixture".to_owned())?;
+                if self
+                    .cap
+                    .is_some_and(|cap| self.bytes.load(Ordering::Acquire) + length > cap)
+                {
+                    return Err("measurement source-byte cap".into());
+                }
+                let mut bytes = vec![0; usize::try_from(length).unwrap()];
+                self.file
+                    .read_exact_at(&mut bytes, range.start)
+                    .map_err(|_| "measurement file read failed".to_owned())?;
+                self.requests.fetch_add(1, Ordering::AcqRel);
+                self.bytes.fetch_add(length, Ordering::AcqRel);
+                Ok(bytes.into())
+            })
+        }
+    }
+
+    fn capture(reader: &CountedFile) -> CommandResult<(ParquetSubject, ParquetOverview)> {
+        futures::executor::block_on(inspect_parquet_file_from_random_access(
+            reader,
+            RemoteParquetOverviewProvenance {
+                source_name: "measurement.parquet".into(),
+                source_path: "s3://example.invalid/measurement.parquet".into(),
+                source_revision: "remote-revision.measurement".into(),
+                modified_at: "2026-10-31T00:00:00Z".into(),
+            },
+            0,
+            &ParquetOpenBudget::default(),
+        ))
+    }
+
+    fn plain_pages(path: &Path, page_bytes: usize, blocks: i64) {
+        use datafusion::arrow::{
+            array::Int64Array,
+            datatypes::{DataType, Field, Schema},
+            record_batch::RecordBatch,
+        };
+        use datafusion::parquet::{
+            arrow::ArrowWriter,
+            basic::{Compression, Encoding},
+            file::properties::WriterProperties,
+        };
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "value",
+            DataType::Int64,
+            false,
+        )]));
+        let properties = WriterProperties::builder()
+            .set_compression(Compression::UNCOMPRESSED)
+            .set_dictionary_enabled(false)
+            .set_encoding(Encoding::PLAIN)
+            .set_data_page_size_limit(page_bytes)
+            .set_data_page_row_count_limit(usize::MAX)
+            .set_max_row_group_row_count(Some(4 * 1024 * 1024))
+            .build();
+        let mut writer = ArrowWriter::try_new(
+            File::create(path).unwrap(),
+            schema.clone(),
+            Some(properties),
+        )
+        .unwrap();
+        for block in 0..blocks {
+            let batch = RecordBatch::try_new(
+                schema.clone(),
+                vec![Arc::new(Int64Array::from_iter_values(
+                    (0..65_536_i64).map(|row| block * 65_536 + row),
+                ))],
+            )
+            .unwrap();
+            writer.write(&batch).unwrap();
+        }
+        writer.close().unwrap();
+    }
+
+    /// B-R29 / M1. Test fixture sizes are measurements, not new application
+    /// limits. Generate the two TPC-H files using the plugin's ignored
+    /// `generate_captured_copy_measurement_fixtures` test, then run this test
+    /// with --ignored --nocapture. No server, container or network is used.
+    #[test]
+    #[ignore = "M1 source-byte measurement; requires generated TPC-H SF0.1/SF1 fixtures"]
+    fn measure_remote_open_source_bytes() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let fixtures = root.join("target/wp12e-checks/fixtures");
+        std::fs::create_dir_all(&fixtures).unwrap();
+        let large = fixtures.join("8mib-pages.parquet");
+        plain_pages(&large, 8 * 1024 * 1024, 64);
+        // A 513 MiB plain payload crosses the existing source-byte budget.
+        // This fixture size is a probe, not a new application limit (D8).
+        let boundary = fixtures.join("512mib-boundary.parquet");
+        plain_pages(&boundary, 1024 * 1024, 1026);
+        let cap = prisena_model::RemoteReadBudgetPolicy::default()
+            .operations
+            .parquet_open
+            .source_bytes;
+        // ADR-0242's existing parquetOpen bound; this test introduces no cap.
+        assert_eq!(cap, 512 * 1024 * 1024);
+        println!(
+            "| Fixture | File bytes | Pages | Source bytes | Source/file | Requests | File ≤512 MiB | Capped outcome |"
+        );
+        println!("| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |");
+        for (label, path) in [
+            ("demo", root.join("test-data/prisena-demo.parquet")),
+            (
+                "TPC-H lineitem SF0.1 default",
+                fixtures.join("sf0.1/parquet/lineitem.parquet"),
+            ),
+            (
+                "TPC-H lineitem SF1 default",
+                fixtures.join("sf1/parquet/lineitem.parquet"),
+            ),
+            ("8 MiB pages (uncompressed)", large),
+            ("513 MiB payload / 1 MiB pages", boundary),
+        ] {
+            let reader = CountedFile::open(&path, None);
+            let (subject, _) =
+                capture(&reader).expect("uncapped remote Open should capture the fixture");
+            let bytes = reader.bytes.load(Ordering::Acquire);
+            assert_eq!(subject.metadata_source_read_bytes(), bytes);
+            let capped = CountedFile::open(&path, Some(cap));
+            let outcome = capture(&capped);
+            assert!(capped.bytes.load(Ordering::Acquire) <= cap);
+            assert_eq!(outcome.is_ok(), bytes <= cap);
+            println!(
+                "| {label} | {} | {} | {bytes} | {:.4} | {} | {} | {} |",
+                reader.length,
+                subject.structure_counts().pages,
+                bytes as f64 / reader.length as f64,
+                reader.requests.load(Ordering::Acquire),
+                if reader.length <= cap { "yes" } else { "no" },
+                if outcome.is_ok() {
+                    "complete"
+                } else {
+                    "source-byte cap"
+                }
+            );
+        }
+    }
+}

@@ -1,6 +1,6 @@
-//! The `parquet` plugin's native adapter: one Parquet file, local or in an S3
-//! Mount, presented through the Inspection Document, bound as the Query table
-//! `data`, and, with Generate, TPC-H tables written as Parquet.
+//! The `parquet` plugin's native adapter: one Parquet file, local, in an S3
+//! Mount or a Host-captured copy, presented through the Inspection Document,
+//! bound as the Query table `data`, and, with Generate, TPC-H tables written as Parquet.
 //!
 //! `ParquetAdapter` implements the `ParquetFunctions` trait the generator
 //! renders from `plugins/formats/parquet/plugin.json` into
@@ -18,7 +18,8 @@ use prisena_format_plugin_contract::InspectionTargetShapeV1;
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_worker_runtime::{
     AdapterCredential, AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority,
-    JobExecutionContext, RetainedProjectionRequest,
+    CapturedCopyCheck, CapturedCopyProtocol, CapturedCopyProvenance, JobExecutionContext,
+    RetainedProjectionRequest,
 };
 #[cfg(feature = "generate")]
 use prisena_format_worker_runtime::{
@@ -27,7 +28,7 @@ use prisena_format_worker_runtime::{
 };
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationSpec, generate_parquet};
-use prisena_model::document::byte_window_count;
+use prisena_model::document::{Page, byte_window_count};
 use prisena_model::{OpenBudgetPolicy, RemoteReadBudgetPolicy};
 use prisena_parquet::metadata_tables::METADATA_TABLES;
 use prisena_parquet::quick_look::quick_look_account;
@@ -57,13 +58,14 @@ use serde::{Deserialize, Serialize};
 use crate::declaration::ParquetFunctions;
 use crate::document::{
     LeafChunkWindow, OpenAccount, PageCount, WINDOW_ROWS, column_chunk_outline, column_chunk_page,
-    document_overview, open_document, page_outline, physical_page_page, preview_scope,
-    row_group_outline, row_group_page, row_groups_page, schema_field_page, schema_outline,
-    schema_page,
+    document_overview, label_copy_page, open_document, page_outline, physical_page_page,
+    preview_scope, row_group_outline, row_group_page, row_groups_page, schema_field_page,
+    schema_outline, schema_page,
 };
 use crate::source::{
-    JobReadBudget, ReadPurpose, RemoteObjectBinding, RemoteRevision, WorkerParquetReader,
-    guarded_table_provider, local_open_file,
+    COPY_EVIDENCE_LIMITATION, COPY_UNDETECTABLE_CHANGES, JobReadBudget, ReadPurpose,
+    RemoteObjectBinding, RemoteRevision, WorkerParquetReader, apply_copy_provenance,
+    copy_access_label, guarded_table_provider, local_open_file,
 };
 #[cfg(feature = "generate")]
 use crate::support::{PARQUET_FILE, WorkerGenerationObserver, generation_failure};
@@ -122,11 +124,26 @@ impl ParquetSession {
     fn window(&self, requested: usize) -> usize {
         requested.clamp(1, self.projection_limit)
     }
+
+    fn copy_provenance(&self) -> Option<&CapturedCopyProvenance> {
+        match &self.source {
+            SessionSource::CapturedCopy(copy) => Some(copy),
+            _ => None,
+        }
+    }
+
+    fn encode_page(&self, mut page: Page) -> Result<Vec<u8>, AdapterFailure> {
+        if let Some(copy) = self.copy_provenance() {
+            label_copy_page(&mut page, copy);
+        }
+        encode_document_page(page)
+    }
 }
 
 #[derive(Clone)]
 enum SessionSource {
     Local,
+    CapturedCopy(Box<CapturedCopyProvenance>),
     Remote {
         table_member: Option<String>,
         relative_key: String,
@@ -199,11 +216,19 @@ impl ParquetFunctions for ParquetAdapter {
             ReadPurpose::Query,
         )?;
         Ok(QueryTable {
-            provider: guarded_table_provider(session.subject.clone(), Arc::clone(&reader))?,
+            provider: guarded_table_provider(
+                session.subject.clone(),
+                Arc::clone(&reader),
+                session.copy_provenance().map(|copy| copy.protocol),
+            )?,
             metadata: metadata_tables(&session.subject),
             source_revision: session.overview.source_revision.clone(),
             revision_id: session.query_revision.clone(),
-            binding_profile_id: "target.parquet.session.v1",
+            binding_profile_id: match session.copy_provenance().map(|copy| copy.protocol) {
+                Some(CapturedCopyProtocol::Sftp) => "target.parquet.captured-copy.sftp.session.v1",
+                Some(CapturedCopyProtocol::Ftps) => "target.parquet.captured-copy.ftps.session.v1",
+                None => "target.parquet.session.v1",
+            },
             guard: reader,
         })
     }
@@ -214,12 +239,12 @@ impl ParquetFunctions for ParquetAdapter {
         let window = (schema.offset, schema.limit);
         let private_result = match (schema.field_path, schema.outline) {
             (None, None) if window == (None, None) => {
-                encode_document_page(schema_page(&session.overview, &session.column_storage()))?
+                session.encode_page(schema_page(&session.overview, &session.column_storage()))?
             }
             (Some(path), None) => {
                 let offset = schema.offset.unwrap_or(0);
                 let limit = session.window(schema.limit.unwrap_or(WINDOW_ROWS));
-                encode_document_page(
+                session.encode_page(
                     schema_field_page(
                         &session.overview,
                         &session.column_storage(),
@@ -260,7 +285,7 @@ impl ParquetFunctions for ParquetAdapter {
             let (nodes, more) = row_group_outline(&window);
             encode_outline_children(nodes, more)?
         } else {
-            encode_document_page(row_groups_page(&window, &all_row_groups(&session.subject)?))?
+            session.encode_page(row_groups_page(&window, &all_row_groups(&session.subject)?))?
         }))
     }
 
@@ -285,7 +310,7 @@ impl ParquetFunctions for ParquetAdapter {
             let pages = (0..group.columns)
                 .map(|column| chunk_pages(&session.subject, page.row_group, column))
                 .sum::<Option<PageCount>>();
-            encode_document_page(row_group_page(&group, &window, pages))?
+            session.encode_page(row_group_page(&group, &window, pages))?
         }))
     }
 
@@ -297,7 +322,7 @@ impl ParquetFunctions for ParquetAdapter {
             (Some(ordinal), false) => {
                 let physical =
                     retained_page(&session.subject, page.row_group, page.column, ordinal)?;
-                encode_document_page(physical_page_page(&chunk, &physical, None))?
+                session.encode_page(physical_page_page(&chunk, &physical, None))?
             }
             (None, outline) => {
                 let window = get_parquet_pages(
@@ -314,7 +339,7 @@ impl ParquetFunctions for ParquetAdapter {
                 } else {
                     let dictionary = chunk_pages(&session.subject, page.row_group, page.column)
                         .is_some_and(|pages| pages.dictionaries > 0);
-                    encode_document_page(column_chunk_page(&chunk, &window, dictionary))?
+                    session.encode_page(column_chunk_page(&chunk, &window, dictionary))?
                 }
             }
             (Some(_), true) => return Err(AdapterFailure::new("privateSchemaMismatch", "pages")),
@@ -472,7 +497,20 @@ impl ParquetAdapter {
                 },
             )
         } else {
-            let file = local_open_file(&source, table_member)?;
+            let (file, session_source) = if source.is_captured_copy() {
+                if table_member.is_some() {
+                    return Err(AdapterFailure::new("invalidSource", "member"));
+                }
+                let (file, provenance) = source
+                    .captured_copy_file()
+                    .map_err(prisena_plugin_sdk::plugin_support::source_access_failure)?;
+                (file, SessionSource::CapturedCopy(Box::new(provenance)))
+            } else {
+                (
+                    local_open_file(&source, table_member)?,
+                    SessionSource::Local,
+                )
+            };
             let capture = Arc::new(WorkerCaptureControl::new(
                 context.clone(),
                 Duration::from_secs(job.read_policy.open_deadline_seconds),
@@ -491,7 +529,7 @@ impl ParquetAdapter {
                 capture.clone(),
                 Some(&observe_open),
             );
-            let (subject, overview) = captured.map_err(|_| {
+            let (subject, mut overview) = captured.map_err(|_| {
                 if context.is_cancelled() {
                     AdapterFailure::canceled()
                 } else {
@@ -502,7 +540,10 @@ impl ParquetAdapter {
             ensure_unchanged(&subject)
                 .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
             context.admit_read_completion()?;
-            (subject, overview, SessionSource::Local)
+            if let SessionSource::CapturedCopy(copy) = &session_source {
+                apply_copy_provenance(&mut overview, copy)?;
+            }
+            (subject, overview, session_source)
         };
         context.check_cancelled()?;
         let document_scope =
@@ -515,6 +556,16 @@ impl ParquetAdapter {
         let retained_bytes = subject
             .retained_bytes()
             .checked_add(overview_bytes)
+            .and_then(|bytes| match &session_source {
+                SessionSource::CapturedCopy(copy) => bytes.checked_add(
+                    (std::mem::size_of_val(copy.as_ref())
+                        + copy.endpoint_display.capacity()
+                        + copy.path_display.capacity()
+                        + copy.checks.capacity() * std::mem::size_of::<CapturedCopyCheck>())
+                        as u64,
+                ),
+                _ => Some(bytes),
+            })
             .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "session"))?;
         let arrow_schema = parquet_arrow_schema(&subject)
             .map_err(|_| AdapterFailure::new("parquetCaptureFailed", "arrow-schema"))?;
@@ -526,6 +577,10 @@ impl ParquetAdapter {
                 &OpenAccount {
                     retained_bytes,
                     counts: subject.structure_counts(),
+                },
+                match &session_source {
+                    SessionSource::CapturedCopy(copy) => Some(copy),
+                    _ => None,
                 },
             ),
         )?;
@@ -580,7 +635,7 @@ impl ParquetAdapter {
             ReadPurpose::LiveRead,
         )?;
         let runtime = current_thread_runtime("preview")?;
-        let preview = runtime
+        let mut preview = runtime
             .block_on(preview_parquet_data_from_random_access(
                 &session.subject,
                 reader.as_random_access(),
@@ -602,9 +657,29 @@ impl ParquetAdapter {
                 .map(|chunk| chunk.path),
             _ => None,
         };
+        let mut trail = preview_scope(&scope, column_path.as_deref());
+        if let Some(copy) = session.copy_provenance() {
+            // Preview has no Run envelope. Its existing scope and caveats keep
+            // the copy label and content Revision beside these exact rows.
+            trail.insert(
+                0,
+                prisena_model::document::Breadcrumb::new(format!(
+                    "{} · {} · {} precision",
+                    copy_access_label(copy),
+                    copy.content_revision(),
+                    crate::source::copy_precision_label(copy)
+                )),
+            );
+            let warnings = match &mut preview {
+                prisena_parquet::ParquetDataPreview::Rows { warnings, .. }
+                | prisena_parquet::ParquetDataPreview::Unavailable { warnings, .. } => warnings,
+            };
+            warnings.insert(0, COPY_UNDETECTABLE_CHANGES.into());
+            warnings.insert(0, COPY_EVIDENCE_LIMITATION.into());
+        }
         Ok(result(encode_preview_rows(
             &scope,
-            &preview_scope(&scope, column_path.as_deref()),
+            &trail,
             preview,
             offset,
             limit,
@@ -646,7 +721,7 @@ impl ParquetAdapter {
             ))
             .map_err(|_| reader.failure_or("pageIntrospectionFailed", "parquet"))?;
         runtime.block_on(reader.validate_final())?;
-        Ok(result(encode_document_page(physical_page_page(
+        Ok(result(session.encode_page(physical_page_page(
             &chunk,
             &physical,
             Some(&detail),
@@ -784,7 +859,7 @@ fn prepare_reader(
     }
     let budget = JobReadBudget::new(context, purpose, &session.remote_read_budget, None)?;
     match &session.source {
-        SessionSource::Local => {
+        SessionSource::Local | SessionSource::CapturedCopy(_) => {
             ensure_unchanged(&session.subject)
                 .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
             Ok(WorkerParquetReader::local(
@@ -1243,4 +1318,49 @@ fn result(private_result: Vec<u8>) -> AdapterResult {
 
 fn encode_leaf<T: Serialize>(value: Result<T, String>) -> Result<Vec<u8>, AdapterFailure> {
     encode(&value.map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?)
+}
+
+#[cfg(all(test, feature = "generate"))]
+mod captured_copy_measurement_fixtures {
+    use super::*;
+    use prisena_generator::{
+        FormatOptions, GenerationError, GenerationObserver, OutputFormat, ScaleFactor, TpchTable,
+        WriterProgress,
+    };
+
+    struct Observer;
+    impl GenerationObserver for Observer {
+        fn checkpoint(&self) -> Result<(), GenerationError> {
+            Ok(())
+        }
+        fn update(&self, _progress: WriterProgress) {}
+    }
+
+    /// Inputs for the leaf's M1 measurement; uses the actual default writer.
+    #[test]
+    #[ignore = "writes disposable TPC-H SF0.1/SF1 files under target/wp12e-checks"]
+    fn generate_captured_copy_measurement_fixtures() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../target/wp12e-checks/fixtures");
+        for (name, scale_factor) in [("sf0.1", ScaleFactor::Medium), ("sf1", ScaleFactor::Large)] {
+            let directory = root.join(name);
+            std::fs::create_dir_all(&directory).unwrap();
+            if directory.join("parquet/lineitem.parquet").exists() {
+                continue;
+            }
+            let spec = GenerationSpec {
+                scale_factor,
+                tables: vec![TpchTable::Lineitem],
+                formats: vec![OutputFormat::Parquet],
+                format_options: FormatOptions::default(),
+            };
+            let written =
+                generate_parquet(&spec, &std::fs::File::open(&directory).unwrap(), &Observer)
+                    .unwrap();
+            println!(
+                "{name}: {} rows, {} bytes",
+                written[0].row_count, written[0].byte_count
+            );
+        }
+    }
 }

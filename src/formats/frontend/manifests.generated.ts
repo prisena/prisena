@@ -31,7 +31,8 @@ export const PLUGIN_MANIFEST_PARQUET = Object.freeze({
   "sources": [
     "localFile",
     "localDirectory",
-    "remote"
+    "remote",
+    "capturedCopy"
   ],
   "open": {
     "label": "app.parquetFile",
