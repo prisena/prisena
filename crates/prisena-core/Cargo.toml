@@ -36,7 +36,9 @@ reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-
 # upgrade gate (harness, OSV, prerelease ssh-key check) is in the ADR.
 russh = { version = "=0.65.0", default-features = false, features = ["ring"] }
 sha2 = "0.10.9"
-rustix = { version = "1.1.4", features = ["fs"] }
+# `process` gives the captured-copy store a safe `geteuid` for its owner
+# checks (WP12a); it adds no package to the locked graph.
+rustix = { version = "1.1.4", features = ["fs", "process"] }
 # FTPS browsing Driver (ADR-0236): the exact rustls/tokio-rustls identities and
 # features this graph already resolves through reqwest. The ring provider is
 # passed explicitly; no FTP library and no new package.

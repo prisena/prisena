@@ -36,26 +36,47 @@
 //! once: no attempt or data connection is admitted and no byte accepted
 //! after it.
 //!
-//! WP12a0 freezes these seams for the SFTP (WP12b) and FTPS (WP12c)
-//! transports. `tests_support` provides an in-memory fake transport and a
-//! harness for their tests. The rest of WP12a is not implemented here yet:
-//! the owner-only copy store, the process quota and free-space floor, the
-//! capture runtime and write queue, the scheduler memory account, the attempt
-//! seam and the `policy.rs` values. Until then a sink keeps its bytes in
-//! memory, only tests construct one, and nothing outside tests calls this
-//! module.
+//! The process side (WP12a):
+//! - `CaptureStore` keeps the copies in one directory of this user, mode
+//!   0700, under the process's private `$TMPDIR` (ownership proven by uid);
+//!   each `CaptureFile` is unlinked before any byte is written (item 6).
+//! - `CaptureQuota` bounds concurrency (two per process, one per Binding),
+//!   the live copies (2 GiB) and the volume's free space (2 GiB floor),
+//!   refusing a capture with no room before its attempt and reserving each
+//!   copy at admission (item 7).
+//! - `CaptureKernel` runs captures on the dedicated `CaptureRuntime` (two
+//!   threads, a bounded blocking pool for staging, the one-deep write queue
+//!   and the seal), pays each capture's envelope into the Browser scheduler,
+//!   debits its attempt through `SchedulerAttempts`, and retains quarantined
+//!   work and still-running copy writes there with the capture's slot (items
+//!   3, 7 and 8).
+//! - `CaptureLimits::from_policy` and `QuotaLimits::from_policy` read the D8
+//!   proposals of `policy::captured_copy`.
+//!
+//! The SFTP (WP12b) and FTPS (WP12c) transports implement the seams;
+//! `tests_support` provides an in-memory fake transport and a harness for
+//! their tests. Nothing outside tests calls this module yet: WP12f opens the
+//! store, builds the kernel and delivers the copies, and before dropping the
+//! kernel stops every capture and awaits its settlement.
 
-// WP12a0 freezes the seam before its first non-test caller (WP12f removes
-// this allowance); test builds still report dead code.
+// The kernel lands before its first non-test caller (WP12f removes this
+// allowance); test builds still report dead code.
 #![cfg_attr(not(test), allow(dead_code))]
 
 mod failure;
+mod quota;
+mod runtime;
 mod sink;
+mod store;
 mod transport;
 mod witness;
 
 #[cfg(test)]
 mod fake;
+#[cfg(test)]
+mod runtime_tests;
+#[cfg(test)]
+mod storage_tests;
 #[cfg(test)]
 mod tests;
 
@@ -72,10 +93,13 @@ pub(crate) use self::{
         AdmissionRefusal, AuthorityRefusal, CAPTURE_FAILURE_SUBJECT, CaptureDetail, CaptureFailure,
         CaptureFailureCode, ObservedField, RequestRefusal, SinkRefusal,
     },
+    quota::{CaptureQuota, CaptureSlot, QuotaLease, QuotaLimits, QuotaUsage},
+    runtime::{CaptureKernel, CaptureReport, CaptureRuntime, CaptureTask, SchedulerAttempts},
     sink::{
         CaptureAdmission, CaptureProgress, CaptureProgressReport, CaptureSink, CapturedContent,
         LengthExpectation, PENDING_CHUNK_OVERHEAD_BYTES,
     },
+    store::{CaptureFile, CaptureStore, STORE_DIRECTORY_NAME, SealedCopy},
     transport::{
         CaptureAuthority, CaptureControl, CaptureEnd, CaptureOperation, CaptureOutcome,
         CaptureResources, CaptureSettlement, CaptureTransferred, CaptureTransport, CleanupFaults,
@@ -230,13 +254,13 @@ fn components_ok(path: &[u8]) -> bool {
 }
 
 /// Per-capture bounds (ADR-0242 item 7). There are deliberately no defaults:
-/// the D8 proposals (512 MiB per copy, a 10-minute wall, 8 MiB of paid
-/// memory, an `FSTAT` every 64 MiB) arrive with the `captured_copy` section
-/// of `policy.rs` in the rest of WP12a, adopted under the owner's 2026-10-31
-/// delegation and revisable by WP-P measurement. The process quota,
-/// concurrency and free-space floor are the copy store's bounds, not one
-/// capture's. Per-step and inactivity timeouts (the existing 60 s transport
-/// limit included) stay each transport's own structural limits.
+/// `from_policy` reads the D8 proposals of `policy::captured_copy` (512 MiB
+/// per copy, a 10-minute wall, 8 MiB of paid memory, an `FSTAT` every
+/// 64 MiB), adopted under the owner's 2026-10-31 delegation and revisable by
+/// WP-P measurement. The process quota, concurrency and free-space floor are
+/// `QuotaLimits`, not one capture's. Per-step and inactivity timeouts (the
+/// existing 60 s transport limit included) stay each transport's own
+/// structural limits.
 ///
 /// Invariants (`validate`):
 /// - every bound is positive, and `connect` fits the wall;
@@ -284,6 +308,28 @@ pub(crate) struct CaptureLimits {
 }
 
 impl CaptureLimits {
+    /// The D8 proposals of `policy::captured_copy` (adopted under the
+    /// owner's 2026-10-31 delegation; WP-P measurement may revise them).
+    pub(crate) fn from_policy() -> Self {
+        use crate::workspace_browser::policy::captured_copy as policy;
+        Self {
+            max_bytes: policy::MAX_COPY_BYTES,
+            wall: policy::WALL,
+            connect: policy::CONNECT,
+            handshake_input_bytes: policy::HANDSHAKE_INPUT_BYTES,
+            max_write_bytes: policy::MAX_WRITE_BYTES,
+            reorder_bytes: policy::REORDER_BYTES,
+            memory_bytes: policy::MEMORY_BYTES,
+            revalidation_bytes: policy::REVALIDATION_BYTES,
+            cleanup: CleanupLimits {
+                calls: policy::CLEANUP_CALLS,
+                bytes: policy::CLEANUP_BYTES,
+                tasks: policy::CLEANUP_TASKS,
+                grace: policy::CLEANUP_GRACE,
+            },
+        }
+    }
+
     pub(crate) fn validate(&self) -> Result<(), CaptureFailure> {
         let coherent = self.max_bytes > 0
             && !self.wall.is_zero()

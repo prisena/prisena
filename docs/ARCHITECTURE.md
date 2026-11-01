@@ -2680,6 +2680,150 @@ tokio-rustls and rustls (ring) identities, with no FTP library.
   [container harness](../spikes/storage-browser-ftp/README.md) drives this
   Driver against vsftpd, Pure-FTPd and ProFTPD as protocol-library evidence.
 
+### Captured copies (WP12)
+
+[ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
+qualifies one read profile for SFTP and FTPS files. The Host captures one
+regular file into a local copy bounded by its Session, and the Worker reads
+only that copy, through its local descriptor path. WP12a puts the
+protocol-neutral kernel in `prisena-core/src/captured_copy/`. Nothing calls it
+outside tests yet: WP12b and WP12c implement the transports, and WP12f wires
+the kernel into Open. Native acceptance is pending.
+
+- **Seam (WP12a0).**
+  - `CaptureRequest` freezes the retained capture authority: Connection,
+    Revision, Binding, a user-free endpoint display, a confirmed trust epoch,
+    the Mount, a bounded raw target and the limits. The authority and
+    admission derive from the request.
+  - Each protocol implements `CaptureTransport::prepare` (local, no network)
+    and `CaptureOperation::run` and `finish`.
+  - `capture()` runs them once each under the wall. It skips `run` when a
+    stop arrived during `prepare`, refuses late completions, and seals.
+- **Authority.**
+  - `CaptureAuthority` debits exactly one foreground connection attempt.
+    `SchedulerAttempts` calls `admit_sftp_login` or `admit_ftps_attempt` as
+    `ForegroundDirect`. The refusal is `connectionAttemptLimit` only when
+    `fresh_connection_attempts_exhausted` holds, otherwise `captureBusy`.
+  - It admits FTPS's one data connection, and refuses attempts and data
+    connections after a stop or the wall.
+  - It issues single-use cleanup tickets whose deadline is one grace after
+    the run. An overrun or an unfinished ticket settles as Quarantined.
+- **Sink and witness.**
+  - Admission checks the profile (a regular file, a size within the cap, a
+    modified time). With the store it then reserves quota, against the copy
+    file and free-space measurement staged before the transport connected,
+    all before any data byte.
+  - Writes are accepted in any order inside the reorder window, and hashed
+    and written in offset order.
+  - A write counts only once its future completes with `Ok`. Dropping a
+    write future earlier abandons the capture: the sink is poisoned, and
+    every later write, revalidation and the seal fail with
+    `captureIncomplete`. A stop ends a write's wait for its write job at
+    once, so a transport awaits a write rather than dropping it.
+  - SFTP revalidations must match each 64 MiB boundary inside its window.
+  - The seal requires the attempt, each protocol's checks, the data
+    connections, and equal before and after observations.
+  - The witness is non-secret and observational. The copy's `sha256:<hex>` is
+    the Session Revision.
+- **Store.**
+  - `CaptureStore` opens `prisena-captured-copies` under the process's
+    canonical `$TMPDIR` (`CaptureStore::default_parent`) without following
+    links.
+  - Ownership is proven by uid, never by `fchmod`. The parent must belong to
+    the effective user and have no group or other mode bits, so a shared
+    `$TMPDIR` such as `/tmp` fails closed. The store directory must belong to
+    the effective user, is checked before it is changed or opened, and is
+    kept at mode 0700; a directory created without the owner's bits by a
+    restrictive umask is repaired.
+  - A directory another user created first is refused whatever ACL it
+    carries. Such an ACL could grant this user `writesecurity`, which lets
+    `fchmod` succeed without ownership. ACLs are not parsed: on a directory
+    this user owns, only this user or root (or a process one of them granted
+    `writesecurity`) can set one. That includes an inheritable entry that new
+    copies would carry, so it is inside the trust model.
+  - Every open holds a shared `flock` on the store directory for its life.
+    Only an open that takes the exclusive lock (no other store of this user
+    open anywhere, whatever its bundle identifier) removes leftover `copy-*`
+    names: regular files or links, never followed. A name that cannot be
+    removed is skipped and counted; the store stays usable.
+  - `CaptureFile` creates each copy with `O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC`
+    and mode 0600, and matches a read-only twin's identity; the twin opens
+    with `O_NONBLOCK`, so a name swapped for a FIFO cannot block a runtime
+    thread. It unlinks the name before any byte and requires `nlink == 0`,
+    so a crash leaves no name holding data. When the new descriptor cannot
+    be checked, the name is removed if it still refers to the entry just
+    created.
+  - Sealing closes the only writable descriptor and checks the twin's length,
+    on the blocking pool. `CapturedContent::into_delivery` hands over the
+    read-only descriptor with its quota lease.
+  - There is no `F_PREALLOCATE`. The free-space floor and the `ENOSPC` mapping
+    to `captureDiskSpace` cover the case.
+- **Quota.**
+  - `CaptureQuota` holds two capture slots per process and one per Binding
+    (`captureBusy`), 2 GiB of live copies (`captureQuota`), and a 2 GiB
+    free-space floor (`captureDiskSpace`). The floor is measured with
+    `fstatvfs` and must hold beside every unsealed reservation.
+  - Staging runs on the capture runtime's blocking pool before the transport
+    is prepared. It measures the volume, refuses a capture with no room for
+    one byte (`captureQuota` or `captureDiskSpace`) before its connection
+    attempt is debited, and creates the copy file.
+  - After the pre-observation, a copy reserves its exact size, or the 512 MiB
+    cap for an FTPS stream end, shrunk at the seal. The floor is judged
+    against the measurement staged at the capture's start.
+  - A lease stays charged until it is dropped: on the Worker's source-release
+    acknowledgement, or at its epoch's end (B-R21). A write job still running
+    after its sink was dropped keeps the lease until it exits.
+- **Runtime and memory.**
+  - `CaptureKernel` spawns each capture on `CaptureRuntime`: two worker
+    threads named `prisena-capture` and four blocking threads. A capture's
+    blocking work runs in sequence: address lookup (SFTP resolves on this
+    pool, and FTPS's resolver never runs on the async workers either), key
+    decode, staging and seal, and its one write job. So each capture holds
+    at most two blocking threads at once, and a lookup that never returns
+    leaves its capture quarantined with its slot. Dropping the runtime never
+    blocks.
+  - Copy writes go through a one-deep queue on the blocking pool, in
+    `pwrite`s of at most 256 KiB. Each write returns only after its bytes are
+    written, so the reorder buffer and the queue hold at most 4.25 MiB
+    together.
+  - The capture's envelope is reserved in the Browser scheduler while the
+    capture runs: 8 MiB plus a Browser Pass's envelope for the same
+    transport (8 descriptors, 2 sockets, 4 tasks, 1 permit). While
+    quarantined work or a copy write that outlived its sink has not exited,
+    the envelope stays retained there with the capture's slot. After the
+    settlement, the sealed copy's read-only descriptor lives on with its
+    Session, paid by its quota lease rather than the scheduler.
+  - WP12f must stop every capture and await its settlement before it drops
+    the kernel. Dropping the kernel earlier drops the captures' payments and
+    slots while blocking work may still run.
+- **Bounds.** D8 proposals adopted under the owner's delegation
+  (2026-10-31); WP-P measurement may revise them. `policy::captured_copy`
+  holds:
+  - 512 MiB per copy, a 2 GiB quota, two concurrent captures per process and
+    one per Binding, a 2 GiB free-space floor;
+  - a 10 min wall, 5 s connect, 1 MiB handshake input;
+  - 256 KiB writes, a 4 MiB reorder budget, 8 MiB of paid memory, 64 MiB
+    revalidation;
+  - cleanup of 8 messages, 1 MiB, 4 joins and a 5 s grace. These and the
+    connect and handshake values repeat the Browser Slice's proposals, and
+    a test keeps them equal to `BrowserPolicy::proposed_v1`;
+  - two worker and four blocking runtime threads, the envelope above, and at
+    most four progress events per second.
+
+  The module's structural bounds:
+  - 4,096-byte capture paths, 256-byte identifiers and 512-byte endpoint
+    displays per request;
+  - a 128-byte charge per out-of-order chunk against the reorder budget
+    (`PENDING_CHUNK_OVERHEAD_BYTES`);
+  - eight fresh names per copy creation;
+  - at most 4,096 directory entries inspected by one startup cleanup
+    (`MAX_CLEANUP_ENTRIES`);
+  - 200 tries, 10 ms apart, for the store's shared lock.
+- **Evidence.** Design-correctness tests only: the in-memory fake transport, a
+  real store in a temporary directory, child-process crash models and the
+  real scheduler. There is no protocol-library proof, native acceptance or
+  performance measurement yet.
+
 ### IPC
 
 WP7 installs the commands and lifecycle adapter described above over WP2's
