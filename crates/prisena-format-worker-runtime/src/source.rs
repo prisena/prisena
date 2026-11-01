@@ -10,13 +10,15 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use prisena_format_plugin_contract::captured_copy::CapturedCopyProvenance;
 use prisena_format_plugin_contract::grpc::{
     valid_descriptor_ticket, valid_sandbox_extension, valid_wire_id,
 };
 use prisena_format_plugin_contract::grpc_wire::{
-    LocalSourceAuthority, LocalSourceForm, RemoteAddressing, RemoteEndpoint, RemoteRegionBinding,
-    RemoteSelectionKind, RemoteSourceAuthority, RemoteTransportSecurity, SourceAuthority,
-    remote_endpoint, remote_region_binding, source_authority,
+    CapturedCopySourceAuthority, LocalSourceAuthority, LocalSourceForm, RemoteAddressing,
+    RemoteEndpoint, RemoteRegionBinding, RemoteSelectionKind, RemoteSourceAuthority,
+    RemoteTransportSecurity, SourceAuthority, remote_endpoint, remote_region_binding,
+    source_authority,
 };
 use prisena_format_plugin_contract::{
     MAX_REMOTE_ENDPOINT_BYTES, MAX_REMOTE_LOCATION_BYTES, MAX_SOURCE_PATH_BYTES,
@@ -54,6 +56,9 @@ struct SourceResources {
 enum AdapterSourceScope {
     Local(LocalScope),
     Remote(Box<RemoteScope>),
+    /// A Host-captured copy (ADR-0242): its read-only, unnamed descriptor is
+    /// a grant resource like a local file's, beside display provenance.
+    CapturedCopy(Box<CapturedCopyProvenance>),
 }
 
 enum LocalScope {
@@ -69,6 +74,8 @@ enum LocalScope {
 /// One local file a grant reads: the descriptor the Host opened and
 /// delivered (ADR-0165), and the canonical path it opened it at, which is
 /// display text only. The Worker never opens, stats or resolves a local path.
+/// A captured copy has no name, so its path is empty: display its
+/// [`CapturedCopyProvenance`] instead, never a local path.
 #[derive(Clone)]
 pub struct LocalSourceFile {
     descriptor: Arc<File>,
@@ -82,7 +89,8 @@ impl LocalSourceFile {
         &self.descriptor
     }
 
-    /// The canonical path the Host opened, for display only.
+    /// The canonical path the Host opened, for display only; empty for a
+    /// captured copy, which has no local name.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -161,20 +169,29 @@ impl AdapterSourceAuthority {
         wire: SourceAuthority,
         descriptors: &DescriptorInbox,
     ) -> Result<Self, Status> {
-        let descriptor = match wire.scope.as_ref() {
+        let ticket = match wire.scope.as_ref() {
             Some(source_authority::Scope::Local(local)) => {
-                let ticket = local.descriptor_ticket.as_deref().unwrap_or_default();
-                let claimed = descriptors.claim(ticket);
-                if !valid_descriptor_ticket(ticket) {
-                    return Err(Status::invalid_argument(
-                        "local source descriptor ticket is required",
-                    ));
-                }
-                Some(claimed.map_err(|_| {
-                    Status::failed_precondition("delegated local source is unavailable")
-                })?)
+                Some((local.descriptor_ticket.as_deref(), "local source"))
+            }
+            Some(source_authority::Scope::CapturedCopy(copy)) => {
+                Some((copy.descriptor_ticket.as_deref(), "captured copy"))
             }
             _ => None,
+        };
+        let descriptor = match ticket {
+            Some((ticket, subject)) => {
+                let ticket = ticket.unwrap_or_default();
+                let claimed = descriptors.claim(ticket);
+                if !valid_descriptor_ticket(ticket) {
+                    return Err(Status::invalid_argument(format!(
+                        "{subject} descriptor ticket is required"
+                    )));
+                }
+                Some(claimed.map_err(|_| {
+                    Status::failed_precondition(format!("delegated {subject} is unavailable"))
+                })?)
+            }
+            None => None,
         };
         Self::decode_claimed(wire, descriptor)
     }
@@ -200,6 +217,13 @@ impl AdapterSourceAuthority {
                 AdapterSourceScope::Remote(Box::new(decode_remote(*remote)?)),
                 SourceResources::default(),
             ),
+            Some(source_authority::Scope::CapturedCopy(copy)) => {
+                let (provenance, resources) = decode_captured_copy(*copy, descriptor)?;
+                (
+                    AdapterSourceScope::CapturedCopy(Box::new(provenance)),
+                    resources,
+                )
+            }
             None => return Err(Status::invalid_argument("source scope is required")),
         };
         Ok(Self {
@@ -265,22 +289,32 @@ impl AdapterSourceAuthority {
         self.authorize_live()
     }
 
+    /// The Connection Revision a remote grant reads under. A captured copy
+    /// binds no remote authority: revoking or editing its Connection never
+    /// fences the published copy (ADR-0242).
     pub fn connection_revision(&self) -> Option<&str> {
         match &self.inner.scope {
-            AdapterSourceScope::Local(_) => None,
+            AdapterSourceScope::Local(_) | AdapterSourceScope::CapturedCopy(_) => None,
             AdapterSourceScope::Remote(remote) => remote.wire.connection_revision.as_deref(),
         }
     }
 
     pub fn credential_binding_id(&self) -> Option<&str> {
         match &self.inner.scope {
-            AdapterSourceScope::Local(_) => None,
+            AdapterSourceScope::Local(_) | AdapterSourceScope::CapturedCopy(_) => None,
             AdapterSourceScope::Remote(remote) => remote.wire.credential_binding_id.as_deref(),
         }
     }
 
+    /// Whether this grant reads remote objects through Job credentials. A
+    /// captured copy is not remote: its bytes are already local.
     pub fn is_remote(&self) -> bool {
         matches!(self.inner.scope, AdapterSourceScope::Remote(_))
+    }
+
+    /// Whether this grant is a Host-captured copy (ADR-0242).
+    pub fn is_captured_copy(&self) -> bool {
+        matches!(self.inner.scope, AdapterSourceScope::CapturedCopy(_))
     }
 
     pub fn local_form(&self) -> Option<AdapterLocalSourceForm> {
@@ -294,7 +328,7 @@ impl AdapterSourceAuthority {
             AdapterSourceScope::Local(LocalScope::TableRoot {
                 metadata: Some(_), ..
             }) => Some(AdapterLocalSourceForm::TableRootWithMetadata),
-            AdapterSourceScope::Remote(_) => None,
+            AdapterSourceScope::Remote(_) | AdapterSourceScope::CapturedCopy(_) => None,
         }
     }
 
@@ -321,8 +355,29 @@ impl AdapterSourceAuthority {
                 Ok(file)
             }
             AdapterSourceScope::Local(LocalScope::TableRoot { .. })
-            | AdapterSourceScope::Remote(_) => Err(AdapterSourceAccessError::OutsideScope),
+            | AdapterSourceScope::Remote(_)
+            | AdapterSourceScope::CapturedCopy(_) => Err(AdapterSourceAccessError::OutsideScope),
         }
+    }
+
+    /// The captured copy this grant reads (ADR-0242): its read-only, unnamed
+    /// descriptor as a [`LocalSourceFile`] whose path is empty, and its
+    /// provenance, while the grant is live. Reads, the descriptor witness and
+    /// release behave exactly as for a standalone local file; the provenance
+    /// is display evidence, never an address to open.
+    pub fn captured_copy_file(
+        &self,
+    ) -> Result<(LocalSourceFile, CapturedCopyProvenance), AdapterSourceAccessError> {
+        self.authorize_live()?;
+        let AdapterSourceScope::CapturedCopy(provenance) = &self.inner.scope else {
+            return Err(AdapterSourceAccessError::OutsideScope);
+        };
+        let file = LocalSourceFile {
+            descriptor: self.local_descriptor()?,
+            path: PathBuf::new(),
+        };
+        self.authorize_live()?;
+        Ok((file, (**provenance).clone()))
     }
 
     /// Open one member below this grant's table root, component by component
@@ -478,7 +533,7 @@ impl AdapterSourceAuthority {
     pub fn remote_binding(&self) -> Option<&RemoteSourceAuthority> {
         match &self.inner.scope {
             AdapterSourceScope::Remote(remote) => Some(&remote.wire),
-            AdapterSourceScope::Local(_) => None,
+            AdapterSourceScope::Local(_) | AdapterSourceScope::CapturedCopy(_) => None,
         }
     }
 
@@ -651,6 +706,50 @@ fn decode_local(
         SourceResources {
             descriptor: Some(descriptor),
             extension,
+        },
+    ))
+}
+
+/// Install a captured copy (ADR-0242) from its claimed descriptor. The Host
+/// unlinked the copy before writing it and closed every writable alias before
+/// delivery, so the received right must be a read-only regular file with no
+/// name, exactly as long as the provenance states: a named local file cannot
+/// pose as a copy, and the descriptor witness that every read checks starts
+/// from this unchanging object. The provenance is validated in full.
+fn decode_captured_copy(
+    wire: CapturedCopySourceAuthority,
+    descriptor: Option<OwnedFd>,
+) -> Result<(CapturedCopyProvenance, SourceResources), Status> {
+    wire.descriptor_ticket
+        .as_deref()
+        .filter(|ticket| valid_descriptor_ticket(ticket))
+        .ok_or_else(|| Status::invalid_argument("captured copy descriptor ticket is required"))?;
+    let provenance = CapturedCopyProvenance::from_wire(&wire).map_err(|error| {
+        Status::invalid_argument(format!("captured copy {} is invalid", error.subject()))
+    })?;
+    let descriptor =
+        File::from(descriptor.ok_or_else(|| {
+            Status::failed_precondition("delegated captured copy is unavailable")
+        })?);
+    // SAFETY: F_GETFL only reads the status flags of this owned descriptor.
+    let flags = unsafe { libc::fcntl(descriptor.as_raw_fd(), libc::F_GETFL) };
+    if flags < 0 || flags & libc::O_ACCMODE != libc::O_RDONLY {
+        return Err(Status::failed_precondition(
+            "delegated captured copy must be read-only",
+        ));
+    }
+    if !descriptor.metadata().is_ok_and(|metadata| {
+        metadata.is_file() && metadata.nlink() == 0 && metadata.len() == provenance.size
+    }) {
+        return Err(Status::failed_precondition(
+            "delegated captured copy is not the unnamed copy it states",
+        ));
+    }
+    Ok((
+        provenance,
+        SourceResources {
+            descriptor: Some(Arc::new(descriptor)),
+            extension: None,
         },
     ))
 }
@@ -1810,6 +1909,268 @@ mod tests {
             .filter(|stat| stat.st_dev == id.0 as libc::dev_t && stat.st_ino == id.1 as libc::ino_t)
             .count()
     }
+    /// The provenance of a copy of `size` bytes, as an SFTP capture states it.
+    fn provenance(size: u64) -> CapturedCopyProvenance {
+        use prisena_format_plugin_contract::captured_copy::{
+            CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyModifiedTime,
+            CapturedCopyProtocol, CapturedCopyTimePrecision,
+        };
+        CapturedCopyProvenance {
+            protocol: CapturedCopyProtocol::Sftp,
+            endpoint_display: "sftp://files.example.test:22".into(),
+            path_display: "sftp://files.example.test:22/data/orders.parquet".into(),
+            size,
+            content_sha256: [0x5a; 32],
+            server_modified: CapturedCopyModifiedTime {
+                unix_seconds: 1_793_000_000,
+                nanoseconds: 0,
+                precision: CapturedCopyTimePrecision::Seconds,
+            },
+            capture_started_unix_millis: 1_793_000_100_000,
+            capture_completed_unix_millis: 1_793_000_100_250,
+            checks: vec![
+                CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+                CapturedCopyCheck::OpenHandleAgreed,
+                CapturedCopyCheck::EndOfFileAtSize,
+            ],
+            length_basis: CapturedCopyLengthBasis::Exact,
+        }
+    }
+
+    /// A copy the way the Host leaves it before delivery: written through a
+    /// writable descriptor that is then closed, read through a read-only twin
+    /// whose name is already gone.
+    fn unnamed_copy(bytes: &[u8]) -> File {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("copy");
+        std::fs::write(&path, bytes).unwrap();
+        let copy = File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(copy.metadata().unwrap().nlink(), 0);
+        copy
+    }
+
+    /// The grant of `opened` the Host would send, its descriptor delivered
+    /// on `host` under a fresh ticket.
+    fn captured(
+        host: &std::os::unix::net::UnixDatagram,
+        reference: &str,
+        opened: &File,
+        provenance: &CapturedCopyProvenance,
+    ) -> SourceAuthority {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let ticket = format!("c{:031x}", NEXT.fetch_add(1, Ordering::Relaxed));
+        crate::descriptor_lane::tests::send(
+            host,
+            ticket.as_bytes(),
+            &[std::os::fd::AsFd::as_fd(opened)],
+        );
+        let mut wire = provenance.to_wire().unwrap();
+        wire.descriptor_ticket = Some(ticket);
+        SourceAuthority {
+            source_reference: Some(reference.into()),
+            scope: Some(source_authority::Scope::CapturedCopy(Box::new(wire))),
+        }
+    }
+
+    fn copy_ticket(grant: &SourceAuthority) -> String {
+        let Some(source_authority::Scope::CapturedCopy(copy)) = grant.scope.as_ref() else {
+            panic!("captured copy grant");
+        };
+        copy.descriptor_ticket.clone().unwrap()
+    }
+
+    #[test]
+    fn a_captured_copy_reads_its_unnamed_descriptor_and_names_no_local_path() {
+        let (host, inbox) = lane();
+        let copy = unnamed_copy(b"copied bytes");
+        let stated = provenance(12);
+        let source =
+            AdapterSourceAuthority::decode(captured(&host, "source-copy", &copy, &stated), &inbox)
+                .unwrap();
+        assert!(source.is_captured_copy());
+        assert!(!source.is_remote());
+        let (file, provenance) = source.captured_copy_file().unwrap();
+        assert_eq!(contents(&file), b"copied bytes");
+        assert_eq!(provenance, stated);
+        assert_eq!(
+            provenance.content_revision(),
+            format!("sha256:{}", "5a".repeat(32))
+        );
+        // No local name: the server path is provenance, never a local path.
+        assert_eq!(file.path(), Path::new(""));
+        assert_eq!(format!("{file:?}"), "LocalSourceFile([REDACTED])");
+        assert_eq!(source.local_form(), None);
+        assert_eq!(source.connection_revision(), None);
+        assert_eq!(source.credential_binding_id(), None);
+        assert!(source.remote_binding().is_none());
+        assert!(source.local_table_root_path().is_none());
+        assert_eq!(
+            source.local_standalone_file().unwrap_err(),
+            AdapterSourceAccessError::OutsideScope
+        );
+        assert_eq!(
+            source
+                .open_local_table_member(Path::new("orders.parquet"))
+                .unwrap_err(),
+            AdapterSourceAccessError::OutsideScope
+        );
+        assert_eq!(
+            source
+                .authorize_remote_key("data/orders.parquet")
+                .unwrap_err(),
+            AdapterSourceAccessError::OutsideScope
+        );
+        assert_eq!(
+            source.require_same_local_table_target(&source).unwrap_err(),
+            AdapterSourceAccessError::OutsideScope
+        );
+        // A local file grant is not a captured copy either.
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("local.parquet");
+        std::fs::write(&path, b"local").unwrap();
+        let local = AdapterSourceAuthority::decode(
+            local(
+                &host,
+                "source-local",
+                LocalSourceForm::StandaloneFile,
+                &path.canonicalize().unwrap(),
+                None,
+            ),
+            &inbox,
+        )
+        .unwrap();
+        assert!(!local.is_captured_copy());
+        assert_eq!(
+            local.captured_copy_file().unwrap_err(),
+            AdapterSourceAccessError::OutsideScope
+        );
+    }
+
+    #[test]
+    fn a_captured_copy_refuses_a_named_writable_or_misstated_descriptor() {
+        let (host, inbox) = lane();
+        let directory = tempfile::tempdir().unwrap();
+        // A named local file cannot pose as a captured copy.
+        let named_path = directory.path().join("named.parquet");
+        std::fs::write(&named_path, b"named").unwrap();
+        let named = File::open(&named_path).unwrap();
+        // A writable alias would let the copy change during its Session.
+        let writable_path = directory.path().join("writable");
+        std::fs::write(&writable_path, b"writable").unwrap();
+        let writable = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&writable_path)
+            .unwrap();
+        std::fs::remove_file(&writable_path).unwrap();
+        let directory_descriptor = File::open(directory.path()).unwrap();
+        let copy = unnamed_copy(b"twelve bytes");
+        for (opened, stated, refused) in [
+            (&named, provenance(5), "named"),
+            (&writable, provenance(8), "writable"),
+            (&directory_descriptor, provenance(0), "directory"),
+            (&copy, provenance(11), "short"),
+            (&copy, provenance(13), "long"),
+        ] {
+            let error = AdapterSourceAuthority::decode(
+                captured(&host, "source-refused", opened, &stated),
+                &inbox,
+            )
+            .expect_err(refused);
+            assert_eq!(error.code(), tonic::Code::FailedPrecondition, "{refused}");
+        }
+        let unknown = {
+            let mut grant = captured(&host, "source-unknown", &copy, &provenance(12));
+            if let Some(source_authority::Scope::CapturedCopy(wire)) = grant.scope.as_mut() {
+                wire.descriptor_ticket = Some(format!("{:032x}", u128::MAX));
+            }
+            grant
+        };
+        let untagged = {
+            let mut grant = captured(&host, "source-untagged", &copy, &provenance(12));
+            if let Some(source_authority::Scope::CapturedCopy(wire)) = grant.scope.as_mut() {
+                wire.descriptor_ticket = None;
+            }
+            grant
+        };
+        let misstated = {
+            let mut grant = captured(&host, "source-misstated", &copy, &provenance(12));
+            if let Some(source_authority::Scope::CapturedCopy(wire)) = grant.scope.as_mut() {
+                wire.endpoint_display = Some("sftp://user-sentinel@files.example.test:22".into());
+            }
+            grant
+        };
+        for (grant, code) in [
+            (unknown, tonic::Code::FailedPrecondition),
+            (untagged, tonic::Code::InvalidArgument),
+            (misstated, tonic::Code::InvalidArgument),
+        ] {
+            let error = AdapterSourceAuthority::decode(grant, &inbox).unwrap_err();
+            assert_eq!(error.code(), code);
+            assert!(!error.message().contains("sentinel"));
+        }
+        // The same unnamed, read-only, exactly sized copy is admitted.
+        AdapterSourceAuthority::decode(
+            captured(&host, "source-admitted", &copy, &provenance(12)),
+            &inbox,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_captured_copy_descriptor_is_claimed_once_by_its_ticket() {
+        let (host, inbox) = lane();
+        let copy = unnamed_copy(b"once");
+        let grant = captured(&host, "source-once", &copy, &provenance(4));
+        let replay = SourceAuthority {
+            source_reference: Some("source-replay".into()),
+            ..grant.clone()
+        };
+        assert_eq!(copy_ticket(&grant), copy_ticket(&replay));
+        AdapterSourceAuthority::decode(grant, &inbox).unwrap();
+        assert_eq!(
+            AdapterSourceAuthority::decode(replay, &inbox)
+                .unwrap_err()
+                .code(),
+            tonic::Code::FailedPrecondition
+        );
+    }
+
+    #[test]
+    fn a_released_captured_copy_is_unreadable_once_its_held_reads_drain() {
+        let (host, inbox) = lane();
+        let copy = unnamed_copy(b"held copy");
+        let identity = copy.metadata().unwrap();
+        let source = AdapterSourceAuthority::decode(
+            captured(&host, "source-release", &copy, &provenance(9)),
+            &inbox,
+        )
+        .unwrap();
+        // Only the grant and this test's own twin hold the unnamed object.
+        drop(copy);
+        assert_eq!(held_inode_count(&identity), 1);
+        let (held, _) = source.captured_copy_file().unwrap();
+        let descriptor = Arc::downgrade(held.descriptor());
+        let stale_job_authority = source.clone();
+        source.release();
+        source.release();
+        assert_eq!(
+            source.captured_copy_file().unwrap_err(),
+            AdapterSourceAccessError::Released
+        );
+        assert_eq!(
+            stale_job_authority.captured_copy_file().unwrap_err(),
+            AdapterSourceAccessError::Released
+        );
+        // An already issued read keeps its exact object until it drops.
+        assert_eq!(contents(&held), b"held copy");
+        assert_eq!(held_inode_count(&identity), 1);
+        drop(held);
+        assert!(descriptor.upgrade().is_none());
+        assert_eq!(held_inode_count(&identity), 0);
+    }
+
     #[test]
     fn held_inode_count_tracks_real_directory_fds_and_ignores_another_inode() {
         let root = tempfile::tempdir().unwrap();

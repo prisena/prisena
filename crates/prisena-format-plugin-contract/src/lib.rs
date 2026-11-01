@@ -6,6 +6,7 @@
 //! these declarations as an admitted snapshot. [`BUILD_ID`] is computed from
 //! this crate's own sources by its build script (ADR-0155).
 
+pub mod captured_copy;
 mod failure;
 mod generation;
 pub mod grpc;
@@ -369,8 +370,9 @@ pub struct CapabilityDirectoryInvalidationV1 {
     pub revision: String,
 }
 
-/// How a recognized source can be opened: through a local descriptor or the
-/// Worker's remote proxy. The Host derives it from a plugin's Open authority.
+/// How a recognized source can be opened: through a local descriptor, the
+/// Worker's remote proxy, or a Host-captured copy of one remote file
+/// (ADR-0242). The Host derives it from a plugin's Open authority.
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
 )]
@@ -378,6 +380,7 @@ pub struct CapabilityDirectoryInvalidationV1 {
 pub enum SourceMode {
     LocalFd,
     RemoteProxy,
+    CapturedCopy,
 }
 
 /// Whether a plugin's Inspection target, and its generated output, is one

@@ -1412,6 +1412,11 @@ impl JobRuntime {
             Some(source_authority::Scope::Local(local)) => {
                 claim(local.descriptor_ticket.as_deref(), "local source").map(Some)
             }
+            // A captured copy's read-only descriptor is a Submit-owned right
+            // exactly like a local file's (ADR-0216, ADR-0242).
+            Some(source_authority::Scope::CapturedCopy(copy)) => {
+                claim(copy.descriptor_ticket.as_deref(), "captured copy").map(Some)
+            }
             _ => Ok(None),
         };
         // Attempt both claims before returning either failure: an invalid
@@ -1813,6 +1818,7 @@ impl JobRuntime {
                         OperationAuthorityKindV1::LocalFileRead
                             | OperationAuthorityKindV1::LocalDirectoryRead
                             | OperationAuthorityKindV1::RemoteRead
+                            | OperationAuthorityKindV1::CapturedCopyRead
                     )
                 })
         {
@@ -5368,7 +5374,13 @@ fn source_allowed_for_declaration(
     source: &AdapterSourceAuthority,
     declaration: &OperationDeclarationV1,
 ) -> bool {
-    if source.is_remote() {
+    // A plugin reads a captured copy only when it declares the source; a
+    // copy never satisfies a local-file or remote declaration (ADR-0242).
+    if source.is_captured_copy() {
+        declaration
+            .required_authority
+            .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+    } else if source.is_remote() {
         declaration
             .required_authority
             .contains(&OperationAuthorityKindV1::RemoteRead)
@@ -5690,6 +5702,7 @@ fn payload_memory_failure(error: crate::PayloadMemoryError) -> AdapterFailure {
 
 #[cfg(test)]
 mod tests {
+    mod captured_copy_tests;
     #[cfg(target_os = "macos")]
     mod descriptor_rejection_tests;
     mod live_read_result_tests;

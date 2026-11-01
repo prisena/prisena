@@ -59794,7 +59794,7 @@ validate1057.errors = vErrors;
 return errors === 0;
 }
 
-const schema461 = {"enum":["localFileRead","localDirectoryRead","remoteRead","outputTransaction"],"type":"string"};
+const schema461 = {"enum":["localFileRead","localDirectoryRead","remoteRead","outputTransaction","capturedCopyRead"],"type":"string"};
 
 function validate1073(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -59803,7 +59803,7 @@ if(typeof data !== "string"){
 validate1073.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!((((data === "localFileRead") || (data === "localDirectoryRead")) || (data === "remoteRead")) || (data === "outputTransaction"))){
+if(!(((((data === "localFileRead") || (data === "localDirectoryRead")) || (data === "remoteRead")) || (data === "outputTransaction")) || (data === "capturedCopyRead"))){
 validate1073.errors = [wireIssue(instancePath,"enum",{allowedValues: schema461.enum})];
 return false;
 }

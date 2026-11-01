@@ -499,6 +499,61 @@ impl FormatCapabilitySupervisor {
         Ok(())
     }
 
+    /// Admit a Host-captured copy (ADR-0242) for this exact described Open,
+    /// without starting its Worker: the plugin opens file targets and its
+    /// Open declares `capturedCopy`. Any other plugin is refused, so no copy
+    /// is made for a plugin that cannot read it. The Open Copy dispatch
+    /// (WP12f) calls this when it accepts the source and again before it
+    /// captures; the Host's prepared Submit and the Worker check the same
+    /// declaration again.
+    pub fn validate_captured_copy_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<(), AvailabilityError> {
+        use prisena_format_plugin_contract::OperationAuthorityKindV1;
+        let state = lock(&self.inner.state);
+        if state.stream_id != selection.stream_id
+            || state.stopping
+            || state.root_status != CapabilityDirectoryRootStatusV1::Ready
+        {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::SelectionMismatch,
+                "inventory",
+            ));
+        }
+        let entry = state
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.entry_reference == selection.entry_reference
+                    && entry.provider_id.as_deref() == Some(selection.worker_group_id.as_str())
+                    && entry.operations.contains(&selection.operation)
+            })
+            .ok_or_else(|| {
+                AvailabilityError::new(AvailabilityErrorCode::SelectionMismatch, "operation")
+            })?;
+        let plugin = entry
+            .plugin
+            .as_ref()
+            .ok_or_else(|| AvailabilityError::new(AvailabilityErrorCode::Unavailable, "plugin"))?;
+        if plugin.target_shape != InspectionTargetShapeV1::File
+            || selection.class() != OperationClassV1::Open
+            || !plugin.operation_catalog.operations.iter().any(|operation| {
+                operation.operation_key == selection.operation_key()
+                    && operation.class == OperationClassV1::Open
+                    && operation
+                        .required_authority
+                        .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+            })
+        {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::SelectionMismatch,
+                "captured-copy-source",
+            ));
+        }
+        Ok(())
+    }
+
     fn resolve_selection(
         &self,
         provider: Option<&str>,
@@ -1424,6 +1479,59 @@ mod tests {
         assert!(
             supervisor
                 .validate_local_source_shape(&query, InspectionTargetShapeV1::File)
+                .is_err()
+        );
+    }
+
+    /// B-R25: the Host admits a captured copy only for the exact described
+    /// Open of a plugin that declares `capturedCopy`; an undeclared plugin,
+    /// another operation or another inventory is refused before any copy.
+    #[test]
+    fn a_captured_copy_belongs_to_a_declaring_open_selection_only() {
+        use prisena_format_plugin_contract::OperationAuthorityKindV1;
+        let undeclared = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let selection = undeclared
+            .resolve_operation_for_provider(PARQUET, "lifecycle.open")
+            .unwrap();
+        let refused = undeclared
+            .validate_captured_copy_source(&selection)
+            .unwrap_err();
+        assert_eq!(refused.code, AvailabilityErrorCode::SelectionMismatch);
+        assert_eq!(refused.subject, "captured-copy-source");
+        let mut declaring = plugin_description("parquet");
+        for operation in &mut declaring.operation_catalog.operations {
+            if operation.class == OperationClassV1::Open {
+                operation
+                    .required_authority
+                    .push(OperationAuthorityKindV1::CapturedCopyRead);
+            }
+        }
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![declaring],
+            BUILD_ID,
+        );
+        let selection = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.open")
+            .unwrap();
+        supervisor
+            .validate_captured_copy_source(&selection)
+            .unwrap();
+        // The copy does not replace the plugin's other sources.
+        supervisor
+            .validate_local_source_shape(&selection, InspectionTargetShapeV1::File)
+            .unwrap();
+        let query = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.query")
+            .unwrap();
+        assert!(supervisor.validate_captured_copy_source(&query).is_err());
+        assert!(
+            undeclared
+                .validate_captured_copy_source(&selection)
                 .is_err()
         );
     }

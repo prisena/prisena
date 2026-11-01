@@ -878,6 +878,15 @@ Document file size/source time may be omitted, and native chooser requests and
 cancellation use regenerated Rust wire contracts (ADR-0190). Rebuild paired
 Host/Worker for this contract change; protocol v3 remains unchanged.
 
+Source-v11 adds the `capturedCopy` source kind
+([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)):
+the private `SourceAuthority.captured_copy` scope re-pins the protobuf
+descriptor, the operation catalog gains `capturedCopyRead` (regenerated
+`worker-description-v1` schema and WebView wire types) and the operation
+contract adds the `captured-copy-read-only-unnamed-descriptor-source` semantic
+revision. Every declaration states the new version; none declares the new
+source yet. Rebuild paired Host/Worker; protocol v3 remains unchanged.
+
 There is still no separate plugin version negotiation.
 
 This is the identity of the contract sources, not of the whole application or

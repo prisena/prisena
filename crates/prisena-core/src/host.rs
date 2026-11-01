@@ -2754,8 +2754,8 @@ impl Workbench {
         // Preparation retains exact local rights; only Submit delivers them.
         let (source_authority, source_descriptor) = match (opening, source.as_ref()) {
             (true, Some(source)) => Some(
-                match source.prepare_local_grant_with_policy(
-                    route.declaration.local_file_read_lease.as_ref(),
+                match source.prepare_open_grant(
+                    &route.declaration,
                     Instant::now()
                         .checked_add(Duration::from_secs(
                             policy.values().open_read.open_deadline_seconds,

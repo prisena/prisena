@@ -668,7 +668,7 @@ and the frontend is not.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v10`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v11`
 document of at most 1 MiB; unknown fields fail and the plugin directory holds
 nothing else but its native crate, `native/`, its optional wire crate,
 `wire/` (package `prisena-plugin-<id>-wire`), and its optional `frontend/`,
@@ -676,14 +676,14 @@ nothing else but its native crate, `native/`, its optional wire crate,
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v10` |
+| `schemaVersion` | `prisena-format-plugin-source-v11` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
-| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`; at least one |
+| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`, `capturedCopy`; at least one. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file, read through its delivered read-only descriptor ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)); it requires a `file` target and excludes `native.fileReadLease`. No repository plugin declares it yet |
 | `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file`, `directory` or `tableWithMetadata`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
@@ -740,7 +740,7 @@ The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v10",
+  "schemaVersion": "prisena-format-plugin-source-v11",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
@@ -1112,6 +1112,57 @@ public plugin interface.
 - A remote reading Job asks the Host for a fresh credential through the
   Session's original binding; the Worker has no ambient credential chain.
   Vault lock blocks later acquisition only ([Credential Vault](CREDENTIAL_VAULT.md)).
+- A captured copy ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md))
+  is the private `SourceAuthority` scope `captured_copy`: the ticket of the
+  copy's read-only descriptor, delivered as a Submit-owned right like a local
+  file's ([ADR-0216](decisions/0216-own-prepared-descriptors-and-worker-scratch.md)),
+  and bounded non-secret provenance. It carries no credential, pin, user
+  name, local path or authority to connect.
+  - Provenance: protocol (SFTP or FTPS); endpoint display
+    (`sftp://host:port` or `ftps://host:port` matching the protocol, at most
+    512 bytes, with no user information, path, query, fragment, backslash,
+    whitespace or control character, the one rule the capture kernel's
+    requests also use); location display (the endpoint display, then the
+    absolute server path, at most 16,384 bytes for the path, so no local path
+    validates); size; content SHA-256; the server's modification time with
+    its precision; the capture's start and completion as the Host's wall clock
+    read them (display only, unordered); the checks it passed; and its length
+    basis (`exact`, or FTPS `streamEnd`).
+  - The capture kernel refuses, before any data byte, an observation no
+    provenance can state: a modified time coarser than seconds or of unknown
+    precision, outside 0001–9999, or for SFTP beyond whole 32-bit seconds,
+    and an SFTP size that is not exact. A sealed witness then converts
+    through one mapping (`provenance_of_sealed`); its checks map many-to-one,
+    and every kernel check behind a provenance check, `HandleClosed`,
+    `BinaryType`, `SizeWhenOffered` and `PinnedDataChannel` included, must
+    have passed.
+  - Host: a copy source is formed only from a `CapturedCopyDelivery`, which
+    cannot be cloned: the capture module seals it from one sealed capture's
+    witness and the read-only descriptor `CapturedContent::into_delivery`
+    hands over, while the copy's quota lease stays with the Session until the
+    Worker's source-release acknowledgement or the epoch's end. It comes with
+    a delivery fence over the retained capture authority. The Open dispatch
+    checks the Open's declaration (`CapturedCopyRead`) before the twin leaves
+    its slot, then the fence: a revoked or changed Connection, Revision,
+    Binding or trust epoch refuses delivery and frees the copy. The twin then
+    leaves once. Open Latest is refused with
+    `captured-copy-recapture-required`: Copy Again captures anew. The Open
+    Copy dispatch (WP12f) calls `validate_captured_copy_source` when it
+    accepts the source and before it captures, and
+    `captured_copy_delivery_current` at its other delivery points.
+  - Worker: it refuses a copy for any operation that does not declare
+    `CapturedCopyRead`, and installs only an unnamed, read-only regular file
+    of exactly the stated length; the Worker binary also refuses a directory
+    manifest that declares the source. `captured_copy_file` returns the
+    descriptor as a `LocalSourceFile` whose path is empty, with the validated
+    `CapturedCopyProvenance`; reads, the descriptor witness and release are a
+    standalone local file's, and the copy's Revision is `sha256:<hex>` of its
+    bytes. A delivered grant binds no remote authority: it waits for no
+    credential, and no Connection revocation fences it.
+  - Every recorded check is observational; none proves the server file
+    unchanged during the transfer or equal to the copy now. Only the source
+    shape is implemented: the copy store, Open Copy and a declaring plugin
+    are later work.
 - A Job's result allowance is the smaller of its operation's declared maximum
   and its frozen `resultPayloadMib` (default 8 MiB). Query operations declare
   the 64 MiB private-payload ceiling; every other operation declares 2 MiB.
@@ -2929,7 +2980,8 @@ description only with its own build identity and protocol version, then admits
 each plugin on its own facts: a valid id with the derived provider, every
 Function owned by its format, Open and recognize present, a catalog that
 validates against the Host's compiled operation contract, owns exactly the
-declared target and whose Query and Generate classes match their Functions, and
+declared target and whose Query and Generate classes match their Functions, a
+captured copy (`CapturedCopyRead`) declared only for a file target, and
 recognition within bounds. The described plugins that open a format, refused
 ones included, are that format's whole-plugin default candidates: a new
 independent Open or Generate uses the Settings choice when it names one of

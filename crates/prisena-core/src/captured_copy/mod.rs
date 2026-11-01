@@ -63,7 +63,9 @@
 // allowance); test builds still report dead code.
 #![cfg_attr(not(test), allow(dead_code))]
 
+mod delivery;
 mod failure;
+mod provenance;
 mod quota;
 mod runtime;
 mod sink;
@@ -111,6 +113,19 @@ pub(crate) use self::{
         ObservedUnique, SizeBasis, UniqueCheck,
     },
 };
+// WP12d's delivery seam: what `DelegatedSource::captured_copy` consumes and
+// asks, and the one witness-to-provenance path.
+#[allow(unused_imports)]
+pub(crate) use self::{
+    delivery::{
+        CaptureAuthorityOracle, CaptureAuthorityState, CapturedCopyDelivery,
+        CapturedCopyDeliveryFence,
+    },
+    provenance::{
+        CHECK_SOURCES, contract_checks, contract_protocol, provenance_of_sealed,
+        representable_before_transfer,
+    },
+};
 
 /// The in-memory fake transport and harness WP12b, WP12c and WP12f test with.
 #[cfg(test)]
@@ -134,8 +149,10 @@ pub(crate) const MAX_CAPTURE_PATH_BYTES: usize = 4096;
 pub(crate) const MAX_CAPTURE_ID_BYTES: usize = 256;
 
 /// Largest endpoint display a request and its witness keep
-/// (`sftp://host:port` or `ftps://host:port`).
-pub(crate) const MAX_CAPTURE_ENDPOINT_BYTES: usize = 512;
+/// (`sftp://host:port` or `ftps://host:port`): the contract's bound, so a
+/// request's display is always one a delivered copy can state.
+pub(crate) const MAX_CAPTURE_ENDPOINT_BYTES: usize =
+    prisena_format_plugin_contract::captured_copy::MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES;
 
 /// The two protocols with a qualified captured-copy profile (ADR-0242 item 1:
 /// `sftp-captured-copy-v1` and `ftps-captured-copy-v1`). No other source has
@@ -148,12 +165,9 @@ pub(crate) enum CaptureProtocol {
 
 impl CaptureProtocol {
     /// The scheme of the original Binding's endpoint display, which never
-    /// names a user (`sftp://host:port`, `ftps://host:port`).
+    /// names a user (`sftp://host:port`, `ftps://host:port`): the contract's.
     pub(crate) const fn scheme(self) -> &'static str {
-        match self {
-            Self::Sftp => "sftp://",
-            Self::Ftps => "ftps://",
-        }
+        provenance::contract_protocol(self).scheme()
     }
 
     /// Data connections one capture may open, and a successful one opens
@@ -497,18 +511,12 @@ fn bounded_identifier(value: &str) -> bool {
     !value.is_empty() && value.len() <= MAX_CAPTURE_ID_BYTES && !value.chars().any(char::is_control)
 }
 
-/// `scheme` + a non-empty authority with no user information, path, query,
-/// fragment, whitespace or control character.
+/// The contract's one endpoint display rule (`valid_endpoint_display`):
+/// `scheme` + a non-empty host and port with no user information, path,
+/// query, fragment, backslash, whitespace or control character.
 fn endpoint_display_ok(protocol: CaptureProtocol, endpoint: &str) -> bool {
-    endpoint.len() <= MAX_CAPTURE_ENDPOINT_BYTES
-        && endpoint
-            .strip_prefix(protocol.scheme())
-            .is_some_and(|authority| {
-                !authority.is_empty()
-                    && !authority.chars().any(|character| {
-                        character.is_control()
-                            || character.is_whitespace()
-                            || matches!(character, '@' | '/' | '?' | '#' | '\\')
-                    })
-            })
+    prisena_format_plugin_contract::captured_copy::valid_endpoint_display(
+        provenance::contract_protocol(protocol),
+        endpoint,
+    )
 }

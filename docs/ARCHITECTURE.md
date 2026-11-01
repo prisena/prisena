@@ -341,7 +341,7 @@ Document, frontend and native lifecycle contracts.
 
 Parquet is the only product format. The path is format-generic: a new format
 is one `plugins/formats/<id>/plugin.json` declaration (schema
-`prisena-format-plugin-source-v10`, `id`/`formatId`/`targetKind`/`targetShape`/
+`prisena-format-plugin-source-v11`, `id`/`formatId`/`targetKind`/`targetShape`/
 `capabilities`/`functions`/`sources`/`recognition`/`open`/`native.adapter`) with
 its native crate beside it, whose adapter implements the trait generated from
 its Functions, one `plugin-<id>` feature line and, optionally, a frontend
@@ -2777,7 +2777,11 @@ the kernel into Open. Native acceptance is pending.
     created.
   - Sealing closes the only writable descriptor and checks the twin's length,
     on the blocking pool. `CapturedContent::into_delivery` hands over the
-    read-only descriptor with its quota lease.
+    read-only descriptor with its quota lease. WP12f pairs that descriptor
+    with the same capture's witness through `CapturedCopyDelivery::seal`
+    (WP12d), inside the capture module, and keeps the lease with the Session;
+    the [plugin guide](PLUGINS.md#bounds-and-authority) states the captured
+    copy's delivery rules.
   - There is no `F_PREALLOCATE`. The free-space floor and the `ENOSPC` mapping
     to `captureDiskSpace` cover the case.
 - **Quota.**

@@ -18,6 +18,7 @@ use crate::workspace_browser::contract::{BrowserFailure, StopReason};
 use crate::workspace_browser::wire::{
     BrowserErrorCode, BrowserLimitReason, BrowserQualificationReason,
 };
+use prisena_format_plugin_contract::captured_copy::CapturedCopyProvenanceError;
 
 use super::witness::CaptureCheck;
 
@@ -82,9 +83,12 @@ capture_failure_codes! {
         ConnectionAttemptLimit => "connectionAttemptLimit",
         /// The size is above the per-copy cap, or a stream passed it.
         TooLarge => "captureTooLarge",
-        /// Neither an exact size nor a size fact is available.
+        /// Neither an exact size nor a size fact is available, or SFTP
+        /// reported no exact size.
         SizeUnavailable => "captureSizeUnavailable",
-        /// No modified time (SFTP mtime, FTP `modify`) is available.
+        /// No modified time (SFTP mtime, FTP `modify`) is available, or none
+        /// a copy's provenance can state (a precision coarser than seconds or
+        /// unknown, outside 0001–9999, or SFTP beyond whole 32-bit seconds).
         WitnessUnavailable => "captureWitnessUnavailable",
         /// The free-space floor would not hold after reservation, or a write
         /// hit `ENOSPC`.
@@ -160,6 +164,10 @@ pub(crate) enum AdmissionRefusal {
     SizeUnknown,
     TooLarge,
     ModifiedUnknown,
+    /// SFTP without an exact size: no copy over SFTP rests on a stream end.
+    SizeInexact,
+    /// A modified time no provenance can state (`provenance`).
+    ModifiedPrecision,
 }
 
 /// Why the sink refused a write or its seal. A refusal poisons the sink.
@@ -242,6 +250,12 @@ pub(crate) enum CaptureDetail {
         step: &'static str,
         kind: io::ErrorKind,
     },
+    /// A sealed witness's provenance broke the contract's rule (an
+    /// internal fault: the admission refuses what a copy cannot state).
+    Provenance(CapturedCopyProvenanceError),
+    /// The copy's twin is not an unnamed, read-only regular file of exactly
+    /// the sealed length, so it cannot be delivered.
+    TwinNotDeliverable,
 }
 
 /// One typed capture failure. `Copy`, and printable without leaking (see the

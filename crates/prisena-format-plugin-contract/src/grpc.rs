@@ -138,6 +138,14 @@ impl std::fmt::Debug for wire::LocalSourceAuthority {
     }
 }
 
+// A captured copy's descriptor ticket is a bearer capability, and its server
+// endpoint and path are display text that diagnostics never carry (ADR-0242).
+impl std::fmt::Debug for wire::CapturedCopySourceAuthority {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CapturedCopySourceAuthority([REDACTED])")
+    }
+}
+
 // The descriptor ticket is a private bearer capability even though this frame
 // contains no credentials. Keep nested JobRequest diagnostics redacted too.
 impl std::fmt::Debug for wire::SupplyReaderRangeRequest {
@@ -560,6 +568,43 @@ mod tests {
             descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
             sandbox_extension: Some("x".repeat(MAX_SANDBOX_EXTENSION_BYTES)),
         };
+        let widest_endpoint = format!(
+            "ftps://{}",
+            "h".repeat(
+                crate::captured_copy::MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES - "ftps://".len()
+            )
+        );
+        let captured_copy = wire::SourceAuthority {
+            source_reference: Some(widest_id("source-", 96)),
+            scope: Some(wire::source_authority::Scope::CapturedCopy(Box::new(
+                wire::CapturedCopySourceAuthority {
+                    descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
+                    protocol: wire::CapturedCopyProtocol::Ftps as i32,
+                    endpoint_display: Some(widest_endpoint.clone()),
+                    path_display: Some(format!(
+                        "{widest_endpoint}/{}",
+                        "p".repeat(
+                            crate::captured_copy::MAX_CAPTURED_COPY_SERVER_PATH_DISPLAY_BYTES - 1
+                        )
+                    )),
+                    size: u64::MAX,
+                    content_sha256: vec![0xff; 32],
+                    server_modified_unix_seconds: Some(i64::MIN),
+                    server_modified_nanoseconds: u32::MAX,
+                    server_modified_precision: wire::CapturedCopyTimePrecision::Nanoseconds as i32,
+                    capture_started_unix_millis: Some(u64::MAX),
+                    capture_completed_unix_millis: Some(u64::MAX),
+                    checks: vec![
+                        wire::CapturedCopyCheck::SizeAndModifiedTimeUnchanged as i32,
+                        wire::CapturedCopyCheck::OpenHandleAgreed as i32,
+                        wire::CapturedCopyCheck::EndOfFileAtSize as i32,
+                        wire::CapturedCopyCheck::AuthenticatedStreamEnd as i32,
+                        wire::CapturedCopyCheck::UniqueFactUnchanged as i32,
+                    ],
+                    length_basis: wire::CapturedCopyLengthBasis::StreamEnd as i32,
+                },
+            ))),
+        };
         let inline = || vec![b'x'; MAX_INLINE_PRIVATE_REQUEST_BYTES];
         for (class, submit) in [
             (
@@ -569,6 +614,10 @@ mod tests {
             (
                 "remote Open",
                 widest_submit(inline(), None, Some(remote), None),
+            ),
+            (
+                "captured-copy Open",
+                widest_submit(inline(), None, Some(captured_copy), None),
             ),
             (
                 "Generation",

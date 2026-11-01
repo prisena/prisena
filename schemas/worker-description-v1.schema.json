@@ -67,7 +67,8 @@
         "localFileRead",
         "localDirectoryRead",
         "remoteRead",
-        "outputTransaction"
+        "outputTransaction",
+        "capturedCopyRead"
       ],
       "type": "string"
     },
