@@ -6,6 +6,34 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Correct the Open Copy command fixture's remote-source state: borrowing the
+  Local metadata driver no longer also prepays Local Open descriptors. Command
+  tests retain the existing recognition share and assert the remote preparation
+  quote, preserving the Root's FD ceiling with a live native watcher.
+
+- Close the remaining Host Open Copy races (WP12f review R-1–R-7): reserve
+  release capacity before capture, register delivery before publication, and
+  drain releases independently per Worker epoch. Remounted pending Opens
+  require new acceptance; completed vault changes notify despite canceled
+  waiters. Direct-source Open Latest retains its default route. Command-level
+  tests cover captured-copy scope, event order and failure/cancel termination;
+  WebView contracts remain unchanged.
+
+- Repair Host Open Copy lifecycle and admission (WP12f, ADR-0242): published
+  copies stay readable after Connection changes, preparation payments end at
+  Worker submission, unlock sheets cancel with their Opening, and Copy Again
+  uses the current Root's permit pool. Accept/reopen now return a typed
+  Opening/focus union; Session attachments carry typed copy facts. A bounded
+  process release queue replaces per-copy retry threads.
+
+- Connect Host Open Copy orchestration (WP12f, ADR-0242): SFTP/FTPS files
+  advertise bounded copy consent, run as a cancellable Host pre-submission
+  Job, and deliver one sealed read-only descriptor after authority/epoch
+  checks. Copying uses no Worker Job slot; Driver permits and quota follow
+  actual settlement and Worker release acknowledgement. Retained authority
+  supports Copy Again, and observed size/mtime supports native focus matching.
+  Parquet/UI integration and native acceptance remain separate gates.
+
 - Avoid rebuilding recognition slots during ordinary Storage Browser
   publication (PS-C second review): prepare the resident-slot/pin cache only
   for actual recognition, with no resident hashing when no recognizer is

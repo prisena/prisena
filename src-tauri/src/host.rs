@@ -67,6 +67,8 @@ pub(crate) struct SelectedHostState {
 }
 
 struct SelectedHostStateInner {
+    #[cfg(test)]
+    browser_fixture: AtomicBool,
     process: Arc<ProcessWorkbenchRuntime>,
     // Ownership order: windows -> Workbench -> Root state -> operation slot.
     // Root preparation/I/O, native window dispatch and resource drops run outside.
@@ -90,6 +92,8 @@ impl Default for SelectedHostState {
     fn default() -> Self {
         Self {
             inner: Arc::new(SelectedHostStateInner {
+                #[cfg(test)]
+                browser_fixture: AtomicBool::new(false),
                 process: Arc::new(ProcessWorkbenchRuntime::default()),
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
@@ -123,10 +127,20 @@ pub(crate) struct BrowserRemoteBinding {
 }
 
 impl SelectedHostState {
+    fn browser_enabled(&self) -> bool {
+        #[cfg(test)]
+        if self.inner.browser_fixture.load(Ordering::Acquire) {
+            return true;
+        }
+        prisena_core::workspace_browser::application::enabled()
+    }
+
     #[cfg(test)]
     fn with_catalog_verified(catalog_verified: bool) -> Self {
         Self {
             inner: Arc::new(SelectedHostStateInner {
+                #[cfg(test)]
+                browser_fixture: AtomicBool::new(false),
                 process: Arc::new(ProcessWorkbenchRuntime::default()),
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
@@ -274,6 +288,18 @@ impl SelectedHostState {
             .unwrap_or_default();
         for workbench in workbenches {
             workbench.browser_connection_trust_cleared(connection_id);
+        }
+    }
+
+    pub(crate) fn reconcile_open_copies(&self) {
+        let owners = self
+            .inner
+            .windows
+            .lock()
+            .map(|windows| windows.workbenches.values().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for owner in owners {
+            owner.reconcile_open_copies();
         }
     }
 
@@ -809,13 +835,51 @@ async fn dispatch_format_operation<R: Runtime>(
     };
     let mut diagnostic_vault_wait = None;
     let workbench = state.workbench(window.label())?;
-    let payload = private_payload(&request.private_payload)?;
-    let policy = settings.frozen_worker_job_policy().await?;
     let operation_key = request.operation_key;
     let target = request.target;
-    if workbench
-        .target_requires_vault(&target)
-        .map_err(command_error)?
+    let captured_copy = workbench
+        .is_captured_copy_target(&target)
+        .map_err(command_error)?;
+    struct CopyAcceptanceGuard(Option<(Arc<Workbench>, String)>);
+    impl Drop for CopyAcceptanceGuard {
+        fn drop(&mut self) {
+            if let Some((owner, id)) = &self.0 {
+                let _ = owner.close_pending_opening(id);
+            }
+        }
+    }
+    let mut copy_guard = CopyAcceptanceGuard(if captured_copy {
+        let FormatJobTarget::Opening { open_request_id } = &target else {
+            return Err("storageBrowserInvalidRequest".into());
+        };
+        Some((workbench.clone(), open_request_id.clone()))
+    } else {
+        None
+    });
+    let payload = private_payload(&request.private_payload)?;
+    let policy = settings.frozen_worker_job_policy().await?;
+    if captured_copy {
+        let cancellation = workbench
+            .captured_open_cancellation(&target)
+            .map_err(command_error)?;
+        let validating = workbench.clone();
+        let validating_target = target.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            validating.validate_captured_open(&validating_target)
+        })
+        .await
+        .map_err(|_| "formatPluginDispatchFailed".to_owned())?
+        .map_err(command_error)?;
+        let vault = window.state::<crate::credential_vault::CredentialVaultState>();
+        vault
+            .ensure_ready_for_copy(&window, &cancellation)
+            .await
+            .map_err(command_error)?;
+    }
+    if !captured_copy
+        && workbench
+            .target_requires_vault(&target)
+            .map_err(command_error)?
     {
         let vault = window.state::<crate::credential_vault::CredentialVaultState>();
         let wait_started = crate::plugin_performance::started();
@@ -854,6 +918,9 @@ async fn dispatch_format_operation<R: Runtime>(
         }
     };
     let owner = window.label().to_owned();
+    if captured_copy {
+        format_plugins.validate_captured_copy_source(&selection)?;
+    }
     let ready = tauri::async_runtime::spawn_blocking(move || {
         availability.acquire_operation(&selection, &owner)
     })
@@ -867,6 +934,47 @@ async fn dispatch_format_operation<R: Runtime>(
             ready.connection,
         )])
         .await?;
+    if captured_copy {
+        let progress_channel = on_event.clone();
+        let sink: prisena_core::workspace_browser::application::OpenCopyEventSink =
+            Arc::new(move |event| progress_channel.send(event).is_ok());
+        let reserve_workbench = workbench.clone();
+        let reserve_operation = operation_key.clone();
+        let copy_job = tauri::async_runtime::spawn_blocking(move || {
+            reserve_workbench.reserve_open_copy(&reserve_operation, &target, sink)
+        })
+        .await
+        .map_err(|_| "formatPluginDispatchFailed".to_owned())?
+        .map_err(command_error)?;
+        if !crate::job_events::copy_submitted(&workbench, &copy_job, &on_event) {
+            workbench.abandon_open_copy(&copy_job);
+            return Err("formatPluginDispatchFailed".into());
+        }
+        let response = FormatDispatchResponse {
+            job_id: copy_job.job_id().into(),
+        };
+        copy_guard.0 = None;
+        let settings = settings.inner().clone();
+        let hub = state.inner.jobs.clone();
+        tauri::async_runtime::spawn(async move {
+            let outcome = workbench
+                .run_open_copy(copy_job.clone(), operation_key, payload, policy)
+                .await;
+            match outcome {
+                Ok(job_id) => hub.watch_after_copy(
+                    workbench,
+                    &FormatDispatchResponse { job_id },
+                    on_event,
+                    Arc::new(settings),
+                ),
+                Err(error) => {
+                    workbench.abandon_open_copy(&copy_job);
+                    crate::job_events::copy_failed(&workbench, &copy_job, &on_event, &error);
+                }
+            }
+        });
+        return Ok(response);
+    }
     let dispatch_workbench = Arc::clone(&workbench);
     let response = tauri::async_runtime::spawn_blocking(move || {
         let sequence = dispatch_workbench.prepare_job(&operation_key, &target, payload, policy)?;
@@ -1862,11 +1970,11 @@ async fn accept_browser_entry_source<R: Runtime>(
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
     request: prisena_core::host_api::BrowserSourceRequest,
-) -> Result<String, String> {
+) -> Result<prisena_core::SourceAcceptance, String> {
     request
         .validate()
         .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
-    if !prisena_core::workspace_browser::application::enabled() {
+    if !state.browser_enabled() {
         return Err("storageBrowserOpenUnavailable".into());
     }
     let workbench = state.source_workbench(&window)?;
@@ -1882,6 +1990,28 @@ async fn accept_browser_entry_source<R: Runtime>(
         .map_err(|error| {
             prisena_core::workspace_browser::application::open_refusal_code(&error).to_owned()
         })?;
+    source
+        .validate_copy_consent(request.copy)
+        .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
+    if source.is_captured_copy() {
+        format_plugins.validate_captured_copy_source(&selected)?;
+        let prepared = workbench
+            .prepare_browser_copy_source_qualified(
+                &selected,
+                &request.open_request_id,
+                source,
+                request.copy,
+                registry.inner(),
+                registry.captured_copy_binding_probe(),
+            )
+            .await
+            .map_err(command_error)?;
+        return guard.accept_source(|| {
+            workbench
+                .accept_browser_copy_source(prepared)
+                .map_err(command_error)
+        });
+    }
     let remote = if let Some(intent) = source.remote_intent() {
         Some(registry.bind_worker_session_source(intent).await?)
     } else {
@@ -1904,6 +2034,12 @@ async fn accept_browser_entry_source<R: Runtime>(
                     source,
                     remote,
                 )
+                .map(|reference| {
+                    prisena_core::SourceAcceptance::direct(
+                        reference,
+                        request.open_request_id.clone(),
+                    )
+                })
                 .map_err(command_error)
         })
     })
@@ -2067,6 +2203,7 @@ fn read_session_presentation<R: Runtime>(
         state: record.state,
         worker: record.attachment.worker,
         source_reference: record.attachment.source_reference,
+        source_access: record.attachment.source_access,
         file_references: record.file_references,
         run_references: record.run_references,
     })
@@ -2077,38 +2214,68 @@ fn read_session_presentation<R: Runtime>(
 /// operation that reads one member of the table source. Returns the new
 /// source reference.
 #[tauri::command]
-fn reopen_session_source<R: Runtime>(
+async fn reopen_session_source<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     request: SessionSourceReopenRequest,
-) -> Result<String, String> {
+) -> Result<prisena_core::SourceAcceptance, String> {
     if !valid_wire_id(&request.open_request_id, 96) {
         return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
     }
     let workbench = state.source_workbench(&window)?;
     let guard =
         crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
-    guard.accept_source(|| {
-        match request.operation_key.as_deref() {
-            Some(operation_key) => {
-                let selected = format_plugins
-                    .select_operation(operation_key, request.worker_group_id.as_deref())?;
-                workbench.reopen_session_source_qualified(
+    let captured = matches!(
+        workbench
+            .session_source_access(&request.session_handle)
+            .map_err(command_error)?,
+        prisena_core::HostSessionSourceAccess::CapturedCopy { .. }
+    );
+    let selected = if captured {
+        let (provider, operation) = workbench
+            .session_open_operation(&request.session_handle)
+            .map_err(command_error)?;
+        if request.operation_key.is_none() && request.worker_group_id.is_some() {
+            return Err("formatPluginProviderSelectionMismatch".into());
+        }
+        let selected = format_plugins.select_operation(
+            request.operation_key.as_deref().unwrap_or(&operation),
+            request.worker_group_id.as_deref().or(Some(&provider)),
+        )?;
+        format_plugins.validate_captured_copy_source(&selected)?;
+        Some(selected)
+    } else {
+        // Preserve the existing direct-source default reopen path. Only an
+        // explicit operation selection asks the current capability directory.
+        request
+            .operation_key
+            .as_deref()
+            .map(|operation| {
+                format_plugins.select_operation(operation, request.worker_group_id.as_deref())
+            })
+            .transpose()?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        guard.accept_source(|| {
+            match selected.as_ref() {
+                Some(selected) => workbench.reopen_session_source_qualified(
                     &request.session_handle,
                     &request.open_request_id,
-                    &selected,
-                )
+                    selected,
+                ),
+                None if request.worker_group_id.is_none() => workbench.reopen_session_source(
+                    &request.session_handle,
+                    &request.open_request_id,
+                    None,
+                ),
+                None => return Err("formatPluginProviderSelectionMismatch".into()),
             }
-            None if request.worker_group_id.is_none() => workbench.reopen_session_source(
-                &request.session_handle,
-                &request.open_request_id,
-                None,
-            ),
-            None => return Err("formatPluginProviderSelectionMismatch".to_owned()),
-        }
-        .map_err(command_error)
+            .map_err(command_error)
+        })
     })
+    .await
+    .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
 }
 
 pub(crate) fn command_error(error: SelectedHostError) -> String {
@@ -2418,6 +2585,10 @@ pub fn run() {
         .setup(move |app| {
             connection_runtime::install_application_registry(app);
             if prisena_core::workspace_browser::application::enabled() {
+                // Settings ownership is installed before touching process files.
+                if setup_host.inner.process.initialize_captured_copies().is_err() {
+                    eprintln!("captured-copy-initialization-unavailable");
+                }
                 use tauri::Listener;
                 let resume_host = setup_host.clone();
                 remote_roots::install_browser_vault_resume(app, move || {
@@ -2449,6 +2620,8 @@ pub fn run() {
                         .clone();
                     tauri::async_runtime::spawn(async move {
                         for owner in owners {
+                            let capture_owner = owner.clone();
+                            let _ = tauri::async_runtime::spawn_blocking(move || capture_owner.reconcile_open_copies()).await;
                             let Some(root) = owner.workspace().current().ok().flatten() else {
                                 continue;
                             };
@@ -2553,12 +2726,80 @@ pub fn run() {
 }
 
 #[cfg(test)]
+#[path = "host_open_copy_tests.rs"]
+mod open_copy_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use prisena_core::workspace_root::{
         BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition,
     };
     use std::path::Path;
+
+    #[test]
+    fn direct_open_latest_does_not_require_a_current_selectable_provider() {
+        use crate::test_worker::{TestWorker, WORKER_GROUP, prepare_open};
+        use tauri::test::{MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets};
+        use tauri::{WebviewUrl, WebviewWindowBuilder};
+        let _serial = crate::local_source_picker::serial_test_guard();
+        let worker = TestWorker::start("direct-reopen-unavailable-provider");
+        let state = SelectedHostState::default();
+        state
+            .inner
+            .process
+            .worker_registry()
+            .register_connection(
+                WORKER_GROUP.into(),
+                worker.entry_reference.clone(),
+                worker.epoch_reference.clone(),
+                worker.connection.clone(),
+            )
+            .unwrap();
+        let owner = state.workbench("main").unwrap();
+        let job = owner
+            .submit_prepared(prepare_open(&owner, "first-direct-open", "{}"))
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let result = loop {
+            if let Some(result) = owner
+                .poll_job(&job)
+                .unwrap()
+                .and_then(|snapshot| snapshot.result)
+            {
+                break result;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        owner.fetch_result(&job).unwrap().unwrap();
+        let session = owner
+            .accept_decoded_result(&job, result)
+            .unwrap()
+            .attachment
+            .unwrap()
+            .session_handle;
+        let app = mock_builder()
+            .manage(state.clone())
+            .manage(format_plugin_runtime::FormatPluginRuntime::unavailable_for_test())
+            .invoke_handler(application_commands::<MockRuntime>())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let window = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let reply = get_ipc_response(
+            &window,
+            ipc_request(
+                "reopen_session_source",
+                serde_json::json!({"request":{"sessionHandle":session,"openRequestId":"direct-open-latest"}}),
+            ),
+        );
+        state.shutdown();
+        let reply = reply.unwrap().deserialize::<serde_json::Value>().unwrap();
+        assert_eq!(reply["kind"], "opening");
+        assert_eq!(reply["sourceAccess"]["kind"], "direct");
+    }
 
     #[test]
     fn terminal_exit_joins_cleanup_without_exit_requested() {

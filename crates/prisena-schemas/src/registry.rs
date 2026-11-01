@@ -132,6 +132,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<NewPluginOperationKind>(),
         Root::output::<NewPluginOperationSelection>(),
         Root::output::<SessionPresentationResponse>(),
+        Root::output::<prisena_core::SourceAcceptance>(),
         Root::input::<SessionSourceReopenRequest>(),
         Root::output::<PickGenerationDirectoryResponse>(),
         Root::input::<PublishedGenerationOutputRequest>(),

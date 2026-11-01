@@ -51,6 +51,37 @@ pub(crate) struct ApplicationSftpSource {
     observations: Arc<SftpHostKeyObservations>,
 }
 
+impl super::super::driver::sftp::SftpCaptureSource for ApplicationSftpSource {
+    async fn acquire(
+        &self,
+        binding: &BindingRevision,
+    ) -> Result<SftpMaterial, SftpAcquisitionError> {
+        if *binding != self.binding {
+            return Err(SftpAcquisitionError::ConfigurationChanged);
+        }
+        // Captures retain the original registry Binding beyond Browser Root
+        // removal/replacement. The registry acquisition revalidates it; the
+        // Window-owned Host Job, rather than a Browser view, owns its stop.
+        (self.acquire)(SftpBindingRequest {
+            connection_id: binding.connection.clone(),
+            connection_revision: binding.revision.clone(),
+            credential_binding_id: binding.binding.clone(),
+            trust_epoch: binding.trust_epoch,
+        })
+        .await
+        .map(|material| material.0)
+    }
+
+    fn report_host_key(
+        &self,
+        binding: &BindingRevision,
+        observed: &ObservedHostKey,
+        decision: HostKeyDecision,
+    ) {
+        SftpBindingSource::report_host_key(self, binding, observed, decision);
+    }
+}
+
 fn unix_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -144,7 +175,11 @@ fn sftp_binding(connection: &ConnectionProjection) -> Option<(BindingRevision, S
             connection: connection.connection_id.clone(),
             revision: connection.connection_revision.clone(),
             binding: connection.credential_binding_id.clone(),
-            endpoint: format!("sftp://{}:{}", access.host(), access.port()),
+            endpoint: if access.host().contains(':') {
+                format!("sftp://[{}]:{}", access.host(), access.port())
+            } else {
+                format!("sftp://{}:{}", access.host(), access.port())
+            },
             trust_epoch: trust_epoch(connection),
         },
         access.host().to_owned(),
@@ -333,7 +368,7 @@ impl ApplicationBrowser {
                     connection_name: connection.display_name.clone(),
                     connection_revision: connection.connection_revision.clone(),
                     transport: crate::workspace_root::RemoteRootTransport::SshPinnedHostKey,
-                    file_open: crate::workspace_root::RemoteRootFileOpen::None,
+                    file_open: crate::workspace_root::RemoteRootFileOpen::captured_copy(),
                 },
                 mount.display_name.clone(),
                 display_path(&connection, &mount),

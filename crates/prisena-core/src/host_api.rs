@@ -714,8 +714,8 @@ pub struct BrowserSourceRequest {
     #[schemars(length(min = 1, max = 96), regex = "WIRE_ID_PATTERN")]
     pub open_request_id: String,
     pub selection: crate::workspace_browser::wire::BrowserOpenSelection,
-    /// Explicit consent to the displayed copy limit. Refused until the
-    /// Host's Open Copy orchestration is connected (WP12f).
+    /// Explicit consent to the Root's displayed copy limit. Native checks
+    /// the exact current profile before accepting its source.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -747,14 +747,14 @@ impl BrowserSourceCopy {
 impl BrowserSourceRequest {
     pub fn validate(&self) -> Result<(), crate::workspace_browser::wire::BrowserCommandRefusal> {
         self.selection.validate()?;
-        // The command calls this before any Root/source preparation or
-        // credential acquisition. f0 refuses copy consent for every Root.
-        if self.copy.is_some()
-            || !prisena_format_plugin_contract::grpc::valid_wire_id(
-                &self.operation_key,
-                prisena_format_plugin_contract::MAX_OPERATION_KEY_BYTES,
-            )
-            || !prisena_format_plugin_contract::grpc::valid_wire_id(&self.open_request_id, 96)
+        if self.copy.is_some_and(|copy| {
+            copy.limit_bytes == 0
+                || copy.limit_bytes
+                    > crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES
+        }) || !prisena_format_plugin_contract::grpc::valid_wire_id(
+            &self.operation_key,
+            prisena_format_plugin_contract::MAX_OPERATION_KEY_BYTES,
+        ) || !prisena_format_plugin_contract::grpc::valid_wire_id(&self.open_request_id, 96)
             || self
                 .worker_group_id
                 .as_ref()
@@ -763,6 +763,22 @@ impl BrowserSourceRequest {
             return Err(crate::workspace_browser::wire::BrowserCommandRefusal::InvalidRequest);
         }
         Ok(())
+    }
+
+    pub fn validate_copy_consent(
+        copy: Option<BrowserSourceCopy>,
+        profile: crate::workspace_root::RemoteRootFileOpen,
+    ) -> Result<(), crate::workspace_browser::wire::BrowserCommandRefusal> {
+        use crate::workspace_root::RemoteRootFileOpen;
+        if matches!(
+            (copy, profile),
+            (None, RemoteRootFileOpen::Direct) | (None, RemoteRootFileOpen::None)
+        ) || matches!((copy, profile), (Some(copy), RemoteRootFileOpen::Copy { limit_bytes }) if copy.limit_bytes == limit_bytes && limit_bytes > 0)
+        {
+            Ok(())
+        } else {
+            Err(crate::workspace_browser::wire::BrowserCommandRefusal::InvalidRequest)
+        }
     }
 }
 
@@ -901,6 +917,7 @@ pub struct SessionPresentationResponse {
     pub state: SessionPresentationState,
     pub worker: WorkerPresentationBinding,
     pub source_reference: String,
+    pub source_access: crate::HostSessionSourceAccess,
     pub file_references: u32,
     pub run_references: u32,
 }
@@ -2877,26 +2894,35 @@ mod tests {
     }
 
     #[test]
-    fn accept_browser_source_validation_refuses_copy_for_every_root() {
+    fn accept_browser_source_requires_exact_consent_only_for_copy_roots() {
         use crate::workspace_browser::wire::BrowserCommandRefusal;
-        // The command invokes this gate before resolving a view's Root. A
-        // well-formed request must fail there for every protocol, including
-        // the direct Local/S3 sources and the browse-only SFTP/FTPS sources.
+        use crate::workspace_root::RemoteRootFileOpen;
+        let cap = crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES;
         for lease in ["sftp-view", "ftps-view", "s3-view", "local-view"] {
+            let copied = matches!(lease, "sftp-view" | "ftps-view");
+            let profile = if copied {
+                RemoteRootFileOpen::captured_copy()
+            } else {
+                RemoteRootFileOpen::Direct
+            };
             let mut value = browser_source_request(lease);
             let request: BrowserSourceRequest = serde_json::from_value(value.clone()).unwrap();
             assert!(request.validate().is_ok(), "{lease}");
-            for limit in [
-                0,
-                1,
-                crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES,
-                u64::MAX,
-            ] {
+            assert_eq!(
+                BrowserSourceRequest::validate_copy_consent(None, profile).is_ok(),
+                !copied
+            );
+            for limit in [0, 1, cap, u64::MAX] {
                 value["copy"] = serde_json::json!({ "limitBytes": limit });
                 let request: BrowserSourceRequest = serde_json::from_value(value.clone()).unwrap();
+                assert_eq!(request.validate().is_ok(), limit > 0 && limit <= cap);
                 assert_eq!(
-                    request.validate(),
-                    Err(BrowserCommandRefusal::InvalidRequest),
+                    BrowserSourceRequest::validate_copy_consent(request.copy, profile),
+                    if copied && limit == cap {
+                        Ok(())
+                    } else {
+                        Err(BrowserCommandRefusal::InvalidRequest)
+                    },
                     "{lease}"
                 );
             }

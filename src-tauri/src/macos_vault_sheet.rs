@@ -1,12 +1,17 @@
 //! Native-only master-password input. No secret enters WebView IPC.
 use block2::RcBlock;
-use objc2::{MainThreadMarker, MainThreadOnly};
+use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSSecureTextField, NSTextField,
-    NSView, NSWindow,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSModalResponseCancel,
+    NSSecureTextField, NSTextField, NSView, NSWindow,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
 use tauri::{Runtime, WebviewWindow};
 use zeroize::Zeroizing;
 
@@ -24,14 +29,53 @@ pub(crate) enum VaultAnswer {
     Canceled,
 }
 
+thread_local! {
+    static SHEETS: RefCell<HashMap<u64, Retained<NSAlert>>> = RefCell::default();
+}
+static NEXT_SHEET: AtomicU64 = AtomicU64::new(1);
+
+// Dropping the Job's unlock future also dismisses its native sheet. The flag
+// covers cancellation before the queued main-thread presentation begins.
+struct SheetGuard<R: Runtime> {
+    window: WebviewWindow<R>,
+    id: u64,
+    canceled: Arc<AtomicBool>,
+}
+impl<R: Runtime> Drop for SheetGuard<R> {
+    fn drop(&mut self) {
+        self.canceled.store(true, Ordering::Release);
+        let id = self.id;
+        let _ = self.window.run_on_main_thread(move || {
+            let sheet = SHEETS.with(|sheets| sheets.borrow_mut().remove(&id));
+            if let Some(alert) = sheet
+                && let Some(parent) = alert.window().sheetParent()
+            {
+                parent.endSheet_returnCode(&alert.window(), NSModalResponseCancel);
+            }
+        });
+    }
+}
+
 pub(crate) async fn present<R: Runtime>(
     window: &WebviewWindow<R>,
     prompt: VaultPrompt,
 ) -> Result<VaultAnswer, String> {
+    let id = NEXT_SHEET
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .map_err(|_| "vaultSheetUnavailable".to_owned())?;
+    let canceled = Arc::new(AtomicBool::new(false));
+    let _guard = SheetGuard {
+        window: window.clone(),
+        id,
+        canceled: canceled.clone(),
+    };
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let owner_window = window.clone();
     window
         .run_on_main_thread(move || {
+            if canceled.load(Ordering::Acquire) {
+                return;
+            }
             let Some(main) = MainThreadMarker::new() else {
                 let _ = sender.send(Err("vaultSheetUnavailable".to_owned()));
                 return;
@@ -80,6 +124,7 @@ pub(crate) async fn present<R: Runtime>(
             let has_alternative = prompt.alternative.is_some();
             let sender = RefCell::new(Some(sender));
             let completion = RcBlock::new(move |response| {
+                SHEETS.with(|sheets| sheets.borrow_mut().remove(&id));
                 let answer = if response == NSAlertFirstButtonReturn {
                     VaultAnswer::Accepted(
                         fields
@@ -99,6 +144,7 @@ pub(crate) async fn present<R: Runtime>(
                     let _ = sender.send(Ok(answer));
                 }
             });
+            SHEETS.with(|sheets| sheets.borrow_mut().insert(id, alert.clone()));
             alert.beginSheetModalForWindow_completionHandler(owner, Some(&completion));
         })
         .map_err(|_| "vaultSheetUnavailable".to_owned())?;

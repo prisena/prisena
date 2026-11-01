@@ -34,6 +34,8 @@ pub(crate) struct FormatPluginRuntime {
 }
 
 struct RuntimeInner {
+    #[cfg(test)]
+    test_worker: Option<ReadyWorker>,
     /// Absent only on an unsupported platform, where no Worker is described.
     supervisor: Option<FormatCapabilitySupervisor>,
 }
@@ -151,6 +153,8 @@ impl FormatPluginRuntime {
         eprintln!("prisena format worker: {}", description.message());
         Self {
             inner: Arc::new(RuntimeInner {
+                #[cfg(test)]
+                test_worker: None,
                 supervisor: Some(FormatCapabilitySupervisor::new(description)),
             }),
         }
@@ -158,8 +162,17 @@ impl FormatPluginRuntime {
 
     fn unsupported() -> Self {
         Self {
-            inner: Arc::new(RuntimeInner { supervisor: None }),
+            inner: Arc::new(RuntimeInner {
+                supervisor: None,
+                #[cfg(test)]
+                test_worker: None,
+            }),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn unavailable_for_test() -> Self {
+        Self::unsupported()
     }
 
     /// Whether an admitted plugin opens a file-shaped target; the native File
@@ -260,6 +273,29 @@ impl FormatPluginRuntime {
             .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
             .validate_local_source_shape(selection, shape)
             .map_err(availability_error)
+    }
+
+    pub(crate) fn validate_captured_copy_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<(), String> {
+        self.supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
+            .validate_captured_copy_source(selection)
+            .map_err(|_| {
+                crate::host::command_error(prisena_core::SelectedHostError {
+                    code: prisena_core::SelectedHostErrorCode::InvalidAuthority,
+                    subject: "capturedCopy".into(),
+                    operation_failure: Some(
+                        prisena_format_plugin_host::contract::OperationFailureV1 {
+                            code: "unsupportedPath".into(),
+                            subject: "capturedCopy".into(),
+                            diagnostic: None,
+                            detail_omitted: false,
+                        },
+                    ),
+                })
+            })
     }
 
     /// A whole-plugin default names a described plugin that opens `format_id`.
@@ -373,6 +409,20 @@ impl FormatPluginRuntime {
         selection: &ValidatedOperationSelection,
         owner: &str,
     ) -> Result<ReadyWorker, String> {
+        #[cfg(test)]
+        if let Some(worker) = &self.inner.test_worker {
+            if selection.entry_reference() != worker.entry_reference
+                || selection.worker_group_id() != worker.worker_group_id
+            {
+                return Err("formatPluginProviderSelectionMismatch".into());
+            }
+            return Ok(ReadyWorker {
+                entry_reference: worker.entry_reference.clone(),
+                worker_group_id: worker.worker_group_id.clone(),
+                epoch_reference: worker.epoch_reference.clone(),
+                connection: worker.connection.clone(),
+            });
+        }
         let supervisor = self
             .supervisor()
             .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?;
@@ -491,6 +541,27 @@ fn supported_platform(platform: &PlatformIdentity) -> bool {
 }
 
 #[cfg(test)]
+pub(crate) fn in_process_worker_for_test(
+    worker: &crate::test_worker::TestWorker,
+    catalog: prisena_format_plugin_host::contract::OperationCatalogV1,
+) -> FormatPluginRuntime {
+    let mut plugin = selected_tests::plugin("parquet");
+    plugin.operation_catalog = catalog;
+    let provider = plugin.provider_id.clone();
+    let mut runtime = selected_tests::described_runtime(vec![plugin]);
+    let selected = runtime
+        .select_operation("lifecycle.open", Some(&provider))
+        .unwrap();
+    Arc::get_mut(&mut runtime.inner).unwrap().test_worker = Some(ReadyWorker {
+        entry_reference: selected.entry_reference().into(),
+        worker_group_id: provider,
+        epoch_reference: worker.epoch_reference.clone(),
+        connection: worker.connection.clone(),
+    });
+    runtime
+}
+
+#[cfg(test)]
 mod selected_tests {
     use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -510,7 +581,7 @@ mod selected_tests {
     use tauri::{Listener, WebviewUrl, WebviewWindowBuilder};
 
     /// A Parquet-like plugin description over the shared lifecycle catalog.
-    fn plugin(id: &str) -> WorkerPluginDescriptionV1 {
+    pub(super) fn plugin(id: &str) -> WorkerPluginDescriptionV1 {
         let operation_catalog = lifecycle_test_operation_catalog_v1(&host_platform());
         let mut functions = operation_catalog
             .operations
@@ -544,7 +615,9 @@ mod selected_tests {
         described_runtime(Vec::new())
     }
 
-    fn described_runtime(plugins: Vec<WorkerPluginDescriptionV1>) -> FormatPluginRuntime {
+    pub(super) fn described_runtime(
+        plugins: Vec<WorkerPluginDescriptionV1>,
+    ) -> FormatPluginRuntime {
         // The description is read once while constructing the runtime, so the
         // temporary binary may disappear afterwards.
         let root = tempfile::tempdir().unwrap();
@@ -564,6 +637,60 @@ mod selected_tests {
         .unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
         FormatPluginRuntime::from_worker_executable(Some(executable), host_platform())
+    }
+
+    #[test]
+    fn a_development_orc_file_is_recognized_but_refused_before_capture() {
+        let declaration: serde_json::Value =
+            serde_json::from_str(include_str!("../../plugins/formats/orc/plugin.json")).unwrap();
+        assert_eq!(declaration["sources"], serde_json::json!(["localFile"]));
+        let mut orc = plugin("orc");
+        orc.format_id = "orc".into();
+        orc.target_kind =
+            prisena_format_plugin_host::contract::InspectionTargetKindV1::from_static("orcFile");
+        orc.recognition.extensions = vec![
+            declaration["recognition"]["extensions"][0]
+                .as_str()
+                .unwrap()
+                .into(),
+        ];
+        orc.recognition.magic_start_hex = Some(
+            declaration["recognition"]["magic"]["start"]
+                .as_str()
+                .unwrap()
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        );
+        orc.functions = vec!["orc.open".into(), "orc.recognize".into()];
+        orc.operation_catalog.inspection_target_kinds = vec![orc.target_kind.clone()];
+        orc.operation_catalog.operations.retain(|operation| {
+            operation.class == prisena_format_plugin_host::contract::OperationClassV1::Open
+        });
+        let open = &mut orc.operation_catalog.operations[0];
+        open.operation_key = "orc.open.v1".into();
+        open.function_id = "orc.open".into();
+        open.opened_target_kind = Some(orc.target_kind.clone());
+        open.required_authority =
+            vec![prisena_format_plugin_host::contract::OperationAuthorityKindV1::LocalFileRead];
+        let runtime = described_runtime(vec![orc]);
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("sample.orc"), b"ORCfixture").unwrap();
+        assert!(
+            matches!(runtime.bind_local_root(root.path()).unwrap().recognize(std::path::Path::new("sample.orc")), WorkspaceFormatRecognition::Candidate { format_id } if format_id == "orc")
+        );
+        let selected = runtime
+            .select_operation("orc.open.v1", Some(&plugin_provider_id("orc")))
+            .unwrap();
+        let error: serde_json::Value = serde_json::from_str(
+            &runtime
+                .validate_captured_copy_source(&selected)
+                .unwrap_err(),
+        )
+        .unwrap();
+        assert_eq!(error["operationFailure"]["code"], "unsupportedPath");
+        assert_eq!(error["operationFailure"]["subject"], "capturedCopy");
     }
 
     #[test]

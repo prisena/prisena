@@ -372,7 +372,7 @@ describe("Worker Job protocol primitives", () => {
         attachment: {
           sessionHandle: "session-handle-1",
           worker: { workerGroupId: "g", entryReference: "entry-1", epochReference: "entry-1:1" },
-          sourceReference: "source-1",
+          sourceReference: "source-1", sourceAccess: { kind: "direct" },
         },
       }],
       discard_format_job_result: [{ disposition: "discarded" }],
@@ -403,7 +403,7 @@ describe("Worker Job protocol primitives", () => {
       attachment: {
         sessionHandle: "session-handle-original",
         worker: { workerGroupId: "g", entryReference: "entry-1", epochReference: "entry-1:1" },
-        sourceReference: "source-1",
+        sourceReference: "source-1", sourceAccess: { kind: "direct" },
       },
     } : kind === "generation" ? {
       disposition: "claimed",

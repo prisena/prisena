@@ -117,7 +117,7 @@
           "$ref": "#/definitions/BrowserSourceCopy"
         }
       ],
-      "description": "Explicit consent to the displayed copy limit. Refused until the Host's Open Copy orchestration is connected (WP12f)."
+      "description": "Explicit consent to the Root's displayed copy limit. Native checks the exact current profile before accepting its source."
     },
     "openRequestId": {
       "maxLength": 96,

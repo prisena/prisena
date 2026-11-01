@@ -34,6 +34,25 @@ use super::failure::{CaptureDetail, CaptureFailure, CaptureFailureCode};
 use super::provenance::provenance_of_sealed;
 use super::witness::CaptureWitness;
 
+impl super::CapturedCopy {
+    /// The one composition point for a completed Host capture. The quota
+    /// remains separate from the descriptor so a Worker release, rather than
+    /// an arbitrary source alias's last Drop, returns it (B-R21).
+    pub(crate) fn into_host_delivery(
+        self,
+    ) -> Result<(CapturedCopyDelivery, super::QuotaLease, CaptureWitness), CaptureFailure> {
+        let Self { content, witness } = self;
+        let (descriptor, lease) = content.into_delivery().ok_or_else(|| {
+            CaptureFailure::new(
+                CaptureFailureCode::StorageUnavailable,
+                CaptureDetail::TwinNotDeliverable,
+            )
+        })?;
+        let delivery = CapturedCopyDelivery::seal(&witness, File::from(descriptor))?;
+        Ok((delivery, lease, witness))
+    }
+}
+
 /// One sealed capture's copy, ready for its one delivery.
 ///
 /// Invariants (only `seal`, and in tests `for_tests`, construct one):

@@ -25,11 +25,10 @@ use prisena_format_plugin_contract::captured_copy::{
 use crate::workspace_browser::wire::{BrowserModifiedTime, BrowserTimePrecision};
 
 use super::CaptureProtocol;
-use super::failure::{AdmissionRefusal, CaptureDetail, CaptureFailure, CaptureFailureCode};
 use super::witness::{
     CaptureCheck, CaptureChecks, CaptureObservation, CaptureWitness, LengthBasis, SizeBasis,
-    UniqueCheck,
 };
+use super::{AdmissionRefusal, CaptureDetail, CaptureFailure, CaptureFailureCode, UniqueCheck};
 
 /// The contract's name for a kernel protocol.
 pub(crate) const fn contract_protocol(protocol: CaptureProtocol) -> CapturedCopyProtocol {

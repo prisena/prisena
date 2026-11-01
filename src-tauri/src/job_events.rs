@@ -280,11 +280,34 @@ impl JobEventHub {
         channel: JobEventChannel,
         credentials: Arc<dyn JobCredentials>,
     ) {
+        self.watch_impl(workbench, dispatched, channel, credentials, true);
+    }
+
+    pub(crate) fn watch_after_copy(
+        &self,
+        workbench: Arc<Workbench>,
+        dispatched: &FormatDispatchResponse,
+        channel: JobEventChannel,
+        credentials: Arc<dyn JobCredentials>,
+    ) {
+        self.watch_impl(workbench, dispatched, channel, credentials, false);
+    }
+
+    fn watch_impl(
+        &self,
+        workbench: Arc<Workbench>,
+        dispatched: &FormatDispatchResponse,
+        channel: JobEventChannel,
+        credentials: Arc<dyn JobCredentials>,
+        submitted: bool,
+    ) {
         let job_id = dispatched.job_id.clone();
-        crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
-        let _ = channel.send(FormatJobEvent::Submitted {
-            job_id: job_id.clone(),
-        });
+        if submitted {
+            crate::performance_capture::recorder().job_started(workbench.window_id(), &job_id);
+            let _ = channel.send(FormatJobEvent::Submitted {
+                job_id: job_id.clone(),
+            });
+        }
         let Some(worker) = workbench.job_worker(&job_id) else {
             crate::performance_capture::recorder().job_settled(workbench.window_id(), &job_id);
             let _ = channel.send(host_failure(
@@ -516,6 +539,64 @@ impl JobEventHub {
             job.observe_terminal(Some(&event));
             let _ = job.channel.send(event);
         }
+    }
+}
+
+pub(crate) fn copy_submitted(
+    workbench: &Workbench,
+    job: &prisena_core::workspace_browser::application::OpenCopyJob,
+    channel: &JobEventChannel,
+) -> bool {
+    copy_submitted_id(workbench, job.job_id(), channel)
+}
+
+fn copy_submitted_id(workbench: &Workbench, job_id: &str, channel: &JobEventChannel) -> bool {
+    crate::performance_capture::recorder().job_started(workbench.window_id(), job_id);
+    let sent = channel
+        .send(FormatJobEvent::Submitted {
+            job_id: job_id.into(),
+        })
+        .is_ok();
+    if !sent {
+        crate::performance_capture::recorder().job_settled(workbench.window_id(), job_id);
+    }
+    sent
+}
+
+pub(crate) fn copy_failed(
+    workbench: &Workbench,
+    job: &prisena_core::workspace_browser::application::OpenCopyJob,
+    channel: &JobEventChannel,
+    error: &SelectedHostError,
+) {
+    crate::performance_capture::recorder().job_settled(workbench.window_id(), job.job_id());
+    let _ = channel.send(copy_failure_event(job.job_id(), error));
+}
+
+fn copy_failure_event(job_id: &str, error: &SelectedHostError) -> FormatJobEvent {
+    match error.operation_failure.as_ref() {
+        Some(failure) if failure.subject == "capturedCopy" && failure.code == "canceled" => {
+            FormatJobEvent::Canceled {
+                job_id: job_id.into(),
+                result_available: false,
+            }
+        }
+        Some(failure)
+            if failure.subject == "capturedCopy"
+                && prisena_core::host_api::OpenCopyFailureCode::try_from(failure.code.clone())
+                    .is_ok() =>
+        {
+            FormatJobEvent::Failed {
+                job_id: job_id.into(),
+                code: failure.code.clone(),
+                subject: Some("capturedCopy".into()),
+                diagnostic: None,
+                detail_omitted: false,
+                worker_timing: None,
+                result_available: false,
+            }
+        }
+        _ => host_failure(job_id.into(), error),
     }
 }
 
@@ -790,6 +871,71 @@ mod tests {
     use tauri::ipc::InvokeResponseBody;
 
     #[test]
+    fn open_copy_terminal_events_keep_only_the_fixed_code_and_subject() {
+        for code in [
+            "canceled",
+            "vaultCanceled",
+            "connectionChanged",
+            "connectionAttemptLimit",
+        ] {
+            let error = SelectedHostError {
+                code: SelectedHostErrorCode::InvalidAuthority,
+                subject: "capturedCopy".into(),
+                operation_failure: Some(prisena_format_plugin_host::contract::OperationFailureV1 {
+                    code: code.into(),
+                    subject: "capturedCopy".into(),
+                    diagnostic: None,
+                    detail_omitted: false,
+                }),
+            };
+            let event = copy_failure_event("job-copy", &error);
+            assert!(event.is_terminal());
+            match event {
+                FormatJobEvent::Canceled {
+                    result_available: false,
+                    ..
+                } => assert_eq!(code, "canceled"),
+                FormatJobEvent::Failed {
+                    code: actual,
+                    subject,
+                    diagnostic: None,
+                    result_available: false,
+                    ..
+                } => {
+                    assert_eq!(actual, code);
+                    assert_eq!(subject.as_deref(), Some("capturedCopy"));
+                }
+                _ => panic!("one bounded copy terminal event"),
+            }
+        }
+    }
+
+    #[test]
+    fn worker_progress_forwarding_never_produces_copying_source() {
+        for state in [
+            JobState::Queued,
+            JobState::AwaitingCredentials,
+            JobState::Running,
+            JobState::Canceling,
+        ] {
+            let event = reading_event(
+                "job-copy",
+                &JobSnapshot {
+                    state: state as i32,
+                    ..Default::default()
+                },
+            );
+            assert!(!matches!(
+                event,
+                FormatJobEvent::Progress {
+                    state: FormatJobProgressState::CopyingSource,
+                    ..
+                }
+            ));
+        }
+    }
+
+    #[test]
     #[ignore = "actual in-process watch timing; use scripts/probe-plugin-runtime.py"]
     fn runtime_probe_watch_observation_lag() {
         use crate::test_worker::LifecycleTestAdapter;
@@ -990,6 +1136,67 @@ mod tests {
             events
                 .iter()
                 .filter(|event| event["kind"] == "failed")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_copy_stage_precedes_worker_events_without_a_second_submitted_or_terminal() {
+        let worker = TestWorker::start("epoch-events-copy-boundary");
+        let (_process, workbench) = worker.workbench("window-events-copy-boundary");
+        let sequence = prepare_open(&workbench, "open-copy-boundary", r#"{"holdMillis":120}"#);
+        let dispatched = submit(&workbench, sequence);
+        let (channel, recorded) = recording_channel();
+        assert!(copy_submitted_id(&workbench, &dispatched.job_id, &channel));
+        // The core tests drive the real transport and progress throttle. This
+        // shell seam forwards that Host stage before handing off to the hub.
+        channel
+            .send(FormatJobEvent::Progress {
+                job_id: dispatched.job_id.clone(),
+                state: FormatJobProgressState::CopyingSource,
+                phase: None,
+                completed: Some("7".into()),
+                total: Some("7".into()),
+                current_table: None,
+                current_format: None,
+                acknowledged_rows: None,
+                completed_outputs: None,
+                total_outputs: None,
+            })
+            .unwrap();
+        JobEventHub::default().watch_after_copy(
+            workbench,
+            &dispatched,
+            channel,
+            Arc::new(NoCredentials),
+        );
+        let events = wait_until(&recorded, terminal);
+        assert_eq!(events[0]["kind"], "submitted");
+        assert_eq!(events[1]["state"], "copyingSource");
+        assert!(events[2..].iter().any(|event| event["state"] == "running"));
+        assert_eq!(events.last().unwrap()["kind"], "completed");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["kind"] == "submitted")
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(
+                    event["kind"].as_str(),
+                    Some("completed" | "failed" | "canceled")
+                ))
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["state"] == "copyingSource")
                 .count(),
             1
         );

@@ -19,9 +19,8 @@ use crate::workspace_browser::contract::{
 };
 use crate::workspace_browser::policy::{after, next_id};
 
-use super::failure::{
-    AuthorityRefusal, CaptureDetail, CaptureFailure, CaptureFailureCode, RequestRefusal,
-};
+use super::AuthorityRefusal;
+use super::failure::{CaptureDetail, CaptureFailure, CaptureFailureCode, RequestRefusal};
 use super::sink::{CaptureAdmission, CaptureSink};
 use super::witness::{CaptureChecks, CaptureCounters, CaptureObservation, CapturedCopy, seal};
 use super::{CaptureLimits, CaptureProtocol, CaptureRequest};
@@ -193,6 +192,13 @@ impl CaptureAuthority {
     }
 
     /// The current cleanup deadline: `finish` sends nothing after it.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn cleanup_deadline(&self) -> Tick {
         lock(&self.state).cleanup_deadline
     }
@@ -384,6 +390,13 @@ impl CaptureAuthority {
     }
 
     /// Whether a cleanup step spent past its allowance.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn overrun(&self) -> bool {
         lock(&self.state).overrun
     }
@@ -570,7 +583,7 @@ pub(crate) trait CaptureTransport: Send + Sync + 'static {
     /// Local only, no network I/O (item 3). Admits the request for this
     /// transport (protocol bounds such as FTP's CR/LF or SFTP's rekey-safe
     /// bytes) and acquires the original Binding's vault-static material once
-    /// (`CaptureFailure::from_sftp_acquisition` / `from_ftps_acquisition`
+    /// (`CaptureFailure::from_sftp_acquisition` / `from_browser`
     /// map refusals). The material must carry the confirmed pin; an FTPS
     /// capture without a trusted certificate reads no vault material. The
     /// wall bounds it: the kernel requests a `Deadline` stop and keeps
@@ -692,6 +705,13 @@ impl CaptureSettlement {
     }
 
     /// Live resources still paid: zero once released.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn live(&self) -> LiveResources {
         match &self.resources {
             CaptureResources::Released => LiveResources::default(),

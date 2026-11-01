@@ -31,11 +31,9 @@ use super::failure::{CaptureFailure, CaptureFailureCode, RequestRefusal};
 use super::quota::{CaptureQuota, CaptureSlot};
 use super::sink::{CaptureAdmission, CaptureProgress, WriteJobs};
 use super::store::CaptureStore;
-use super::transport::{
-    CaptureAuthority, CaptureControl, CaptureOutcome, CaptureResources, CaptureTransport,
-    CleanupFaults, ConnectionAttempts, capture,
-};
+use super::transport::{CaptureAuthority, CaptureResources, CaptureTransport, CleanupFaults};
 use super::witness::CapturedCopy;
+use super::{CaptureControl, CaptureOutcome, ConnectionAttempts, capture};
 use super::{CaptureProtocol, CaptureRequest};
 
 /// The captures' own multi-threaded runtime (ADR-0242 research §6.7): two
@@ -202,7 +200,7 @@ fn with_running_writes(resources: CaptureResources, jobs: Arc<WriteJobs>) -> Cap
 fn refused_before_start(failure: CaptureFailure) -> CaptureReport {
     CaptureReport {
         result: Err(failure),
-        faults: CleanupFaults::default(),
+        faults: super::CleanupFaults::default(),
         cost: WorkCost::default(),
         quarantined: false,
     }
@@ -223,6 +221,7 @@ impl fmt::Debug for CaptureReport {
             .debug_struct("CaptureReport")
             .field("result", &self.result)
             .field("faults", &self.faults)
+            .field("cost", &self.cost)
             .field("quarantined", &self.quarantined)
             .finish_non_exhaustive()
     }
@@ -235,12 +234,6 @@ pub(crate) struct CaptureTask {
 }
 
 impl CaptureTask {
-    /// Stops the capture (ADR-0242 item 8): the caller may publish the
-    /// stop's terminal Job event at once; the capture still settles.
-    pub(crate) fn request_stop(&self, reason: StopReason) {
-        (self.stop)(reason);
-    }
-
     pub(crate) fn stopper(&self) -> Arc<dyn Fn(StopReason) + Send + Sync> {
         Arc::clone(&self.stop)
     }
@@ -261,7 +254,7 @@ impl CaptureTask {
                     "capture.task",
                     None,
                 )),
-                faults: CleanupFaults::default(),
+                faults: super::CleanupFaults::default(),
                 cost: WorkCost::default(),
                 quarantined: false,
             },
@@ -321,6 +314,13 @@ impl CaptureKernel {
         &self.quota
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn store(&self) -> &CaptureStore {
         &self.store
     }
@@ -385,7 +385,7 @@ impl CaptureKernel {
             .scheduler
             .reserve(account.clone(), envelope(&request))
             .map_err(|failure| CaptureFailure::from_browser(&failure, "capture.memory"))?;
-        let attempts = Arc::new(SchedulerAttempts::new(
+        let attempts = Arc::new(super::SchedulerAttempts::new(
             self.scheduler.clone(),
             account,
             request.protocol(),

@@ -1280,6 +1280,36 @@ export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unk
  * via the `definition` "HighRefreshRateApplication".
  */
 export type HighRefreshRateApplication = ("pending" | "applied" | "unavailable" | "failed" | "restartRequired");
+export type HostCopyLengthBasis = ("exact" | "streamEnd");
+export type HostCopyProtocol = ("sftp" | "ftps");
+/**
+ * A copy Opening has consent/profile facts, not the as-yet uncaptured bytes.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HostOpeningSourceAccess".
+ */
+export type HostOpeningSourceAccess = ({
+    readonly kind: "direct";
+} | {
+    readonly kind: "capturedCopy";
+    readonly limitBytes: number;
+    readonly protocol: HostCopyProtocol;
+});
+/**
+ * Session facts, independent of the current Root or credential availability.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HostSessionSourceAccess".
+ */
+export type HostSessionSourceAccess = ({
+    readonly kind: "direct";
+} | {
+    readonly contentRevision: string;
+    readonly kind: "capturedCopy";
+    readonly lengthBasis: HostCopyLengthBasis;
+    readonly protocol: HostCopyProtocol;
+    readonly sizeBytes: number;
+});
 /**
  * Whether a plugin's Inspection target, and its generated output, is one file or one directory tree (`targetShape` in its manifest).
  *
@@ -2196,6 +2226,21 @@ export type SftpMountedRootCheckOutcome = ({
  */
 export type SftpRootCheckProof = ("lstat" | "opendir");
 /**
+ * Native accept/reopen result: an actual new Opening or an existing Session.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "SourceAcceptance".
+ */
+export type SourceAcceptance = ({
+    readonly kind: "opening";
+    readonly openRequestId: string;
+    readonly sourceAccess: HostOpeningSourceAccess;
+    readonly sourceReference: string;
+} | {
+    readonly attachment: HostSessionAttachment;
+    readonly kind: "focusSession";
+});
+/**
  * Why the Worker description, a described plugin or a plugin's process is not usable. The frontend mirrors these spellings.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2451,6 +2496,7 @@ export interface WireRoots {
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
     readonly SftpHostKeyConfirmationOutcome: SftpHostKeyConfirmationOutcome;
     readonly SftpMountedRootCheckResponse: SftpMountedRootCheckResponse;
+    readonly SourceAcceptance: SourceAcceptance;
     readonly WorkbenchStateView: WorkbenchStateView;
     readonly WorkerDescriptionV1: WorkerDescriptionV1;
     readonly WorkspaceEntryPage: WorkspaceEntryPage;
@@ -2814,7 +2860,7 @@ export interface BrowserSourceCopy {
  */
 export interface BrowserSourceRequest {
     /**
-     * Explicit consent to the displayed copy limit. Refused until the Host's Open Copy orchestration is connected (WP12f).
+     * Explicit consent to the Root's displayed copy limit. Native checks the exact current profile before accepting its source.
      */
     readonly copy?: BrowserSourceCopy;
     readonly openRequestId: string;
@@ -4122,6 +4168,7 @@ export interface HdfsMountedRootSettingsV1 {
 }
 export interface HostSessionAttachment {
     readonly sessionHandle: string;
+    readonly sourceAccess: HostSessionSourceAccess;
     readonly sourceReference: string;
     readonly worker: WorkerPresentationBinding;
 }
@@ -6025,6 +6072,7 @@ export interface ServiceDto {
 export interface SessionPresentationResponse {
     readonly fileReferences: number;
     readonly runReferences: number;
+    readonly sourceAccess: HostSessionSourceAccess;
     readonly sourceReference: string;
     readonly state: SessionPresentationState;
     readonly worker: WorkerPresentationBinding;

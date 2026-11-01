@@ -123,6 +123,15 @@ impl<C: FtpCredentialSource> FtpCaptureTransport<C> {
 }
 
 impl<C: FtpCredentialSource> FtpDriver<C> {
+    /// A capture retains the original Binding, TLS policy and permit pool,
+    /// while its registry source is independent of Browser view lifetime.
+    pub(crate) fn capture_driver(&self, source: impl FnOnce(&C) -> C) -> Self {
+        Self {
+            shared: self.shared.clone(),
+            credentials: source(&self.credentials),
+        }
+    }
+
     /// Caller-owned reservation from the same pool NamespaceDriver uses.
     /// The stop and reservation deadline also bound queueing; no credential
     /// acquisition or connection attempt is made while waiting.
@@ -712,7 +721,7 @@ impl FtpCapture {
             }
             // No guard/select here. Dropping an unfinished write poisons
             // the copy store; a stop is checked by the sink and next read.
-            sink.write_at(sink.contiguous(), &buffer[..count]).await?;
+            sink.append(&buffer[..count]).await?;
         }
     }
 

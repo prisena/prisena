@@ -286,7 +286,7 @@ export function createFakeHost(script: FakeHostScript) {
   const openings = new Map<string, { sourceReference: string; operationKey: string; workerGroupId: string }>();
   const sourceFences = new Set<string>();
   const sessionProviders = new Map<string, string>();
-  const sessionAttachments = new Map<string, { worker: WorkerPresentationBinding; sourceReference: string }>();
+  const sessionAttachments = new Map<string, { worker: WorkerPresentationBinding; sourceReference: string; sourceAccess: {kind: "direct"} }>();
   let sequence = 0;
   let sources = 0;
   let handles = 0;
@@ -416,7 +416,8 @@ export function createFakeHost(script: FakeHostScript) {
       }
       case "reopen_session_source": {
         const r = request(args);
-        return acceptSource(String(r.openRequestId), String(r.operationKey ?? "session-open"), typeof r.workerGroupId === "string" ? r.workerGroupId : sessionProviders.get(String(r.sessionHandle)));
+        const sourceReference = acceptSource(String(r.openRequestId), String(r.operationKey ?? "session-open"), typeof r.workerGroupId === "string" ? r.workerGroupId : sessionProviders.get(String(r.sessionHandle)));
+        return { kind: "opening", sourceReference, openRequestId: String(r.openRequestId), sourceAccess: { kind: "direct" } };
       }
       case "accept_published_generation_output": {
         const r = request(args);
@@ -494,6 +495,7 @@ export function createFakeHost(script: FakeHostScript) {
             sessionHandle,
             worker: workerBinding(group),
             sourceReference: opening?.sourceReference ?? "source-unknown",
+            sourceAccess: { kind: "direct" as const },
           };
           sessionAttachments.set(sessionHandle, attachment);
           return { disposition: "claimed", attachment };
@@ -553,6 +555,7 @@ export function createFakeHost(script: FakeHostScript) {
         return {
           state: "live",
           sourceReference: attachment.sourceReference,
+          sourceAccess: attachment.sourceAccess,
           worker: attachment.worker,
           fileReferences: 1,
           runReferences: 0,

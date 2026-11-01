@@ -12,7 +12,6 @@
 use std::io;
 
 use crate::connection_registry::ConnectionAvailability;
-use crate::connection_registry::ftps_access::FtpsAcquisitionError;
 use crate::connection_registry::sftp_access::SftpAcquisitionError;
 use crate::workspace_browser::contract::{BrowserFailure, StopReason};
 use crate::workspace_browser::wire::{
@@ -369,28 +368,29 @@ impl CaptureFailure {
         Self::transport(code, "sftp.acquire", None)
     }
 
-    /// Maps a refused FTPS acquisition (`begin_ftps_acquisition`, `resolve`).
-    pub(crate) fn from_ftps_acquisition(error: FtpsAcquisitionError) -> Self {
-        let code = match error {
-            FtpsAcquisitionError::ConfigurationChanged => CaptureFailureCode::ConnectionChanged,
-            FtpsAcquisitionError::TrustUnresolved => CaptureFailureCode::TrustChanged,
-            FtpsAcquisitionError::CredentialUnavailable(availability) => {
-                credential_code(availability)
-            }
-            FtpsAcquisitionError::ObservationCapacity => CaptureFailureCode::Busy,
-        };
-        Self::transport(code, "ftps.acquire", None)
-    }
-
     pub(crate) const fn code(&self) -> CaptureFailureCode {
         self.code
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) const fn detail(&self) -> CaptureDetail {
         self.detail
     }
 
     /// Whether a stop request ended the capture.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) const fn is_stop(&self) -> bool {
         matches!(self.detail, CaptureDetail::Stopped(_))
     }

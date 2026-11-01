@@ -6,6 +6,9 @@ import {
   validateFormatJobEvent,
   validateOpenCopyFailureCode,
   validateWorkspaceRootSummary,
+  validateSourceAcceptance,
+  validateFormatJobReceipt,
+  validateSessionPresentationResponse,
 } from "../src/generated/wire/validators";
 import { queryJobReading } from "../src/api/queryOperation";
 
@@ -112,4 +115,23 @@ describe("Open Copy WebView wire (WP12f0, ADR-0242 item 9)", () => {
       expect(validateFormatJobEvent({ kind: "failed", jobId: "job-1", code })).toBe(false);
     }
   });
+  test("typed acceptance distinguishes a fresh Opening from a focused Session, with closed copy facts", () => {
+    const access = { kind: "capturedCopy", protocol: "sftp", sizeBytes: 7, contentRevision: `sha256:${"a".repeat(64)}`, lengthBasis: "exact" };
+    const attachment = { sessionHandle: "session-1", sourceReference: "source-1", worker: { workerGroupId: "g", entryReference: "entry-1", epochReference: "epoch-1" }, sourceAccess: access };
+    const opening = { kind: "opening", sourceReference: "source-2", openRequestId: "copy-again", sourceAccess: { kind: "capturedCopy", protocol: "ftps", limitBytes: limit } };
+    expect(validateSourceAcceptance(opening)).toBe(true);
+    expect(validateSourceAcceptance({ ...opening, sourceAccess: { kind: "direct" } })).toBe(true);
+    expect(validateSourceAcceptance({ kind: "focusSession", attachment })).toBe(true);
+    expect(validateFormatJobReceipt({ disposition: "claimed", attachment })).toBe(true);
+    expect(validateSessionPresentationResponse({ state: "live", sourceReference: "source-1", worker: attachment.worker, sourceAccess: access, fileReferences: 1, runReferences: 0 })).toBe(true);
+    for (const sourceAccess of [
+      { ...access, protocol: "ftp" }, { ...access, sizeBytes: -1 }, { ...access, sizeBytes: limit + 1 },
+      { ...access, sizeBytes: 1.5 }, { ...access, contentRevision: "etag-0123456789ab" },
+      { ...access, lengthBasis: "unknown" }, { ...access, descriptor: 3 }, { ...access, path: "/private/copy" },
+    ]) expect(validateSourceAcceptance({ kind: "focusSession", attachment: { ...attachment, sourceAccess } })).toBe(false);
+    for (const value of ["source-1", { kind: "opening", sourceReference: "source-1" }, { ...opening, sourceAccess: { kind: "capturedCopy", protocol: "sftp", limitBytes: limit + 1 } }]) {
+      expect(validateSourceAcceptance(value)).toBe(false);
+    }
+  });
+
 });

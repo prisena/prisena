@@ -500,6 +500,42 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceDriver for SftpDriver<S, T
         })
     }
 
+    /// Native file intent for Host Open Copy. Directory navigation retains
+    /// child_locator's directory-only admission; this performs no file read.
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        if entry.kind != super::super::wire::BrowserEntryKind::File {
+            return self.child_locator(parent, entry);
+        }
+        self.admit_locator(&parent.locator)?;
+        let name = entry.key.name.bytes();
+        if entry.key.facet != super::super::wire::BrowserFacet::Name
+            || matches!(name, b"." | b"..")
+            || name.contains(&0)
+            || name.contains(&b'/')
+        {
+            return Err(refusal(BrowserErrorCode::UnsupportedPath));
+        }
+        BoundedLocator::joined(
+            &parent.locator,
+            if parent.locator.ends_with(b"/") {
+                b""
+            } else {
+                b"/"
+            },
+            name,
+            LocatorLimits {
+                raw_name_bytes: self.shared.config.max_name_bytes,
+                locator_bytes: self.shared.config.protocol.max_path as usize,
+                metadata_bytes: 0,
+                depth: self.shared.config.max_depth,
+            },
+        )
+    }
+
     fn new_stop_handle(&self, _operation: OperationId) -> SftpStop {
         SftpStop::new()
     }

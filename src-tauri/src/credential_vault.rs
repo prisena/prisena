@@ -31,6 +31,20 @@ impl CredentialVaultState {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) async fn unlocked_for_test(directory: &Path) -> Self {
+        let state = Self::open(directory);
+        state
+            .with_owner(|owner| {
+                owner.initialize(Some(Zeroizing::new(
+                    b"synthetic command fixture password".to_vec(),
+                )))
+            })
+            .await
+            .unwrap();
+        state
+    }
+
     pub(crate) fn unavailable() -> Self {
         Self {
             owner: Arc::new(Mutex::new(None)),
@@ -54,28 +68,54 @@ impl CredentialVaultState {
         .map_err(|_| "vaultUnavailable".to_owned())?
     }
 
-    pub(crate) async fn projection(&self) -> CredentialVaultProjection {
-        self.with_owner(|owner| {
-            let status = owner.status();
-            Ok(CredentialVaultProjection {
-                state: match status.state {
-                    VaultState::Uninitialized => CredentialVaultStateKind::Uninitialized,
-                    VaultState::Locked if status.mode == Some(ProtectionMode::DefaultKey) => {
-                        CredentialVaultStateKind::Unavailable
-                    }
-                    VaultState::Locked => CredentialVaultStateKind::Locked,
-                    VaultState::Unlocked => CredentialVaultStateKind::Unlocked,
-                },
-                mode: status.mode.map(vault_mode),
-                cleanup_required: status.cleanup_required,
-            })
+    async fn with_owner_notified<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut VaultOwner) -> Result<T, VaultError> + Send + 'static,
+        notify: impl FnOnce(CredentialVaultChanged) + Send + 'static,
+    ) -> Result<T, String> {
+        let owner = self.owner.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut guard = owner.lock().map_err(|_| "vaultUnavailable".to_owned())?;
+            let owner = guard
+                .as_mut()
+                .ok_or_else(|| "vaultUnavailable".to_owned())?;
+            let result = work(owner).map_err(safe_error);
+            let projection = projection_of(owner);
+            // The actual producer owns notification, including after its
+            // waiter is dropped. Emitting under ownership preserves mutation
+            // order; native listeners schedule their vault reads asynchronously.
+            notify(CredentialVaultChanged {
+                state: projection.state,
+                mode: projection.mode,
+                cleanup_required: projection.cleanup_required,
+                invalidate_checks: false,
+            });
+            result
         })
         .await
-        .unwrap_or(CredentialVaultProjection {
-            state: CredentialVaultStateKind::Unavailable,
-            mode: None,
-            cleanup_required: false,
+        .map_err(|_| "vaultUnavailable".to_owned())?
+    }
+
+    async fn update_owner<R: Runtime, T: Send + 'static>(
+        &self,
+        window: &WebviewWindow<R>,
+        work: impl FnOnce(&mut VaultOwner) -> Result<T, VaultError> + Send + 'static,
+    ) -> Result<T, String> {
+        let app = window.app_handle().clone();
+        self.with_owner_notified(work, move |changed| {
+            let _ = app.emit(CHANGED, changed);
         })
+        .await
+    }
+
+    pub(crate) async fn projection(&self) -> CredentialVaultProjection {
+        self.with_owner(|owner| Ok(projection_of(owner)))
+            .await
+            .unwrap_or(CredentialVaultProjection {
+                state: CredentialVaultStateKind::Unavailable,
+                mode: None,
+                cleanup_required: false,
+            })
     }
 
     pub(crate) fn store(&self) -> NativeCredentialStore {
@@ -154,6 +194,14 @@ impl CredentialVaultState {
         self.ensure_ready_under_guard(window).await
     }
 
+    pub(crate) async fn ensure_ready_for_copy<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+        cancellation: &prisena_core::workspace_browser::application::OpenCopyCancellation,
+    ) -> Result<(), prisena_core::SelectedHostError> {
+        await_copy_unlock(cancellation, self.ensure_ready(window)).await
+    }
+
     /// Serialize a static credential sheet and its stage/settings commit with
     /// resets and protection changes, without holding the registry mutex in UI.
     pub(crate) async fn begin_static_entry<R: Runtime>(
@@ -180,7 +228,6 @@ impl CredentialVaultState {
             CredentialVaultStateKind::Unavailable => return Err("vaultUnavailable".to_owned()),
         };
         let outcome = self.perform(window, action).await;
-        self.emit(window, false).await;
         outcome.map(|canceled| !canceled)
     }
 
@@ -209,11 +256,11 @@ impl CredentialVaultState {
             return Err("vaultUnavailable".to_owned());
         }
         if matches!(action, CredentialVaultAction::Lock) {
-            self.with_owner(|v| v.lock()).await?;
+            self.update_owner(window, |v| v.lock()).await?;
             return Ok(false);
         }
         if matches!(action, CredentialVaultAction::RetryCleanup) {
-            self.with_owner(|v| v.retry_cleanup()).await?;
+            self.update_owner(window, |v| v.retry_cleanup()).await?;
             return Ok(false);
         }
         if matches!(action, CredentialVaultAction::Reset) {
@@ -275,9 +322,9 @@ impl CredentialVaultState {
                     return Ok(true);
                 }
                 if matches!(action, CredentialVaultAction::Reset) {
-                    self.with_owner(|v| v.reset(None)).await?;
+                    self.update_owner(window, |v| v.reset(None)).await?;
                 } else {
-                    self.with_owner(|v| v.initialize(None)).await?;
+                    self.update_owner(window, |v| v.initialize(None)).await?;
                 }
                 Ok(false)
             }
@@ -287,25 +334,27 @@ impl CredentialVaultState {
                     CredentialVaultAction::Initialize | CredentialVaultAction::Reset => {
                         let password = confirmed_password(&mut fields, 0, 1)?;
                         if matches!(action, CredentialVaultAction::Reset) {
-                            self.with_owner(move |v| v.reset(Some(password))).await?;
+                            self.update_owner(window, move |v| v.reset(Some(password)))
+                                .await?;
                         } else {
-                            self.with_owner(move |v| v.initialize(Some(password)))
+                            self.update_owner(window, move |v| v.initialize(Some(password)))
                                 .await?;
                         }
                     }
                     CredentialVaultAction::Unlock => {
                         let password = take_password(&mut fields, 0)?;
-                        self.with_owner(move |v| v.unlock(password)).await?;
+                        self.update_owner(window, move |v| v.unlock(password))
+                            .await?;
                     }
                     CredentialVaultAction::ChangePassword => {
                         let new = confirmed_password(&mut fields, 1, 2)?;
                         let current = take_password(&mut fields, 0)?;
-                        self.with_owner(move |v| v.change_password(current, new))
+                        self.update_owner(window, move |v| v.change_password(current, new))
                             .await?;
                     }
                     CredentialVaultAction::EnableMasterPassword => {
                         let new = confirmed_password(&mut fields, 0, 1)?;
-                        self.with_owner(move |v| v.enable_master_password(new))
+                        self.update_owner(window, move |v| v.enable_master_password(new))
                             .await?;
                     }
                     CredentialVaultAction::UseDefaultKey => {
@@ -313,7 +362,8 @@ impl CredentialVaultState {
                         if !confirm_default(window).await? {
                             return Ok(true);
                         }
-                        self.with_owner(move |v| v.use_default_key(current)).await?;
+                        self.update_owner(window, move |v| v.use_default_key(current))
+                            .await?;
                     }
                     CredentialVaultAction::Lock | CredentialVaultAction::RetryCleanup => {
                         unreachable!()
@@ -331,6 +381,50 @@ impl CredentialVaultState {
         _: CredentialVaultAction,
     ) -> Result<bool, String> {
         Err("vaultSheetUnavailable".to_owned())
+    }
+}
+
+fn projection_of(owner: &VaultOwner) -> CredentialVaultProjection {
+    let status = owner.status();
+    CredentialVaultProjection {
+        state: match status.state {
+            VaultState::Uninitialized => CredentialVaultStateKind::Uninitialized,
+            VaultState::Locked if status.mode == Some(ProtectionMode::DefaultKey) => {
+                CredentialVaultStateKind::Unavailable
+            }
+            VaultState::Locked => CredentialVaultStateKind::Locked,
+            VaultState::Unlocked => CredentialVaultStateKind::Unlocked,
+        },
+        mode: status.mode.map(vault_mode),
+        cleanup_required: status.cleanup_required,
+    }
+}
+
+async fn await_copy_unlock(
+    cancellation: &prisena_core::workspace_browser::application::OpenCopyCancellation,
+    ready: impl std::future::Future<Output = Result<bool, String>>,
+) -> Result<(), prisena_core::SelectedHostError> {
+    tokio::pin!(ready);
+    tokio::select! {
+        biased;
+        _ = cancellation.stopped() => Err(cancellation.failure().unwrap_or_else(|| copy_unlock_error("canceled"))),
+        ready = &mut ready => match ready {
+            Ok(true) => Ok(()), Ok(false) => Err(copy_unlock_error("vaultCanceled")),
+            Err(_) => Err(copy_unlock_error("credentialUnavailable")),
+        },
+    }
+}
+
+pub(crate) fn copy_unlock_error(code: &str) -> prisena_core::SelectedHostError {
+    prisena_core::SelectedHostError {
+        code: prisena_core::SelectedHostErrorCode::InvalidAuthority,
+        subject: "capturedCopy".into(),
+        operation_failure: Some(prisena_format_plugin_host::contract::OperationFailureV1 {
+            code: code.into(),
+            subject: "capturedCopy".into(),
+            diagnostic: None,
+            detail_omitted: false,
+        }),
     }
 }
 
@@ -459,6 +553,53 @@ pub(crate) async fn manage_credential_vault<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn completed_unlock_notifies_even_when_its_waiter_is_canceled() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let directory = tempfile::tempdir().unwrap();
+        let state = CredentialVaultState::open(directory.path());
+        state
+            .with_owner(|owner| {
+                owner.initialize(Some(Zeroizing::new(
+                    b"synthetic unlock notification password".to_vec(),
+                )))
+            })
+            .await
+            .unwrap();
+        state.with_owner(|owner| owner.lock()).await.unwrap();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::sync_channel(1);
+        let notifications = Arc::new(AtomicUsize::new(0));
+        let sent = notifications.clone();
+        let unlock_state = state.clone();
+        let task = tokio::spawn(async move {
+            unlock_state
+                .with_owner_notified(
+                    move |owner| {
+                        let _ = entered.send(());
+                        blocked.recv().unwrap();
+                        owner.unlock(Zeroizing::new(
+                            b"synthetic unlock notification password".to_vec(),
+                        ))
+                    },
+                    move |projection| {
+                        assert_eq!(projection.state, CredentialVaultStateKind::Unlocked);
+                        sent.fetch_add(1, Ordering::Release);
+                    },
+                )
+                .await
+        });
+        started.await.unwrap();
+        task.abort();
+        let _ = task.await;
+        release.send(()).unwrap();
+        assert_eq!(
+            state.projection().await.state,
+            CredentialVaultStateKind::Unlocked
+        );
+        assert_eq!(notifications.load(Ordering::Acquire), 1);
+    }
     #[test]
     fn native_password_confirmation_does_not_normalize_or_accept_mismatch() {
         let mut mismatch = vec![
@@ -606,5 +747,62 @@ mod tests {
         assert!(other_window.presentation.try_lock().is_err());
         drop(guard);
         assert!(other_window.presentation.try_lock().is_ok());
+    }
+    #[tokio::test]
+    async fn copy_unlock_cancellation_drops_the_prompt_and_returns_presentation_ownership() {
+        use prisena_core::workspace_browser::application::OpenCopyCancellation;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        struct Prompt(Arc<AtomicBool>);
+        impl Drop for Prompt {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let presentation = Arc::new(tokio::sync::Mutex::new(()));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let cancellation = OpenCopyCancellation::default();
+        let stop = cancellation.clone();
+        let observed = dropped.clone();
+        let owned = presentation.clone();
+        let (shown, shown_rx) = tokio::sync::oneshot::channel();
+        let unlock = tokio::spawn(async move {
+            await_copy_unlock(&stop, async move {
+                let _ownership = owned.lock().await;
+                let _prompt = Prompt(observed);
+                let _ = shown.send(());
+                std::future::pending::<Result<bool, String>>().await
+            })
+            .await
+        });
+        shown_rx.await.unwrap();
+        assert!(presentation.try_lock().is_err());
+        cancellation.cancel();
+        let failure = unlock
+            .await
+            .unwrap()
+            .unwrap_err()
+            .operation_failure
+            .unwrap();
+        assert_eq!(failure.code, "canceled");
+        assert_eq!(failure.subject, "capturedCopy");
+        assert!(dropped.load(Ordering::Acquire));
+        assert!(presentation.try_lock().is_ok());
+    }
+
+    #[tokio::test]
+    async fn copy_unlock_user_cancel_has_the_specific_failure_code() {
+        let failure = await_copy_unlock(&Default::default(), async { Ok(false) })
+            .await
+            .unwrap_err()
+            .operation_failure
+            .unwrap();
+        assert_eq!(failure.code, "vaultCanceled");
+        assert_eq!(failure.subject, "capturedCopy");
+        assert!(failure.diagnostic.is_none());
+        assert!(
+            await_copy_unlock(&Default::default(), async { Ok(true) })
+                .await
+                .is_ok()
+        );
     }
 }

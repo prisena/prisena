@@ -12,11 +12,12 @@ use sha2::{Digest, Sha256};
 
 use crate::workspace_browser::wire::BrowserModifiedTime;
 
+use super::CapturedContent;
 use super::failure::{
     AdmissionRefusal, AuthorityRefusal, CaptureDetail, CaptureFailure, CaptureFailureCode,
     ObservedField, RequestRefusal,
 };
-use super::sink::{CapturedContent, LengthExpectation};
+use super::sink::LengthExpectation;
 use super::transport::{CaptureAuthority, CaptureTransferred, unix_ms};
 use super::{CaptureProtocol, CaptureRequest, CaptureTarget};
 
@@ -353,7 +354,7 @@ pub(crate) struct CaptureWitness {
     counters: CaptureCounters,
     revalidations: u64,
     data_connections: u32,
-    listing: ListingComparison,
+    listing: super::ListingComparison,
 }
 
 impl CaptureWitness {
@@ -370,11 +371,18 @@ impl CaptureWitness {
         &self.target
     }
 
-    pub(crate) fn before(&self) -> &ObservedFacts {
+    pub(crate) fn before(&self) -> &super::ObservedFacts {
         &self.before
     }
 
-    pub(crate) fn after(&self) -> &ObservedFacts {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
+    pub(crate) fn after(&self) -> &super::ObservedFacts {
         &self.after
     }
 
@@ -413,20 +421,48 @@ impl CaptureWitness {
     }
 
     /// The transport's own counters.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn counters(&self) -> CaptureCounters {
         self.counters
     }
 
     /// Mid-transfer revalidations the kernel saw.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn revalidations(&self) -> u64 {
         self.revalidations
     }
 
     /// Data connections the kernel admitted.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn data_connections(&self) -> u32 {
         self.data_connections
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn listing(&self) -> ListingComparison {
         self.listing
     }

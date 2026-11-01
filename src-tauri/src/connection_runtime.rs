@@ -188,6 +188,32 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
 }
 
 impl ApplicationRegistryState {
+    #[cfg(test)]
+    pub(crate) fn ready_for_test(authority: ConnectionAuthority) -> Self {
+        Self {
+            runtime: Arc::new(Mutex::new(ApplicationRegistryRuntime::Ready(authority))),
+        }
+    }
+
+    /// Synchronous delivery fence, called only from a blocking Host thread.
+    /// Locking the vault changes availability, not this issued authority.
+    pub(crate) fn captured_copy_binding_probe(
+        &self,
+    ) -> prisena_core::workspace_browser::application::OpenCopyBindingProbe {
+        let registry = self.clone();
+        Arc::new(move |retained_mount, retained_connection| {
+            let runtime = registry.runtime.blocking_lock();
+            let snapshot = ready_authority_ref(&runtime)
+                .ok()
+                .map(ConnectionAuthority::snapshot);
+            prisena_core::workspace_browser::application::captured_copy_binding_status(
+                snapshot.as_ref(),
+                retained_mount,
+                retained_connection,
+            )
+        })
+    }
+
     /// Refuse an SFTP target unless the opt-in Storage Browser runs (WP10b).
     pub(crate) async fn refuse_sftp_without_browser(
         &self,
@@ -960,6 +986,10 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
     let revision_fences = authority.take_worker_revision_fences();
     drop(runtime);
     let fence_result = host.install_worker_revision_fences(&revision_fences);
+    let capture_host = host.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || capture_host.reconcile_open_copies())
+        .await
+        .map_err(|_| "connectionRegistryUnavailable".to_owned())?;
     let outcome = outcome.map_err(safe_registry_mutation_error)?;
     fence_result?;
     if let ConnectionMutationOutcome::Applied(receipt) = &outcome
@@ -1702,6 +1732,106 @@ mod tests {
     use super::*;
     use prisena_core::application_preferences::WorkerJobSetting;
     use prisena_core::connection_registry::PreferenceMutation;
+
+    #[test]
+    fn captured_copy_production_probe_classifies_current_registry_facts() {
+        use prisena_core::application_settings::{
+            ConnectionAccessV1, CredentialSource, MountedRootScopeV1,
+        };
+        use prisena_core::connection_registry::{
+            ConnectionAvailability, ConnectionProjection, MountedRootProjection,
+        };
+        use prisena_core::sftp_settings::{
+            SftpAuthenticationMethodV1, SftpConnectionSettingsV1, SftpHostKeyTrustV1,
+            SftpMountedRootSettingsV1,
+        };
+        use prisena_core::workspace_browser::application::{
+            OpenCopyAuthorityStatus as S, captured_copy_binding_status as status,
+        };
+        let config = |host| {
+            SftpConnectionSettingsV1::new(host, 22, "fixture", SftpAuthenticationMethodV1::Password)
+                .unwrap()
+        };
+        let retained = ConnectionProjection {
+            connection_id: "connection.fixture".into(),
+            display_name: "Fixture".into(),
+            presentation_order: 0,
+            connection_revision: "revision.fixture".into(),
+            access: ConnectionAccessV1::Sftp(config("server.test")),
+            credential_binding_id: "binding.fixture".into(),
+            credential_source: CredentialSource::VaultStatic {},
+            availability: ConnectionAvailability::Ready,
+            host_key_trust: Some(
+                SftpHostKeyTrustV1::new("server.test", 22, "ssh-ed25519", [1; 32], 1, 1).unwrap(),
+            ),
+            host_key_observation: None,
+            host_key_matched_at_unix_ms: None,
+            certificate_trust: None,
+            certificate_observation: None,
+            certificate_matched_at_unix_ms: None,
+        };
+        let mount = MountedRootProjection {
+            mount_id: "mount.fixture".into(),
+            connection_id: retained.connection_id.clone(),
+            display_name: "Data".into(),
+            root: MountedRootScopeV1::Sftp(SftpMountedRootSettingsV1::new("/data").unwrap()),
+        };
+        let snapshot = ConnectionRegistrySnapshot {
+            document_revision: 1,
+            connections: vec![retained.clone()],
+            mounted_roots: vec![mount.clone()],
+            connection_deletion_tombstone_count: 0,
+            credential_cleanup_tombstone_count: 0,
+        };
+        assert_eq!(status(Some(&snapshot), &mount, &retained), S::Current);
+        assert_eq!(status(None, &mount, &retained), S::Changed);
+        for (change, expected) in [
+            ("delete", S::Revoked),
+            ("revoke", S::Revoked),
+            ("access", S::Changed),
+            ("revision", S::Changed),
+            ("binding", S::Changed),
+            ("pin", S::Changed),
+            ("mount", S::Changed),
+            ("host-key-review", S::TrustChanged),
+            ("certificate-review", S::TrustChanged),
+            ("locked", S::Current),
+        ] {
+            let mut current = snapshot.clone();
+            match change {
+                "delete" => current.connections.clear(),
+                "revoke" => current.connections[0].availability = ConnectionAvailability::Revoked,
+                "access" => current.connections[0].access = ConnectionAccessV1::Sftp(config("moved.test")),
+                "revision" => current.connections[0].connection_revision = "revision.next".into(),
+                "binding" => current.connections[0].credential_binding_id = "binding.next".into(),
+                "pin" => current.connections[0].host_key_trust = Some(SftpHostKeyTrustV1::new("server.test", 22, "ssh-ed25519", [2;32], 2, 2).unwrap()),
+                "mount" => current.mounted_roots.clear(),
+                "host-key-review" => current.connections[0].host_key_observation = Some(prisena_core::sftp_host_key::SftpHostKeyObservationProjection {
+                    observation_id: format!("sftp-host-key-observation-{}", "1".repeat(32)), kind: prisena_core::sftp_host_key::SftpHostKeyObservationKind::Changed,
+                    host: "server.test".into(), port:22, algorithm:"ssh-ed25519".into(), fingerprint:format!("SHA256:{}", "A".repeat(43)), trust_epoch:1, observed_at_unix_ms:1,
+                }),
+                "certificate-review" => current.connections[0].certificate_observation = Some(prisena_core::ftps_certificate::FtpsCertificateObservationProjection {
+                    observation_id: format!("ftps-certificate-observation-{}", "1".repeat(32)), kind: prisena_core::ftps_certificate::FtpsCertificateObservationKind::Changed,
+                    host: "server.test".into(), port:21, fingerprint: vec!["AA";32].join(":"), trust_epoch:1, observed_at_unix_ms:1,
+                    facts: serde_json::from_value(serde_json::json!({"subjectAlternativeNames":[], "unshownAlternativeNames":0})).unwrap(),
+                }),
+                "locked" => current.connections[0].availability = ConnectionAvailability::Locked,
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                status(Some(&current), &mount, &retained),
+                expected,
+                "{change}"
+            );
+        }
+        let state = ApplicationRegistryState {
+            runtime: Arc::new(Mutex::new(ApplicationRegistryRuntime::Unavailable)),
+        };
+        assert_eq!(
+            (state.captured_copy_binding_probe())(&mount, &retained),
+            S::Changed
+        );
+    }
 
     /// WP10b review P2-4: without the opt-in Storage Browser, every entry
     /// that changes, checks, trusts or uses an SFTP row is refused with

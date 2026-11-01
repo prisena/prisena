@@ -79,6 +79,17 @@ pub(crate) struct ApplicationFtpsSource {
 }
 
 impl ApplicationFtpsSource {
+    pub(super) fn for_capture(&self) -> Self {
+        Self {
+            binding: self.binding.clone(),
+            pin: self.pin,
+            acquire: self.acquire.clone(),
+            admit: self.admit.clone(),
+            check: None,
+            refusal: Arc::default(),
+        }
+    }
+
     fn request(binding: &BindingRevision) -> FtpsBindingRequest {
         FtpsBindingRequest {
             connection_id: binding.connection.clone(),
@@ -454,7 +465,7 @@ impl ApplicationBrowser {
                     connection_name: connection.display_name.clone(),
                     connection_revision: connection.connection_revision.clone(),
                     transport: crate::workspace_root::RemoteRootTransport::FtpsPinnedCertificate,
-                    file_open: crate::workspace_root::RemoteRootFileOpen::None,
+                    file_open: crate::workspace_root::RemoteRootFileOpen::captured_copy(),
                 },
                 mount.display_name.clone(),
                 display_path(&connection, &mount),

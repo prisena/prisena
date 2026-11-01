@@ -40,6 +40,11 @@ use crate::connection_registry::{AccessLease, SessionAccessIntent, SessionSource
 use crate::source_authority::{
     DelegatedSource, LocalSourceSelection, RemoteSourceSelection, ResolvedCredential,
 };
+use crate::workspace_browser::application::captured_open::{
+    self, CapturedOpenIntent, CapturedSession, OpenCopyService,
+};
+use crate::workspace_browser::application::{OpenCopyBindingProbe, OpenCopyEventSink, OpenCopyJob};
+use crate::workspace_browser::contract::StopReason;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -228,6 +233,83 @@ pub struct HostSessionAttachment {
     pub worker: WorkerPresentationBinding,
     #[schemars(regex = "crate::host_api::HOST_ID_PATTERN")]
     pub source_reference: String,
+    pub source_access: HostSessionSourceAccess,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HostCopyProtocol {
+    Sftp,
+    Ftps,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HostCopyLengthBasis {
+    Exact,
+    StreamEnd,
+}
+
+/// Session facts, independent of the current Root or credential availability.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum HostSessionSourceAccess {
+    Direct,
+    #[serde(rename_all = "camelCase")]
+    CapturedCopy {
+        protocol: HostCopyProtocol,
+        #[schemars(range(
+            max = "crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES"
+        ))]
+        size_bytes: u64,
+        #[schemars(regex = "COPY_REVISION_PATTERN", length(min = 71, max = 71))]
+        content_revision: String,
+        length_basis: HostCopyLengthBasis,
+    },
+}
+
+const COPY_REVISION_PATTERN: &str = "^sha256:[0-9a-f]{64}$";
+
+/// A copy Opening has consent/profile facts, not the as-yet uncaptured bytes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum HostOpeningSourceAccess {
+    Direct,
+    #[serde(rename_all = "camelCase")]
+    CapturedCopy {
+        protocol: HostCopyProtocol,
+        #[schemars(range(
+            min = 1,
+            max = "crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES"
+        ))]
+        limit_bytes: u64,
+    },
+}
+
+/// Native accept/reopen result: an actual new Opening or an existing Session.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum SourceAcceptance {
+    #[serde(rename_all = "camelCase")]
+    Opening {
+        #[schemars(regex = "crate::host_api::HOST_ID_PATTERN")]
+        source_reference: String,
+        #[schemars(regex = "crate::host_api::WIRE_ID_PATTERN")]
+        open_request_id: String,
+        source_access: HostOpeningSourceAccess,
+    },
+    #[serde(rename_all = "camelCase")]
+    FocusSession { attachment: HostSessionAttachment },
+}
+
+impl SourceAcceptance {
+    pub fn direct(reference: String, open_request_id: String) -> Self {
+        Self::Opening {
+            source_reference: reference,
+            open_request_id,
+            source_access: HostOpeningSourceAccess::Direct,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1038,6 +1120,7 @@ pub struct ProcessWorkbenchRuntime {
     workers: Arc<FormatWorkerRegistry>,
     state: Mutex<ProcessState>,
     hdfs_liveness_changed: tokio::sync::Notify,
+    captures: std::sync::OnceLock<Result<Arc<OpenCopyService>, SelectedHostError>>,
 }
 
 impl Default for ProcessWorkbenchRuntime {
@@ -1052,11 +1135,22 @@ impl ProcessWorkbenchRuntime {
             workers,
             state: Mutex::new(ProcessState::default()),
             hdfs_liveness_changed: tokio::sync::Notify::new(),
+            captures: std::sync::OnceLock::new(),
         }
     }
 
     pub fn worker_registry(&self) -> &Arc<FormatWorkerRegistry> {
         &self.workers
+    }
+
+    /// Native startup calls this before accepting Open Copy operations. A
+    /// refused store/runtime remains unavailable with a fixed safe failure.
+    pub fn initialize_captured_copies(&self) -> Result<(), SelectedHostError> {
+        self.capture_service().map(|_| ())
+    }
+
+    fn capture_service(&self) -> Result<Arc<OpenCopyService>, SelectedHostError> {
+        self.captures.get_or_init(OpenCopyService::new).clone()
     }
 
     pub fn create_workbench(
@@ -1094,6 +1188,9 @@ impl ProcessWorkbenchRuntime {
             state.windows.clear();
         }
         self.hdfs_liveness_changed.notify_waiters();
+        if let Some(Ok(captures)) = self.captures.get() {
+            captures.wait_owner(None);
+        }
     }
 
     fn release_window(&self, window_id: &str) {
@@ -1115,6 +1212,7 @@ struct PreparedRecord {
     job_policy_revision: String,
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
     generation: Option<FrozenGenerationAuthority>,
+    capture: Option<Arc<CapturedSession>>,
 }
 
 #[derive(Clone)]
@@ -1152,6 +1250,7 @@ struct JobRecord {
     job_policy_revision: String,
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
     generation: Option<FrozenGenerationAuthority>,
+    capture: Option<Arc<CapturedSession>>,
 }
 
 /// One bounded, non-secret readiness nonce per Job. Completing an answer
@@ -1393,15 +1492,43 @@ struct SessionRecord {
     opening_job_id: String,
     source: DelegatedSource,
     presentation: SessionPresentationRecord,
+    capture: Option<Arc<CapturedSession>>,
 }
 
 #[derive(Clone)]
 struct OpeningRecord {
     route: OpeningRoute,
     open_request_id: String,
-    source: DelegatedSource,
+    source: Option<DelegatedSource>,
+    source_reference: String,
+    capture_intent: Option<Arc<CapturedOpenIntent>>,
+    capture_factory: Option<captured_open::CaptureFactory>,
+    capture_stop: Option<crate::workspace_browser::application::OpenCopyCancellation>,
+    capture_request: Option<crate::captured_copy::CaptureRequest>,
+    capture_job: Option<Arc<OpenCopyJob>>,
+    capture_session: Option<Arc<CapturedSession>>,
+    capture_preparation: Option<crate::workspace_browser::scheduler::Reservation>,
     prepared_sequence: Option<u64>,
     job_id: Option<String>,
+}
+
+/// Prepared native consent/authority, committed inside the shell's existing
+/// one-use picker guard. It exposes no credential or descriptor.
+pub struct PreparedBrowserCopySource {
+    source: crate::workspace_browser::application::BrowserOpenSource,
+    intent: Arc<CapturedOpenIntent>,
+    factory: captured_open::CaptureFactory,
+    route: OpeningRoute,
+    reference: String,
+    open_request_id: String,
+}
+
+impl OpeningRecord {
+    fn source(&self) -> Result<&DelegatedSource, SelectedHostError> {
+        self.source.as_ref().ok_or_else(|| {
+            captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -1548,6 +1675,20 @@ pub struct Workbench {
 }
 
 impl Workbench {
+    #[cfg(feature = "host-test-support")]
+    pub(crate) fn install_copy_fixture(
+        &self,
+        browser: Arc<crate::workspace_browser::application::ApplicationBrowser>,
+        service: Arc<OpenCopyService>,
+    ) -> Result<(), &'static str> {
+        self.storage_browser
+            .set(browser)
+            .map_err(|_| "fixtureBrowserAlreadySet")?;
+        self.process
+            .captures
+            .set(Ok(service))
+            .map_err(|_| "fixtureCaptureAlreadySet")
+    }
     /// Exact native owner liveness; an Editor projects this owner rather than
     /// manufacturing its own HDFS owner from a renderer Window label.
     pub(crate) fn hdfs_owner_current(&self) -> bool {
@@ -1988,14 +2129,18 @@ impl Workbench {
         session_handle: &str,
         open_request_id: &str,
         operation_key: Option<&str>,
-    ) -> Result<String, SelectedHostError> {
+    ) -> Result<SourceAcceptance, SelectedHostError> {
         self.ensure_open()?;
-        let (session_route, source) = {
+        let (session_route, source, capture) = {
             let state = lock(&self.state)?;
             let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
-            (session.route.clone(), session.source.clone())
+            (
+                session.route.clone(),
+                session.source.clone(),
+                session.capture.clone(),
+            )
         };
         let requested_key = operation_key.unwrap_or(&session_route.declaration.operation_key);
         if requested_key != session_route.declaration.operation_key {
@@ -2008,10 +2153,13 @@ impl Workbench {
             .process
             .workers
             .opening_route_provider(ProviderOperation::bound(&session_route))?;
+        if let Some(capture) = capture {
+            return self.install_recapture(open_request_id, route, capture.intent.clone());
+        }
         let reference = mint_private_identity("source")?;
         let source = source.with_reference(reference.clone())?;
         self.install_source(open_request_id, route, source)?;
-        Ok(reference)
+        Ok(SourceAcceptance::direct(reference, open_request_id.into()))
     }
 
     /// Non-secret preflight for an explicit native operation. Resolves only
@@ -2024,13 +2172,13 @@ impl Workbench {
         let state = lock(&self.state)?;
         let source = match target {
             FormatJobTarget::Opening { open_request_id } => {
-                &state
-                    .openings
-                    .get(open_request_id)
-                    .ok_or_else(|| {
-                        SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "opening")
-                    })?
-                    .source
+                let opening = state.openings.get(open_request_id).ok_or_else(|| {
+                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "opening")
+                })?;
+                if opening.capture_intent.is_some() {
+                    return Ok(true);
+                }
+                opening.source()?
             }
             FormatJobTarget::Session { session_handle } => {
                 &state
@@ -2051,19 +2199,44 @@ impl Workbench {
             .is_some_and(|intent| intent.uses_vault_credentials()))
     }
 
+    pub fn session_open_operation(
+        &self,
+        session: &str,
+    ) -> Result<(String, String), SelectedHostError> {
+        let state = lock(&self.state)?;
+        let session = state.sessions.get(session).ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
+        })?;
+        Ok((
+            session.route.worker.worker_group_id.clone(),
+            session.route.declaration.operation_key.clone(),
+        ))
+    }
+
+    pub fn session_source_access(
+        &self,
+        session: &str,
+    ) -> Result<HostSessionSourceAccess, SelectedHostError> {
+        Ok(self.session_presentation(session)?.attachment.source_access)
+    }
+
     pub fn reopen_session_source_qualified(
         &self,
         session_handle: &str,
         open_request_id: &str,
         selection: &ValidatedOperationSelection,
-    ) -> Result<String, SelectedHostError> {
+    ) -> Result<SourceAcceptance, SelectedHostError> {
         self.ensure_open()?;
-        let (session_route, source) = {
+        let (session_route, source, capture) = {
             let state = lock(&self.state)?;
             let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
-            (session.route.clone(), session.source.clone())
+            (
+                session.route.clone(),
+                session.source.clone(),
+                session.capture.clone(),
+            )
         };
         // Reopen follows the source Session's producer; another plugin of the
         // same target never takes over its source.
@@ -2079,13 +2252,84 @@ impl Workbench {
             .process
             .workers
             .opening_route_provider(ProviderOperation::verified(selection))?;
+        if let Some(capture) = capture {
+            return self.install_recapture(open_request_id, route, capture.intent.clone());
+        }
         let reference = mint_private_identity("source")?;
         self.install_source(
             open_request_id,
             route,
             source.with_reference(reference.clone())?,
         )?;
-        Ok(reference)
+        Ok(SourceAcceptance::direct(reference, open_request_id.into()))
+    }
+
+    fn install_recapture(
+        &self,
+        open_request_id: &str,
+        route: OpeningRoute,
+        intent: Arc<CapturedOpenIntent>,
+    ) -> Result<SourceAcceptance, SelectedHostError> {
+        let root = self
+            .workspace
+            .current()?
+            .and_then(|root| root.remote)
+            .filter(|root| root.mount_id == intent.request.mount_id())
+            .ok_or_else(|| {
+                captured_open::failure(crate::captured_copy::CaptureFailureCode::ConnectionChanged)
+            })?;
+        if root.connection_id != intent.request.binding().connection {
+            return Err(captured_open::failure(
+                crate::captured_copy::CaptureFailureCode::ConnectionChanged,
+            ));
+        }
+        let browser = self.existing_storage_browser().ok_or_else(|| {
+            captured_open::failure(crate::captured_copy::CaptureFailureCode::ConnectionChanged)
+        })?;
+        let (intent, factory, preparation) = intent.for_current_root(&browser)?;
+        let request = intent.renewed_request()?;
+        let source_access = intent.opening_access();
+        let reference = mint_private_identity("source")?;
+        let mut state = lock(&self.state)?;
+        if self.closed.load(Ordering::Acquire)
+            || !valid_id(open_request_id)
+            || state.openings.contains_key(open_request_id)
+        {
+            return Err(captured_open::failure(
+                crate::captured_copy::CaptureFailureCode::Canceled,
+            ));
+        }
+        if state
+            .revoked_connection_revisions
+            .contains(&request.binding().revision)
+        {
+            return Err(captured_open::failure(
+                crate::captured_copy::CaptureFailureCode::Revoked,
+            ));
+        }
+        state.openings.insert(
+            open_request_id.into(),
+            OpeningRecord {
+                route,
+                open_request_id: open_request_id.into(),
+                source: None,
+                source_reference: reference.clone(),
+                capture_intent: Some(intent),
+                capture_factory: Some(factory),
+                capture_stop: Some(Default::default()),
+                capture_request: Some(request),
+                capture_job: None,
+                capture_session: None,
+                capture_preparation: Some(preparation),
+                prepared_sequence: None,
+                job_id: None,
+            },
+        );
+        Ok(SourceAcceptance::Opening {
+            source_reference: reference,
+            open_request_id: open_request_id.into(),
+            source_access,
+        })
     }
 
     pub fn accept_local_source(
@@ -2164,6 +2408,602 @@ impl Workbench {
             self.install_source_locked(&mut state, open_request_id, route, delegated)
         })?;
         Ok(reference)
+    }
+
+    pub async fn prepare_browser_copy_source_qualified(
+        &self,
+        selection: &ValidatedOperationSelection,
+        open_request_id: &str,
+        mut source: crate::workspace_browser::application::BrowserOpenSource,
+        copy: Option<crate::host_api::BrowserSourceCopy>,
+        registry: &impl crate::workspace_browser::application::BrowserMountAccess,
+        probe: OpenCopyBindingProbe,
+    ) -> Result<PreparedBrowserCopySource, SelectedHostError> {
+        self.ensure_open()?;
+        source.validate_copy_consent(copy).map_err(|_| {
+            captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
+        })?;
+        let root = self
+            .workspace
+            .current()?
+            .filter(|root| root.root_id == source.root_id())
+            .ok_or_else(|| {
+                captured_open::failure(crate::captured_copy::CaptureFailureCode::ConnectionChanged)
+            })?;
+        let facts = root.remote.ok_or_else(|| {
+            captured_open::failure(crate::captured_copy::CaptureFailureCode::ConnectionChanged)
+        })?;
+        crate::host_api::BrowserSourceRequest::validate_copy_consent(copy, facts.file_open)
+            .map_err(|_| {
+                captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
+            })?;
+        let (intent, factory) = source
+            .bind_capture(&facts.mount_id, registry, probe)
+            .await?;
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::verified(selection))?;
+        let reference = mint_private_identity("source")?;
+        Ok(PreparedBrowserCopySource {
+            source,
+            intent,
+            factory,
+            route,
+            reference,
+            open_request_id: open_request_id.into(),
+        })
+    }
+
+    pub fn accept_browser_copy_source(
+        &self,
+        prepared: PreparedBrowserCopySource,
+    ) -> Result<SourceAcceptance, SelectedHostError> {
+        let PreparedBrowserCopySource {
+            source,
+            intent,
+            factory,
+            route,
+            reference,
+            open_request_id,
+        } = prepared;
+        let browser = self.storage_browser().map_err(|_| {
+            captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
+        })?;
+        let preparation = source.capture_preparation();
+        let mut state = lock(&self.state)?;
+        if state
+            .revoked_connection_revisions
+            .contains(&intent.request.binding().revision)
+        {
+            return Err(captured_open::failure(
+                crate::captured_copy::CaptureFailureCode::Revoked,
+            ));
+        }
+        browser.accept_open(&source, || {
+            if self.closed.load(Ordering::Acquire)
+                || !valid_id(&open_request_id)
+                || state.openings.contains_key(&open_request_id)
+            {
+                return Err(captured_open::failure(
+                    crate::captured_copy::CaptureFailureCode::Canceled,
+                ));
+            }
+            if let Some(session) = state.sessions.values().find(|session| {
+                session.presentation.state == SessionPresentationState::Live
+                    && session.presentation.file_references > 0
+                    && session.route.connection.is_live()
+                    && route.can_bind(&session.route)
+                    && session
+                        .capture
+                        .as_ref()
+                        .is_some_and(|capture| capture.matches_intent(&intent))
+            }) {
+                // WP12g focuses the File Tab named by this attachment.
+                // No new Opening, credential or capture is made.
+                return Ok(SourceAcceptance::FocusSession {
+                    attachment: session.presentation.attachment.clone(),
+                });
+            }
+            let source_access = intent.opening_access();
+            state.openings.insert(
+                open_request_id.clone(),
+                OpeningRecord {
+                    route,
+                    open_request_id: open_request_id.clone(),
+                    source: None,
+                    source_reference: reference.clone(),
+                    capture_request: Some(intent.request.clone()),
+                    capture_intent: Some(intent),
+                    capture_factory: Some(factory),
+                    capture_stop: Some(Default::default()),
+                    capture_job: None,
+                    capture_session: None,
+                    capture_preparation: Some(preparation),
+                    prepared_sequence: None,
+                    job_id: None,
+                },
+            );
+            Ok(SourceAcceptance::Opening {
+                source_reference: reference,
+                open_request_id,
+                source_access,
+            })
+        })
+    }
+
+    pub fn is_captured_copy_target(
+        &self,
+        target: &FormatJobTarget,
+    ) -> Result<bool, SelectedHostError> {
+        self.ensure_open()?;
+        let state = lock(&self.state)?;
+        Ok(match target {
+            FormatJobTarget::Opening { open_request_id } => state
+                .openings
+                .get(open_request_id)
+                .is_some_and(|record| record.capture_intent.is_some()),
+            _ => false,
+        })
+    }
+
+    pub fn captured_open_cancellation(
+        &self,
+        target: &FormatJobTarget,
+    ) -> Result<crate::workspace_browser::application::OpenCopyCancellation, SelectedHostError>
+    {
+        let FormatJobTarget::Opening { open_request_id } = target else {
+            return Err(captured_open::failure(
+                crate::captured_copy::CaptureFailureCode::UnsupportedPath,
+            ));
+        };
+        lock(&self.state)?
+            .openings
+            .get(open_request_id)
+            .and_then(|opening| opening.capture_stop.clone())
+            .ok_or_else(|| {
+                captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
+            })
+    }
+
+    pub fn validate_captured_open(
+        &self,
+        target: &FormatJobTarget,
+    ) -> Result<(), SelectedHostError> {
+        let FormatJobTarget::Opening { open_request_id } = target else {
+            return Err(captured_open::failure(
+                crate::captured_copy::CaptureFailureCode::UnsupportedPath,
+            ));
+        };
+        let (intent, stop) = {
+            let state = lock(&self.state)?;
+            let opening = state.openings.get(open_request_id).ok_or_else(|| {
+                captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
+            })?;
+            (opening.capture_intent.clone(), opening.capture_stop.clone())
+        };
+        if let Some(error) = stop.and_then(|stop| stop.failure()) {
+            return Err(error);
+        }
+        intent
+            .ok_or_else(|| {
+                captured_open::failure(crate::captured_copy::CaptureFailureCode::UnsupportedPath)
+            })?
+            .current()
+    }
+
+    pub fn reconcile_open_copies(&self) {
+        let waiting = self
+            .state
+            .lock()
+            .map(|state| {
+                state
+                    .openings
+                    .values()
+                    .filter(|opening| opening.capture_job.is_none())
+                    .filter_map(|opening| {
+                        Some((
+                            opening.capture_intent.clone()?,
+                            opening.capture_stop.clone()?,
+                        ))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for (intent, stop) in waiting {
+            match intent.status() {
+                crate::workspace_browser::application::OpenCopyAuthorityStatus::Revoked => {
+                    stop.request(StopReason::Revoked)
+                }
+                crate::workspace_browser::application::OpenCopyAuthorityStatus::Changed => {
+                    stop.request(StopReason::Rebinding)
+                }
+                crate::workspace_browser::application::OpenCopyAuthorityStatus::TrustChanged => {
+                    stop.request_failure(
+                        StopReason::Rebinding,
+                        crate::captured_copy::CaptureFailureCode::TrustChanged,
+                    )
+                }
+                _ => {}
+            }
+        }
+        if let Some(Ok(service)) = self.process.captures.get() {
+            service.reconcile_owner(&self.window_id);
+        }
+    }
+
+    /// Reserves Host capture concurrency before the shell publishes submitted.
+    /// Preparing/submitting a Worker Job happens only after the copy is sealed.
+    pub fn reserve_open_copy(
+        &self,
+        operation_key: &str,
+        target: &FormatJobTarget,
+        sink: OpenCopyEventSink,
+    ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
+        self.reserve_open_copy_after(operation_key, target, sink, || {})
+    }
+
+    fn reserve_open_copy_after(
+        &self,
+        operation_key: &str,
+        target: &FormatJobTarget,
+        sink: OpenCopyEventSink,
+        before_install: impl FnOnce(),
+    ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
+        use crate::captured_copy::CaptureFailureCode as Code;
+        self.ensure_open()?;
+        let FormatJobTarget::Opening { open_request_id } = target else {
+            return Err(captured_open::failure(Code::UnsupportedPath));
+        };
+        let opening = lock(&self.state)?
+            .openings
+            .get(open_request_id)
+            .cloned()
+            .ok_or_else(|| captured_open::failure(Code::Canceled))?;
+        if opening.capture_job.is_some() || opening.prepared_sequence.is_some() {
+            return Err(captured_open::failure(Code::Busy));
+        }
+        let intent = opening
+            .capture_intent
+            .clone()
+            .ok_or_else(|| captured_open::failure(Code::UnsupportedPath))?;
+        if let Some(error) = opening
+            .capture_stop
+            .as_ref()
+            .and_then(|stop| stop.failure())
+        {
+            return Err(error);
+        }
+        intent.current()?;
+        let browser = self
+            .existing_storage_browser()
+            .ok_or_else(|| captured_open::failure(Code::ConnectionChanged))?;
+        let root = self
+            .workspace
+            .current()?
+            .filter(|root| root.root_id == intent.account.root.0)
+            .and_then(|root| root.remote)
+            .filter(|root| {
+                root.mount_id == intent.request.mount_id()
+                    && root.connection_id == intent.request.binding().connection
+            });
+        if root.is_none() {
+            return Err(captured_open::failure(Code::ConnectionChanged));
+        }
+        intent.validate_current_root(&browser)?;
+
+        let route = match &opening.route {
+            OpeningRoute::AwaitingProvider(provider) => {
+                self.process.workers.route_provider(provider)?
+            }
+            OpeningRoute::Bound(route) => self
+                .process
+                .workers
+                .route_provider(&ProviderOperation::bound(route))?,
+            OpeningRoute::AwaitingWorker(_) => self.process.workers.route(operation_key)?,
+        };
+        ensure_open_route(&route)?;
+        if route.declaration.operation_key != operation_key
+            || !route.declaration.required_authority.contains(
+                &prisena_format_plugin_contract::OperationAuthorityKindV1::CapturedCopyRead,
+            )
+            || route.declaration.local_file_read_lease.is_some()
+        {
+            return Err(captured_open::failure(Code::UnsupportedPath));
+        }
+        let request = opening
+            .capture_request
+            .clone()
+            .ok_or_else(|| captured_open::failure(Code::Protocol))?;
+        let factory = opening
+            .capture_factory
+            .clone()
+            .ok_or_else(|| captured_open::failure(Code::Protocol))?;
+        let service = self.process.capture_service()?;
+        let id = mint_private_identity("job-handle")?;
+        let job = service.reserve(
+            id.clone(),
+            self.window_id.clone(),
+            intent.clone(),
+            captured_open::CopyExecution {
+                factory,
+                cancellation: opening.capture_stop.clone().unwrap_or_default(),
+                request,
+            },
+            sink,
+        )?;
+        before_install();
+        let mut state = lock(&self.state)?;
+        let valid = !self.closed.load(Ordering::Acquire)
+            && state.openings.get(open_request_id).is_some_and(|current| {
+                current.source_reference == opening.source_reference
+                    && current.capture_job.is_none()
+                    && current
+                        .capture_stop
+                        .as_ref()
+                        .is_none_or(|stop| stop.failure().is_none())
+                    && current.prepared_sequence.is_none()
+                    && current
+                        .capture_intent
+                        .as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, &intent))
+            });
+        if !valid {
+            job.stop(StopReason::OwnerReleased);
+            service.settled(&id);
+            return Err(captured_open::failure(Code::Canceled));
+        }
+        // Keep the same Workbench -> Browser order as source acceptance.
+        // The generation fence spans installation, including a rebind racing
+        // with route/slot preparation outside the locks.
+        let installed = intent.with_current_root(&browser, || {
+            if !self
+                .workspace
+                .current()?
+                .is_some_and(|root| root.root_id == intent.account.root.0)
+            {
+                return Err(captured_open::failure(Code::ConnectionChanged));
+            }
+            let current = state
+                .openings
+                .get_mut(open_request_id)
+                .ok_or_else(|| captured_open::failure(Code::Canceled))?;
+            current.capture_request.take();
+            current.capture_factory.take();
+            current.route = OpeningRoute::Bound(Box::new(route));
+            current.capture_job = Some(job.clone());
+            current.job_id = Some(id.clone());
+            Ok(())
+        });
+        if let Err(error) = installed {
+            job.stop(StopReason::OwnerReleased);
+            service.settled(&id);
+            return Err(error);
+        }
+        Ok(job)
+    }
+
+    /// Runs to settlement even when the Job/Window is stopped. The caller
+    /// retains this future; cancellation requests the kernel's stop handle.
+    pub async fn run_open_copy(
+        self: &Arc<Self>,
+        job: Arc<OpenCopyJob>,
+        operation_key: String,
+        private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<String, SelectedHostError> {
+        struct Caller {
+            owner: Arc<Workbench>,
+            job: Arc<OpenCopyJob>,
+            complete: bool,
+        }
+        impl Drop for Caller {
+            fn drop(&mut self) {
+                if !self.complete {
+                    self.job.stop(StopReason::OwnerReleased);
+                    let owner = self.owner.clone();
+                    let job = self.job.clone();
+                    tokio::task::spawn_blocking(move || owner.abandon_open_copy(&job));
+                }
+            }
+        }
+        let mut caller = Caller {
+            owner: self.clone(),
+            job: job.clone(),
+            complete: false,
+        };
+        let owner = self.clone();
+        // The process, not the invoking future, owns settlement. Dropping an
+        // invocation requests stop but never drops a pending capture future.
+        let outcome = tokio::spawn(async move {
+            owner
+                .run_owned_open_copy(job, operation_key, private_payload, policy)
+                .await
+        })
+        .await
+        .map_err(|_| captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol))?;
+        caller.complete = true;
+        outcome
+    }
+
+    async fn run_owned_open_copy(
+        self: &Arc<Self>,
+        job: Arc<OpenCopyJob>,
+        operation_key: String,
+        private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<String, SelectedHostError> {
+        let service = self.process.capture_service()?;
+        struct Settlement(Arc<OpenCopyService>, Arc<Workbench>, Arc<OpenCopyJob>);
+        impl Drop for Settlement {
+            fn drop(&mut self) {
+                if !self.2.handed_off() {
+                    self.1.abandon_open_copy(&self.2);
+                }
+                self.0.settled(self.2.job_id());
+            }
+        }
+        let _settlement = Settlement(service.clone(), self.clone(), job.clone());
+        let captured = job.capture(&service).await;
+        job.check()?;
+        let report = captured?;
+        let copy = report
+            .result
+            .map_err(|error| captured_open::failure(error.code()))?;
+        service.validate_quota(copy.content.length())?;
+        let workbench = self.clone();
+        let completion_job = job.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            workbench.finish_open_copy(
+                &completion_job,
+                copy,
+                &operation_key,
+                private_payload,
+                policy,
+            )
+        })
+        .await
+        .map_err(|_| captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol))?;
+        if result.is_err() {
+            self.abandon_open_copy(&job);
+        }
+        result
+    }
+
+    fn finish_open_copy(
+        &self,
+        job: &OpenCopyJob,
+        copy: crate::captured_copy::CapturedCopy,
+        operation_key: &str,
+        private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<String, SelectedHostError> {
+        job.check()?;
+        self.ensure_open().map_err(|_| {
+            captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
+        })?;
+        job.intent.current()?;
+        let (open_request_id, reference, route) = {
+            let state = lock(&self.state)?;
+            let opening = state
+                .openings
+                .values()
+                .find(|record| record.job_id.as_deref() == Some(job.job_id()))
+                .ok_or_else(|| {
+                    captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
+                })?;
+            if state
+                .revoked_connection_revisions
+                .contains(&job.request.binding().revision)
+            {
+                return Err(captured_open::failure(
+                    crate::captured_copy::CaptureFailureCode::Revoked,
+                ));
+            }
+            let route = opening.route.bound().cloned().ok_or_else(|| {
+                captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
+            })?;
+            (
+                opening.open_request_id.clone(),
+                opening.source_reference.clone(),
+                route,
+            )
+        };
+        self.process
+            .workers
+            .route_provider(&ProviderOperation::bound(&route))?;
+        let (source, held) = CapturedSession::compose(job.intent.clone(), copy, reference)?;
+        let _delivery = held.delivery_lock();
+        source
+            .captured_copy_delivery_current()
+            .map_err(captured_open::delivery_failure)?;
+        let owner = owner_reference(OwnerKind::Open, &self.window_id, &open_request_id)?;
+        self.process.capture_service()?.retain_until_epoch(
+            held.clone(),
+            route.connection.clone(),
+            job.take_release_slot()?,
+        )?;
+        struct UnpublishedCopy<'a> {
+            held: &'a CapturedSession,
+            owner: OwnerReference,
+            submitted: bool,
+        }
+        impl Drop for UnpublishedCopy<'_> {
+            fn drop(&mut self) {
+                if !self.submitted {
+                    self.held.request_release(self.owner.clone(), None);
+                }
+            }
+        }
+        let mut unpublished = UnpublishedCopy {
+            held: &held,
+            owner,
+            submitted: false,
+        };
+        #[cfg(test)]
+        job.publication_hook_for_test();
+        {
+            let mut state = lock(&self.state)?;
+            job.check()?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(captured_open::failure(
+                    crate::captured_copy::CaptureFailureCode::Canceled,
+                ));
+            }
+            let opening = state
+                .openings
+                .get_mut(&open_request_id)
+                .filter(|record| record.job_id.as_deref() == Some(job.job_id()))
+                .ok_or_else(|| {
+                    captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
+                })?;
+            opening.source = Some(source);
+            opening.capture_session = Some(held.clone());
+        }
+        let target = FormatJobTarget::Opening {
+            open_request_id: open_request_id.clone(),
+        };
+        let sequence = self
+            .prepare_job(operation_key, &target, private_payload, policy)
+            .map_err(|error| {
+                job.check()
+                    .err()
+                    .unwrap_or_else(|| captured_open::delivery_failure(error))
+            })?;
+        {
+            let mut state = lock(&self.state)?;
+            job.check()?;
+            let record = state.prepared.get_mut(&sequence).ok_or_else(|| {
+                captured_open::failure(crate::captured_copy::CaptureFailureCode::Canceled)
+            })?;
+            record.host_job_id = job.job_id().into();
+        }
+        job.check()?;
+        let submitted = self
+            .submit_prepared(sequence)
+            .map_err(captured_open::delivery_failure)?;
+        job.hand_off();
+        unpublished.submitted = true;
+        Ok(submitted)
+    }
+
+    pub fn abandon_open_copy(&self, job: &OpenCopyJob) {
+        job.stop(StopReason::Cancelled);
+        let open_request_id = self.state.lock().ok().and_then(|state| {
+            state
+                .openings
+                .values()
+                .find(|record| record.job_id.as_deref() == Some(job.job_id()))
+                .map(|record| record.open_request_id.clone())
+        });
+        if let Some(id) = open_request_id {
+            let _ = self.close_opening(&id);
+        }
+        if !job.started()
+            && let Some(Ok(service)) = self.process.captures.get()
+        {
+            service.settled(job.job_id());
+        }
     }
 
     pub fn accept_workspace_source_qualified(
@@ -2381,7 +3221,7 @@ impl Workbench {
             || state
                 .openings
                 .values()
-                .any(|record| record.source.source_reference() == source.source_reference())
+                .any(|record| record.source_reference == source.source_reference())
         {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::RequestConflict,
@@ -2393,7 +3233,15 @@ impl Workbench {
             OpeningRecord {
                 route,
                 open_request_id: open_request_id.into(),
-                source,
+                source_reference: source.source_reference().into(),
+                source: Some(source),
+                capture_intent: None,
+                capture_factory: None,
+                capture_stop: None,
+                capture_request: None,
+                capture_job: None,
+                capture_session: None,
+                capture_preparation: None,
                 prepared_sequence: None,
                 job_id: None,
             },
@@ -2680,7 +3528,7 @@ impl Workbench {
                     }
                     record.route = OpeningRoute::Bound(Box::new(route.clone()));
                     (
-                        Some(record.source.clone()),
+                        Some(record.source()?.clone()),
                         owner_reference(OwnerKind::Open, &self.window_id, open_request_id)?,
                         None,
                         None,
@@ -2873,7 +3721,7 @@ impl Workbench {
             && state.openings.get(open_request_id).is_none_or(|record| {
                 record.prepared_sequence.is_some()
                     || !record.route.is_bound_to(&route)
-                    || record.source.source_reference()
+                    || record.source_reference
                         != source
                             .as_ref()
                             .map(DelegatedSource::source_reference)
@@ -2893,6 +3741,10 @@ impl Workbench {
                 &authority.generation_id,
             ));
         }
+        let capture = open_request_id
+            .as_ref()
+            .and_then(|id| state.openings.get(id))
+            .and_then(|opening| opening.capture_session.clone());
         if state
             .prepared
             .insert(
@@ -2909,6 +3761,7 @@ impl Workbench {
                     job_policy_revision,
                     job_policy,
                     generation: generation.clone(),
+                    capture,
                 },
             )
             .is_some()
@@ -2954,6 +3807,14 @@ impl Workbench {
             }
             record
         };
+        if let Some(capture) = &record.capture {
+            // Only the first Open hands the descriptor out. Published Session
+            // reads use no remote authority, even after registry changes.
+            capture.intent.current()?;
+            if let Some(source) = &record.source {
+                source.captured_copy_delivery_current()?;
+            }
+        }
         // The connection's Job channel (ADR-0168) accepts or refuses the
         // submission outright, so no outcome is left to look up.
         let channel_job = match record.route.connection.submit_on_channel(&record.prepared) {
@@ -2978,6 +3839,17 @@ impl Workbench {
             .open_request_id
             .as_ref()
             .is_some_and(|open_request_id| !state.openings.contains_key(open_request_id));
+        let copy_stop = record
+            .open_request_id
+            .as_ref()
+            .and_then(|id| state.openings.get(id))
+            .and_then(|opening| opening.capture_job.as_ref())
+            .and_then(|job| job.check().err());
+        if let Some(error) = copy_stop {
+            drop(state);
+            drop(channel_job);
+            return Err(error);
+        }
         if self.closed.load(Ordering::Acquire) || revoked || opening_closed {
             Self::end_unfinished_generation(&mut state, &record);
             drop(state);
@@ -3451,6 +4323,19 @@ impl Workbench {
     }
 
     pub fn cancel_job(&self, job_id: &str) -> Result<AckDisposition, SelectedHostError> {
+        {
+            let state = lock(&self.state)?;
+            if !state.jobs.contains_key(job_id)
+                && let Some(copy) = state
+                    .openings
+                    .values()
+                    .filter_map(|record| record.capture_job.as_ref())
+                    .find(|job| job.job_id() == job_id && !job.handed_off())
+            {
+                copy.stop(StopReason::Cancelled);
+                return Ok(AckDisposition::Accepted);
+            }
+        }
         let record = lock(&self.state)?
             .jobs
             .get(job_id)
@@ -3485,10 +4370,27 @@ impl Workbench {
     ) -> Result<usize, SelectedHostError> {
         let mut state = lock(&self.state)?;
         let before = state.jobs.len();
-        state
-            .jobs
-            .retain(|_, job| job.route.worker != *worker || !job.settled_at(now));
-        Ok(before - state.jobs.len())
+        let unattached = state.openings.keys().cloned().collect::<BTreeSet<_>>();
+        let mut copies = Vec::new();
+        state.jobs.retain(|_, job| {
+            let keep = job.route.worker != *worker || !job.settled_at(now);
+            if !keep
+                && job
+                    .open_request_id
+                    .as_ref()
+                    .is_some_and(|id| unattached.contains(id))
+                && job.capture.is_some()
+            {
+                copies.push(job.clone());
+            }
+            keep
+        });
+        let forgotten = before - state.jobs.len();
+        drop(state);
+        for job in copies {
+            self.release_unattached_copy(job);
+        }
+        Ok(forgotten)
     }
 
     pub fn fetch_result(&self, job_id: &str) -> Result<Option<HostJobResult>, SelectedHostError> {
@@ -4258,7 +5160,7 @@ impl Workbench {
                     opening.job_id.as_deref() == Some(job_id)
                         && opening.route.is_bound_to(&record.route)
                         && record.source.as_ref().is_some_and(|source| {
-                            source.source_reference() == opening.source.source_reference()
+                            source.source_reference() == opening.source_reference
                         })
                 })
                 && state.jobs.get(job_id).is_some_and(|job| {
@@ -4292,6 +5194,12 @@ impl Workbench {
                     session_handle: session_handle.clone(),
                     worker: record.route.worker.clone(),
                     source_reference: source.source_reference().into(),
+                    source_access: record
+                        .capture
+                        .as_ref()
+                        .map_or(HostSessionSourceAccess::Direct, |capture| {
+                            capture.source_access()
+                        }),
                 };
                 state.sessions.insert(
                     session_handle.clone(),
@@ -4311,6 +5219,7 @@ impl Workbench {
                         worker_session_id: worker_session_id.clone(),
                         opening_job_id: job_id.into(),
                         source,
+                        capture: record.capture.clone(),
                         presentation: SessionPresentationRecord {
                             attachment: attachment.clone(),
                             state: SessionPresentationState::Live,
@@ -4650,9 +5559,19 @@ impl Workbench {
             {
                 return Ok(false);
             }
+            if let Some(stop) = state
+                .openings
+                .get(open_request_id)
+                .and_then(|opening| opening.capture_stop.as_ref())
+            {
+                stop.request(StopReason::OwnerReleased);
+            }
             let Some(opening) = state.openings.remove(open_request_id) else {
                 return Ok(false);
             };
+            if let Some(copy) = &opening.capture_job {
+                copy.stop(StopReason::OwnerReleased);
+            }
             let prepared_sequences = state
                 .prepared
                 .iter()
@@ -4687,7 +5606,11 @@ impl Workbench {
         if let Some(route) = opening.route.bound() {
             let worker = Arc::clone(&route.connection);
             let owner = owner_reference(OwnerKind::Open, &self.window_id, open_request_id)?;
-            std::thread::spawn(move || release_owner_until_resolved(worker, owner));
+            if let Some(capture) = opening.capture_session {
+                capture.request_release(owner, None);
+            } else if opening.capture_intent.is_none() {
+                std::thread::spawn(move || release_owner_until_resolved(worker, owner));
+            }
         }
         // Dropping the opening's Jobs releases them, which discards a result
         // nobody claimed.
@@ -4705,62 +5628,84 @@ impl Workbench {
                 "connection-revision",
             ));
         }
-        let workers = {
-            let mut state = lock(&self.state)?;
-            state
-                .revoked_connection_revisions
-                .insert(connection_revision.into());
-            let mut workers = Vec::<Arc<WorkerConnection>>::new();
-            for record in state.openings.values() {
-                if record.source.connection_revision() == Some(connection_revision)
-                    && let Some(route) = record.route.bound()
-                    && !workers
-                        .iter()
-                        .any(|worker| Arc::ptr_eq(worker, &route.connection))
+        let workers =
+            {
+                let mut state = lock(&self.state)?;
+                state
+                    .revoked_connection_revisions
+                    .insert(connection_revision.into());
+                for job in state
+                    .openings
+                    .values()
+                    .filter_map(|opening| opening.capture_job.as_ref())
                 {
-                    workers.push(Arc::clone(&route.connection));
-                }
-            }
-            for record in state.prepared.values() {
-                if record
-                    .source
-                    .as_ref()
-                    .and_then(DelegatedSource::connection_revision)
-                    == Some(connection_revision)
-                    && !workers
-                        .iter()
-                        .any(|worker| Arc::ptr_eq(worker, &record.route.connection))
-                {
-                    workers.push(Arc::clone(&record.route.connection));
-                }
-            }
-            for session in state.sessions.values() {
-                if session.source.connection_revision() == Some(connection_revision)
-                    && !workers
-                        .iter()
-                        .any(|worker| Arc::ptr_eq(worker, &session.route.connection))
-                {
-                    workers.push(Arc::clone(&session.route.connection));
-                }
-            }
-            for job in state.jobs.values_mut() {
-                if job
-                    .source
-                    .as_ref()
-                    .and_then(DelegatedSource::connection_revision)
-                    == Some(connection_revision)
-                {
-                    job.credential_readiness = CredentialReadiness::Unclaimed;
-                    if !workers
-                        .iter()
-                        .any(|worker| Arc::ptr_eq(worker, &job.route.connection))
-                    {
-                        workers.push(Arc::clone(&job.route.connection));
+                    if job.request.binding().revision == connection_revision {
+                        job.stop(StopReason::Revoked);
                     }
                 }
-            }
-            workers
-        };
+                for opening in state.openings.values() {
+                    if opening.capture_intent.as_ref().is_some_and(|intent| {
+                        intent.request.binding().revision == connection_revision
+                    }) && let Some(stop) = &opening.capture_stop
+                    {
+                        stop.request(StopReason::Revoked);
+                    }
+                }
+                let mut workers = Vec::<Arc<WorkerConnection>>::new();
+                for record in state.openings.values() {
+                    if record
+                        .source
+                        .as_ref()
+                        .and_then(DelegatedSource::connection_revision)
+                        == Some(connection_revision)
+                        && let Some(route) = record.route.bound()
+                        && !workers
+                            .iter()
+                            .any(|worker| Arc::ptr_eq(worker, &route.connection))
+                    {
+                        workers.push(Arc::clone(&route.connection));
+                    }
+                }
+                for record in state.prepared.values() {
+                    if record
+                        .source
+                        .as_ref()
+                        .and_then(DelegatedSource::connection_revision)
+                        == Some(connection_revision)
+                        && !workers
+                            .iter()
+                            .any(|worker| Arc::ptr_eq(worker, &record.route.connection))
+                    {
+                        workers.push(Arc::clone(&record.route.connection));
+                    }
+                }
+                for session in state.sessions.values() {
+                    if session.source.connection_revision() == Some(connection_revision)
+                        && !workers
+                            .iter()
+                            .any(|worker| Arc::ptr_eq(worker, &session.route.connection))
+                    {
+                        workers.push(Arc::clone(&session.route.connection));
+                    }
+                }
+                for job in state.jobs.values_mut() {
+                    if job
+                        .source
+                        .as_ref()
+                        .and_then(DelegatedSource::connection_revision)
+                        == Some(connection_revision)
+                    {
+                        job.credential_readiness = CredentialReadiness::Unclaimed;
+                        if !workers
+                            .iter()
+                            .any(|worker| Arc::ptr_eq(worker, &job.route.connection))
+                        {
+                            workers.push(Arc::clone(&job.route.connection));
+                        }
+                    }
+                }
+                workers
+            };
         let mut first_error = None;
         for worker in &workers {
             let outcome = mint_private_identity("revoke").and_then(|nonce| {
@@ -4785,6 +5730,33 @@ impl Workbench {
         self.fence();
         if self.shutdown_started.swap(true, Ordering::AcqRel) {
             return Ok(());
+        }
+        if let Some(Ok(captures)) = self.process.captures.get() {
+            captures.wait_owner(Some(&self.window_id));
+        }
+        let captured_sessions = lock(&self.state)?
+            .sessions
+            .values()
+            .filter(|session| session.capture.is_some())
+            .cloned()
+            .collect::<Vec<_>>();
+        for session in captured_sessions {
+            spawn_session_record_release(&self.window_id, session);
+        }
+        let captured_openings = lock(&self.state)?
+            .openings
+            .values()
+            .filter_map(|opening| {
+                Some((
+                    opening.route.bound()?.connection.clone(),
+                    opening.open_request_id.clone(),
+                    opening.capture_session.clone()?,
+                ))
+            })
+            .collect::<Vec<_>>();
+        for (_worker, id, held) in captured_openings {
+            let owner = owner_reference(OwnerKind::Open, &self.window_id, &id)?;
+            held.request_release(owner, None);
         }
         let workers = {
             let state = lock(&self.state)?;
@@ -4836,8 +5808,18 @@ impl Workbench {
     pub fn fence(&self) {
         // Serialize against an already admitted synchronous HDFS publication.
         // Poison still fences; HDFS publication refuses the poisoned lock.
-        let _state = self.state.lock();
+        let state = self.state.lock();
         self.closed.store(true, Ordering::Release);
+        if let Ok(state) = &state {
+            for opening in state.openings.values() {
+                if let Some(stop) = &opening.capture_stop {
+                    stop.request(StopReason::OwnerReleased);
+                }
+            }
+        }
+        if let Some(Ok(captures)) = self.process.captures.get() {
+            captures.stop_owner(&self.window_id, StopReason::OwnerReleased);
+        }
         if let Some(browser) = self.storage_browser.get() {
             browser.fence();
         }
@@ -4901,12 +5883,14 @@ impl Workbench {
                 job_policy_revision: record.job_policy_revision.clone(),
                 job_policy: record.job_policy,
                 generation: record.generation.clone(),
+                capture: record.capture.clone(),
             },
         );
         if let Some(open_request_id) = &record.open_request_id
             && let Some(opening) = state.openings.get_mut(open_request_id)
         {
             opening.job_id = Some(record.host_job_id.clone());
+            opening.capture_preparation.take();
         }
         Ok(record.host_job_id.clone())
     }
@@ -4919,9 +5903,25 @@ impl Workbench {
             .get(job_id)
             .is_some_and(|job| job.settled_at(Instant::now()))
         {
-            state.jobs.remove(job_id);
+            let job = state.jobs.remove(job_id);
+            let unattached = job
+                .as_ref()
+                .and_then(|job| job.open_request_id.as_ref())
+                .is_some_and(|id| state.openings.contains_key(id));
+            drop(state);
+            if unattached && let Some(job) = job {
+                self.release_unattached_copy(job);
+            }
         }
         Ok(())
+    }
+
+    fn release_unattached_copy(&self, job: JobRecord) {
+        if let (Some(held), Some(id)) = (job.capture, job.open_request_id)
+            && let Ok(owner) = owner_reference(OwnerKind::Open, &self.window_id, &id)
+        {
+            held.request_release(owner, None);
+        }
     }
 
     fn ensure_open(&self) -> Result<(), SelectedHostError> {
@@ -5107,6 +6107,15 @@ fn spawn_session_release(
 }
 
 fn spawn_session_record_release(window_id: &str, session: SessionRecord) {
+    if let Some(capture) = session.capture {
+        let owner = OwnerReference {
+            kind: OwnerKind::Session as i32,
+            window_id: Some(window_id.into()),
+            owner_id: Some(session.worker_session_id.clone()),
+        };
+        capture.request_release(owner, Some(session.worker_session_id));
+        return;
+    }
     spawn_session_release(
         Arc::clone(&session.route.connection),
         window_id,
@@ -5149,7 +6158,7 @@ fn ensure_live_opening(
         || job
             .source
             .as_ref()
-            .is_none_or(|source| source.source_reference() != opening.source.source_reference())
+            .is_none_or(|source| source.source_reference() != opening.source_reference)
     {
         Err(SelectedHostError::new(
             SelectedHostErrorCode::OwnerMismatch,
@@ -5682,7 +6691,7 @@ fn safe_subject(value: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::os::unix::net::UnixStream;
     use std::path::Path;
     use std::thread::JoinHandle;
@@ -5868,7 +6877,24 @@ mod tests {
                 );
             }
             if job.operation_key == "lifecycle.open" {
-                let session_id = "worker-session-reused".to_owned();
+                let captured = job
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| source.is_captured_copy());
+                if captured {
+                    let (file, provenance) =
+                        job.source.as_ref().unwrap().captured_copy_file().unwrap();
+                    assert!(file.path().as_os_str().is_empty());
+                    assert_eq!(file.descriptor().metadata().unwrap().len(), provenance.size);
+                    if job.private_request == b"fail-copy" {
+                        return Err(AdapterFailure::new("parquetCaptureFailed", "parquet"));
+                    }
+                }
+                let session_id = if captured {
+                    format!("captured-{}", job.job_id)
+                } else {
+                    "worker-session-reused".to_owned()
+                };
                 let mut sessions = self
                     .sessions
                     .lock()
@@ -5876,13 +6902,18 @@ mod tests {
                 if !sessions.insert(session_id.clone()) {
                     return Err(AdapterFailure::new("duplicateSession", "session"));
                 }
+                let mut private_result = serde_json::json!({
+                    "revision": format!("revision-{}", job.job_id), "overview": "complete",
+                });
+                if captured {
+                    let (_, provenance) =
+                        job.source.as_ref().unwrap().captured_copy_file().unwrap();
+                    private_result["capturedCopy"] = serde_json::json!(true);
+                    private_result["sourceRevision"] =
+                        serde_json::json!(provenance.content_revision());
+                }
                 return Ok(AdapterResult {
-                    private_result: serde_json::to_vec(&serde_json::json!({
-                        "revision": format!("revision-{}", job.job_id),
-                        "overview": "complete",
-                    }))
-                    .unwrap()
-                    .into(),
+                    private_result: serde_json::to_vec(&private_result).unwrap().into(),
                     published_session_id: Some(session_id),
                     query_run: None,
                     generation_result: None,
@@ -6170,7 +7201,7 @@ mod tests {
         }
     }
 
-    fn frozen_policy() -> FrozenHostJobPolicy {
+    pub(crate) fn frozen_policy() -> FrozenHostJobPolicy {
         FrozenHostJobPolicy::new(
             0,
             WorkerJobSettingsV1::default(),
@@ -7718,11 +8749,13 @@ mod tests {
                     ),
                 )
                 .unwrap(),
+                capture: None,
                 presentation: SessionPresentationRecord {
                     attachment: HostSessionAttachment {
                         session_handle: "handle-reused".into(),
                         worker: old_route.worker,
                         source_reference: "source-reused".into(),
+                        source_access: HostSessionSourceAccess::Direct,
                     },
                     state: SessionPresentationState::Live,
                     file_references: 1,
@@ -8370,6 +9403,14 @@ mod tests {
         let source_reference = workbench
             .reopen_session_source(&old_attachment.session_handle, "open-retry-new", None)
             .unwrap();
+        let SourceAcceptance::Opening {
+            source_reference,
+            source_access: HostOpeningSourceAccess::Direct,
+            ..
+        } = source_reference
+        else {
+            panic!("reopen must install a new direct Opening")
+        };
         assert_ne!(source_reference, old_attachment.source_reference);
 
         let (new_worker, new_runtime) = connected_worker("worker-retry-new", 2);
@@ -9095,6 +10136,239 @@ mod tests {
             connection_epoch,
             operation_catalog,
         )
+    }
+
+    pub(crate) fn connected_copy_worker() -> (
+        Arc<WorkerConnection>,
+        JoinHandle<Result<(), GrpcRuntimeError>>,
+    ) {
+        let mut catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        });
+        for operation in &mut catalog.operations {
+            if matches!(
+                operation.class,
+                OperationClassV1::Open
+                    | OperationClassV1::LiveRead
+                    | OperationClassV1::EngineExecution
+            ) {
+                operation.required_authority = vec![
+                    prisena_format_plugin_contract::OperationAuthorityKindV1::CapturedCopyRead,
+                ];
+            }
+        }
+        let detail = catalog
+            .operations
+            .iter()
+            .find(|op| op.operation_key == "lifecycle.logical-preview")
+            .unwrap()
+            .clone();
+        for key in ["lifecycle.page-detail", "lifecycle.page-bytes"] {
+            let mut operation = detail.clone();
+            operation.operation_key = key.into();
+            catalog.operations.push(operation);
+        }
+        connected_worker_with_catalog("test.parquet.worker", "copy-epoch", 1, catalog)
+    }
+
+    pub(crate) fn reserve_copy_during_close(
+        workbench: &Workbench,
+    ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
+        workbench.reserve_open_copy_after(
+            "lifecycle.open",
+            &FormatJobTarget::Opening {
+                open_request_id: "copy-case".into(),
+            },
+            Arc::new(|_| true),
+            || workbench.fence(),
+        )
+    }
+
+    pub(crate) fn reserve_copy_during_root_change(
+        workbench: &Workbench,
+        browser: &crate::workspace_browser::application::ApplicationBrowser,
+        workspace_only: bool,
+    ) -> Result<Arc<OpenCopyJob>, SelectedHostError> {
+        let root = workbench.workspace.current().unwrap().unwrap();
+        workbench.reserve_open_copy_after(
+            "lifecycle.open",
+            &FormatJobTarget::Opening {
+                open_request_id: "copy-case".into(),
+            },
+            Arc::new(|_| true),
+            || {
+                if workspace_only {
+                    workbench.workspace.bind_prepared(crate::workspace_root::SelectedWorkspaceRegistry::prepare_browser_remote(
+                        root.remote.unwrap(), root.display_name, root.display_path, crate::workspace_root::RemoteRecognition::default(),
+                    )).unwrap();
+                } else { browser.remove_root(&root.root_id); }
+            },
+        )
+    }
+
+    pub(crate) fn assert_copy_session_reads(workbench: &Workbench, session: &str) {
+        for operation in [
+            "lifecycle.logical-preview",
+            "lifecycle.page-detail",
+            "lifecycle.page-bytes",
+            "lifecycle.query",
+        ] {
+            let payload = PrivateFormatPayload::new(b"{}".to_vec()).unwrap();
+            let job = if operation == "lifecycle.query" {
+                workbench.submit_session_query("parquet.query", session, payload, frozen_policy())
+            } else {
+                workbench.submit_job(
+                    operation,
+                    &FormatJobTarget::Session {
+                        session_handle: session.into(),
+                    },
+                    payload,
+                    frozen_policy(),
+                )
+            }
+            .unwrap_or_else(|error| panic!("published copy {operation} was refused: {error:?}"));
+            let result = wait_for_result(workbench, &job);
+            assert_eq!(
+                workbench.poll_job(&job).unwrap().unwrap().state,
+                prisena_format_plugin_contract::grpc_wire::JobState::Succeeded as i32,
+                "{operation}"
+            );
+            workbench.discard_result(&job, result).unwrap();
+        }
+    }
+
+    pub(crate) fn bind_copy_test_runtime(
+        workbench: &Workbench,
+        browser: Arc<crate::workspace_browser::application::ApplicationBrowser>,
+        service: Arc<OpenCopyService>,
+    ) {
+        assert!(workbench.storage_browser.set(browser).is_ok());
+        assert!(workbench.process.captures.set(Ok(service)).is_ok());
+    }
+
+    pub(crate) async fn accept_browser_copy_for_test(
+        workbench: &Workbench,
+        source: crate::workspace_browser::application::BrowserOpenSource,
+        open_request_id: &str,
+        registry: &impl crate::workspace_browser::application::BrowserMountAccess,
+        probe: OpenCopyBindingProbe,
+    ) -> Result<SourceAcceptance, SelectedHostError> {
+        let prepared =
+            prepare_browser_copy_for_test(workbench, source, open_request_id, registry, probe)
+                .await?;
+        workbench.accept_browser_copy_source(prepared)
+    }
+
+    pub(crate) async fn prepare_browser_copy_for_test(
+        workbench: &Workbench,
+        mut source: crate::workspace_browser::application::BrowserOpenSource,
+        open_request_id: &str,
+        registry: &impl crate::workspace_browser::application::BrowserMountAccess,
+        probe: OpenCopyBindingProbe,
+    ) -> Result<PreparedBrowserCopySource, SelectedHostError> {
+        source
+            .validate_copy_consent(Some(crate::host_api::BrowserSourceCopy {
+                limit_bytes: crate::workspace_browser::policy::captured_copy::MAX_COPY_BYTES,
+            }))
+            .map_err(|_| {
+                captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
+            })?;
+        let root = workbench.workspace.current()?.unwrap().remote.unwrap();
+        let (intent, factory) = source.bind_capture(&root.mount_id, registry, probe).await?;
+        let route = workbench.process.workers.opening_route("lifecycle.open")?;
+        let prepared = PreparedBrowserCopySource {
+            source,
+            intent,
+            factory,
+            route,
+            reference: mint_private_identity("source")?,
+            open_request_id: open_request_id.into(),
+        };
+        Ok(prepared)
+    }
+
+    pub(crate) fn copy_test_ownership(workbench: &Workbench, job: &OpenCopyJob) -> (usize, usize) {
+        let state = lock(&workbench.state).unwrap();
+        (
+            state.jobs.len(),
+            state.prepared.len()
+                + usize::from(state.openings.values().any(|opening| {
+                    opening
+                        .capture_job
+                        .as_ref()
+                        .is_some_and(|capture| capture.job_id() == job.job_id())
+                        && opening.source.is_some()
+                })),
+        )
+    }
+
+    pub(crate) fn clear_copy_test_registry(workbench: &Workbench) {
+        let mut state = lock(&workbench.process.workers.state).unwrap();
+        state.operations.clear();
+        state.workers.clear();
+    }
+
+    pub(crate) fn gate_copy_for_test(
+        workbench: &Workbench,
+        id: &str,
+        after_capture: bool,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let gate = Arc::new(Mutex::new(Some((entered_tx, release_rx))));
+        let mut state = lock(&workbench.state).unwrap();
+        let factory = state
+            .openings
+            .get_mut(id)
+            .unwrap()
+            .capture_factory
+            .as_mut()
+            .unwrap();
+        let original = factory.clone();
+        *factory = Arc::new(move |kernel, slot, request, account, job| {
+            let gate = gate.lock().unwrap().take();
+            let original = original.clone();
+            Box::pin(async move {
+                if after_capture {
+                    let report = original(kernel, slot, request, account, job).await;
+                    if let Some((entered, release)) = gate {
+                        let _ = entered.send(());
+                        let _ = release.await;
+                    }
+                    report
+                } else {
+                    if let Some((entered, release)) = gate {
+                        let _ = entered.send(());
+                        let _ = release.await;
+                    }
+                    original(kernel, slot, request, account, job).await
+                }
+            })
+        });
+        (entered_rx, release_tx)
+    }
+
+    pub(crate) fn copy_account_for_test(
+        workbench: &Workbench,
+        id: &str,
+    ) -> crate::workspace_browser::scheduler::Account {
+        lock(&workbench.state).unwrap().openings[id]
+            .capture_intent
+            .as_ref()
+            .unwrap()
+            .account
+            .clone()
+    }
+
+    pub(crate) fn copy_hold_for_test(workbench: &Workbench, session: &str) -> Arc<CapturedSession> {
+        lock(&workbench.state).unwrap().sessions[session]
+            .capture
+            .clone()
+            .unwrap()
     }
 
     fn connected_worker_with_catalog(

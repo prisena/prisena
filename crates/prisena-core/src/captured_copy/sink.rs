@@ -34,11 +34,12 @@ use tokio::task::JoinHandle;
 
 use crate::workspace_browser::contract::{LiveResources, OperationId};
 
-use super::failure::{CaptureDetail, CaptureFailure, CaptureFailureCode, SinkRefusal};
 use super::quota::{CaptureQuota, QuotaLease};
-use super::store::{CaptureFile, CaptureStore, SealedCopy, write_all_at};
+use super::store::write_all_at;
 use super::transport::StopSignal;
 use super::witness::{CaptureCheck, CaptureObservation, LengthBasis};
+use super::{CaptureDetail, CaptureFailure, CaptureFailureCode, SinkRefusal};
+use super::{CaptureFile, CaptureStore, SealedCopy};
 use super::{CaptureLimits, CaptureProtocol, CaptureRequest};
 
 /// The charge for one out-of-order chunk beyond its bytes: its allocation
@@ -81,6 +82,13 @@ pub(crate) enum LengthExpectation {
 /// Where accepted bytes go: the private, unlinked copy file of the process's
 /// store, or (tests only) memory.
 enum Store {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "The in-memory transport seam remains compiled; only its fixture constructor is test-only"
+        )
+    )]
     Memory,
     File(StagedFile),
 }
@@ -625,6 +633,13 @@ impl CaptureSink {
     }
 
     /// Data bytes waiting out of order.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn pending_bytes(&self) -> u64 {
         self.pending_bytes
     }
@@ -650,6 +665,13 @@ impl CaptureSink {
     }
 
     /// The first refusal, if the sink is poisoned (a dropped write included).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Native capture seam inspection; retained for independent transport and ownership validation"
+        )
+    )]
     pub(crate) fn failure(&self) -> Option<CaptureFailure> {
         self.failure.or_else(|| self.writing.then(abandoned))
     }
@@ -1062,8 +1084,14 @@ impl CapturedContent {
     /// for an in-memory copy, which only tests make.
     pub(crate) fn into_delivery(self) -> Option<(OwnedFd, QuotaLease)> {
         match self.backing {
-            ContentBacking::File { copy, lease } => Some((copy.into_descriptor(), lease)),
-            ContentBacking::Memory(_) => None,
+            ContentBacking::File { copy, lease } => {
+                debug_assert_eq!(self.length, copy.length());
+                Some((copy.into_descriptor(), lease))
+            }
+            ContentBacking::Memory(bytes) => {
+                drop(bytes);
+                None
+            }
         }
     }
 
