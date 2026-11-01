@@ -4826,6 +4826,11 @@ mod captured_copy_open_measurements {
     }
 
     fn plain_pages(path: &Path, page_bytes: usize, blocks: i64) {
+        // These named deterministic fixtures are shared by repeated local
+        // measurements. Reuse them instead of rewriting hundreds of MiB.
+        if path.is_file() {
+            return;
+        }
         use datafusion::arrow::{
             array::Int64Array,
             datatypes::{DataType, Field, Schema},
@@ -4872,11 +4877,23 @@ mod captured_copy_open_measurements {
     /// limits. Generate the two TPC-H files using the plugin's ignored
     /// `generate_captured_copy_measurement_fixtures` test, then run this test
     /// with --ignored --nocapture. No server, container or network is used.
+    /// This measures remote Open with ParquetOpenBudget::default(). Captured
+    /// copies use the local descriptor path, whose Page-header reads are
+    /// smaller. Application Open budgets are frozen and truncated by the
+    /// Session allowance; optional-index fallback can change the read count.
     #[test]
     #[ignore = "M1 source-byte measurement; requires generated TPC-H SF0.1/SF1 fixtures"]
     fn measure_remote_open_source_bytes() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let fixtures = root.join("target/wp12e-checks/fixtures");
+        let fixtures = root.join("target/m1-remote-open-measurement/fixtures");
+        let tpch_small = fixtures.join("sf0.1/parquet/lineitem.parquet");
+        let tpch_large = fixtures.join("sf1/parquet/lineitem.parquet");
+        for path in [&tpch_small, &tpch_large] {
+            assert!(
+                path.is_file(),
+                "generate the TPC-H M1 fixtures before running this measurement"
+            );
+        }
         std::fs::create_dir_all(&fixtures).unwrap();
         let large = fixtures.join("8mib-pages.parquet");
         plain_pages(&large, 8 * 1024 * 1024, 64);
@@ -4896,14 +4913,8 @@ mod captured_copy_open_measurements {
         println!("| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |");
         for (label, path) in [
             ("demo", root.join("test-data/prisena-demo.parquet")),
-            (
-                "TPC-H lineitem SF0.1 default",
-                fixtures.join("sf0.1/parquet/lineitem.parquet"),
-            ),
-            (
-                "TPC-H lineitem SF1 default",
-                fixtures.join("sf1/parquet/lineitem.parquet"),
-            ),
+            ("TPC-H lineitem SF0.1 default", tpch_small),
+            ("TPC-H lineitem SF1 default", tpch_large),
             ("8 MiB pages (uncompressed)", large),
             ("513 MiB payload / 1 MiB pages", boundary),
         ] {

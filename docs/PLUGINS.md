@@ -1164,18 +1164,29 @@ public plugin interface.
     `sha256:<hex>` Revision and remote display location. Its Document says
     **Copy · SFTP** or **Copy · FTPS**, with capture start/completion (Host wall
     clock, display only), content SHA-256, server modification time and
-    precision, passed checks and length basis. Retained and completed Pages
-    keep that label and copy Revision, including their Bytes route; Preview
-    carries them in its scope and states the same caveats. Query Results and
+    precision, passed checks and length basis. The Host computes the SHA-256
+    while receiving; Worker reads are bound by the local descriptor witness.
+    Full source facts and caveats appear only in Overview/Properties;
+    other Pages keep the access tag and one Copy Revision row, including
+    their Bytes route. Preview carries identity and modification-time precision
+    in its `notes`, leaving its structural `scope` unchanged, and states the
+    caveats in `warnings`. Extra header bytes can change a byte-limited
+    window's row boundary; local/copy row oracles compare the common
+    `retainedRows` prefix and its annotations. Query Results and
     Run Evidence retain the copy's SHA-256 Revision; the Run binding profile
     and fixed, path-free Parquet scan name identify the copy protocol.
   - Every recorded check is observational. The labels state: "Proves only
     the bytes received; cannot prove the server file was unchanged during
     copying or that the copy matches its current content." Same-size rewrites
-    within one second, non-POSIX handle semantics and same-size/same-time name
-    replacements can go undetected; no source snapshot or path containment
+    within the stated modification-time precision, non-POSIX handle semantics
+    and same-size/same-time name replacements can go undetected; no source snapshot or path containment
     is proved. No local copy path or descriptor identity enters these labels.
     Application Open Copy dispatch and native acceptance remain WP12f/h work.
+    The ignored M1 remote Open measurement uses
+    `ParquetOpenBudget::default()`; application Open policies are frozen and
+    truncated to their Session allowance, so optional-index fallback may
+    change their read count. Captured-copy Open uses the local descriptor
+    path with smaller Page-header reads; M1 ratios do not measure that path.
 - A Job's result allowance is the smaller of its operation's declared maximum
   and its frozen `resultPayloadMib` (default 8 MiB). Query operations declare
   the 64 MiB private-payload ceiling; every other operation declares 2 MiB.

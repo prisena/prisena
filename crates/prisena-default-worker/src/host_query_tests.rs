@@ -1811,7 +1811,7 @@ struct OutcomeStatements {
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
-    // WP12e can refresh its supplemental Document without rewriting the
+    // Refresh the supplemental captured-copy Document without rewriting the
     // existing local-source crawl or its timing-dependent Query recordings.
     #[cfg(feature = "plugin-parquet")]
     if std::env::var("PRISENA_RECORD_CAPTURED_COPY_ONLY").as_deref() == Ok("1") {
@@ -3565,9 +3565,9 @@ fn mint_test_local_reply(
     writer.mint(context).map_err(|e| failure(e.error()))
 }
 
-/// WP12e tests the production descriptor/Session/Query paths. Open Copy's
-/// Workbench entry is WP12f; these tests submit the private grant directly on
-/// the existing Host connection, without manufacturing an adapter context.
+/// Tests the production descriptor/Session/Query paths by submitting the
+/// private grant on the existing Host connection, without manufacturing an
+/// adapter context or requiring the application's Open Copy entry point.
 #[cfg(feature = "plugin-parquet")]
 mod captured_copy_documents {
     use super::*;
@@ -3604,26 +3604,50 @@ mod captured_copy_documents {
         payload: &[u8],
         grant: Option<(SourceAuthority, File)>,
     ) -> Reply {
+        invoke_result(
+            hosted,
+            session,
+            source,
+            operation,
+            payload,
+            grant,
+            HostedPlugin::policy(),
+        )
+        .unwrap_or_else(|terminal| panic!("copy fixture Job failed: {terminal:?}"))
+    }
+
+    fn invoke_result(
+        hosted: &HostedPlugin,
+        session: Option<&str>,
+        source: &str,
+        operation: &str,
+        payload: &[u8],
+        grant: Option<(SourceAuthority, File)>,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<Reply, Box<JobSnapshot>> {
         let prepared = hosted
             .connection
-            .prepare_job(HostJobRequest {
-                operation_key: operation.into(),
-                owner: OwnerReference {
-                    kind: if session.is_some() {
-                        OwnerKind::Session
-                    } else {
-                        OwnerKind::Open
-                    } as i32,
-                    window_id: Some("window-e2e".into()),
-                    owner_id: Some(session.unwrap_or(source).into()),
+            .prepare_job_with_policy(
+                HostJobRequest {
+                    operation_key: operation.into(),
+                    owner: OwnerReference {
+                        kind: if session.is_some() {
+                            OwnerKind::Session
+                        } else {
+                            OwnerKind::Open
+                        } as i32,
+                        window_id: Some("window-e2e".into()),
+                        owner_id: Some(session.unwrap_or(source).into()),
+                    },
+                    session_id: session.map(Into::into),
+                    private_request: payload.to_vec(),
+                    source_reference: session.map(|_| source.into()),
+                    connection_revision: None,
+                    source_authority: grant.as_ref().map(|(wire, _)| wire.clone()),
+                    output_authority: None,
                 },
-                session_id: session.map(Into::into),
-                private_request: payload.to_vec(),
-                source_reference: session.map(|_| source.into()),
-                connection_revision: None,
-                source_authority: grant.as_ref().map(|(wire, _)| wire.clone()),
-                output_authority: None,
-            })
+                policy,
+            )
             .unwrap();
         let prepared = if let Some((_, file)) = grant {
             prepared.with_source_descriptor(file).unwrap()
@@ -3647,8 +3671,10 @@ mod captured_copy_documents {
             assert!(Instant::now() < deadline, "copy fixture Job did not settle");
             job.wait_changed(Duration::from_millis(100)).unwrap();
         };
-        assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
         assert!(terminal.credential_request.is_none());
+        if state(&terminal) != JobState::Succeeded {
+            return Err(Box::new(terminal));
+        }
         let reference = terminal.result.unwrap();
         let result = hosted.connection.fetch_result(reference.clone()).unwrap();
         let mut evidence = Vec::new();
@@ -3663,26 +3689,34 @@ mod captured_copy_documents {
             }
         }
         job.acknowledge_result(reference.clone()).unwrap();
-        Reply {
+        Ok(Reply {
             payload: result.private_result,
             session: reference
                 .published_session
                 .and_then(|session| session.session_id),
             envelope: result.query_run,
             evidence,
-        }
+        })
     }
 
     fn copy_grant(
         protocol: CapturedCopyProtocol,
         source: &str,
     ) -> (SourceAuthority, File, CapturedCopyProvenance) {
-        let bytes = std::fs::read(demo_fixture()).unwrap();
-        let directory =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/wp12e-checks/copies");
+        copy_grant_from(protocol, source, &demo_fixture())
+    }
+
+    fn copy_grant_from(
+        protocol: CapturedCopyProtocol,
+        source: &str,
+        fixture: &std::path::Path,
+    ) -> (SourceAuthority, File, CapturedCopyProvenance) {
+        let bytes = std::fs::read(fixture).unwrap();
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/captured-copy-fixtures/copies");
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join(format!(
-            "prisena-wp12e-private-copy-{}-{}",
+            "prisena-private-captured-copy-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -3767,205 +3801,662 @@ mod captured_copy_documents {
         std::fs::create_dir_all(&directory).unwrap();
         // Supplemental real Worker Open reply for the copy presentation. The
         // ordinary Browser Mock's local crawl and index remain independently
-        // usable; WP12g can select this Document for its copy-label smoke.
+        // usable; copy presentation smoke tests can select this Document.
         std::fs::write(directory.join("captured-copy-open.json"), reply.payload).unwrap();
     }
 
+    fn nested_fixture() -> PathBuf {
+        use datafusion::arrow::array::{Array, ArrayRef, Int32Array, ListArray, StructArray};
+        use datafusion::arrow::buffer::OffsetBuffer;
+        use datafusion::arrow::datatypes::{DataType, Field, Schema};
+        use datafusion::parquet::arrow::ArrowWriter;
+        let leaf = Arc::new(StructArray::from(vec![(
+            Arc::new(Field::new("c", DataType::Int32, true)),
+            Arc::new(Int32Array::from(vec![Some(1), None, Some(3)])) as ArrayRef,
+        )]));
+        let inner = Arc::new(ListArray::new(
+            Arc::new(Field::new("element", leaf.data_type().clone(), false)),
+            OffsetBuffer::from_lengths([2, 1]),
+            leaf,
+            None,
+        ));
+        let element = Arc::new(StructArray::from(vec![(
+            Arc::new(Field::new("b", inner.data_type().clone(), false)),
+            inner as ArrayRef,
+        )]));
+        let outer = Arc::new(ListArray::new(
+            Arc::new(Field::new("element", element.data_type().clone(), false)),
+            OffsetBuffer::from_lengths([1, 1]),
+            element,
+            None,
+        ));
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "a",
+            outer.data_type().clone(),
+            false,
+        )]));
+        let batch = RecordBatch::try_new(schema.clone(), vec![outer]).unwrap();
+        let directory =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/captured-copy-fixtures");
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join(format!(
+            "nested-{}-{}.parquet",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut writer = ArrowWriter::try_new(File::create(&path).unwrap(), schema, None).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+        path.canonicalize().unwrap()
+    }
+
+    fn open_local(hosted: &HostedPlugin, path: &std::path::Path, source: &str) -> Reply {
+        invoke(
+            hosted,
+            None,
+            source,
+            "parquet.open.v1",
+            b"{}",
+            Some((
+                SourceAuthority {
+                    source_reference: Some(source.into()),
+                    scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
+                        form: LocalSourceForm::StandaloneFile as i32,
+                        canonical_path: path.as_os_str().as_bytes().to_vec(),
+                        canonical_metadata_path: Vec::new(),
+                        descriptor_ticket: None,
+                        sandbox_extension: None,
+                    })),
+                },
+                File::open(path).unwrap(),
+            )),
+        )
+    }
+
     #[test]
-    fn captured_copy_matches_local_oracle_and_keeps_copy_evidence() {
+    fn captured_copy_deep_field_preview_matches_local_scope_and_rows() {
+        let path = nested_fixture();
         for protocol in [CapturedCopyProtocol::Sftp, CapturedCopyProtocol::Ftps] {
             let hosted = HostedPlugin::start("parquet");
-            let (copy_session, copy_source, copied, provenance) = open_copy(&hosted, protocol);
-            let path = demo_fixture().canonicalize().unwrap();
-            let local_source = "source-copy-oracle";
-            let local = invoke(
+            let source = "source-nested-copy";
+            let (wire, file, provenance) = copy_grant_from(protocol, source, &path);
+            let copied = invoke(
                 &hosted,
                 None,
-                local_source,
+                source,
                 "parquet.open.v1",
                 b"{}",
-                Some((
-                    SourceAuthority {
-                        source_reference: Some(local_source.into()),
-                        scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
-                            form: LocalSourceForm::StandaloneFile as i32,
-                            canonical_path: path.as_os_str().as_bytes().to_vec(),
-                            canonical_metadata_path: Vec::new(),
-                            descriptor_ticket: None,
-                            sandbox_extension: None,
-                        })),
-                    },
-                    File::open(&path).unwrap(),
-                )),
+                Some((wire, file)),
             );
-            let local_session = local.session.unwrap();
-            let copied_doc: OpenDocumentResultV1 = serde_json::from_slice(&copied.payload).unwrap();
-            let local_doc: OpenDocumentResultV1 = serde_json::from_slice(&local.payload).unwrap();
-            copied_doc.validate().unwrap();
-            assert_eq!(copied_doc.overview.source_path, provenance.path_display);
+            let local = open_local(&hosted, &path, "source-nested-local");
+            let request = br#"{"request":{"scope":{"kind":"schemaField","fieldPath":"a.list.element.b.list.element.c"}},"offset":0,"limit":10}"#;
+            let local = invoke(
+                &hosted,
+                local.session.as_deref(),
+                "source-nested-local",
+                "parquet.preview.v1",
+                request,
+                None,
+            );
+            let copy = invoke(
+                &hosted,
+                copied.session.as_deref(),
+                source,
+                "parquet.preview.v1",
+                request,
+                None,
+            );
+            let (local_head, _, local_rows) = decode_frame(&local.payload);
+            let (copy_head, _, copy_rows) = decode_frame(&copy.payload);
             assert_eq!(
-                copied_doc.overview.source_revision,
-                provenance.content_revision()
+                local_head["scope"].as_array().unwrap().len(),
+                prisena_model::document::MAX_BREADCRUMBS
             );
-            assert_eq!(copied_doc.overview.file_size, local_doc.overview.file_size);
-            assert_eq!(
-                copied_doc.overview.query_columns,
-                local_doc.overview.query_columns
-            );
-            // Structural metric strip and Quick Look request are byte-identical.
-            assert_eq!(
-                &copied_doc.document.pages[0].blocks[..2],
-                &local_doc.document.pages[0].blocks[..2]
-            );
-            for (operation, request) in [
-                ("parquet.schema.v1", b"{}".as_slice()),
-                ("parquet.row-groups.v1", b"{}".as_slice()),
-                ("parquet.column-chunks.v1", br#"{"rowGroup":0}"#.as_slice()),
-                (
-                    "parquet.pages.v1",
-                    br#"{"rowGroup":0,"column":0}"#.as_slice(),
-                ),
-            ] {
-                let mut copy: DocumentPageResultV1 = serde_json::from_slice(
-                    &hosted
-                        .connection
-                        .project_retained(operation, copy_session.clone(), request.to_vec())
-                        .unwrap(),
-                )
-                .unwrap();
-                let local: DocumentPageResultV1 = serde_json::from_slice(
-                    &hosted
-                        .connection
-                        .project_retained(operation, local_session.clone(), request.to_vec())
-                        .unwrap(),
-                )
-                .unwrap();
-                copy.validate().unwrap();
-                assert!(!copy.page.tags.is_empty());
-                copy.page.tags.truncate(local.page.tags.len());
-                copy.page.blocks.truncate(local.page.blocks.len());
-                assert_eq!(copy, local);
+            assert_eq!(copy_head["scope"], local_head["scope"]);
+            assert_eq!(copy_rows, local_rows);
+            assert!(local_head["retainedRows"].as_u64().unwrap() > 0);
+            let notes = copy_head["notes"].to_string();
+            assert!(notes.contains("Copy ·"));
+            assert!(notes.contains(&provenance.content_revision()));
+            assert!(notes.contains("modification time precision: Seconds"));
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    struct Session {
+        id: String,
+        source: String,
+        open: Vec<u8>,
+    }
+
+    struct Pair {
+        copy: Session,
+        local: Session,
+        provenance: CapturedCopyProvenance,
+    }
+
+    fn pair(hosted: &HostedPlugin, path: &std::path::Path, protocol: CapturedCopyProtocol) -> Pair {
+        let copy_source = format!("source-copy-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let local_source = format!("source-local-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let (wire, file, provenance) = copy_grant_from(protocol, &copy_source, path);
+        let copy = invoke(
+            hosted,
+            None,
+            &copy_source,
+            "parquet.open.v1",
+            b"{}",
+            Some((wire, file)),
+        );
+        let local = open_local(hosted, path, &local_source);
+        Pair {
+            copy: Session {
+                id: copy.session.unwrap(),
+                source: copy_source,
+                open: copy.payload,
+            },
+            local: Session {
+                id: local.session.unwrap(),
+                source: local_source,
+                open: local.payload,
+            },
+            provenance,
+        }
+    }
+
+    fn read(
+        hosted: &HostedPlugin,
+        session: &Session,
+        operation: &str,
+        request: &serde_json::Value,
+    ) -> Reply {
+        invoke(
+            hosted,
+            Some(&session.id),
+            &session.source,
+            operation,
+            &serde_json::to_vec(request).unwrap(),
+            None,
+        )
+    }
+
+    fn strip_copy_labels(page: &mut serde_json::Value) {
+        if let Some(tags) = page
+            .get_mut("tags")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            tags.retain(|tag| {
+                !matches!(tag["value"].as_str(), Some("Copy · SFTP" | "Copy · FTPS"))
+            });
+            if tags.is_empty() {
+                page.as_object_mut().unwrap().remove("tags");
             }
-            let mut inspected = String::from_utf8(copied.payload).unwrap();
-            for (operation, payload) in [
-                (
-                    "parquet.preview.v1",
-                    br#"{"request":{"scope":{"kind":"file"}},"offset":0,"limit":10}"#.as_slice(),
-                ),
-                (
-                    "parquet.page-introspect.v1",
-                    br#"{"rowGroup":0,"column":0,"page":0}"#.as_slice(),
-                ),
-                (
-                    "parquet.page-bytes.v1",
-                    br#"{"request":{"rowGroup":0,"column":0,"page":0,"view":"stored"},"window":0}"#
-                        .as_slice(),
-                ),
-            ] {
-                let copy = invoke(
-                    &hosted,
-                    Some(&copy_session),
-                    &copy_source,
-                    operation,
-                    payload,
-                    None,
-                );
-                let local = invoke(
-                    &hosted,
-                    Some(&local_session),
-                    local_source,
-                    operation,
-                    payload,
-                    None,
-                );
-                match operation {
-                    "parquet.preview.v1" => {
-                        let (copy_head, _, copy_rows) = decode_frame(&copy.payload);
-                        let (_, _, local_rows) = decode_frame(&local.payload);
-                        assert_eq!(copy_rows, local_rows);
-                        let labels = copy_head.to_string();
-                        assert!(labels.contains("Copy ·"));
-                        assert!(labels.contains(&provenance.content_revision()));
-                        assert!(labels.contains("Same-size rewrites"));
-                        inspected.push_str(&labels);
+        }
+        if let Some(blocks) = page["blocks"].as_array_mut() {
+            blocks.retain(|block| {
+                !(block["title"] == "Source"
+                    && block["rows"]
+                        .as_array()
+                        .is_some_and(|rows| rows.len() == 1 && rows[0]["label"] == "Copy Revision"))
+            });
+        }
+    }
+
+    fn comparable_open(bytes: &[u8]) -> serde_json::Value {
+        let document: OpenDocumentResultV1 = serde_json::from_slice(bytes).unwrap();
+        document.validate().unwrap();
+        let mut value = serde_json::to_value(document).unwrap();
+        let overview = value["overview"].as_object_mut().unwrap();
+        for field in [
+            "sessionId",
+            "sourceName",
+            "sourcePath",
+            "sourceRevision",
+            "modifiedAt",
+        ] {
+            overview.remove(field);
+        }
+        value["document"].as_object_mut().unwrap().remove("title");
+        for page in value["document"]["pages"].as_array_mut().unwrap() {
+            strip_copy_labels(page);
+            if page["id"] == "overview" {
+                let blocks = page["blocks"].as_array_mut().unwrap();
+                blocks.retain(|block| {
+                    !matches!(
+                        block["title"].as_str(),
+                        Some("Source" | "Source observations")
+                    ) && block["scope"] != "Captured copy (observational)"
+                });
+                for block in blocks {
+                    if block["title"] == "Open account" {
+                        // The copy honestly retains a different source account:
+                        // its provenance rather than the local display path.
+                        block["rows"]
+                            .as_array_mut()
+                            .unwrap()
+                            .retain(|row| row["label"] != "Retained account");
                     }
-                    "parquet.page-introspect.v1" => {
-                        let mut copy_page: DocumentPageResultV1 =
-                            serde_json::from_slice(&copy.payload).unwrap();
-                        let local_page: DocumentPageResultV1 =
-                            serde_json::from_slice(&local.payload).unwrap();
-                        copy_page.validate().unwrap();
-                        inspected.push_str(std::str::from_utf8(&copy.payload).unwrap());
-                        assert!(
-                            copy_page
-                                .page
-                                .tags
-                                .iter()
-                                .any(|tag| serde_json::to_string(tag).unwrap().contains("Copy ·"))
-                        );
-                        copy_page.page.tags.truncate(local_page.page.tags.len());
-                        copy_page.page.blocks.truncate(local_page.page.blocks.len());
-                        assert_eq!(copy_page, local_page);
-                    }
-                    _ => assert_eq!(copy.payload, local.payload),
                 }
+            }
+        }
+        value
+    }
+
+    fn rows_prefix(
+        schema: datafusion::arrow::datatypes::SchemaRef,
+        batches: &[RecordBatch],
+        count: usize,
+    ) -> RecordBatch {
+        if count == 0 {
+            return RecordBatch::new_empty(schema);
+        }
+        datafusion::arrow::compute::concat_batches(&schema, batches)
+            .unwrap()
+            .slice(0, count)
+    }
+
+    /// Source notes/warnings enlarge a copy's header. A byte-limited response
+    /// may therefore retain fewer rows; compare the common retained prefix,
+    /// including its annotations, rather than assuming identical boundaries.
+    fn assert_rows_oracle(
+        copy: &[u8],
+        local: &[u8],
+        provenance: &CapturedCopyProvenance,
+    ) -> (u64, u64) {
+        use prisena_model::document::DocumentRowsHeaderV1;
+        let (copy_json, copy_schema, copy_rows) = decode_frame(copy);
+        let (local_json, local_schema, local_rows) = decode_frame(local);
+        let mut copy: DocumentRowsHeaderV1 = serde_json::from_value(copy_json).unwrap();
+        let mut local: DocumentRowsHeaderV1 = serde_json::from_value(local_json).unwrap();
+        copy.validate().unwrap();
+        local.validate().unwrap();
+        assert_eq!(copy.scope, local.scope);
+        let note = copy.notes.remove(0);
+        assert!(note.contains(match provenance.protocol {
+            CapturedCopyProtocol::Sftp => "Copy · SFTP",
+            CapturedCopyProtocol::Ftps => "Copy · FTPS",
+        }));
+        assert!(note.contains(&provenance.content_revision()));
+        assert!(note.contains("captured copy (observational)"));
+        assert!(note.contains("modification time precision: Seconds"));
+        assert!(
+            copy.warnings
+                .remove(0)
+                .contains("Proves only the bytes received")
+        );
+        assert!(
+            copy.warnings
+                .remove(0)
+                .contains("modification-time precision (Seconds)")
+        );
+        let counts = (copy.retained_rows, local.retained_rows);
+        let common = copy.retained_rows.min(local.retained_rows);
+        if counts.0 != counts.1 || copy.byte_limited != local.byte_limited {
+            assert!(copy.byte_limited || local.byte_limited);
+            for header in [&mut copy, &mut local] {
+                header.retained_rows = common;
+                header.byte_limited = false;
+                for annotation in &mut header.annotations {
+                    annotation.values.truncate(common as usize);
+                    annotation
+                        .targets
+                        .retain(|target| annotation.values.contains(&Some(target.value)));
+                }
+            }
+        }
+        assert_eq!(copy_schema, local_schema);
+        assert_eq!(
+            rows_prefix(copy_schema, &copy_rows, common as usize),
+            rows_prefix(local_schema, &local_rows, common as usize)
+        );
+        assert_eq!(copy, local);
+        counts
+    }
+
+    fn inspect_no_private_source(text: &str, local_path: &std::path::Path) {
+        for private in [
+            local_path.to_str().unwrap(),
+            "prisena-private-captured-copy",
+            "descriptorTicket",
+            "descriptor_ticket",
+            "username",
+            "password",
+            "pinValue",
+        ] {
+            assert!(!text.contains(private), "private fixture metadata escaped");
+        }
+    }
+
+    #[test]
+    fn captured_copy_recorded_operation_matrix_matches_local_oracle() {
+        use prisena_model::browser_mock::{BrowserMockDocumentIndexV1, RecordedOperationClass};
+        use prisena_model::document::{Block, byte_window_count};
+        let index: BrowserMockDocumentIndexV1 = serde_json::from_slice(
+            &std::fs::read(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../test-data/mock/documents/parquet/index.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        for protocol in [CapturedCopyProtocol::Sftp, CapturedCopyProtocol::Ftps] {
+            let hosted = HostedPlugin::start("parquet");
+            let path = demo_fixture().canonicalize().unwrap();
+            let pair = pair(&hosted, &path, protocol);
+            let open: OpenDocumentResultV1 = serde_json::from_slice(&pair.copy.open).unwrap();
+            assert_eq!(open.overview.source_path, pair.provenance.path_display);
+            assert_eq!(
+                open.overview.source_revision,
+                pair.provenance.content_revision()
+            );
+            assert_eq!(
+                comparable_open(&pair.copy.open),
+                comparable_open(&pair.local.open)
+            );
+            inspect_no_private_source(std::str::from_utf8(&pair.copy.open).unwrap(), &path);
+            let mut byte_reads = std::collections::BTreeSet::new();
+            for operation in &index.projections {
+                let operation_key = format!("{}.v1", operation.function_id);
+                let project = |session: &Session| match index.classes[&operation.function_id] {
+                    RecordedOperationClass::RetainedProjection => hosted
+                        .connection
+                        .project_retained(
+                            &operation_key,
+                            session.id.clone(),
+                            serde_json::to_vec(&operation.request).unwrap(),
+                        )
+                        .unwrap(),
+                    RecordedOperationClass::LiveRead => {
+                        read(&hosted, session, &operation_key, &operation.request).payload
+                    }
+                };
+                let copy = project(&pair.copy);
+                let local = project(&pair.local);
+                let mut copy_json: serde_json::Value = serde_json::from_slice(&copy).unwrap();
+                let local_json: serde_json::Value = serde_json::from_slice(&local).unwrap();
+                if copy_json["schemaVersion"] == "prisena-document-page-v1" {
+                    let page: DocumentPageResultV1 = serde_json::from_slice(&copy).unwrap();
+                    page.validate().unwrap();
+                    for block in &page.page.blocks {
+                        if let Block::Bytes { views, .. } = block {
+                            for view in views {
+                                if let Some(read) = &view.read {
+                                    for window in 0..byte_window_count(view.length) {
+                                        byte_reads.insert((
+                                            read.function_id.clone(),
+                                            read.request.to_string(),
+                                            window,
+                                        ));
+                                    }
+                                } else if view.first_window.is_some()
+                                    && operation.function_id == "parquet.page-introspect"
+                                {
+                                    // The demo views fit in firstWindow and
+                                    // offer no lazy read. Exercise the native
+                                    // bytes operation for those windows too.
+                                    let mut request = operation.request.clone();
+                                    request["view"] =
+                                        serde_json::json!(match view.label.as_str() {
+                                            "On disk" => "stored",
+                                            "Decompressed" => "decoded",
+                                            _ => panic!("unknown Parquet byte view"),
+                                        });
+                                    for window in 0..byte_window_count(view.length) {
+                                        byte_reads.insert((
+                                            "parquet.page-bytes".into(),
+                                            request.to_string(),
+                                            window,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    strip_copy_labels(&mut copy_json["page"]);
+                }
+                assert_eq!(
+                    copy_json, local_json,
+                    "{} {:?}",
+                    operation.function_id, operation.request
+                );
+                inspect_no_private_source(std::str::from_utf8(&copy).unwrap(), &path);
+            }
+            let mut scopes = std::collections::BTreeSet::new();
+            for rows in &index.rows {
+                scopes.insert(rows.request["scope"]["kind"].as_str().unwrap());
+                let request = serde_json::json!({"request": rows.request, "offset": rows.offset, "limit": rows.limit});
+                let operation = format!("{}.v1", rows.function_id);
+                let copy = read(&hosted, &pair.copy, &operation, &request);
+                let local = read(&hosted, &pair.local, &operation, &request);
+                assert_rows_oracle(&copy.payload, &local.payload, &pair.provenance);
+                inspect_no_private_source(&decode_frame(&copy.payload).0.to_string(), &path);
+            }
+            assert_eq!(
+                scopes,
+                ["columnChunk", "file", "page", "rowGroup", "schemaField"]
+                    .into_iter()
+                    .collect()
+            );
+            assert!(!byte_reads.is_empty());
+            for (function, request, window) in &byte_reads {
+                let request: serde_json::Value = serde_json::from_str(request).unwrap();
+                let request = serde_json::json!({"request":request,"window":window});
+                let copy = read(&hosted, &pair.copy, &format!("{function}.v1"), &request);
+                let local = read(&hosted, &pair.local, &format!("{function}.v1"), &request);
+                assert_eq!(copy.payload, local.payload);
             }
             #[cfg(feature = "query")]
             {
-                let statement = br#"{"sql":"SELECT trip_id, vendor_id FROM data ORDER BY trip_id LIMIT 10","captureProfile":{"runtimeMetrics":"collect"}}"#;
-                let copy = invoke(
-                    &hosted,
-                    Some(&copy_session),
-                    &copy_source,
-                    "parquet.query.v1",
-                    statement,
-                    None,
+                let query = index.query.as_ref().unwrap();
+                // DISTINCT array aggregation has no inherent element order.
+                // Order that result explicitly so this remains a value oracle.
+                let sql = query.sql.replace(
+                    "array_agg(DISTINCT payment['type'])",
+                    "array_sort(array_agg(DISTINCT payment['type']))",
                 );
-                let local = invoke(
-                    &hosted,
-                    Some(&local_session),
-                    local_source,
-                    "parquet.query.v1",
-                    statement,
-                    None,
-                );
-                let (head, _, rows) = decode_frame(&copy.payload);
-                assert_eq!(rows, decode_frame(&local.payload).2);
-                assert_eq!(head["targetRevision"], provenance.content_revision());
-                let envelope = copy.envelope.unwrap();
-                assert_eq!(
-                    envelope.target.revision,
-                    prisena_plugin_sdk::plugin_support::query_revision(
-                        &provenance.content_revision()
-                    )
-                );
-                assert!(
-                    envelope
-                        .target
-                        .private_binding_schema
-                        .profile_id
-                        .contains("captured-copy")
-                );
-                inspected.push_str(&serde_json::to_string(&envelope).unwrap());
-                let evidence = String::from_utf8(copy.evidence).unwrap();
-                assert!(evidence.contains(&provenance.content_revision()));
-                assert!(evidence.contains("prisena-captured-copy-"));
-                inspected.push_str(&evidence);
+                for metrics in ["collect", "off"] {
+                    let request =
+                        serde_json::json!({"sql":sql,"captureProfile":{"runtimeMetrics":metrics}});
+                    let copy = read(&hosted, &pair.copy, "parquet.query.v1", &request);
+                    let local = read(&hosted, &pair.local, "parquet.query.v1", &request);
+                    let (mut head, schema, rows) = decode_frame(&copy.payload);
+                    let (mut local_head, local_schema, local_rows) = decode_frame(&local.payload);
+                    assert_eq!(head["targetRevision"], pair.provenance.content_revision());
+                    for value in [&mut head, &mut local_head] {
+                        value.as_object_mut().unwrap().remove("runId");
+                        value.as_object_mut().unwrap().remove("targetRevision");
+                        // Each actual Job owns distinct Run/Batch identities.
+                        // Compare the batch evidence after removing its id.
+                        for batch in value["batches"].as_array_mut().unwrap() {
+                            batch.as_object_mut().unwrap().remove("id");
+                        }
+                    }
+                    assert_eq!(head, local_head);
+                    assert_eq!(
+                        rows_prefix(schema, &rows, rows.iter().map(RecordBatch::num_rows).sum()),
+                        rows_prefix(
+                            local_schema,
+                            &local_rows,
+                            local_rows.iter().map(RecordBatch::num_rows).sum()
+                        )
+                    );
+                    let envelope = copy.envelope.unwrap();
+                    assert_eq!(
+                        envelope.target.revision,
+                        prisena_plugin_sdk::plugin_support::query_revision(
+                            &pair.provenance.content_revision()
+                        )
+                    );
+                    assert!(
+                        envelope
+                            .target
+                            .private_binding_schema
+                            .profile_id
+                            .contains("captured-copy")
+                    );
+                    let evidence = String::from_utf8(copy.evidence).unwrap();
+                    assert!(evidence.contains(&pair.provenance.content_revision()));
+                    assert!(evidence.contains("prisena-captured-copy-"));
+                    inspect_no_private_source(&evidence, &path);
+                }
             }
-            for private in [
-                path.to_str().unwrap(),
-                "prisena-wp12e-private-copy",
-                "descriptorTicket",
-                "descriptor_ticket",
-                "username",
-                "password",
-                "pinValue",
-            ] {
-                assert!(
-                    !inspected.contains(private),
-                    "private fixture metadata escaped"
+            println!(
+                "copy matrix {protocol:?}: Open, {} projections, {} rows operations (all 5 scopes), {} byte windows, Query collect/off",
+                index.projections.len(),
+                index.rows.len(),
+                byte_reads.len()
+            );
+        }
+    }
+
+    #[test]
+    fn captured_copy_rejects_table_member() {
+        for protocol in [CapturedCopyProtocol::Sftp, CapturedCopyProtocol::Ftps] {
+            let hosted = HostedPlugin::start("parquet");
+            let source = "source-copy-member";
+            let (wire, file, _) = copy_grant(protocol, source);
+            let terminal = invoke_result(
+                &hosted,
+                None,
+                source,
+                "parquet.open.v1",
+                br#"{"tableMember":"other.parquet"}"#,
+                Some((wire, file)),
+                HostedPlugin::policy(),
+            )
+            .err()
+            .expect("a copy cannot open a table member");
+            let failure = terminal.failure.unwrap();
+            assert_eq!(
+                (failure.code.as_deref(), failure.subject.as_deref()),
+                (Some("invalidSource"), Some("member"))
+            );
+            assert!(terminal.result.is_none());
+        }
+    }
+
+    fn wide_fixture(width: usize) -> PathBuf {
+        use datafusion::arrow::array::StringArray;
+        use datafusion::arrow::datatypes::{DataType, Field, Schema};
+        use datafusion::parquet::arrow::ArrowWriter;
+        let schema = Arc::new(Schema::new(
+            (0..3)
+                .map(|column| Field::new(format!("text{column}"), DataType::Utf8, false))
+                .collect::<Vec<_>>(),
+        ));
+        let values = Arc::new(StringArray::from_iter_values(
+            (0..100).map(|row| format!("{row:03}{}", "x".repeat(width - 3))),
+        ));
+        let batch =
+            RecordBatch::try_new(schema.clone(), vec![values.clone(), values.clone(), values])
+                .unwrap();
+        let directory =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/captured-copy-fixtures");
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join(format!(
+            "wide-{}-{}.parquet",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut writer = ArrowWriter::try_new(File::create(&path).unwrap(), schema, None).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+        path.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn captured_copy_byte_limited_preview_matches_the_common_retained_prefix() {
+        let mut found_different_boundary = false;
+        // Probe adjacent deterministic row widths around a real one-MiB Job
+        // response budget, rather than fabricating retainedRows in a header.
+        for width in 4_032..4_064 {
+            let path = wide_fixture(width);
+            let hosted = HostedPlugin::start("parquet");
+            let settings = WorkerJobSettingsV1 {
+                result_payload_mib: 1,
+                ..WorkerJobSettingsV1::default()
+            };
+            hosted
+                .connection
+                .apply_worker_job_settings(1, settings)
+                .unwrap();
+            let policy =
+                FrozenHostJobPolicy::new(1, settings, WorkerOpenReadPolicyV1::default()).unwrap();
+            let pair = pair(&hosted, &path, CapturedCopyProtocol::Sftp);
+            let request =
+                serde_json::json!({"request":{"scope":{"kind":"file"}},"offset":0,"limit":100});
+            let preview = |session: &Session| {
+                invoke_result(
+                    &hosted,
+                    Some(&session.id),
+                    &session.source,
+                    "parquet.preview.v1",
+                    &serde_json::to_vec(&request).unwrap(),
+                    None,
+                    policy,
+                )
+                .unwrap_or_else(|snapshot| panic!("bounded preview failed: {snapshot:?}"))
+            };
+            let copy = preview(&pair.copy);
+            let local = preview(&pair.local);
+            assert!(
+                decode_frame(&copy.payload).0["byteLimited"]
+                    .as_bool()
+                    .unwrap()
+            );
+            let counts = assert_rows_oracle(&copy.payload, &local.payload, &pair.provenance);
+            if counts.0 != counts.1 {
+                // A later byte window is also read through the same descriptor;
+                // the recorded demo pages mostly fit in their first window.
+                let detail = serde_json::json!({"rowGroup":0,"column":0,"page":0});
+                let copy_page = read(&hosted, &pair.copy, "parquet.page-introspect.v1", &detail);
+                let copy_page: DocumentPageResultV1 =
+                    serde_json::from_slice(&copy_page.payload).unwrap();
+                let view = copy_page
+                    .page
+                    .blocks
+                    .iter()
+                    .find_map(|block| match block {
+                        prisena_model::document::Block::Bytes { views, .. } => {
+                            views.iter().find(|view| {
+                                view.length > prisena_model::document::BYTE_WINDOW_BYTES
+                                    && view.read.is_some()
+                            })
+                        }
+                        _ => None,
+                    })
+                    .expect("wide dictionary has a second byte window");
+                let operation = view.read.as_ref().unwrap();
+                let request = serde_json::json!({"request":operation.request,"window":1});
+                assert_eq!(
+                    read(
+                        &hosted,
+                        &pair.copy,
+                        &format!("{}.v1", operation.function_id),
+                        &request
+                    )
+                    .payload,
+                    read(
+                        &hosted,
+                        &pair.local,
+                        &format!("{}.v1", operation.function_id),
+                        &request
+                    )
+                    .payload
                 );
+                println!(
+                    "byte-limited oracle: width={width}, copy={}, local={}, compared common prefix and byte window 1",
+                    counts.0, counts.1
+                );
+                found_different_boundary = true;
+            }
+            std::fs::remove_file(path).unwrap();
+            if found_different_boundary {
+                break;
             }
         }
+        assert!(
+            found_different_boundary,
+            "fixture must exercise a different row boundary caused by copy labels"
+        );
     }
 }

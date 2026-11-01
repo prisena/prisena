@@ -50,7 +50,22 @@ const BOUND_FILE_LOCATION: &str = "prisena-bound-parquet-file.parquet";
 /// These labels describe the received copy, never an identity or snapshot of
 /// the server file. No local descriptor witness enters the presentation.
 pub(crate) const COPY_EVIDENCE_LIMITATION: &str = "Proves only the bytes received; cannot prove the server file was unchanged during copying or that the copy matches its current content.";
-pub(crate) const COPY_UNDETECTABLE_CHANGES: &str = "Same-size rewrites within one second can go undetected. Non-POSIX handle semantics or same-size, same-time name replacements can also go undetected; no source snapshot or path containment is proved.";
+
+pub(crate) fn copy_undetectable_changes(copy: &CapturedCopyProvenance) -> String {
+    format!(
+        "Same-size rewrites within the modification-time precision ({}) can go undetected. Non-POSIX handle semantics or same-size, same-time name replacements can also go undetected; no source snapshot or path containment is proved.",
+        copy_precision_label(copy)
+    )
+}
+
+pub(crate) fn copy_preview_note(copy: &CapturedCopyProvenance) -> String {
+    format!(
+        "Rows read from {}; Copy Revision: {}; captured copy (observational); modification time precision: {}.",
+        copy_access_label(copy),
+        copy.content_revision(),
+        copy_precision_label(copy)
+    )
+}
 
 pub(crate) fn copy_access_label(copy: &CapturedCopyProvenance) -> &'static str {
     match copy.protocol {

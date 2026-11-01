@@ -12,6 +12,10 @@ interfaces are still experimental.
   SFTP/FTPS, name the copy's SHA-256 Revision and observational provenance,
   and disclose modification precision and undetectable changes. Preview and
   Query evidence keep the copy identity without local paths or credentials.
+  Preview source notes preserve deep structural scopes; full capture facts
+  and caveats appear once in Overview/Properties, with only the access tag
+  and Copy Revision on other Pages. Byte-limited row oracles compare their
+  common retained prefix when source labels change window boundaries.
   Adds local-byte oracle tests, a synthetic captured-copy Document recording
   and the ignored M1 remote-Open source-byte measurement (B-R19/24/29).
   Application Open Copy dispatch, frontend actions and native acceptance are

@@ -72,6 +72,11 @@ const recorded = (plugin: string, name: string) => new URL(`${plugin}/${name}`, 
 const parquetOpen = () => json(recorded("parquet", "open.json"));
 
 describe("the recorded Worker payloads are instances of their Rust types", () => {
+  test("parquet: the supplemental captured-copy Open Document", () => {
+    accepts(validateOpenDocumentResultV1, json(recorded("parquet", "captured-copy-open.json")),
+      "parquet/captured-copy-open.json");
+  });
+
   test("records the document plugins the Browser Mock replays", () => {
     expect(plugins).toEqual(["avro", "csv", "delta", "duckdb", "hudi", "iceberg", "orc", "paimon", "parquet"]);
   });

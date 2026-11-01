@@ -63,13 +63,14 @@ use crate::document::{
     schema_outline, schema_page,
 };
 use crate::source::{
-    COPY_EVIDENCE_LIMITATION, COPY_UNDETECTABLE_CHANGES, JobReadBudget, ReadPurpose,
-    RemoteObjectBinding, RemoteRevision, WorkerParquetReader, apply_copy_provenance,
-    copy_access_label, guarded_table_provider, local_open_file,
+    JobReadBudget, ReadPurpose, RemoteObjectBinding, RemoteRevision, WorkerParquetReader,
+    apply_copy_provenance, guarded_table_provider, local_open_file,
 };
 #[cfg(feature = "generate")]
 use crate::support::{PARQUET_FILE, WorkerGenerationObserver, generation_failure};
-use crate::support::{WorkerCaptureControl, encode_preview_rows, resolve_open_budget};
+use crate::support::{
+    PreviewLabels, WorkerCaptureControl, encode_preview_rows, resolve_open_budget,
+};
 
 #[path = "declaration.generated.rs"]
 mod declaration;
@@ -635,7 +636,7 @@ impl ParquetAdapter {
             ReadPurpose::LiveRead,
         )?;
         let runtime = current_thread_runtime("preview")?;
-        let mut preview = runtime
+        let preview = runtime
             .block_on(preview_parquet_data_from_random_access(
                 &session.subject,
                 reader.as_random_access(),
@@ -657,29 +658,13 @@ impl ParquetAdapter {
                 .map(|chunk| chunk.path),
             _ => None,
         };
-        let mut trail = preview_scope(&scope, column_path.as_deref());
-        if let Some(copy) = session.copy_provenance() {
-            // Preview has no Run envelope. Its existing scope and caveats keep
-            // the copy label and content Revision beside these exact rows.
-            trail.insert(
-                0,
-                prisena_model::document::Breadcrumb::new(format!(
-                    "{} · {} · {} precision",
-                    copy_access_label(copy),
-                    copy.content_revision(),
-                    crate::source::copy_precision_label(copy)
-                )),
-            );
-            let warnings = match &mut preview {
-                prisena_parquet::ParquetDataPreview::Rows { warnings, .. }
-                | prisena_parquet::ParquetDataPreview::Unavailable { warnings, .. } => warnings,
-            };
-            warnings.insert(0, COPY_UNDETECTABLE_CHANGES.into());
-            warnings.insert(0, COPY_EVIDENCE_LIMITATION.into());
-        }
+        let trail = preview_scope(&scope, column_path.as_deref());
         Ok(result(encode_preview_rows(
             &scope,
-            &trail,
+            PreviewLabels {
+                scope: &trail,
+                copy: session.copy_provenance(),
+            },
             preview,
             offset,
             limit,
@@ -1338,10 +1323,10 @@ mod captured_copy_measurement_fixtures {
 
     /// Inputs for the leaf's M1 measurement; uses the actual default writer.
     #[test]
-    #[ignore = "writes disposable TPC-H SF0.1/SF1 files under target/wp12e-checks"]
+    #[ignore = "writes disposable TPC-H SF0.1/SF1 files under target/m1-remote-open-measurement"]
     fn generate_captured_copy_measurement_fixtures() {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../target/wp12e-checks/fixtures");
+            .join("../../../../target/m1-remote-open-measurement/fixtures");
         for (name, scale_factor) in [("sf0.1", ScaleFactor::Medium), ("sf1", ScaleFactor::Large)] {
             let directory = root.join(name);
             std::fs::create_dir_all(&directory).unwrap();
