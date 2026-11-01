@@ -1,0 +1,23 @@
+[package]
+name = "prisena-hdfs-dn"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+authors = ["Prisena contributors"]
+description = "Bounded single-segment HDFS DataNode GSS READ_BLOCK transport"
+
+[features]
+# Fictitious in-memory protocol peer only; never enabled by the application.
+test-support = []
+
+[dependencies]
+prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+prisena-hdfs-nn = { path = "../prisena-hdfs-nn" }
+krb5 = { workspace = true, features = ["prisena-checked"] }
+tokio = { version = "=1.53.1", default-features = false, features = ["net", "time", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "=1.53.1", default-features = false, features = ["rt", "macros", "test-util"] }
+prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
+prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation" }

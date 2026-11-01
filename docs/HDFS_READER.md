@@ -13,6 +13,15 @@ separates leaf behavior from unfinished application source integration.
 
 ## Implemented internal foundation
 
+The source-only [`prisena-hdfs-dn`](../crates/prisena-hdfs-dn/README.md)
+transport (HD-11) now implements one mapped GSS-port READ_BLOCK attempt with
+the NN's shared RFC 4752 mechanism, bounded packets, CRC32/CRC32C, ACK and EOF,
+and caller-owned original `Funding`/`Control`. Its deterministic memory-peer
+tests cover the DN subset of T-N5/B-HD32; B-HD31 is an ignored HD-8 `read`
+fixture test for the coordinator. It has no Host dependency or application
+caller and does not implement Reader production, NN fences, C2 funding or
+native acceptance. Its exact scope and fixture commands are in the leaf guide.
+
 The current branch adds the same-binary `--hdfs-reader` startup before plugin or
 Query assembly, the allocation-free `hdfs_reader` bootstrap/Hello/Stop codec,
 Host `hdfs_reader_startup` process ownership, and runtime confinement entry. The

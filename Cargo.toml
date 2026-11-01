@@ -19,6 +19,7 @@ members = [
     "crates/prisena-generator",
     "crates/prisena-hdfs-auth",
     "crates/prisena-hdfs-contract",
+    "crates/prisena-hdfs-dn",
     "crates/prisena-hdfs-file-observation",
     "crates/prisena-hdfs-mapped-storage",
     "crates/prisena-hdfs-nn",

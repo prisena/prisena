@@ -2,11 +2,11 @@
 #![forbid(unsafe_code)]
 
 mod listing;
-#[allow(
-    dead_code,
-    reason = "retain the inspected normal RFC4752 mechanism interface"
-)]
-mod mechanism;
+/// Shared, single-owner RFC 4752 state machine for preauthorized NN/DN
+/// transports. This grants no credential acquisition or source authority.
+#[path = "mechanism.rs"]
+pub mod sasl;
+use sasl as mechanism;
 mod proto;
 mod transport;
 
