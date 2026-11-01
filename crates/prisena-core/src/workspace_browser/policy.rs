@@ -87,7 +87,7 @@ fn decided<T: Copy>(value: &PolicyValue<T>) -> Result<T, BrowserFailure> {
 impl Policy {
     /// Local D8 value, adopted under the owner's delegated authorization
     /// (2026-10-31) and revisable by measurement: coalesce a dirty follow-up
-    /// for 100 ms (the existing application's pump fallback, twice #923's
+    /// for 100 ms (twice #923's
     /// measured 50 ms FSEvents setting). Rate/permit limits still fund actual
     /// work. Polling keeps CR-1's 5/15/60 s value; a running Local watch uses
     /// the slower fallback below. Other sources do not inherit this cadence.
@@ -364,8 +364,13 @@ pub(crate) mod local {
     pub(crate) const VISIBLE_CALIBRATION: Duration = Duration::from_secs(60);
     pub(crate) const EXPANDED_CALIBRATION: Duration = Duration::from_secs(300);
     pub(crate) const BACKGROUND_CALIBRATION: Duration = Duration::from_secs(600);
-    pub(crate) const IDLE_PUMP_INTERVAL: Duration = Duration::from_secs(1);
 }
+
+/// Process pump D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正。
+/// The 5 s cap bounds missed notifications and system-wake detection even
+/// when all source deadlines are distant; idle/resource retries keep 1 s.
+pub(crate) const IDLE_PUMP_INTERVAL: Duration = Duration::from_secs(1);
+pub(crate) const MAX_PUMP_SLEEP: Duration = Duration::from_secs(5);
 
 /// SFTP v3 (WP10b) — D8 values adopted under the owner's delegated
 /// authorization (2026-10-31), revisable by measurement; not measurements.

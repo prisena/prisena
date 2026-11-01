@@ -72,7 +72,7 @@ pub(super) fn local_candidate(
 
 impl ApplicationBrowser {
     pub(super) async fn recognize_next(self: &Arc<Self>) -> bool {
-        let next = {
+        let (next, progressed) = {
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             let Some(recognizer) = state.recognizer.clone() else {
                 return false;
@@ -92,15 +92,18 @@ impl ApplicationBrowser {
                 browser,
                 browser.set_recognition_rules(recognizer.version())
             );
-            views.into_iter().find_map(|view| {
-                with_engine!(engine, browser, browser.next_recognition(&owner, &view))
-                    .ok()
-                    .flatten()
+            let mut progressed = false;
+            let next = views.into_iter().find_map(|view| {
+                let step =
+                    with_engine!(engine, browser, browser.recognition_step(&owner, &view)).ok()?;
+                progressed |= step.progressed;
+                step.work
                     .map(|work| (owner.clone(), root.clone(), recognizer.clone(), work))
-            })
+            });
+            (next, progressed)
         };
         let Some((owner, root, recognizer, work)) = next else {
-            return false;
+            return progressed;
         };
         // The blocking job owns its original observation/work reservations
         // until it exits, including after document retirement or Root close.

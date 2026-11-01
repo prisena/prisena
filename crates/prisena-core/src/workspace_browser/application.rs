@@ -297,7 +297,12 @@ impl ApplicationBrowser {
                             if progressed {
                                 now
                             } else {
-                                super::policy::after(now, super::policy::local::IDLE_PUMP_INTERVAL)
+                                worker
+                                    .candidate_deadline()
+                                    .filter(|due| *due > now)
+                                    .unwrap_or_else(|| {
+                                        super::policy::after(now, super::policy::IDLE_PUMP_INTERVAL)
+                                    })
                             }
                             .0,
                             std::sync::atomic::Ordering::Release,
@@ -467,15 +472,25 @@ impl ApplicationBrowser {
             .into_iter()
             .chain(recognition)
             .min()
-            .map_or(super::policy::local::IDLE_PUMP_INTERVAL, |at| {
+            .map_or(super::policy::IDLE_PUMP_INTERVAL, |at| {
                 Duration::from_millis(at.0.saturating_sub(now.0))
             })
+            .min(super::policy::MAX_PUMP_SLEEP)
     }
 
     fn recognition_deadline(&self) -> Option<Tick> {
         if self.recognizing.load(std::sync::atomic::Ordering::Acquire) {
             return None;
         }
+        self.candidate_deadline().map(|due| {
+            due.max(Tick(
+                self.recognition_retry_at
+                    .load(std::sync::atomic::Ordering::Acquire),
+            ))
+        })
+    }
+
+    fn candidate_deadline(&self) -> Option<Tick> {
         let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.recognizer.as_ref()?;
         let engine = state.engine.as_ref()?;
@@ -490,12 +505,6 @@ impl ApplicationBrowser {
                 )
             })
             .min()
-            .map(|due| {
-                due.max(Tick(
-                    self.recognition_retry_at
-                        .load(std::sync::atomic::Ordering::Acquire),
-                ))
-            })
     }
 
     pub fn select_root(
@@ -874,6 +883,7 @@ impl ApplicationBrowser {
     pub fn configuration_changed(&self) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         Self::configuration_changed_state(&mut state);
+        self.wake.notify_one();
     }
 
     fn configuration_changed_state(state: &mut State) {
@@ -958,6 +968,7 @@ impl ApplicationBrowser {
         {
             with_engine!(engine, browser, browser.revoke(&binding));
         }
+        self.wake.notify_one();
     }
 
     pub fn command_deferred(
@@ -1170,6 +1181,9 @@ impl ApplicationBrowser {
             state.receipts.record(sequence, bytes, receipt.clone());
             Ok(receipt)
         })();
+        // The early notification may be consumed before this state lock is
+        // acquired. Publish a wake after applying the command/receipt, too.
+        self.wake.notify_one();
         result.unwrap_or_else(|refusal| {
             BrowserCommandReceipt::for_request(sequence, BrowserReceiptOutcome::Refused { refusal })
         })

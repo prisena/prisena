@@ -10,6 +10,12 @@ struct Baseline {
     key: RawKey,
     evidence: ObservationEvidence,
 }
+#[derive(Clone, Copy)]
+pub(crate) enum RestartAccounting {
+    Bounded,
+    LocalSharedRate,
+    LocalDirtyRefresh,
+}
 pub(crate) struct Reconcile {
     pub pass: Option<EnumerationPass>,
     /// The latest enumeration remains identifiable after End clears pass.
@@ -30,6 +36,8 @@ pub(crate) struct Reconcile {
     restart_cost: WorkCost,
     progress_peak: u64,
     pass_progress: u64,
+    completed_traversal: bool,
+    dirty_refresh: bool,
     /// The server itself said this Pass's listing was cut short (a
     /// truncation notice or server-reported skips). Names the client could
     /// not represent or parse are counted in `coverage` and reported as
@@ -67,6 +75,8 @@ impl Reconcile {
             restart_cost: WorkCost::default(),
             progress_peak: 0,
             pass_progress: 0,
+            completed_traversal: false,
+            dirty_refresh: false,
             saw_server_truncation: false,
             policy,
         }
@@ -149,6 +159,7 @@ impl Reconcile {
                 }),
         );
         self.baseline = baseline;
+        self.dirty_refresh = self.completed_traversal && self.dirty_count() > 0;
         self.pass_dirty_generation = self.dirty_generation;
         self.enumeration = Some(pass.id);
         self.pass = Some(pass);
@@ -439,6 +450,7 @@ impl Reconcile {
             basis: wire_basis(&basis),
         };
         self.coverage.progress = BrowserProgress::Available;
+        self.completed_traversal = true;
         // An End closes the traversal's restart history. Dirty calibration
         // starts a new finite traversal; its prefix must not be compared with
         // an older traversal's peak. Repeated failed restarts within the new
@@ -493,19 +505,46 @@ impl Reconcile {
             self.pass = None;
         }
     }
-    pub fn finished_slice(&mut self, cost: WorkCost, restart_required: bool) {
+    pub fn finished_slice(
+        &mut self,
+        cost: WorkCost,
+        restart_required: bool,
+        accounting: RestartAccounting,
+    ) {
         // This budget detects repeatedly exhausting a finite traversal at the
         // same prefix. Permission/network/authentication failures are handled
         // by recovery scheduling, not evidence that the tail is unreachable.
-        // Requests is shared-window pressure, not traversal progress. Retry
-        // after rate_interval; the scheduler still admits every refill and
-        // each attempt retains its finite Slice. Other repeated failures at
-        // the same prefix remain bounded by attempts and cumulative cost.
-        if !restart_required
+        // Only authority-recorded Local shared-rate pressure is exempt.
+        // Slice and authentication Requests retain finite B07 accounting.
+        let dirty_refresh = matches!(accounting, RestartAccounting::LocalDirtyRefresh)
+            && self.dirty_refresh
+            && !matches!(
+                self.coverage.traversal,
+                BrowserTraversal::Partial {
+                    reason: BrowserLimitReason::Requests,
+                    ..
+                }
+            );
+        // Once this Local scope completed, dirty retries refresh known reach.
+        // They remain finite/rate-funded and retain coverage limits, but a
+        // slow consumer or two interrupted refreshes cannot freeze the view.
+        // Requests from finite Slice/login budgets are deliberately excluded.
+        let shared_rate = matches!(accounting, RestartAccounting::LocalSharedRate)
+            && matches!(
+                self.coverage.traversal,
+                BrowserTraversal::Partial {
+                    reason: BrowserLimitReason::Requests,
+                    ..
+                }
+            );
+        if shared_rate
+            || dirty_refresh
+            || !restart_required
             || !matches!(
                 self.coverage.traversal,
                 BrowserTraversal::Partial {
                     reason: BrowserLimitReason::Deadline
+                        | BrowserLimitReason::Requests
                         | BrowserLimitReason::Entries
                         | BrowserLimitReason::Bytes
                         | BrowserLimitReason::ResidentCapacity
@@ -562,6 +601,8 @@ impl Reconcile {
     }
     /// Only native-verified narrowing/capability/quota changes call this.
     pub fn verified_scope_change(&mut self) {
+        self.completed_traversal = false;
+        self.dirty_refresh = false;
         self.coverage.progress = BrowserProgress::Available;
         self.reset_restart_budget();
     }

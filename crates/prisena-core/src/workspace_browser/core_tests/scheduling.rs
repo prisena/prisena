@@ -1,6 +1,419 @@
 //! PS-A regressions for WP-P C1/C6 and the shared-rate freeze (F6).
 use super::*;
 
+fn remote_binding() -> BindingRevision {
+    BindingRevision {
+        connection: "remote".into(),
+        revision: "revision".into(),
+        binding: "binding".into(),
+        endpoint: "endpoint".into(),
+        trust_epoch: 1,
+    }
+}
+
+#[tokio::test]
+async fn review_receipt_confirmation_retains_the_foreground_gesture() {
+    for endpoint in [
+        EndpointKind::Sftp,
+        EndpointKind::Ftps,
+        EndpointKind::S3Compatible,
+    ] {
+        let (driver, mut browser, view) = remote_browser(endpoint, fixture_policy(), false);
+        browser.defer_until_receipt(&owner(1), &view).unwrap();
+        let Command::Observe(mut cached) = observe(2) else {
+            unreachable!()
+        };
+        cached.existing = Some(view.clone());
+        cached.directory = BrowserDirectoryRef::ExistingObservation;
+        cached.interest = BrowserInterest::VisibleDirectory;
+        cached.freshness = BrowserFreshnessDemand::CachedAllowed;
+        observed(browser.command(&owner(1), Command::Observe(cached)));
+        browser.receipt_delivered(&owner(1), &view).unwrap();
+        pump(&mut browser, 100).await;
+        let requests = driver.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].scheduling_class,
+            BrowserInterest::ForegroundDirect,
+            "{endpoint:?}: cached interest cannot downgrade a receipt-held gesture"
+        );
+    }
+}
+
+#[tokio::test]
+async fn review_bad_recognition_locator_is_progress_without_a_worker() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    driver.reject_first_locator.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let step = browser.recognition_step(&owner(1), &view).unwrap();
+    assert!(step.progressed && step.work.is_none());
+    assert!(
+        browser
+            .recognition_step(&owner(1), &view)
+            .unwrap()
+            .work
+            .is_some(),
+        "the next candidate needs no arbitrary one-second wait"
+    );
+}
+
+#[tokio::test]
+async fn review_shared_resource_release_wakes_only_queued_windows() {
+    let driver = fake(false);
+    let policy = Policy::resolve(&fixture_policy()).unwrap();
+    let scheduler = Scheduler::new(policy, Tick(0));
+    let held = scheduler
+        .reserve(
+            Account::directory(&directory(), None, PassId(100)),
+            LiveResources {
+                permits: policy.scheduler.process.permits,
+                ..LiveResources::default()
+            },
+        )
+        .unwrap();
+    let mut browser = StorageBrowser::with_scheduler(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        scheduler.clone(),
+    )
+    .unwrap();
+    let mut idle =
+        StorageBrowser::with_scheduler(Arc::new(driver.clone()), driver.clock.clone(), scheduler)
+            .unwrap();
+    let idle_wake = Arc::new(tokio::sync::Notify::new());
+    idle.set_wake(idle_wake.clone());
+    idle.register_owner(owner(3)).unwrap();
+    let wake = Arc::new(tokio::sync::Notify::new());
+    browser.set_wake(wake.clone());
+    browser.register_owner(owner(2)).unwrap();
+    browser.register_root(registration(2, true)).unwrap();
+    observed(browser.command(&owner(2), observe(1)));
+    browser.poll().unwrap();
+    assert_eq!(driver.prepares.load(Ordering::SeqCst), 0);
+    let available = wake.notified();
+    tokio::pin!(available);
+    available.as_mut().enable();
+    drop(held);
+    tokio::time::timeout(Duration::from_millis(50), available)
+        .await
+        .expect("a peer's real resource release wakes queued foreground work");
+    pump(&mut browser, 100).await;
+    assert_eq!(driver.prepares.load(Ordering::SeqCst), 1);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1), idle_wake.notified())
+            .await
+            .is_err(),
+        "resource release does not wake an idle peer"
+    );
+}
+
+struct RetainedFlag(Arc<AtomicBool>);
+impl RetainedOwnership for RetainedFlag {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources {
+            bytes: u64::from(self.0.load(Ordering::SeqCst)),
+            ..LiveResources::default()
+        }
+    }
+}
+#[tokio::test]
+async fn review_peer_retained_owners_do_not_create_idle_retirement_timers() {
+    let driver = fake(false);
+    let scheduler = Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0));
+    let held = scheduler
+        .reserve(
+            Account::observation(&directory(), None),
+            LiveResources {
+                bytes: 1,
+                ..LiveResources::default()
+            },
+        )
+        .unwrap();
+    let live = Arc::new(AtomicBool::new(true));
+    scheduler.retain_until_released(
+        held,
+        Box::new(RetainedFlag(live.clone())),
+        ResourceSettlement::Quarantined,
+    );
+    let mut browser = StorageBrowser::with_scheduler(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        scheduler.clone(),
+    )
+    .unwrap();
+    browser.register_owner(owner(2)).unwrap();
+    let deadline = browser.next_deadline();
+    live.store(false, Ordering::SeqCst);
+    scheduler.collect_retired();
+    assert_eq!(
+        deadline, None,
+        "another Window's retained owner must not add a 1 Hz timer"
+    );
+}
+
+#[tokio::test]
+async fn review_failed_explicit_retry_keeps_the_limited_scope_and_automatic_fence() {
+    let driver = fake(false);
+    driver.relative_deadline.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(s) = &mut policy.slice {
+        s.entries = 1;
+    }
+    let resolved = Policy::resolve(&policy).unwrap();
+    let mut browser =
+        StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+    browser.register_root(root).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let original = browser.view(&owner(1), &view).unwrap().1.coverage.clone();
+    let directory = browser.view(&owner(1), &view).unwrap().0.directory.clone();
+    for index in 0..resolved.scheduler.process.tasks {
+        browser
+            .scheduler
+            .enqueue(
+                OperationId(30_000 + u64::from(index)),
+                Account::observation(&directory, None),
+                BrowserInterest::VisibleDirectory,
+                LiveResources::default(),
+                driver.clock.now(),
+            )
+            .unwrap();
+    }
+    let Command::Observe(mut request) = observe(2) else {
+        unreachable!()
+    };
+    request.existing = Some(view.clone());
+    request.directory = BrowserDirectoryRef::ExistingObservation;
+    request.freshness = BrowserFreshnessDemand::ExplicitRetry;
+    observed(browser.command(&owner(1), Command::Observe(request)));
+    assert_eq!(
+        browser.view(&owner(1), &view).unwrap().1.coverage,
+        original,
+        "failed enqueue cannot clear or replace the limited traversal"
+    );
+    browser.scheduler.cancel(OperationId(30_000));
+    driver.clock.set(100);
+    pump(&mut browser, 100).await;
+    assert_eq!(
+        driver.prepares.load(Ordering::SeqCst),
+        1,
+        "a failed gesture cannot enable an early automatic retry"
+    );
+}
+
+#[tokio::test]
+async fn review_deferred_remote_explicit_retry_preserves_foreground_after_cached_interest() {
+    for endpoint in [
+        EndpointKind::Sftp,
+        EndpointKind::Ftps,
+        EndpointKind::S3Compatible,
+    ] {
+        let mut policy = fixture_policy();
+        if let PolicyValue::Decided(s) = &mut policy.slice {
+            s.entries = 1;
+        }
+        let (driver, mut browser, view) = remote_browser(endpoint, policy, true);
+        pump(&mut browser, 30).await;
+        let Command::Observe(mut request) = observe(2) else {
+            unreachable!()
+        };
+        request.existing = Some(view.clone());
+        request.directory = BrowserDirectoryRef::ExistingObservation;
+        request.freshness = BrowserFreshnessDemand::ExplicitRetry;
+        observed(browser.command(&owner(1), Command::Observe(request.clone())));
+        request.request_sequence = 3;
+        request.interest = BrowserInterest::VisibleDirectory;
+        request.freshness = BrowserFreshnessDemand::CachedAllowed;
+        observed(browser.command(&owner(1), Command::Observe(request)));
+        driver.blocked.store(false, Ordering::SeqCst);
+        driver.gate.notify_one();
+        pump(&mut browser, 200).await;
+        let requests = driver.requests.lock().unwrap();
+        assert_eq!(
+            requests.len(),
+            2,
+            "{endpoint:?}: deferred ExplicitRetry must bypass requalification"
+        );
+        assert_eq!(
+            requests[1].scheduling_class,
+            BrowserInterest::ForegroundDirect
+        );
+    }
+}
+
+#[tokio::test]
+async fn review_completed_local_dirty_rescans_survive_two_equal_prefix_interruptions() {
+    for axis in [
+        BrowserLimitReason::Deadline,
+        BrowserLimitReason::ResourceCapacity,
+        BrowserLimitReason::ContinuationLost,
+        BrowserLimitReason::Backpressure,
+    ] {
+        let driver = fake(false);
+        driver.relative_deadline.store(true, Ordering::SeqCst);
+        let mut policy = fixture_policy();
+        if let PolicyValue::Decided(c) = &mut policy.calibration {
+            c.restart_attempts = 1;
+        }
+        let mut browser =
+            StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+        browser.register_owner(owner(1)).unwrap();
+        let mut root = registration(1, true);
+        root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+        browser.register_root(root).unwrap();
+        let view = observed(browser.command(&owner(1), observe(1)));
+        pump(&mut browser, 100).await;
+        *driver.forced_limit.lock().unwrap() = Some(axis);
+        let directory = browser.view(&owner(1), &view).unwrap().0.directory.clone();
+        browser.invalidate(SourceInvalidation {
+            directory,
+            scope: NativeScope::Directory,
+            extent: HintInvalidationExtent::Directory,
+            reason: InvalidationReason::Changed,
+            checkpoint: SourceCheckpoint::None,
+        });
+        for _ in 0..2 {
+            pump(&mut browser, 100).await;
+            assert!(
+                !matches!(
+                    browser.view(&owner(1), &view).unwrap().1.coverage.progress,
+                    BrowserProgress::ProgressLimited { .. }
+                ),
+                "{axis:?}: dirty rescans must not freeze at the same prefix"
+            );
+            driver
+                .clock
+                .set(browser.next_deadline().expect("bounded retry").0);
+        }
+        *driver.forced_limit.lock().unwrap() = None;
+        pump(&mut browser, 100).await;
+        assert!(matches!(
+            browser.view(&owner(1), &view).unwrap().1.coverage.traversal,
+            BrowserTraversal::CompletedTraversal { .. }
+        ));
+    }
+}
+
+fn remote_browser(
+    endpoint: EndpointKind,
+    policy: BrowserPolicy,
+    blocked: bool,
+) -> (Arc<Fake>, StorageBrowser<Arc<Fake>>, BrowserViewRef) {
+    let driver = fake(blocked);
+    driver.relative_deadline.store(true, Ordering::SeqCst);
+    let binding = remote_binding();
+    let mut declared = traits();
+    declared.endpoint = endpoint;
+    declared.binding = Some(binding.clone());
+    *driver.binding.lock().unwrap() = Some(binding.clone());
+    *driver.reported_traits.lock().unwrap() = Some(declared);
+    let mut browser =
+        StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.binding = Some(binding);
+    root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+    browser.register_root(root).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    (driver, browser, view)
+}
+
+#[tokio::test]
+async fn review_remote_request_limits_keep_source_cadence_and_b07() {
+    for endpoint in [
+        EndpointKind::Sftp,
+        EndpointKind::Ftps,
+        EndpointKind::S3Compatible,
+    ] {
+        for limit in 0..6 {
+            let mut policy = fixture_policy();
+            if let PolicyValue::Decided(c) = &mut policy.calibration {
+                c.restart_attempts = 1;
+            }
+            if let PolicyValue::Decided(s) = &mut policy.slice {
+                match limit {
+                    0 => s.logical_requests = 2,
+                    1 => s.physical_attempts = 2,
+                    3 => s.source_bytes = 5,
+                    4 => s.batches = 2,
+                    _ => {}
+                }
+            }
+            if limit == 5
+                && let PolicyValue::Decided(s) = &mut policy.scheduler
+            {
+                s.foreground_direct.requests_per_interval = 2;
+                s.visible_directory.requests_per_interval = 2;
+            }
+            let (driver, mut browser, view) = remote_browser(endpoint, policy, false);
+            if limit == 2 {
+                *driver.forced_limit.lock().unwrap() = Some(BrowserLimitReason::Requests);
+            }
+            pump(&mut browser, 100).await;
+            let progress = browser
+                .view(&owner(1), &view)
+                .unwrap()
+                .1
+                .coverage
+                .progress
+                .clone();
+            if !matches!(progress, BrowserProgress::ProgressLimited { .. }) {
+                let floor = if endpoint == EndpointKind::S3Compatible {
+                    30_000
+                } else {
+                    60_000
+                };
+                let due = browser.next_deadline().expect("bounded remote retry");
+                assert!(
+                    due.0 >= driver.clock.now().0 + floor,
+                    "{endpoint:?}, limit {limit}: do not replace source cadence with 1 s"
+                );
+                driver.clock.set(due.0);
+                pump(&mut browser, 150).await;
+            }
+            assert!(
+                matches!(
+                    browser.view(&owner(1), &view).unwrap().1.coverage.progress,
+                    BrowserProgress::ProgressLimited { .. }
+                ),
+                "{endpoint:?}, limit {limit}: finite B07 prefix"
+            );
+            assert!(driver.prepares.load(Ordering::SeqCst) <= 2);
+        }
+    }
+}
+
+#[tokio::test]
+async fn review_sftp_and_ftps_requests_keep_exponential_recovery() {
+    for endpoint in [EndpointKind::Sftp, EndpointKind::Ftps] {
+        let mut policy = fixture_policy();
+        if let PolicyValue::Decided(c) = &mut policy.calibration {
+            c.restart_attempts = 10;
+        }
+        let (driver, mut browser, _) = remote_browser(endpoint, policy, false);
+        *driver.forced_limit.lock().unwrap() = Some(BrowserLimitReason::Requests);
+        for delay in [60_000, 120_000, 240_000] {
+            pump(&mut browser, 100).await;
+            let due = browser.next_deadline().expect("source recovery deadline");
+            assert_eq!(due.0, driver.clock.now().0 + delay);
+            driver.clock.set(due.0);
+        }
+    }
+}
+
 #[test]
 fn credential_deadline_preserves_the_last_foreground_reserve() {
     let mut policy = fixture_policy();
@@ -59,7 +472,7 @@ async fn terminal_with_an_outstanding_ticket_uses_the_retirement_retry_floor() {
         browser.next_deadline(),
         Some(super::super::policy::after(
             now,
-            super::super::policy::local::IDLE_PUMP_INTERVAL
+            super::super::policy::IDLE_PUMP_INTERVAL
         )),
         "joined but quarantined work must not spin on a ready deadline"
     );
@@ -117,7 +530,11 @@ fn wpp_review_two_dirty_ceiling_directories_fit_the_shared_calibration_rate() {
                     {
                         refused += 1;
                         state.partial(BrowserLimitReason::Requests, true, Tick(1));
-                        state.finished_slice(WorkCost::default(), true);
+                        state.finished_slice(
+                            WorkCost::default(),
+                            true,
+                            RestartAccounting::LocalSharedRate,
+                        );
                         break;
                     }
                     state.batch(
@@ -153,7 +570,7 @@ fn completed_traversal_starts_a_new_progress_peak_for_each_dirty_rescan() {
         OmissionCounts::default(),
     );
     state.partial(BrowserLimitReason::Deadline, true, Tick(1));
-    state.finished_slice(WorkCost::default(), true);
+    state.finished_slice(WorkCost::default(), true, RestartAccounting::Bounded);
     state.begin(pass(&directory, 2, 0), &projection).unwrap();
     state
         .end(
@@ -171,7 +588,7 @@ fn completed_traversal_starts_a_new_progress_peak_for_each_dirty_rescan() {
         OmissionCounts::default(),
     );
     state.partial(BrowserLimitReason::Deadline, true, Tick(3));
-    state.finished_slice(WorkCost::default(), true);
+    state.finished_slice(WorkCost::default(), true, RestartAccounting::Bounded);
     assert!(state.can_restart(Tick(3), false));
     state.begin(pass(&directory, 4, 0), &projection).unwrap();
     state.batch(
@@ -181,7 +598,7 @@ fn completed_traversal_starts_a_new_progress_peak_for_each_dirty_rescan() {
         OmissionCounts::default(),
     );
     state.partial(BrowserLimitReason::Deadline, true, Tick(4));
-    state.finished_slice(WorkCost::default(), true);
+    state.finished_slice(WorkCost::default(), true, RestartAccounting::Bounded);
     assert!(
         state.can_restart(Tick(4), false),
         "a new high-water mark is progress"
@@ -196,7 +613,7 @@ fn completed_traversal_starts_a_new_progress_peak_for_each_dirty_rescan() {
             OmissionCounts::default(),
         );
         state.partial(BrowserLimitReason::Deadline, true, Tick(id));
-        state.finished_slice(WorkCost::default(), true);
+        state.finished_slice(WorkCost::default(), true, RestartAccounting::Bounded);
     }
     assert!(!state.can_restart(Tick(1000), false));
 }
@@ -443,7 +860,7 @@ async fn shared_rate_refusal_backs_off_without_progress_loss_and_recovers() {
 }
 
 #[tokio::test]
-async fn terminal_before_join_wakes_another_turn_for_live_and_retired_runners() {
+async fn terminal_before_join_waits_for_exit_wake_without_spinning() {
     for retired in [false, true] {
         let driver = fake(false);
         let wake = Arc::new(tokio::sync::Notify::new());
@@ -473,13 +890,50 @@ async fn terminal_before_join_wakes_another_turn_for_live_and_retired_runners() 
             .is_ok()
         {}
         browser.poll().unwrap();
-        tokio::time::timeout(Duration::from_millis(20), wake.notified())
-            .await
-            .expect("F8: consumed terminal must self-wake while join is pending");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), wake.notified())
+                .await
+                .is_err(),
+            "a pending join must park, not continuously self-notify"
+        );
         release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), wake.notified())
+            .await
+            .expect("actual task exit wakes retirement");
         pump(&mut browser, 100).await;
         assert_eq!(browser.stats().running, 0);
     }
+}
+
+#[tokio::test]
+async fn review_runner_panic_retires_without_a_ready_deadline_loop() {
+    let driver = fake(false);
+    driver.panic_in_next.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    driver.clock.set(20_000);
+    pump(&mut browser, 20).await;
+    assert_eq!(
+        browser.stats().running,
+        0,
+        "a joined task with no terminal must retire"
+    );
+    assert_ne!(browser.next_deadline(), Some(driver.clock.now()));
+    assert!(matches!(
+        browser.view(&owner(1), &view).unwrap().1.coverage.traversal,
+        BrowserTraversal::Partial {
+            restart_required: true,
+            ..
+        }
+    ));
 }
 
 #[tokio::test]
@@ -589,7 +1043,7 @@ async fn recognition_deadline_tracks_candidates_and_the_shared_rate_window() {
     driver.directories.store(true, Ordering::SeqCst);
     let mut policy = fixture_policy();
     if let PolicyValue::Decided(s) = &mut policy.scheduler {
-        s.background_recognition.requests_per_interval = 3;
+        s.background_recognition.requests_per_interval = 2;
     }
     let mut browser =
         StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
@@ -607,7 +1061,7 @@ async fn recognition_deadline_tracks_candidates_and_the_shared_rate_window() {
             .commit_recognition(&owner(1), &work, BrowserRecognition::NotTarget)
             .unwrap();
     }
-    // The existing dispatch gate also needs rate room after the debit.
+    // Both paid tokens must produce work; the next attempt waits at rate_end.
     assert!(
         browser
             .next_recognition(&owner(1), &view)

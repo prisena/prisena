@@ -7,19 +7,36 @@ interfaces are still experimental.
 ## Unreleased
 
 - Fix the Storage Browser scheduling gates before the default switch (PS-A,
-  WP-P C1/C6/C4(a)(b), review F6/F8). Native ExplicitRetry can immediately
-  requalify a coverage-limited Local directory, including a refresh deferred
-  behind a running operation; both paths use foreground admission and finite
-  Slices. Automatic limited-scope requalification still waits 600 s.
-  Completed traversals reset their restart peak, and request-rate refusals
-  leave progress unchanged and defer the next Slice/Pass by the rate interval,
-  even under dirty-hint floods. Other repeated failed traversals retain their
-  attempts/cost bounds. The pump sleeps until native control deadlines,
-  launches recognition only for eligible candidates and self-wakes to finish
-  terminal runner retirement. Running Local watches use 60/300/600 s fallback
-  calibration; polling keeps 5/15/60 s. The 1 s idle/resource-retry floor and
-  watch cadences are D8: 已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正.
-  Native acceptance and release idle/FSEvents measurements remain separate.
+  WP-P C1/C6/C4(a)(b), F6/F8 and independent review P1–P3).
+  - Commands, revocation and configuration changes notify after state changes;
+    pump sleeps are capped at 5 s, also bounding uptime-based system-wake
+    detection. Idle/resource retries retain the 1 s floor.
+  - Only authority-recorded LocalVolume shared request-rate refusals receive
+    C6's progress exemption and rate-interval fence. Finite Slice requests,
+    attempts, batches, input-byte reservations and authentication quotas keep
+    B07 accounting. Remote Requests never shorten source cadence: SFTP/FTPS
+    retain recovery from 60 s with exponential backoff, and S3 retains its
+    normal window cadence. A previously completed Local scope's dirty refresh
+    does not accumulate no-progress attempts for repeated interrupted prefixes;
+    it still obeys finite Slices, shared rates and coverage/requalification bounds.
+  - ExplicitRetry bypasses the 600 s coverage requalification fence on idle,
+    running and receipt-held paths, including SFTP/FTPS. Its foreground class
+    survives cached interests and automatic Advance/recovery. Failed admission
+    leaves coverageLimited unchanged. S3 also retains this foreground gesture
+    after a cached Visible observe instead of downgrading it to Unauthorized;
+    ordinary S3 calibration keeps its existing admission and credential rules.
+  - Runner retirement waits on actual JoinHandle notifications, without a
+    self-wake loop. A joined task with no terminal becomes a sanitized protocol
+    failure; outstanding tickets retain payment. Retirement timers are Window
+    scoped, and real shared-resource release wakes eligible queued Windows.
+    Recognition spends its last rate token on work, resumes at rate_end and
+    treats an unavailable locator as progress instead of delaying later rows.
+  - Running Local watches use 60/300/600 s fallback calibration; polling keeps
+    5/15/60 s. Watch loss is published before asynchronous finish completes.
+    The watch cadences, 1 s retry floor and 5 s sleep cap are D8:
+    已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正.
+    The 100k hard-link regression is explicitly ignored in ordinary unit runs.
+    Native acceptance and release idle/FSEvents measurements remain separate.
 
 - Align the HDFS owning guides with ADR-0245 (HD-0, #912). Documentation only;
   nothing is implemented or natively accepted, and each guide states the
@@ -316,9 +333,10 @@ interfaces are still experimental.
   beside it. Views stay CatchingUp, not Observed, until the started stream's
   CheckpointExpired re-baseline completes; that one bounded follow-up finds
   changes made between the first scan and Start.
-  Local D8 adds proposed 100 ms dirty follow-up and suspended-clock
+  Local D8 uses 100 ms dirty follow-up and suspended-clock
   noise tolerance, plus formula-funded watcher/map headroom (8 FD / 2 tasks),
-  pending owner review; these derive from the existing 100 ms pump, 50 ms
+  adopted under the owner's delegated authorization (2026-10-31) and revisable
+  by WP-P measurement; these derive from the 50 ms
   watcher setting and bounded queue/map capacities. Rust tests preserve 5,000
   visible / 10,000 scanned reach. Counting-allocator measurements, real watcher
   test commands and pending owner smoke are recorded in Architecture and Local

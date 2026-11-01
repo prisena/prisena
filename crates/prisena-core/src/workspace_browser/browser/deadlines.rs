@@ -84,7 +84,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let mut include = |due| {
             next = Some(next.map_or(due, |at| at.min(due)));
         };
-        if let Some(due) = self.scheduler.retirement_deadline(now) {
+        if let Some(due) = self.scheduler.retirement_deadline(now, |window| {
+            self.owners.iter().any(|o| o.native.window == window)
+        }) {
             include(due);
         }
         for running in &self.retired {
@@ -113,9 +115,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 include(
                     self.scheduler
                         .s3_acquisition_deadline(account, *class, now)
-                        .unwrap_or_else(|| {
-                            after(now, super::super::policy::local::IDLE_PUMP_INTERVAL)
-                        }),
+                        .unwrap_or_else(|| after(now, super::super::policy::IDLE_PUMP_INTERVAL)),
                 );
                 continue;
             }

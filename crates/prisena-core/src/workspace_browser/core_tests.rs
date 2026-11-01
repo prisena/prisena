@@ -5,7 +5,7 @@ use super::contract::*;
 use super::delivery::{Delivery, Receipts};
 use super::policy::{Policy, directory_epoch};
 use super::projection::{Applied, Projection};
-use super::reconcile::Reconcile;
+use super::reconcile::{Reconcile, RestartAccounting};
 use super::scheduler::{Account, Scheduler};
 use super::wire::*;
 use std::sync::Arc;
@@ -523,6 +523,7 @@ fn b07_same_position_deadlines_exhaust_restart_budget_and_timer_does_not_clear_c
                 ..WorkCost::default()
             },
             true,
+            RestartAccounting::Bounded,
         );
     }
     assert!(matches!(
@@ -759,6 +760,9 @@ struct Fake {
     same_name: AtomicBool,
     probes: AtomicBool,
     fail_probes: AtomicBool,
+    relative_deadline: AtomicBool,
+    panic_in_next: AtomicBool,
+    forced_limit: std::sync::Mutex<Option<BrowserLimitReason>>,
 }
 struct FakeOperation {
     driver: Arc<Fake>,
@@ -889,6 +893,10 @@ impl NamespaceOperation for FakeOperation {
         self.stop.clone()
     }
     async fn next(&mut self, _: BatchDemand) -> DriverStep {
+        assert!(
+            !self.driver.panic_in_next.load(Ordering::SeqCst),
+            "injected runner exit"
+        );
         self.driver.entered.fetch_add(1, Ordering::SeqCst);
         if self.driver.blocked.load(Ordering::SeqCst) {
             self.driver.gate.notified().await;
@@ -902,6 +910,11 @@ impl NamespaceOperation for FakeOperation {
             return DriverStep::ProbesFinished {
                 completed: probes.probes().len(),
             };
+        }
+        if self.index >= 2
+            && let Some(axis) = *self.driver.forced_limit.lock().unwrap()
+        {
+            return DriverStep::Failed(super::policy::limited(axis));
         }
         if self.index >= self.driver.total {
             let mut end = end(
@@ -917,7 +930,11 @@ impl NamespaceOperation for FakeOperation {
             };
             return DriverStep::End(end);
         }
-        let ticket = match self.authority.admit_request(&self.slice, intent()) {
+        let mut request = intent();
+        if self.driver.relative_deadline.load(Ordering::SeqCst) {
+            request.requested_deadline = self.slice.deadline;
+        }
+        let ticket = match self.authority.admit_request(&self.slice, request) {
             Ok(ticket) => ticket,
             Err(error) => return DriverStep::Failed(error),
         };
@@ -1043,6 +1060,9 @@ fn fake(blocked: bool) -> Arc<Fake> {
         same_name: AtomicBool::new(false),
         probes: AtomicBool::new(false),
         fail_probes: AtomicBool::new(false),
+        relative_deadline: AtomicBool::new(false),
+        panic_in_next: AtomicBool::new(false),
+        forced_limit: std::sync::Mutex::new(None),
     })
 }
 fn registration(window: u64, active: bool) -> RootRegistration {
@@ -6886,6 +6906,10 @@ fn sftp_background_logins_cannot_spend_the_foreground_login_reserve() {
         a.admit_request(&background[1], login()).is_err(),
         "background work spent the foreground login reserve"
     );
+    assert_eq!(
+        a.request_limit(background[1].id),
+        Some(super::authority::RequestLimit::Authentication)
+    );
     // The reserve promised one login for explicit work in this interval.
     complete(a.admit_request(&foreground, login()).unwrap());
 }
@@ -6989,6 +7013,10 @@ fn ftps_background_attempts_cannot_spend_the_foreground_reserve() {
     assert!(
         a.admit_request(&background[1], attempt()).is_err(),
         "background work spent the foreground attempt reserve"
+    );
+    assert_eq!(
+        a.request_limit(background[1].id),
+        Some(super::authority::RequestLimit::Authentication)
     );
     complete(a.admit_request(&foreground, attempt()).unwrap());
     // The minute is spent: even a gesture's attempt is refused now.

@@ -2200,6 +2200,7 @@ fn local_rescans_fit_the_background_calibration_rate() {
 /// C1: real Local capture of a 100k directory reaches the 10k scan ceiling;
 /// native ExplicitRetry starts a new foreground Pass before the 600 s gate.
 #[tokio::test]
+#[ignore = "PS-A acceptance fixture: creates 100k hard links; run explicitly outside the normal unit suite"]
 async fn ps_a_explicit_retry_of_100k_local_directory_starts_before_requalification() {
     use crate::workspace_browser::browser::{Command, RootRegistration, StorageBrowser};
     let checks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/PS-A-checks");

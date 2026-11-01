@@ -303,9 +303,7 @@ impl LocalSync {
             }
             // An ended feed is polling before the last notification. The
             // pump can observe this before the JoinHandle reports completion.
-            status.lock().unwrap_or_else(|p| p.into_inner()).failed();
-            subscription.finish().await;
-            wake.notify_one();
+            finish_feed(&status, &wake, subscription.finish()).await;
         });
         *self.runner.lock().unwrap_or_else(|p| p.into_inner()) = Some(runner);
     }
@@ -392,6 +390,7 @@ impl LocalSync {
                     .unwrap_or_else(|p| p.into_inner())
                     .fallback = Some(InvalidationReason::Wake);
             }
+            self.wake.notify_one();
         }
         self.receiver
             .lock()
@@ -500,6 +499,21 @@ impl LocalSync {
             .clone()
     }
     #[cfg(test)]
+    pub fn test_started_watch(&self, handed: bool) {
+        let mut status = self.status.lock().unwrap_or_else(|p| p.into_inner());
+        *status = WatchStatus::default();
+        assert!(status.begin(true));
+        status.completed_start(true);
+        if handed {
+            status.take_fallback();
+        }
+        status.fallback = None;
+    }
+    #[cfg(test)]
+    pub fn test_system_wake(&self) {
+        self.wake_detector.lock().unwrap().force_wake = true;
+    }
+    #[cfg(test)]
     pub fn test_polling(&self, reason: BrowserQualificationReason) {
         let mut status = self.status.lock().unwrap_or_else(|p| p.into_inner());
         *status = WatchStatus::default();
@@ -516,6 +530,13 @@ impl LocalSync {
         // A synthetic mode, not a source event: no Root marker for the core.
         status.fallback = None;
     }
+}
+
+async fn finish_feed(status: &Mutex<WatchStatus>, wake: &Notify, finish: impl std::future::Future) {
+    status.lock().unwrap_or_else(|p| p.into_inner()).failed();
+    wake.notify_one();
+    let _ = finish.await;
+    wake.notify_one();
 }
 
 impl Drop for LocalSync {
@@ -548,6 +569,8 @@ struct Timebase {
 struct WakeDetector {
     offset: u64,
     threshold: u64,
+    #[cfg(test)]
+    force_wake: bool,
 }
 impl WakeDetector {
     fn sample() -> (u64, u64) {
@@ -576,6 +599,8 @@ impl WakeDetector {
         Self {
             offset: Self::sample().1,
             threshold,
+            #[cfg(test)]
+            force_wake: false,
         }
     }
     fn observe(&mut self, offset: u64) -> bool {
@@ -586,6 +611,10 @@ impl WakeDetector {
         true
     }
     fn woke(&mut self) -> bool {
+        #[cfg(test)]
+        if std::mem::take(&mut self.force_wake) {
+            return true;
+        }
         // Compare the new lower bound with the previous upper bound. A long
         // deschedule between reads alone cannot manufacture suspended time.
         let (lower, upper) = Self::sample();
@@ -598,6 +627,52 @@ impl WakeDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn sync_fixture() -> LocalSync {
+        let policy = crate::workspace_browser::policy::Policy::resolve(
+            &BrowserPolicy::proposed_v1(PolicyEpoch(1)),
+        )
+        .unwrap();
+        LocalSync::new(Scheduler::new(policy, Tick(0)), Arc::new(Notify::new()))
+    }
+    #[test]
+    fn review_local_sync_modes_choose_watch_and_polling_fallbacks() {
+        let sync = sync_fixture();
+        assert!(!sync.calibration_tracking());
+        sync.status.lock().unwrap().begin(true);
+        assert!(
+            !sync.calibration_tracking(),
+            "starting is not a running watch"
+        );
+        sync.status.lock().unwrap().completed_start(true);
+        assert!(sync.calibration_tracking() && sync.tracking().1);
+        sync.status.lock().unwrap().take_fallback();
+        assert!(sync.calibration_tracking() && !sync.tracking().1);
+        sync.status.lock().unwrap().failed();
+        assert!(!sync.calibration_tracking());
+        sync.test_polling(BrowserQualificationReason::LocalNetworkVolumePolling);
+        assert!(!sync.calibration_tracking());
+    }
+    #[tokio::test]
+    async fn review_local_feed_stops_tracking_before_finish_can_complete() {
+        let sync = sync_fixture();
+        sync.test_started_watch(true);
+        let (release, gate) = tokio::sync::oneshot::channel();
+        let finishing = finish_feed(&sync.status, &sync.wake, async {
+            gate.await.unwrap();
+        });
+        tokio::pin!(finishing);
+        tokio::select! {
+            _ = &mut finishing => panic!("finish is held"),
+            _ = sync.wake.notified() => {}
+        }
+        assert!(!sync.calibration_tracking());
+        assert_eq!(
+            sync.polling_reason(),
+            Some(BrowserQualificationReason::LocalWatchUnavailablePolling)
+        );
+        release.send(()).unwrap();
+        finishing.await;
+    }
     #[test]
     fn fake_cr3_network_volume_keeps_polling_without_starting_a_watch() {
         let mut status = WatchStatus::default();
@@ -738,6 +813,7 @@ mod tests {
     #[test]
     fn fake_sleep_offset_ignores_timer_delay_and_coalesces_one_wake() {
         let mut detector = WakeDetector {
+            force_wake: false,
             offset: 100,
             threshold: 10,
         };

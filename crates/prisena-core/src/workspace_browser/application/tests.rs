@@ -1,6 +1,50 @@
 use super::*;
 use serde_json::json;
 
+/// Review P1-1: the pump consumes an early wake while the command is still
+/// waiting for its state lock. A separate thread holds that lock so the test
+/// never holds a synchronous mutex across an await.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn command_wakes_the_pump_after_its_state_change() {
+    let browser = service();
+    let document = browser.document();
+    let early = browser.wake.notified();
+    tokio::pin!(early);
+    early.as_mut().enable();
+    let (locked, lock_ready) = tokio::sync::oneshot::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let holder = browser.clone();
+    let holding = std::thread::spawn(move || {
+        let guard = holder.state.lock().unwrap();
+        locked.send(()).unwrap();
+        released.recv().unwrap();
+        drop(guard);
+    });
+    lock_ready.await.unwrap();
+    let worker = browser.clone();
+    let command = std::thread::spawn(move || {
+        worker.command(
+            &document,
+            BrowserCommandKind::Release,
+            &json!({"requestSequence":1,"view":{"lease":"lease-0","epoch":1}}),
+            None,
+            Ok(()),
+        )
+    });
+    tokio::time::timeout(Duration::from_secs(1), early)
+        .await
+        .unwrap();
+    let late = browser.wake.notified();
+    tokio::pin!(late);
+    late.as_mut().enable();
+    release.send(()).unwrap();
+    holding.join().unwrap();
+    command.join().unwrap();
+    tokio::time::timeout(Duration::from_millis(50), late)
+        .await
+        .expect("a command must wake the pump after applying and recording its state");
+}
+
 pub(super) fn service() -> Arc<ApplicationBrowser> {
     let clock: Arc<dyn BrowserClock> = Arc::new(MonotonicBrowserClock::new());
     let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();

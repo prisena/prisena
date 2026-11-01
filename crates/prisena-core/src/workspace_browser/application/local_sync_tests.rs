@@ -892,6 +892,124 @@ fn local_sync(h: &Harness) -> Arc<super::super::driver::local::LocalSync> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_local_modes_reach_the_application_pump_and_sleep_is_capped() {
+    let directory = fixture();
+    std::fs::write(directory.path().join("item"), b"one").unwrap();
+    let h = Harness::new(directory.path()).await;
+    let sync = local_sync(&h);
+    let release = sync.test_hold_startup();
+    let view = h.observe(false);
+    h.wait_with_pump(|f| !f.entries.is_empty()).await;
+    for _ in 0..100 {
+        h.browser.pump();
+        let idle = {
+            let state = h.browser.state.lock().unwrap();
+            with_engine!(
+                state.engine.as_ref().unwrap(),
+                browser,
+                browser.stats().running == 0
+            )
+        };
+        if idle {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    for mode in 0..4 {
+        if mode < 2 {
+            sync.test_started_watch(mode == 1);
+        } else {
+            sync.test_polling(if mode == 2 {
+                BrowserQualificationReason::LocalWatchUnavailablePolling
+            } else {
+                BrowserQualificationReason::LocalNetworkVolumePolling
+            });
+        }
+        h.browser.pump();
+        let mut interval = h.browser.pump_interval();
+        for _ in 0..16 {
+            if !interval.is_zero() {
+                break;
+            }
+            tokio::task::yield_now().await;
+            h.browser.pump();
+            interval = h.browser.pump_interval();
+        }
+        assert!(
+            !interval.is_zero() && interval <= Duration::from_secs(5),
+            "a settled application's consecutive ready deadlines must be bounded"
+        );
+        let state = h.browser.state.lock().unwrap();
+        let Engine::Local(browser) = state.engine.as_ref().unwrap() else {
+            panic!("local")
+        };
+        let now = h.browser.runtime.clock.now();
+        let due = browser.next_deadline().unwrap();
+        let expected = if mode < 2 { 60_000 } else { 5_000 };
+        assert!(
+            due.0 > now.0 + expected - 1000 && due.0 <= now.0 + expected,
+            "adapter mode {mode} must select its source cadence"
+        );
+        assert!(
+            browser
+                .view(&h.document.0, &view)
+                .unwrap()
+                .1
+                .coverage
+                .observed_entries
+                > 0
+        );
+    }
+    sync.test_control()
+        .unwrap()
+        .request_stop(StopReason::OwnerReleased);
+    h.browser.close();
+    release.send(()).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_local_system_wake_is_detected_within_the_pump_sleep_cap() {
+    let directory = fixture();
+    std::fs::write(directory.path().join("item"), b"one").unwrap();
+    // No source deadline advances: only the injected suspended-clock offset
+    // can invalidate this view. The production pump's 5 s cap detects it.
+    let tick = Arc::new(AtomicU64::new(0));
+    let time = tick.clone();
+    let clock: Arc<dyn BrowserClock> = Arc::new(move || Tick(time.load(Ordering::Acquire)));
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let h = Harness::using(
+        directory.path(),
+        ApplicationBrowser::with_runtime(Arc::new(Runtime {
+            scheduler: Scheduler::new(policy, Tick(0)),
+            clock,
+        }))
+        .unwrap(),
+    )
+    .await;
+    let sync = local_sync(&h);
+    let release = sync.test_hold_startup();
+    h.observe(false);
+    h.wait_with_pump(|f| !f.entries.is_empty()).await;
+    sync.test_polling(BrowserQualificationReason::LocalWatchUnavailablePolling);
+    h.browser.start();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::write(directory.path().join("item"), b"changed").unwrap();
+    tick.store(10, Ordering::Release); // orders new evidence, still before the 5 s source deadline
+    sync.test_system_wake(); // no notify: model an OS wake while uptime is stopped
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        h.wait(|f| f.entries.iter().any(|e| e.size == Some(7))),
+    )
+    .await
+    .expect("system-wake rebaseline must not wait a 60/300/600 s cadence");
+    sync.test_control()
+        .unwrap()
+        .request_stop(StopReason::OwnerReleased);
+    h.browser.close();
+    release.send(()).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fake_cr3_polling_reasons_survive_observed_rounds_status_and_complete() {
     for reason in [
         BrowserQualificationReason::LocalNetworkVolumePolling,

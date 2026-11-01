@@ -117,6 +117,7 @@ struct State {
     credentials: Vec<CredentialRate>,
     rate_end: Tick,
     retired: Vec<(Reservation, Box<dyn RetainedOwnership>)>,
+    wakes: Vec<(OwnerId, std::sync::Weak<tokio::sync::Notify>)>,
 }
 struct Inner {
     policy: Policy,
@@ -156,6 +157,11 @@ impl Drop for SharedMemory {
             .unwrap_or_else(|p| p.into_inner());
         state.shared_bytes -= self.bytes;
         state.shared_records -= 1;
+        let wakes = self.scheduler.queued_wakes(&mut state);
+        drop(state);
+        for wake in wakes {
+            wake.notify_one();
+        }
     }
 }
 impl Drop for Payment {
@@ -167,6 +173,11 @@ impl Drop for Payment {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         state.held.retain(|held| held.id != self.id);
+        let wakes = self.scheduler.queued_wakes(&mut state);
+        drop(state);
+        for wake in wakes {
+            wake.notify_one();
+        }
     }
 }
 impl Reservation {
@@ -262,6 +273,11 @@ impl Reservation {
         if let Some(held) = state.held.iter_mut().find(|held| held.id == self.0.id) {
             held.quarantined = held.exceeded;
         }
+        let wakes = self.0.scheduler.queued_wakes(&mut state);
+        drop(state);
+        for wake in wakes {
+            wake.notify_one();
+        }
     }
     /// S3 has actually joined and retired authority. Its idle token contains
     /// separately owned memory only; do not retain fictitious I/O permits and
@@ -285,6 +301,11 @@ impl Reservation {
             held.resources = live;
             held.class = None;
             held.quarantined = false;
+        }
+        let wakes = self.0.scheduler.queued_wakes(&mut state);
+        drop(state);
+        for wake in wakes {
+            wake.notify_one();
         }
     }
     pub fn resources(&self) -> LiveResources {
@@ -323,6 +344,7 @@ impl Scheduler {
                 credentials: Vec::new(),
                 rate_end: after(now, policy.scheduler.rate_interval),
                 retired: Vec::new(),
+                wakes: Vec::new(),
             }),
         }))
     }
@@ -368,9 +390,57 @@ impl Scheduler {
             .retired
             .extend(live);
     }
-    pub fn retirement_deadline(&self, now: Tick) -> Option<Tick> {
+    pub fn retirement_deadline(
+        &self,
+        now: Tick,
+        owns_window: impl Fn(OwnerId) -> bool,
+    ) -> Option<Tick> {
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
-        (!state.retired.is_empty()).then(|| after(now, super::policy::local::IDLE_PUMP_INTERVAL))
+        state
+            .retired
+            .iter()
+            .any(|(payment, _)| {
+                state
+                    .held
+                    .iter()
+                    .any(|held| held.id == payment.0.id && owns_window(held.account.owner.window))
+            })
+            .then(|| after(now, super::policy::IDLE_PUMP_INTERVAL))
+    }
+    /// One weak entry per currently paid native Window; dead entries are
+    /// pruned on registration/release, with no source or credential state.
+    pub fn register_wake(&self, window: OwnerId, wake: &Arc<tokio::sync::Notify>) {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.wakes.retain(|(_, w)| w.strong_count() > 0);
+        if let Some((_, current)) = state.wakes.iter_mut().find(|(owner, _)| *owner == window) {
+            *current = Arc::downgrade(wake);
+        } else {
+            state.wakes.push((window, Arc::downgrade(wake)));
+        }
+    }
+    fn queued_wakes(&self, state: &mut State) -> Vec<Arc<tokio::sync::Notify>> {
+        state.wakes.retain(|(_, w)| w.strong_count() > 0);
+        state
+            .wakes
+            .iter()
+            .filter(|(window, _)| {
+                state.queue.iter().any(|q| {
+                    q.account.owner.window == *window
+                        && !Self::paused(state, &q.account, self.0.policy)
+                        && Self::can_reserve(
+                            state,
+                            &q.account,
+                            q.resources,
+                            true,
+                            self.0.policy,
+                            None,
+                        )
+                        && self.protect_fairness(state, q)
+                        && self.rate_available(state, &q.account, q.class)
+                })
+            })
+            .filter_map(|(_, wake)| wake.upgrade())
+            .collect()
     }
     pub fn retired_count(&self) -> usize {
         let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -624,7 +694,7 @@ impl Scheduler {
                 {
                     return now;
                 }
-                let mut due = after(now, super::policy::local::IDLE_PUMP_INTERVAL);
+                let mut due = after(now, super::policy::IDLE_PUMP_INTERVAL);
                 if !rate_ready {
                     due = due.min(state.rate_end);
                 }

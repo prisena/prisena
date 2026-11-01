@@ -1387,29 +1387,40 @@ returning to Unknown. PS-A repairs C1/C6/C4(a)(b) and review F6/F8 from
 acceptance remains separate.
 
 A native ExplicitRetry may immediately attempt coverage-limited scope, without
-waiting for `requalification_at`. Both an idle Local refresh and one deferred
-behind a running operation use InitialEnumeration with foreground admission.
-Deferred work retains the native gesture's class independently of subsequent
-cached interests; automatic preparation/recovery never receives that privilege.
-Foreground rate limits, original resource payment and finite Slice limits still
-apply. Automatic calibration sleeps through the existing 600 s limited-scope
-requalification interval instead of repeatedly refusing the same scope.
+waiting for `requalification_at`. Idle and deferred explicit refreshes use
+InitialEnumeration with foreground admission, including SFTP/FTPS. The native
+class and retry intent survive receipt confirmation, cached interests and
+pending automatic Advance/recovery. Automatic work never receives that gesture
+privilege. S3 therefore keeps a deferred foreground refresh after a cached
+Visible observe, rather than rejecting it as Unauthorized under manual-only
+policy. Source acquisition, foreground rate limits, original payment and finite
+Slices still apply. All fallible baseline/queue/probe/acquisition checks finish
+before a successful ExplicitRetry clears coverageLimited; a failed enqueue
+cannot silently enable early automatic work. Automatic limited-scope calibration
+still waits the existing 600 s requalification interval.
 
-Each successful non-truncated traversal resets its restart peak as well as its
-attempt/cost history. A dirty rescan therefore measures progress within its own
-new traversal. Shared-window `Limit(Requests)` is not evidence of an unreachable
-tail: it leaves progress and restart accounting unchanged and holds the next
-Pass/Slice until `rate_interval` has elapsed, including when the runner converts
-the refusal into a soft continuation boundary. Dirty hints cannot shorten that
-fence. This does not create an unbounded immediate rescan loop: every attempt
-has the original finite Slice and per-request rate/permit admission; repeated
-refusals can retry only at that interval while the interest remains live.
-Other failed traversals still share the finite restart-attempt and cumulative
-cost bounds until an End, a verified scope change or an explicit coverage retry.
-Entries/bytes/residency limits still produce coverageLimited and the automatic
-600 s fence. Repeating a non-rate failure at the same prefix still becomes
-ProgressLimited, and a timer or a dirty hint cannot clear it.
+Requests is a common wire axis, not proof of shared-rate pressure. The native
+authority records whether the actual dispatch refusal came from a Slice budget,
+a shared request window or authentication. Only a LocalVolume shared-rate
+refusal leaves progress/restart accounting unchanged and holds its next Slice
+through `rate_interval`. Dirty hints cannot shorten that fence. Scheduling uses
+the just-finished Slice, never a parked/sticky traversal. Slice request/attempt,
+batch and input-byte bounds, and authentication quotas, keep the original B07
+restart accounting. Remote Requests take at least max(rate_interval, the source
+interval); SFTP/FTPS recovery remains 60/120/240 s … from the interest's floor,
+and S3 keeps its normal window cadence instead of inheriting a 1 s refresh.
 
+A successful non-truncated traversal records known Local reach. Its subsequent
+dirty refresh does not accumulate no-progress attempts for two or more
+interruptions at the same prefix (deadline, slow consumption, resource pressure
+or continuation loss). This exemption belongs only to that already-completed
+Local scope; a capability/verified scope change clears it. It does not exempt
+finite Requests budgets. Every attempt still has the original finite Slice and
+per-request rate/permit admission, and entries/bytes/residency/backpressure limits
+still disclose coverageLimited and the 600 s automatic fence. Initial traversals
+and remote RestartOnly traversals retain finite attempt/cumulative-cost bounds:
+repeated finite-prefix exhaustion still becomes ProgressLimited (B07), which
+neither a timer nor a dirty hint clears.
 
 Observation leases reserve fixed binding/control state, then grow their original
 payment before retaining projection, Pass baseline, hint/probe and delivery
@@ -1469,23 +1480,34 @@ an encoding refusal cannot permanently desynchronize later commands.
 `application/wake.rs` forwards Driver results unchanged and sends
 a coalesced wake notification. The core's `next_deadline` supplies the next
 confirmation, operation/cleanup, queue fairness/rate, credential-recovery or
-automatic-calibration deadline. The pump sleeps until that deadline; with no
-work it backs off for 1 s. Blocked external resource owners, retained-owner
-reaping and joined runners whose outstanding tickets refuse retirement also
-use that floor, retaining their original payment. The fixed 100 ms fallback is removed. Recognition
+automatic-calibration deadline. The pump sleeps until that deadline, capped at
+5 s; with no work it backs off for 1 s. Commands notify after their state/receipt
+changes, and revocation/configuration transitions do the same. The cap also
+bounds missed wakes and Local suspended-clock detection. Retained-owner reaping
+and joined runners whose tickets refuse retirement use the 1 s floor, preserving
+payment. Reaping deadlines are scoped to the original native Window, so a peer's
+retained cursor adds no 1 Hz timer. Shared payment release, memory-only transfer
+and shared metadata release notify eligible queued Windows after releasing the
+scheduler lock; waiting work retains a deadline fallback. The fixed 100 ms
+fallback is removed. Recognition
 contributes a deadline only for eligible visible/pinned Unknown candidates and
 their shared rate window; no idle turn spawns a speculative recognition task.
-If no work can be admitted, recognition retries at the same idle/resource floor.
-Its completion clears the in-flight flag before notifying the next turn.
-The 1 s floor is D8: **已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正**.
+Rate-limited recognition resumes at rate_end; resource-blocked work uses the
+idle retry floor. Queue admission precedes the rate debit, so the last paid
+token produces work. A locator marked Unavailable counts as progress and does
+not delay the next candidate. Completion clears the in-flight flag before
+notifying the next turn. The 1 s floor and 5 s sleep cap are D8: **已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正**.
 Each core runner (`settle::Launch`) also
 notifies the installed pump (`StorageBrowser::set_wake`) after its Ready, Step,
 Paused, Finished or PreparationFailed message is in the channel: a Driver-side
 notification alone can precede the enqueue (WP-P measured S3 first windows of
 ~225 ms instead of ~125 ms with the former fallback). If a terminal message
-arrives before its task exits, both active and retired runners self-wake a
-further bounded turn until the join can retire the original payment (F8).
-Terminal receipt alone does not release resources. Every turn that delivers
+arrives before its task exits, the core polls the JoinHandle with the pump's
+waker; actual task exit wakes retirement, with no self-wake loop or extra polling
+task (F8). An exited task with no terminal is settled as a sanitized Protocol
+failure, never an expired deadline that remains perpetually ready. Outstanding
+dispatch/cleanup tickets still prevent retirement and retain payment. Terminal
+receipt alone does not release resources. Every turn that delivers
 events coalesces one immediate next wake; an idle turn does not wake itself. Each bounded turn yields,
 so segmented snapshots do not wait one timer interval per event. Control,
 confirmation and description commands use Tauri's async dispatch attribute:
@@ -1907,8 +1929,9 @@ The Local pump compares `mach_continuous_time` (includes suspend) against
 `mach_absolute_time` (excludes suspend). Bracketed reads avoid mistaking ordinary
 scheduling delay for sleep. A new suspended-time offset above the adopted
 100 ms tolerance injects Wake over the bounded observed subtree; the next paid
-calibration revalidates it. This detects wake on the existing application pump,
-not through a WebView timer or a new per-directory timer. Actual machine
+calibration revalidates it. The application pump's D8 5 s sleep cap bounds detection after system wake,
+even though its uptime clock stopped during suspend; no WebView or per-directory
+timer is added. Actual machine
 sleep/wake remains an owner smoke gate.
 
 #### CR-3: approved Local polling disclosure (2026-10-31)
@@ -1965,7 +1988,7 @@ The new source cadence is selected locally; S3/HDFS policy is unchanged.
 | --- | --- |
 | Local scan/probe reach | 10,000 actual inspected entries per traversal/probe; at least 5,000 visible reach, preserving workspace_root's baseline. A retained forward directory stream and read-ahead keep their original FD/byte payment across Slices. |
 | FSEvents latency | Keep the existing 50 ms setting from WP4; the coordinator's real WIP adapter test below measured p95 58.116 ms. The earlier raw flushed-hint timing is a different measurement. |
-| Dirty follow-up | min(100 ms, the existing pump's foreground max wait), coalescing completed batches under background rate/permit limits. Basis: existing 100 ms pump and twice the 50 ms FSEvents setting; the coordinator's WIP adapter measurement below reached p95 58.116 ms. This is a fixture result, not a general SLA. |
+| Dirty follow-up | min(100 ms, the foreground scheduler's max wait), coalescing completed batches under background rate/permit limits. Basis: twice the 50 ms FSEvents setting; the coordinator's WIP adapter measurement below reached p95 58.116 ms. This is a fixture result, not a general SLA. |
 | Periodic fallback | Running FSEvents during CatchingUp/Tracking: visible/expanded/background 60/300/600 s; unstarted, unavailable or network-volume watchers: CR-1's 5/15/60 s. The slower watch fallback is D8, **已按 owner 授权委托采纳（2026-10-31），WP-P 测量可修正**. Existing permission/capacity/restart bounds remain; these are not measured safe network-volume cadences. |
 | Wake tolerance | 100 ms suspended-clock offset, above paired-read noise and below a normal human sleep cycle; adopted heuristic, with actual sleep/wake acceptance pending. |
 | Watcher/map reservation | `6 × hint_batch.bytes + binding_bytes + 16 KiB + directories.count × (2 × locator_bytes + 64 × depth + 1024)`; 8 FD / 2 tasks for startup, subscription, handoff and real cleanup. This funds fixed queue/copy/map headroom before allocation; it does not bound CoreServices internal allocations/threads. Existing process/Root limits and LocalBudget remain independently enforced. |

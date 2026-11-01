@@ -5,7 +5,10 @@ use super::contract::*;
 use super::policy::{Policy, after, failure};
 use super::scheduler::Reservation;
 use super::wire::{BrowserErrorCode, BrowserLimitReason};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -60,6 +63,8 @@ pub(crate) struct Running<D: NamespaceDriver> {
     reason: Arc<Mutex<Option<StopReason>>>,
     pub messages: mpsc::Receiver<Message<D::Continuation>>,
     pub join: JoinHandle<()>,
+    exited: bool,
+    exit_waker: Waker,
     pub payment: Reservation,
     pub deadline: Tick,
     pub cleanup_deadline: Tick,
@@ -77,12 +82,15 @@ impl<D: NamespaceDriver> Running<D> {
         if !self.messages.is_empty() {
             return Some(now);
         }
-        if self.terminal_received && self.join.is_finished() {
+        if self.join.is_finished() && !self.exited {
+            return Some(now);
+        }
+        if self.terminal_received && self.exited {
             // A retained dispatch/cleanup ticket can still refuse retirement.
             // Keep its payment, but use the resource retry floor instead of
             // spinning on a permanently ready terminal (C4(a), B12).
             return Some(if self.state == OperationState::Quarantined {
-                after(now, super::policy::local::IDLE_PUMP_INTERVAL)
+                after(now, super::policy::IDLE_PUMP_INTERVAL)
             } else {
                 now
             });
@@ -93,13 +101,52 @@ impl<D: NamespaceDriver> Running<D> {
             _ => Some(self.cleanup_deadline.max(now)),
         }
     }
-    /// Finished/PreparationFailed is enqueued before the runner exits. A
-    /// pump that consumes it in that gap must get another turn to retire the
-    /// joined runner and its original payment (F8), even without a UI event.
-    pub fn wake_pending_exit(&self, wake: &Option<Arc<tokio::sync::Notify>>) {
-        if self.terminal_received && !self.join.is_finished() {
-            woken(wake);
+    /// Register the pump directly with the JoinHandle. Task exit wakes it,
+    /// including panic/cancellation, without a polling task or self-wake loop.
+    fn poll_exit(&mut self) {
+        if !self.exited
+            && matches!(
+                Pin::new(&mut self.join).poll(&mut Context::from_waker(&self.exit_waker)),
+                Poll::Ready(_)
+            )
+        {
+            self.exited = true;
         }
+    }
+    pub fn exited(&self) -> bool {
+        self.exited
+    }
+    /// Unwinding dropped the task's values, but outstanding authority tickets
+    /// still fence retirement and retain the original payment. No panic text
+    /// or driver payload becomes a diagnostic.
+    pub fn settle_unreported_exit(
+        &mut self,
+        authority: &Authority,
+        reaper: &Reaper,
+    ) -> Option<WorkCost> {
+        if !self.exited || self.terminal_received || !self.messages.is_empty() {
+            return None;
+        }
+        self.terminal_received = true;
+        authority.stop(self.id, BrowserErrorCode::Protocol);
+        let cost = authority.cost(self.id).unwrap_or_default();
+        if authority.cost(self.id).is_some() {
+            let result = authority.settle_operation(
+                self.id,
+                SettlementFacts {
+                    cost,
+                    omissions: OmissionCounts::default(),
+                    capability: None,
+                    enumeration: None,
+                    projection: *self.projection.lock().unwrap_or_else(|p| p.into_inner()),
+                    resources: ResourceSettlement::Released,
+                    live: LiveResources::default(),
+                },
+                None,
+            );
+            reaper.settle(self.payment.clone(), result);
+        }
+        Some(cost)
     }
     /// Close before draining: a later send goes to the runner's same reaper
     /// path, while a queued finish is settled here instead of being dropped.
@@ -132,6 +179,7 @@ impl<D: NamespaceDriver> Running<D> {
         *self.reason.lock().unwrap_or_else(|p| p.into_inner())
     }
     pub fn tick(&mut self, now: Tick, authority: &Authority) {
+        self.poll_exit();
         if now >= self.deadline
             && matches!(
                 self.state,
@@ -163,12 +211,21 @@ pub(crate) struct Launch<D: NamespaceDriver> {
     pub reaper: Reaper,
     /// The installed pump's wake. Notified only after a message is in the
     /// channel: a Driver-side notification can precede the enqueue, and a
-    /// pump turn in between would then wait for its fallback timer (WP-P).
+    /// pump turn in between could otherwise miss the queued handoff (WP-P).
     pub wake: Option<Arc<tokio::sync::Notify>>,
 }
 fn woken(wake: &Option<Arc<tokio::sync::Notify>>) {
     if let Some(wake) = wake {
         wake.notify_one();
+    }
+}
+struct PumpWake(Option<Arc<tokio::sync::Notify>>);
+impl Wake for PumpWake {
+    fn wake(self: Arc<Self>) {
+        woken(&self.0);
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        woken(&self.0);
     }
 }
 impl<D: NamespaceDriver + 'static> Launch<D> {
@@ -189,6 +246,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
         let cleanup_deadline = after(deadline, self.policy.cleanup.grace);
         let projection = Arc::new(Mutex::new(ProjectionSettlement::Refused));
         let runner_projection = projection.clone();
+        let exit_waker = Waker::from(Arc::new(PumpWake(self.wake.clone())));
         let join = tokio::spawn(async move {
             self.run(stop, reason, sender, runner_projection).await;
         });
@@ -201,6 +259,8 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             reason: running_reason,
             messages: receiver,
             join,
+            exited: false,
+            exit_waker,
             payment,
             deadline,
             cleanup_deadline,
