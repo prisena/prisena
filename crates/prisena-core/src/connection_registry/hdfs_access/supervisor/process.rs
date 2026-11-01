@@ -160,9 +160,10 @@ impl Drop for AdmissionGuard {
 }
 
 impl HdfsProcessDriver {
-    /// Real native composition behind an unconnected qualification gate. The
-    /// caller supplies the existing process Runtime Handle; no new runtime,
-    /// worker thread, ambient profile, credentials, source or IO is created here.
+    /// Spawn on the dedicated, callback-free current-thread HdfsHostRuntime
+    /// that created the qualification. The Host must keep a thread continuously
+    /// driving block_on through stop/join; HD-3 owns that application wiring.
+    /// This method itself creates no driving thread or source authority.
     pub fn start(
         runtime: &Handle,
         qualification: &DriverTaskQualification,
@@ -230,6 +231,21 @@ impl HdfsProcessDriver {
     pub fn stop(&self) {
         if let Some(inner) = &self.inner {
             inner.stopper.stop();
+        }
+    }
+    /// Stop admission and wait only until this caller's shutdown deadline.
+    /// Timeout cancels the waiter, not the original JoinHandle or quarantine;
+    /// it is not a join/retirement receipt. HD-3 must then retain supervision or
+    /// use the documented lost-driver retention path on application exit.
+    pub async fn shutdown_until(
+        &self,
+        deadline: std::time::Instant,
+    ) -> Result<DriverShutdownReport, HdfsAccessFailure> {
+        self.stop();
+        tokio::select! {
+            biased;
+            report = self.shutdown() => report,
+            _ = tokio::time::sleep_until(deadline.into()) => Err(HdfsAccessFailure::Deadline),
         }
     }
     pub async fn shutdown(&self) -> Result<DriverShutdownReport, HdfsAccessFailure> {

@@ -1,5 +1,6 @@
 //! Bounded Host failure policy. The borrowed DER recognizer only refuses
 //! matched KDC errors; successful replies still pass the provider's full checks.
+use super::dispatch::TrackedIo;
 use super::*;
 use krb5::checked::CheckedError;
 use krb5::host::{
@@ -113,7 +114,7 @@ pub(super) struct ObservedIo<'a, I> {
     network_failed: AtomicBool,
     exchange_incomplete: AtomicBool,
 }
-impl<'a, I: HostIo> ObservedIo<'a, I> {
+impl<'a, I: TrackedIo> ObservedIo<'a, I> {
     pub(super) fn new(io: &'a I, client: &'a str) -> Self {
         Self {
             io,
@@ -179,7 +180,7 @@ impl<'a, I: HostIo> ObservedIo<'a, I> {
         HdfsAccessFailure::Authentication(error)
     }
 }
-impl<I: HostIo> HostIo for ObservedIo<'_, I> {
+impl<I: TrackedIo> HostIo for ObservedIo<'_, I> {
     type Reply = I::Reply;
     fn checkpoint(&self) -> HostResult<CheckedTime> {
         self.io.checkpoint()
@@ -189,6 +190,11 @@ impl<I: HostIo> HostIo for ObservedIo<'_, I> {
         request: &[u8],
         allowance: ExchangeAllowance,
     ) -> HostResult<Self::Reply> {
+        if request.first() == Some(&0x6c) {
+            // A TGS request is emitted only after the provider admitted the AS
+            // result. Cancellation after this point has a known KDC outcome.
+            self.io.dispatch().result_known();
+        }
         self.exchange_incomplete.store(true, Ordering::Release);
         let exchanged = self.io.exchange(request, allowance).await;
         self.exchange_incomplete.store(false, Ordering::Release);
@@ -203,6 +209,7 @@ impl<I: HostIo> HostIo for ObservedIo<'_, I> {
         if reply.as_ref().len() <= allowance.max_reply_bytes
             && let Some(rejection) = matched_error(request, reply.as_ref(), self.client)
         {
+            self.io.dispatch().result_known();
             self.rejection.store(rejection as u8, Ordering::Release);
             // All recognized terminal errors end this acquisition before any
             // provider compatibility loop. Foreign identities remain provider
@@ -211,6 +218,26 @@ impl<I: HostIo> HostIo for ObservedIo<'_, I> {
         }
         Ok(reply)
     }
+}
+/// Borrowed inspection of an already preflighted outbound AS request. This
+/// recognizes PA-ENC-TIMESTAMP only; it grants no credential/reply admission.
+pub(super) fn has_preauth_timestamp(request: &[u8]) -> bool {
+    let inspect = || {
+        let outer = fields::<5>(content(content(request, 0x6a)?, 0x30)?)?;
+        let mut methods = content(outer[3]?, 0x30)?;
+        while !methods.is_empty() {
+            let (tag, method) = value(&mut methods)?;
+            if tag != 0x30 {
+                return None;
+            }
+            let method = fields::<3>(method)?;
+            if integer(method[1]?)? == 2 {
+                return Some(true);
+            }
+        }
+        Some(false)
+    };
+    inspect().unwrap_or(false)
 }
 fn matched_error(request: &[u8], reply: &[u8], client: &str) -> Option<HdfsKdcFailure> {
     let request_tag = *request.first()?;

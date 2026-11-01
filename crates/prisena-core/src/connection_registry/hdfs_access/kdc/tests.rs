@@ -233,3 +233,32 @@ async fn refuses_failover_when_the_original_exchange_allowance_is_exhausted() {
     drop(control);
     assert_retired(&account);
 }
+
+/// The final body write can succeed just before cancellation becomes visible.
+/// Its dispatch fact must survive the next control check, without opening TCP.
+#[test]
+fn refuses_to_erase_preauth_dispatch_when_cancellation_races_the_final_write() {
+    let account = ledger::HdfsAggregate::global()
+        .begin_host_operation(Instant::now() + Duration::from_secs(10))
+        .unwrap();
+    let control = control(&account);
+    let answered = AtomicBool::new(false);
+    let dispatch = DispatchState::default();
+    let attempt = Attempt {
+        control: &control,
+        account: &account,
+        answered: &answered,
+        dispatch: &dispatch,
+    };
+    attempt.sent_body_progress(false, true); // a framing prefix is not preauth
+    attempt.sent_body_progress(true, false); // an incomplete body is not sent
+    assert!(!dispatch.uncertain());
+    control.canceled.store(true, Ordering::Release);
+    attempt.sent_body_progress(true, true);
+    assert_eq!(attempt.check(), Err(HostFailure::Canceled));
+    assert!(dispatch.uncertain());
+    dispatch.result_known();
+    assert!(!dispatch.uncertain());
+    drop(control);
+    assert_retired(&account);
+}

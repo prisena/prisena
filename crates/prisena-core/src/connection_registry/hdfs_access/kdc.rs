@@ -1,5 +1,6 @@
 //! Sequential, directly owned numeric TCP KDC attempts. No DNS or task spawn.
 //! D-H7 allows switching only on connect failure/timeout or EOF before any byte.
+use super::dispatch::{DispatchState, TrackedIo};
 use super::{AuthorityControl, HdfsAccessFailure, ledger};
 use krb5::checked::CheckedTime;
 use krb5::host::{ExchangeAllowance, HostFailure, HostIo, HostResult};
@@ -20,6 +21,7 @@ pub(super) struct KdcIo<'a, T = TcpTransport> {
     selected: AtomicUsize,
     answered: AtomicBool,
     transport: T,
+    dispatch: DispatchState,
 }
 struct Busy<'a>(&'a AtomicBool);
 impl Drop for Busy<'_> {
@@ -100,12 +102,18 @@ impl<'a, T> KdcIo<'a, T> {
             selected: AtomicUsize::new(0),
             answered: AtomicBool::new(false),
             transport,
+            dispatch: DispatchState::default(),
         }
     }
     pub(super) fn answered_endpoint_ordinal(&self) -> Option<usize> {
         self.answered
             .load(Ordering::Acquire)
             .then(|| self.selected.load(Ordering::Acquire) + 1)
+    }
+}
+impl<T: Transport> TrackedIo for KdcIo<'_, T> {
+    fn dispatch(&self) -> &DispatchState {
+        &self.dispatch
     }
 }
 impl<T: Transport> HostIo for KdcIo<'_, T> {
@@ -164,6 +172,7 @@ impl<T: Transport> HostIo for KdcIo<'_, T> {
                 control: self.control,
                 account: self.account,
                 answered: &self.answered,
+                dispatch: &self.dispatch,
             };
             match self
                 .transport
@@ -208,8 +217,14 @@ pub(super) struct Attempt<'a> {
     control: &'a AuthorityControl,
     account: &'a ledger::OperationAccount,
     answered: &'a AtomicBool,
+    dispatch: &'a DispatchState,
 }
 impl Attempt<'_> {
+    fn sent_body_progress(&self, preauth: bool, complete: bool) {
+        if preauth && complete {
+            self.dispatch.preauth_sent();
+        }
+    }
     fn check(&self) -> HostResult<CheckedTime> {
         check(self.control)
     }
@@ -227,6 +242,7 @@ impl Attempt<'_> {
         stream: &TcpStream,
         mut bytes: &[u8],
         allowance: &ledger::KdcAllowance,
+        preauth: bool,
     ) -> HostResult<()> {
         while !bytes.is_empty() {
             self.wait_ready(stream, true).await?;
@@ -236,6 +252,9 @@ impl Attempt<'_> {
                 Ok(count) => {
                     allowance.record_sent(count as u64);
                     bytes = &bytes[count..];
+                    // Latch before the next cancellation check: a cancel racing
+                    // with the final write cannot erase the actual send fact.
+                    self.sent_body_progress(preauth, bytes.is_empty());
                     self.check()?;
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
@@ -359,8 +378,15 @@ impl Attempt<'_> {
         let request_length = u32::try_from(request.len())
             .map_err(|_| HostFailure::Budget)?
             .to_be_bytes();
-        self.write_all(&stream, &request_length, spending).await?;
-        self.write_all(&stream, request, spending).await?;
+        self.write_all(&stream, &request_length, spending, false)
+            .await?;
+        self.write_all(
+            &stream,
+            request,
+            spending,
+            super::classification::has_preauth_timestamp(request),
+        )
+        .await?;
         let mut prefix = [0; 4];
         self.read_exact(&stream, &mut prefix, spending).await?;
         let length = reply_length(prefix, allowance.max_reply_bytes)?;

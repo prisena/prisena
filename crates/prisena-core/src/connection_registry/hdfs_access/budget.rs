@@ -1,5 +1,6 @@
 //! D-H5: one process-wide budget for each original native Credential Binding.
 //! Only counters and correlation are retained, never credentials or endpoints.
+use super::dispatch::DispatchState;
 use super::*;
 use std::alloc::Layout;
 use std::sync::Mutex;
@@ -72,6 +73,12 @@ impl BindingKey {
         self.bytes[..self.length] == *text.as_bytes()
     }
 }
+#[derive(Clone, Copy)]
+struct Flight {
+    ordinal: u64,
+    deadline: Instant,
+    released_with_unknown_result: bool,
+}
 struct State {
     attempts: [Option<(Instant, bool)>; FOREGROUND as usize],
     last_now: Instant,
@@ -85,7 +92,7 @@ struct State {
     next: u64,
     last_success: u64,
     last_success_at: Option<Instant>,
-    flights: [Option<u64>; FOREGROUND as usize],
+    flights: [Option<Flight>; FOREGROUND as usize],
     last_network: u64,
     auth_pause_at: u64,
     policy_pause_at: u64,
@@ -118,6 +125,15 @@ impl State {
             refusal = Some(HdfsKdcRefusal::Clock);
         } else {
             self.last_now = now;
+            // Only normally released unknown results expire. A forgotten active
+            // debit remains closed under the existing lost-driver policy.
+            for flight in &mut self.flights {
+                if flight.is_some_and(|flight| {
+                    flight.released_with_unknown_result && now >= flight.deadline
+                }) {
+                    *flight = None;
+                }
+            }
             for attempt in &mut self.attempts {
                 if attempt.is_some_and(|(started, _)| now.duration_since(started) >= WINDOW) {
                     *attempt = None;
@@ -157,7 +173,12 @@ impl State {
                 && self.flights.iter().flatten().count() >= UNPROVEN_IN_FLIGHT
             {
                 refusal = Some(HdfsKdcRefusal::RateLimited);
-                retry_at = now.checked_add(WINDOW);
+                retry_at = self
+                    .flights
+                    .iter()
+                    .flatten()
+                    .map(|flight| flight.deadline)
+                    .min();
             }
             if refusal.is_none()
                 && (self.used >= FOREGROUND
@@ -205,23 +226,29 @@ impl State {
             retry_at,
         }
     }
-    fn debit(&mut self, kind: HdfsAcquisitionKind, now: Instant) -> Result<u64> {
+    fn debit(&mut self, kind: HdfsAcquisitionKind, now: Instant, deadline: Instant) -> Result<u64> {
         if let Some(refusal) = self.query(kind, now).refusal {
             return Err(HdfsAccessFailure::KdcBudget(refusal));
         }
-        self.next = self.next.checked_add(1).ok_or(HdfsAccessFailure::Funding)?;
-        let slot = self
+        // Check every fallible funding slot before burning an attempt or ordinal.
+        let next = self.next.checked_add(1).ok_or(HdfsAccessFailure::Funding)?;
+        let attempt = self
             .attempts
-            .iter_mut()
-            .find(|slot| slot.is_none())
+            .iter()
+            .position(Option::is_none)
             .ok_or(HdfsAccessFailure::Funding)?;
-        *slot = Some((now, kind.automatic()));
         let flight = self
             .flights
-            .iter_mut()
-            .find(|flight| flight.is_none())
+            .iter()
+            .position(Option::is_none)
             .ok_or(HdfsAccessFailure::Funding)?;
-        *flight = Some(self.next);
+        self.attempts[attempt] = Some((now, kind.automatic()));
+        self.flights[flight] = Some(Flight {
+            ordinal: next,
+            deadline,
+            released_with_unknown_result: false,
+        });
+        self.next = next;
         self.used += 1;
         if kind.automatic() {
             self.automatic_used += 1;
@@ -235,9 +262,23 @@ impl State {
         if let Some(flight) = self
             .flights
             .iter_mut()
-            .find(|flight| **flight == Some(ordinal))
+            .find(|flight| flight.is_some_and(|flight| flight.ordinal == ordinal))
         {
             *flight = None;
+        }
+    }
+    fn finish_flight(&mut self, ordinal: u64, unknown: bool) {
+        if unknown {
+            if let Some(flight) = self
+                .flights
+                .iter_mut()
+                .flatten()
+                .find(|flight| flight.ordinal == ordinal)
+            {
+                flight.released_with_unknown_result = true;
+            }
+        } else {
+            self.release_flight(ordinal);
         }
     }
     fn settle(
@@ -246,8 +287,9 @@ impl State {
         kind: HdfsAcquisitionKind,
         class: Option<HdfsFailureClass>,
         now: Instant,
+        unknown: bool,
     ) {
-        self.release_flight(ordinal);
+        self.finish_flight(ordinal, unknown);
         // Cancellation/lock/revocation never resets a pause or erases a newer
         // result. In-flight work admitted before a successful Check cannot undo it.
         if now < self.last_now {
@@ -404,39 +446,18 @@ impl ConnectionAuthority {
             Ok(state.query(kind, now))
         })
     }
-    /// Burn one acquisition immediately before starting KDC work. All Host
-    /// callers share this singleton; dropping a debit never refunds attempts.
-    #[allow(
-        dead_code,
-        reason = "reserved crate-only admission seam for HD-5; no application entry is connected"
-    )]
-    pub(crate) fn debit_hdfs_kdc_budget(
-        &self,
-        id: &str,
-        revision: &str,
-        kind: HdfsAcquisitionKind,
-    ) -> Result<HdfsKdcDebit> {
-        if kind == HdfsAcquisitionKind::ConnectionCheck {
-            return Err(HdfsAccessFailure::Authority);
-        }
-        with_current(self, id, revision, |state, key, now| {
-            Ok(HdfsKdcDebit {
-                key,
-                ordinal: state.debit(kind, now)?,
-                kind,
-                finished: false,
-            })
-        })
-    }
 }
+// No crate-wide debit API: HD-5 schedules from hdfs_kdc_budget snapshots. Only
+// this private module and its hdfs_access parent can admit/record real work.
 #[must_use = "record the bounded outcome; a dropped acquisition debit is never refunded"]
-pub struct HdfsKdcDebit {
+pub(super) struct HdfsKdcDebit<'a> {
     key: BindingKey,
     ordinal: u64,
     kind: HdfsAcquisitionKind,
     finished: bool,
+    dispatch: &'a DispatchState,
 }
-impl HdfsKdcDebit {
+impl HdfsKdcDebit<'_> {
     /// Native-only outcome, never a credential cache or renderer authority.
     pub(super) fn record(mut self, class: Option<HdfsFailureClass>) -> Result<()> {
         let mut guard = table()?;
@@ -447,15 +468,19 @@ impl HdfsKdcDebit {
                 .flatten()
                 .find(|entry| entry.key == self.key)
         }) {
-            entry
-                .state
-                .settle(self.ordinal, self.kind, class, Instant::now());
+            entry.state.settle(
+                self.ordinal,
+                self.kind,
+                class,
+                Instant::now(),
+                self.dispatch.uncertain(),
+            );
         }
         self.finished = true;
         Ok(())
     }
 }
-impl Drop for HdfsKdcDebit {
+impl Drop for HdfsKdcDebit<'_> {
     fn drop(&mut self) {
         if self.finished {
             return;
@@ -469,11 +494,18 @@ impl Drop for HdfsKdcDebit {
                     .find(|entry| entry.key == self.key)
             })
         {
-            entry.state.release_flight(self.ordinal);
+            entry
+                .state
+                .finish_flight(self.ordinal, self.dispatch.uncertain());
         }
     }
 }
-pub(super) fn debit(binding: &str, kind: HdfsAcquisitionKind) -> Result<HdfsKdcDebit> {
+pub(super) fn debit<'a>(
+    binding: &str,
+    kind: HdfsAcquisitionKind,
+    deadline: Instant,
+    dispatch: &'a DispatchState,
+) -> Result<HdfsKdcDebit<'a>> {
     let key = BindingKey::new(binding)?;
     let mut guard = table()?;
     let state = guard
@@ -488,9 +520,10 @@ pub(super) fn debit(binding: &str, kind: HdfsAcquisitionKind) -> Result<HdfsKdcD
         .ok_or(HdfsAccessFailure::Authority)?;
     Ok(HdfsKdcDebit {
         key,
-        ordinal: state.state.debit(kind, Instant::now())?,
+        ordinal: state.state.debit(kind, Instant::now(), deadline)?,
         kind,
         finished: false,
+        dispatch,
     })
 }
 

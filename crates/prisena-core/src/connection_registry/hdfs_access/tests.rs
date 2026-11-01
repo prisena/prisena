@@ -336,6 +336,11 @@ fn refuses_invalid_host_acquisition_authority_and_drains_every_stage() {
                     io: &'a peer::Peer,
                     cancel: &'a HdfsCancelHandle,
                 }
+                impl dispatch::TrackedIo for CancelAfterReply<'_> {
+                    fn dispatch(&self) -> &dispatch::DispatchState {
+                        dispatch::TrackedIo::dispatch(self.io)
+                    }
+                }
                 impl HostIo for CancelAfterReply<'_> {
                     type Reply = Vec<u8>;
                     fn checkpoint(&self) -> HostResult<CheckedTime> {

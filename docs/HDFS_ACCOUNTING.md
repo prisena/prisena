@@ -161,9 +161,13 @@ the executing rustc: `cargo +...` or `RUSTUP_TOOLCHAIN` overrides still require
 cohort verification. The lock is checked by a runtime unit test, not embedded or
 scanned during const evaluation. Tests cover success, refusal, cancellation,
 panic, queues and capacity; confirmed owners and payments return to baseline.
-The process task debit and fixed native Binding-budget table stay paid until
-process exit. Tokio scheduler queues, timers, I/O-driver registration and
-allocator overhead are not paid item by item: the unchanged 256 MiB aggregate
+The dedicated current-thread `HdfsHostRuntime` needs a thread continuously
+running `block_on`; HD-3 owns that application wiring. The driving thread and
+runtime I/O-driver, timer and blocking-pool backing are part of the D-H2 residual,
+not individually paid thread/native-memory guarantees. The Rust runtime owner
+itself is prepaid by its Layout. The process task debit and fixed native
+Binding-budget table stay paid until process exit. Tokio scheduler queues,
+timers, I/O-driver registration and allocator overhead are not paid item by item: the unchanged 256 MiB aggregate
 is an accounting bound, not an RSS or complete native-memory bound.
 
 The provider's fixed AS-processing diagnostic includes wrong-key decryption
@@ -173,8 +177,20 @@ KRB-ERROR codes 24/6/18/23 also pause when unrelated metadata is noncanonical;
 foreign realm/client/service replies do not. **D8: 已按 owner 授权委托采纳
 （2026-10-31），WP-P 测量可修正。** Until a Binding has a recorded success within
 the rolling window, it has at most one in-flight acquisition. Another attempt
-is RateLimited with a retry time; cancellation releases that in-flight hold
-without refunding its window debit. AuthPaused and window counters are
+is RateLimited with the in-flight operation's original deadline as retry time,
+rather than a new 60-second delay. Cancellation before preauthentication is
+sent releases the hold without refunding the window debit. After the complete
+PA-ENC-TIMESTAMP request is sent, cancellation/Drop with an unknown KDC outcome
+keeps the hold until that same original deadline (at most 15 s for the current
+Host Check), or a definitive KDC result. A verified AS/acquisition result or a matched terminal KDC refusal releases it
+immediately. Thus this cancellation/retry path still permits at
+most one possible KDC failure count per 15-second Check period; it does not
+eliminate KDC-side failure counting. An expired uncertainty hold is separate
+from lost active work: a forgotten debit with neither record nor Drop can keep
+that Binding refused for the rest of the process. A lost driver already
+requires restart under its once-per-process admission rule. Only the private
+`hdfs_access` acquisition path can debit and record; HD-5 receives the
+query-only `hdfs_kdc_budget` snapshot. AuthPaused and window counters are
 process-local and clear on restart. This is accepted because D3 restoration or
 import leaves Roots unactivated and never acquires automatically; a restart
 can enable another explicit user attempt, so repeated manual attempts across
@@ -187,7 +203,14 @@ its lease. No panic failure is published as successful cleanup. Only capacity
 overflow uses the original permanent-retention fallback; if overflow occurs,
 **credential cleanup is delayed until process exit**. Losing the supervisor
 before stop/join also retains its unresolved bounded owners under the existing
-lost-driver policy. Host qualification grants no Reader partition, DNS,
+lost-driver policy. Plain `HdfsProcessDriver::shutdown()` waits for all
+quarantined producers to retire and can therefore wait forever if a native
+vault producer never returns. HD-3 must not await it without a bound on
+application exit. `shutdown_until(deadline)` bounds only the caller's wait: on
+timeout it returns Deadline, retains the original join/quarantine ownership and
+makes no successful join/retirement claim. HD-3 must then retain supervision or
+drop the driver through the documented lost-driver/process-exit retention path.
+Host qualification grants no Reader partition, DNS,
 application entry or native acceptance; the earlier
 [source record](research/hdfs-host-owned-acquisition-verification-20261029.md)
 remains historical.

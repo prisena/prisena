@@ -147,7 +147,15 @@ fn refuses_to_retry_identity_matched_auth_failures_with_noncanonical_metadata() 
 #[test]
 fn refuses_to_erase_a_pending_kdc_timeout_when_the_outer_deadline_wins() {
     use super::super::tests::poll;
-    struct PendingIo;
+    #[derive(Default)]
+    struct PendingIo {
+        dispatch: dispatch::DispatchState,
+    }
+    impl TrackedIo for PendingIo {
+        fn dispatch(&self) -> &dispatch::DispatchState {
+            &self.dispatch
+        }
+    }
     impl HostIo for PendingIo {
         type Reply = Vec<u8>;
         fn checkpoint(&self) -> HostResult<CheckedTime> {
@@ -157,7 +165,8 @@ fn refuses_to_erase_a_pending_kdc_timeout_when_the_outer_deadline_wins() {
             std::future::pending().await
         }
     }
-    let io = ObservedIo::new(&PendingIo, "alice@PRISENA.TEST");
+    let original = PendingIo::default();
+    let io = ObservedIo::new(&original, "alice@PRISENA.TEST");
     let mut exchange = Box::pin(io.exchange(
         &[1],
         ExchangeAllowance {

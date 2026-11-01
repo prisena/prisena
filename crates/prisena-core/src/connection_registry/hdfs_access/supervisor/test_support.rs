@@ -1,6 +1,6 @@
 //! T-N3 exercises the real process task and its sole JoinHandle. Native network
 //! legs are replaced only by in-process peers over fictitious keys.
-use super::super::tests::{Backend, Fixture, TestNameNode, assert_retired, peer, poll};
+use super::super::tests::{Backend, Fixture, Gate, TestNameNode, assert_retired, peer, poll};
 use super::*;
 use process::{DriverJoinOutcome, DriverTaskQualification, HdfsProcessDriver};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -187,14 +187,40 @@ pub(in crate::connection_registry::hdfs_access) async fn exercise(
         HdfsAccessFailure::TaskFailed
     );
     assert_retired(&account);
+    // N4: bounded shutdown must return while quarantine still owns a blocked
+    // native producer. A later wait must join the same original task/driver.
+    let exit_gate = Arc::new(Gate::default());
+    let producer = Arc::new(std::sync::Mutex::new(None));
+    fixture.authority.native_credential_store = Some(delayed_vault_panic_store(
+        Arc::clone(&exit_gate),
+        Arc::clone(&producer),
+    ));
+    let operation = fixture.operation("bob");
+    let delayed_account = operation.account();
+    let binding = operation.identity.credential_binding_id.clone();
+    assert_eq!(
+        submitter.check(Arc::clone(&owner), operation).await.err(),
+        Some(HdfsAccessFailure::Authority)
+    );
+    assert!(fixture.authority.binding_has_active_lease(&binding));
+    assert_eq!(
+        driver.shutdown_until(std::time::Instant::now()).await.err(),
+        Some(HdfsAccessFailure::Deadline)
+    );
+    assert!(fixture.authority.binding_has_active_lease(&binding));
     let mut shutdown = Box::pin(driver.shutdown());
     assert!(poll(shutdown.as_mut()).is_pending());
     drop(shutdown); // sole-join waiter cancellation must not lose the handle
+    exit_gate.release();
+    let join = producer.lock().unwrap().take().unwrap();
+    join.await.unwrap();
     let (first, second) = tokio::join!(driver.shutdown(), driver.shutdown());
     let first = first.unwrap();
     assert_eq!(first, second.unwrap());
     assert!(first.actual_join_completed && first.process_task_debit_retained);
     assert_eq!(first.outcome, DriverJoinOutcome::Completed(Ok(())));
+    assert!(!fixture.authority.binding_has_active_lease(&binding));
+    assert_retired(&delayed_account);
     drop(submitter);
     drop(driver);
     assert!(!ledger::HdfsAggregate::global().snapshot().accounting_fault);
@@ -249,6 +275,33 @@ fn hdfs_process_aggregate_baseline() {
         .unwrap();
 }
 
+fn delayed_vault_panic_store(
+    gate: Arc<Gate>,
+    producer: Arc<std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
+) -> crate::connection_registry::NativeCredentialStore {
+    use crate::connection_registry::{NativeCredentialStore, NativeCredentialStoreError};
+    NativeCredentialStore::new(
+        |_, _| async { Ok(()) },
+        |_| async { Err(NativeCredentialStoreError::Unavailable) },
+        |_| async { Ok(()) },
+    )
+    .with_hdfs_read(move |hold| {
+        let gate = Arc::clone(&gate);
+        let producer = Arc::clone(&producer);
+        async move {
+            *producer.lock().unwrap() = Some(tokio::spawn(async move {
+                gate.wait().await;
+                drop(hold);
+            }));
+            fn fail_outer() -> Result<super::super::HdfsVaultReadResult, NativeCredentialStoreError>
+            {
+                panic!("fictitious outer vault failure");
+            }
+            fail_outer()
+        }
+    })
+}
+
 /// F6/F7: an outer vault future panics after moving its hold into a blocked
 /// producer. The failure is immediate; the original lease must retire later
 /// when that producer releases the hold, without any KDC call or retry.
@@ -264,32 +317,10 @@ async fn exercise_vault_panic_quarantine() {
     let mut fixture = Fixture::new();
     let gate = Arc::new(Gate::default());
     let producer = Arc::new(std::sync::Mutex::new(None));
-    let worker_gate = Arc::clone(&gate);
-    let worker_join = Arc::clone(&producer);
-    fixture.authority.native_credential_store = Some(
-        crate::connection_registry::NativeCredentialStore::new(
-            |_, _| async { Ok(()) },
-            |_| async { Err(crate::connection_registry::NativeCredentialStoreError::Unavailable) },
-            |_| async { Ok(()) },
-        )
-        .with_hdfs_read(move |hold| {
-            let gate = Arc::clone(&worker_gate);
-            let join = Arc::clone(&worker_join);
-            async move {
-                *join.lock().unwrap() = Some(tokio::spawn(async move {
-                    gate.wait().await;
-                    drop(hold);
-                }));
-                fn fail_outer() -> Result<
-                    super::super::HdfsVaultReadResult,
-                    crate::connection_registry::NativeCredentialStoreError,
-                > {
-                    panic!("fictitious outer vault failure");
-                }
-                fail_outer()
-            }
-        }),
-    );
+    fixture.authority.native_credential_store = Some(delayed_vault_panic_store(
+        Arc::clone(&gate),
+        Arc::clone(&producer),
+    ));
     let operation = fixture.operation("alice");
     let binding = operation.identity.credential_binding_id.clone();
     let account = operation.account();

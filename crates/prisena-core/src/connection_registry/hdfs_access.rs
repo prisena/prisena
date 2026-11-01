@@ -5,6 +5,7 @@ mod budget;
 mod classification;
 #[cfg(test)]
 mod codegen_tests;
+mod dispatch;
 mod kdc;
 mod namenode;
 mod pins;
@@ -13,7 +14,7 @@ pub mod supervisor;
 mod tests;
 mod vault;
 use crate::hdfs_account as ledger;
-pub use budget::{HdfsAcquisitionKind, HdfsKdcBudgetSnapshot, HdfsKdcDebit, HdfsKdcRefusal};
+pub use budget::{HdfsAcquisitionKind, HdfsKdcBudgetSnapshot, HdfsKdcRefusal};
 pub use classification::{HdfsFailureClass, HdfsKdcFailure};
 use vault::RetirementWatch;
 pub use vault::{HdfsVaultReadHold, HdfsVaultReadResult};
@@ -451,7 +452,7 @@ impl HdfsCheckOperation {
         result.answered_kdc_endpoint_ordinal = io.answered_endpoint_ordinal();
         Ok(result)
     }
-    async fn run_with<I: krb5::host::HostIo + Sync, N: namenode::NameNodeCheck>(
+    async fn run_with<I: dispatch::TrackedIo, N: namenode::NameNodeCheck>(
         &mut self,
         original_io: &I,
         namenode: &N,
@@ -535,7 +536,12 @@ impl HdfsCheckOperation {
             )
             .map_err(HdfsAccessFailure::Authentication)?;
         self.control.check()?;
-        let debit = budget::debit(&self.identity.credential_binding_id, self.kind)?;
+        let debit = budget::debit(
+            &self.identity.credential_binding_id,
+            self.kind,
+            self.control.deadline,
+            original_io.dispatch(),
+        )?;
         let acquired = tokio::select! {
             biased;
             _ = self.control.changed() => Err(AuthFailure::Provider(krb5::host::HostFailure::Canceled)),
@@ -543,6 +549,7 @@ impl HdfsCheckOperation {
         };
         let services = match acquired {
             Ok(services) => {
+                original_io.dispatch().result_known();
                 self.control.check()?;
                 debit.record(None)?;
                 services

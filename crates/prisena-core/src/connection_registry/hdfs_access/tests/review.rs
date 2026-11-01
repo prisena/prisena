@@ -12,6 +12,11 @@ async fn refuses_parallel_unproven_binding_acquisitions_before_one_authenticatio
         io: peer::Peer,
         total: &'a AtomicUsize,
     }
+    impl dispatch::TrackedIo for CountedPeer<'_> {
+        fn dispatch(&self) -> &dispatch::DispatchState {
+            dispatch::TrackedIo::dispatch(&self.io)
+        }
+    }
     impl HostIo for CountedPeer<'_> {
         type Reply = Vec<u8>;
         fn checkpoint(&self) -> HostResult<CheckedTime> {
@@ -35,6 +40,7 @@ async fn refuses_parallel_unproven_binding_acquisitions_before_one_authenticatio
             CountedPeer { io, total: &total }
         })
         .collect();
+    let deadline = operations[0].control.deadline;
     let nn = TestNameNode::default();
     let accounts: Vec<_> = operations.iter().map(HdfsCheckOperation::account).collect();
     let mut runs: Vec<_> = operations
@@ -64,7 +70,7 @@ async fn refuses_parallel_unproven_binding_acquisitions_before_one_authenticatio
         )
         .unwrap();
     assert_eq!(snapshot.refusal, Some(HdfsKdcRefusal::RateLimited));
-    assert!(snapshot.retry_at.is_some());
+    assert_eq!(snapshot.retry_at, Some(deadline));
     for peer in &peers {
         peer.io.gate.release();
     }
@@ -212,6 +218,17 @@ async fn refuses_failed_or_canceled_second_as_round_without_an_extra_acquisition
             .unwrap();
         assert_eq!(snapshot.used, 1);
         assert_eq!(snapshot.auth_paused, !canceled);
+        if canceled {
+            assert_eq!(snapshot.refusal, Some(HdfsKdcRefusal::RateLimited));
+            assert_eq!(snapshot.retry_at, Some(operation.control.deadline));
+            // A new gesture cannot dispatch another unknown preauth attempt.
+            assert!(matches!(
+                fixture
+                    .authority
+                    .begin_hdfs_check("alice", "revision.alice"),
+                Err(HdfsAccessFailure::KdcBudget(HdfsKdcRefusal::RateLimited))
+            ));
+        }
         assert_eq!(nn.calls.load(Ordering::SeqCst), 0);
         operation.drain().await;
         drop(operation);
@@ -220,41 +237,33 @@ async fn refuses_failed_or_canceled_second_as_round_without_an_extra_acquisition
     }
 }
 
+/// HD-5's public seam returns snapshots only; querying it never creates a
+/// debit. The private budget module alone constructs the parent's work token.
 #[tokio::test]
-async fn refuses_caller_reported_connection_check_kind_before_debiting() {
+async fn hdfs_scheduler_queries_cannot_debit_or_record_an_acquisition() {
     let _serial = TEST_LOCK.lock().await;
     let mut fixture = Fixture::new();
-    assert_eq!(
-        fixture
-            .authority
-            .debit_hdfs_kdc_budget(
-                "alice",
-                "revision.alice",
-                HdfsAcquisitionKind::ConnectionCheck
-            )
-            .err(),
-        Some(HdfsAccessFailure::Authority)
-    );
-    assert_eq!(
-        fixture
+    for _ in 0..12 {
+        let snapshot = fixture
             .authority
             .hdfs_kdc_budget(
                 "alice",
                 "revision.alice",
-                HdfsAcquisitionKind::ConnectionCheck
+                HdfsAcquisitionKind::ForegroundDirect,
             )
-            .unwrap()
-            .used,
-        0
+            .unwrap();
+        assert_eq!(snapshot.used, 0);
+        assert_eq!(snapshot.refusal, None);
+    }
+    let mut operation = fixture.operation("alice");
+    let account = operation.account();
+    let io = peer::Peer::new("alice");
+    assert!(
+        operation
+            .run_with(&io, &TestNameNode::default())
+            .await
+            .is_ok()
     );
-    let debit = fixture
-        .authority
-        .debit_hdfs_kdc_budget(
-            "alice",
-            "revision.alice",
-            HdfsAcquisitionKind::ForegroundDirect,
-        )
-        .unwrap();
     assert_eq!(
         fixture
             .authority
@@ -264,10 +273,32 @@ async fn refuses_caller_reported_connection_check_kind_before_debiting() {
                 HdfsAcquisitionKind::ForegroundDirect
             )
             .unwrap()
-            .refusal,
-        Some(HdfsKdcRefusal::RateLimited)
+            .used,
+        1
     );
-    drop(debit); // cancellation retires only the in-flight hold, not the attempt
+    operation.drain().await;
+    drop(operation);
+    assert_retired(&account);
+}
+
+/// Before any preauthentication byte is dispatched, cancellation need not hold
+/// the Binding until its deadline and must still preserve the burned attempt.
+#[tokio::test]
+async fn releases_a_canceled_acquisition_before_preauth_dispatch_without_refunding() {
+    let _serial = TEST_LOCK.lock().await;
+    let mut fixture = Fixture::new();
+    let mut operation = fixture.operation("alice");
+    let account = operation.account();
+    let cancel = operation.cancel_handle();
+    let mut io = peer::Peer::new("alice");
+    io.preauth = true;
+    io.hold_before_send_at = 2;
+    let nn = TestNameNode::default();
+    let mut run = Box::pin(operation.run_with(&io, &nn));
+    assert!(poll(run.as_mut()).is_pending());
+    assert_eq!(io.timestamp_requests.load(Ordering::SeqCst), 0);
+    cancel.cancel();
+    assert_eq!(run.await.err(), Some(HdfsAccessFailure::Canceled));
     let snapshot = fixture
         .authority
         .hdfs_kdc_budget(
@@ -278,7 +309,39 @@ async fn refuses_caller_reported_connection_check_kind_before_debiting() {
         .unwrap();
     assert_eq!(snapshot.used, 1);
     assert_eq!(snapshot.refusal, None);
-    // Only the native Check constructor may issue ConnectionCheck work.
-    let operation = fixture.operation("alice");
+    operation.drain().await;
     drop(operation);
+    drop(cancel);
+    assert_retired(&account);
+}
+
+/// Dropping the borrowed producer future after dispatch must preserve the same
+/// uncertainty hold as its explicit cancellation path.
+#[tokio::test]
+async fn refuses_retry_after_dropping_a_dispatched_preauth_producer() {
+    let _serial = TEST_LOCK.lock().await;
+    let mut fixture = Fixture::new();
+    let mut operation = fixture.operation("alice");
+    let account = operation.account();
+    let deadline = operation.control.deadline;
+    let mut io = peer::Peer::new("alice");
+    io.preauth = true;
+    io.hold_at = 2;
+    let nn = TestNameNode::default();
+    let mut run = Box::pin(operation.run_with(&io, &nn));
+    assert!(poll(run.as_mut()).is_pending());
+    drop(run);
+    let snapshot = fixture
+        .authority
+        .hdfs_kdc_budget(
+            "alice",
+            "revision.alice",
+            HdfsAcquisitionKind::ConnectionCheck,
+        )
+        .unwrap();
+    assert_eq!(snapshot.refusal, Some(HdfsKdcRefusal::RateLimited));
+    assert_eq!(snapshot.retry_at, Some(deadline));
+    operation.drain().await;
+    drop(operation);
+    assert_retired(&account);
 }

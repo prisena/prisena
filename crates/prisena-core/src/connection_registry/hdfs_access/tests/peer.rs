@@ -236,6 +236,8 @@ pub(in crate::connection_registry::hdfs_access) struct Peer {
     client: String,
     pub calls: AtomicUsize,
     pub hold_at: usize,
+    pub hold_before_send_at: usize,
+    dispatch: dispatch::DispatchState,
     pub preauth: bool,
     pub timestamp_requests: AtomicUsize,
     pub gate: Gate,
@@ -248,12 +250,19 @@ impl Peer {
             client: client.into(),
             calls: AtomicUsize::new(0),
             hold_at: 0,
+            hold_before_send_at: 0,
+            dispatch: dispatch::DispatchState::default(),
             preauth: false,
             timestamp_requests: AtomicUsize::new(0),
             gate: Gate::default(),
             case: Case::Normal,
             case_at: 1,
         }
+    }
+}
+impl dispatch::TrackedIo for Peer {
+    fn dispatch(&self) -> &dispatch::DispatchState {
+        &self.dispatch
     }
 }
 impl HostIo for Peer {
@@ -268,6 +277,9 @@ impl HostIo for Peer {
     ) -> HostResult<Self::Reply> {
         let ordinal = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
         assert_eq!(ordinal, allowance.ordinal);
+        if self.hold_before_send_at == ordinal {
+            self.gate.wait().await;
+        }
         let tgs = request[0] == 0x6c;
         let outer = content(content(request, if tgs { 0x6c } else { 0x6a }), 0x30);
         let body = content(member(outer, 4), 0x30);
@@ -305,6 +317,9 @@ impl HostIo for Peer {
             }
             assert!(timestamp, "second AS request must carry PA-ENC-TIMESTAMP");
             self.timestamp_requests.fetch_add(1, Ordering::SeqCst);
+        }
+        if classification::has_preauth_timestamp(request) {
+            self.dispatch.preauth_sent();
         }
         let nonce = content(member(body, 7), 2)
             .iter()
