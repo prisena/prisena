@@ -178,6 +178,321 @@ async fn review_bad_recognition_locator_is_progress_without_a_worker() {
 }
 
 #[tokio::test]
+async fn ps_c_batch_bad_locator_is_progress_without_another_worker() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    driver.reject_second_locator.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(s) = &mut policy.scheduler {
+        s.background_recognition.requests_per_interval = 3;
+    }
+    let mut browser =
+        StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let mut sequence = 2;
+    while let Some(event) = browser.next_event(&owner(1), &view).unwrap() {
+        if matches!(
+            event.body,
+            BrowserEventBody::Snapshot {
+                snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::End { .. }
+            } | BrowserEventBody::Patch { .. }
+        ) {
+            browser.command(
+                &owner(1),
+                Command::Ack(BrowserAckRequest {
+                    request_sequence: sequence,
+                    view: view.clone(),
+                    sequence: event.sequence,
+                }),
+            );
+            sequence += 1;
+        }
+    }
+    let first = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    let completed = vec![first.entry.display.clone()];
+    let tasks = browser.scheduler.usage().tasks;
+    let excluded = browser
+        .next_recognition_in_batch(&owner(1), &first, &completed)
+        .unwrap();
+    assert!(excluded.progressed && excluded.work.is_none());
+    assert!(
+        browser.next_event(&owner(1), &view).unwrap().is_none(),
+        "the exclusion waits for the batch's one publication"
+    );
+    let later = browser
+        .next_recognition_in_batch(&owner(1), &first, &completed)
+        .unwrap()
+        .work
+        .unwrap();
+    assert_eq!(later.entry.native.key.name.bytes(), b"name-2");
+    assert_eq!(
+        browser.scheduler.usage().tasks,
+        tasks,
+        "no second worker reservation"
+    );
+    let account = Account::observation(&first.entry.directory, first.entry.binding.as_ref());
+    assert_eq!(
+        browser.scheduler.rate_ready_at(
+            &account,
+            BrowserInterest::BackgroundRecognition,
+            driver.clock.now()
+        ),
+        Tick(100),
+        "two reads and one exclusion each cost one token"
+    );
+    browser
+        .commit_recognition_batch(
+            &owner(1),
+            vec![
+                (first, BrowserRecognition::NotTarget),
+                (later, BrowserRecognition::NotTarget),
+            ],
+            true,
+        )
+        .unwrap();
+    let mut patches = 0;
+    while let Some(event) = browser.next_event(&owner(1), &view).unwrap() {
+        if let BrowserEventBody::Patch { patch } = event.body {
+            patches += 1;
+            assert_eq!(patch.upserts.len(), 3);
+            assert!(
+                patch.upserts.iter().any(|entry| matches!(
+                    entry.recognition,
+                    BrowserRecognition::Unavailable { .. }
+                ))
+            );
+        }
+    }
+    assert_eq!(patches, 1);
+}
+
+#[tokio::test]
+async fn ps_c_batch_last_token_runs_then_recovers_exactly_at_rate_end() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(s) = &mut policy.scheduler {
+        s.background_recognition.requests_per_interval = 2;
+    }
+    let mut browser =
+        StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let first = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    let mut completed = vec![first.entry.display.clone()];
+    let second = browser
+        .next_recognition_in_batch(&owner(1), &first, &completed)
+        .unwrap()
+        .work
+        .expect("the last token must produce a paid candidate");
+    completed.push(second.entry.display.clone());
+    let limited = browser
+        .next_recognition_in_batch(&owner(1), &first, &completed)
+        .unwrap();
+    assert!(!limited.progressed && limited.work.is_none());
+    assert_eq!(
+        browser.recognition_deadline(&owner(1), &view),
+        Some(Tick(100))
+    );
+    driver.clock.set(99);
+    let limited = browser
+        .next_recognition_in_batch(&owner(1), &first, &completed)
+        .unwrap();
+    assert!(!limited.progressed && limited.work.is_none());
+    driver.clock.set(100);
+    let third = browser
+        .next_recognition_in_batch(&owner(1), &first, &completed)
+        .unwrap()
+        .work
+        .expect("batch admission resumes at rate_end without another scheduler admission");
+    browser
+        .commit_recognition_batch(
+            &owner(1),
+            vec![
+                (first, BrowserRecognition::NotTarget),
+                (second, BrowserRecognition::NotTarget),
+                (third, BrowserRecognition::NotTarget),
+            ],
+            false,
+        )
+        .unwrap();
+    assert_eq!(browser.recognition_deadline(&owner(1), &view), None);
+}
+
+#[tokio::test]
+async fn ps_c_witness_capacity_does_not_spend_the_last_recognition_token() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(s) = &mut policy.scheduler {
+        s.background_recognition.requests_per_interval = 1;
+    }
+    let resolved = Policy::resolve(&policy).unwrap();
+    let mut browser =
+        StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    // Establish the lease's result quote, then start a fresh rate interval.
+    let initial = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    let account = Account::observation(&initial.entry.directory, initial.entry.binding.as_ref());
+    drop(initial);
+    driver.clock.set(100);
+    let (mut low, mut high) = (0, resolved.scheduler.per_root.bytes);
+    while low < high {
+        let next = low + (high - low).div_ceil(2);
+        if browser
+            .scheduler
+            .reserve(
+                account.clone(),
+                LiveResources {
+                    bytes: next,
+                    ..Default::default()
+                },
+            )
+            .is_ok()
+        {
+            low = next;
+        } else {
+            high = next - 1;
+        }
+    }
+    let operation_bytes = resolved.probes.per_operation.bytes as u64;
+    assert!(low > operation_bytes);
+    let held = browser
+        .scheduler
+        .reserve(
+            account.clone(),
+            LiveResources {
+                bytes: low - operation_bytes,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(
+        browser.recognition_step(&owner(1), &view).is_err(),
+        "the operation fits but its witness does not"
+    );
+    assert_eq!(
+        browser.scheduler.rate_ready_at(
+            &account,
+            BrowserInterest::BackgroundRecognition,
+            driver.clock.now()
+        ),
+        driver.clock.now(),
+        "resource refusal must not consume the last token"
+    );
+    assert!(
+        browser
+            .view(&owner(1), &view)
+            .unwrap()
+            .0
+            .rows
+            .iter()
+            .all(|row| row.wire.recognition == BrowserRecognition::Unknown)
+    );
+    drop(held);
+    assert!(
+        browser
+            .recognition_step(&owner(1), &view)
+            .unwrap()
+            .work
+            .is_some()
+    );
+    assert_eq!(
+        browser.recognition_deadline(&owner(1), &view),
+        Some(Tick(200))
+    );
+}
+
+#[tokio::test]
+async fn ps_c_last_shared_work_alias_wakes_a_queued_peer() {
+    let driver = fake(false);
+    driver.directories.store(true, Ordering::SeqCst);
+    let mut browser = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let first = browser.next_recognition(&owner(1), &view).unwrap().unwrap();
+    let completed = vec![first.entry.display.clone()];
+    let second = browser
+        .next_recognition_in_batch(&owner(1), &first, &completed)
+        .unwrap()
+        .work
+        .unwrap();
+    let held = browser
+        .scheduler
+        .reserve(
+            Account::observation(&directory(), None),
+            LiveResources {
+                permits: browser.scheduler.policy().scheduler.process.permits - 1,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut peer = directory();
+    peer.owner = owner(2);
+    peer.root = BrowserRootId("peer-root".into());
+    let wake = Arc::new(tokio::sync::Notify::new());
+    browser.scheduler.register_wake(peer.owner.window, &wake);
+    let queued = OperationId(9999);
+    browser
+        .scheduler
+        .enqueue(
+            queued,
+            Account::observation(&peer, None),
+            BrowserInterest::VisibleDirectory,
+            LiveResources {
+                permits: 1,
+                ..Default::default()
+            },
+            driver.clock.now(),
+        )
+        .unwrap();
+    assert!(
+        browser
+            .scheduler
+            .next_for(driver.clock.now(), |id| id == queued)
+            .unwrap()
+            .is_none()
+    );
+    let available = wake.notified();
+    tokio::pin!(available);
+    available.as_mut().enable();
+    drop(first);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1), available.as_mut())
+            .await
+            .is_err(),
+        "one shared alias still retains the operation permit"
+    );
+    drop(second);
+    tokio::time::timeout(Duration::from_millis(50), available)
+        .await
+        .expect("last-Drop must wake PS-A's queued peer after resources are available");
+    assert!(
+        browser
+            .scheduler
+            .next_for(driver.clock.now(), |id| id == queued)
+            .unwrap()
+            .is_some()
+    );
+    drop(held);
+}
+
+#[tokio::test]
 async fn review_shared_resource_release_wakes_only_queued_windows() {
     let driver = fake(false);
     let policy = Policy::resolve(&fixture_policy()).unwrap();

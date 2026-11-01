@@ -7,6 +7,8 @@ use crate::workspace_root::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+mod ps_c;
+
 struct NoFormats;
 impl WorkspaceFormatRecognizer for NoFormats {
     fn bind_local_root(
@@ -1038,6 +1040,46 @@ async fn cr2_recognition_commits_paid_evidence_and_invalidates_rules_and_owner()
     drop(work);
     browser.replace_document();
     assert!(browser.prepare_open(&document, &selection).is_err());
+}
+
+/// PS-C/C3: one application turn must settle sibling candidates together.
+#[tokio::test]
+async fn ps_c_recognition_settles_siblings_in_one_turn() {
+    struct Names;
+    impl BoundWorkspaceFormatRecognizer for Names {
+        fn recognize(&self, _: &std::path::Path) -> WorkspaceFormatRecognition {
+            WorkspaceFormatRecognition::NotTarget
+        }
+        fn recognize_held(
+            &self,
+            candidate: &prisena_format_plugin_host::root_handle::HeldCandidate,
+        ) -> WorkspaceFormatRecognition {
+            candidate.open().unwrap();
+            WorkspaceFormatRecognition::NotTarget
+        }
+    }
+    let directory = fixture();
+    for name in ["a", "b", "c", "d"] {
+        std::fs::write(directory.path().join(name), b"data").unwrap();
+    }
+    let browser = service();
+    let document = local(&browser, directory.path()).await;
+    let window = first_window_rows(&browser, &document, 4, 4).await.unwrap();
+    browser.state.lock().unwrap().recognizer =
+        Some(recognition::Recognizer::Local(Arc::new(Names)));
+    browser.recognize_next().await;
+    let state = browser.state.lock().unwrap();
+    let engine = state.engine.as_ref().unwrap();
+    let settled = with_engine!(engine, core, {
+        core.view(&document.0, &window.view)
+            .unwrap()
+            .0
+            .rows
+            .iter()
+            .filter(|row| row.wire.recognition == BrowserRecognition::NotTarget)
+            .count()
+    });
+    assert_eq!(settled, 4, "C3: a blocking turn must recognize siblings");
 }
 
 #[derive(Clone)]

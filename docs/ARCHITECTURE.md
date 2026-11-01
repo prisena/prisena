@@ -1619,13 +1619,34 @@ source gates. No HDFS credential or RPC policy is changed here.
   native row and observation evidence, capability epoch and declaration-rule
   SHA-256 rule version. Owner/view release, changed rows/bindings/epochs or rules reject
   late results. Observation space is prepaid before background work allocates
-  bounded results. BackgroundRecognition debits admit_rate before enqueueing, uses queue/permit
-  fairness and resumes admission after its rate interval. A rejected entry witness
+  bounded results. BackgroundRecognition uses queue/permit fairness, reserves
+  resources before `admit_rate`, and resumes admission at the shared `rate_end`.
+  A rejected entry witness
   becomes Unavailable until fresh rules/evidence, allowing later rows to proceed;
   it reads only current-window or pinned candidates under an explicit interest,
   never the entire resident cache, and never enumerates/acquires credentials,
   and HDFS recognition remains disabled. Results use ordinary core snapshots
   or patches; row updates/capability/rule changes reset them to Unknown.
+  PS-C (WP-P card C3) processes siblings from one view/observed parent and
+  structural kind in one blocking task, sharing the original task/permit
+  reservation. Initial and subsequent candidates acquire their operation and
+  witness resources before the single `BackgroundRecognition` debit, including
+  the existing remote rate cap; resource refusal spends no token. The last
+  token reaches a candidate or a deterministic locator exclusion, with no
+  second queue admission after the debit. An unusable locator is Unavailable
+  and counts toward batch size/progress without another worker; its publication
+  joins the batch's one Patch. Completed, still-current witnesses are committed
+  with that publication. The pump receives true only when a candidate completed
+  or was deterministically excluded; a stale empty batch returns false. The
+  shared Scheduler supplies the exact `rate_end`, and the last reservation
+  alias releases its payment before waking queued pumps. A batch
+  admits at most **32 candidates**, and stops admitting another candidate after
+  **20 ms**, including parent preparation. Both are D8 values: **已按 owner
+  授权委托采纳（2026-10-31），WP-P 测量可修正**. The wall is checked between
+  candidates; a synchronous filesystem call already in flight can exceed it.
+  Cancellation of the awaiting task, view/document retirement or Root close
+  stops further work and refuses late publication. An unfinished blocking call
+  retains its actual task/descriptor payments until it exits.
 - Native Local selection retains one RootHandle shared with recognition and
   the Local factory. The Driver exports a bounded native DirectoryWitness
   containing the observed ancestor identities; Open checks this proof when
@@ -1641,6 +1662,21 @@ source gates. No HDFS credential or RPC policy is changed here.
   source descriptors are labels/bound extensions, never a replacement source
   lookup. Directory sandbox-extension issuance retains its existing identity
   checks and separate policy.
+  For an offline recognition batch, `RecognitionParent` temporarily retains the
+  no-follow descriptor chain from `/` through the selected Root to the observed
+  parent. Each candidate open checks every single-component named link with
+  `fstatat(AT_SYMLINK_NOFOLLOW)` on its held parent, before and after opening the
+  entry. Original entry identity, ordinary file/directory kind, size and mtime
+  checks remain; replacing an ancestor and moving the same leaf under it still
+  refuses the old witness. The parent is checked again before returning the
+  batch, and a changed parent makes completed results Unavailable. Repeated
+  file-candidate opens add no ancestry directory opens; link identity stat
+  calls remain proportional to ancestry depth, so network-volume latency still
+  needs WP-P measurement. Exact temporary FD/byte quotes are reserved on the
+  original observation account before constructing the chain, with no raised
+  aggregate FD limit. If that quote cannot fit, recognition keeps the original
+  per-candidate descriptor walk. This cache is dropped with the batch; Open and
+  accepted Sessions retain their existing Root-only ownership.
 - `prepare_open` resolves owner/view/entry; `accept_open` rechecks it after
   source preparation and immediately before installing the Opening. Final
   in-memory acceptance follows Workbench → Browser lock order, shared with
