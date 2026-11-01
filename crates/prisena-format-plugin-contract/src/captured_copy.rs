@@ -7,9 +7,9 @@
 //! [`CapturedCopyProvenance::to_wire`], and the Worker accepts it only through
 //! [`CapturedCopyProvenance::from_wire`]; both apply
 //! [`CapturedCopyProvenance::validate`], so neither side carries a value the
-//! other refuses. It names no credential, pin, user name, endpoint authority
-//! or local path: the endpoint and the server path are display text that
-//! nothing resolves, and the copy itself has no name.
+//! other refuses. It names no credential, pin, user name, local path or
+//! authority to connect: the endpoint and the server location are display
+//! text that nothing resolves, and the copy itself has no name.
 //!
 //! Every check it records is observational. None proves that the server file
 //! was unchanged during the transfer, that it still equals the copy, or that
@@ -24,7 +24,11 @@ use crate::grpc::wire;
 pub const MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES: usize = 512;
 /// The Browser's display ceiling for one raw server name of at most 4,096
 /// bytes, which the display of an absolute server path also keeps.
-pub const MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES: usize = 16_384;
+pub const MAX_CAPTURED_COPY_SERVER_PATH_DISPLAY_BYTES: usize = 16_384;
+/// A copy's location display: its endpoint display, then the absolute server
+/// path's display.
+pub const MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES: usize =
+    MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES + MAX_CAPTURED_COPY_SERVER_PATH_DISPLAY_BYTES;
 /// A copy is one regular file, whose length is an `off_t`.
 pub const MAX_CAPTURED_COPY_BYTES: u64 = i64::MAX as u64;
 /// 0001-01-01T00:00:00Z, the earliest RFC 3659 time-val.
@@ -143,7 +147,9 @@ pub struct CapturedCopyProvenance {
     /// `sftp://host:port` or `ftps://host:port`, the scheme matching the
     /// protocol, for display only.
     pub endpoint_display: String,
-    /// The absolute server path the copy was read from, for display only.
+    /// Where the copy was read from, for display only: `endpoint_display`
+    /// followed by the absolute server path (`sftp://host:22/data/a.parquet`).
+    /// A local path, the copy's own included, never has this form.
     pub path_display: String,
     /// The copy's exact length in bytes.
     pub size: u64,
@@ -168,58 +174,26 @@ impl CapturedCopyProvenance {
     /// time and authenticated-stream checks, plus the `unique` check when the
     /// server stated that fact, and may rest on the authenticated stream end.
     pub fn validate(&self) -> Result<(), CapturedCopyProvenanceError> {
-        use CapturedCopyCheck as Check;
         use CapturedCopyProvenanceError as Error;
         if !valid_endpoint_display(self.protocol, &self.endpoint_display) {
             return Err(Error::EndpointDisplay);
         }
-        if !valid_path_display(&self.path_display) {
+        if !valid_path_display(&self.endpoint_display, &self.path_display) {
             return Err(Error::PathDisplay);
         }
         if self.size > MAX_CAPTURED_COPY_BYTES {
             return Err(Error::Size);
         }
-        let modified = self.server_modified;
-        let sub_second = match modified.precision {
-            CapturedCopyTimePrecision::Seconds => modified.nanoseconds == 0,
-            CapturedCopyTimePrecision::Milliseconds => {
-                modified.nanoseconds.is_multiple_of(1_000_000)
-            }
-            CapturedCopyTimePrecision::Nanoseconds => true,
-        };
-        if !(MIN_CAPTURED_COPY_MODIFIED_UNIX_SECONDS..=MAX_CAPTURED_COPY_MODIFIED_UNIX_SECONDS)
-            .contains(&modified.unix_seconds)
-            || modified.nanoseconds >= 1_000_000_000
-            || !sub_second
-        {
-            return Err(Error::ServerModified);
-        }
+        validate_server_modified(self.protocol, &self.server_modified)?;
         if self.capture_started_unix_millis > MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS
             || self.capture_completed_unix_millis > MAX_CAPTURED_COPY_CAPTURE_UNIX_MILLIS
         {
             return Err(Error::CaptureTime);
         }
-        if self.checks.windows(2).any(|pair| pair[0] >= pair[1]) {
-            return Err(Error::Checks);
-        }
-        let (required, optional): (&[Check], &[Check]) = match self.protocol {
-            CapturedCopyProtocol::Sftp => (
-                &[
-                    Check::SizeAndModifiedTimeUnchanged,
-                    Check::OpenHandleAgreed,
-                    Check::EndOfFileAtSize,
-                ],
-                &[],
-            ),
-            CapturedCopyProtocol::Ftps => (
-                &[
-                    Check::SizeAndModifiedTimeUnchanged,
-                    Check::AuthenticatedStreamEnd,
-                ],
-                &[Check::UniqueFactUnchanged],
-            ),
-        };
-        if !required.iter().all(|check| self.checks.contains(check))
+        let required = required_checks(self.protocol);
+        let optional = optional_checks(self.protocol);
+        if self.checks.windows(2).any(|pair| pair[0] >= pair[1])
+            || !required.iter().all(|check| self.checks.contains(check))
             || !self
                 .checks
                 .iter()
@@ -227,20 +201,7 @@ impl CapturedCopyProvenance {
         {
             return Err(Error::Checks);
         }
-        match self.protocol {
-            CapturedCopyProtocol::Sftp => {
-                if modified.precision != CapturedCopyTimePrecision::Seconds
-                    || !(0..=i64::from(u32::MAX)).contains(&modified.unix_seconds)
-                {
-                    return Err(Error::ServerModified);
-                }
-                if self.length_basis != CapturedCopyLengthBasis::Exact {
-                    return Err(Error::LengthBasis);
-                }
-            }
-            CapturedCopyProtocol::Ftps => {}
-        }
-        Ok(())
+        validate_length_basis(self.protocol, self.length_basis)
     }
 
     /// The copy's content digest as lowercase hexadecimal.
@@ -399,17 +360,90 @@ impl fmt::Debug for CapturedCopyProvenance {
     }
 }
 
-/// The capture kernel's endpoint display rule (`endpoint_display_ok`): the
-/// protocol's scheme, then a non-empty authority with no user information,
-/// path, query, fragment, backslash, whitespace or control character, so it
-/// can name no account and no local file.
-fn valid_endpoint_display(protocol: CapturedCopyProtocol, value: &str) -> bool {
+/// The checks every copy over `protocol` passed (ADR-0242 item 4): SFTP the
+/// size and time, open-handle and end-of-file checks; FTPS the size and time
+/// and authenticated-stream checks.
+pub const fn required_checks(protocol: CapturedCopyProtocol) -> &'static [CapturedCopyCheck] {
+    match protocol {
+        CapturedCopyProtocol::Sftp => &[
+            CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+            CapturedCopyCheck::OpenHandleAgreed,
+            CapturedCopyCheck::EndOfFileAtSize,
+        ],
+        CapturedCopyProtocol::Ftps => &[
+            CapturedCopyCheck::SizeAndModifiedTimeUnchanged,
+            CapturedCopyCheck::AuthenticatedStreamEnd,
+        ],
+    }
+}
+
+/// The checks a copy over `protocol` may add: FTPS's `unique` comparison,
+/// when the server stated that fact.
+pub const fn optional_checks(protocol: CapturedCopyProtocol) -> &'static [CapturedCopyCheck] {
+    match protocol {
+        CapturedCopyProtocol::Sftp => &[],
+        CapturedCopyProtocol::Ftps => &[CapturedCopyCheck::UniqueFactUnchanged],
+    }
+}
+
+/// Whether a server modification time can be a copy's provenance over
+/// `protocol`: within 0001–9999, below one second, zero beyond its precision,
+/// and for SFTP v3 whole seconds within 32 bits. A capture checks this before
+/// any data byte, so a copy it admits can always state its provenance.
+pub fn validate_server_modified(
+    protocol: CapturedCopyProtocol,
+    modified: &CapturedCopyModifiedTime,
+) -> Result<(), CapturedCopyProvenanceError> {
+    let sub_second = match modified.precision {
+        CapturedCopyTimePrecision::Seconds => modified.nanoseconds == 0,
+        CapturedCopyTimePrecision::Milliseconds => modified.nanoseconds.is_multiple_of(1_000_000),
+        CapturedCopyTimePrecision::Nanoseconds => true,
+    };
+    let in_protocol = match protocol {
+        CapturedCopyProtocol::Sftp => {
+            modified.precision == CapturedCopyTimePrecision::Seconds
+                && (0..=i64::from(u32::MAX)).contains(&modified.unix_seconds)
+        }
+        CapturedCopyProtocol::Ftps => true,
+    };
+    if (MIN_CAPTURED_COPY_MODIFIED_UNIX_SECONDS..=MAX_CAPTURED_COPY_MODIFIED_UNIX_SECONDS)
+        .contains(&modified.unix_seconds)
+        && modified.nanoseconds < 1_000_000_000
+        && sub_second
+        && in_protocol
+    {
+        Ok(())
+    } else {
+        Err(CapturedCopyProvenanceError::ServerModified)
+    }
+}
+
+/// Whether a copy over `protocol` may rest on `basis`: SFTP states an exact
+/// size; only FTPS without SIZE rests on the authenticated stream end.
+pub fn validate_length_basis(
+    protocol: CapturedCopyProtocol,
+    basis: CapturedCopyLengthBasis,
+) -> Result<(), CapturedCopyProvenanceError> {
+    match (protocol, basis) {
+        (CapturedCopyProtocol::Sftp, CapturedCopyLengthBasis::StreamEnd) => {
+            Err(CapturedCopyProvenanceError::LengthBasis)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The one endpoint display rule of captured copies, which the capture
+/// kernel applies to its requests too: the protocol's scheme, then a
+/// non-empty host and port with no user information, path, query, fragment,
+/// backslash, whitespace or control character, within the bound. It can name
+/// no account and no local file.
+pub fn valid_endpoint_display(protocol: CapturedCopyProtocol, value: &str) -> bool {
     value.len() <= MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES
         && value
             .strip_prefix(protocol.scheme())
-            .is_some_and(|authority| {
-                !authority.is_empty()
-                    && !authority.chars().any(|character| {
+            .is_some_and(|host_and_port| {
+                !host_and_port.is_empty()
+                    && !host_and_port.chars().any(|character| {
                         character.is_control()
                             || character.is_whitespace()
                             || matches!(character, '@' | '/' | '?' | '#' | '\\')
@@ -417,11 +451,16 @@ fn valid_endpoint_display(protocol: CapturedCopyProtocol, value: &str) -> bool {
             })
 }
 
-/// An absolute server path's display: `/` first, no NUL, within the bound.
-fn valid_path_display(value: &str) -> bool {
-    value.starts_with('/')
-        && value.len() <= MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES
-        && !value.contains('\0')
+/// A location display: the endpoint display, then an absolute server path's
+/// display (`/` first, no NUL, within its bound). A local path cannot pass:
+/// it has no endpoint prefix.
+fn valid_path_display(endpoint_display: &str, value: &str) -> bool {
+    value.len() <= MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES
+        && value.strip_prefix(endpoint_display).is_some_and(|path| {
+            path.starts_with('/')
+                && path.len() <= MAX_CAPTURED_COPY_SERVER_PATH_DISPLAY_BYTES
+                && !path.contains('\0')
+        })
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -442,7 +481,7 @@ mod tests {
         CapturedCopyProvenance {
             protocol: CapturedCopyProtocol::Sftp,
             endpoint_display: "sftp://files.example.test:22".into(),
-            path_display: "/data/orders.parquet".into(),
+            path_display: "sftp://files.example.test:22/data/orders.parquet".into(),
             size: 4_096,
             content_sha256: [0xab; 32],
             server_modified: CapturedCopyModifiedTime {
@@ -465,7 +504,7 @@ mod tests {
         CapturedCopyProvenance {
             protocol: CapturedCopyProtocol::Ftps,
             endpoint_display: "ftps://[fd00::1]:990".into(),
-            path_display: "/pub/orders.parquet".into(),
+            path_display: "ftps://[fd00::1]:990/pub/orders.parquet".into(),
             server_modified: CapturedCopyModifiedTime {
                 unix_seconds: 1_793_000_000,
                 nanoseconds: 123_000_000,
@@ -519,7 +558,7 @@ mod tests {
     fn provenance_and_its_grant_never_reach_debug_output() {
         let mut provenance = sftp();
         provenance.endpoint_display = "sftp://endpoint-sentinel:22".into();
-        provenance.path_display = "/path-sentinel".into();
+        provenance.path_display = "sftp://endpoint-sentinel:22/path-sentinel".into();
         let mut wire = provenance.to_wire().unwrap();
         wire.descriptor_ticket = Some("f".repeat(32));
         let source = wire::SourceAuthority {
@@ -537,6 +576,7 @@ mod tests {
     fn display_fields_are_bounded_and_name_no_account_or_local_file() {
         use CapturedCopyProvenanceError as Error;
         let endpoint = |value: String| CapturedCopyProvenance {
+            path_display: format!("{value}/data/orders.parquet"),
             endpoint_display: value,
             ..sftp()
         };
@@ -556,14 +596,7 @@ mod tests {
         ] {
             assert_eq!(endpoint(accepted.clone()).validate(), Ok(()), "{accepted}");
         }
-        assert_eq!(
-            CapturedCopyProvenance {
-                endpoint_display: "ftps://[fd00::1]:990".into(),
-                ..ftps()
-            }
-            .validate(),
-            Ok(())
-        );
+        assert_eq!(ftps().validate(), Ok(()));
         for refused in [
             format!("{widest}2"),
             String::new(),
@@ -587,22 +620,115 @@ mod tests {
                 "{refused}"
             );
         }
+        // The location is the endpoint display, then an absolute server path:
+        // a local path, the copy's own included, never validates.
         let path = |value: String| CapturedCopyProvenance {
             path_display: value,
             ..sftp()
         };
-        let widest = format!("/{}", "p".repeat(MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES - 1));
+        let endpoint = "sftp://files.example.test:22";
+        let widest = format!(
+            "{endpoint}/{}",
+            "p".repeat(MAX_CAPTURED_COPY_SERVER_PATH_DISPLAY_BYTES - 1)
+        );
         assert_eq!(path(widest.clone()).validate(), Ok(()));
-        assert_eq!(path("/".into()).validate(), Ok(()));
-        assert_eq!(path("/名前/\u{fffd}.parquet".into()).validate(), Ok(()));
+        assert_eq!(path(format!("{endpoint}/")).validate(), Ok(()));
+        assert_eq!(
+            path(format!("{endpoint}/名前/\u{fffd}.parquet")).validate(),
+            Ok(())
+        );
         for refused in [
             format!("{widest}p"),
             String::new(),
-            "relative/orders.parquet".into(),
-            "/nul\0byte".into(),
+            endpoint.to_owned(),
+            format!("{endpoint}relative/orders.parquet"),
+            format!("{endpoint}/nul\0byte"),
+            "/data/orders.parquet".into(),
+            "/private/var/folders/xy/T/prisena-captured-copies/copy".into(),
+            "sftp://other.example.test:22/data/orders.parquet".into(),
+            "ftps://files.example.test:22/data/orders.parquet".into(),
         ] {
-            assert_eq!(path(refused).validate(), Err(Error::PathDisplay));
+            assert_eq!(
+                path(refused.clone()).validate(),
+                Err(Error::PathDisplay),
+                "{refused}"
+            );
         }
+        // The widest location still fits the bound it states.
+        let widest_endpoint = format!(
+            "sftp://{}",
+            "h".repeat(MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES - "sftp://".len())
+        );
+        let widest_location = format!(
+            "{widest_endpoint}/{}",
+            "p".repeat(MAX_CAPTURED_COPY_SERVER_PATH_DISPLAY_BYTES - 1)
+        );
+        assert_eq!(widest_location.len(), MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES);
+        assert_eq!(
+            CapturedCopyProvenance {
+                endpoint_display: widest_endpoint,
+                path_display: widest_location,
+                ..sftp()
+            }
+            .validate(),
+            Ok(())
+        );
+    }
+
+    /// The per-protocol rules a capture applies before any data byte are the
+    /// ones every provenance must meet.
+    #[test]
+    fn the_shared_rules_are_the_provenance_rules() {
+        use CapturedCopyProvenanceError as Error;
+        let seconds = CapturedCopyModifiedTime {
+            unix_seconds: 1_793_000_000,
+            nanoseconds: 0,
+            precision: CapturedCopyTimePrecision::Seconds,
+        };
+        let millis = CapturedCopyModifiedTime {
+            nanoseconds: 5_000_000,
+            precision: CapturedCopyTimePrecision::Milliseconds,
+            ..seconds
+        };
+        for protocol in [CapturedCopyProtocol::Sftp, CapturedCopyProtocol::Ftps] {
+            assert_eq!(validate_server_modified(protocol, &seconds), Ok(()));
+            assert_eq!(
+                validate_length_basis(protocol, CapturedCopyLengthBasis::Exact),
+                Ok(())
+            );
+            assert!(
+                required_checks(protocol)
+                    .windows(2)
+                    .all(|pair| pair[0] < pair[1])
+            );
+        }
+        assert_eq!(
+            validate_server_modified(CapturedCopyProtocol::Sftp, &millis),
+            Err(Error::ServerModified)
+        );
+        assert_eq!(
+            validate_server_modified(CapturedCopyProtocol::Ftps, &millis),
+            Ok(())
+        );
+        assert_eq!(
+            validate_length_basis(
+                CapturedCopyProtocol::Sftp,
+                CapturedCopyLengthBasis::StreamEnd
+            ),
+            Err(Error::LengthBasis)
+        );
+        assert_eq!(
+            validate_length_basis(
+                CapturedCopyProtocol::Ftps,
+                CapturedCopyLengthBasis::StreamEnd
+            ),
+            Ok(())
+        );
+        assert_eq!(optional_checks(CapturedCopyProtocol::Sftp), &[]);
+        assert_eq!(
+            optional_checks(CapturedCopyProtocol::Ftps),
+            &[CapturedCopyCheck::UniqueFactUnchanged]
+        );
     }
 
     #[test]

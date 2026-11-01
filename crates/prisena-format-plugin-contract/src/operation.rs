@@ -956,7 +956,7 @@ mod tests {
                 .all(|field| message_fields["SourceAuthority"].contains(field))
         );
         // A captured copy names its ticket and display provenance only: no
-        // credential, pin, user, endpoint authority or local path (ADR-0242).
+        // credential, pin, user, local path or authority to connect (ADR-0242).
         assert_eq!(
             message_fields["CapturedCopySourceAuthority"],
             [

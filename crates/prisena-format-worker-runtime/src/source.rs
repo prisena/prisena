@@ -1918,7 +1918,7 @@ mod tests {
         CapturedCopyProvenance {
             protocol: CapturedCopyProtocol::Sftp,
             endpoint_display: "sftp://files.example.test:22".into(),
-            path_display: "/data/orders.parquet".into(),
+            path_display: "sftp://files.example.test:22/data/orders.parquet".into(),
             size,
             content_sha256: [0x5a; 32],
             server_modified: CapturedCopyModifiedTime {

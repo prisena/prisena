@@ -7,23 +7,34 @@ interfaces are still experimental.
 ## Unreleased
 
 - Add the captured-copy source shape (WP12d, ADR-0242) for SFTP/FTPS Open
-  Copy. Nothing captures, opens or declares a copy yet; the Open Copy
-  dispatch and the Parquet declaration are separate work packages.
+  Copy. Nothing captures, opens or declares a copy yet; the copy store, the
+  Open Copy dispatch and the Parquet declaration are separate work packages.
   - Private wire: `SourceAuthority.captured_copy` carries the ticket of the
     copy's read-only descriptor and bounded non-secret provenance (protocol,
-    `sftp://`/`ftps://` endpoint and server path displays, size, content
-    SHA-256, server modification time with its precision, wall-clock capture
-    start and completion, passed checks, length basis); no credential, pin,
-    user name, endpoint authority or local path. The endpoint display follows
-    the capture kernel's rule (WP12a0). The Worker descriptor is re-pinned.
-  - Host: `DelegatedSource::captured_copy` delivers the copy's unnamed,
-    read-only twin once, as a Submit-owned right (ADR-0216), only to an Open
-    that declares the source; plugin admission allows it for file targets
-    only and offers it as its own source mode.
+    `sftp://`/`ftps://` endpoint display, location display made of that
+    endpoint and the server path, size, content SHA-256, server modification
+    time with its precision, wall-clock capture start and completion, passed
+    checks, length basis); no credential, pin, user name, local path or
+    authority to connect. The endpoint rule is one function shared with the
+    capture kernel (WP12a0). The protobuf descriptor is re-pinned.
+  - Kernel: the admission refuses, before any data byte, an observation no
+    provenance can state (a modified time coarser than seconds or unknown,
+    outside 0001–9999, SFTP beyond whole 32-bit seconds or without an exact
+    size); `provenance_of_sealed` is the one witness-to-provenance mapping,
+    many-to-one over the kernel's checks.
+  - Host: `DelegatedSource::captured_copy` accepts only a non-cloneable
+    `CapturedCopyDelivery` sealed from one capture's witness and twin, with a
+    fence over the retained capture authority. The dispatch checks the
+    Open's declaration before the twin leaves its slot, then the fence (a
+    revoked or changed authority refuses and frees the copy), and delivers
+    the twin once as a Submit-owned right (ADR-0216); Open Latest is refused
+    with `captured-copy-recapture-required`. Plugin admission allows the
+    source for file targets only and offers it as its own source mode.
   - Worker: `AdapterSourceAuthority::captured_copy_file` returns the copy as a
     `LocalSourceFile` with an empty path plus its validated
     `CapturedCopyProvenance`; a named, writable or misstated descriptor is
-    refused, and release is a local file's.
+    refused, a directory manifest declaring the source is refused, and
+    release is a local file's.
   - Declarations: `prisena-format-plugin-source-v11` adds the `sources` kind
     `capturedCopy` (`CapturedCopyRead`); every repository declaration moves
     to v11 without declaring it.

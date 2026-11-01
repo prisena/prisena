@@ -502,7 +502,10 @@ impl FormatCapabilitySupervisor {
     /// Admit a Host-captured copy (ADR-0242) for this exact described Open,
     /// without starting its Worker: the plugin opens file targets and its
     /// Open declares `capturedCopy`. Any other plugin is refused, so no copy
-    /// is made for a plugin that cannot read it.
+    /// is made for a plugin that cannot read it. The Open Copy dispatch
+    /// (WP12f) calls this when it accepts the source and again before it
+    /// captures; the Host's prepared Submit and the Worker check the same
+    /// declaration again.
     pub fn validate_captured_copy_source(
         &self,
         selection: &ValidatedOperationSelection,

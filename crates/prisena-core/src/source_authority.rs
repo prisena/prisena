@@ -10,7 +10,6 @@ use std::time::Duration;
 use std::time::Instant;
 use std::time::UNIX_EPOCH;
 
-use prisena_format_plugin_contract::captured_copy::CapturedCopyProvenance;
 use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
     AwsRegionalEndpoint, CapturedCopySourceAuthority, ConnectionDefaultRegion, CredentialKind,
@@ -19,13 +18,19 @@ use prisena_format_plugin_contract::grpc_wire::{
     RemoteSourceAuthority, RemoteTransportSecurity, SourceAuthority, remote_endpoint,
     remote_region_binding, source_authority,
 };
-use prisena_format_plugin_contract::{MAX_REMOTE_LOCATION_BYTES, MAX_SOURCE_PATH_BYTES};
+use prisena_format_plugin_contract::{
+    MAX_REMOTE_LOCATION_BYTES, MAX_SOURCE_PATH_BYTES, OperationAuthorityKindV1, OperationClassV1,
+    OperationDeclarationV1,
+};
 use prisena_format_plugin_host::{
     captured_copy_descriptor_is_delivery_ready, issue_read_only_extension, open_without_links,
 };
 
 use crate::application_settings::{
     Addressing, ConnectionEndpoint, RegionBinding, TransportSecurity,
+};
+use crate::captured_copy::{
+    CaptureAuthorityState, CapturedCopyDelivery, CapturedCopyDeliveryFence,
 };
 use crate::connection_registry::{
     AccessLease, AccessLeaseError, RemoteCredentialMaterial, SessionAccessIntent,
@@ -51,15 +56,49 @@ pub(crate) struct DelegatedSource {
     wire: SourceAuthority,
     remote: Option<Arc<SessionSourceAuthority>>,
     local_candidate: Option<Arc<prisena_format_plugin_host::root_handle::HeldCandidate>>,
-    // A captured copy's read-only twin (ADR-0242), shared by every alias of
-    // the accepted source and taken by the one dispatch that delivers it.
-    captured_copy: Option<Arc<Mutex<Option<File>>>>,
+    // A captured copy's read-only twin and delivery fence (ADR-0242), shared
+    // by every alias of the accepted source.
+    captured_copy: Option<Arc<CapturedCopyHold>>,
     // Last-Drop payment follows every accepted source/Session alias.
     browser_owner: Option<Arc<dyn Send + Sync>>,
 }
 
 pub(crate) struct ResolvedCredential {
     pub(crate) material: CredentialMaterial,
+}
+
+/// A captured copy's twin until its one dispatch takes it, and the fence its
+/// delivery must pass. Host-only: neither reaches the private wire.
+struct CapturedCopyHold {
+    twin: Mutex<Option<File>>,
+    fence: CapturedCopyDeliveryFence,
+}
+
+impl CapturedCopyHold {
+    /// The twin, once; `None` after its dispatch took it or a refused fence
+    /// freed it.
+    fn take(&self) -> Option<File> {
+        self.twin
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Delivery requires the retained capture authority to be current and
+    /// unrevoked (ADR-0242 item 3). A refusal frees the copy at once: it
+    /// will never be delivered.
+    fn require_current(&self) -> Result<(), SelectedHostError> {
+        let refusal = match self.fence.state() {
+            CaptureAuthorityState::Current => return Ok(()),
+            CaptureAuthorityState::Revoked => "connection-revoked",
+            CaptureAuthorityState::Changed => "connection-changed",
+        };
+        drop(self.take());
+        Err(SelectedHostError::new(
+            SelectedHostErrorCode::PermissionDenied,
+            refusal,
+        ))
+    }
 }
 
 /// One dispatch's inseparable descriptor and native control grant: a local
@@ -191,28 +230,34 @@ impl DelegatedSource {
         })
     }
 
-    /// A Host-captured copy of one SFTP or FTPS file (ADR-0242): the copy's
-    /// read-only twin, which the capture closed every writable alias of and
-    /// left without a name, and its non-secret provenance. The Worker receives
-    /// the twin as a Submit-owned right and no credential, pin, user name,
-    /// endpoint authority or local path. The twin is delivered at most once:
-    /// the first dispatch takes it, every alias (including one under a fresh
-    /// reference) then refuses, and dropping the last alias closes it.
+    /// A Host-captured copy of one SFTP or FTPS file (ADR-0242), from its
+    /// sealed delivery and the fence of its retained capture authority. The
+    /// Worker receives the twin as a Submit-owned right and no credential,
+    /// pin, user name, connection authority or local path.
+    ///
+    /// The twin leaves at most once: the first Open dispatch whose
+    /// declaration admits a copy takes it while the fence holds, every alias
+    /// then refuses, a refused fence frees it, and dropping the last alias
+    /// closes it. A copy is never reopened under a fresh reference: Copy
+    /// Again captures anew. The fence must name the endpoint the copy was
+    /// read from.
     // The Open Copy dispatch (WP12f) is its first caller; until then only
     // the tests below construct it.
     #[allow(dead_code)]
     pub(crate) fn captured_copy(
         source_reference: String,
-        copy: File,
-        provenance: &CapturedCopyProvenance,
+        delivery: CapturedCopyDelivery,
+        fence: CapturedCopyDeliveryFence,
     ) -> Result<Self, SelectedHostError> {
         require_reference(&source_reference)?;
-        let wire = provenance
+        if fence.retained().endpoint != delivery.provenance().endpoint_display {
+            return Err(authority_error("captured-copy-authority"));
+        }
+        let wire = delivery
+            .provenance()
             .to_wire()
             .map_err(|_| authority_error("captured-copy-provenance"))?;
-        if !captured_copy_descriptor_is_delivery_ready(&copy, provenance.size) {
-            return Err(authority_error("captured-copy"));
-        }
+        let (twin, _) = delivery.into_parts();
         Ok(Self {
             wire: SourceAuthority {
                 source_reference: Some(source_reference),
@@ -220,9 +265,25 @@ impl DelegatedSource {
             },
             remote: None,
             local_candidate: None,
-            captured_copy: Some(Arc::new(Mutex::new(Some(copy)))),
+            captured_copy: Some(Arc::new(CapturedCopyHold {
+                twin: Mutex::new(Some(twin)),
+                fence,
+            })),
             browser_owner: None,
         })
+    }
+
+    /// Whether a captured copy may still be delivered (ADR-0242 item 3), for
+    /// the Open Copy dispatch's other delivery points (installing the
+    /// Opening, submitting its prepared Job). A refusal frees a twin still in
+    /// its slot; a prepared Job's twin closes when the caller drops that Job.
+    /// Any other source passes.
+    #[allow(dead_code)]
+    pub(crate) fn captured_copy_delivery_current(&self) -> Result<(), SelectedHostError> {
+        match &self.captured_copy {
+            Some(hold) => hold.require_current(),
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn remote(
@@ -331,6 +392,14 @@ impl DelegatedSource {
         mut self,
         source_reference: String,
     ) -> Result<Self, SelectedHostError> {
+        // A captured copy is delivered once; Open Latest and Copy Again
+        // capture anew under the retained authority (ADR-0242 item 3).
+        if self.captured_copy.is_some() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "captured-copy-recapture-required",
+            ));
+        }
         require_reference(&source_reference)?;
         self.wire.source_reference = Some(source_reference);
         Ok(self)
@@ -358,7 +427,24 @@ impl DelegatedSource {
         self.prepare_local_grant_with_policy(None, Instant::now() + Duration::from_secs(60))
     }
 
-    pub(crate) fn prepare_local_grant_with_policy(
+    /// Prepare an Open's source grant once at dispatch, against the exact
+    /// Open declaration it will be submitted under. A captured copy is
+    /// checked against that declaration, then its delivery fence, before the
+    /// twin leaves its slot (ADR-0242 items 1 and 3).
+    pub(crate) fn prepare_open_grant(
+        &self,
+        declaration: &OperationDeclarationV1,
+        deadline: Instant,
+    ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
+        if let Some(source_authority::Scope::CapturedCopy(copy)) = self.wire.scope.as_ref() {
+            return self
+                .prepare_captured_copy_grant(copy, declaration)
+                .map(Some);
+        }
+        self.prepare_local_grant_with_policy(declaration.local_file_read_lease.as_ref(), deadline)
+    }
+
+    fn prepare_local_grant_with_policy(
         &self,
         policy: Option<&prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
         deadline: Instant,
@@ -384,8 +470,9 @@ impl DelegatedSource {
         deadline: Instant,
         issue: impl FnOnce(&Path) -> std::io::Result<String>,
     ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
-        if let Some(source_authority::Scope::CapturedCopy(copy)) = self.wire.scope.as_ref() {
-            return self.prepare_captured_copy_grant(copy, policy).map(Some);
+        if self.captured_copy.is_some() {
+            // Only an Open's declaration admits a copy (`prepare_open_grant`).
+            return Err(authority_error("captured-copy-declaration"));
         }
         let Some(source_authority::Scope::Local(local)) = self.wire.scope.as_ref() else {
             if policy.is_some() {
@@ -463,27 +550,43 @@ impl DelegatedSource {
         Ok(Some(PreparedLocalGrant { descriptor, wire }))
     }
 
-    /// Take the copy's twin for its one dispatch. A file read lease never
-    /// applies: a copy is no local file another writer could share.
+    /// Take the copy's twin for its one dispatch, in this order: the Open
+    /// must declare captured copies (and no file read lease, which belongs to
+    /// a local file) or the twin stays in its slot; the fence must hold or
+    /// the copy is freed; then the twin, if still there, must still be the
+    /// stated copy.
     fn prepare_captured_copy_grant(
         &self,
         copy: &CapturedCopySourceAuthority,
-        policy: Option<&prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
+        declaration: &OperationDeclarationV1,
     ) -> Result<PreparedLocalGrant, SelectedHostError> {
-        if policy.is_some() {
-            return Err(authority_error("file-read-lease-source"));
-        }
+        let hold = self
+            .captured_copy
+            .as_ref()
+            .ok_or_else(|| authority_error("captured-copy"))?;
         if copy.descriptor_ticket.is_some() {
             return Err(authority_error("captured-copy"));
         }
-        let twin = self
-            .captured_copy
-            .as_ref()
-            .ok_or_else(|| authority_error("captured-copy"))?
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-            .ok_or_else(|| authority_error("captured-copy-delivered"))?;
+        if declaration.class != OperationClassV1::Open
+            || !declaration
+                .required_authority
+                .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "captured-copy-undeclared",
+            ));
+        }
+        if declaration.local_file_read_lease.is_some() {
+            return Err(authority_error("file-read-lease-source"));
+        }
+        hold.require_current()?;
+        let twin = hold.take().ok_or_else(|| {
+            SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "captured-copy-delivered",
+            )
+        })?;
         // A twin that no longer is the stated copy closes here, undelivered.
         if !captured_copy_descriptor_is_delivery_ready(&twin, copy.size) {
             return Err(authority_error("captured-copy"));
@@ -941,15 +1044,17 @@ mod tests {
         );
     }
 
-    fn copy_provenance(size: u64) -> CapturedCopyProvenance {
+    fn copy_provenance(
+        size: u64,
+    ) -> prisena_format_plugin_contract::captured_copy::CapturedCopyProvenance {
         use prisena_format_plugin_contract::captured_copy::{
             CapturedCopyCheck, CapturedCopyLengthBasis, CapturedCopyModifiedTime,
-            CapturedCopyProtocol, CapturedCopyTimePrecision,
+            CapturedCopyProtocol, CapturedCopyProvenance, CapturedCopyTimePrecision,
         };
         CapturedCopyProvenance {
             protocol: CapturedCopyProtocol::Ftps,
-            endpoint_display: "ftps://files.example.test:990".into(),
-            path_display: "/pub/orders.parquet".into(),
+            endpoint_display: COPY_ENDPOINT.into(),
+            path_display: format!("{COPY_ENDPOINT}/pub/orders.parquet"),
             size,
             content_sha256: [0x42; 32],
             server_modified: CapturedCopyModifiedTime {
@@ -968,6 +1073,8 @@ mod tests {
         }
     }
 
+    const COPY_ENDPOINT: &str = "ftps://files.example.test:990";
+
     /// The read-only twin a capture leaves: unnamed, every writer closed.
     fn copy_twin(bytes: &[u8]) -> File {
         let directory = tempfile::tempdir().unwrap();
@@ -978,12 +1085,104 @@ mod tests {
         twin
     }
 
+    /// The Host's view of a capture authority, set by the test.
+    struct FakeAuthority(std::sync::Mutex<crate::captured_copy::CaptureAuthorityState>);
+
+    impl crate::captured_copy::CaptureAuthorityOracle for FakeAuthority {
+        fn state(
+            &self,
+            retained: &crate::workspace_browser::contract::BindingRevision,
+        ) -> crate::captured_copy::CaptureAuthorityState {
+            assert_eq!(retained.connection, "connection-copy");
+            *self.0.lock().unwrap()
+        }
+    }
+
+    fn authority() -> Arc<FakeAuthority> {
+        Arc::new(FakeAuthority(std::sync::Mutex::new(
+            crate::captured_copy::CaptureAuthorityState::Current,
+        )))
+    }
+
+    fn fence(endpoint: &str, oracle: &Arc<FakeAuthority>) -> CapturedCopyDeliveryFence {
+        CapturedCopyDeliveryFence::new(
+            crate::workspace_browser::contract::BindingRevision {
+                connection: "connection-copy".into(),
+                revision: "revision-copy".into(),
+                binding: "binding-copy".into(),
+                endpoint: endpoint.into(),
+                trust_epoch: 1,
+            },
+            Arc::clone(oracle) as Arc<dyn crate::captured_copy::CaptureAuthorityOracle>,
+        )
+    }
+
+    /// A copy source of `bytes` whose fence `oracle` answers, and its twin's
+    /// identity.
+    fn copy_source(bytes: &[u8], oracle: &Arc<FakeAuthority>) -> (DelegatedSource, fs::Metadata) {
+        let twin = copy_twin(bytes);
+        let identity = twin.metadata().unwrap();
+        let delivery =
+            CapturedCopyDelivery::for_tests(twin, copy_provenance(bytes.len() as u64)).unwrap();
+        let source = DelegatedSource::captured_copy(
+            "source-copy".into(),
+            delivery,
+            fence(COPY_ENDPOINT, oracle),
+        )
+        .unwrap();
+        (source, identity)
+    }
+
+    /// The lifecycle Open, declaring captured copies or not.
+    fn copy_open(declares: bool) -> OperationDeclarationV1 {
+        let mut open = prisena_format_plugin_contract::lifecycle_test_operation_catalog_v1(
+            &prisena_format_plugin_contract::PlatformIdentity {
+                operating_system: std::env::consts::OS.into(),
+                architecture: std::env::consts::ARCH.into(),
+            },
+        )
+        .operations
+        .into_iter()
+        .find(|operation| operation.class == OperationClassV1::Open)
+        .unwrap();
+        if declares {
+            open.required_authority
+                .push(OperationAuthorityKindV1::CapturedCopyRead);
+        }
+        open
+    }
+
+    fn deadline() -> Instant {
+        Instant::now() + Duration::from_secs(30)
+    }
+
+    /// Descriptors of this process that name `identity`'s object.
+    fn held(identity: &fs::Metadata) -> usize {
+        fs::read_dir("/dev/fd")
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                entry
+                    .file_name()
+                    .to_str()?
+                    .parse::<std::os::fd::RawFd>()
+                    .ok()
+            })
+            .filter(|descriptor| {
+                // SAFETY: /dev/fd listed this descriptor; fstat only borrows
+                // it, and one closed meanwhile fails and is skipped.
+                let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(*descriptor) };
+                rustix::fs::fstat(borrowed).is_ok_and(|stat| {
+                    stat.st_dev as u64 == identity.dev() && stat.st_ino as u64 == identity.ino()
+                })
+            })
+            .count()
+    }
+
     #[test]
     fn a_captured_copy_states_its_provenance_and_delivers_its_twin_once() {
-        let twin = copy_twin(b"copied");
-        let identity = twin.metadata().unwrap();
-        let stated = copy_provenance(6);
-        let source = DelegatedSource::captured_copy("source-copy".into(), twin, &stated).unwrap();
+        let oracle = authority();
+        let (source, identity) = copy_source(b"copied", &oracle);
         assert_eq!(format!("{source:?}"), "DelegatedSource([REDACTED])");
         // A copy binds no remote authority and asks for no credential.
         assert_eq!(source.connection_revision(), None);
@@ -992,10 +1191,17 @@ mod tests {
             panic!("a captured copy grant");
         };
         assert!(copy.descriptor_ticket.is_none());
-        assert_eq!(CapturedCopyProvenance::from_wire(&copy).unwrap(), stated);
+        assert_eq!(
+            prisena_format_plugin_contract::captured_copy::CapturedCopyProvenance::from_wire(&copy)
+                .unwrap(),
+            copy_provenance(6)
+        );
         let alias = source.clone();
-        let reused = source.with_reference("source-copy-again".into()).unwrap();
-        let (wire, descriptor) = alias.prepare_local_grant().unwrap().unwrap().into_parts();
+        let (wire, descriptor) = alias
+            .prepare_open_grant(&copy_open(true), deadline())
+            .unwrap()
+            .unwrap()
+            .into_parts();
         let PreparedLocalDescriptor::Plain(delivered) = descriptor else {
             panic!("a copy is never leased");
         };
@@ -1009,70 +1215,175 @@ mod tests {
             wire.scope,
             Some(source_authority::Scope::CapturedCopy(_))
         ));
-        // Every alias shares the one twin: nothing can deliver it twice.
-        for alias in [&alias, &reused] {
-            assert_eq!(
-                alias.prepare_local_grant().unwrap_err().subject,
+        // Every alias shares the one twin: nothing delivers it twice.
+        let again = source
+            .prepare_open_grant(&copy_open(true), deadline())
+            .unwrap_err();
+        assert_eq!(
+            (again.code, again.subject.as_str()),
+            (
+                SelectedHostErrorCode::InvalidState,
                 "captured-copy-delivered"
-            );
-        }
+            )
+        );
+        drop(delivered);
+        drop(source);
+        drop(alias);
+        assert_eq!(held(&identity), 0);
     }
 
+    /// F4: the Open's declaration is checked before the twin leaves its
+    /// slot, so a refused route does not spend the copy.
     #[test]
-    fn a_captured_copy_refuses_a_named_writable_or_misstated_twin() {
-        let directory = tempfile::tempdir().unwrap();
-        let named_path = directory.path().join("named.parquet");
-        fs::write(&named_path, b"copied").unwrap();
-        let named = File::open(&named_path).unwrap();
-        let writable_path = directory.path().join("writable");
-        fs::write(&writable_path, b"copied").unwrap();
-        let writable = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&writable_path)
-            .unwrap();
-        fs::remove_file(&writable_path).unwrap();
-        let mut misstated = copy_provenance(6);
-        misstated.path_display = "relative/orders.parquet".into();
-        for (twin, provenance, subject) in [
-            (named, copy_provenance(6), "captured-copy"),
-            (writable, copy_provenance(6), "captured-copy"),
-            (copy_twin(b"copied"), copy_provenance(7), "captured-copy"),
-            (copy_twin(b"copied"), misstated, "captured-copy-provenance"),
+    fn an_open_that_does_not_declare_a_copy_is_refused_before_the_twin_leaves() {
+        let oracle = authority();
+        let (source, identity) = copy_source(b"copied", &oracle);
+        let mut live_read = copy_open(true);
+        live_read.class = OperationClassV1::LiveRead;
+        let mut leased = copy_open(true);
+        leased.local_file_read_lease =
+            Some(prisena_format_plugin_contract::LocalFileReadLeasePolicyV1 {
+                mode: prisena_format_plugin_contract::LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+                maximum_source_bytes: 1024,
+                absent_suffixes: Vec::new(),
+            });
+        for (declaration, code, subject) in [
+            (
+                copy_open(false),
+                SelectedHostErrorCode::PermissionDenied,
+                "captured-copy-undeclared",
+            ),
+            (
+                live_read,
+                SelectedHostErrorCode::PermissionDenied,
+                "captured-copy-undeclared",
+            ),
+            (
+                leased,
+                SelectedHostErrorCode::InvalidAuthority,
+                "file-read-lease-source",
+            ),
         ] {
-            let error = DelegatedSource::captured_copy("source-copy".into(), twin, &provenance)
+            let refused = source
+                .prepare_open_grant(&declaration, deadline())
                 .unwrap_err();
-            assert_eq!(error.subject, subject);
+            assert_eq!((refused.code, refused.subject.as_str()), (code, subject));
+            assert_eq!(held(&identity), 1, "the twin stays in its slot");
         }
+        // The local preparation never takes a copy without its declaration.
+        assert_eq!(
+            source.prepare_local_grant().unwrap_err().subject,
+            "captured-copy-declaration"
+        );
+        source
+            .prepare_open_grant(&copy_open(true), deadline())
+            .unwrap()
+            .unwrap();
+    }
+
+    /// F3: a revoked or changed capture authority refuses delivery at the
+    /// dispatch and at the dispatch's other delivery points, and frees the
+    /// copy; a delivered copy no longer consults it.
+    #[test]
+    fn a_capture_authority_that_is_no_longer_current_refuses_delivery_and_frees_the_copy() {
+        use crate::captured_copy::CaptureAuthorityState::{Changed, Current, Revoked};
+        for (state, subject) in [
+            (Revoked, "connection-revoked"),
+            (Changed, "connection-changed"),
+        ] {
+            let oracle = authority();
+            let (source, identity) = copy_source(b"copied", &oracle);
+            source.captured_copy_delivery_current().unwrap();
+            *oracle.0.lock().unwrap() = state;
+            let refused = source
+                .prepare_open_grant(&copy_open(true), deadline())
+                .unwrap_err();
+            assert_eq!(
+                (refused.code, refused.subject.as_str()),
+                (SelectedHostErrorCode::PermissionDenied, subject)
+            );
+            assert_eq!(held(&identity), 0, "the refused copy is freed at once");
+            *oracle.0.lock().unwrap() = Current;
+            assert_eq!(
+                source
+                    .prepare_open_grant(&copy_open(true), deadline())
+                    .unwrap_err()
+                    .subject,
+                "captured-copy-delivered"
+            );
+
+            let (installed, identity) = copy_source(b"copied", &oracle);
+            *oracle.0.lock().unwrap() = state;
+            assert_eq!(
+                installed
+                    .captured_copy_delivery_current()
+                    .unwrap_err()
+                    .subject,
+                subject
+            );
+            assert_eq!(held(&identity), 0);
+        }
+        // Once delivered, a revocation leaves the copy to its Session.
+        let oracle = authority();
+        let (source, identity) = copy_source(b"copied", &oracle);
+        let prepared = source
+            .prepare_open_grant(&copy_open(true), deadline())
+            .unwrap()
+            .unwrap();
+        *oracle.0.lock().unwrap() = Revoked;
+        assert_eq!(held(&identity), 1);
+        drop(prepared);
+        assert_eq!(held(&identity), 0);
+        // Sources other than copies pass the delivery check.
+        let directory = tempfile::tempdir().unwrap();
+        table_source(directory.path())
+            .captured_copy_delivery_current()
+            .unwrap();
+    }
+
+    /// F4: Open Latest never reinstalls a copy; Copy Again captures anew.
+    #[test]
+    fn reopening_a_captured_copy_is_refused_before_an_opening_is_installed() {
+        let oracle = authority();
+        let (source, identity) = copy_source(b"copied", &oracle);
+        let refused = source
+            .clone()
+            .with_reference("source-latest".into())
+            .unwrap_err();
+        assert_eq!(
+            (refused.code, refused.subject.as_str()),
+            (
+                SelectedHostErrorCode::InvalidState,
+                "captured-copy-recapture-required"
+            )
+        );
+        assert_eq!(held(&identity), 1);
+    }
+
+    /// F2: a copy source is formed only from a sealed delivery, under the
+    /// fence of the endpoint its provenance names.
+    #[test]
+    fn a_captured_copy_needs_a_sealed_delivery_under_its_own_endpoint() {
+        let oracle = authority();
+        let delivery =
+            || CapturedCopyDelivery::for_tests(copy_twin(b"copied"), copy_provenance(6)).unwrap();
+        assert_eq!(
+            DelegatedSource::captured_copy(
+                "source-copy".into(),
+                delivery(),
+                fence("ftps://other.example.test:990", &oracle)
+            )
+            .unwrap_err()
+            .subject,
+            "captured-copy-authority"
+        );
         assert!(
             DelegatedSource::captured_copy(
                 "../source".into(),
-                copy_twin(b"copied"),
-                &copy_provenance(6)
+                delivery(),
+                fence(COPY_ENDPOINT, &oracle)
             )
             .is_err()
-        );
-        // A file read lease belongs to a local file, never to a copy.
-        let lease = prisena_format_plugin_contract::LocalFileReadLeasePolicyV1 {
-            mode: prisena_format_plugin_contract::LocalFileReadLeaseModeV1::SharedOfdWholeFile,
-            maximum_source_bytes: 1024,
-            absent_suffixes: Vec::new(),
-        };
-        let source = DelegatedSource::captured_copy(
-            "source-copy".into(),
-            copy_twin(b"copied"),
-            &copy_provenance(6),
-        )
-        .unwrap();
-        assert_eq!(
-            source
-                .prepare_local_grant_with_policy(
-                    Some(&lease),
-                    Instant::now() + Duration::from_secs(30)
-                )
-                .unwrap_err()
-                .subject,
-            "file-read-lease-source"
         );
     }
 

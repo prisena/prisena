@@ -259,6 +259,18 @@ fn validate_manifest_agreement(
             "local-file-read-lease",
         ));
     }
+    // A captured copy is one regular file (ADR-0242): a directory target's
+    // manifest never declares it, whatever admitted the declaration.
+    if manifest.target_shape == prisena_format_plugin_contract::InspectionTargetShapeV1::Directory
+        && manifest
+            .source_authorities
+            .contains(&prisena_format_plugin_contract::OperationAuthorityKindV1::CapturedCopyRead)
+    {
+        return Err(CatalogError::new(
+            CatalogErrorCode::ManifestMismatch,
+            "captured-copy-target-shape",
+        ));
+    }
     let expected_lease = manifest.local_file_read_lease.map(|policy| policy.policy());
     if contribution.operations.iter().any(|operation| {
         operation.operation.local_file_read_lease.as_ref()
@@ -616,6 +628,41 @@ mod tests {
         query_settings: &[],
         levels: &[],
     };
+
+    /// F6: the Worker refuses a directory manifest that declares captured
+    /// copies even if a synthetic declaration got past the generator.
+    #[test]
+    fn a_directory_manifest_cannot_declare_captured_copies() {
+        let contribution = contribution();
+        let functions = contribution
+            .functions
+            .iter()
+            .map(|function| (function.function_id.as_str(), function))
+            .collect();
+        let directory = PluginManifest {
+            target_shape: InspectionTargetShapeV1::Directory,
+            source_authorities: &[
+                OperationAuthorityKindV1::LocalDirectoryRead,
+                OperationAuthorityKindV1::CapturedCopyRead,
+            ],
+            ..MANIFEST
+        };
+        let failure =
+            validate_manifest_agreement(&contribution, &functions, &directory).unwrap_err();
+        assert_eq!(failure.code, CatalogErrorCode::ManifestMismatch);
+        assert_eq!(failure.subject, "captured-copy-target-shape");
+        // A file manifest may declare them.
+        let file = PluginManifest {
+            source_authorities: &[
+                OperationAuthorityKindV1::LocalFileRead,
+                OperationAuthorityKindV1::CapturedCopyRead,
+            ],
+            ..MANIFEST
+        };
+        if let Err(failure) = validate_manifest_agreement(&contribution, &functions, &file) {
+            assert_ne!(failure.subject, "captured-copy-target-shape");
+        }
+    }
 
     #[test]
     fn manifests_cannot_shadow_executor_threads_or_change_engine_bounds() {

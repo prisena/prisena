@@ -1116,30 +1116,51 @@ public plugin interface.
   is the private `SourceAuthority` scope `captured_copy`: the ticket of the
   copy's read-only descriptor, delivered as a Submit-owned right like a local
   file's ([ADR-0216](decisions/0216-own-prepared-descriptors-and-worker-scratch.md)),
-  and bounded non-secret provenance: protocol (SFTP or FTPS), endpoint
-  display (`sftp://host:port` or `ftps://host:port` matching the protocol, at
-  most 512 bytes, with no user, path, query, whitespace or control
-  character: the capture kernel's own display rule), absolute server path
-  display (at most 16,384 bytes), size, the content SHA-256, the server's
-  modification time with its precision, the capture's start and completion
-  as the Host's wall clock read them (display only, unordered), the checks it
-  passed and its length basis (`exact` or FTPS `streamEnd`).
-  It carries no credential, pin, user name, endpoint authority or local path.
-  The Host prepares a copy only for an Open whose declaration names
-  `capturedCopy` and attaches only the unnamed twin of exactly the stated
-  length that reads and cannot write; the Worker checks the same before it
-  installs the grant and refuses a copy for any operation that does not
-  declare `CapturedCopyRead`. `captured_copy_file` returns the descriptor as
-  a `LocalSourceFile` whose path is empty, with the validated
-  `CapturedCopyProvenance`; reads, the descriptor witness and release are a
-  standalone local file's, and the copy's Revision is `sha256:<hex>` of its
-  bytes. A delivered grant binds no remote authority: it waits for no
-  credential and no Connection revocation fences it; checking that the
-  Connection, Binding and trust epoch are still current before delivery is
-  the Open Copy dispatch's duty. Every recorded check is observational;
-  none proves the server file unchanged during the transfer or equal to the
-  copy now. Only the source shape is implemented: capture, Open Copy and a
-  declaring plugin are later work.
+  and bounded non-secret provenance. It carries no credential, pin, user
+  name, local path or authority to connect.
+  - Provenance: protocol (SFTP or FTPS); endpoint display
+    (`sftp://host:port` or `ftps://host:port` matching the protocol, at most
+    512 bytes, with no user information, path, query, fragment, backslash,
+    whitespace or control character, the one rule the capture kernel's
+    requests also use); location display (the endpoint display, then the
+    absolute server path, at most 16,384 bytes for the path, so no local path
+    validates); size; content SHA-256; the server's modification time with
+    its precision; the capture's start and completion as the Host's wall clock
+    read them (display only, unordered); the checks it passed; and its length
+    basis (`exact`, or FTPS `streamEnd`).
+  - The capture kernel refuses, before any data byte, an observation no
+    provenance can state: a modified time coarser than seconds or of unknown
+    precision, outside 0001–9999, or for SFTP beyond whole 32-bit seconds,
+    and an SFTP size that is not exact. A sealed witness then converts
+    through one mapping (`provenance_of_sealed`); its checks map many-to-one,
+    and every kernel check behind a provenance check, `HandleClosed`,
+    `BinaryType`, `SizeWhenOffered` and `PinnedDataChannel` included, must
+    have passed.
+  - Host: a copy source is formed only from a `CapturedCopyDelivery`, which
+    the copy store seals from one capture's witness and its read-only twin
+    and which cannot be cloned, together with a delivery fence over the
+    retained capture authority. The Open dispatch checks the Open's
+    declaration (`CapturedCopyRead`) before the twin leaves its slot, then
+    the fence: a revoked or changed Connection, Revision, Binding or trust
+    epoch refuses delivery and frees the copy. The twin then leaves once.
+    Open Latest is refused with `captured-copy-recapture-required`: Copy
+    Again captures anew. The Open Copy dispatch (WP12f) calls
+    `validate_captured_copy_source` when it accepts the source and before it
+    captures, and `captured_copy_delivery_current` at its other delivery
+    points.
+  - Worker: it refuses a copy for any operation that does not declare
+    `CapturedCopyRead`, and installs only an unnamed, read-only regular file
+    of exactly the stated length; the Worker binary also refuses a directory
+    manifest that declares the source. `captured_copy_file` returns the
+    descriptor as a `LocalSourceFile` whose path is empty, with the validated
+    `CapturedCopyProvenance`; reads, the descriptor witness and release are a
+    standalone local file's, and the copy's Revision is `sha256:<hex>` of its
+    bytes. A delivered grant binds no remote authority: it waits for no
+    credential, and no Connection revocation fences it.
+  - Every recorded check is observational; none proves the server file
+    unchanged during the transfer or equal to the copy now. Only the source
+    shape is implemented: the copy store, Open Copy and a declaring plugin
+    are later work.
 - A Job's result allowance is the smaller of its operation's declared maximum
   and its frozen `resultPayloadMib` (default 8 MiB). Query operations declare
   the 64 MiB private-payload ceiling; every other operation declares 2 MiB.

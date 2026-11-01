@@ -248,7 +248,7 @@ enum CapturedCopyCheck {
 // Native-only grant of one Host-captured copy (ADR-0242): the read-only
 // descriptor of a complete, unnamed local copy of one SFTP or FTPS file, and
 // bounded non-secret provenance for display. It carries no credential, pin,
-// user name, endpoint authority or local path: the Worker reads only the
+// user name, local path or authority to connect: the Worker reads only the
 // descriptor, whose every writable alias the Host closed before delivery.
 message CapturedCopySourceAuthority {
   // The ticket of the copy's read-only descriptor the Host sent on the
@@ -258,7 +258,8 @@ message CapturedCopySourceAuthority {
   // The server as `sftp://host:port` or `ftps://host:port`, the scheme
   // matching the protocol and no user, for display only.
   optional string endpoint_display = 3;
-  // The absolute server path the copy was read from, for display only.
+  // Where the copy was read from, for display only: endpoint_display, then
+  // the absolute server path. A local path never has this form.
   optional string path_display = 4;
   // The copy's exact length in bytes.
   uint64 size = 5;

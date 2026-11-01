@@ -361,6 +361,9 @@ impl CaptureAdmission {
             return Err(CaptureFailure::stopped(reason));
         }
         let expectation = observation.admissible(self.limits.max_bytes)?;
+        // What the profile admits must also be what a copy's provenance can
+        // state, so nothing is refused after the transfer (item 7).
+        super::provenance::representable_before_transfer(self.protocol, observation)?;
         self.checked = Some(observation.clone());
         Ok(expectation)
     }

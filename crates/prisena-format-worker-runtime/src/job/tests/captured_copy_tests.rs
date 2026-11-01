@@ -14,7 +14,7 @@ fn provenance(size: u64) -> CapturedCopyProvenance {
     CapturedCopyProvenance {
         protocol: CapturedCopyProtocol::Ftps,
         endpoint_display: "ftps://files.example.test:990".into(),
-        path_display: "/pub/orders.parquet".into(),
+        path_display: "ftps://files.example.test:990/pub/orders.parquet".into(),
         size,
         content_sha256: [0x3c; 32],
         server_modified: CapturedCopyModifiedTime {

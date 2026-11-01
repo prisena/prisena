@@ -568,22 +568,24 @@ mod tests {
             descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
             sandbox_extension: Some("x".repeat(MAX_SANDBOX_EXTENSION_BYTES)),
         };
+        let widest_endpoint = format!(
+            "ftps://{}",
+            "h".repeat(
+                crate::captured_copy::MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES - "ftps://".len()
+            )
+        );
         let captured_copy = wire::SourceAuthority {
             source_reference: Some(widest_id("source-", 96)),
             scope: Some(wire::source_authority::Scope::CapturedCopy(Box::new(
                 wire::CapturedCopySourceAuthority {
                     descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
                     protocol: wire::CapturedCopyProtocol::Ftps as i32,
-                    endpoint_display: Some(format!(
-                        "ftps://{}",
-                        "h".repeat(
-                            crate::captured_copy::MAX_CAPTURED_COPY_ENDPOINT_DISPLAY_BYTES
-                                - "ftps://".len()
-                        )
-                    )),
+                    endpoint_display: Some(widest_endpoint.clone()),
                     path_display: Some(format!(
-                        "/{}",
-                        "p".repeat(crate::captured_copy::MAX_CAPTURED_COPY_PATH_DISPLAY_BYTES - 1)
+                        "{widest_endpoint}/{}",
+                        "p".repeat(
+                            crate::captured_copy::MAX_CAPTURED_COPY_SERVER_PATH_DISPLAY_BYTES - 1
+                        )
                     )),
                     size: u64::MAX,
                     content_sha256: vec![0xff; 32],
