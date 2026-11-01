@@ -971,7 +971,9 @@ async fn directory_buckets_are_not_qualified_and_compatible_order_is_unknown() {
 
     let harness = Harness::new(
         vec![Answer::xml(page(
-            &(object("tables/z") + &object("tables/a")),
+            &(object("tables/z")
+                + &object("tables/a")
+                + "<CommonPrefixes><Prefix>tables/m/</Prefix></CommonPrefixes>"),
             None,
         ))],
         EndpointKind::S3Compatible,
@@ -992,7 +994,20 @@ async fn directory_buckets_are_not_qualified_and_compatible_order_is_unknown() {
     let DriverStep::Batch(batch) = operation.next(demand()).await else {
         panic!("batch")
     };
-    assert_eq!(batch.entries[0].key.name.bytes(), b"z");
+    assert_eq!(
+        batch
+            .entries
+            .iter()
+            .map(|entry| entry.key.name.bytes())
+            .collect::<Vec<_>>(),
+        [b"a".as_slice(), b"m/", b"z"]
+    );
+    assert!(
+        batch
+            .entries
+            .iter()
+            .all(|entry| entry.key.comparator == BrowserComparator::NoGlobalOrder)
+    );
     assert_eq!(batch.basis, CompletenessBasis::ServerReported);
     let DriverStep::End(end) = operation.next(demand()).await else {
         panic!("end")
@@ -1001,6 +1016,153 @@ async fn directory_buckets_are_not_qualified_and_compatible_order_is_unknown() {
         end.completed_basis(),
         Some(CompletenessBasis::ServerReported)
     );
+}
+
+#[tokio::test]
+async fn compatible_page_interleaves_prefixes_and_objects_by_raw_key() {
+    let harness = Harness::new(
+        vec![Answer::xml(page(
+            &(object("tables/z")
+                + &object("tables/a-")
+                + &object("tables/mid")
+                + &object("tables/a")
+                + "<CommonPrefixes><Prefix>tables/z/</Prefix></CommonPrefixes>"
+                + "<CommonPrefixes><Prefix>tables/a/</Prefix></CommonPrefixes>"
+                + "<CommonPrefixes><Prefix>tables/m/</Prefix></CommonPrefixes>"),
+            None,
+        ))],
+        EndpointKind::S3Compatible,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    let DriverStep::Batch(batch) = operation.next(demand()).await else {
+        panic!("batch")
+    };
+    assert_eq!(
+        batch
+            .entries
+            .iter()
+            .map(|entry| (entry.key.name.bytes(), entry.key.facet))
+            .collect::<Vec<_>>(),
+        [
+            (b"a".as_slice(), BrowserFacet::Object),
+            (b"a-", BrowserFacet::Object),
+            (b"a/", BrowserFacet::Prefix),
+            (b"m/", BrowserFacet::Prefix),
+            (b"mid", BrowserFacet::Object),
+            (b"z", BrowserFacet::Object),
+            (b"z/", BrowserFacet::Prefix),
+        ]
+    );
+    operation.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
+async fn compatible_page_sorts_url_encoded_names_by_decoded_unsigned_bytes() {
+    let harness = Harness::new(
+        vec![Answer::xml(page(
+            &(object("tables/%FF")
+                + &object("tables/a%2bb")
+                + &object("tables/a%25")
+                + &object("tables/a+b")
+                + &object("tables/%01")
+                + "<CommonPrefixes><Prefix>tables/%FE/</Prefix></CommonPrefixes>"
+                + "<CommonPrefixes><Prefix>tables/%00/</Prefix></CommonPrefixes>"
+                + "<CommonPrefixes><Prefix>tables/a%20b/</Prefix></CommonPrefixes>"
+                + "<CommonPrefixes><Prefix>tables/a%252F/</Prefix></CommonPrefixes>"
+                + "<CommonPrefixes><Prefix>tables/%C3%A9/</Prefix></CommonPrefixes>"),
+            None,
+        ))],
+        EndpointKind::S3Compatible,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    let DriverStep::Batch(batch) = operation.next(demand()).await else {
+        panic!("batch")
+    };
+    assert_eq!(
+        batch
+            .entries
+            .iter()
+            .map(|entry| entry.key.name.bytes())
+            .collect::<Vec<_>>(),
+        [
+            b"\0/".as_slice(),
+            b"\x01",
+            b"a b",
+            b"a b/",
+            b"a%",
+            b"a%2F/",
+            b"a+b",
+            b"\xc3\xa9/",
+            b"\xfe/",
+            b"\xff",
+        ]
+    );
+    assert_eq!(batch.omissions, OmissionCounts::default());
+    operation.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
+async fn compatible_pages_keep_no_global_order_across_page_boundaries() {
+    let harness = Harness::new(
+        vec![
+            Answer::xml(page(
+                &(object("tables/z")
+                    + &object("tables/t")
+                    + "<CommonPrefixes><Prefix>tables/m/</Prefix></CommonPrefixes>"),
+                Some("next"),
+            )),
+            Answer::xml(page(
+                &(object("tables/b")
+                    + &object("tables/a-")
+                    + "<CommonPrefixes><Prefix>tables/a/</Prefix></CommonPrefixes>"),
+                None,
+            )),
+        ],
+        EndpointKind::S3Compatible,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let traits = harness.driver.source_traits(&directory()).unwrap();
+    assert!(traits.comparator.value.is_none());
+    assert_eq!(traits.positioning.value, Some(Positioning::ForwardOnly));
+    assert_eq!(traits.consistency.value, Some(PageConsistency::Unknown));
+
+    let mut operation = harness.operation().await;
+    for expected in [
+        [b"m/".as_slice(), b"t", b"z"],
+        [b"a-".as_slice(), b"a/", b"b"],
+    ] {
+        let DriverStep::Batch(batch) = operation.next(demand()).await else {
+            panic!("batch")
+        };
+        assert_eq!(
+            batch
+                .entries
+                .iter()
+                .map(|entry| entry.key.name.bytes())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert!(
+            batch
+                .entries
+                .iter()
+                .all(|entry| entry.key.comparator == BrowserComparator::NoGlobalOrder)
+        );
+        assert!(matches!(batch.scope, NativeScope::Directory));
+        assert_eq!(batch.basis, CompletenessBasis::ServerReported);
+    }
+    assert!(harness.http.requests.lock().unwrap()[1].contains("continuation-token=next"));
+    let DriverStep::End(end) = operation.next(demand()).await else {
+        panic!("end")
+    };
+    assert_eq!(end.consistency, PageConsistency::Unknown);
+    assert_eq!(
+        end.completed_basis(),
+        Some(CompletenessBasis::ServerReported)
+    );
+    operation.finish(FinishReason::End).await;
 }
 
 #[tokio::test]

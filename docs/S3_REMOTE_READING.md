@@ -306,9 +306,11 @@ prepare failures refund the original interval. Pre-dispatch refusal retains
 the exact continuation and retry intent. Missing/failed forward Passes restart
 under can_restart budgets instead of permanently losing Next. Completed scope/time
 is disclosed through the existing `lastCalibration`; a partial response is not
-whole-directory or snapshot evidence. Unqualified compatible endpoints have
-Unknown ordering/consistency: only bounded prefix positives can refresh, with
-no claim to recalibrate arbitrary later windows. Missing `EncodingType=url`
+whole-directory or snapshot evidence. Unqualified compatible endpoints merge
+Contents and CommonPrefixes within each native page by decoded unsigned key bytes
+for presentation; global ordering/consistency stay Unknown and entry comparators
+stay `NoGlobalOrder`. Only bounded prefix positives can refresh, with no claim
+to recalibrate arbitrary later windows. Missing `EncodingType=url`
 still fails closed rather than changing object names.
 
 Connection-Revision-scoped EndpointHealth pauses new operations after consecutive

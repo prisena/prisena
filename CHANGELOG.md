@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Fix Storage Browser S3-compatible endpoint page ordering (PS-B, WP-P C2):
+  merge Contents and CommonPrefixes within each native page by raw unsigned
+  key bytes. Entry comparators remain `NoGlobalOrder`; global source ordering
+  and consistency remain Unknown (ADR-0243 parity).
+
 - Add the captured-copy source shape (WP12d, ADR-0242) for SFTP/FTPS Open
   Copy. Nothing outside tests captures, opens or declares a copy yet; the
   Open Copy dispatch and the Parquet declaration are separate work packages.
@@ -39,6 +44,7 @@ interfaces are still experimental.
   - Declarations: `prisena-format-plugin-source-v11` adds the `sources` kind
     `capturedCopy` (`CapturedCopyRead`); every repository declaration moves
     to v11 without declaring it.
+
 - Record WP-P Storage Browser performance and parity evidence before the
   default switch (`docs/research/storage-browser-performance-20261031.md`):
   legacy RootSource versus the opt-in adapter for Local (1k/100k/1M) and
