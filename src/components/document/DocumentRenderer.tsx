@@ -1,3 +1,4 @@
+import { capturedCopyAccessKey } from "../../workbench/sourceAccessPresentation";
 import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { Component, useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
@@ -231,6 +232,7 @@ function DocumentRendererContent({
   // reached stays in view here, because a remote or cleartext read is what a
   // reader must not miss.
   const remoteAccess = landing && overview.sourceAccess?.kind === "remote" ? overview.sourceAccess : null;
+  const copyAccess = capturedCopyAccessKey(overview.sourceAccess);
   // The bar names the subject and nothing the crumbs above already say: their
   // trail is the page's address, so the bar carries no second copy of it.
   const name = landing ? overview.sourceName : resolved.title;
@@ -245,7 +247,7 @@ function DocumentRendererContent({
           {tags.map((tag, index) => <DocumentValueView key={index} value={tag} />)}
         </span>
       )}
-      tags={remoteAccess === null ? undefined : (
+      tags={copyAccess ? <Tag tone="neutral">{t(copyAccess)}</Tag> : remoteAccess === null ? undefined : (
         <Tag tone={remoteAccess.httpWarning ? "warning" : "accent"}>
           {t(remoteAccess.httpWarning ? "source.httpCleartext" : "source.remoteGuarded")}
         </Tag>

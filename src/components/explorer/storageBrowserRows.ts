@@ -24,9 +24,13 @@ import type {
   BrowserQualificationReason,
   BrowserRemovalReason,
   BrowserViewStatus,
+  BrowserSourceCopy,
+  OpenCopyFailureCode,
+  RemoteRootFileOpen,
 } from "../../generated/wire/types";
 import type { MessageKey } from "../../i18n";
 import type { WorkspaceRoot } from "../../types";
+import { presentedPluginManifests } from "../../formats/frontend/targetPresentation";
 import {
   childDirectoryKey,
   STORAGE_BROWSER_ROOT,
@@ -46,6 +50,7 @@ export const STORAGE_BROWSER_ERROR_ROW_HEIGHT = 52;
 /** One parameter of a fact, formatted or translated where it is shown. */
 export type StorageBrowserFactParam =
   | { readonly kind: "count"; readonly value: number }
+  | { readonly kind: "bytes"; readonly value: number }
   | { readonly kind: "time"; readonly unixMs: number }
   | { readonly kind: "text"; readonly value: string }
   | { readonly kind: "message"; readonly key: MessageKey };
@@ -90,13 +95,101 @@ export function rootKindLabel(root: Pick<WorkspaceRoot, "remote">): MessageKey {
   return root.remote !== undefined ? "explorer.remote" : "explorer.local";
 }
 
-/**
- * Whether a Root's file rows may hand an Open intention on. Opening a file
- * from SFTP or FTPS is later work (WP12): its rows offer no Open, and its
- * summary says so instead of letting an Open fail (WP10b review; WP11b).
- */
+/** Presentation eligibility only; native still admits the source and consent. */
 export function storageBrowserOpensFiles(root: Pick<WorkspaceRoot, "remote">): boolean {
-  return storageBrowserProtocol(root) === undefined;
+  if (!root.remote) return true;
+  return root.remote.fileOpen.kind === "direct"
+    || (root.remote.fileOpen.kind === "copy" && storageBrowserProtocol(root) !== undefined);
+}
+
+export interface StorageBrowserFileAction {
+  readonly kind: "direct" | "copy";
+  readonly disabled: boolean;
+  readonly copy?: BrowserSourceCopy;
+  readonly description?: StorageBrowserFact;
+  readonly disabledReason?: StorageBrowserFact;
+}
+
+/**
+ * Remote candidates are native's declared-extension recognition, not a body
+ * probe. Join that evidence to the selected generated declarations' sources;
+ * neither a filename heuristic nor a per-format allowlist grants copy Open.
+ */
+export function storageBrowserFileAction(
+  root: Pick<WorkspaceRoot, "remote">,
+  entry: BrowserEntry,
+  manifests: readonly {
+    readonly formatId: string;
+    readonly targetShape: string;
+    readonly sources: readonly string[];
+  }[] = presentedPluginManifests(),
+): StorageBrowserFileAction | null {
+  if (entry.recognition.kind !== "candidates" || !storageBrowserOpensFiles(root)) return null;
+  const fileOpen = root.remote?.fileOpen;
+  if (fileOpen?.kind !== "copy") return { kind: "direct", disabled: false };
+  if (entry.kind !== "file") return null;
+  const candidates = entry.recognition.candidates;
+  if (!manifests.some((manifest) => manifest.targetShape === "file"
+    && manifest.sources.includes("capturedCopy")
+    && candidates.some((candidate) => candidate.formatId === manifest.formatId))) return null;
+  const copy: BrowserSourceCopy = { limitBytes: fileOpen.limitBytes };
+  const disabledReason: StorageBrowserFact | undefined = entry.size === undefined
+    ? { tone: "warning", message: "storageBrowser.copy.failure.captureSizeUnavailable" }
+    : entry.size > copy.limitBytes
+      ? { tone: "warning", message: "storageBrowser.copy.tooLarge", params: { limit: { kind: "bytes", value: copy.limitBytes } } }
+      : undefined;
+  return {
+    kind: "copy", copy, disabled: disabledReason !== undefined,
+    ...(entry.size === undefined ? {} : {
+      description: { tone: "info", message: "storageBrowser.copy.description", params: { size: { kind: "bytes", value: entry.size } } },
+    }),
+    ...(disabledReason ? { disabledReason } : {}),
+  };
+}
+
+/** A request-time display hint, with no username, path or endpoint authority. */
+export function storageBrowserCopyServer(root: Pick<WorkspaceRoot, "remote" | "displayPath">): string | undefined {
+  const protocol = storageBrowserProtocol(root);
+  if (!protocol || root.remote?.fileOpen.kind !== "copy") return undefined;
+  try {
+    const address = new URL(root.displayPath);
+    return address.protocol === `${protocol}:` && address.hostname !== "" ? address.host : undefined;
+  } catch { return undefined; }
+}
+
+/** Exhaustive over the Rust-generated subset; unknown future failures stay readable. */
+export const OPEN_COPY_FAILURE_MESSAGES = {
+  credentialUnavailable: "storageBrowser.copy.failure.credentialUnavailable",
+  trustChanged: "storageBrowser.copy.failure.trustChanged",
+  unauthorized: "storageBrowser.copy.failure.unauthorized",
+  connectionAttemptLimit: "storageBrowser.copy.failure.connectionAttemptLimit",
+  captureTooLarge: "storageBrowser.copy.failure.captureTooLarge",
+  captureSizeUnavailable: "storageBrowser.copy.failure.captureSizeUnavailable",
+  captureWitnessUnavailable: "storageBrowser.copy.failure.captureWitnessUnavailable",
+  captureDiskSpace: "storageBrowser.copy.failure.captureDiskSpace",
+  captureQuota: "storageBrowser.copy.failure.captureQuota",
+  captureBusy: "storageBrowser.copy.failure.captureBusy",
+  captureNotRegularFile: "storageBrowser.copy.failure.captureNotRegularFile",
+  sourceUnavailable: "storageBrowser.copy.failure.sourceUnavailable",
+  sourceAccessDenied: "storageBrowser.copy.failure.sourceAccessDenied",
+  sourceChangedDuringCapture: "storageBrowser.copy.failure.sourceChangedDuringCapture",
+  captureIncomplete: "storageBrowser.copy.failure.captureIncomplete",
+  captureTlsNotQualified: "storageBrowser.copy.failure.captureTlsNotQualified",
+  protocol: "storageBrowser.copy.failure.protocol",
+  endpointUnavailable: "storageBrowser.copy.failure.endpointUnavailable",
+  captureDeadline: "storageBrowser.copy.failure.captureDeadline",
+  revoked: "storageBrowser.copy.failure.revoked",
+  connectionChanged: "storageBrowser.copy.failure.connectionChanged",
+  canceled: "storageBrowser.copy.failure.canceled",
+  unsupportedPath: "storageBrowser.copy.failure.unsupportedPath",
+  captureStorageUnavailable: "storageBrowser.copy.failure.captureStorageUnavailable",
+  vaultCanceled: "storageBrowser.copy.failure.vaultCanceled",
+} as const satisfies Record<OpenCopyFailureCode, MessageKey>;
+
+export function openCopyFailureKey(code: string): MessageKey {
+  return Object.hasOwn(OPEN_COPY_FAILURE_MESSAGES, code)
+    ? OPEN_COPY_FAILURE_MESSAGES[code as OpenCopyFailureCode]
+    : "storageBrowser.copy.failure.unknown";
 }
 
 /**
@@ -558,6 +651,7 @@ function completenessMessage(
 export function rootSummaryFacts(
   directory: StorageBrowserDirectory | undefined,
   protocol?: StorageBrowserProtocol,
+  fileOpen?: RemoteRootFileOpen,
 ): StorageBrowserFact[] {
   const projection = directory?.projection;
   const status = projection?.status;
@@ -584,24 +678,28 @@ export function rootSummaryFacts(
   }
   // SFTP v3 (WP10b): every refresh is a new SSH login with the vault's
   // credential, the protocol has no object identity, so a same-name
-  // replacement between checks is not detected, and files do not open yet.
+  // replacement between checks is not detected.
   if (protocol === "sftp") {
     if (status.freshness.leaseAcquisition === "freshPerOperation") {
       facts.push({ tone: "info", message: "storageBrowser.summary.sftpPerOperation" });
     }
     facts.push({ tone: "info", message: "storageBrowser.summary.sftpNoIdentity" });
-    facts.push({ tone: "info", message: "storageBrowser.summary.sftpNoOpen" });
+    if (fileOpen?.kind === "copy") facts.push({ tone: "info", message: "storageBrowser.summary.sftpNoOpen",
+      params: { limit: { kind: "bytes", value: fileOpen.limitBytes } } });
+    else if (fileOpen?.kind === "none") facts.push({ tone: "info", message: "storageBrowser.openUnavailable" });
   }
   // FTPS (WP11b): every refresh opens a new TLS control connection and
   // signs in again with the vault's password; FTP has no object identity
   // across connections, so a same-name replacement between checks is not
-  // detected; and files do not open yet.
+  // detected.
   if (protocol === "ftps") {
     if (status.freshness.leaseAcquisition === "freshPerOperation") {
       facts.push({ tone: "info", message: "storageBrowser.summary.ftpsPerOperation" });
     }
     facts.push({ tone: "info", message: "storageBrowser.summary.ftpsNoIdentity" });
-    facts.push({ tone: "info", message: "storageBrowser.summary.ftpsNoOpen" });
+    if (fileOpen?.kind === "copy") facts.push({ tone: "info", message: "storageBrowser.summary.ftpsNoOpen",
+      params: { limit: { kind: "bytes", value: fileOpen.limitBytes } } });
+    else if (fileOpen?.kind === "none") facts.push({ tone: "info", message: "storageBrowser.openUnavailable" });
   }
   const calibration = status.freshness.lastCalibration;
   if (calibration) {

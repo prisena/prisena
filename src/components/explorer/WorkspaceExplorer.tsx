@@ -20,6 +20,7 @@ import type {
   WorkspaceEntryBinding,
   WorkspaceRootBinding,
   WorkspaceEntryActivationOptions,
+  StorageBrowserOpenOptions,
 } from "../../types";
 import {
   beginWorkspaceEntryDrag,
@@ -95,7 +96,7 @@ interface WorkspaceExplorerProps {
    * separate source-admission path WP7/WP-H3 wires. Without it, the
    * projection's file rows are shown but not activatable.
    */
-  onOpenStorageSelection?(selection: BrowserOpenSelection): void;
+  onOpenStorageSelection?(selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions): void;
   /**
    * Shows this Window's Connections view: a Storage Browser fact that a
    * locked credential vault stops offers it, as the place to unlock.
@@ -403,6 +404,8 @@ export function WorkspaceExplorer({
             onToggle={() => setRootExpanded((current) => !current)}
             onRemove={() => void removeRoot(root)}
             onOpenSelection={onOpenStorageSelection}
+            onEntryDragStart={onEntryDragStart}
+            onEntryDragEnd={onEntryDragEnd}
             onShowConnections={onShowConnections}
           />
         ) : root ? (
@@ -494,7 +497,7 @@ function WorkspaceExplorerWelcomePane({
                   type="button"
                   className="workspace-explorer__welcome-button"
                   disabled={rootSelectionInFlight}
-                  title={t("explorer.openFromConnectionHelp")}
+                  title={t("storageBrowser.copy.openConnectionHelp")}
                   // The Quick Pick is an overlay: opening it from inside this
                   // click would hand it a focus target that is about to move.
                   // Deferring one turn lets this activation settle first.

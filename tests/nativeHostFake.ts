@@ -4,6 +4,11 @@ import {
 } from "../src/formats/frontend";
 import type { FormatOperationTransport } from "../src/api/formatOperation";
 import type {
+  FormatJobProgressState,
+  HostOpeningSourceAccess,
+  HostSessionAttachment,
+  HostSessionSourceAccess,
+  SourceAcceptance,
   GenerationResultEnvelopeV1,
   LocalOpenSourceResponse,
   QueryRunEnvelopeV1,
@@ -148,6 +153,7 @@ export function acceptedLocalSource(formatId: string, displayName: string): Loca
 }
 
 export interface FakeJobOutcome {
+  sourceAccess?: HostSessionSourceAccess;
   /** The Worker's private result; UTF-8 JSON in the framed response. */
   privatePayload?: unknown;
   /** A binary private result (a tabular frame), framed as raw bytes. */
@@ -185,7 +191,7 @@ const EVIDENCE_CHUNK_BYTES = 1024 * 1024;
 
 /** One nonterminal reading a `progress` event states. */
 export interface FakeReading {
-  state: "queued" | "awaitingCredentials" | "running" | "canceling";
+  state: FormatJobProgressState;
   phase?: string;
   completed?: string;
   total?: string;
@@ -218,6 +224,8 @@ export function framedProjection(value: unknown): ArrayBuffer {
 }
 
 export interface FakeHostScript {
+  sourceAcceptance?(command: "accept_browser_entry_source" | "reopen_session_source", request: Record<string, unknown>): SourceAcceptance | undefined;
+  openingSourceAccess?: HostOpeningSourceAccess;
   /** Delay or lose a reply after the native source was installed. */
   afterSourceAccepted?(command: "accept_workspace_entry_source" | "reopen_session_source" | "accept_published_generation_output", openRequestId: string): Promise<void>;
   defaultPlugin?(): { pluginId: string; workerGroupId: string };
@@ -286,7 +294,7 @@ export function createFakeHost(script: FakeHostScript) {
   const openings = new Map<string, { sourceReference: string; operationKey: string; workerGroupId: string }>();
   const sourceFences = new Set<string>();
   const sessionProviders = new Map<string, string>();
-  const sessionAttachments = new Map<string, { worker: WorkerPresentationBinding; sourceReference: string; sourceAccess: {kind: "direct"} }>();
+  const sessionAttachments = new Map<string, HostSessionAttachment>();
   let sequence = 0;
   let sources = 0;
   let handles = 0;
@@ -410,14 +418,23 @@ export function createFakeHost(script: FakeHostScript) {
         const functionId = `${String(args?.formatId)}.${String(args?.kind)}`;
         return { ...choice, functionId, operationKey: `${functionId}.v1` };
       }
+      case "accept_browser_entry_source": {
+        const r = request(args);
+        const selected = script.sourceAcceptance?.(command, r);
+        if (selected) return selected;
+        const sourceReference = acceptSource(String(r.openRequestId), String(r.operationKey), typeof r.workerGroupId === "string" ? r.workerGroupId : undefined);
+        return { kind: "opening", sourceReference, openRequestId: String(r.openRequestId), sourceAccess: script.openingSourceAccess ?? { kind: "direct" } };
+      }
       case "accept_workspace_entry_source": {
         const r = request(args);
         return acceptSource(String(r.openRequestId), String(r.operationKey), typeof r.workerGroupId === "string" ? r.workerGroupId : undefined);
       }
       case "reopen_session_source": {
         const r = request(args);
+        const selected = script.sourceAcceptance?.(command, r);
+        if (selected) return selected;
         const sourceReference = acceptSource(String(r.openRequestId), String(r.operationKey ?? "session-open"), typeof r.workerGroupId === "string" ? r.workerGroupId : sessionProviders.get(String(r.sessionHandle)));
-        return { kind: "opening", sourceReference, openRequestId: String(r.openRequestId), sourceAccess: { kind: "direct" } };
+        return { kind: "opening", sourceReference, openRequestId: String(r.openRequestId), sourceAccess: script.openingSourceAccess ?? { kind: "direct" } };
       }
       case "accept_published_generation_output": {
         const r = request(args);
@@ -495,7 +512,7 @@ export function createFakeHost(script: FakeHostScript) {
             sessionHandle,
             worker: workerBinding(group),
             sourceReference: opening?.sourceReference ?? "source-unknown",
-            sourceAccess: { kind: "direct" as const },
+            sourceAccess: job.outcome.sourceAccess ?? { kind: "direct" as const },
           };
           sessionAttachments.set(sessionHandle, attachment);
           return { disposition: "claimed", attachment };
@@ -586,6 +603,7 @@ export function createFakeHost(script: FakeHostScript) {
     channel: (): FakeChannel => ({ onmessage() {} }),
     calls,
     jobs,
+    attachment: (sessionId: string) => sessionAttachments.get(sessionId),
     hasPendingSource: (openRequestId: string) => openings.has(openRequestId),
     commands: () => calls.map((call) => call.command),
     lastJob: () => [...jobs.values()].at(-1)!,

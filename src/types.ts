@@ -51,6 +51,11 @@ import type {
   RemoteRootFacts,
   SelectedGenerationDestination,
   GenerationDirectorySelection,
+  BrowserOpenSelection,
+  BrowserSourceCopy,
+  FormatJobEvent,
+  HostSessionSourceAccess,
+  SourceAcceptance,
 } from "./generated/wire/types";
 import type { GeneratorController } from "./generator/useGenerator";
 import type { NativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
@@ -163,6 +168,7 @@ export type RemoteGuardStrength = "versionQualified" | "etagConditioned";
 
 export type SourceAccess =
   | { kind: "local" }
+  | Extract<HostSessionSourceAccess, { kind: "capturedCopy" }>
   | {
       kind: "remote";
       connectionId: string;
@@ -323,6 +329,11 @@ export interface DocumentOverview extends InspectionTargetIdentity {
   document: InspectionDocument;
 }
 
+/** A completed Open or the Host's typed instruction to focus an existing Session. */
+export type SourceOpenResult =
+  | { readonly kind: "opened"; readonly overview: DocumentOverview }
+  | Extract<SourceAcceptance, { kind: "focusSession" }>;
+
 export type OpenAttemptPhase =
   | "bindingRevision"
   | "capturingMetadata"
@@ -383,6 +394,8 @@ export interface OpenAttemptSnapshot {
   plugin?: { pluginId: string; workerGroupId: string };
   status: "selecting" | "queued" | "running" | "canceling" | "succeeded" | "failed" | "canceled";
   progress: OpenAttemptProgress | null;
+  /** Last Host copy bytes and current Job stage; never metadata units. */
+  sourceCopyProgress?: Pick<Extract<FormatJobEvent, { kind: "progress" }>, "state" | "completed" | "total">;
   queuePosition?: number;
   waitingMillis?: number;
   waitReason?: "readers" | "query";
@@ -427,6 +440,7 @@ export type OpeningReplay =
       query?: "selectAll";
     }
   | { kind: "latestRevision"; sourceTabId: string; placement: "current" | "other-column" }
+  | { kind: "browserSelection"; selection: BrowserOpenSelection; options: StorageBrowserOpenOptions }
   | { kind: "generatedTarget"; jobId: string; outputId: string };
 
 /**
@@ -469,7 +483,19 @@ export interface OpeningTarget {
    * the leading claim's quantity part-way through the same read.
    */
   remote: boolean;
+  /** Explicit Open Copy gesture's Root display host:port; not Session provenance. */
+  copyServer?: string;
   replay: OpeningReplay | null;
+}
+
+/** Explorer display hints and placement; only `copy` crosses to native. */
+export interface StorageBrowserOpenOptions {
+  copy?: BrowserSourceCopy;
+  sourceName?: string;
+  copyServer?: string;
+  targetKind?: TargetKind;
+  targetPaneId?: PaneId;
+  openToSide?: boolean;
 }
 
 /**
@@ -1302,7 +1328,7 @@ export interface InspectorWorkspaceActions {
     parentEntryId?: string,
     cursor?: string,
   ): Promise<void>;
-  activateBrowserSelection?(selection: import("./generated/wire/types").BrowserOpenSelection): Promise<void>;
+  activateBrowserSelection?(selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions): Promise<void>;
   activateWorkspaceEntry(
     rootId: string,
     entryId: string,

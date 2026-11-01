@@ -16,6 +16,8 @@ import type {
   InspectionRoute,
   OpeningTarget,
   SourceOpenPresentation,
+  StorageBrowserOpenOptions,
+  SourceOpenResult,
   TargetKind,
   WorkspaceEntryActivationOptions,
 } from "../types";
@@ -53,7 +55,10 @@ import {
 } from "./queryExecution";
 import { runStateIsPending } from "./runRecords";
 import { notePriorSqlDraft } from "../components/sql-editor/sqlDraftHistory";
-import { browserOpenFailureKey } from "../components/explorer/storageBrowserRows";
+import { browserOpenFailureKey, openCopyFailureKey } from "../components/explorer/storageBrowserRows";
+import { FormatJobFailure, hostRefusalCode } from "../api/formatOperation";
+import { openCopyFailureCode } from "../api/openCopyFailure";
+import { capturedCopyServer } from "./sourceAccessPresentation";
 import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
 
 export function useWorkspaceSources({
@@ -247,6 +252,29 @@ export function useWorkspaceSources({
     pendingOpenCancellationRef.current.delete(id);
     unregisteredOpenCancellationRef.current.delete(id);
     return publish();
+  }, [dispatch, workspaceRef]);
+
+  /** A focus reply borrows an existing Session; cancellation must not close it. */
+  const resolveFocusedOpen = useCallback(async (
+    openRequestId: string,
+    result: Extract<SourceOpenResult, { kind: "focusSession" }>,
+  ) => {
+    await pendingOpenCancellationRef.current.get(openRequestId);
+    const current = workspaceRef.current;
+    if (!current.openAttempts[openRequestId]) return;
+    const sessionId = result.attachment.sessionHandle;
+    const existing = current.sessions[sessionId];
+    if (!existing || existing.closeRequest !== null) throw new Error("connectionChanged");
+    const pending = Object.values(current.tabs).find((tab) => tab.kind === "opening" && tab.openRequestId === openRequestId);
+    const paneId = pending ? findTabPaneId(current, pending.id) ?? current.activePaneId : current.activePaneId;
+    const target = findWorkspaceActivationSession(current, [sessionId], existing.overview.sourceRevision, paneId);
+    const resolved = target
+      ? dispatch({ type: "workspace/open-resolved-existing", openRequestId, targetTabId: target.tabId })
+      : dispatch({ type: "workspace/open-resolved-run-only", openRequestId, sessionId, route: overviewRoute(existing.overview) });
+    if (!resolved) throw new Error("connectionChanged");
+    pluginRenderPerformance.expire(`feedback:${openRequestId}`, "feedbackSuperseded", "observed");
+    pendingOpenCancellationRef.current.delete(openRequestId);
+    unregisteredOpenCancellationRef.current.delete(openRequestId);
   }, [dispatch, workspaceRef]);
 
   const loadWorkspaceEntries = useCallback(async (
@@ -575,21 +603,35 @@ export function useWorkspaceSources({
     t,
   ]);
 
-  const activateBrowserSelection = useCallback(async (selection: import("../generated/wire/types").BrowserOpenSelection) => {
-    const { placement } = resolveWorkspaceEntryPlacement(workspaceRef.current, workspaceRef.current.activePaneId, false);
-    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET }, placement);
+  const activateBrowserSelection = useCallback(async (
+    selection: import("../generated/wire/types").BrowserOpenSelection,
+    options: StorageBrowserOpenOptions = {},
+  ) => {
+    const { placement } = resolveWorkspaceEntryPlacement(workspaceRef.current, options.targetPaneId ?? workspaceRef.current.activePaneId, Boolean(options.openToSide));
+    const openRequestId = startTrackedOpen({
+      ...EMPTY_OPENING_TARGET,
+      sourceName: options.sourceName ?? null,
+      targetKind: options.targetKind ?? null,
+      ...(options.copy ? { copyServer: options.copyServer ?? "" } : {}),
+      replay: { kind: "browserSelection", selection, options },
+    }, placement);
     if (!openRequestId) return;
     try {
-      const overview = await inspectorApi.activateBrowserSelection(selection, openRequestId);
+      const result = await inspectorApi.activateBrowserSelection(selection, openRequestId, options.copy);
+      if (result.kind === "focusSession") { await resolveFocusedOpen(openRequestId, result); return; }
+      const overview = result.overview;
       const route = overviewRoute(overview);
       if (await publishOpened({ type: "session/opened", openRequestId, placement,
         session: { overview, openedAt: new Date().toISOString(), route } })) {
         void initializeSession(overview.sessionId, route);
       }
     } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, new Error(t(browserOpenFailureKey(errorMessage(error)))));
+      const code = options.copy ? openCopyFailureCode(error) : error instanceof FormatJobFailure ? error.code ?? ""
+        : hostRefusalCode(error) ?? errorMessage(error);
+      const key = options.copy ? openCopyFailureKey(code) : browserOpenFailureKey(code);
+      await finishTrackedOpenFailure(openRequestId, new Error(t(key)));
     }
-  }, [finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, t, workspaceRef]);
+  }, [finishTrackedOpenFailure, initializeSession, publishOpened, resolveFocusedOpen, startTrackedOpen, t, workspaceRef]);
 
   /** The same tracked picker/publication lifetime, with an optional explicit format target. */
   const openPickedSource = useCallback(async (
@@ -701,26 +743,30 @@ export function useWorkspaceSources({
     const fixedPlacement = placement === "other-column"
       ? { kind: "other-column" as const, originPaneId }
       : { kind: "pane" as const, paneId: originPaneId };
+    const copy = source.overview.sourceAccess?.kind === "capturedCopy" ? source.overview.sourceAccess : null;
     const openRequestId = startTrackedOpen({
       sourceName: source.overview.sourceName,
-      sourcePath: source.overview.sourcePath,
+      sourcePath: copy ? null : source.overview.sourcePath,
       targetKind: source.overview.targetKind,
       remote: source.overview.sourceAccess?.kind === "remote",
+      ...(copy ? { copyServer: capturedCopyServer(copy, source.overview.sourcePath) } : {}),
       replay: { kind: "latestRevision", sourceTabId, placement },
     }, fixedPlacement, source.overview.worker?.workerGroupId,
       source.overview.worker?.epochReference);
     if (!openRequestId) return;
     try {
-      const overview = await inspectorApi.openLatestRevision(
+      const result = await inspectorApi.openLatestRevision(
         sourceSessionId,
         openRequestId,
       );
+      if (result.kind === "focusSession") { await resolveFocusedOpen(openRequestId, result); return; }
+      const overview = result.overview;
       const route = routeForLatestRevision(sourceTab.route, overview);
       if (!await publishOpened({
         type: "session/opened", openRequestId,
         placement: fixedPlacement,
         copyFromSessionId: sourceSessionId,
-        ...(succession ? { succeedsSessionId: sourceSessionId } : {}),
+        ...(succession && !copy ? { succeedsSessionId: sourceSessionId } : {}),
         session: {
           overview,
           openedAt: new Date().toISOString(),
@@ -733,15 +779,17 @@ export function useWorkspaceSources({
       })) return;
       void initializeSession(overview.sessionId, route);
     } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, error);
+      await finishTrackedOpenFailure(openRequestId, copy ? new Error(t(openCopyFailureKey(openCopyFailureCode(error)))) : error);
     }
   }, [
     dispatch,
     finishTrackedOpenFailure,
     initializeSession,
     publishOpened,
+    resolveFocusedOpen,
     startTrackedOpen,
     workspaceRef,
+    t,
   ]);
 
   /**
@@ -786,6 +834,9 @@ export function useWorkspaceSources({
         case "generatedTarget":
           await openGeneratedTarget(replay.jobId, replay.outputId);
           return;
+        case "browserSelection":
+          await activateBrowserSelection(replay.selection, { ...replay.options, targetPaneId: paneId, openToSide: false });
+          return;
       }
     } finally {
       // A delegate that returned before reaching `startTrackedOpen` left this
@@ -795,6 +846,7 @@ export function useWorkspaceSources({
     }
   }, [
     activateWorkspaceEntry,
+    activateBrowserSelection,
     dispatch,
     openGeneratedTarget,
     openLatestRevision,

@@ -104,7 +104,7 @@ export function WorkspaceWelcome({
                 busy={busy}
                 icon="connections"
                 label={t("workspace.openFromConnection")}
-                help={t("explorer.openFromConnectionHelp")}
+                help={t("storageBrowser.copy.openConnectionHelp")}
                 // The Connection Quick Pick is another overlay; opening it from
                 // inside this click hands it a focus target that is about to
                 // move. Deferring one turn lets this activation settle first.

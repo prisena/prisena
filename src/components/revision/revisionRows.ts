@@ -1,6 +1,7 @@
 import type { Formatters } from "../../format";
 import type { useI18n } from "../../i18n";
 import type { AccountProvenance } from "../primitives/accountEvidence";
+import { capturedCopyAccessKey, COPY_LENGTH_LABELS } from "../../workbench/sourceAccessPresentation";
 import type { EvidenceRow } from "../primitives/structureEvidence";
 import type {
   DocumentOverview,
@@ -26,12 +27,13 @@ type Translate = ReturnType<typeof useI18n>["t"];
 
 /**
  * How this Revision was formed. Every selected target is a single file, so the
- * scheme follows only from how its bytes were reached: a local file's stamp or
- * a guarded remote object's revision.
+ * scheme follows only from how its bytes were reached: a local file's stamp, a guarded remote object's revision, or a typed copy's
+ * content SHA-256.
  */
-export type RevisionScheme = "localFileStamp" | "remoteObject";
+export type RevisionScheme = "localFileStamp" | "remoteObject" | "capturedCopy";
 
 export function revisionScheme(overview: DocumentOverview): RevisionScheme {
+  if (overview.sourceAccess?.kind === "capturedCopy") return "capturedCopy";
   return remoteAccess(overview) ? "remoteObject" : "localFileStamp";
 }
 
@@ -45,7 +47,7 @@ export function remoteAccess(
  * What the Revision is: its scheme and, for a guarded remote object, the
  * object revision it was built from. The string itself is the page's name.
  *
- * Provenance is `applicationContract` for both schemes because the scheme is
+ * Provenance is `applicationContract` for each scheme because the scheme is
  * Prisena's own — no decoder declares it and no source artifact carries it.
  */
 export function revisionAccountRows(
@@ -53,9 +55,12 @@ export function revisionAccountRows(
   t: Translate,
 ): EvidenceRow[] {
   const remote = remoteAccess(overview);
+  const copy = overview.sourceAccess?.kind === "capturedCopy" ? overview.sourceAccess : null;
   return [
     { term: t("revision.scheme"), value: { kind: "text", value: schemeLabel(revisionScheme(overview), t) } },
     ...(remote ? [{ term: t("revision.digest"), value: { kind: "code" as const, value: remote.targetRevisionId } }] : []),
+    ...(copy ? [{ term: t("storageBrowser.copy.contentRevision"), value: { kind: "code" as const, value: copy.contentRevision } },
+      { term: t("storageBrowser.copy.revisionBasis"), value: { kind: "text" as const, value: t("storageBrowser.copy.revisionDetail") } }] : []),
   ];
 }
 
@@ -63,6 +68,7 @@ function schemeLabel(scheme: RevisionScheme, t: Translate): string {
   switch (scheme) {
     case "localFileStamp": return t("revision.schemeLocalFile");
     case "remoteObject": return t("revision.schemeRemoteObject");
+    case "capturedCopy": return t("storageBrowser.copy.revisionScheme");
   }
 }
 
@@ -71,6 +77,7 @@ export function revisionInputsProvenance(overview: DocumentOverview): AccountPro
   switch (revisionScheme(overview)) {
     // A guard is built from what the object store answered, not from a file.
     case "remoteObject": return "observedRead";
+    case "capturedCopy": return "observedRead";
     case "localFileStamp": return "decoderNative";
   }
 }
@@ -85,6 +92,11 @@ export function revisionInputRows(
   t: Translate,
 ): EvidenceRow[] {
   const remote = remoteAccess(overview);
+  const copy = overview.sourceAccess?.kind === "capturedCopy" ? overview.sourceAccess : null;
+  if (copy) return [
+    { term: t("storageBrowser.copy.size"), value: { kind: "bytes", value: copy.sizeBytes } },
+    { term: t("storageBrowser.copy.lengthBasis"), value: { kind: "text", value: t(COPY_LENGTH_LABELS[copy.lengthBasis]) } },
+  ];
   if (!remote) return [];
   return [
     { term: t("revision.connection"), value: { kind: "text", value: remote.connectionName } },
@@ -137,6 +149,7 @@ export function revisionSessionRows(
   formats: Formatters,
 ): EvidenceRow[] {
   const remote = remoteAccess(overview);
+  const copyLabel = capturedCopyAccessKey(overview.sourceAccess);
   return [
     { term: t("revision.session"), value: { kind: "code", value: tab.sessionId } },
     {
@@ -147,7 +160,7 @@ export function revisionSessionRows(
       term: t("overview.sourceAccess"),
       value: {
         kind: "text",
-        value: remote?.connectionName ?? t("overview.localSource"),
+        value: copyLabel ? t(copyLabel) : remote?.connectionName ?? t("overview.localSource"),
       },
     },
   ];

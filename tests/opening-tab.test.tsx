@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import {
@@ -17,6 +17,8 @@ import { averageOpenDownloadSpeed } from "../src/workbench/openAttemptPresentati
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectPaneState, sessionTabReferenceCount } from "../src/workbench/workspaceSelectors";
 import { phaseUnitsAreMeaningful } from "../src/workbench/workspaceState";
+import { inspectorApi } from "../src/api";
+import { FormatJobFailure } from "../src/api/formatOperation";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import type {
   OpenAttemptSnapshot,
@@ -106,6 +108,64 @@ test("a selected producer's Open keeps the one Opening page, its readings and Ca
   const mismatched: OpeningTabBinding = { ...withProducer, attempt: { ...withProducer.attempt!,
     snapshot: { ...withProducer.attempt!.snapshot!, plugin: { pluginId: "csv", workerGroupId: "prisena.plugin.parquet.v1" } } } };
   expect(() => markup(mismatched, OpenPluginProgress)).toThrow("does not match its compiled frontend");
+});
+
+describe("the Open Copy Tab (ADR-0242 item 9)", () => {
+  const copyTarget: OpeningTarget = { ...target, sourcePath: null, replay: null, copyServer: "sftp.example.test:22" };
+
+  test("shows formatted transfer bytes, holds cancellation and then says Opening copy", () => {
+    let state = progress(start(createInspectorWorkspaceState(), copyTarget), {
+      progress: null, sourceCopyProgress: { state: "copyingSource", completed: "1024", total: "4096" },
+    });
+    let html = markup(binding(state));
+    expect(html).toContain("Copying from sftp.example.test:22… 1.00 KiB of 4.00 KiB");
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain("24 / 60");
+    expect(html).not.toContain(">Row groups<");
+    expect(html).not.toContain("Average download");
+    expect(binding(state).heldPhaseUnits).toBeNull();
+    expect(binding(state).cancellable).toBe(true);
+    expect(buttonsNamed(html, "Cancel Open")).toHaveLength(1);
+    const completedCopy = progress(state, { progress: null, sourceCopyProgress: { state: "copyingSource", completed: "4096", total: "4096" } });
+    expect(markup(binding(completedCopy))).toContain("Opening copy…");
+    const workerOpen = markup(binding(progress(completedCopy, { sourceCopyProgress: { state: "running", completed: "4096", total: "4096" } })));
+    expect(workerOpen).toContain("Opening copy…");
+    expect(workerOpen).toContain("4.00 KiB");
+    expect(workerOpen).not.toContain("24 / 60");
+    state = reduce(state, { type: "workspace/open-cancel-requested", openRequestId: "read-1" });
+    state = reduce(state, { type: "workspace/open-cancel-result", openRequestId: "read-1", accepted: true });
+    html = markup(binding(state));
+    expect(html).toContain("Canceling");
+    expect(html).not.toContain("Copying from");
+    expect(state.tabs[pendingId]).toBeDefined();
+    state = reduce(state, { type: "workspace/open-cancelled", openRequestId: "read-1" });
+    expect(state.tabs[pendingId]).toBeUndefined();
+  });
+
+  test("unknown counters stay unknown, and an absent server hint invents no path", () => {
+    const state = progress(start(createInspectorWorkspaceState(), { ...copyTarget, copyServer: "" }), {
+      progress: null, sourceCopyProgress: { state: "copyingSource" },
+    });
+    const html = markup(binding(state));
+    expect(html).toContain("Copying from the server… — of —");
+    expect(html).not.toContain("0 B");
+    expect(html).not.toContain("/private/");
+  });
+
+  test("the source action forwards consent and displays a typed Job refusal in the failed Tab", async () => {
+    const open = spyOn(inspectorApi, "activateBrowserSelection").mockRejectedValue(new FormatJobFailure("copy-job", "failed", "sourceChangedDuringCapture"));
+    try {
+      const { actions, state } = driveWorkspaceSources(createInspectorWorkspaceState());
+      const selection = { kind: "currentNameBinding", view: { lease: "lease", epoch: 1 }, displayId: "file" } as const;
+      await actions.activateBrowserSelection(selection, { copy: { limitBytes: 4096 }, copyServer: "sftp.example.test:22", sourceName: "orders.parquet", targetKind: "parquetFile" });
+      expect(open.mock.calls[0]?.[0]).toEqual(selection);
+      expect(open.mock.calls[0]?.[2]).toEqual({ limitBytes: 4096 });
+      const tab = binding(state());
+      expect(tab.target.copyServer).toBe("sftp.example.test:22");
+      expect(tab.failure).toBe("The server file changed during copying. Refresh the folder and try Open Copy again.");
+      expect(tab.failure).not.toContain("sourceChangedDuringCapture");
+    } finally { open.mockRestore(); }
+  });
 });
 
 describe("source Open Tab ownership", () => {

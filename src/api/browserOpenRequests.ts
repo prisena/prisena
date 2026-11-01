@@ -1,6 +1,8 @@
 /** Browser-only queue for interaction evidence. These are not measured file reads. */
 import { MAX_ACTIVE_OPENS, MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import type { OpenAttemptSnapshot } from "../types";
+import type { FormatJobEvent } from "../generated/wire/types";
+import { formatJobFailureOf } from "./formatOperation";
 
 /**
  * The mock Open budget, in milliseconds.
@@ -19,6 +21,7 @@ interface Request {
   submitted: number;
   started: number | null;
   canceled: boolean;
+  sourceCopyProgress?: OpenAttemptSnapshot["sourceCopyProgress"];
   wake(): void;
 }
 const requests = new Map<string, Request>();
@@ -49,7 +52,12 @@ function advance() {
     request.wake();
   }
 }
-export async function browserOpen<T>(id: string, work: () => T | Promise<T>, milliseconds = 340, discard?: (value: T) => void): Promise<T> {
+export interface BrowserOpenControl {
+  event(event: FormatJobEvent): void;
+  wait(milliseconds: number): Promise<void>;
+}
+
+export async function browserOpen<T>(id: string, work: (control: BrowserOpenControl) => T | Promise<T>, milliseconds = 340, discard?: (value: T) => void): Promise<T> {
   if ([...requests.values()].filter(r => ["queued", "running", "canceling"].includes(r.status)).length >= MAX_WINDOW_PENDING_OPENS) throw new Error("Too many pending opens");
   if (requests.has(id)) throw new Error("Open request id cannot be reused");
   let wake = () => {};
@@ -62,7 +70,24 @@ export async function browserOpen<T>(id: string, work: () => T | Promise<T>, mil
     if (request.canceled) throw new Error("Mock Open request was canceled");
     await new Promise<void>(resolve => { request.wake = resolve; setTimeout(resolve, milliseconds); });
     if (request.canceled) throw new Error("Mock Open request was canceled");
-    const value = await work();
+    const checkCanceled = () => { if (request.canceled) throw formatJobFailureOf({ kind: "canceled", jobId: id }); };
+    const value = await work({
+      event: (event) => {
+        checkCanceled();
+        if (event.kind === "progress") {
+          request.sourceCopyProgress = event.state === "copyingSource" ? event
+            : request.sourceCopyProgress ? { ...request.sourceCopyProgress, state: event.state } : undefined;
+        }
+        if (event.kind === "failed" || event.kind === "canceled") throw formatJobFailureOf(event);
+      },
+      wait: async (delay) => {
+        checkCanceled();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try { await new Promise<void>(resolve => { request.wake = resolve; timer = setTimeout(resolve, delay); }); }
+        finally { clearTimeout(timer); }
+        checkCanceled();
+      },
+    });
     if (request.canceled) {
       discard?.(value);
       throw new Error("Mock Open request was canceled");
@@ -94,6 +119,7 @@ export function browserOpenSnapshots(ids: string[]): OpenAttemptSnapshot[] {
     const r = requests.get(id);
     if (!r) return [];
     return [{ openRequestId: id, status: r.status, progress: null,
+      ...(r.sourceCopyProgress ? { sourceCopyProgress: r.sourceCopyProgress } : {}),
       waitingMillis: Math.round((r.started ?? performance.now()) - r.submitted),
       // Native returns the policy it froze at dispatch, so the mock stops
       // sending one the moment a request stops waiting for its own dispatch.

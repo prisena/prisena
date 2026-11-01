@@ -633,7 +633,7 @@ test("restored HDFS settings cannot publish S3 mock success or request an AWS sh
   }
 });
 
-test("an SFTP Mount opens in the Browser Mock as natively, never as another protocol (WP10b review F16)", async () => {
+test("an SFTP Mount has a presentation-only Open Copy profile and retains its protocol (WP12g)", async () => {
   const previous = cloneBrowserConnectionRegistry();
   const connection: ConnectionProjection = {
     connectionId: "connection.sftp.mock", connectionRevision: "revision.sftp.mock", displayName: "Archive",
@@ -660,7 +660,8 @@ test("an SFTP Mount opens in the Browser Mock as natively, never as another prot
     await expect(inspectorApi.checkConnection(check)).rejects.toThrow("unsupportedConnectionProtocol");
     await expect(inspectorApi.checkMountedRoot({ ...check, mountId: "mount.sftp.mock", taskId: "task.sftp.mock" }))
       .rejects.toThrow("unsupportedConnectionProtocol");
-    // In the Storage Browser preview, a remote-directory Root whose files do not open (WP12).
+    // In the preview, a remote-directory Root with illustrative copy consent.
+    // The fixture does not prove native Open Copy orchestration.
     Object.defineProperty(globalThis, "window", {
       configurable: true, writable: true, value: { location: { search: "?storageBrowser=mock" } },
     });
@@ -669,7 +670,8 @@ test("an SFTP Mount opens in the Browser Mock as natively, never as another prot
     expect(opened.root.kind).toBe("remoteDirectory");
     expect(opened.root.remote?.transport).toBe("sshPinnedHostKey");
     expect(opened.root.displayPath).toBe("sftp://browse@sftp.example.test:22/srv/exports");
-    expect(storageBrowserOpensFiles(opened.root)).toBe(false);
+    expect(storageBrowserOpensFiles(opened.root)).toBe(true);
+    expect(opened.root.remote?.fileOpen).toEqual({ kind: "copy", limitBytes: 512 * 1024 * 1024 });
     // Its Connection Check is local only, as natively on the opt-in path.
     expect((await inspectorApi.checkConnection(check)).outcome).toEqual({ availability: "ready", proof: "localConstructionOnly" });
   } finally {
@@ -679,7 +681,7 @@ test("an SFTP Mount opens in the Browser Mock as natively, never as another prot
   }
 });
 
-test("an FTPS Mount opens in the Browser Mock as natively, and its trust commands name only references (WP11b)", async () => {
+test("an FTPS Mock Mount has a copy profile, and trust commands name only references (WP12g)", async () => {
   const previous = cloneBrowserConnectionRegistry();
   const connection: ConnectionProjection = {
     connectionId: "connection.ftps.mock", connectionRevision: "revision.ftps.mock", displayName: "Partner",
@@ -718,7 +720,8 @@ test("an FTPS Mount opens in the Browser Mock as natively, and its trust command
     expect(opened.root.kind).toBe("remoteDirectory");
     expect(opened.root.remote?.transport).toBe("ftpsPinnedCertificate");
     expect(opened.root.displayPath).toBe("ftps://partner@ftp.example.test:990/pub/outbox");
-    expect(storageBrowserOpensFiles(opened.root)).toBe(false);
+    expect(storageBrowserOpensFiles(opened.root)).toBe(true);
+    expect(opened.root.remote?.fileOpen).toEqual({ kind: "copy", limitBytes: 512 * 1024 * 1024 });
     expect((await inspectorApi.checkConnection(check)).outcome).toEqual({ availability: "ready", proof: "localConstructionOnly" });
     // An unresolved first contact stops Check Path at the certificate.
     const rootCheck = { mountId: "mount.ftps.mock", connectionRevision: connection.connectionRevision, requestId: "ftps-check.1" };

@@ -160,6 +160,16 @@
 .storage-browser-root__contents { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .storage-browser-summary { min-width: 0; margin: 0 4px; padding: 0 4px 2px 30px; overflow: hidden; color: var(--text-faint); font-size: 11px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .storage-browser-summary.is-notice { color: var(--text-secondary); }
+/* Copy consent stays on the file's row, with a visible bounded-transfer
+   description. Every clipped line is also the action's accessible description. */
+.storage-browser-copy-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 22px minmax(0, 1fr); }
+.storage-browser-copy-entry__open { min-width: 0; padding: 0 4px; color: var(--text-secondary); background: transparent; border-radius: var(--radius-control); font-size: 11px; white-space: nowrap; }
+.storage-browser-copy-entry__open:hover { color: var(--list-hover-fg); background: var(--list-hover-bg); }
+.storage-browser-copy-entry__open[aria-disabled="true"] { color: var(--text-faint); }
+.storage-browser-copy-entry__open:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.storage-browser-copy-entry__description { grid-column: 1 / -1; min-width: 0; padding-left: calc(22px + var(--explorer-indent, 0px)); color: var(--text-faint); font-size: 11px; line-height: 18px; }
+.storage-browser-copy-entry__description > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storage-browser-copy-entry__reason { color: var(--status-warning-fg); }
 /* Selection is the list's own neutral fill, the active one while the tree
    holds focus; accent stays on focus, primary action and drag. */
 .workspace-explorer-entry.is-selected,

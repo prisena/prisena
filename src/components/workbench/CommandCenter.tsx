@@ -156,14 +156,20 @@ export function CommandCenter({
       || left.displayName.localeCompare(right.displayName)
     ));
     return connections.flatMap((connection) => {
-      if (connection.access.protocol !== "s3") return [];
       return connectionRuntime.registry.mountedRoots
         .filter((root) => root.connectionId === connection.connectionId)
         .sort((left, right) => left.displayName.localeCompare(right.displayName))
         .flatMap((root) => {
-          if (root.root.protocol !== "s3") return [];
-          const { bucket, prefix } = root.root.config;
-          const path = `s3://${bucket}${prefix ? `/${prefix}` : ""}`;
+          const access = connection.access;
+          let path: string;
+          if (access.protocol === "s3" && root.root.protocol === "s3") {
+            const { bucket, prefix } = root.root.config;
+            path = `s3://${bucket}${prefix ? `/${prefix}` : ""}`;
+          } else if ((access.protocol === "sftp" && root.root.protocol === "sftp")
+            || (access.protocol === "ftps" && root.root.protocol === "ftps")) {
+            const { host, port } = access.config;
+            path = `${access.protocol}://${host.includes(":") ? `[${host}]` : host}:${port}${root.root.config.absolutePath}`;
+          } else return [];
           return [{
             id: `connection:${connection.connectionId}:${root.mountId}`,
             group: "connections" as const,
@@ -172,7 +178,7 @@ export function CommandCenter({
               mount: root.displayName,
               path,
             }),
-            keywords: `${connection.displayName} ${root.displayName} ${bucket} ${prefix} ${path}`,
+            keywords: `${connection.displayName} ${root.displayName} ${path}`,
             icon: "connections" as const,
             run: () => {
               void workspaceActions.openMountedRoot(root.mountId, "focusOrOpen");

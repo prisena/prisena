@@ -1,4 +1,4 @@
-import type { LocalPickKind } from "../generated/wire/types";
+import type { BrowserOpenSelection, BrowserSourceCopy, LocalPickKind } from "../generated/wire/types";
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
 import { formatIdOfTargetKind, targetKindOfFormat } from "../formats/frontend/catalog";
@@ -49,6 +49,11 @@ import {
   browserBucketCursors,
   browserConnectionMutation,
   browserConnectionRegistry,
+  browserOpenStorageCopy,
+  browserCopyAgain,
+  browserOpenCopyPreviewRoot,
+  setBrowserWindowWorkspaceRoot,
+  forgetBrowserWindowWorkspaceRoot,
   browserS3Access,
   browserS3MountedScope,
   getBrowserCredentialVault,
@@ -98,6 +103,7 @@ import type {
   OpenAttemptSnapshot,
   QueryRun,
   RunInput,
+  SourceOpenResult,
   TargetKind,
   WorkspaceActivation,
   WorkspaceEntryPage,
@@ -198,13 +204,14 @@ export const inspectorApi = {
   async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
     if (!isTauri()) {
       browserWorkspaceRoots.add(mockWorkspaceRoot.rootId);
+      setBrowserWindowWorkspaceRoot(mockWorkspaceRoot);
       return mockDelay({ kind: "boundCaller", root: { ...mockWorkspaceRoot } }, 220);
     }
     return native.pickWorkspaceRoot();
   },
 
   async getWindowWorkspaceRoot(): Promise<WorkspaceRoot | null> {
-    if (!isTauri()) return null;
+    if (!isTauri()) return browserOpenCopyPreviewRoot();
     return native.getWindowWorkspaceRoot();
   },
 
@@ -398,12 +405,14 @@ export const inspectorApi = {
       if (sftp) {
         browserWorkspaceRoots.add(sftp.rootId);
         browserMountedWorkspaceRoots.set(sftp.rootId, sftp);
+        setBrowserWindowWorkspaceRoot(sftp);
         return mockDelay({ kind: "boundCaller", root: sftp }, 220);
       }
       const ftps = browserFtpsMountedRoot(mountId);
       if (ftps) {
         browserWorkspaceRoots.add(ftps.rootId);
         browserMountedWorkspaceRoots.set(ftps.rootId, ftps);
+        setBrowserWindowWorkspaceRoot(ftps);
         return mockDelay({ kind: "boundCaller", root: ftps }, 220);
       }
       browserS3MountedScope(mountId);
@@ -415,6 +424,7 @@ export const inspectorApi = {
       };
       browserWorkspaceRoots.add(root.rootId);
       browserMountedWorkspaceRoots.set(root.rootId, root);
+      setBrowserWindowWorkspaceRoot(root);
       return mockDelay({ kind: "boundCaller", root }, 220);
     }
     return native.openMountedRoot(mountId, disposition);
@@ -854,9 +864,12 @@ export const inspectorApi = {
     return native.recognizeWorkspaceEntries(rootId, generation);
   },
 
-  async activateBrowserSelection(selection: import("../generated/wire/types").BrowserOpenSelection, openRequestId: string): Promise<DocumentOverview> {
-    if (!isTauri()) throw new Error("Storage Browser Open requires the native Host");
-    return native.activateBrowserSelection(selection, openRequestId);
+  async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceCopy): Promise<SourceOpenResult> {
+    if (!isTauri()) {
+      if (copy) return browserOpenStorageCopy(selection, openRequestId, copy);
+      throw new Error("Storage Browser Open requires the native Host");
+    }
+    return native.activateBrowserSelection(selection, openRequestId, copy);
   },
 
   async activateWorkspaceEntry(
@@ -904,6 +917,7 @@ export const inspectorApi = {
 
   async removeWorkspaceRoot(rootId: string): Promise<boolean> {
     if (!isTauri()) {
+      forgetBrowserWindowWorkspaceRoot(rootId);
       const removed = browserWorkspaceRoots.delete(rootId);
       browserMountedWorkspaceRoots.delete(rootId);
       return mockDelay(removed, 80);
@@ -1007,18 +1021,19 @@ export const inspectorApi = {
   async openLatestRevision(
     sessionId: string,
     openRequestId: string,
-  ): Promise<DocumentOverview> {
+  ): Promise<SourceOpenResult> {
     if (!isTauri()) {
+      if (browserSession(sessionId).overview.sourceAccess?.kind === "capturedCopy") return browserCopyAgain(sessionId, openRequestId);
       return browserOpen(openRequestId, async () => {
         const source = browserSession(sessionId);
         const recorded = await browserMockDocumentOverview(source.overview.targetKind);
         const template = source.overview.sourceAccess
           ? { ...recorded, sourceAccess: source.overview.sourceAccess } : recorded;
-        return mockDelay(freshMockOverview(
+        return mockDelay({ kind: "opened" as const, overview: freshMockOverview(
           { ...template, worker: source.overview.worker },
           source.entryId,
           { keepProducer: true },
-        ), 340);
+        ) }, 340);
       }, 0, discardBrowserOpenResult);
     }
     return native.openLatestRevision(sessionId, openRequestId);

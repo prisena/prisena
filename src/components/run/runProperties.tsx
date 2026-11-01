@@ -1,3 +1,4 @@
+import { COPY_ACCESS_LABELS, COPY_LENGTH_LABELS } from "../../workbench/sourceAccessPresentation";
 import type { useI18n } from "../../i18n";
 import type { InspectionSessionBinding, QueryRun, SourceAccess } from "../../types";
 import { PathText } from "../primitives/PathText";
@@ -103,6 +104,13 @@ function sourceGroup(
       fact(t("overview.sourceAccess"), { kind: "text", value: remote.connectionName }, remote.connectionName),
       fact(t("overview.connectionRevision"), { kind: "code", value: remote.connectionRevision }, remote.connectionRevision),
       fact(t("overview.guardStrength"), { kind: "text", value: guard }, guard),
+    );
+  } else if (access?.kind === "capturedCopy") {
+    const label = t(COPY_ACCESS_LABELS[access.protocol]);
+    facts.push(
+      fact(t("overview.sourceAccess"), { kind: "text", value: label }, label),
+      fact(t("storageBrowser.copy.revisionBasis"), { kind: "text", value: t("storageBrowser.copy.revisionDetail") }, t("storageBrowser.copy.revisionDetail")),
+      fact(t("storageBrowser.copy.lengthBasis"), { kind: "text", value: t(COPY_LENGTH_LABELS[access.lengthBasis]) }, t(COPY_LENGTH_LABELS[access.lengthBasis])),
     );
   } else if (access?.kind === "local") {
     const local = t("overview.localSource");

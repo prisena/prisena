@@ -1,3 +1,5 @@
+import { Tag } from "../primitives/Tag";
+import { capturedCopyAccessKey } from "../../workbench/sourceAccessPresentation";
 import { measureUiAction } from "../../performance/uiActionPerformance";
 import {
   memo,
@@ -104,6 +106,7 @@ export const PaneNavigation = memo(function PaneNavigation({
   const workspaceActions = useWorkbenchActions();
   const tabContexts = useMemo(() => workbenchTabContexts(pane.tabs, t), [pane.tabs, t]);
   const session = pane.activeSession;
+  const fileCopyAccess = session?.tab.kind === "file" ? capturedCopyAccessKey(session.document.overview.sourceAccess) : null;
   const generation = pane.activeGeneration;
   // The strip's own actions act on whichever Tab is active, Session-bound or
   // not; only the Session-specific ones below ask which kind it is.
@@ -219,6 +222,7 @@ export const PaneNavigation = memo(function PaneNavigation({
         />
         {activeTab && (
           <div className="pane-tab-bar__actions">
+            {fileCopyAccess && <Tag tone="neutral">{t(fileCopyAccess)}</Tag>}
             {(pane.tabs.length > 1 || session?.tab.kind === "file") && (
               <DropdownMenu
                 label={t("workspace.moreActions")}
@@ -270,7 +274,7 @@ export const PaneNavigation = memo(function PaneNavigation({
                     )}
                   >
                     <span aria-hidden="true"><WorkbenchIcon name="split" /></span>
-                    <strong>{t("workspace.openLatestOther")}</strong>
+                    <strong>{t(fileCopyAccess ? "storageBrowser.copy.againOther" : "workspace.openLatestOther")}</strong>
                   </DropdownMenuItem>
                 )}
               </DropdownMenu>
@@ -280,8 +284,8 @@ export const PaneNavigation = memo(function PaneNavigation({
                 <button
                   type="button"
                   disabled={false}
-                  aria-label={t("workspace.openLatest")}
-                  title={t("workspace.openLatestCurrentHelp")}
+                  aria-label={t(fileCopyAccess ? "storageBrowser.copy.again" : "workspace.openLatest")}
+                  title={t(fileCopyAccess ? "storageBrowser.copy.againHelp" : "workspace.openLatestCurrentHelp")}
                   onClick={() => void workspaceActions.openLatestRevision(
                     session.tab.tabId,
                     "current",

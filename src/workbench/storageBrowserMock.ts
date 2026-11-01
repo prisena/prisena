@@ -13,7 +13,8 @@
  *
  * Enabled only in the development realm, outside Tauri, with
  * `?storageBrowser=mock`; `&storageBrowserScenario=` selects `rebinding`,
- * `notActivated`, `paused` or `reset` for the Root.
+ * `notActivated`, `paused` or `reset` for the Root. `openCopy` seeds trusted
+ * SFTP/FTPS Mounts and opens one Root (`openCopyProtocol=sftp|ftps`).
  */
 import type {
   BrowserAckRequest,
@@ -35,13 +36,19 @@ import type {
   BrowserRootState,
   BrowserViewStatus,
 } from "../generated/wire/types";
-import { browserFtpsRootTrusted } from "../api/browserFixtures";
+import {
+  BROWSER_MOCK_COPY_LIMIT_BYTES,
+  browserFtpsRootTrusted,
+  browserSftpRootTrusted,
+  forgetBrowserStorageView,
+  rememberBrowserStorageView,
+} from "../api/browserFixtures";
 import { BROWSER_MOCK_RECORDINGS_SERVED } from "../api/browserMockRecordings";
 import { isTauri } from "../api/realm";
 import { utf8ByteLength } from "../api/wire";
 import type { StorageBrowserPort } from "./storageBrowserCommands";
 
-export type StorageBrowserMockScenario = "default" | "rebinding" | "notActivated" | "paused" | "reset";
+export type StorageBrowserMockScenario = "default" | "rebinding" | "notActivated" | "paused" | "reset" | "openCopy";
 
 export interface StorageBrowserMockOptions {
   readonly scenario?: StorageBrowserMockScenario;
@@ -82,6 +89,8 @@ interface MockLease {
    * certificate is trusted, and then at most what the server reported.
    */
   ftps: boolean;
+  sftp: boolean;
+  rootId: string;
 }
 
 /** The most rows one lease keeps; advancing past it evicts the earliest. */
@@ -153,12 +162,19 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
   const schedule = options.schedule ?? ((run, delayMs) => { globalThis.setTimeout(run, delayMs); });
   const now = options.now ?? Date.now;
   const tree = mockTree();
+  const copyTree = node("Copies", "directory", "plain", [
+    ...tree.children.filter((item) => item.name !== "prisena-demo.parquet"),
+    file("prisena-demo.parquet", 346_300),
+    file("copy-fails.parquet", 346_300),
+    file("too-large.parquet", BROWSER_MOCK_COPY_LIMIT_BYTES + 1),
+  ]);
   const nodes = new Map<number, MockNode>();
   const index = (current: MockNode) => {
     nodes.set(current.id, current);
     current.children.forEach(index);
   };
   index(tree);
+  index(copyTree);
   const listeners = new Set<(payload: unknown) => void>();
   const leases = new Map<string, MockLease>();
   let nextLease = 1;
@@ -257,7 +273,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
             ? { kind: "notStarted" }
             : lease.end < total
               ? { kind: "partial", reason: "entries", restartRequired: false }
-              : lease.ftps
+              : lease.ftps || lease.sftp
                 ? { kind: "completedTraversal", basis: { kind: "serverReported" } }
                 : { kind: "completedTraversal", basis: { kind: "qualified", profile: "browser-mock", scope: { kind: "queriedDirectory" } } },
           progress: { kind: "available" },
@@ -274,7 +290,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       freshness: {
         state: lease.freshness,
         lastCalibration: { scope: { kind: "queriedDirectory" }, startedAtUnixMs: lease.calibratedAt - 140, finishedAtUnixMs: lease.calibratedAt },
-        leaseAcquisition: lease.ftps ? "freshPerOperation" : "noCredential",
+        leaseAcquisition: lease.ftps || lease.sftp ? "freshPerOperation" : "noCredential",
         calibrationMode: "budgetedWhileActivated",
       },
       navigation: {
@@ -340,6 +356,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
   const committed = (lease: MockLease) => commits.set(lease.id, lease.sequence);
 
   const commitSnapshot = (lease: MockLease, delayMs?: number) => {
+    rememberBrowserStorageView(lease.rootId, { lease: lease.id, epoch: lease.epoch }, retained(lease).map((item) => entryOf(lease.node, item)));
     snapshot(lease, delayMs);
     committed(lease);
   };
@@ -351,6 +368,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     lease.start = start;
     lease.end = end;
     const after = order.slice(start, end);
+    rememberBrowserStorageView(lease.rootId, { lease: lease.id, epoch: lease.epoch }, after.map((item) => entryOf(lease.node, item)));
     const afterIds = new Set(after.map(displayId));
     const removals: BrowserRemoval[] = [...before].filter((id) => !afterIds.has(id))
       .map((id) => ({ displayId: id, reason: "windowEvicted" as const }));
@@ -384,7 +402,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" },
   };
 
-  const open = (item: MockNode, ftps = false, trusted = true): MockLease => {
+  const open = (item: MockNode, rootId: string, ftps = false, sftp = false, trusted = true): MockLease => {
     const lease: MockLease = {
       id: `lease-${nextLease++}`,
       node: item,
@@ -399,18 +417,20 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       calibratedAt: now(),
       liveAdded: 0,
       ftps,
+      sftp,
+      rootId,
     };
     leases.set(lease.id, lease);
     const first = item.behavior === "large" ? 50 : item.children.length;
     lease.end = Math.min(item.children.length, first);
-    if (ftps && !trusted) {
+    if ((ftps || sftp) && !trusted) {
       // Nothing is listed before the certificate is confirmed in Connections.
       lease.freshness = certificateReview;
       lease.end = 0;
       emit(lease, { kind: "status", status: { state: statusOf(lease) } });
       return lease;
     }
-    if (item === tree && scenario === "notActivated" && !rootActivated) {
+    if ((item === tree || item === copyTree) && scenario === "notActivated" && !rootActivated) {
       lease.freshness = { kind: "unobserved" };
       lease.end = 0;
       emit(lease, { kind: "status", status: { state: statusOf(lease) } });
@@ -422,7 +442,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     if (item.behavior === "live") lease.freshness = { kind: "catchingUp" };
     commitSnapshot(lease);
     if (item.behavior === "live") scheduleLive(lease);
-    if (item === tree && scenario === "reset" && !resetSent) {
+    if ((item === tree || item === copyTree) && scenario === "reset" && !resetSent) {
       resetSent = true;
       emit(lease, { kind: "resetRequired", reset: { resetId: "mock-reset-1", reason: "slowConsumer" } }, 900, false);
     }
@@ -502,12 +522,13 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       const lease = leaseFor(request.existing);
       if (!("id" in lease)) return lease;
       if (request.freshness === "explicitRetry") {
-        if (lease.ftps && browserFtpsRootTrusted(request.root) === false) {
+        if ((lease.ftps && browserFtpsRootTrusted(request.root) === false)
+          || (lease.sftp && browserSftpRootTrusted(request.root) === false)) {
           lease.freshness = certificateReview;
           statusEvent(lease, 120);
           return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
         }
-        if (lease.ftps && lease.end === 0) {
+        if ((lease.ftps || lease.sftp) && lease.end === 0) {
           lease.freshness = { kind: "observed" };
           lease.end = Math.min(lease.node.children.length, lease.node.behavior === "large" ? 50 : lease.node.children.length);
         }
@@ -517,8 +538,11 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
     }
     if (request.directory.kind === "root") {
-      const trusted = browserFtpsRootTrusted(request.root);
-      const lease = open(tree, trusted !== null, trusted !== false);
+      const ftpsTrusted = browserFtpsRootTrusted(request.root);
+      const sftpTrusted = browserSftpRootTrusted(request.root);
+      const remoteCopy = ftpsTrusted !== null || sftpTrusted !== null;
+      const lease = open(remoteCopy ? copyTree : tree, request.root, ftpsTrusted !== null, sftpTrusted !== null,
+        ftpsTrusted !== false && sftpTrusted !== false);
       return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
     }
     if (request.directory.kind !== "entry") return refuse({ kind: "invalidRequest" });
@@ -528,7 +552,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     const child = parent.node.children.find((item) => item.id === id);
     if (!child || child.kind !== "directory") return refuse({ kind: "invalidRequest" });
     if (request.directory.directoryBindingEpoch !== bindingEpoch(child)) return refuse({ kind: "staleDirectoryBinding" });
-    const lease = open(child, parent.ftps);
+    const lease = open(child, parent.rootId, parent.ftps, parent.sftp);
     return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
   };
 
@@ -552,6 +576,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
   };
 
   const release = (request: BrowserReleaseRequest): BrowserReceiptOutcome => {
+    forgetBrowserStorageView(request.view.lease);
     leases.delete(request.view.lease);
     commits.delete(request.view.lease);
     return { kind: "released" };
@@ -610,7 +635,7 @@ export function storageBrowserPreviewPort(): StorageBrowserPort | null {
   const scenario = parameters.get("storageBrowserScenario");
   previewPort = !isTauri() && parameters.get("storageBrowser") === "mock"
     ? createStorageBrowserMockPort({
-        scenario: scenario === "rebinding" || scenario === "notActivated" || scenario === "paused" || scenario === "reset"
+        scenario: scenario === "rebinding" || scenario === "notActivated" || scenario === "paused" || scenario === "reset" || scenario === "openCopy"
           ? scenario
           : "default",
       })

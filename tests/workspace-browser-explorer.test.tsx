@@ -7,7 +7,8 @@ import { formatStorageBrowserFact, StorageBrowserRootSection } from "../src/comp
 import type { StorageBrowserFact } from "../src/components/explorer/storageBrowserRows";
 import { WorkspaceExplorer, useWorkspaceExplorerPresentation } from "../src/components/explorer/WorkspaceExplorer";
 import { useStorageBrowser, type StorageBrowserPort } from "../src/workbench/useStorageBrowser";
-import type { WorkspaceRootBinding } from "../src/types";
+import type { StorageBrowserOpenOptions, WorkspaceRootBinding } from "../src/types";
+import type { BrowserEntry, BrowserOpenSelection } from "../src/generated/wire/types";
 import {
   complete,
   directoryEntry,
@@ -66,7 +67,8 @@ interface HarnessOptions {
   readonly onShowConnections?: () => void;
 }
 
-function Harness({ port, onOpen, options = {} }: { port: StorageBrowserPort; onOpen?: () => void; options?: HarnessOptions }) {
+type OnOpen = (selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions) => void;
+function Harness({ port, onOpen, options = {} }: { port: StorageBrowserPort; onOpen?: OnOpen; options?: HarnessOptions }) {
   const root = options.root ?? ROOT;
   const browser = useStorageBrowser(port, root.rootId);
   const [scrollTop, setScrollTop] = useState(0);
@@ -83,7 +85,7 @@ function Harness({ port, onOpen, options = {} }: { port: StorageBrowserPort; onO
         expanded={expanded}
         onToggle={() => setExpanded((current) => !current)}
         onRemove={() => undefined}
-        onOpenSelection={onOpen ? () => onOpen() : undefined}
+        onOpenSelection={onOpen}
         onShowConnections={options.onShowConnections}
       />
       <output data-announcement="">{announcement}</output>
@@ -91,7 +93,7 @@ function Harness({ port, onOpen, options = {} }: { port: StorageBrowserPort; onO
   );
 }
 
-async function mount(onOpen?: () => void, options: HarnessOptions = {}) {
+async function mount(onOpen?: OnOpen, options: HarnessOptions = {}) {
   const native = scriptedPort();
   const dom = await mountReactDom(<I18nProvider locale="en"><ContextMenuProvider><Harness port={native.port} onOpen={onOpen} options={options} /></ContextMenuProvider></I18nProvider>);
   await act(settle);
@@ -263,7 +265,7 @@ describe("an SFTP Root in the Explorer (WP10b review)", () => {
         freshness: { state: { kind: "observed" }, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" },
       }))));
       expect(view.dom.container.querySelector(".workspace-explorer-root__kind")!.textContent).toBe("SFTP");
-      expect(view.dom.container.querySelector(".storage-browser-summary")!.textContent).toContain("opening files is not available yet");
+      expect(view.dom.container.querySelector(".storage-browser-summary")!.textContent).toContain("Opening files from this source is not available yet");
       expect(view.button("a.parquet").getAttribute("aria-keyshortcuts")).toBeNull();
       await act(async () => { view.button("a.parquet").focus(); });
       await view.press("Enter");
@@ -310,6 +312,83 @@ describe("an SFTP Root in the Explorer (WP10b review)", () => {
   });
 });
 
+describe("Open Copy rows (B-R23 presentation)", () => {
+  for (const base of [SFTP_ROOT, FTPS_ROOT]) {
+    test(`${base.remote!.transport}: action, keyboard, double click and context menus echo the displayed cap`, async () => {
+      const limit = 4_096;
+      const copyRoot: WorkspaceRootBinding = { ...base, remote: { ...base.remote!, fileOpen: { kind: "copy", limitBytes: limit } } };
+      const calls: { selection: BrowserOpenSelection; options?: StorageBrowserOpenOptions }[] = [];
+      const view = await mount((selection, options) => { calls.push({ selection, options }); }, { root: copyRoot });
+      const recognition: BrowserEntry["recognition"] = { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] };
+      try {
+        await view.emit(event(LEASE, 1, 1, complete([
+          entry("small", "small.parquet", { size: 2_048, recognition }),
+          entry("large", "large.parquet", { size: limit + 1, recognition }),
+          directoryEntry("dir", "table.parquet", 42, { recognition }),
+          entry("text", "notes.txt"),
+        ], status({ freshness: { state: { kind: "observed" }, leaseAcquisition: "freshPerOperation", calibrationMode: "budgetedWhileActivated" } }))));
+        const summary = view.dom.container.querySelector(".storage-browser-summary")!.textContent;
+        expect(summary).toContain("files open as a temporary copy on this Mac (up to 4.00 KiB)");
+        expect(summary).toContain("same-name replacements are not detected");
+        expect(summary).toContain("signs in again");
+        const small = view.row("small.parquet");
+        expect(small.textContent).toContain("Copies 2.00 KiB to a temporary file on this Mac, then opens the copy");
+        const action = small.querySelector<HTMLButtonElement>(".storage-browser-copy-entry__open")!;
+        expect(action.textContent).toBe("Open Copy");
+        expect(view.button("small.parquet").getAttribute("draggable")).toBe("true");
+        await view.dom.click(action);
+        await act(async () => { view.button("small.parquet").focus(); });
+        await view.press("Enter");
+        await act(async () => { view.button("small.parquet").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await settle(); });
+        await view.press("F10", { shiftKey: true });
+        let menuItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Open Copy")!;
+        expect(menuItem).toBeDefined();
+        await view.dom.click(menuItem);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); await settle(); });
+        await act(async () => { view.button("small.parquet").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 20 })); await settle(); });
+        menuItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Open Copy")!;
+        await view.dom.click(menuItem);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); await settle(); });
+        expect(calls).toHaveLength(5);
+        for (const call of calls) {
+          expect(call.selection).toEqual({ kind: "currentNameBinding", view: { lease: LEASE, epoch: 1 }, displayId: "small" });
+          expect(call.options?.copy).toEqual({ limitBytes: limit });
+          expect(call.options?.copyServer).toBe(base === SFTP_ROOT ? "sftp.example.test:22" : "ftp.example.test:21");
+          expect(call.options?.sourceName).toBe("small.parquet");
+        }
+        const large = view.row("large.parquet");
+        expect(large.textContent).toContain("Larger than the 4.00 KiB copy limit");
+        expect(large.querySelector(".storage-browser-copy-entry__open")!.getAttribute("aria-disabled")).toBe("true");
+        expect(view.button("large.parquet").getAttribute("aria-description")).toContain("copy limit");
+        expect(view.button("large.parquet").getAttribute("draggable")).toBe("false");
+        await view.dom.click(large.querySelector<HTMLButtonElement>(".storage-browser-copy-entry__open")!);
+        await act(async () => { view.button("large.parquet").focus(); });
+        await view.press("Enter");
+        await view.press("F10", { shiftKey: true });
+        const disabledMenu = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Open Copy")!;
+        expect(disabledMenu.outerHTML).toContain('data-disabled=""');
+        expect(disabledMenu.getAttribute("title")).toContain("copy limit");
+        expect(calls).toHaveLength(5);
+        expect(view.row("table.parquet").querySelector(".storage-browser-copy-entry__open")).toBeNull();
+        expect(view.row("notes.txt").querySelector(".storage-browser-copy-entry__open")).toBeNull();
+      } finally { await view.dom.dispose(); }
+    });
+  }
+
+  test("a retained row under an inactive Root offers no copy action", async () => {
+    const copyRoot: WorkspaceRootBinding = { ...SFTP_ROOT, remote: { ...SFTP_ROOT.remote!, fileOpen: { kind: "copy", limitBytes: 4096 } } };
+    const view = await mount(() => { throw new Error("Inactive Root opened a copy"); }, { root: copyRoot });
+    try {
+      await view.emit(event(LEASE, 1, 1, complete([entry("file", "example.parquet", { size: 1024,
+        recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] },
+      })], status({ root: { kind: "notActivated" } }))));
+      expect(view.dom.container.querySelector(".storage-browser-copy-entry__open")).toBeNull();
+      await act(async () => { view.button("example.parquet").focus(); });
+      await view.press("Enter");
+    } finally { await view.dom.dispose(); }
+  });
+});
+
 describe("an FTPS Root in the Explorer (WP11b)", () => {
   const parquet = () => entry("f1", "a.parquet", { kind: "file", recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] } });
 
@@ -325,7 +404,7 @@ describe("an FTPS Root in the Explorer (WP11b)", () => {
       expect(summary).toContain("mirrors what the server last reported");
       expect(summary).toContain("each refresh opens a new TLS connection and signs in again");
       expect(summary).toContain("same-name replacements are not detected");
-      expect(summary).toContain("opening files is not available yet");
+      expect(summary).toContain("Opening files from this source is not available yet");
       expect(view.button("a.parquet").getAttribute("aria-keyshortcuts")).toBeNull();
       await act(async () => { view.button("a.parquet").focus(); });
       await view.press("Enter");

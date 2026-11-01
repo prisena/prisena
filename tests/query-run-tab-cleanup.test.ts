@@ -70,7 +70,7 @@ test("after Reopen a new Run follows the replaced Session's Runs, beside the Fil
 
   const h = driveWorkspaceSources(state);
   const reopened = spyOn(inspectorApi, "openLatestRevision").mockResolvedValue(
-    { ...mockOverview, sessionId: "successor", worker: { ...worker, epochReference: "entry-1:2" } },
+    { kind: "opened", overview: { ...mockOverview, sessionId: "successor", worker: { ...worker, epochReference: "entry-1:2" } } },
   );
   try {
     await h.actions.reopenLostSession("source");

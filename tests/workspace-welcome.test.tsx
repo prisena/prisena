@@ -56,7 +56,7 @@ describe("Workspace Welcome", () => {
     expect(start).toContain(
       'title="Discover candidates from a local folder or mounted S3 path"',
     );
-    expect(start).toContain('title="Search and open a mounted S3 path"');
+    expect(start).toContain('title="Search and open a mounted storage path"');
 
     // The keybinding is two upstream keys, not one "⌘P" string, so each key
     // gets its own chip.

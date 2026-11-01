@@ -3,8 +3,24 @@ import type { WorkspaceEntryBinding, WorkspaceRootBinding } from "../../types";
 import { joinContextMenuGroups, type ContextMenuEntry } from "../overlays/contextMenuModel";
 import { BUILD_QUERY } from "../../buildSelection";
 import { openableFormatManifests } from "../../formats/frontend/targetPresentation";
+import type { StorageBrowserFileAction } from "./storageBrowserRows";
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+/** Copy and direct Browser Open share one guarded intention in every entry point. */
+export function storageBrowserEntryContextMenuEntries({ action, unavailable, description, onOpen, t }: {
+  action: StorageBrowserFileAction | null;
+  unavailable: boolean;
+  description: string;
+  onOpen(): void;
+  t: Translate;
+}): ContextMenuEntry[] {
+  if (!action) return [];
+  return [{ kind: "action", id: "storageBrowser.open", label: t(action.kind === "copy" ? "storageBrowser.copy.open" : "contextMenu.open"),
+    enabled: !unavailable && !action.disabled, description,
+    run: () => { if (!unavailable && !action.disabled) onOpen(); },
+  }];
+}
 
 /** Display/copy text only. Open and discovery always use opaque references. */
 export function entryFullPath(rootDisplayPath: string, entry: WorkspaceEntryBinding): string {

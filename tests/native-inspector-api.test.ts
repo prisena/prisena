@@ -7,6 +7,7 @@ import { documentRowsFrame, queryFrame } from "./tabularFixtures";
 import type { WorkspaceEntry } from "../src/types";
 import { completeNativeCapabilities, createFakeHost, functionClass, generationResultEnvelope, parquetOpenResult, queryRunEnvelope, type FakeHostScript } from "./nativeHostFake";
 import { runInput } from "./runFixtures";
+import { entry as browserEntry } from "./workspace-browser-fixtures";
 
 const capabilities = completeNativeCapabilities();
 
@@ -47,6 +48,70 @@ async function listWorkspace(native: ReturnType<typeof api>["native"]) {
 }
 
 describe("native inspector data layer", () => {
+  test("Browser Open echoes copy consent, projects exact copy bytes separately and cancels the same Job", async () => {
+    const selection = { kind: "currentNameBinding", view: { lease: "lease-1", epoch: 1 }, displayId: "entry-1" } as const;
+    const copyRoot = { ...root, kind: "remoteDirectory", displayPath: "sftp://server.test:22/exports", remote: {
+      connectionId: "connection", connectionName: "Server", connectionRevision: "revision", mountId: "mount",
+      transport: "sshPinnedHostKey", fileOpen: { kind: "copy", limitBytes: 4096 },
+    } } as const;
+    const { host, native } = api({
+      command: (command) => {
+        if (command === "describe_browser_selection") return { root: root.rootId, entry: browserEntry("entry-1", "orders.parquet", {
+          size: 2048, recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] },
+        }) };
+        if (command === "get_window_workspace_root") return copyRoot;
+        throw new Error(`unexpected command ${command}`);
+      },
+      job: () => ({ privatePayload: parquetOpenResult(), progress: [
+        { state: "copyingSource", completed: "1024", total: "2048" },
+      ], hold: true }),
+    });
+    const held = host.held();
+    const opening = native.activateBrowserSelection(selection, "copy-open", { limitBytes: 4096 });
+    await held;
+    const accepted = host.calls.find((call) => call.command === "accept_browser_entry_source");
+    expect(accepted?.args?.request).toMatchObject({ selection, copy: { limitBytes: 4096 }, openRequestId: "copy-open" });
+    const [snapshot] = await native.getOpenRequests(["copy-open"]);
+    expect(snapshot?.status).toBe("running");
+    expect(snapshot?.sourceCopyProgress).toEqual({ state: "copyingSource", completed: "1024", total: "2048" });
+    expect(snapshot?.progress).toBeNull();
+    expect(await native.cancelOpenRequest("copy-open")).toBe("accepted");
+    await expect(opening).rejects.toThrow("canceled");
+    expect(host.commands()).toContain("cancel_format_job");
+    expect(host.commands()).not.toContain("fetch_format_job_result");
+    await expect(native.activateBrowserSelection({ ...selection, kind: "sameObservedObject", observationGeneration: 1 }, "same-copy", { limitBytes: 4096 }))
+      .rejects.toThrow("unsupportedPath");
+  });
+
+  test("Worker Open keeps the last copy-byte reading without treating its units as bytes", async () => {
+    const selection = { kind: "currentNameBinding", view: { lease: "lease-1", epoch: 1 }, displayId: "entry-1" } as const;
+    const copyRoot = { ...root, kind: "remoteDirectory", displayPath: "sftp://server.test:22/exports", remote: {
+      connectionId: "connection", connectionName: "Server", connectionRevision: "revision", mountId: "mount",
+      transport: "sshPinnedHostKey", fileOpen: { kind: "copy", limitBytes: 4096 },
+    } } as const;
+    const { host, native } = api({
+      command: (command) => {
+        if (command === "describe_browser_selection") return { root: root.rootId, entry: browserEntry("entry-1", "orders.parquet", {
+          recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] },
+        }) };
+        if (command === "get_window_workspace_root") return copyRoot;
+        throw new Error(`unexpected command ${command}`);
+      },
+      job: () => ({ privatePayload: parquetOpenResult(), progress: [
+        { state: "copyingSource", completed: "2048", total: "2048" },
+        { state: "running", phase: "capture", completed: "3", total: "12" },
+      ], hold: true }),
+    });
+    const held = host.held();
+    const opening = native.activateBrowserSelection(selection, "copy-open-worker", { limitBytes: 4096 });
+    const jobId = await held;
+    const [snapshot] = await native.getOpenRequests(["copy-open-worker"]);
+    expect(snapshot?.sourceCopyProgress).toEqual({ state: "running", completed: "2048", total: "2048" });
+    expect(snapshot?.progress?.completedUnits).toBe(3);
+    host.release(jobId);
+    await opening;
+  });
+
   test("a picked Root is immediately usable and removal releases only discovery", async () => {
     const { host, native } = api({
       job: () => ({ privatePayload: parquetOpenResult() }),
@@ -519,8 +584,10 @@ describe("native inspector data layer", () => {
     await listWorkspace(native);
     await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
     const latest = await native.openLatestRevision("session-handle-0001", "open-2");
-    expect(latest.sessionId).toBe("session-handle-0002");
-    expect(latest.sourceRevision).toBe("mtime·2");
+    expect(latest.kind).toBe("opened");
+    if (latest.kind !== "opened") throw new Error("Expected a new Session");
+    expect(latest.overview.sessionId).toBe("session-handle-0002");
+    expect(latest.overview.sourceRevision).toBe("mtime·2");
     expect(host.calls.find((call) => call.command === "reopen_session_source")?.args).toEqual({
       request: { sessionHandle: "session-handle-0001", openRequestId: "open-2" },
     });
