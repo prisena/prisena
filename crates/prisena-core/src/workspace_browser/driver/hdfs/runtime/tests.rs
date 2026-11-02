@@ -562,3 +562,35 @@ fn hdfs_repair_account_deadline_and_projection_error_share_the_frozen_start() {
     })
     .unwrap();
 }
+
+#[test]
+fn hdfs_ready_rejection_control_is_paid_without_observing_itself_as_live() {
+    let host = HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
+            .lock()
+            .await;
+        let (runtime, registry, request) = reservation_fixture(&host, None);
+        let reservation = runtime
+            .reserve(&request, &stop())
+            .await
+            .unwrap_or_else(|_| panic!("reservation"));
+        let account = &reservation.account;
+        let before = account.original.snapshot().live;
+        let control = account
+            .reserve_control(std::mem::size_of::<RejectedGrant<NativeRuntime>>())
+            .unwrap();
+        assert!(account.original.snapshot().live.bytes > before.bytes);
+        assert_eq!(
+            account.live_resources(),
+            LiveResources::default(),
+            "control payment is not a projection"
+        );
+        drop(control);
+        assert_eq!(account.original.snapshot().live, before);
+        assert!(account.reserve_control(usize::MAX).is_err());
+        assert_eq!(account.original.snapshot().live, before);
+        assert_eq!(registry.begins.load(Ordering::SeqCst), 0);
+    })
+    .unwrap();
+}

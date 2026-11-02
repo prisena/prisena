@@ -2688,6 +2688,18 @@ residual, not an RSS, secret-erasure or native-allocation bound. The process
 Check task and fixed tables remain process-paid; per-Slice actor payments retire
 at confirmed join and actual owned-handle destruction.
 
+HD-5 selects CR-4's `HdfsGrant::reject` policy for every Ready grant. Explicit
+rejection, arithmetic refusal and begin refusal close the native NN locally
+and return its actual Closing owner plus original reservations to the Core.
+The one handoff Box is prepaid before acquisition with the original account's
+control payment, never a projection payment. It remains visible in Scheduler
+quarantine until actual join; its own control storage cannot keep its report
+nonzero. Synchronous close returns no retained work. Successful begin releases
+the unused rejection quote after its own admission/payment succeeds. This also
+covers stop/expiry discovered immediately after acquisition. Raw Drop remains
+only the native stop/table fallback and publishes no Scheduler settlement;
+ordinary Core paths must explicitly reject or drive begin/finish.
+
 HDFS remains `ExplicitAndManualOnly`; HD-5 refuses automatic browsing. HD-7 owns
 the provisional `driver/hdfs/policy.rs` automatic interval correction and native
 calibration. The old constant-space automatic count/cadence and jittered

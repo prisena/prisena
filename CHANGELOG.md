@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Keep rejected HDFS Ready actors visible through CR-4's native rejection
+  policy. Explicit rejection, deadline arithmetic refusal and begin refusal
+  close locally and transfer the real actor plus its original reservations to
+  quarantine until join. A single handoff Box is prepaid before acquisition
+  from the original control account; it never counts itself as a projection.
+  Successful begin releases the unused quote, and synchronously closed grants
+  return no fictitious retained work. Source/credential limits and application
+  activation are unchanged.
+
 - Make Storage Browser Ready rejection preserve actual unfinished ownership
   (CR-4, ADR-0246). Prepared envelopes explicitly select a static rejection
   hook: synchronous idle release returns no owner, while an actor returns its

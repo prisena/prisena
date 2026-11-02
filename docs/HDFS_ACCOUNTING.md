@@ -151,6 +151,36 @@ Account, Driver and NN attempts derive deadlines from the same
 frozen Tick/Instant start. Original control residence, runtime backing and
 allocator overhead retain the D-H2 limitations described below.
 
+### Rejected Ready ownership (HD-5, CR-4)
+
+The HDFS Driver selects `HdfsGrant::reject` for the native-only rejection policy
+of [ADR-0246](decisions/0246-retain-prepared-work-through-storage-browser-rejection.md).
+Before acquisition it reserves `size_of::<RejectedGrant<R>>()` through
+`DiscoveryAccount::reserve_control`; the native implementation uses the original
+`OperationAccount::reserve_owned`. The quote includes the single Box's complete
+payload: inline Closing owner, original reservation pointer and control payment.
+The Runtime's measured `HdfsGrant` quote also covers its new payment field. No
+Box of Closing, Vec of handoff owners, new payer or changed ceiling is needed.
+
+`ControlPayment` has no `RetainedOwnership` bound and is never used as an
+activity report or entered in `NativeAccount`'s projection counter. Rejection can run after a deadline and
+therefore cannot acquire a fresh allocation payment. It closes locally and
+returns the prepaid owner only while the actual Closing work is nonzero.
+That owner includes the original reservation report while work is unfinished;
+after actual join it reports zero so the Core can drop the remaining idle
+controls and original payment. Neither holding the observer nor its payment
+manufactures live work. Successful begin drops the unused rejection quote only
+after admission and its operation payment succeed. Stop/expiry immediately
+after acquisition uses the same handoff, before a Ready can be published.
+
+The deterministic `hdfs_ready_rejection_` tests cover explicit, arithmetic and
+begin rejection with the real actor held at its retirement gate, then its
+actual join and Scheduler retirement; costs remain recorded once and rejection
+issues no RPC. Separate cases cover prepayment refusal before acquisition,
+synchronous idle release and native control payment outside the projection
+counter. These are source/ownership tests with fictitious peers, not native
+application acceptance.
+
 ## Original reading operation and live escrow
 
 `reading::FrozenReadingOperation` preserves the original started/deadline and

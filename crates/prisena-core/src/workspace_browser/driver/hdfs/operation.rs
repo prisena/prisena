@@ -60,18 +60,30 @@ impl<R: Runtime> HdfsOperation<R> {
         authority: Arc<dyn OperationAuthority>,
         payment: Box<dyn RetainedOwnership>,
     ) -> Self {
+        let (slice, grant, reservations, _) = prepared.into_parts();
+        let HdfsGrant {
+            nn,
+            directory_state,
+            account,
+            recovery_epoch,
+            rejection_payment,
+            ..
+        } = grant;
+        // Admission and the operation's own payment have succeeded. The
+        // rejected-Ready Box will never be allocated on this path.
+        drop(rejection_payment);
         Self {
             runtime: Arc::clone(&driver.runtime),
             idle_deadline: None,
             binding: Arc::clone(&driver.binding),
-            binding_recovery: prepared.grant.recovery_epoch,
+            binding_recovery: recovery_epoch,
             synthetic_binding_policy: !driver.runtime.uses_host_kdc_budget(),
-            state: prepared.grant.directory_state,
+            state: directory_state,
 
-            slice: prepared.slice,
-            nn: prepared.grant.nn,
-            account: prepared.grant.account,
-            reservations: prepared.reservations,
+            slice,
+            nn,
+            account,
+            reservations,
             stop,
             authority,
             input: None,
