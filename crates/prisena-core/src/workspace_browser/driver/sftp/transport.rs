@@ -1695,11 +1695,11 @@ mod review_regressions {
             let permits = Arc::new(tokio::sync::Semaphore::new(1));
             let permit = Arc::clone(&permits).acquire_owned().await.unwrap();
             let failure = outcome.err().expect("the connect budget ends first");
-            park_until_all_exit(
+            let parked = park_until_all_exit(
                 &failure.pending,
                 Box::new(ConnectionReservation::new(permit)),
             );
-            let remainder = OperationRemainder::new(failure.pending, Vec::new());
+            let remainder = OperationRemainder::new(failure.pending, vec![Box::new(parked)]);
             let before = remainder.live_resources();
             let available_before = permits.available_permits();
             // Queued behind the decryption on the single blocking thread.

@@ -2774,7 +2774,14 @@ cleanup's reads and writes together, russh's automatic replies included, to that
 allowance, and is paused while no ticket is live (from the start of `finish` and
 between tickets). Short of allowance, or once a bound has ended it, the
 connection ends locally with nothing more sent, and work that has not exited
-stays paid with the connection permit. No continuation crosses a Slice
+stays paid with the connection permit. The permit remains in one shared owner:
+each unfinished work holds an exit share, and `OperationRemainder` retains one
+fixed report independently of per-watch task/socket counters. The report never
+moves between watches, so concurrent exits cannot omit or double-count it.
+The last exit share destroys the actual owner under the report's lock before
+the report becomes zero; dropping the report early does not release live work.
+These reservation destructors release only local payments and permits.
+No continuation crosses a Slice
 (RestartOnly). Limits are prototype values pending D8. Evidence, the russh
 issue list and the harness: [WP10a verification](research/storage-browser-sftp-driver-verification-20261029.md).
 

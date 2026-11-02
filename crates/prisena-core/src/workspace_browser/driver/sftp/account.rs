@@ -169,45 +169,71 @@ impl ExitWatch {
     }
 }
 
-/// Keep `owner` paid until every one of `watches` has exited: it is parked on
-/// the first, and each exit in turn hands it on to the next (a [`Relay`]), so
-/// it is reported exactly once at any time and released only by the last
-/// exit. With no watch it is released at once.
-pub(super) fn park_until_all_exit(watches: &[ExitWatch], owner: Box<dyn RetainedOwnership>) {
-    let mut owner = owner;
-    for next in watches.iter().skip(1).rev() {
-        owner = Box::new(Relay {
-            next: next.clone(),
-            owner: Some(owner),
-        });
-    }
-    match watches.first() {
-        Some(first) => first.park(owner),
-        None => drop(owner),
-    }
-}
+/// A fixed report location for one actual owner, separate from per-work
+/// counters. Moving an owner between watches makes a sequential snapshot omit
+/// or double-count it when an exit interleaves sampling.
+#[must_use = "retain the report once in OperationRemainder's owners"]
+pub(super) struct ParkedOwnerReport(Option<Arc<Mutex<ParkedOwner>>>);
 
-/// An owner parked on one piece of work that, when that work exits and drops
-/// its parked owners, parks itself on the next instead of releasing.
-struct Relay {
-    next: ExitWatch,
+struct ParkedOwner {
+    remaining: usize,
     owner: Option<Box<dyn RetainedOwnership>>,
 }
 
-impl RetainedOwnership for Relay {
+impl RetainedOwnership for ParkedOwnerReport {
     fn live_resources(&self) -> LiveResources {
-        self.owner
-            .as_ref()
-            .map_or(LiveResources::default(), |owner| owner.live_resources())
+        self.0.as_ref().map_or(LiveResources::default(), |state| {
+            lock(state)
+                .owner
+                .as_ref()
+                .map_or(LiveResources::default(), |owner| owner.live_resources())
+        })
     }
 }
 
-impl Drop for Relay {
+/// Actual work holds these shares. They report nothing themselves; the single
+/// ParkedOwnerReport owns the observation even after individual watches exit.
+struct ExitShare(Arc<Mutex<ParkedOwner>>);
+
+impl RetainedOwnership for ExitShare {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources::default()
+    }
+}
+
+impl Drop for ExitShare {
     fn drop(&mut self) {
-        if let Some(owner) = self.owner.take() {
-            self.next.park(owner);
+        let mut state = lock(&self.0);
+        state.remaining -= 1;
+        if state.remaining == 0 {
+            // The selected reservation owners only release local payments and
+            // permits. Keep the report locked through their actual destructors:
+            // taking then dropping outside this lock would reopen the zero gap.
+            drop(state.owner.take());
         }
     }
+}
+
+/// Keep `owner` paid until every watch's exit has actually dropped its share.
+/// The returned report must be retained exactly once. Dropping that report
+/// early does not release the owner while a work share still exists. With no
+/// watches (or only already-exited ones), the owner is released immediately.
+pub(super) fn park_until_all_exit(
+    watches: &[ExitWatch],
+    owner: Box<dyn RetainedOwnership>,
+) -> ParkedOwnerReport {
+    if watches.is_empty() {
+        drop(owner);
+        return ParkedOwnerReport(None);
+    }
+    let state = Arc::new(Mutex::new(ParkedOwner {
+        remaining: watches.len(),
+        owner: Some(owner),
+    }));
+    for watch in watches {
+        watch.park(Box::new(ExitShare(Arc::clone(&state))));
+    }
+    ParkedOwnerReport(Some(state))
 }
 
 /// What an unsettled operation still owns after its cleanup allowance or
@@ -217,22 +243,36 @@ impl Drop for Relay {
 pub(super) struct OperationRemainder {
     watches: Vec<ExitWatch>,
     owners: Vec<Box<dyn RetainedOwnership>>,
+    #[cfg(test)]
+    after_watch: Option<Box<dyn Fn(usize) + Send + Sync>>,
 }
 
 impl OperationRemainder {
     pub(super) fn new(watches: Vec<ExitWatch>, owners: Vec<Box<dyn RetainedOwnership>>) -> Self {
-        Self { watches, owners }
+        Self {
+            watches,
+            owners,
+            #[cfg(test)]
+            after_watch: None,
+        }
     }
 }
 
 impl RetainedOwnership for OperationRemainder {
     fn live_resources(&self) -> LiveResources {
-        let watched = self
-            .watches
-            .iter()
-            .fold(LiveResources::default(), |sum, watch| {
-                add_live(sum, watch.live())
-            });
+        let watched = self.watches.iter().enumerate().fold(
+            LiveResources::default(),
+            |sum, (index, watch)| {
+                let live = add_live(sum, watch.live());
+                #[cfg(test)]
+                if let Some(after_watch) = &self.after_watch {
+                    after_watch(index);
+                }
+                #[cfg(not(test))]
+                let _ = index;
+                live
+            },
+        );
         self.owners
             .iter()
             .fold(watched, |sum, owner| add_live(sum, owner.live_resources()))
@@ -268,6 +308,145 @@ mod tests {
         fn drop(&mut self) {
             self.0.fetch_add(1, Ordering::SeqCst);
         }
+    }
+
+    /// Pause after ExitGuard takes the parked vector, before its shares drop.
+    /// This is the real destructor/observer interleaving seen by the queued-key
+    /// transport test; it needs no network, timeout or scheduling luck.
+    #[test]
+    fn parked_permit_never_disappears_between_actual_exit_owners() {
+        struct PauseOnDrop {
+            entered: std::sync::mpsc::Sender<()>,
+            release: Mutex<std::sync::mpsc::Receiver<()>>,
+        }
+        impl RetainedOwnership for PauseOnDrop {
+            fn live_resources(&self) -> LiveResources {
+                LiveResources::default()
+            }
+        }
+        impl Drop for PauseOnDrop {
+            fn drop(&mut self) {
+                self.entered.send(()).unwrap();
+                lock(&self.release).recv().unwrap();
+            }
+        }
+        let (first, first_guard) = exit_pair(LiveResources {
+            tasks: 1,
+            ..LiveResources::default()
+        });
+        let (second, second_guard) = exit_pair(LiveResources {
+            tasks: 1,
+            bytes: 64,
+            ..LiveResources::default()
+        });
+        let (entered, paused) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        first.park(Box::new(PauseOnDrop {
+            entered,
+            release: Mutex::new(released),
+        }));
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(1));
+        let permit = Arc::clone(&semaphore).try_acquire_owned().unwrap();
+        let watches = vec![first, second];
+        let parked = park_until_all_exit(&watches, Box::new(ConnectionReservation::new(permit)));
+        let remainder = OperationRemainder::new(watches, vec![Box::new(parked)]);
+        let exiting = std::thread::spawn(move || drop(first_guard));
+        paused
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let during = remainder.live_resources();
+        let available = semaphore.available_permits();
+        release.send(()).unwrap();
+        exiting.join().unwrap();
+        drop(second_guard);
+        assert_eq!(during.tasks, 1);
+        assert_eq!(available, 0, "the actual permit still exists");
+        assert_eq!(
+            during.permits, 1,
+            "report the held permit during exit handoff"
+        );
+        assert_eq!(remainder.live_resources(), LiveResources::default());
+        assert_eq!(semaphore.available_permits(), 1);
+    }
+
+    #[test]
+    fn parked_permit_is_counted_once_when_exit_interleaves_remainder_sampling() {
+        let (first, first_guard) = exit_pair(LiveResources {
+            tasks: 1,
+            ..LiveResources::default()
+        });
+        let (second, second_guard) = exit_pair(LiveResources {
+            tasks: 1,
+            ..LiveResources::default()
+        });
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(1));
+        let permit = Arc::clone(&semaphore).try_acquire_owned().unwrap();
+        let watches = vec![first, second];
+        let parked = park_until_all_exit(&watches, Box::new(ConnectionReservation::new(permit)));
+        let mut remainder = OperationRemainder::new(watches, vec![Box::new(parked)]);
+        let exit = Mutex::new(Some(first_guard));
+        remainder.after_watch = Some(Box::new(move |index| {
+            if index == 0 {
+                drop(lock(&exit).take());
+            }
+        }));
+        let during = remainder.live_resources();
+        let available = semaphore.available_permits();
+        drop(second_guard);
+        assert_eq!(available, 0);
+        assert_eq!(
+            during.permits, 1,
+            "one permit cannot move into two sampled positions"
+        );
+        assert_eq!(remainder.live_resources(), LiveResources::default());
+        assert_eq!(semaphore.available_permits(), 1);
+    }
+
+    #[test]
+    fn dropping_the_report_does_not_release_concurrently_exiting_work() {
+        let (first, first_guard) = exit_pair(LiveResources::default());
+        let (second, second_guard) = exit_pair(LiveResources::default());
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(1));
+        let permit = Arc::clone(&semaphore).try_acquire_owned().unwrap();
+        let report = park_until_all_exit(
+            &[first, second],
+            Box::new(ConnectionReservation::new(permit)),
+        );
+        let barrier = Arc::new(std::sync::Barrier::new(3));
+        let exits = [first_guard, second_guard].map(|guard| {
+            let barrier = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                drop(guard);
+            })
+        });
+        drop(report);
+        assert_eq!(
+            semaphore.available_permits(),
+            0,
+            "work owns the permit, not its observer"
+        );
+        barrier.wait();
+        for exit in exits {
+            exit.join().unwrap();
+        }
+        assert_eq!(semaphore.available_permits(), 1);
+    }
+
+    #[test]
+    fn already_exited_watches_release_the_actual_owner_before_returning() {
+        let (first, first_guard) = exit_pair(LiveResources::default());
+        let (second, second_guard) = exit_pair(LiveResources::default());
+        drop(first_guard);
+        drop(second_guard);
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(1));
+        let permit = Arc::clone(&semaphore).try_acquire_owned().unwrap();
+        let report = park_until_all_exit(
+            &[first, second],
+            Box::new(ConnectionReservation::new(permit)),
+        );
+        assert_eq!(report.live_resources(), LiveResources::default());
+        assert_eq!(semaphore.available_permits(), 1);
     }
 
     #[tokio::test]
@@ -315,8 +494,8 @@ mod tests {
         let (second, second_guard) = exit_pair(running);
         let (third, third_guard) = exit_pair(running);
         let watches = vec![first, second, third];
-        park_until_all_exit(&watches, Box::new(Probe(Arc::clone(&drops))));
-        let remainder = OperationRemainder::new(watches, Vec::new());
+        let parked = park_until_all_exit(&watches, Box::new(Probe(Arc::clone(&drops))));
+        let remainder = OperationRemainder::new(watches, vec![Box::new(parked)]);
         let permits = |remainder: &OperationRemainder| remainder.live_resources().permits;
         assert_eq!(permits(&remainder), 1, "reported once");
         // Exits in any order: the owner moves on and stays reported once.
@@ -329,7 +508,8 @@ mod tests {
         assert_eq!(drops.load(Ordering::SeqCst), 1, "released by the last exit");
         assert_eq!(remainder.live_resources(), LiveResources::default());
         // No unexited work: released at once.
-        park_until_all_exit(&[], Box::new(Probe(Arc::clone(&drops))));
+        let empty = park_until_all_exit(&[], Box::new(Probe(Arc::clone(&drops))));
+        assert_eq!(empty.live_resources(), LiveResources::default());
         assert_eq!(drops.load(Ordering::SeqCst), 2);
     }
 
