@@ -1,8 +1,9 @@
 # SFTP Connections, credentials and host-key trust
 
 **SFTP configuration, native vault-static credential entry, host-key trust,
-the Mounted Root Check and Storage Browser listing are implemented on the
-opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is pending.**
+the Mounted Root Check, Storage Browser listing and Open Copy are implemented
+on the opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is
+pending.**
 The default (legacy) path has no SFTP Driver. **Owner-accepted** (2026-10-31,
 [#912](https://github.com/prisena/prisena/issues/912)): existing and imported
 SFTP rows stay as read-only, non-secret settings (an import never carries a
@@ -14,8 +15,9 @@ host-key confirmation and Dismiss — is refused with the one existing code
 `unsupportedConnectionProtocol`. Opening an SFTP Mount is refused like an HDFS
 one, with `{"code":"unsupportedProtocol","subject":"sftp"}`. Whole-document
 export, import and reset still run: export writes SFTP rows without trust,
-import keeps them read-only. Opening, previewing or querying an SFTP file is
-not implemented (WP12).
+import keeps them read-only. On the opt-in path a Parquet file opens, previews
+and queries only as a temporary local copy ([Opening files](#opening-files));
+nothing reads an SFTP file live.
 
 The owner's D6 decision on the
 [Storage Browser map #912](https://github.com/prisena/prisena/issues/912)
@@ -37,7 +39,10 @@ scripted transport, and the Browser Mock's SFTP preview
 (`?storageBrowser=mock`) renders the forms and trust panel without native
 sheets, vault or SSH. None of it is native application acceptance, which
 [Local acceptance](LOCAL_ACCEPTANCE.md#sftp-connections-wp10b--owner-smoke-pending)
-lists for the owner. Numbers marked D8 values, and the recommended defaults, are
+lists for the owner. [Opening files](#opening-files) also has protocol-library
+evidence from the container harness (OpenSSH 10.3p1), listed in the
+[WP12 verification record](research/storage-browser-sftp-ftps-reading-verification-20261101.md).
+Numbers marked D8 values, and the recommended defaults, are
 adopted under the owner's delegated authorization (2026-10-31), revisable by measurement (“已按 owner 授权委托采纳（2026-10-31），可由测量修正”, [WP-P](research/storage-browser-performance-20261031.md));
 the three rulings the owner accepted on 2026-10-31 (recovery backoff,
 the connection-attempt budget and the read-only legacy path) are marked
@@ -250,7 +255,7 @@ Native reports no exact retry time, so none is shown.
 
 The Explorer labels the Root **SFTP** and its summary discloses that each
 refresh signs in again, that same-name replacements are not detected and that
-opening files is not available yet. Its pauses use SFTP's own words: a host
+files open as a temporary copy on this Mac (up to 512 MiB). Its pauses use SFTP's own words: a host
 key to review in Connections (native reports a first contact and a changed key
 alike as `TrustChanged`, so the Explorer never says the identity changed; the
 Connections view tells them apart), the connection-attempt budget behind a
@@ -261,11 +266,107 @@ and some permission problems the same way. Completed listings are at most
 (it was reported as a server truncation before; SFTP servers never send one):
 "Showing {count} items. The listing ended, but some names could not be shown
 (counted below). Listing again starts over." Application qualification stays
-`NotQualified` until native acceptance. SFTP has no object identity or containment proof, so SFTP rows
-offer no Open (WP12) and Browser Open refuses them natively
-(`storageBrowserOpenUnavailable`, shown as "Opening files from this source is
-not available yet."). Recognition uses declaration extension hints only; no
-file byte is read.
+`NotQualified` until native acceptance. SFTP has no object identity or containment proof, so a
+file is never opened in place: Parquet rows offer **Open Copy** instead
+([Opening files](#opening-files)), and other rows offer nothing. Recognition
+uses declaration extension hints only; browsing reads no file byte.
+
+## Opening files
+
+**Open Copy is implemented on the opt-in path (WP12,
+[ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md));
+native acceptance is pending**
+([Local acceptance](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending)).
+Prisena never reads an SFTP file live. The Host copies the file once into a
+temporary, unnamed file on this Mac, and Open, Preview, Page detail, Page
+bytes and read-only SQL then read only that copy, through the same local
+descriptor path as a local file. Only plugins that declare the captured-copy
+source accept it, and Parquet alone does: other files, directories and
+symbolic links offer no Open. The Explorer row says "Copies {size} to a
+temporary file on this Mac, then opens the copy"; Enter, double-click, the
+context menu's **Open Copy** and dragging to a Pane do the same.
+
+One Open Copy:
+
+1. Needs a confirmed host key. A Connection whose key awaits review refuses
+   before any unlock sheet or connection: "The server’s host key or
+   certificate needs review in Connections before a copy can be made." A copy
+   never performs first contact.
+2. Is an explicit gesture, so with a locked vault it shows the native
+   **Unlock credentials** sheet. Canceling the sheet copies nothing ("Vault
+   unlock was canceled. No copy was made. Unlock the vault and try Open Copy
+   again.").
+3. Acquires the original Binding's material once, makes one new SSH
+   connection for the copy alone (never a browsing connection) and counts as
+   one of the Connection's 4 connection attempts per minute.
+4. Checks the file around the transfer: `LSTAT` must report a regular file
+   with size and modification time; `OPEN` for reading and its `FSTAT` must
+   agree with it; pipelined `READ`s follow, with an `FSTAT` every 64 MiB;
+   `READ` at the size must report end of file; the final `FSTAT`, `CLOSE` and
+   `LSTAT` must agree again. Any difference fails the copy ("The server file
+   changed during copying. Refresh the folder and try Open Copy again.") and
+   nothing opens.
+5. Shows "Copying from {server}… {done} of {total}" and then "Opening copy…"
+   in its Opening Tab, where Cancel stops the transfer.
+6. Hands the copy to the Parquet Worker only while the Connection's Revision,
+   Binding and host-key trust epoch are still the ones it signed in with. An
+   access edit or a trust change in the meantime refuses it ("The connection
+   or Root changed. Open the file from the current Root in Explorer."), and
+   deleting or revoking the Connection stops it ("Access to the copy source
+   was revoked. Open the file from the current Root in Explorer."). Locking
+   the vault does not stop a copy that has already signed in.
+
+The copy lives in `prisena-captured-copies`, an owner-only (0700) directory
+under the per-user temporary directory. It is created owner-only (0600) and
+unlinked before its first byte is written, so no named file holds its data,
+even after a crash; startup removes any empty name a crash left. The Worker
+receives only a read-only descriptor, and no copy location reaches the
+WebView, logs or diagnostics. The copy is not persisted, cached, shared
+between Sessions or encrypted beyond the volume's own encryption (FileVault).
+It is released when its Session closes and the Worker confirms the release,
+or when that Worker stops.
+
+A copy Session needs no network, credential or connection attempt: Preview,
+Page detail, Page bytes and SQL keep working after the vault is locked, the
+Connection is edited, revoked or deleted, or the server goes away. Its
+Document says **Copy · SFTP**, gives the copy's Revision (`sha256:` of the
+received bytes), "Captured copy (observational)", where it was copied from
+(`sftp://host:port/path`), when (the Host's clock), the server's modification
+time with its precision (Seconds), the checks that passed and the length
+basis. It states the limit: "Proves only the bytes received; cannot prove the
+server file was unchanged during copying or that the copy matches its current
+content." A same-size rewrite within the same second (SFTP v3 times have
+one-second precision), non-POSIX server handle semantics and a same-size,
+same-time replacement of the name can go undetected.
+
+**Copy Again** replaces Open Latest on a copy's Tab. It copies the file again
+under the retained authority, through the currently mounted Root, into a new
+Session; the old copy stays as it was. It is refused once the Connection was
+edited, revoked or deleted, or the Root is gone: open the file from the current
+Root instead. Opening a file from the Explorer while its copy is open, with the
+same listed size and modification time, focuses that copy's Tab instead of
+copying again.
+
+Bounds, all D8 values adopted under the owner's delegated authorization
+(2026-10-31) and revisable by measurement, are checked before any data byte is
+read:
+
+| Bound | Value | What the user sees |
+| --- | --- | --- |
+| One copy | 512 MiB | The row is disabled: "Larger than the 512 MiB copy limit ({size} bytes)" |
+| Live copies in the process | 2 GiB | "The temporary-copy storage limit was reached. Close an unused copy and try again." |
+| Copies in progress | 2 per process, 1 per Connection credential Binding | "Too many copies or other operations are in progress. Wait for one to finish and try again." |
+| Free space left after reserving the copy | at least 2 GiB | "There is not enough free disk space on this Mac for a temporary copy. Free some space and try again." |
+| Time | a 10-minute wall per copy and the existing 60 s transport inactivity limit | "Copying exceeded its time limit. No copy was opened. Try Open Copy again." for the wall |
+| Transfer | 32 KiB reads, at most 32 in flight; 8 MiB of paid memory | — |
+
+A copy holds one of its Connection's two browsing connection permits until it
+settles. On the server, a copy updates the file's access time and appears in
+the server's logs like any download; browsing still opens no file. Not
+supported: reading ranges live (SFTP's live profile is deferred until the
+conditions in ADR-0242's Revisit section hold), files above the copy limit,
+directories and tables, resuming an interrupted copy, and sharing a copy
+between Sessions or Windows.
 
 ## Checks
 
@@ -309,7 +410,9 @@ never another task's.
 
 ## Not implemented
 
-Native acceptance; SFTP Open, Preview and SQL (WP12); known_hosts import,
+Native acceptance, of browsing and of Open Copy; reading SFTP files live,
+copies above 512 MiB, directories and tables, resumed copies and Open Copy on
+the default path ([Opening files](#opening-files)); known_hosts import,
 certificate authorities, several keys per host, ssh-agent, keyboard-interactive
 or one-time codes; exporting trust records; a container-harness host-key
 rotation scenario at application level (the WP10a harness covers the Driver).

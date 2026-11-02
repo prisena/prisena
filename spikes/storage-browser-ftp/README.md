@@ -123,7 +123,7 @@ containers did) and prototype measurement. A passing container run is
 protocol-library evidence for this finite cohort only; it is not native
 application acceptance.
 
-## Captured-copy transport (WP12c; container evidence pending)
+## Captured-copy transport (WP12c; scoped container evidence)
 
 `FtpCaptureTransport<C>` implements `captured_copy::CaptureTransport` in
 `driver/ftp/retrieve.rs`, a separate Host operation under
@@ -155,7 +155,10 @@ records the capture failure-code mapping and its a0 basis.
 
 `harness/run.py capture` runs the ignored formal-Driver test
 `workspace_browser::driver::ftp::harness::capture_cases::container_capture_matrix`.
-These new scenarios have **not been run in WP12c's sandbox**:
+The coordinator's final [WP12c capture record](results/wp12c-capture.json)
+passes all 17 cases below. Its source hashes bind it to #947; later transport
+changes and owner native acceptance are tracked separately in the
+[WP12 verification record](../../docs/research/storage-browser-sftp-ftps-reading-verification-20261101.md).
 
 | Scenario | Servers | Assertion / acceptance ID |
 | --- | --- | --- |
@@ -258,8 +261,12 @@ control TLS close after ABOR without any FTP reply. The latter independently
 reproduces the capture aggregate exactly: ABOR's TLS record is 28 bytes and
 the server close_notify is 24 bytes, leaving a canceled, released operation
 with one call / 52 bytes. This is a compatible reproduction, not a recovered
-trace of the original capture. Fresh container evidence for the repaired
-verdict and precise ProFTPD capture sequence must come from the coordinator.
+trace of the original capture. The final `wp12c-capture.json` record supplies
+the repaired verdict and a fresh ProFTPD capture sequence:
+`ABOR -> 226; NOOP -> 226, 200; QUIT -> 221`, with three cleanup calls and
+284 bytes. All 17 cases passed and the observed established server
+connections returned to zero. This remains protocol-library evidence for
+that recorded source, not native application acceptance.
 
 ## Container harness
 

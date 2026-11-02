@@ -1,8 +1,9 @@
 # FTPS Connections, credentials and certificate trust
 
 **FTPS configuration, native vault-static password entry, certificate trust,
-the Mounted Root Check and Storage Browser listing are implemented on the
-opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is pending.**
+the Mounted Root Check, Storage Browser listing and Open Copy are implemented
+on the opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is
+pending.**
 The default (legacy) path has no FTPS Driver. Following the SFTP rule the
 owner accepted on 2026-10-31 ([#912](https://github.com/prisena/prisena/issues/912)),
 existing and imported FTPS rows stay as read-only, non-secret settings (an
@@ -15,8 +16,9 @@ with the one existing code `unsupportedConnectionProtocol`. Opening an FTPS
 Mount is refused like an HDFS or SFTP one, with
 `{"code":"unsupportedProtocol","subject":"ftps"}`. Whole-document export,
 import and reset still run: export writes FTPS rows without trust, import
-keeps them read-only. Opening, previewing or querying an FTPS file is not
-implemented (WP12).
+keeps them read-only. On the opt-in path a Parquet file opens, previews and
+queries only as a temporary local copy ([Opening files](#opening-files));
+nothing reads an FTPS file live.
 
 The owner's D7 decision on the
 [Storage Browser map #912](https://github.com/prisena/prisena/issues/912)
@@ -38,6 +40,9 @@ the trust panel without native sheets, vault or TLS. The WP11a container
 harness (`spikes/storage-browser-ftp/`) is protocol-library evidence for the
 Driver: its certificate seam on every server and TLS mode of the cohort and
 the MLST probe on Pure-FTPd and ProFTPD; it is not application acceptance.
+Its capture cases are the same kind of evidence for
+[Opening files](#opening-files)
+([WP12 verification record](research/storage-browser-sftp-ftps-reading-verification-20261101.md)).
 Two one-off AppKit probes measured the sheets' wrapping and keys. None of it
 is native application acceptance, which
 [Local acceptance](LOCAL_ACCEPTANCE.md#ftps-connections-wp11b--owner-smoke-pending)
@@ -315,7 +320,7 @@ per minute: refresh after that minute or wait for a later automatic check".
 The Explorer labels the Root **FTPS** and its summary discloses that each
 refresh opens a new TLS connection and signs in again, that it mirrors what
 the server last reported, that same-name replacements are not detected and
-that opening files is not available yet. Its pauses read "Paused: {reason}."
+that files open as a temporary copy on this Mac (up to 512 MiB). Its pauses read "Paused: {reason}."
 with FTPS's own reasons:
 
 - `TrustChanged`: "the server's certificate could not be verified; review it
@@ -347,10 +352,84 @@ end it as Partial (unrepresentable entries: "Showing {count} items. The
 listing ended normally (226), but Prisena omitted names it cannot represent
 or lines it cannot read (counted below). Listing again starts over.").
 Neither is ever complete. Application qualification stays `NotQualified`
-until native acceptance. FTPS rows offer no Open because WP12 has not added
-FTPS Open yet, and Browser Open refuses them natively
-(`storageBrowserOpenUnavailable`). Recognition uses declaration extension
-hints only; no file byte is read.
+until native acceptance. A file is never opened in place: Parquet rows offer
+**Open Copy** instead ([Opening files](#opening-files)), and other rows offer
+nothing. Recognition uses declaration extension hints only; browsing reads no
+file byte.
+
+## Opening files
+
+**Open Copy is implemented on the opt-in path (WP12,
+[ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md));
+native acceptance is pending**
+([Local acceptance](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending)).
+Prisena never reads an FTPS file live: every range would need a new TLS data
+connection, an abort and, because an aborted control connection is retired, a
+new sign-in, so live FTPS reading is not qualified. Instead the Host copies
+the file once into a temporary, unnamed file on this Mac, and Open, Preview,
+Page detail, Page bytes and read-only SQL then read only that copy, through
+the same local descriptor path as a local file. Only plugins that declare the
+captured-copy source accept it, and Parquet alone does. The Explorer row says
+"Copies {size} to a temporary file on this Mac, then opens the copy"; Enter,
+double-click, the context menu's **Open Copy** and dragging to a Pane do the
+same.
+
+One Open Copy:
+
+1. Needs a trusted certificate. Without one it reads no password and asks
+   for no unlock; a certificate awaiting review refuses before any connection:
+   "The server’s host key or certificate needs review in Connections before a
+   copy can be made."
+2. Is an explicit gesture, so with a locked vault it shows the native
+   **Unlock credentials** sheet; canceling it copies nothing.
+3. Acquires the original Binding's password once and opens one new control
+   connection with browsing's TLS-only setup (`PBSZ 0`/`PROT P` before
+   `USER`/`PASS`). It counts as one of the Connection's 4 connection attempts
+   per minute and holds one of the Connection's two operation permits, which
+   browsing shares.
+4. Sends `TYPE I`, then `MLST` of the file, which must name a file with its
+   size and modification time (a server without `modify` is refused: "The
+   server did not report the modification facts needed to check the copy.";
+   there is no `MDTM` fallback), and `SIZE` when FEAT offers it. A `unique`
+   fact is recorded when present.
+5. Opens exactly one EPSV data connection (never PASV) to the control peer;
+   it must resume the control connection's TLS session and present the
+   trusted certificate. It sends one `RETR` from the start of the file, never
+   `REST`.
+6. Counts the transfer complete only after the data connection's TLS
+   `close_notify`, its end and a 226/250 reply, with exactly the `SIZE` bytes
+   when `SIZE` exists. Without `SIZE` the length basis is the authenticated
+   end of the stream, and the full 512 MiB limit is reserved until then. A
+   bare TCP end, 426/451 or more bytes than stated fail the copy.
+7. Repeats `MLST` and `SIZE` after the transfer; size, modification time and
+   `unique` must not have changed ("The server file changed during copying.
+   Refresh the folder and try Open Copy again."). Then `QUIT`.
+8. Hands the copy to the Parquet Worker only while the Connection's Revision,
+   Binding and certificate trust epoch are still the ones it signed in with,
+   exactly as for SFTP: an edit or trust change refuses it, deleting or
+   revoking the Connection stops it, and a vault lock does not.
+
+Cancel closes the data connection first, then sends `ABOR`, waits for the
+`NOOP` sentinel and sends `QUIT`, or retires the control connection when it
+cannot be synchronized (ADR-0236 item 7). The Opening Tab shows "Copying from
+{server}… {done} of {total}" and then "Opening copy…".
+
+Storage, release, labels, Copy Again, focusing an open copy and the bounds are
+those of SFTP ([SFTP Opening files](SFTP_CONNECTIONS.md#opening-files)): an
+owner-only directory under the per-user temporary directory, an unlinked
+owner-only file, a read-only descriptor for the Worker, no persistence; 512 MiB
+per copy, 2 GiB of live copies, 2 copies in progress per process and 1 per
+Connection credential Binding, at least 2 GiB of free space left, a 10-minute
+wall; all D8 values
+adopted under the owner's delegated authorization (2026-10-31), revisable by
+measurement. The FTPS-specific D8 values are a 64 KiB read buffer and a
+ciphertext allowance of twice the admitted body limit plus the handshake
+allowance; more ciphertext fails the copy as a protocol error. A copy
+Document says **Copy · FTPS**, with the server's modification time at the
+precision its `MLST` reported. The same limits apply: a copy proves only the
+bytes received, and a same-size rewrite within that precision, or a same-size,
+same-time replacement, can go undetected. The server sees an ordinary
+download in its logs.
 
 ## Checks
 
@@ -429,13 +508,16 @@ Calibration floors 60 s (visible and foreground), 300 s (expanded) and 600 s
 Binding; the observation store's 256-Connection capacity and 60 s match-hint
 throttle; the certificate display bounds (64 KiB of DER, 512 bytes per name,
 16 alternative names); the 4096-byte password; the 4096-byte and
-256-component Mount path; and the trust epoch range (1 to 2^53−1). The
+256-component Mount path; and the trust epoch range (1 to 2^53−1). Open
+Copy's D8 values are listed under [Opening files](#opening-files). The
 recovery cap of 30 minutes and the 4 connection attempts per minute are the
 owner's 2026-10-31 rules, not D8 values.
 
 ## Not implemented
 
-Native acceptance; FTPS Open, Preview and SQL (WP12); system-root or private
+Native acceptance, of browsing and of Open Copy; reading FTPS files live (not
+qualified), copies above 512 MiB, directories and tables, resumed copies and
+Open Copy on the default path ([Opening files](#opening-files)); system-root or private
 CA trust; renewal-tolerant pins; plaintext FTP, anonymous access and LIST
 parsing (excluded by D7 and ADR-0236); exporting trust records; separate
 Explorer reasons for refused TLS, refused data protection and a data

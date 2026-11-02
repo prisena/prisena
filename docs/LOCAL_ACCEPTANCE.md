@@ -53,6 +53,15 @@ recommendations (#912); WP-P relabelled them “已按 owner 授权委托采纳�
 WP-F (the default switch) waits for WP7, WP8 and WP9, so Track A comes first.
 Preparation adds 20–40 minutes, mostly unattended builds, for every track.
 
+**Open Copy (WP12).** The
+[SFTP/FTPS Open Copy](#sftpftps-open-copy-wp12--owner-smoke-pending) checklist
+is not part of tracks A–C and is not a WP-F gate. It needs the trusted SFTP
+and FTPS Connections of Blocks 4–5, so run it after Block 5 with the same
+servers and opt-in process, before Block 6's appearance pass (which can then
+include its surfaces) and the teardown, or in a later sitting with the same
+Preparation. Its Must steps take about 1¾ hours, plus an unattended fixture
+build.
+
 | Block | Mode | Environment | Must | Extended | Time, Must / all |
 | --- | --- | --- | --- | --- | --- |
 | 1 | legacy | Local fixture, S3 fixture | WP3 3 (first case); WP7 5 (legacy half) | WP3 3 (other cases); WP7 1 (legacy half); WP8 1 (legacy control) | 20 / 35 min |
@@ -582,7 +591,7 @@ sentence, **wait one minute** and repeat.
 4. Must — WP10b step 5's first browse: open the Mount and expand
    `/data/small`. Extended — the rest of step 5 and step 6:
    `wb/application/sftp_source/tests.rs`
-   `sftp_open_is_refused_and_the_status_discloses_per_operation_acquisition`;
+   `sftp_open_requires_copy_and_the_status_discloses_per_operation_acquisition`;
    harness `list-d100k-ra4.json`; `wb/core_tests.rs`
    `sftp_background_logins_cannot_spend_the_foreground_login_reserve`;
    `tests/ftps-review-regressions.test.tsx` ("only an attempt-budget refusal
@@ -629,7 +638,7 @@ repeat. Name the Connections `owner-session-ftps-…`.
    Extended — its added name, the Pure-FTPd truncation and step 6:
    `wb/application/ftps_source/tests.rs`
    `a_legal_end_is_server_reported_and_a_truncation_notice_is_known_truncated`,
-   `ftps_open_is_refused_and_the_status_discloses_per_operation_acquisition`;
+   `ftps_open_requires_copy_and_the_status_discloses_per_operation_acquisition`;
    `wb/core_tests.rs` `ftps_background_attempts_cannot_spend_the_foreground_reserve`.
 5. Must — WP11b step 7. Its `down` and `up` give every server a new
    certificate and password and reseed the fixtures (step 5's `added.csv` is
@@ -712,6 +721,7 @@ covered by …" for skipped Extended steps.
 | WP9 #933 | 1 (focus and scroll), 2: pass / fail | 1 (counts), 3–6, AWS range: | |
 | WP10b #936 | 2 (sheets), 3, 5 (first browse), 7, 9: pass / fail | 1, 2 (refusals), 4, 5–6, 8, 10: | |
 | WP11b #937 | 2 (sheet), 3, 5 (first browse), 7, 10: pass / fail | 1, 2 (refusals), 4, 5–6, 8, 9, 11: | |
+| WP12 #940–#960 (if run; its own section) | 1–8, 9a, 10, 11: pass / fail | 1 (key under review), 9b, 9c and the named tests: | server slowing used: |
 
 **Appearance** (Must): system, light, dark; 400×270 minimum; keyboard only.
 WP3 and WP9 changed no frontend code.
@@ -722,6 +732,7 @@ WP3 and WP9 changed no frontend code.
 | WP8 step 8 | Local status and polling disclosures, paging past 10,000 entries | | | | | | |
 | WP10b step 11 | SFTP form, trust panel, check result, Explorer, host-key sheet | | | | | | |
 | WP11b step 12 | FTPS form, certificate panel, check result, Explorer, certificate sheet | | | | | | |
+| WP12 step 1 (if run) | Open Copy rows, Opening Tab while copying, copy File Tab, Document, Properties | | | | | | |
 
 - Failures:
 - Server, provider and profile limits:
@@ -1062,10 +1073,13 @@ Expected results below are the sentences the app shows (English catalog).
    before it ends: the sidebar's actions are enabled again once it settles.
 5. **Browse.** Open the Mount; the Explorer shows **SFTP**, and the summary
    says "each refresh signs in again · same-name replacements are not detected
-   · opening files is not available yet". Expand folders, page a large
-   directory, change names on the server and watch the budgeted refresh (no
-   faster than the adopted 60 s visible cadence). File rows offer no Open (no
-   Enter, double-click or menu item).
+   · files open as a temporary copy on this Mac (up to 512 MiB)" (the last part
+   replaced "opening files is not available yet" with WP12g). Expand folders,
+   page a large directory, change names on the server and watch the budgeted
+   refresh (no faster than the adopted 60 s visible cadence). File rows offer
+   no plain Open; `.parquet` rows offer **Open Copy**, which the
+   [SFTP/FTPS Open Copy](#sftpftps-open-copy-wp12--owner-smoke-pending)
+   checklist covers.
 6. **Connection-attempt budget (owner-accepted).** Count connection attempts
    in the server log: at most 4 per Connection per minute, first contacts,
    changed keys and failed connections included, with background work never
@@ -1254,11 +1268,14 @@ Expected results below are the sentences the app shows (English catalog).
    This Window**); the Explorer shows **FTPS**, and the summary includes
    "mirrors what the server last reported", "each refresh opens a new TLS
    connection and signs in again", "same-name replacements are not detected"
-   and "opening files is not available yet". Add a name through the fixture
+   and "files open as a temporary copy on this Mac (up to 512 MiB)" (before
+   WP12g: "opening files is not available yet"). Add a name through the fixture
    volume (`docker run --rm -v prisena-ftp-spike-fixtures:/srv/ftp alpine:3.24
    touch /srv/ftp/skips/added.csv`) and watch it appear at a budgeted refresh,
-   no faster than the adopted 60 s visible cadence. File rows offer no Open
-   (no Enter, double-click or menu item). Open the Pure-FTPd port 2122
+   no faster than the adopted 60 s visible cadence. File rows offer no plain
+   Open; `.parquet` rows offer **Open Copy** (see
+   [SFTP/FTPS Open Copy](#sftpftps-open-copy-wp12--owner-smoke-pending)).
+   Open the Pure-FTPd port 2122
    `/n100k` on a new Connection: after its first contact and confirmation the
    listing ends with "Showing {count} items. The server said it truncated this
    listing even though it ended normally (226); names beyond its limit are not
@@ -1353,6 +1370,400 @@ observations and the 60 s match-hint throttle, the certificate display bounds
 (64 KiB, 512 bytes, 16 names), the 4096-byte password, the 4096-byte and
 256-component Mount path and the trust epoch range. Native FTPS acceptance
 remains pending until this workflow is actually executed.
+
+## SFTP/FTPS Open Copy (WP12) — owner smoke pending
+
+This is a checklist, **not native acceptance**. It covers the owner-native
+parts of [ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)'s
+acceptance list: B-R1, B-R2, B-R8, B-R14, B-R16, B-R19, B-R20, B-R23, B-R24,
+B-R26 and B-R27 of the
+[WP12 research](research/storage-browser-sftp-ftps-reading-20261031.md#10-验收场景与证据类别).
+Rust tests cover the capture kernel, store and quota (with a real temporary
+store and child-process crash models), both capture transports over scripted
+servers, the private `captured_copy` delivery, Parquet copy Sessions against a
+local-file oracle, and the accept, dispatch and cancel commands with an
+in-process Worker. The SFTP and FTPS container harnesses copied files from
+OpenSSH 10.3p1, Pure-FTPd 1.0.54 and ProFTPD 1.3.9c. Bun tests and the Browser
+Mock (`?storageBrowser=mock&storageBrowserScenario=openCopy`) cover
+presentation only. The
+[verification record](research/storage-browser-sftp-ftps-reading-verification-20261101.md)
+lists all of it. None of it qualifies the App/Worker pair, the native unlock
+sheet, the WKWebView or a real copy through the app. Record the exact commit,
+macOS version, build selection and pair identity.
+
+Complete the run-sheet's Preparation even when running this checklist in a
+later sitting: it creates `$T`, saves the app defaults and checks the separate
+owner-session profile. Start that opt-in profile with the following command
+and use it again after step 10's restart; the log is checked in step 4:
+
+```sh
+env -u PRISENA_STORAGE_BROWSER_LEGACY PRISENA_STORAGE_BROWSER=1 ./run-dev.sh --config '{"identifier":"app.prisena.owner-session"}' 2>&1 | tee -a "$T/open-copy-dev.log"
+```
+
+Steps are tagged as in the run-sheet: **Must** is native only, and an **Extended** part names
+the tests or harness records that already cover it; record a skipped one as
+"not run, covered by …". Test paths shorten as in the run-sheet's Order of
+work (`wb/`, `core/`, `tauri/`).
+
+**Before you start.**
+
+- Blocks 4–5 (or the WP10b and WP11b steps) are done: `owner-session-sftp`
+  (127.0.0.1:2222, user `browse`, password method) and the ProFTPD explicit
+  Connection on port 2124 trust their servers, and both servers run. Create
+  one more FTPS Connection, `owner-session-ftps-pure` (Pure-FTPd, explicit,
+  127.0.0.1:2122, user `spike`), and confirm its first contact.
+- In the shell that starts the app, `echo "$TMPDIR"` prints a directory under
+  `/var/folders/`. The app keeps its copies there; a shared `/tmp` is refused,
+  and the log then shows `captured-copy-initialization-unavailable`.
+- The startup volume has at least 5 GiB free: step 9 holds about 2 GiB of
+  copies beside the 2 GiB free-space floor.
+- A real Parquet file of about 227 MiB comes from the Parquet plugin's
+  ignored fixture test (unattended; its first build takes several minutes).
+  It writes `target/m1-remote-open-measurement/fixtures/sf1/parquet/lineitem.parquet`
+  (TPC-H SF1 `lineitem`) and a smaller SF0.1 file:
+
+```sh
+cargo test -p prisena-plugin-parquet --locked --features generate --lib -- --ignored generate_captured_copy_measurement_fixtures
+```
+
+**Server files**, from the repository root, after the servers' last `up`
+(every FTPS `up` reseeds the fixture volume, so place the FTPS files again
+after WP11b step 7's `down` and `up`):
+
+```sh
+L=target/m1-remote-open-measurement/fixtures/sf1/parquet/lineitem.parquet
+docker exec -u browse prisena-sftp-owner mkdir -p /data/copy/subdir
+docker exec -i -u browse prisena-sftp-owner sh -c 'cat > /data/copy/demo.parquet' < test-data/prisena-demo.parquet
+docker exec -i -u browse prisena-sftp-owner sh -c 'cat > /data/copy/lineitem.parquet' < "$L"
+docker exec -u browse prisena-sftp-owner cp /data/copy/lineitem.parquet /data/copy/lineitem-b.parquet
+docker exec -u browse prisena-sftp-owner sh -c 'head -c 536870912 /dev/zero > /data/copy/at-limit.parquet'
+docker exec -u browse prisena-sftp-owner sh -c 'head -c 536870913 /dev/zero > /data/copy/over-limit.parquet'
+docker exec -u browse prisena-sftp-owner sh -c 'echo note > /data/copy/notes.txt'
+docker exec prisena-sftp-owner ls -ln /data/copy
+```
+
+```sh
+L=target/m1-remote-open-measurement/fixtures/sf1/parquet/lineitem.parquet
+V=prisena-ftp-spike-fixtures
+docker run --rm -v "$V:/srv/ftp" alpine:3.24 mkdir -p /srv/ftp/copy
+docker run --rm -i -v "$V:/srv/ftp" alpine:3.24 sh -c 'cat > /srv/ftp/copy/demo.parquet' < test-data/prisena-demo.parquet
+docker run --rm -i -v "$V:/srv/ftp" alpine:3.24 sh -c 'cat > /srv/ftp/copy/lineitem.parquet' < "$L"
+docker run --rm -v "$V:/srv/ftp" alpine:3.24 sh -c 'head -c 536870912 /dev/zero > /srv/ftp/copy/at-limit.parquet'
+docker run --rm -v "$V:/srv/ftp" alpine:3.24 ls -ln /srv/ftp/copy
+```
+
+`at-limit.parquet` is exactly the 512 MiB copy limit and `over-limit.parquet`
+one byte more. Both hold zeros, so a copy of `at-limit.parquet` succeeds and
+then fails to open as Parquet, which is expected. Add a Mount `/data/copy` to
+`owner-session-sftp` and a Mount `/copy` to the ProFTPD and Pure-FTPd
+Connections, and open each in its own Window.
+
+**Server logs.** Browsing never opens or retrieves a file, so the file lines
+below count copies:
+
+```sh
+docker exec prisena-sftp-owner grep -F /data/copy/ /var/log/messages
+docker exec prisena-ftp-spike-proftpd grep -F /copy/ /var/log/proftpd/commands.log
+```
+
+Browsing adds only `opendir`/`closedir` lines to the SFTP log; each copy adds
+one `open "/data/copy/…" flags READ …` and one
+`close "/data/copy/…" bytes read N written 0` line. ProFTPD writes each
+command with its reply code, so a copy shows as `RETR /copy/… 226`.
+
+**Slowing a server.** Steps 6–10 act while a copy runs, and a loopback copy
+runs at about 150 MiB/s. Slow the server first and restore it afterwards; this
+changes only the container's CPU share. Choose a value that makes
+`at-limit.parquet` take at least 30 s, and record it. The same commands work
+for `prisena-ftp-spike-proftpd`.
+
+```sh
+docker update --cpus 0.05 prisena-sftp-owner
+docker update --cpus "$(docker info --format '{{.NCPU}}')" prisena-sftp-owner
+```
+
+**Attempts.** Each Open Copy and each Copy Again signs in once and is one of
+its Connection's 4 connection attempts per minute. When one fails with "This
+connection has reached its limit of 4 connection attempts per minute. Wait a
+minute before trying again.", wait a minute and repeat; B-R18 itself is
+covered by `wb/application/sftp_source/tests.rs`
+`open_copy_uses_the_last_foreground_attempt_and_reports_an_exhausted_budget`.
+
+Expected results below are the sentences the app shows (English catalog).
+
+1. **Explorer (B-R23). Must.** Each Root's summary includes "files open as a
+   temporary copy on this Mac (up to 512 MiB)" beside "same-name replacements
+   are not detected" and its sign-in sentence. The `.parquet` rows within the
+   limit say "Copies {size} to a temporary file on this Mac, then opens the
+   copy" and start a copy from the row action, the context menu's **Open
+   Copy**, Enter, double-click and a drag to a Pane (cancel each Opening this
+   starts). `over-limit.parquet` says "Larger than the 512 MiB copy limit
+   (536,870,913 bytes)", and its menu item, Enter and double-click do nothing;
+   `notes.txt` and `subdir` offer no Open. **Pass** when exactly those rows
+   offer Open Copy. **Record** a screenshot of each summary and of the
+   over-limit row, and the gestures tried. Appearance, now or with Block 6:
+   the Explorer rows, an Opening Tab while copying (step 2) and a copy's File
+   Tab, Document and Properties, in system, light and dark, at the 400×270
+   minimum with the bottom Panel closed, and by keyboard only (visible focus,
+   Enter, the menu key, Escape, VoiceOver names for the row action).
+   Extended — a host key under review: run `./serve.sh rotate` (from
+   `spikes/storage-browser-sftp/`), refresh the SFTP Root until it says "Paused: the server's host key needs review in
+   Connections.", choose Open Copy on a kept row, then compare and replace the
+   key. Expect "The server’s host key or certificate needs review in
+   Connections before a copy can be made.", no unlock sheet and no new `open`
+   line; covered by `wb/application/ftps_source/tests.rs`
+   `ftps_copy_stops_real_retrieve_and_refuses_late_or_pending_trust_delivery`.
+   Not a native step: B-R23's `SameObservedObject` refusal. The Explorer sends
+   only the current-name selection, the WebView client refuses another one for
+   a copy, and native refuses it on SFTP/FTPS Roots (`wb/application/open.rs`);
+   no dedicated test exists. Record "not run (no UI path)".
+2. **SFTP copy (B-R1). Must.** Choose Open Copy on `demo.parquet` in the SFTP
+   Window. Expect an Opening Tab reading "Copying from 127.0.0.1:2222… {done}
+   of {total}", then "Opening copy…", then a File Tab tagged **Copy · SFTP**.
+   The server log gains exactly one `open "/data/copy/demo.parquet" flags READ`
+   line and one `close "/data/copy/demo.parquet" bytes read 346300 written 0`
+   line. The Overview's **Source** block shows Access "Copy · SFTP",
+   Provenance "Captured copy (observational)", Copied from
+   `sftp://127.0.0.1:2222/data/copy/demo.parquet` and a **Copy Revision**
+   `sha256:<hex>`. **Pass** when that hex equals both
+   `docker exec prisena-sftp-owner sha256sum /data/copy/demo.parquet` and
+   `shasum -a 256 test-data/prisena-demo.parquet`, and the log shows one
+   `open`/`close` pair. **Record** the three digests (they are not secrets),
+   the two log lines and a screenshot of the Source block. Extended — one
+   connection attempt and a `captured_copy` descriptor without credentials for
+   the Worker: `tauri/host_open_copy_tests.rs`
+   `copy_commands_accept_dispatch_and_deliver_the_captured_scope_in_order`;
+   the SFTP harness record `capture-ok`.
+3. **FTPS copies (B-R2). Must.** Open Copy `demo.parquet` on the ProFTPD
+   Root, then on the Pure-FTPd Root. Expect the same flow and a File Tab
+   tagged **Copy · FTPS**, Copied from `ftps://127.0.0.1:2124/copy/demo.parquet`
+   (2122 for Pure-FTPd), the same Copy Revision as step 2, Length basis
+   "Length the server stated before the transfer (exact)" and a Modification
+   precision as the server's `MLST` stated it. ProFTPD's `commands.log` shows
+   for this copy one sign-in (`USER spike 331`, `PASS (hidden) 230`), `FEAT`,
+   `TYPE I 200`, `MLST /copy/demo.parquet 250`, `SIZE /copy/demo.parquet 213`,
+   one `EPSV 229`, one `RETR /copy/demo.parquet 226`, a second `MLST` and
+   `SIZE`, and `QUIT 221`, with no `REST`. ProFTPD here requires the data
+   connection to reuse the control connection's TLS session (`spike.conf`
+   keeps mod_tls's default), so the 226 also shows that reuse. **Pass** when
+   both servers open the copy with step 2's digest and ProFTPD's log shows one
+   `RETR` and no `REST`. **Record** the digests and those log lines (`PASS` is
+   already hidden). Extended — the pinned data certificate, `close_notify`
+   before 226, a server without `SIZE` (B-R30) and vsftpd's refusal:
+   `spikes/storage-browser-ftp/results/wp12c-capture.json`;
+   `wb/driver/ftp/retrieve_tests.rs`.
+4. **Labels and leaks (B-R24). Must.** On the step 2 copy:
+   - Overview and Properties also show **Source observations**: Server
+     modified, Modification precision "Seconds", the length basis and the
+     passed checks ("LSTAT: regular file; size and mtime agreed before and
+     after", "LSTAT and open-handle FSTAT agreed at open, periodic checks and
+     completion; CLOSE OK", "Exact received length; READ at the stated size
+     returned EOF"), with "Proves only the bytes received; cannot prove the
+     server file was unchanged during copying or that the copy matches its
+     current content." and the sentence on same-size rewrites within the
+     precision.
+   - Every other page (Schema, a Row Group, a Page and its Bytes page) carries
+     the **Copy · SFTP** tag and one **Copy Revision** row, and the Revision
+     page shows the copy's `sha256:` Revision, not an ETag or a local file
+     stamp.
+   - Preview's notes read "Rows read from Copy · SFTP; Copy Revision:
+     sha256:…; captured copy (observational); modification time precision:
+     Seconds.", and its warnings state the limit.
+   - After `SELECT COUNT(*) AS rows FROM data`, the Run Tab's evidence names
+     the same `sha256:` Revision, and its Plan names the scanned file
+     `prisena-captured-copy-sftp.parquet`, a fixed name rather than a path.
+   - Last, after step 11 and with Prisena quit, from the repository root:
+     `grep -c -F prisena-captured-copies "$T/open-copy-dev.log"`,
+     `grep -c -F -f spikes/storage-browser-sftp/work/client/password "$T/open-copy-dev.log"`
+     and `grep -c -F -f spikes/storage-browser-ftp/work/secrets/ftp_pass "$T/open-copy-dev.log"`
+     each print 0 (counts only; never print a secret).
+
+   **Pass** when every label is present and the same on every page, and all
+   three counts are 0. **Record** screenshots and the counts. Extended — no
+   WebView type carries a copy path, credential or pin: `tests/open-copy-wire.test.ts`;
+   the Document labels:
+   `plugins/formats/parquet/native/src/document.rs`
+   `captured_copy_source_facts_state_the_two_evidence_layers_without_local_identity`.
+5. **No network after the copy (B-R19). Must.** Stop the SFTP server
+   (`docker stop prisena-sftp-owner`). On the step 2 copy open Preview (the
+   first window and the nested `payment` field), a Row Group, a Page with its
+   Page detail and its Bytes page, and run
+   `SELECT COUNT(*) AS rows, SUM(trip_distance) AS distance, MIN(trip_id) AS first_trip, MAX(trip_id) AS last_trip FROM data`
+   and `SELECT row_group, num_rows FROM row_groups`. In another Window open
+   `prisena-demo.parquet` from the Local fixture (Preparation) and repeat.
+   Expect every read to work while the server is stopped (the SFTP Root may
+   pause with "the server is unavailable"), no unlock sheet, and the same
+   rows, Row Groups, Page values, bytes and Query results as the local file.
+   Start the server again (`docker start prisena-sftp-owner`): its log still
+   holds one `open`/`close` pair for `demo.parquet`. **Pass** when both sides
+   agree and nothing failed. **Record** both Query results and the pages
+   compared. Extended — every recorded operation against the local-file
+   oracle: `crates/prisena-default-worker/src/host_query_tests.rs`
+   `captured_copy_recorded_operation_matrix_matches_local_oracle`,
+   `captured_copy_deep_field_preview_matches_local_scope_and_rows`.
+6. **Vault lock (B-R16). Must.** Unlock the vault first.
+   (a) Choose **Lock new credential use** in Connections, then Open Copy on
+   `lineitem.parquet`. Expect the native **Unlock credentials** sheet in that
+   Window. Cancel it: the Opening says "Vault unlock was canceled. No copy was
+   made. Unlock the vault and try Open Copy again.", and the server log gains
+   no `open` line. Open Copy again and unlock in the sheet: the copy runs and
+   opens. (b) Slow the SFTP server, Open Copy `lineitem-b.parquet` and, while
+   it counts, choose **Lock new credential use**: the copy continues and
+   opens, and its `close` line shows the full size. Restore the speed. (c)
+   With the vault still locked, use both copies (Preview, a Bytes page, SQL):
+   no sheet appears and no `open` line is added. **Copy Again** on one shows
+   the unlock sheet, because a new copy needs the vault; cancel it. **Pass**
+   on (a)–(c). **Record** screenshots of the sheet and of the cancel
+   sentence, and the log counts. Extended: `tauri/credential_vault.rs`
+   `copy_unlock_user_cancel_has_the_specific_failure_code`,
+   `copy_unlock_cancellation_drops_the_prompt_and_returns_presentation_ownership`;
+   a lock after the material was issued:
+   `wb/application/sftp_source/tests.rs`
+   `sftp_open_copy_delivers_the_wp12b_file_to_a_worker_and_copy_again_is_independent`.
+7. **Copy Again (B-R26). Must.** Unlock the vault. Note the step 2 copy's
+   Copy Revision, then replace the file on the server with another Parquet
+   file:
+
+   ```sh
+   docker exec -i -u browse prisena-sftp-owner sh -c 'cat > /data/copy/demo.parquet' < "test-data/delta-json-v1/region=east/part-00000.parquet"
+   ```
+
+   On the step 2 copy's Tab choose **Copy Again** (the Pane's button with that
+   name, or **Copy Again in New Column** in the Tab list). Expect a new
+   Opening and a new copy Tab whose Copy Revision differs from the old one
+   and equals `docker exec prisena-sftp-owner sha256sum /data/copy/demo.parquet`;
+   the old Tab keeps its old Revision, rows and `SELECT COUNT(*) FROM data`.
+   Then use **Edit Access** on `owner-session-sftp` (same host and port,
+   password method, the password from
+   `spikes/storage-browser-sftp/work/client/password`, pasted as Preparation's
+   **Secrets** describes) and choose
+   Copy Again on the new copy: the Opening fails with "The connection or Root
+   changed. Open the file from the current Root in Explorer.", and the log
+   gains no `open` line. Browse the Root again, which rebinds it, and Open
+   Copy from the Explorer works. **Pass** on all three. **Record** both
+   Revisions, the server digest and the refusal sentence. Extended:
+   `wb/application/sftp_source/tests.rs`
+   `copy_again_after_remount_queues_on_the_current_drivers_browser_pool`;
+   `tests/open-copy-native.test.ts` ("Copy Again gets a fresh source and
+   Session while the original remains live").
+8. **Delete or revoke during a copy (B-R14). Must.** Create
+   `owner-session-sftp-copy` (127.0.0.1:2222, `browse`, password), confirm its
+   host key, add the Mount `/data/copy`, open it in a new Window and Open Copy
+   `demo.parquet` there (copy P). Slow the SFTP server, Open Copy
+   `lineitem.parquet` in that Window and, while it counts, delete the
+   Connection (Connections › **Connection actions** › **Delete Connection**).
+   Expect the Opening to end with "Access to the copy source was revoked. Open
+   the file from the current Root in Explorer." and no new Tab; the log shows
+   that copy's `close` line with fewer bytes than the file holds, or none.
+   Copy P still answers Preview, a Bytes page and SQL. **Copy Again** on P
+   fails with the same revoked sentence. Restore the speed. **Pass** on all of
+   it. **Record** the sentences and the log lines. Extended — revoking an
+   earlier Revision instead (Edit Access, then **Revoke Previous Revisions**
+   during the copy) stops it the same way; published copies after an edit,
+   deletion or revocation: `wb/application/sftp_source/tests.rs`
+   `repair_p1_published_copy_jobs_survive_connection_changes`; FTPS:
+   `wb/application/ftps_source/tests.rs`
+   `ftps_copy_stops_real_retrieve_and_refuses_late_or_pending_trust_delivery`.
+9. **Copy limits (B-R8).** Close every copy Tab first: an open copy of the
+   same file is focused instead of copied.
+   (a) **Must.** Slow the SFTP server, Open Copy `lineitem.parquet` and, while
+   it counts, Open Copy `lineitem-b.parquet` in the same Root. The second
+   Opening fails at once with "Too many copies or other operations are in
+   progress. Wait for one to finish and try again.", and the log gains no
+   `open` line for `lineitem-b.parquet`. Restore the speed; once the first
+   copy has opened, Open Copy `lineitem-b.parquet` works. **Record** the
+   sentence and the log.
+   (b) **Extended, about 10 minutes.** Close every copy Tab. Open Copy
+   `lineitem.parquet` and use **Copy Again** until a copy is refused: the
+   expected count is `floor(2147483648 / file_bytes)`, using the size printed
+   by `ls -ln` (nine for the measured 238,371,071-byte SF1 file). Spread them
+   over the SFTP and FTPS Roots or wait out the attempt budget, and make the refused one on the SFTP
+   Root. It fails with "The temporary-copy storage limit was reached. Close an
+   unused copy and try again.", and its `close` line shows `bytes read 0`: the
+   quota refused it after the size was observed and before any data. Close
+   one copy Tab; a moment later Copy Again succeeds. Keep the copies open for
+   step 10.
+   (c) Not run natively: the free-space floor (it needs less than 2 GiB plus
+   the copy free on the startup volume) and the two-per-process limit;
+   covered by `core/captured_copy/storage_tests.rs`
+   `the_quota_and_the_free_space_floor_refuse_before_any_byte`,
+   `a_full_volume_while_writing_is_capture_disk_space`,
+   `slots_bound_process_and_binding_concurrency` and
+   `core/captured_copy/runtime_tests.rs`
+   `a_quota_or_volume_without_room_refuses_before_the_connection_attempt`.
+   **Pass** on (a), and on (b) when run.
+10. **Crashes (B-R20). Must.** Quit any other Prisena, and set
+    `S="${TMPDIR%/}/prisena-captured-copies"`.
+    (a) The Worker, first, while copies are open (step 9b's, or at least one
+    `lineitem` copy): note `df -k "$TMPDIR"` and
+    `lsof -nP -a -p "$(pgrep -f 'prisena-default-worker --plugin parquet')" +L1`,
+    which lists one regular file with NLINK 0 (an unlinked copy) per open copy.
+    Then `pkill -9 -f 'prisena-default-worker --plugin parquet'`. Worker
+    Availability reports the Parquet Worker failed and the copy Tabs' Sessions
+    lost, and `df -k "$TMPDIR"` gains about the copies' total. Choose **Retry
+    Worker**, then Open Copy `lineitem-b.parquet`: after step 9b filled the
+    quota, this succeeding shows that the end of the Worker's epoch released
+    it.
+    (b) The Host, during a copy: slow the SFTP server and note
+    `df -k "$TMPDIR"`. Open Copy `at-limit.parquet`; once at least 100 MB are
+    copied, check that `ls -A "$S"` lists no `copy-` name, that
+    `lsof -nP -a -p "$(pgrep -x prisena)" +L1` lists one regular file with
+    NLINK 0, and that `df -k "$TMPDIR"` shows less free space. Then
+    `pkill -9 -x prisena` (stop the dev command with Ctrl-C if it keeps
+    running). Within a few seconds `pgrep -fl prisena-default-worker` lists
+    nothing, `df -k "$TMPDIR"` is back near the first reading and `ls -A "$S"`
+    still lists no `copy-` name. Restore the speed, start the opt-in mode
+    again, and list `$S` once more.
+    **Pass** when no named copy appears at any point, the space returns after
+    each kill and (with 9b) the quota is free again. **Record** the `df`
+    readings, the `ls` and `lsof` line counts (not their paths) and a
+    screenshot of Worker Availability. Extended:
+    `core/captured_copy/storage_tests.rs`
+    `a_crash_while_writing_leaves_no_name`,
+    `a_crash_before_the_unlink_leaves_an_empty_name_that_startup_removes`;
+    `wb/application/sftp_source/tests.rs`
+    `open_copy_without_a_source_release_ack_keeps_quota_until_epoch_end`.
+11. **Responsiveness (B-R27). Must.** Open three Windows: the SFTP
+    `/data/copy` Root, the ProFTPD `/copy` Root and the Local fixture with
+    `big/` expanded. At full server speed, choose Open Copy on
+    `at-limit.parquet` in the SFTP Window and at once in the FTPS Window (two
+    512 MiB copies together), then switch to the third Window and, while both
+    count, scroll `big/`, expand and collapse a folder, switch Tabs, open the
+    Connections view and run a Query on an open local file. Expect each action
+    to answer without a spinning cursor or a visible pause, and both Opening
+    Tabs to keep counting; both copies then fail to open, because their bytes
+    are zeros. If both finish before you can act, repeat with both servers
+    slowed so that each takes at least 30 s, and record which variant ran.
+    **Pass** when the third Window stays responsive throughout. **Record**
+    each copy's duration (SFTP: the times of its `open` and `close` lines in
+    `/var/log/messages`; ProFTPD: its `RETR` line's time minus its first
+    `MLST` line's time), any pause seen, and optionally Activity Monitor's CPU
+    for `prisena`. These are the first native M4 numbers in the verification
+    record.
+
+Result, for a #912 comment:
+
+```markdown
+**SFTP/FTPS Open Copy owner smoke** (LOCAL_ACCEPTANCE)
+
+- Date; commit; macOS and hardware; build selection; App/Worker pair:
+- Server slowing (container, `--cpus` value):
+- Steps 1–11, Must: pass / fail each:
+- Extended run or "covered by": 1 (key under review), 9b, 9c:
+- Digests (steps 2, 3, 7):
+- M4 (step 11): copy durations, pauses seen:
+- Failures; server limitations; not run, and why:
+```
+
+Record failures and server limitations separately. The copy bounds (512 MiB
+per copy, 2 GiB of live copies, two copies in progress per process and one per
+Connection credential Binding, the 2 GiB free-space floor, the 10-minute
+wall) are D8 values,
+“已按 owner 授权委托采纳（2026-10-31），可由测量修正”. The run-sheet's teardown
+removes the servers, their volumes and the session profile; also delete
+`"$T/open-copy-dev.log"` and, when no longer needed,
+`target/m1-remote-open-measurement`. Native Open Copy acceptance remains
+pending until this workflow is actually executed.
 
 ## Delta/Iceberg ordinary local read-only verification — f985
 

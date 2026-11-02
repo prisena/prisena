@@ -248,7 +248,11 @@ Jobs acquire fresh job-bound credentials after capacity is reserved, through the
 Session's original Binding/Connection Revision. The owning Worker alone reads object bodies,
 validates read-only scope, expiry, format-native Revision and object closure,
 and publishes its retained Session. The Host has no format arena, engine,
-writer, body-read ledger or static fallback. Accepted Jobs, Sessions, Reopen,
+writer, body-read ledger or static fallback. The one scoped exception is the
+opt-in SFTP/FTPS captured copy ([below](#sftpftps-captured-copies-adr-0242)):
+the Host moves and hashes one file's bytes into a Session-bound local copy,
+and the Worker receives only its read-only descriptor and no credential.
+Accepted Jobs, Sessions, Reopen,
 Open Latest and immutable Runs retain their producer; a default-plugin change
 cannot supply a replacement provider for existing authority.
 
@@ -452,7 +456,12 @@ directory derives ownership from the trusted WebviewWindow label and isolates
 Root, opaque handle and Open-attempt state between Windows. The Host owns
 Window/Connection/vault authority, engine-free discovery and bounded
 presentation records. Each selected plugin's Worker owns its Sessions,
-source-body reads and Jobs. The default build selects Parquet inspection,
+source-body reads and Jobs, with one scoped exception on the opt-in Storage
+Browser path: for an SFTP/FTPS captured copy
+([ADR-0242](docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md))
+the Host transfers one file's bytes into a Session-bound local copy without
+parsing them, and the Worker reads only that copy
+([below](#sftpftps-captured-copies-adr-0242)). The default build selects Parquet inspection,
 Query and the Parquet writer; an explicit development configuration may add
 the development `csv` plugin. The implemented
 S3-compatible data plane is not release-accepted. The application has no
@@ -469,9 +478,10 @@ These trusted native modules can:
   exact source grant into Worker Open, even if Root discovery state later
   refreshes or closes; an already accepted request is not re-admitted through
   the Root's later generation;
-- delegate a local source as the descriptor the Host opened, or contained
-  remote scope and fresh job-bound credentials, to the selected Worker, which
-  validates format-native Revision,
+- delegate a local source as the descriptor the Host opened, contained
+  remote scope and fresh job-bound credentials, or the read-only descriptor
+  of an SFTP/FTPS captured copy the Host transferred, to the selected Worker,
+  which validates format-native Revision,
   object closure and read budgets before publishing a Session;
 - run read-only DataFusion SQL as a Worker Query Job; the default policy admits
   one active Query per Worker and at most one unfinished Query per Session,
@@ -596,8 +606,9 @@ selects the trust boundary of the read-only FTPS Namespace Driver. WP11b
 installs it on the opt-in Storage Browser path only; its Connection, vault,
 trust-record and command boundary is the
 [next section](#ftps-certificate-trust-and-credential-boundary-adr-0241). The
-Driver grants no FTP reading authority, and nothing reaches it on the default
-path.
+browsing Driver grants no FTP reading authority, and nothing reaches it on the
+default path; the separate capture transport that copies one file for Open
+Copy is covered in [SFTP/FTPS captured copies](#sftpftps-captured-copies-adr-0242).
 
 - Threats it addresses: an on-path party stripping `AUTH TLS` to harvest
   credentials, injecting plaintext replies after the 234 upgrade, truncating
@@ -848,6 +859,118 @@ are D8 values adopted under the owner's delegated authorization (2026-10-31),
 revisable by measurement. Native interaction, vault and trust
 acceptance are release gates.
 
+## SFTP/FTPS captured copies (ADR-0242)
+
+[ADR-0242](docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
+selects the only read profile for SFTP and FTPS files: an explicit **Open
+Copy**. WP12 implements it on the opt-in Storage Browser path only
+(`PRISENA_STORAGE_BROWSER=1`); the legacy default has no SFTP/FTPS Root to
+copy from. Native acceptance is pending: everything below is source behavior
+with unit and in-process command tests, plus the SFTP and FTPS container
+harnesses as protocol-library evidence
+([verification record](docs/research/storage-browser-sftp-ftps-reading-verification-20261101.md)).
+The guides are [SFTP Connections](docs/SFTP_CONNECTIONS.md#opening-files) and
+[FTPS Connections](docs/FTPS_CONNECTIONS.md#opening-files).
+
+**The scoped exception.** Workers still perform every format read, but for
+this profile the Host performs the body transfer. ADR-0242 partially refines
+[ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
+for this profile only; S3 keeps its conditional live reads in the Worker and
+HDFS its separate Reader design.
+
+- The Host copies one regular file, once and sequentially, with the protocol
+  clients, pins and per-operation credential acquisition it already uses for
+  browsing. It moves the bytes and computes their SHA-256; it parses none of
+  them, brokers no range and keeps nothing beyond the Session-bound copy. The
+  only new inputs it handles are SFTP `DATA` payloads, whose length is checked
+  against the request before use, and FTPS data-connection bytes, which are
+  only TLS-decrypted.
+- The Format Worker receives one unnamed, read-only descriptor of exactly the
+  stated length and bounded non-secret provenance (protocol, `sftp://` or
+  `ftps://` endpoint display, server path, size, SHA-256, server modification
+  time and precision, capture times, checks, length basis). It refuses a
+  named, writable or wrongly sized descriptor. No credential, pin, user name or
+  endpoint authority reaches it, and its network and Seatbelt profile are
+  unchanged.
+- Only a plugin that declares the `capturedCopy` source (Parquet alone)
+  accepts a copy; the Host checks the declaration at acceptance, dispatch and
+  Copy Again.
+
+**Credentials and trust.**
+
+- A copy requires a confirmed host key or certificate and never performs
+  first contact; one awaiting review refuses before any vault read.
+- Each copy acquires the original Binding's material once, makes one new
+  connection for itself and is debited one of the Connection's 4 connection
+  attempts per minute before DNS or TCP. Open Copy is an explicit gesture and
+  may present the native unlock sheet; a vault lock stops later acquisitions
+  only.
+- Delivery to the Worker requires the Connection, Revision, Binding and trust
+  epoch to be current and unrevoked. An access edit or trust change refuses
+  delivery (`connectionChanged`), revoking or deleting the Connection stops
+  the copy (`revoked`), and late completions are refused, so bytes read under
+  a superseded trust decision are never published.
+- A published copy holds no credential or remote authority. It stays readable
+  after a lock, revocation, edit or deletion until its Session closes; Copy
+  Again needs current authority and a currently mounted Root.
+
+**Data on disk.**
+
+- The copies live in `prisena-captured-copies` under the process's canonical
+  per-user temporary directory, reached without following links. The parent
+  must belong to the user and have no group or other mode bits, so a shared
+  `/tmp` is refused and Open Copy stays unavailable; the store directory must
+  belong to the user and is kept at mode 0700. Ownership is proven by uid,
+  never by a successful `fchmod`; ACLs are not parsed, and only the owner or
+  root can set one on the user's own directory.
+- Each copy is created with `O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC` and mode
+  0600; a read-only twin is opened without blocking and matched by identity;
+  the name is unlinked before any byte is written and `nlink == 0` is
+  required. A crash therefore leaves no named file holding data; a start with
+  no other store open removes leftover `copy-*` names. The Host closes its only
+  writable descriptor before delivery.
+- Bounds (D8 values adopted under the owner's delegated authorization,
+  2026-10-31, revisable by measurement): 512 MiB per copy, 2 GiB of live
+  copies, two copies in progress per process and one per Binding, and at
+  least 2 GiB of free space left after the reservation, measured with
+  `fstatvfs`. Every refusal happens before any data byte is read; `ENOSPC`
+  while writing fails the copy as `captureDiskSpace`. The quota is released on
+  the Worker's source-release acknowledgement or when its Worker epoch ends;
+  the blocks are freed at the last descriptor close.
+- There is no persistence, cache or reuse across Sessions, and no encryption
+  beyond the volume's own (FileVault); Query spills to Worker scratch are
+  already plaintext. Whether Time Machine or Spotlight can see a copy, and
+  disk reclamation after a crash, are not measured yet (M5 in the
+  verification record).
+- No copy path, descriptor, credential, pin or user name enters WebView
+  types, logs or diagnostics. The WebView sees only `sourceAccess`
+  (protocol, size, `sha256:` Revision, length basis) and fixed
+  `OpenCopyFailureCode` values; a failed store initialization prints only
+  `captured-copy-initialization-unavailable`.
+
+| Threat | Handling |
+| --- | --- |
+| A malicious or compromised server sends malformed SSH, SFTP, FTP or TLS data | The protocol clients that already run in the Host for browsing parse it; SFTP `DATA` lengths are checked before use, FTPS bytes are bounded by `SIZE` or the cap and ciphertext by an allowance; the Host never parses the body; Parquet decoding runs in the confined Worker |
+| A hostile Parquet file compromises the Worker's decoder | It reaches the copy's bytes, which that Worker already holds, but no SFTP/FTPS credential, pin or endpoint authority |
+| Another local process reads a copy | 0700 store, 0600 file, unlinked before any data: only descriptor holders can read it; a same-user debugger or root is inside the single-user trust model |
+| Data at rest | Temporary, unnamed and Session-bound; plaintext on a volume without FileVault; the Explorer and Opening Tab say it is a temporary copy on this Mac |
+| Disk exhaustion | Per-copy cap, process quota and free-space floor, reserved before the transfer |
+| Downgrade | Browsing's rules unchanged: no plaintext FTP, `PROT C`, LIST or weaker SSH algorithms; the FTPS data connection must resume the control session and present the pinned certificate |
+| Trust bypass | A confirmed pin is required, there is no first contact, and the trust epoch is checked again before delivery |
+| Account lockout or server load | One attempt per copy within the 4 per minute, background work never takes the last one, one copy per Binding and two per process, no automatic retry |
+| The server file changes during the transfer | SFTP `LSTAT`/`FSTAT` agreement, a revalidation every 64 MiB and EOF at the size; FTPS `MLST`/`SIZE`/`unique` agreement and an authenticated end; a mismatch fails the copy. Same-size rewrites within the time precision, non-POSIX handle semantics and same-size, same-time replacements can go undetected, and the labels say so |
+| Path escapes | Neither protocol proves containment, as for browsing; the selected name must observe as a regular file (SFTP `LSTAT`, FTPS `MLST type=file`) |
+| Secrets in logs or the WebView | The browsing Drivers' zeroizing owners and redaction; no wire type carries a secret, pin or local path |
+| Effects visible on the server | A copy updates the file's access time and appears in transfer logs; browsing still opens no file |
+| Cleanup that does not finish | A stop takes effect locally at once; cleanup runs under its tickets; work that has not exited stays paid and quarantined |
+
+Known limits: the Host's attack surface during a transfer is that of
+browsing plus body bytes, with no process isolation of the transfer; a copy
+proves only the bytes received, never that the server file was unchanged
+during the transfer or still equals the copy; copies are plaintext without
+FileVault. Native acceptance of Open Copy, the unlock sheet, lock and
+revocation behavior and crash cleanup is a release gate.
+
 ## Existing controls
 
 Native pickers, canonicalization, bounded Workspace discovery, read-only SQL,
@@ -950,6 +1073,12 @@ sandbox for hostile files or hostile SQL.
   not sandbox the server, network or TLS trust store. A remote-reading
   Worker's profile allows outbound connections to any address, not just the
   configured endpoint.
+- SFTP/FTPS Open Copy (opt-in path only) has the unconfined Host transfer a
+  file body into an unlinked temporary copy. The copy is plaintext on a
+  volume without FileVault, and its source evidence is observational: it
+  proves the received bytes, not the server file
+  ([SFTP/FTPS captured copies](#sftpftps-captured-copies-adr-0242)). Its
+  native acceptance is pending.
 - Worker confinement
   ([ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md))
   has limits:
@@ -1055,8 +1184,10 @@ sandbox for hostile files or hostile SQL.
   evidence.
 - Dependency installation and the first Rust build may access package
   registries. At runtime, explicit S3-compatible Connections perform native
-  network requests for discovery and Worker reads; no arbitrary network
-  destination is granted through a WebView command.
+  network requests for discovery and Worker reads, and, on the opt-in Storage
+  Browser path, SFTP and FTPS Connections connect from the Host for browsing
+  and Open Copy; no arbitrary network destination is granted through a
+  WebView command.
 - The selected application identifier is `app.prisena.desktop`. The vault does
   not require a developer signing identity. Distribution identity and notarization
   remain separate gates; changing the application identifier still requires an
@@ -1107,6 +1238,9 @@ for:
 - if Connection/remote access is present: the complete deterministic protocol,
   credential, Object Revision, range, retry/cache/budget, Session/query, and
   secret-sentinel matrix;
+- if SFTP/FTPS access is present: native acceptance of browsing and of Open
+  Copy ([Local Acceptance](docs/LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending)),
+  including the unlock sheet, lock, revocation, crash cleanup and copy labels;
 - vault-native acceptance required by [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md#acceptance-boundary):
   owner-Window secure credential/password entry; explicit public-key warnings;
   setup/unlock, protection changes, restart and recovery; multi-Window status;
