@@ -55,6 +55,19 @@ frozen numeric NN/DN connect tuples. The Host configuration still requires its
 original nonempty KDC set. This does not authorize a fresh Reader-local global
 budget or any Host refund before actual reap.
 
+The source-qualified final reservation is a protected future capacity, while the
+partition's live counters describe actual owners. Persistent owners plus that
+complete floor must always fit the original predebit. Only NN controller and
+private transport temporary payments can use the mutually exclusive phase
+capacity; persistent source/services/frames/results and ordinary NN Control or
+LogicalResponse cannot. Final control starts only after payload is closed and
+all NN temporary payments, including escaped children, have retired. Accounting
+faults or remaining temporary debt prohibit ReaderDone/Done even with zero
+socket counts. Actual phase payments never exceed the grant, and their Drop does
+not refund burned transport assignments or the Host escrow. See the
+[accounting rule](HDFS_ACCOUNTING.md) and
+[composition regression](research/hdfs-reader-phase-capacity-verification-20261102.md).
+
 Private source mappings pay their complete mapped backing in both live and
 IPC-live dimensions and remain paid across ranges. `SecretFrame::allocate`
 reserves one combined original live/Kerberos/IPC payment before backing

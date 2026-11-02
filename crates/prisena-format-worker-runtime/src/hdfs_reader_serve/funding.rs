@@ -130,8 +130,11 @@ pub(super) struct Spent {
     pub copied_private_bytes: u64,
 }
 struct State {
+    // Actual allocated owners, never the mutually exclusive future floor.
     live: Live,
     peak: Live,
+    nn_temporary: Live,
+    nn_temporary_payments: usize,
     fault: bool,
     payload_closed: bool,
     namenode: RpcShare,
@@ -155,18 +158,42 @@ struct Inner {
 pub(super) struct Partition(Arc<Inner>);
 /// Independently owning debit. Forgetting a permit keeps its local claim and
 /// shared control alive; the Host's remote loan survives until actual reap.
+#[derive(Clone, Copy)]
+enum PaymentKind {
+    Persistent,
+    // Only original NN controller/transport owners can borrow the final floor.
+    NnTemporary,
+}
 pub(super) struct Payment {
     inner: Arc<Inner>,
     claim: Live,
+    kind: PaymentKind,
 }
 impl Drop for Payment {
     fn drop(&mut self) {
         let mut state = lock(&self.inner.state);
-        if let Some(live) = state.live.sub(self.claim) {
-            state.live = live;
-        } else {
+        let Some(live) = state.live.sub(self.claim) else {
             state.fault = true;
-        }
+            return;
+        };
+        let (temporary, count) = match self.kind {
+            PaymentKind::Persistent => (state.nn_temporary, state.nn_temporary_payments),
+            PaymentKind::NnTemporary => {
+                let Some(temporary) = state.nn_temporary.sub(self.claim) else {
+                    state.fault = true;
+                    return;
+                };
+                let Some(count) = state.nn_temporary_payments.checked_sub(1) else {
+                    state.fault = true;
+                    return;
+                };
+                (temporary, count)
+            }
+        };
+        // Validate the whole retirement before releasing any original debt.
+        state.live = live;
+        state.nn_temporary = temporary;
+        state.nn_temporary_payments = count;
     }
 }
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -197,16 +224,18 @@ impl Partition {
                 .map_err(|_| Failure::Limit)?,
             ..Live::default()
         };
-        let initial = control.add(final_headroom).ok_or(Failure::Limit)?;
-        if !initial.fits(grant) {
+        let protected = control.add(final_headroom).ok_or(Failure::Limit)?;
+        if !protected.fits(grant) {
             return Err(Failure::Limit);
         }
         // The imported predebit covers this exact original shared control BEFORE
         // Arc/mutex construction. Its baseline lasts through process retirement;
         // this local owner can never refund the Host's separate escrow.
         let state = State {
-            live: initial,
-            peak: initial,
+            live: control,
+            peak: control,
+            nn_temporary: Live::default(),
+            nn_temporary_payments: 0,
             fault: false,
             payload_closed: false,
             namenode: grant.transport.namenode,
@@ -248,30 +277,105 @@ impl Partition {
     pub(super) fn begin_final(&self) -> Result<()> {
         self.checkpoint()?;
         let mut state = lock(&self.0.state);
-        if !state.payload_closed || state.final_phase || state.live.nn != 0 || state.live.dn != 0 {
+        if state.fault
+            || !state.payload_closed
+            || state.final_phase
+            || state.live.nn != 0
+            || state.live.dn != 0
+            || state.nn_temporary_payments != 0
+            || state.nn_temporary != Live::default()
+        {
             return Err(Failure::Internal);
         }
-        let hold = state.final_headroom.take().ok_or(Failure::Internal)?;
-        // No async gap and payload is irrevocably closed. The same imported
-        // headroom is now available only to this original final-control work;
-        // no Host debit is released, refunded or recreated.
-        state.live = state.live.sub(hold).ok_or(Failure::Internal)?;
+        let hold = state.final_headroom.ok_or(Failure::Internal)?;
+        if !state
+            .live
+            .add(hold)
+            .is_some_and(|protected| protected.fits(self.0.grant))
+        {
+            return Err(Failure::Limit);
+        }
+        // The original Host predebit remains held. No temporary payload owner
+        // survives this atomic transition; final allocations debit actual live
+        // normally rather than adding this mutually exclusive peak a second time.
+        state.final_headroom = None;
         state.final_phase = true;
         Ok(())
     }
-    pub(super) fn reserve(&self, mut claim: Live) -> Result<Payment> {
+    pub(super) fn native_retired(&self) -> bool {
+        let state = lock(&self.0.state);
+        !state.fault
+            && state.live.nn == 0
+            && state.live.dn == 0
+            && state.nn_temporary_payments == 0
+            && state.nn_temporary == Live::default()
+    }
+    pub(super) fn reserve(&self, claim: Live) -> Result<Payment> {
+        self.reserve_payment(claim, PaymentKind::Persistent, None)
+    }
+    // This is not a general caller-supplied borrowing API. Only nn() and the
+    // private NnFunding adapter below can classify original NN lifetime claims.
+    fn reserve_nn(&self, claim: Live, temporary: bool, final_control: bool) -> Result<Payment> {
+        self.reserve_payment(
+            claim,
+            if temporary {
+                PaymentKind::NnTemporary
+            } else {
+                PaymentKind::Persistent
+            },
+            Some(final_control),
+        )
+    }
+    fn reserve_payment(
+        &self,
+        mut claim: Live,
+        kind: PaymentKind,
+        nn_phase: Option<bool>,
+    ) -> Result<Payment> {
         self.checkpoint()?;
         claim.bytes = claim
             .bytes
             .checked_add(size_of::<Payment>())
             .ok_or(Failure::Limit)?;
         let mut state = lock(&self.0.state);
+        if state.fault {
+            return Err(Failure::Internal);
+        }
+        if nn_phase.is_some_and(|final_control| {
+            if final_control {
+                !state.final_phase
+            } else {
+                state.payload_closed || state.final_phase
+            }
+        }) {
+            return Err(Failure::Canceled);
+        }
         let next = state
             .live
             .add(claim)
             .filter(|value| value.fits(self.0.grant))
             .ok_or(Failure::Limit)?;
+        let (temporary, count) = match kind {
+            PaymentKind::Persistent => (state.nn_temporary, state.nn_temporary_payments),
+            PaymentKind::NnTemporary => (
+                state.nn_temporary.add(claim).ok_or(Failure::Limit)?,
+                state
+                    .nn_temporary_payments
+                    .checked_add(1)
+                    .ok_or(Failure::Limit)?,
+            ),
+        };
+        let persistent = next.sub(temporary).ok_or(Failure::Internal)?;
+        if let Some(floor) = state.final_headroom
+            && !persistent
+                .add(floor)
+                .is_some_and(|protected| protected.fits(self.0.grant))
+        {
+            return Err(Failure::Limit);
+        }
         state.live = next;
+        state.nn_temporary = temporary;
+        state.nn_temporary_payments = count;
         state.peak.bytes = state.peak.bytes.max(next.bytes);
         state.peak.kerberos = state.peak.kerberos.max(next.kerberos);
         state.peak.ipc = state.peak.ipc.max(next.ipc);
@@ -282,6 +386,7 @@ impl Partition {
         Ok(Payment {
             inner: Arc::clone(&self.0),
             claim,
+            kind,
         })
     }
     pub(super) fn bytes(&self, bytes: usize) -> Result<Payment> {
@@ -338,7 +443,15 @@ impl Partition {
     }
     pub(super) fn nn(&self, final_control: bool, first_attempt: bool) -> Result<NnFunding> {
         self.checkpoint()?;
-        let payment = self.crypto(size_of::<NnFunding>())?;
+        let payment = self.reserve_nn(
+            Live {
+                bytes: size_of::<NnFunding>(),
+                kerberos: size_of::<NnFunding>(),
+                ..Live::default()
+            },
+            true,
+            final_control,
+        )?;
         let mut state = lock(&self.0.state);
         if (!final_control && state.payload_closed) || (final_control && !state.final_phase) {
             return Err(Failure::Canceled);
@@ -491,8 +604,6 @@ impl Partition {
             bytes: size_of::<Inner>() + ARC_HEADER_BYTES + MUTEX_BACKING_BYTES,
             ..Live::default()
         }
-        .add(lock(&self.0.state).final_headroom.unwrap_or_default())
-        .unwrap()
     }
     fn record(&self, apply: impl FnOnce(&mut Spent) -> Option<()>) {
         let mut state = lock(&self.0.state);
@@ -635,14 +746,6 @@ impl nn::Funding for NnFunding {
         self.partition
             .checkpoint()
             .map_err(|_| nn::Failure::Funding)?;
-        {
-            let state = lock(&self.partition.0.state);
-            if (self.final_control && !state.final_phase)
-                || (!self.final_control && state.payload_closed)
-            {
-                return Err(nn::Failure::Funding);
-            }
-        }
         if claim.kind == nn::ResourceKind::LogicalResponse
             && claim.bytes as u64 > self.allowance.max_admitted_logical_bytes
         {
@@ -650,12 +753,22 @@ impl nn::Funding for NnFunding {
         }
         let payment = self
             .partition
-            .reserve(Live {
-                bytes: claim.bytes,
-                kerberos,
-                nn: u8::try_from(claim.channels).map_err(|_| nn::Failure::Funding)?,
-                ..Live::default()
-            })
+            .reserve_nn(
+                Live {
+                    bytes: claim.bytes,
+                    kerberos,
+                    nn: u8::try_from(claim.channels).map_err(|_| nn::Failure::Funding)?,
+                    ..Live::default()
+                },
+                matches!(
+                    claim.kind,
+                    nn::ResourceKind::Connection
+                        | nn::ResourceKind::Context
+                        | nn::ResourceKind::CryptoControl
+                        | nn::ResourceKind::DecodedRecord
+                ),
+                self.final_control,
+            )
             .map_err(|_| nn::Failure::Funding)?;
         if claim.kind == nn::ResourceKind::LogicalResponse {
             if self.logical_reserved.swap(true, Ordering::AcqRel) {
@@ -782,4 +895,66 @@ pub(super) fn selected_layout_profile() -> Result<ReaderLayoutProfile> {
         layouts,
         final_reservation,
     })
+}
+
+#[cfg(test)]
+mod phase_tests {
+    use super::super::tests::grant_and_bootstrap;
+    use super::*;
+    use nn::Funding;
+
+    #[test]
+    fn nn_payment_fault_does_not_partially_release_actual_or_temporary_debt() {
+        let (bootstrap, grant, _) = grant_and_bootstrap();
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        let owner = partition.nn(false, true).unwrap();
+        let child = owner
+            .reserve(nn::Claim {
+                kind: nn::ResourceKind::Context,
+                bytes: 4096,
+                channels: 0,
+                directories: 0,
+                entries: 0,
+                cursors: 0,
+            })
+            .unwrap();
+        drop(owner);
+        let (before, temporary) = {
+            let mut state = lock(&partition.0.state);
+            state.nn_temporary_payments = 0; // inject an inconsistent retirement receipt
+            (state.live, state.nn_temporary)
+        };
+        drop(child);
+        let state = lock(&partition.0.state);
+        assert!(state.fault);
+        assert_eq!(state.live, before);
+        assert_eq!(state.nn_temporary, temporary);
+        drop(state);
+        partition.close_payload();
+        assert!(partition.begin_final().is_err());
+        assert!(!partition.native_retired());
+    }
+
+    #[test]
+    fn nn_child_keeps_original_control_alive_after_partition_and_controller_drop() {
+        let (bootstrap, grant, _) = grant_and_bootstrap();
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        let weak = Arc::downgrade(&partition.0);
+        let owner = partition.nn(false, true).unwrap();
+        let child = owner
+            .reserve(nn::Claim {
+                kind: nn::ResourceKind::DecodedRecord,
+                bytes: 4096,
+                channels: 0,
+                directories: 0,
+                entries: 0,
+                cursors: 0,
+            })
+            .unwrap();
+        drop(partition);
+        drop(owner);
+        assert!(weak.upgrade().is_some());
+        drop(child);
+        assert!(weak.upgrade().is_none());
+    }
 }

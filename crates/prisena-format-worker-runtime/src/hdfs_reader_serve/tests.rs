@@ -16,7 +16,7 @@ use prisena_format_plugin_contract::{
 use prisena_hdfs_auth::reader_supply;
 use std::sync::atomic::AtomicUsize;
 
-fn grant_and_bootstrap() -> (Bootstrap, Grant, Vec<u8>) {
+pub(super) fn grant_and_bootstrap() -> (Bootstrap, Grant, Vec<u8>) {
     grant_and_bootstrap_with_ipc(16 * 1024 * 1024)
 }
 fn grant_and_bootstrap_with_ipc(ipc_live_bytes: u64) -> (Bootstrap, Grant, Vec<u8>) {
@@ -570,7 +570,12 @@ async fn hd12_cancellation_at_initial_post_range_and_final_retires_actual_owners
 fn hd12_partition_caps_keep_final_control_independent_and_spending_burned() {
     let (bootstrap, grant, _) = grant_and_bootstrap();
     let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
-    let remaining = 16 * 1024 * 1024 - partition.snapshot().0.kerberos;
+    let remaining = 16 * 1024 * 1024
+        - partition.snapshot().0.kerberos
+        - funding::selected_layout_profile()
+            .unwrap()
+            .final_reservation
+            .kerberos_bytes as usize;
     let hold = partition.crypto(remaining).unwrap();
     assert!(partition.crypto(1).is_err());
     drop(hold);
@@ -1207,4 +1212,322 @@ fn hd12_private_frame_ipc_follows_actual_owner_and_overlapping_source_range() {
     assert_eq!(partition.snapshot().0.ipc, range.charged_bytes());
     drop(range);
     assert_eq!(partition.snapshot().0, baseline);
+}
+
+/// The real selected NN claim sequence must coexist with ordinary persistent
+/// source/service owners inside the SAME original predebit. The earlier Mock
+/// observe seam only allocated the NN controller and missed these phase claims.
+#[test]
+fn hd12_selected_nn_payload_and_final_share_original_capacity_serially() {
+    use nn::Funding;
+    const MIB: usize = 1024 * 1024;
+    let (bootstrap, grant, _) = grant_and_bootstrap();
+    let profile = funding::selected_layout_profile().unwrap();
+    let quote = nn::located_file_info_reservation_quote::<funding::Payment>().unwrap();
+    assert_eq!(
+        quote.kerberos_bytes,
+        11 * MIB + nn::CONNECTION_RUST_OWNER_BYTES
+    );
+    assert!(profile.final_reservation.kerberos_bytes >= quote.kerberos_bytes as u64);
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    // Representative original persistent source/configuration and imported
+    // service payments; neither is permitted to borrow future final capacity.
+    let source = partition.bytes(MIB).unwrap();
+    let services = partition.crypto(256 * 1024).unwrap();
+    for final_control in [false, true] {
+        let nn = partition.nn(final_control, true).unwrap();
+        let mut connection = nn_phase_claim(
+            nn::ResourceKind::Connection,
+            nn::CONNECTION_PLATFORM_BYTES + nn::CONNECTION_RUST_OWNER_BYTES,
+        );
+        connection.channels = 1;
+        let connection = nn.reserve_connection(connection, nn.allowance).unwrap();
+        let context = nn
+            .reserve(nn_phase_claim(nn::ResourceKind::Context, 2 * MIB))
+            .unwrap();
+        let raw = nn
+            .reserve(nn_phase_claim(nn::ResourceKind::CryptoControl, 2 * MIB))
+            .unwrap();
+        println!(
+            "READER_NN_PHASE final={final_control} final_quote={} live_before_decoded={} original_kerberos={}",
+            profile.final_reservation.kerberos_bytes,
+            partition.snapshot().0.kerberos,
+            grant.predebited.kerberos_bytes
+        );
+        let decoded = nn
+            .reserve(nn_phase_claim(nn::ResourceKind::DecodedRecord, 3 * MIB))
+            .expect("source-qualified NN transient peak must fit original phase capacity");
+        assert!(partition.snapshot().0.kerberos as u64 <= grant.predebited.kerberos_bytes);
+        nn.record(nn::Spending::RpcAdmitted);
+        drop((decoded, raw, context, connection, nn));
+        if !final_control {
+            partition.close_payload();
+            partition.begin_final().unwrap();
+        }
+    }
+    let spent = partition.snapshot().1;
+    assert_eq!(spent.nn_calls, 2);
+    assert_eq!(spent.legacy_nn_connections_assigned, 2);
+    assert_eq!(spent.matching_nn_attempts_assigned, 2);
+    drop((source, services));
+    assert_eq!(partition.snapshot().0, partition.idle_baseline());
+}
+
+fn nn_phase_claim(kind: nn::ResourceKind, bytes: usize) -> nn::Claim {
+    nn::Claim {
+        kind,
+        bytes,
+        channels: 0,
+        directories: 0,
+        entries: 0,
+        cursors: 0,
+    }
+}
+
+#[test]
+fn hd12_final_transition_waits_for_detached_nn_temporary_payment() {
+    use nn::Funding;
+    let (bootstrap, grant, _) = grant_and_bootstrap();
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let payload = partition.nn(false, true).unwrap();
+    let context = payload
+        .reserve(nn_phase_claim(nn::ResourceKind::Context, 2 * 1024 * 1024))
+        .unwrap();
+    drop(payload); // controller/socket absence is not retirement of its child
+    partition.close_payload();
+    assert!(
+        partition.begin_final().is_err(),
+        "a child NN payment still owns original debt"
+    );
+    drop(context);
+    partition.begin_final().unwrap();
+    assert_eq!(partition.snapshot().0, partition.idle_baseline());
+}
+
+#[test]
+fn hd12_nn_phase_capacity_cannot_fund_persistent_or_escaped_output() {
+    use nn::Funding;
+    let (bootstrap, grant, _) = grant_and_bootstrap();
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let floor = funding::selected_layout_profile()
+        .unwrap()
+        .final_reservation;
+    let persistent_bytes = grant.predebited.live_bytes as usize
+        - floor.bytes as usize
+        - partition.snapshot().0.bytes
+        - std::mem::size_of::<funding::Payment>();
+    let persistent = partition.bytes(persistent_bytes).unwrap();
+    let payload = partition.nn(false, true).unwrap();
+    let context = payload
+        .reserve(nn_phase_claim(nn::ResourceKind::Context, 2 * 1024 * 1024))
+        .unwrap();
+    let before = partition.snapshot();
+    assert!(partition.bytes(1).is_err());
+    assert!(partition.crypto(1).is_err());
+    assert!(partition.ipc(1).is_err());
+    for kind in [nn::ResourceKind::Control, nn::ResourceKind::LogicalResponse] {
+        assert!(payload.reserve(nn_phase_claim(kind, 1)).is_err());
+    }
+    assert_eq!(
+        partition.snapshot(),
+        before,
+        "persistent refusal commits nothing"
+    );
+    assert!(
+        payload
+            .reserve(nn_phase_claim(
+                nn::ResourceKind::DecodedRecord,
+                grant.predebited.kerberos_bytes as usize
+            ))
+            .is_err()
+    );
+    assert_eq!(
+        partition.snapshot(),
+        before,
+        "temporary work still obeys actual total capacity"
+    );
+    drop((context, payload, persistent));
+    partition.close_payload();
+    partition.begin_final().unwrap();
+    assert!(partition.native_retired());
+    assert_eq!(partition.snapshot().0, partition.idle_baseline());
+}
+
+#[test]
+fn hd12_closed_payload_rejects_every_nn_claim_and_live_controller_blocks_final() {
+    use nn::Funding;
+    let (bootstrap, grant, _) = grant_and_bootstrap();
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let payload = partition.nn(false, true).unwrap();
+    partition.close_payload();
+    let before = partition.snapshot();
+    for kind in [
+        nn::ResourceKind::Context,
+        nn::ResourceKind::CryptoControl,
+        nn::ResourceKind::DecodedRecord,
+        nn::ResourceKind::Control,
+        nn::ResourceKind::LogicalResponse,
+    ] {
+        assert!(payload.reserve(nn_phase_claim(kind, 1)).is_err());
+    }
+    assert_eq!(partition.snapshot(), before);
+    assert!(partition.begin_final().is_err());
+    assert!(!partition.native_retired());
+    drop(payload);
+    partition.begin_final().unwrap();
+    assert!(partition.native_retired());
+}
+
+#[test]
+fn hd12_final_decoded_owner_keeps_completion_unretired_until_buffer_drop() {
+    use nn::Funding;
+    use std::cell::Cell;
+    struct AfterBuffer<'a>(&'a Partition, &'a Cell<bool>);
+    impl Drop for AfterBuffer<'_> {
+        fn drop(&mut self) {
+            assert!(!self.0.native_retired(), "payment must outlive its buffer");
+            self.1.set(true);
+        }
+    }
+    struct Owned<'a> {
+        _bytes: Vec<u8>,
+        _after_buffer: AfterBuffer<'a>,
+        _payment: funding::Payment,
+    }
+    let (bootstrap, grant, _) = grant_and_bootstrap();
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    partition.close_payload();
+    partition.begin_final().unwrap();
+    let final_control = partition.nn(true, true).unwrap();
+    let payment = final_control
+        .reserve(nn_phase_claim(
+            nn::ResourceKind::DecodedRecord,
+            3 * 1024 * 1024,
+        ))
+        .unwrap();
+    let observed = Cell::new(false);
+    let owned = Owned {
+        _bytes: vec![0x39; 1024],
+        _after_buffer: AfterBuffer(&partition, &observed),
+        _payment: payment,
+    };
+    final_control.record(nn::Spending::RpcAdmitted);
+    drop(final_control);
+    assert_eq!(partition.snapshot().0.nn, 0);
+    assert!(
+        !partition.native_retired(),
+        "same predicate used before ReaderDone and Done"
+    );
+    let spent = partition.snapshot().1;
+    drop(owned);
+    assert!(observed.get());
+    assert!(partition.native_retired());
+    assert_eq!(partition.snapshot().0, partition.idle_baseline());
+    assert_eq!(
+        partition.snapshot().1,
+        spent,
+        "retirement never refunds burned assignments"
+    );
+}
+
+#[test]
+fn hd12_cancel_and_accounting_fault_keep_nn_debt_until_actual_drop() {
+    use nn::Funding;
+    for fault in [false, true] {
+        let (bootstrap, grant, _) = grant_and_bootstrap();
+        let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+        let payload = partition.nn(false, true).unwrap();
+        let child = payload
+            .reserve(nn_phase_claim(nn::ResourceKind::Context, 2 * 1024 * 1024))
+            .unwrap();
+        if fault {
+            payload.record(nn::Spending::StreamSent(u64::MAX));
+            payload.record(nn::Spending::StreamSent(1));
+        } else {
+            partition.cancel();
+        }
+        partition.close_payload();
+        assert!(partition.begin_final().is_err());
+        assert!(partition.nn(true, true).is_err());
+        assert!(!partition.native_retired());
+        let spent = partition.snapshot().1;
+        drop((child, payload));
+        assert_eq!(partition.snapshot().0, partition.idle_baseline());
+        assert_eq!(partition.snapshot().1, spent);
+        assert_eq!(
+            partition.native_retired(),
+            !fault,
+            "fault remains sticky after physical retirement"
+        );
+    }
+}
+
+#[test]
+fn hd12_protected_floor_funds_complete_final_quote_with_maximum_persistent_services() {
+    use nn::Funding;
+    const MIB: usize = 1024 * 1024;
+    let (bootstrap, grant, _) = grant_and_bootstrap();
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let floor = funding::selected_layout_profile()
+        .unwrap()
+        .final_reservation;
+    let maximum_services = grant.predebited.kerberos_bytes as usize
+        - floor.kerberos_bytes as usize
+        - partition.snapshot().0.kerberos;
+    let services = partition.crypto(maximum_services).unwrap();
+    assert!(partition.crypto(1).is_err());
+    let payload = partition.nn(false, true).unwrap();
+    let context = payload
+        .reserve(nn_phase_claim(nn::ResourceKind::Context, 2 * MIB))
+        .unwrap();
+    assert!(
+        partition.crypto(1).is_err(),
+        "temporary borrowing never enlarges persistent capacity"
+    );
+    drop((context, payload));
+    partition.close_payload();
+    partition.begin_final().unwrap();
+    let final_control = partition.nn(true, true).unwrap();
+    let mut connection = nn_phase_claim(
+        nn::ResourceKind::Connection,
+        nn::CONNECTION_PLATFORM_BYTES + nn::CONNECTION_RUST_OWNER_BYTES,
+    );
+    connection.channels = 1;
+    let mut permits = vec![
+        final_control
+            .reserve_connection(connection, final_control.allowance)
+            .unwrap(),
+    ];
+    permits.push(
+        final_control
+            .reserve(nn_phase_claim(nn::ResourceKind::Context, 2 * MIB))
+            .unwrap(),
+    );
+    // Exercise the complete source-qualified conservative sum, even though
+    // these four handshake/send workspaces do not all overlap in production.
+    for _ in 0..4 {
+        permits.push(
+            final_control
+                .reserve(nn_phase_claim(nn::ResourceKind::CryptoControl, MIB))
+                .unwrap(),
+        );
+    }
+    permits.push(
+        final_control
+            .reserve(nn_phase_claim(nn::ResourceKind::CryptoControl, 2 * MIB))
+            .unwrap(),
+    );
+    permits.push(
+        final_control
+            .reserve(nn_phase_claim(nn::ResourceKind::DecodedRecord, 3 * MIB))
+            .unwrap(),
+    );
+    assert_eq!(
+        partition.snapshot().0.kerberos as u64,
+        grant.predebited.kerberos_bytes
+    );
+    assert!(partition.crypto(1).is_err());
+    drop((permits, final_control, services));
+    assert!(partition.native_retired());
+    assert_eq!(partition.snapshot().0, partition.idle_baseline());
 }
