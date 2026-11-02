@@ -687,6 +687,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
         }
         let generation = acquired.generation;
         Ok(Prepared {
+            reject_grant: crate::workspace_browser::contract::release_idle_prepared,
             grant: HdfsGrant {
                 nn: acquired.nn,
                 directory_state,

@@ -861,6 +861,7 @@ impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
         };
         let binding = self.shared.binding.clone();
         Ok(Prepared {
+            reject_grant: crate::workspace_browser::contract::release_idle_prepared,
             request,
             started_at,
             generation: None,

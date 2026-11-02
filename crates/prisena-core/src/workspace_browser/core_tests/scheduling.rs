@@ -1235,6 +1235,7 @@ async fn terminal_with_an_outstanding_ticket_uses_the_retirement_retry_floor() {
     pump(&mut browser, 30).await;
     let request = driver.requests.lock().unwrap()[0].clone();
     let slice = Prepared {
+        reject_grant: crate::workspace_browser::contract::release_idle_prepared,
         request,
         started_at: Tick(0),
         generation: None,

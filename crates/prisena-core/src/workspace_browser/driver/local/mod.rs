@@ -665,6 +665,7 @@ impl NamespaceDriver for LocalDriver {
         });
         let started = self.clock.now();
         Ok(Prepared {
+            reject_grant: crate::workspace_browser::contract::release_idle_prepared,
             started_at: started,
             generation: None,
             grant: LocalGrant {

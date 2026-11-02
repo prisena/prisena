@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Make Storage Browser Ready rejection preserve actual unfinished ownership
+  (CR-4, ADR-0246). Prepared envelopes explicitly select a static rejection
+  hook: synchronous idle release returns no owner, while an actor returns its
+  real owner and original payment for endpoint quarantine. Preparation cost
+  is charged once. Raw Drop remains a stop/retention fallback, so the core
+  must drive stopped work to explicit reject or finish. This native contract
+  correction adds no wire, limit, authority or HDFS application capability.
+
 - Keep an unsettled SFTP connection permit reported exactly once while its
   session and queued key-decryption work exit. A shared owner now has one fixed
   report instead of moving between watches, which could briefly omit or double

@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
+mod ready_rejection;
 mod scheduling;
 
 #[derive(Default)]
@@ -861,6 +862,7 @@ impl NamespaceDriver for Arc<Fake> {
             }));
         }
         Ok(Prepared {
+            reject_grant: crate::workspace_browser::contract::release_idle_prepared,
             request,
             started_at: self.clock.now(),
             generation: None,
@@ -2256,6 +2258,7 @@ impl NamespaceDriver for Arc<ReviewFailureDriver> {
             }));
         }
         Ok(Prepared {
+            reject_grant: crate::workspace_browser::contract::release_idle_prepared,
             request,
             started_at: self.clock.now(),
             generation: None,

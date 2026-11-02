@@ -817,6 +817,7 @@ impl NamespaceDriver for SimDriver {
             credential,
         };
         Ok(Prepared {
+            reject_grant: crate::workspace_browser::contract::release_idle_prepared,
             request,
             started_at,
             generation,
@@ -837,12 +838,7 @@ impl NamespaceDriver for SimDriver {
             Ok(path) => path,
             Err(failure) => return Err(prepared.reject(failure)),
         };
-        let PreparedOperation {
-            slice,
-            grant,
-            reservations,
-            preparation_cost,
-        } = prepared;
+        let (slice, grant, reservations, preparation_cost) = prepared.into_parts();
         let order = self.namespace.order();
         let cursor = |name: &[u8]| Cursor {
             key: order.key(name),
