@@ -3049,6 +3049,10 @@ async fn harness_layout() {
                     }),
             );
             settled_checks(&mut checks, path, &result);
+            checks.check(
+                format!("{path}: server request identities equal Driver sends"),
+                counters["requests"] == result["stats"]["engine"]["requests"],
+            );
             modes.push(json!({"enabled": enabled, "serverRequests": counters,
                 "connects": run.connects() - connects_before, "result": result}));
         }

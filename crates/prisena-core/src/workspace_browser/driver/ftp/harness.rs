@@ -1629,7 +1629,8 @@ async fn container_layout() {
                 Some(layout_projection(b"/t", true)),
             )
             .await;
-            let ok = result["terminal"]["code"] == "NotQualified"
+            let ok = result["terminal"]["code"] == "UnsupportedPath"
+                && result["qualification"]["finding"] == "MachineListingUnavailable"
                 && names.is_empty()
                 && result["layout_hint"].is_null();
             passed &= ok;
