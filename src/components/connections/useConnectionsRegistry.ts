@@ -11,6 +11,7 @@ import {
 import { connectionCheckNoticeKey } from "./connectionCheckNotice";
 import { connectCredentialVaultChanges } from "../../credentialVaultEvents";
 import { connectConnectionRegistryChanges } from "../../connectionRegistryEvents";
+import { connectApplicationSettingsChanges } from "../../applicationSettings";
 import { useI18n } from "../../i18n";
 import { errorMessage } from "../../shared/errors";
 import {
@@ -195,6 +196,18 @@ export function useConnectionsRegistry({
         void refresh(change.documentRevision);
       }).then(registered).catch((error) => {
         dispatch({ type: "operation/failed", message: tRef.current(connectionFailureMessageKey(errorMessage(error))) });
+      });
+      // Preferences and Connections share the Settings Document Revision.
+      // Refresh its projection without replacing an open draft's OCC basis or
+      // abandoning a Check whose Connection Revision is still current.
+      void connectApplicationSettingsChanges((view) => {
+        if (disposed) return;
+        const currentRevision = readyRegistry(stateRef.current)?.documentRevision;
+        if (currentRevision === undefined || view.documentRevision > currentRevision) {
+          void refresh(view.documentRevision);
+        }
+      }).then(registered).catch((error) => {
+        if (!disposed) dispatch({ type: "operation/failed", message: tRef.current(connectionFailureMessageKey(errorMessage(error))) });
       });
       void connectCredentialVaultChanges((change) => {
         dispatch({ type: "credentials/changed", invalidateChecks: change.invalidateChecks });
