@@ -117,10 +117,15 @@ HD-5 的实际接线先用 `retire_gate` 复现 `retained: None`，再在 acquis
 
 用户随后解锁 Mac。[限定范围的 HD-3 原生记录](hdfs-connection-check-native-verification-20261102.md)
 保留了真实导入、Check、重启/替换、认证暂停/显式恢复、legacy 对照和清理。
-用户明确选择 Default key，弱保护警告可见；Master password 路径仍未验收。
+用户明确选择 Default key，弱保护警告可见；该轮未执行 Master password 路径。
 原生运行发现的共享设置 Revision 刷新问题由 [#967](https://github.com/prisena/prisena/pull/967)
 修复，先以 3 项测试复现、再通过 2772 项前端测试和真实原生重验。
 这不改写上面的锁屏历史或关闭完整 C1/WP-H2、HD-6/Reader、WP12 或默认切换门。
+
+随后另行执行的 [Master password 原生记录](hdfs-connection-check-master-native-verification-20261102.md)
+绑定 `2d5e68a9`：原生导入、锁定/取消/解锁、重启复读、三项服务端拒绝与显式恢复、
+每分钟 12 次 Connection Check 的预算和清理均有实际观察。它还纠正 fixture
+把缺失 ETYPE-INFO2 打印为空列表的歧义，不改变应用认证政策，也不替代完整 vault/展示矩阵。
 
 ## 仍未完成
 
@@ -129,5 +134,5 @@ HD-5 的实际接线先用 `retire_gate` 复现 `retained: None`，再在 acquis
 - HDFS Reader/Open 的后续 HD-10、HD-12–16，以及之后的 Preview/SQL 阶段。
 - WP14 的被动远程表布局提示。
 - WP-F 默认切换及 WP-L 清理仍需要 owner 的 Local/S3 原生证据；本轮没有改变开关。
-- HD-3 的 Master password/完整展示矩阵及 WP12 的原生验收。HD-3 Default key 子集已由上面的解锁后记录覆盖。
+- HD-3 的完整 vault/展示矩阵及 WP12 的原生验收。HD-3 Default key 与 Master password 的已执行子集分别由上面的记录覆盖。
   自动测试与 Browser Mock 不替代这些证据；执行入口见 [Local Acceptance](../LOCAL_ACCEPTANCE.md)。

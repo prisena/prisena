@@ -188,7 +188,7 @@ inside the container and restores it.
 | `ctl` switch | Effect | In-container observation (MIT `kinit` / Java client) |
 | --- | --- | --- |
 | `nn-protection integrity` / `privacy` | restarts the NameNode with `hadoop.rpc.protection` integrity (or authentication) only; DataNode and tools keep privacy | privacy client refused: `No common protection layer between client and server` |
-| `kdc-no-enctype20 [alice\|bob]` | re-keys the principal with `aes256-cts-hmac-sha1-96` only | KDC answers PREAUTH_REQUIRED with an empty PA-ETYPE-INFO2 for a 20-only request; `kinit` fails without a further request |
+| `kdc-no-enctype20 [alice\|bob]` | re-keys the principal with `aes256-cts-hmac-sha1-96` only | The recorded MIT KDC answers PREAUTH_REQUIRED without ETYPE-INFO/INFO2 for a 20-only request; `kinit` fails without a further request |
 | `kvno-rotate [alice\|bob]` | new enctype-20 key, kvno 2; exports `alice-kvno2.keytab` to `<state>/keytabs` for the replacement step | old keytab: NEEDED_PREAUTH then PREAUTH_FAILED; new keytab works |
 | `ticket-lifetime alice SECONDS` | principal max life (30–36000 s) | TGT lifetime 60 s at `60` |
 | `kdc stop` / `start` / `restart` | stops or starts the KDC process | published port closed / open |
@@ -196,8 +196,15 @@ inside the container and restores it.
 | `ls-limit N` | restarts the NameNode with `dfs.ls.limit=N` | `mixed` returns 21 at 1000, 7/7/7 at 7 |
 
 `kdc-offer alice|bob` sends one credential-free AS-REQ from the Mac and prints
-the enctypes the KDC offers in PA-ETYPE-INFO2 (`[20]` normally, `[]` after
-`kdc-no-enctype20`). Each such probe is one KDC log line for that principal.
+the PA types and enctype offers: `[20]` in ETYPE-INFO2 normally; `null` with
+`etypeInfo2Present: false` when that field is absent. An explicitly empty
+ETYPE-INFO2 is instead `[]` with presence true. The recorded no-enctype20
+response has PA types `[136, 133]`, with neither ETYPE-INFO nor ETYPE-INFO2.
+The previous probe conflated missing and empty fields; the
+[Master native record](../../docs/research/hdfs-connection-check-master-native-verification-20261102.md)
+records the correction. Each probe is one KDC log line for that principal;
+keep it outside application observation windows. Probe unit checks use
+`python3 -I -B spikes/hdfs-app-acceptance/test_kdc_offer.py` and no network.
 
 `dfs.ls.limit=7` serves B-HD7. B-HD14 needs `ctl ls-limit 1000` first: at 7
 entries per batch the browser's 64-batch operation limit stops at 448 entries,

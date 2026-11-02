@@ -8,6 +8,10 @@
 [ADR-0245](../decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md)
 与 [HD-8 原生清单](../../spikes/hdfs-app-acceptance/LOCAL_ACCEPTANCE_HDFS_DRAFT.md)中的 B-HD1、B-HD17、B-HD18；只记录当前实现和实际执行的子集。
 
+**后续证据：** 同日另有独立的 [Master password 原生记录](hdfs-connection-check-master-native-verification-20261102.md)，
+绑定 `2d5e68a9`，覆盖其实际执行的导入、锁定/解锁、重启、拒绝/恢复和预算子集。
+下面的 Default key 结论、未执行项与清理只描述本轮历史，不由后续结果回写。
+
 ## 来源与制品
 
 非秘密原始记录位于本机 `/private/tmp/prisena-native-unlocked-20261102/`：

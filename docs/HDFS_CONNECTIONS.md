@@ -16,7 +16,10 @@ observes positive import, Check, restart/replacement and authentication-pause
 recovery on the user's explicitly confirmed public Default key mode, with its
 weak-protection warning visible. It also records the appearance/settings
 Revision fix, its native recheck, and the legacy refusal/quiet-window comparison.
-Master-password acceptance and the full presentation matrix remain pending; this does not
+The separate [Master password record](research/hdfs-connection-check-master-native-verification-20261102.md)
+observes import, lock/cancel/unlock, restart, server-side refusals and explicit
+recovery, and the 12-per-minute Connection Check budget at `2d5e68a9`.
+The full vault and presentation matrices remain pending; these records do not
 complete C1/WP-H2 or enable HDFS application browsing or Reader access.
 
 [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
@@ -35,7 +38,7 @@ The [native input verification record](research/hdfs-native-keytab-editor-verifi
 records passing automated checks, actual canceled vault setup and presentation
 observations. Positive native import/replacement/vault-read/restart acceptance
 was pending at that checkpoint; the scoped Default key observations above are
-later evidence, while master-password acceptance remains pending. On 2026-10-29
+later evidence; the separate Master record above adds its own finite cohort. On 2026-10-29
 the owner explicitly requested formal integration
 of the completed source increments, including this input slice. The
 [formal integration record](research/hdfs-foundation-formal-integration-20261029.md)
@@ -160,7 +163,7 @@ The path is literal: `%2e%2e` is a component name and is not decoded to `..`.
 
 [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) selects the server-side meaning of the existing mapping: each exact NN-advertised stock endpoint maps explicitly to the independently configured GSS connect endpoint and complete SPN. Preserve stock NameNode advertisement; do not probe ports, derive a port arithmetically, infer GSS capability or retry the ordinary endpoint. Access-affecting mapping edits create the existing new Revision/Generation. Application access and server qualification remain separate from the implemented settings variants; [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) owns the server requirements.
 
-## Native credential input — implemented, native acceptance pending
+## Native credential input — implemented, scoped native evidence recorded
 
 `vaultStatic` now stores a distinct PSHK version 1 envelope: a 13-byte header,
 canonical client principal (1–1024 UTF-8 bytes) and complete admitted keytab
@@ -170,7 +173,8 @@ unchanged. The native flow confirms the complete selectable/scrollable client
 principal and opens a same-owner file picker. Raw bytes and encoded copies use
 zeroizing owners; the selected path never reaches the WebView. These are source
 properties, not claims of native interaction, cancellation or byte-erasure
-acceptance.
+acceptance. The two records linked above cover their listed native actions;
+unlisted vault and input failure scenarios remain unqualified.
 
 Import failures use fixed safe categories for an unreadable file, unsupported
 file kind or size, a file changed during import, or rejected keytab admission.
@@ -189,7 +193,7 @@ The pending Mounted Root Check resolves only its committed path, confirms direct
 
 Apply ADR-0226's literal absolute path containment, 4096-byte/depth-128/component-255 ceilings and symlink/reserved-namespace refusal. Its discovery policy owns 4096-status native batches, at-most-500 public pages, funded retained remainder, one-consumption cursors and all traversal/cache/count/byte/deadline ceilings; the storage browser uses it under the [browser discovery requirements](HDFS_REMOTE_READING.md#storage-browser-discovery--pending). Partial coverage is labelled; a directory is never a SQL table.
 
-**Legacy and opt-in paths (ADR-0245 D-H11).** HDFS Connections and Mounts remain savable and editable, with native keytab import. HD-3 enables only Connection Check under `PRISENA_STORAGE_BROWSER=1`; native acceptance is still pending. Legacy Check retains `unsupportedConnectionProtocol`, forced unchecked presentation and a disabled Check button. In opt-in mode the button is enabled and a current-Revision result is displayed; `AuthPaused` shows account-lockout risk, the once-per-60 s explicit Check limit and the Host's next allowed time, with no automatic retry. Other HDFS entries retain their refusals: opening a Mount returns `{"code":"unsupportedProtocol","subject":"hdfs"}`, the existing Mounted Root Check returns `unsupported`, and the browser's source preparation returns `UnsupportedPath`. Check Root and Open remain disabled. HD-6 owns their later integration; the role-specific Stage C1 acceptance remains D-H1's gate. Browser Mock specimens at `?storageBrowser=mock&hdfsCheck=success|authPaused|dnsNotImplemented|enctypePolicy` exercise presentation only.
+**Legacy and opt-in paths (ADR-0245 D-H11).** HDFS Connections and Mounts remain savable and editable, with native keytab import. HD-3 enables only Connection Check under `PRISENA_STORAGE_BROWSER=1`; its scoped native records are linked above, while full acceptance remains pending. Legacy Check retains `unsupportedConnectionProtocol`, forced unchecked presentation and a disabled Check button. In opt-in mode the button is enabled and a current-Revision result is displayed; `AuthPaused` shows account-lockout risk, the once-per-60 s explicit Check limit and the Host's next allowed time, with no automatic retry. Other HDFS entries retain their refusals: opening a Mount returns `{"code":"unsupportedProtocol","subject":"hdfs"}`, the existing Mounted Root Check returns `unsupported`, and the browser's source preparation returns `UnsupportedPath`. Check Root and Open remain disabled. HD-6 owns their later integration; the role-specific Stage C1 acceptance remains D-H1's gate. Browser Mock specimens at `?storageBrowser=mock&hdfsCheck=success|authPaused|dnsNotImplemented|enctypePolicy` exercise presentation only.
 
 ## KDC budget, failover and host names — decided 2026-10-31
 
@@ -258,13 +262,13 @@ The following list records the historical source at
 are not the current implementation. Current V6/V5 storage and guards live in
 `application_settings.rs`, `hdfs_settings.rs`, `connection_registry.rs` and the
 native Connection/remote adapters; the inline UI edits non-secret HDFS configuration and mounted paths. Native
-keytab/vault input and opt-in Connection Check are implemented but await native
-acceptance; listing/Open and activation remain unfinished. This document adds no
-native acceptance evidence.
+keytab/vault input and opt-in Connection Check are implemented, with the scoped
+native records linked above; full acceptance, listing/Open and activation remain
+unfinished. This document itself adds no native acceptance evidence.
 
 - `crates/prisena-core/src/application_settings.rs:32,745–823`: then-current V5/V4 versions, strict S3-only durable variants and limits.
 - `crates/prisena-core/src/connection_registry.rs:96–155,1300–1327`: safe projections and `LocalConstructionOnly`; original-Binding/lifecycle rules in the S3 guide's credentials section.
-- `src-tauri/src/macos_hdfs_keytab_picker.rs`: implemented native-only principal confirmation and bounded keytab import; positive native acceptance remains pending.
+- `src-tauri/src/macos_hdfs_keytab_picker.rs`: implemented native-only principal confirmation and bounded keytab import; the later scoped positive native observations are linked above.
 - `src/components/connections/ConnectionsSidebar.tsx:613–763`: existing inline S3 forms.
 - `src/api/nativeInspectorApi.ts:1059–1128`: candidate-only producer selection and current Session liveness shortcut, requiring explicit Open As and fresh witness validation.
 - `docs/PLUGINS.md` Recognition section and `crates/prisena-format-plugin-host/src/recognition.rs:80–105`: declaration-owned extensions and current S3-only remote recognition.

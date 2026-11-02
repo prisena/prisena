@@ -365,8 +365,10 @@ def kdc_probe(port, client=PROBE_PRINCIPAL):
     For the non-existent probe principal, a KRB-ERROR (C_PRINCIPAL_UNKNOWN)
     proves the published port reaches the fixture KDC and carries the KDC clock
     (stime/susec) for the skew check. For a real client principal the KDC
-    answers PREAUTH_REQUIRED and its PA-ETYPE-INFO2 lists the enctypes it
-    would accept for that principal; no key or ticket is involved.
+    can answer PREAUTH_REQUIRED with optional ETYPE-INFO/ETYPE-INFO2 offers.
+    Missing offer fields are null, distinct from an explicitly empty list;
+    METHOD-DATA alone does not prove that either field was present. No key or
+    ticket is involved, and the request still lists only enctype 20.
     """
     body = der_seq(
         ctx(0, der(0x03, b'\x00\x00\x00\x00\x00')),
@@ -399,19 +401,25 @@ def kdc_probe(port, client=PROBE_PRINCIPAL):
     error_code = int.from_bytes(fields[6], 'big', signed=True)
     kdc_time = calendar.timegm(time.strptime(stime, '%Y%m%d%H%M%SZ')) + susec / 1e6
     midpoint = (sent + received) / 2
-    offered = None
+    padata_types = []
+    offers = {11: None, 19: None}
     if 12 in fields:
-        offered = []
         _, method_data, _ = der_read(fields[12], 0)
         for _, pa_data in der_children(method_data):
             parts = {t - 0xA0: der_children(v)[0][1] for t, v in der_children(pa_data)}
-            if int.from_bytes(parts[1], 'big', signed=True) == 19:
+            kind = int.from_bytes(parts[1], 'big', signed=True)
+            padata_types.append(kind)
+            if kind in offers:
+                if offers[kind] is None:
+                    offers[kind] = []
                 _, entries, _ = der_read(parts[2], 0)
                 for _, entry in der_children(entries):
                     items = {t - 0xA0: der_children(v)[0][1] for t, v in der_children(entry)}
-                    offered.append(int.from_bytes(items[0], 'big', signed=True))
+                    offers[kind].append(int.from_bytes(items[0], 'big', signed=True))
     return {'errorCode': error_code, 'clientPrincipalUnknown': error_code == 6,
-            'preauthRequired': error_code == 25, 'etypeInfo2Enctypes': offered,
+            'preauthRequired': error_code == 25, 'padataTypes': padata_types,
+            'etypeInfoPresent': offers[11] is not None, 'etypeInfoEnctypes': offers[11],
+            'etypeInfo2Present': offers[19] is not None, 'etypeInfo2Enctypes': offers[19],
             'kdcTime': stime, 'skewSeconds': round(kdc_time - midpoint, 3),
             'roundTripMillis': round((received - sent) * 1000, 1)}
 
