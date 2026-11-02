@@ -67,7 +67,7 @@ async fn comparison(with_rules: bool, objects: usize) -> (usize, u64, u128, u128
         assert!(hint.is_none());
     }
     #[cfg(feature = "storage-browser-measurements")]
-    let publish_ns = {
+    let publish_total_ns = {
         // Reuse the actual paid lease/window. Time the existing native publish
         // seam, not a second serialization or matching implementation.
         let started = Instant::now();
@@ -76,15 +76,15 @@ async fn comparison(with_rules: bool, objects: usize) -> (usize, u64, u128, u128
                 .test_publish_view(&directory().owner, &view, false)
                 .unwrap();
         }
-        started.elapsed().as_nanos() / 50
+        started.elapsed().as_nanos()
     };
     #[cfg(not(feature = "storage-browser-measurements"))]
-    let publish_ns = 0;
+    let publish_total_ns = 0;
     (
         server.count(),
         core.gates.acquired.load(Ordering::Acquire),
         elapsed,
-        publish_ns,
+        publish_total_ns,
     )
 }
 
@@ -145,10 +145,15 @@ async fn passive_layout_first_window_measurement() {
     let mut hints = Vec::new();
     let mut baseline_publish = Vec::new();
     let mut hints_publish = Vec::new();
+    // Preserve execution order and original totals. Serialize only after all
+    // timed samples, so report allocation is outside the paired loop.
+    let mut samples = Vec::with_capacity(40);
     for i in 0..20 {
         for enabled in [i % 2 == 0, i % 2 != 0] {
-            let (requests, acquisitions, ns, publish_ns) = comparison(enabled, 499).await;
+            let (requests, acquisitions, ns, publish_total_ns) = comparison(enabled, 499).await;
             assert_eq!((requests, acquisitions), (1, 1));
+            samples.push((i, enabled, requests, acquisitions, ns, publish_total_ns));
+            let publish_ns = publish_total_ns / 50;
             if enabled {
                 hints.push(ns);
                 hints_publish.push(publish_ns);
@@ -165,7 +170,11 @@ async fn passive_layout_first_window_measurement() {
     println!(
         "WP14_LAYOUT_FIRST_WINDOW {}",
         serde_json::json!({
-            "samplesPerMode":20, "rowsPerResponse":500, "httpRequests":1, "acquisitions":1,
+            "samplesPerMode":20, "rowsPerResponse":500, "windowRows":50,
+            "httpRequests":1, "acquisitions":1,
+            "firstWindowPollingSleepMs":1, "medianConvention":"upper order statistic at index 10",
+            "sampleColumns":["pair","hintsEnabled","httpRequests","acquisitions","firstWindowNs","publishTotalNs"],
+            "samplesInExecutionOrder":samples,
             "withoutHintsMedianNs":baseline[10], "withHintsMedianNs":hints[10],
             "withoutHintsMaxNs":baseline[19], "withHintsMaxNs":hints[19],
             "publishCallsPerSample":50,
