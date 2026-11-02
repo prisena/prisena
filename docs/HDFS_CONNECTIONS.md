@@ -1,7 +1,7 @@
 # HDFS Connections, mounts and activation
 
 **HDFS configuration/path editing, native keytab/vault input and opt-in
-Connection Check are implemented; native acceptance remains pending.** Local V6 and
+Connection Check are implemented; full native acceptance remains pending.** Local V6 and
 portable V5 preserve explicit HDFS configuration beside S3. Restored/imported
 HDFS entries project `unchecked`. Create or Edit Access submits only non-secret
 configuration and opens the owner-window native keytab flow; every edit requires
@@ -10,6 +10,14 @@ path without access. With `PRISENA_STORAGE_BROWSER=1`, an explicit Connection
 Check acquires Host credentials and checks NN mutual GSS/auth-conf. The legacy
 Check remains refused before credential input. Mounted Root checks, directory
 browsing and application Parquet Open/Preview/SQL remain disabled.
+
+The [2026-11-02 scoped native record](research/hdfs-connection-check-native-verification-20261102.md)
+observes positive import, Check, restart/replacement and authentication-pause
+recovery on the user's explicitly confirmed public Default key mode, with its
+weak-protection warning visible. It also records the appearance/settings
+Revision fix, its native recheck, and the legacy refusal/quiet-window comparison.
+Master-password acceptance and the full presentation matrix remain pending; this does not
+complete C1/WP-H2 or enable HDFS application browsing or Reader access.
 
 [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
 owns the selected configuration/access contract; [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md)
@@ -26,13 +34,15 @@ regression to their actual source and App/Worker pair. It enables no HDFS access
 The [native input verification record](research/hdfs-native-keytab-editor-verification-20261028.md)
 records passing automated checks, actual canceled vault setup and presentation
 observations. Positive native import/replacement/vault-read/restart acceptance
-remains pending. On 2026-10-29 the owner explicitly requested formal integration
+was pending at that checkpoint; the scoped Default key observations above are
+later evidence, while master-password acceptance remains pending. On 2026-10-29
+the owner explicitly requested formal integration
 of the completed source increments, including this input slice. The
 [formal integration record](research/hdfs-foundation-formal-integration-20261029.md)
 records all ten source PRs merged into main at `ce4297de`, the native HDFS form
 display and the local Parquet/SQL regression. This later authorization supersedes
 the earlier requirement to retain a Draft PR; positive native keytab/vault
-acceptance remains unrun. At that historical source, HDFS
+acceptance was unrun at that historical source. HDFS
 Check/browse/Open/Preview/SQL were disabled; HD-3 now connects the opt-in Check.
 
 The internal Host acquisition composition now retains original
