@@ -9,6 +9,7 @@ mod discovery;
 mod dispatch;
 mod kdc;
 mod namenode;
+mod observation;
 mod pins;
 pub mod supervisor;
 #[cfg(test)]
@@ -19,6 +20,9 @@ pub(crate) use budget::HdfsAcquisitionAdmission;
 pub use budget::{HdfsAcquisitionKind, HdfsKdcBudgetSnapshot, HdfsKdcBudgetWatch, HdfsKdcRefusal};
 pub use classification::{HdfsFailureClass, HdfsKdcFailure};
 pub(crate) use kdc::MIN_DISCOVERY_STREAM;
+pub use observation::{
+    HdfsContentWitness, HdfsFileObservation, HdfsFileObservationOperation, HdfsObservationTarget,
+};
 use vault::RetirementWatch;
 pub use vault::{HdfsVaultReadHold, HdfsVaultReadResult};
 
@@ -293,6 +297,7 @@ pub struct HdfsCheckOperation {
     _configuration_payment: ledger::Permit,
     queue_payment: Option<ledger::Permit>,
     acquisition_admission: Option<HdfsAcquisitionAdmission>,
+    close_account_on_drain: bool,
     #[cfg(test)]
     backend: Option<Arc<tests::Backend>>,
     #[cfg(test)]
@@ -397,6 +402,25 @@ impl ConnectionAuthority {
         account: ledger::OperationAccount,
     ) -> Result<HdfsCheckOperation> {
         let deadline = account.deadline();
+        self.reserve_hdfs_operation_until(
+            connection_id,
+            connection_revision,
+            kind,
+            account,
+            deadline,
+        )
+    }
+    fn reserve_hdfs_operation_until(
+        &mut self,
+        connection_id: &str,
+        connection_revision: &str,
+        kind: HdfsAcquisitionKind,
+        account: ledger::OperationAccount,
+        deadline: Instant,
+    ) -> Result<HdfsCheckOperation> {
+        if deadline > account.deadline() || deadline <= Instant::now() {
+            return Err(HdfsAccessFailure::Deadline);
+        }
         let queue_payment = account
             .reserve_queue(1024)
             .map_err(|_| HdfsAccessFailure::Funding)?;
@@ -491,6 +515,7 @@ impl ConnectionAuthority {
             _configuration_payment: configuration_payment,
             queue_payment: Some(queue_payment),
             acquisition_admission: None,
+            close_account_on_drain: true,
             #[cfg(test)]
             backend: None,
             #[cfg(test)]
@@ -825,7 +850,9 @@ impl HdfsCheckOperation {
         if self.vault_future_completed {
             self.pending_vault = None;
         }
-        self.account.close_admission();
+        if self.close_account_on_drain {
+            self.account.close_admission();
+        }
         HdfsDrainReport {
             vault_read_requested: self.vault_retired.is_some(),
             vault_future_completed: self.vault_future_completed,

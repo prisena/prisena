@@ -22,7 +22,7 @@ use prisena_hdfs_contract::{HdfsConnectionConfigV1, HdfsMountedRootV1};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Instant;
-pub use transport::NnClient;
+pub use transport::{LocatedFileInfo, NnClient};
 
 /// Fixed local ceilings, without peer values or protocol text. These retain the
 /// existing limits; their causes are independent of the caller's counters.

@@ -30,7 +30,14 @@ source/layout/artifact and native qualification precede any application caller;
 [the verification record](research/hdfs-service-capsule-verification-20261029.md)
 separates source/production checks from those gates. The Host/schema graph permits
 only the named auth leaf in addition to its existing HDFS leaves; file-source,
-Reader runtime, format and engine edges remain excluded.
+Reader runtime, format and engine edges remain excluded. HD-10 adds only the
+decision-17-authorized `prisena-core` → `prisena-hdfs-file-observation` edge:
+that leaf is engine-free, allocation-free and metadata-only. Its additive Host
+API borrows prepaid scratch; Core retains exact requested-layout witness storage
+under [ADR-0248](decisions/0248-borrow-token-free-host-observations-under-requested-layout-funding.md).
+The graph gate still refuses `prisena-hdfs-mapped-storage` and `prisena-hdfs-dn`
+for Host and schema export. No package version, external pin or production
+feature changes; the leaf's synthetic test-support feature is dev-only.
 
 The root now selects exact controlled `krb5 =1.0.0` (defaults disabled) for
 the engine-free `prisena-hdfs-auth` workspace leaf. Its [guide](../crates/prisena-hdfs-auth/README.md)

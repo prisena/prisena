@@ -352,6 +352,25 @@ pub fn observe_closed_file<'wire, 'scratch>(
     block_slots: &'scratch mut [BlockShapeSlot],
     duplicate_order: &'scratch mut [u16],
 ) -> Result<LocatedFileShape<'wire, 'scratch>, ShapeError> {
+    observe_closed_file_with_tokens(checked, block_slots, duplicate_order, true)
+}
+
+/// The Host has the same content/location/presence checks as a Reader. Its
+/// required TokenProto must be explicitly empty, never a retained read token.
+pub(crate) fn observe_host_closed_file<'wire, 'scratch>(
+    checked: WireCheckedResponse<'wire>,
+    block_slots: &'scratch mut [BlockShapeSlot],
+    duplicate_order: &'scratch mut [u16],
+) -> Result<LocatedFileShape<'wire, 'scratch>, ShapeError> {
+    observe_closed_file_with_tokens(checked, block_slots, duplicate_order, false)
+}
+
+fn observe_closed_file_with_tokens<'wire, 'scratch>(
+    checked: WireCheckedResponse<'wire>,
+    block_slots: &'scratch mut [BlockShapeSlot],
+    duplicate_order: &'scratch mut [u16],
+    need_block_token: bool,
+) -> Result<LocatedFileShape<'wire, 'scratch>, ShapeError> {
     let Some(wire) = checked.file_status_wire() else {
         return Ok(LocatedFileShape::Absent);
     };
@@ -429,7 +448,7 @@ pub fn observe_closed_file<'wire, 'scratch>(
         match f.number {
             1 => file_length = Some(f.number()?),
             2 => {
-                let b = parse_block(wire, f.span()?).map_err(|mut e| {
+                let b = parse_block(wire, f.span()?, need_block_token).map_err(|mut e| {
                     e.block = Some(count);
                     e
                 })?;
@@ -439,7 +458,7 @@ pub fn observe_closed_file<'wire, 'scratch>(
                 *slot = b;
                 count += 1;
             }
-            4 => tail = Some(parse_block(wire, f.span()?)?),
+            4 => tail = Some(parse_block(wire, f.span()?, need_block_token)?),
             3 => uc = Some(f.number()?),
             5 => complete = Some(f.number()?),
             _ => {}
@@ -511,7 +530,11 @@ pub fn observe_closed_file<'wire, 'scratch>(
     }))
 }
 
-fn parse_block(wire: &[u8], span: Span) -> Result<BlockShapeSlot, ShapeError> {
+fn parse_block(
+    wire: &[u8],
+    span: Span,
+    need_block_token: bool,
+) -> Result<BlockShapeSlot, ShapeError> {
     let mut b = BlockShapeSlot::EMPTY;
     let mut fields = Fields::new(wire, span)?;
     let (mut extended, mut offset, mut corrupt, mut token) = (None, None, None, None);
@@ -649,10 +672,13 @@ fn parse_block(wire: &[u8], span: Span) -> Result<BlockShapeSlot, ShapeError> {
     b.identifier = required(identifier, 1)?;
     b.password = required(password, 2)?;
     b.service = required(service, 4)?;
-    if b.identifier.len == 0
-        || b.password.len != 32
-        || required(kind, 3)?.bytes(wire)? != b"HDFS_BLOCK_TOKEN"
-    {
+    let kind = required(kind, 3)?.bytes(wire)?;
+    let valid_token = if need_block_token {
+        b.identifier.len != 0 && b.password.len == 32 && kind == b"HDFS_BLOCK_TOKEN"
+    } else {
+        b.identifier.len == 0 && b.password.len == 0 && kind.is_empty() && b.service.len == 0
+    };
+    if !valid_token {
         return Err(err(
             ShapeErrorKind::Access,
             "block token shape",

@@ -35,6 +35,32 @@ struct Pending<P> {
     position: usize,
     _payment: P,
 }
+/// One correlated, complete getLocatedFileInfo reply. This retains its original
+/// logical-response payment after the connection closes; it is not a decoded
+/// file witness, source grant or Reader credential. Token-bearing replies must
+/// remain private to their native caller and are intentionally not Debug/Clone.
+pub struct LocatedFileInfo<P> {
+    logical: Vec<u8>,
+    call_id: u32,
+    client_id: [u8; 16],
+    need_block_token: bool,
+    _response_payment: P,
+    _owner_payment: P,
+}
+impl<P> LocatedFileInfo<P> {
+    pub fn logical(&self) -> &[u8] {
+        &self.logical
+    }
+    pub fn call_id(&self) -> u32 {
+        self.call_id
+    }
+    pub fn client_id(&self) -> &[u8; 16] {
+        &self.client_id
+    }
+    pub fn need_block_token(&self) -> bool {
+        self.need_block_token
+    }
+}
 /// One original Host operation/NN channel. Drop retires its actual stream and
 /// GSS owners. No app account-zero, file witness or process receipt is implied.
 pub struct NnClient<'a, C: Control, F: Funding> {
@@ -652,6 +678,61 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
             start,
             end,
             _payment: payment,
+        })
+    }
+    /// Read exactly one located status under the native mounted-root scope.
+    /// Host preparation passes false; a Reader's fences pass true. This method
+    /// admits the 8 MiB logical envelope before reassembly and checks RPC
+    /// correlation, but the caller must still run bounded complete-file shape
+    /// admission (including the separate 16 MiB decoded-storage ceiling).
+    pub async fn get_located_file_info(
+        &mut self,
+        path: &HdfsAbsolutePath,
+        need_block_token: bool,
+    ) -> Result<LocatedFileInfo<F::Permit>> {
+        self.begin()?;
+        let result = self
+            .get_located_file_info_inner(path, need_block_token)
+            .await;
+        match result {
+            Ok(value) => {
+                self.busy = false;
+                Ok(value)
+            }
+            Err(error) => {
+                self.poison();
+                Err(error)
+            }
+        }
+    }
+    async fn get_located_file_info_inner(
+        &mut self,
+        path: &HdfsAbsolutePath,
+        need_block_token: bool,
+    ) -> Result<LocatedFileInfo<F::Permit>> {
+        let scope = self.scope.ok_or(Failure::WrongOperation)?;
+        if !scope.mounted_root.absolute_path().contains(path) {
+            return Err(Failure::InvalidScope);
+        }
+        let owner_payment = self.funding.reserve(Claim::bytes(
+            ResourceKind::Control,
+            std::mem::size_of::<LocatedFileInfo<F::Permit>>(),
+        ))?;
+        let _request_payment = self
+            .funding
+            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
+        let request = proto::located_file_info_request(path.as_str(), need_block_token)?;
+        let call_id = u32::try_from(self.next_call)
+            .map_err(|_| Failure::Limit(LimitReason::ConnectionCalls))?;
+        let response = self.call("getLocatedFileInfo", &request).await?;
+        self.check()?;
+        Ok(LocatedFileInfo {
+            logical: response.bytes,
+            call_id,
+            client_id: self.client_id,
+            need_block_token,
+            _response_payment: response._payment,
+            _owner_payment: owner_payment,
         })
     }
     /// Fresh directory-kind observation only; this creates no file revision witness.

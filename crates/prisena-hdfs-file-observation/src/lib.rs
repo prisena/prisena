@@ -5,21 +5,31 @@
 //! remain the caller's real implementations, not proof supplied by this crate.
 #![forbid(unsafe_code)]
 
+mod host;
+#[cfg(test)]
+mod host_tests;
 mod observation;
 mod request;
 mod storage;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 #[allow(
     dead_code,
     reason = "preserve the inventoried bounded kernel interfaces"
 )]
 mod wire;
 
+pub use host::{
+    HostBlockLocations, HostClosedObservation, HostContent, HostLocatedObservation, HostReplica,
+    HostRequirements, host_requirements, observe_host,
+};
 pub use observation::{
     BlockAccess, BlockContent, ClosedObservation, ContentWitness, LocatedObservation,
     PrivateAccess, Replica, Token, observe,
 };
-pub use request::ObservationRequest;
+pub use request::{HostObservationRequest, ObservationRequest};
 pub use storage::{AllocationClaim, Funding, OwnerClaim, ResourceKind, Spending, Storage};
+pub use wire::BlockShapeSlot as HostScratchSlot;
 pub use wire::NnLogicalLength as LogicalLength;
 
 use core::fmt;

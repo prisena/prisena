@@ -428,14 +428,14 @@ pub fn observe<'config, F: Funding, C: Control>(
     }))
 }
 
-fn wire_failure(error: wire::WireError) -> Failure {
+pub(crate) fn wire_failure(error: wire::WireError) -> Failure {
     if error.kind == wire::WireErrorKind::Unsupported {
         Failure::Unsupported
     } else {
         Failure::Wire
     }
 }
-fn shape_failure(error: wire::ShapeError) -> Failure {
+pub(crate) fn shape_failure(error: wire::ShapeError) -> Failure {
     if error.kind == wire::ShapeErrorKind::Unsupported {
         Failure::Unsupported
     } else {
@@ -509,7 +509,10 @@ fn plan_copy<F: Funding, C: Control>(
     Ok(plan)
 }
 
-fn mapped_replica(replica: &wire::ReplicaView<'_>, config: &HdfsConnectionConfigV1) -> Result<u8> {
+pub(crate) fn mapped_replica(
+    replica: &wire::ReplicaView<'_>,
+    config: &HdfsConnectionConfigV1,
+) -> Result<u8> {
     let ip = replica.ip.parse::<IpAddr>().map_err(|_| Failure::Mapping)?;
     let mut found = None;
     for (index, mapping) in config.datanode_mappings().iter().enumerate() {
@@ -527,7 +530,10 @@ fn mapped_replica(replica: &wire::ReplicaView<'_>, config: &HdfsConnectionConfig
     }
     found.ok_or(Failure::Mapping)
 }
-fn validate_mappings(access: &BlockAccessView<'_>, config: &HdfsConnectionConfigV1) -> Result<u64> {
+pub(crate) fn validate_mappings(
+    access: &BlockAccessView<'_>,
+    config: &HdfsConnectionConfigV1,
+) -> Result<u64> {
     let mut set = 0u64;
     for index in 0..access.replica_count() {
         let replica = access.replica(index).ok_or(Failure::Shape)?;

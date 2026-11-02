@@ -1,6 +1,6 @@
 //! Both endpoints retain the same original channel payment. Actual Tokio
 //! endpoint Drop completes before its private payment alias is released.
-use super::{ControlArc, HdfsAccessFailure, HdfsCheckCompletion, ledger};
+use super::{Completion, ControlArc, HdfsAccessFailure, ledger};
 use std::future::Future;
 use std::mem::{align_of, size_of};
 use std::pin::Pin;
@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicUsize;
 use std::task::{Context, Poll, Waker};
 use tokio::sync::oneshot;
 
-type Response = Result<HdfsCheckCompletion, HdfsAccessFailure>;
+type Response = Result<Completion, HdfsAccessFailure>;
 struct ResponseHold {
     _channel: ledger::Permit,
     _wrapper_controls: ledger::Permit,

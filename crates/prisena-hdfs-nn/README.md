@@ -32,6 +32,16 @@ returned by Hadoop 3.5.0 `getLocatedFileInfo(false)`. The Reader's distinct
 single-`getLocatedFileInfo(true)` closed-file-witness contract is unchanged.
 These are the only directory metadata methods exposed here. Their application
 Host admission, authority and normal interoperability remain subsequent work.
+
+HD-10 separately adds `get_located_file_info(path, need_block_token)`. It
+requires the original native mounted-root scope, emits exactly that method and
+flag, checks RPC correlation, and retains the full paid logical response (at
+most 8 MiB) after connection close. Host preparation passes false; Reader
+fences pass true. `LocatedFileInfo` is neither a decoded witness nor source
+authority: the caller must run the file-observation leaf's complete shape and
+16 MiB decoded-storage admission. The browser's directory actor still exposes
+only the directory methods above; adding this leaf API does not enable file
+Open, a DataNode connection, or a broader caller RPC list.
 Entries retain literal contained HDFS paths and actual bounded status fields.
 Symlinks, foreign namespaces, EC/encrypted file hints and reserved children stay
 typed unsupported; no target is followed and no directory becomes a SQL table.
@@ -70,7 +80,8 @@ shares never reset those original ceilings. No eager recursive traversal exists.
 | CryptoControl: 1 MiB per overlapping lease | Initial AP-REQ, SASL send/receive, mixed handshake and framed seal work; the complete existing quote is in Kerberos. Request body at most 256 KiB, raw frame at most 128 KiB, handshake token at most 64 KiB. |
 | Ordinary Control: 1 MiB per overlapping lease | RPC and getFileInfo/getListing protobuf request construction stays ordinary Job ownership; protection work has separate CryptoControl owners. |
 | Decoded protected record: 64 KiB | Before verification/decryption through final Pending/plaintext free; the complete original quote is in Kerberos. Plaintext at most 16 KiB, protected token at most 16456 bytes and at most 8192 private records per client. |
-| Logical response: exact admitted length, at most 8 MiB | Before reassembly through projection completion; admitted total never refunds on failure. |
+| Logical response: exact admitted length, at most 8 MiB | Before reassembly through projection completion or the returned LocatedFileInfo owner's final Drop; admitted total never refunds on failure. |
+| LocatedFileInfo wrapper: actual generic inline size | HD-10 prepays this owner before request construction. It retains the logical response's separate original permit; no extra response copy or read occurs. |
 | Directory: 16 KiB plus typed state | Before Root/path/Arc ownership through last directory/page/cursor alias. |
 | Retained listing: 64 KiB plus records/names/paths/header, at most 16 MiB | Before materialization through last batch/page/cursor alias. Separate 64 KiB transient path lease. |
 | Cursor: typed cursor size and one cursor | Before construction through consume/Drop. |
@@ -80,8 +91,10 @@ mutex backing in Kerberos at its complete existing quote. Its generic
 Operation/Root/aggregate controllers and executor infrastructure retain their
 original Job ownership. Logical responses, paths/listings and their projection
 scratch stay separately paid metadata; a plaintext copy is not automatically a
-credential owner. The 17 leaf reservation sites and every selected amount remain
-unchanged. The [purpose source record](../../docs/research/hdfs-nn-purpose-classification-source-20261029.md)
+credential owner. The original 17 leaf reservation sites and their selected
+amounts remain unchanged; HD-10 adds the located-response wrapper reservation
+and one ordinary request-construction lease using the existing Control quote.
+The [purpose source record](../../docs/research/hdfs-nn-purpose-classification-source-20261029.md)
 binds the exact classification and simultaneous selected-claim arithmetic.
 
 Classification alone proves no provider scratch/output allocation upper. In

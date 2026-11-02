@@ -5934,6 +5934,7 @@ dependencies = [
  "prisena-format-worker-runtime",
  "prisena-hdfs-auth",
  "prisena-hdfs-contract",
+ "prisena-hdfs-file-observation",
  "prisena-hdfs-nn",
  "prisena-model",
  "quick-xml 0.39.4",

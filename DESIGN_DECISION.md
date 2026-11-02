@@ -11,6 +11,13 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+HD-10's token-free Host observation storage is governed by
+[ADR-0248](docs/decisions/0248-borrow-token-free-host-observations-under-requested-layout-funding.md):
+the leaf borrows caller-paid slices; the Host retains exact requested-layout
+metadata under the existing D-H2 residual, without weakening Reader Storage or
+adding mapped-storage/DataNode dependencies. Current scope is in
+[HDFS remote reading](docs/HDFS_REMOTE_READING.md).
+
 ## Current contract entry points
 
 | Area | Current contract | Governing decisions |
