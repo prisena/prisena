@@ -71,10 +71,19 @@ cargo fmt --all -- --check
 cargo test --locked -p prisena-core passive_layout
 cargo test --release --locked -p prisena-core --features storage-browser-measurements \
   passive_layout_first_window_measurement -- --ignored --nocapture --test-threads=1
-spikes/storage-browser-sftp/run.sh --driver --only layout --keep-image --results wp14-layout
-python3 -I spikes/storage-browser-ftp/harness/run.py layout-all \
+spikes/storage-browser-sftp/run.sh --driver --only layout --debug-harness --keep-image --results wp14-layout
+python3 -I spikes/storage-browser-ftp/harness/run.py layout-all --debug-harness \
   --record spikes/storage-browser-ftp/results/wp14-layout.json
 ```
+
+The coordinator approved explicit `--debug-harness` for protocol correctness
+only on 2026-11-03 because the shared target has no release cache. Default
+release behavior remains unchanged. Core and FTP certificate generator use the
+same selected profile, and reports record profile, source and binary hashes.
+Debug protocol results cannot qualify first-window/publish performance or a
+release artifact; the release measurement above requires its own later quiet
+and resource slot. This changes test-runner configuration, not production
+protocols or budgets.
 
 The FTP runner now honors `CARGO_TARGET_DIR` for its certificate-generator
 binary as well as Core tests; a shared-target lease must cover both builds.

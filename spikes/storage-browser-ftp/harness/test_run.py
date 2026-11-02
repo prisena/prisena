@@ -84,6 +84,24 @@ class HarnessTests(unittest.TestCase):
             with mock.patch.object(HARNESS, "run", return_value=result):
                 self.assertIsNone(HARNESS.server_connections(HARNESS.SERVERS[0]))
 
+    def test_explicit_protocol_profile_is_shared_by_core_and_certificate_generator(self):
+        for profile in ("debug", "release"):
+            with self.subTest(profile=profile):
+                calls = []
+                def external(args, **_kwargs):
+                    calls.append(args)
+                    return subprocess.CompletedProcess(args, 0, json.dumps({
+                        "reason":"compiler-artifact", "target":{"name":"prisena_core"},
+                        "profile":{"test":True}, "executable":"/synthetic/core-test",
+                    }), "")
+                with mock.patch.object(HARNESS,"HARNESS_PROFILE",profile), \
+                        mock.patch.object(HARNESS,"run",side_effect=external):
+                    HARNESS.build_binary()
+                    self.assertEqual(HARNESS.build_driver_harness(),"/synthetic/core-test")
+                self.assertEqual(len(calls),2)
+                self.assertTrue(all(("--release" in call) == (profile == "release") for call in calls))
+                self.assertTrue(all("--locked" in call for call in calls))
+
     def _local_secrets(self):
         for name in ("secrets", "tls"):
             path = HARNESS.WORK / name

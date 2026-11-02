@@ -30,7 +30,10 @@ SPIKE = pathlib.Path(__file__).resolve().parent.parent
 HARNESS = SPIKE / "harness"
 WORK = SPIKE / "work"
 # Honor the coordinator's shared target lease for both spike and Core builds.
-BINARY = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", str(SPIKE / "target"))) / "release" / "ftp-spike"
+HARNESS_PROFILE = "release"
+DRIVER_BINARY = None
+TARGET = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", str(SPIKE / "target")))
+BINARY = TARGET / HARNESS_PROFILE / "ftp-spike"
 REPOSITORY = SPIKE.parent.parent
 DRIVER_SOURCES = REPOSITORY / "crates" / "prisena-core" / "src" / "workspace_browser" / "driver" / "ftp"
 DRIVER_TESTS = "workspace_browser::driver::ftp::harness::"
@@ -162,9 +165,13 @@ def assert_ports_free(servers):
         raise SystemExit(f"ports in use: {busy[:10]}")
 
 
+def profile_args():
+    return ["--release"] if HARNESS_PROFILE == "release" else []
+
+
 def build_binary():
-    log("building ftp-spike (release, locked)")
-    run(["cargo", "build", "--release", "--locked", "--manifest-path", str(SPIKE / "Cargo.toml")])
+    log(f"building ftp-spike ({HARNESS_PROFILE}, locked)")
+    run(["cargo", "build", *profile_args(), "--locked", "--manifest-path", str(SPIKE / "Cargo.toml")])
 
 
 def up(with_nosize=False, layout_trace=False):
@@ -356,9 +363,10 @@ def perf():
 def build_driver_harness():
     """Builds prisena-core's unit-test binary (release, locked) and returns
     its path; the formal Driver's ignored harness tests live in it."""
-    log("building the formal Driver harness (prisena-core lib tests, release, locked)")
+    global DRIVER_BINARY
+    log(f"building the formal Driver harness (prisena-core lib tests, {HARNESS_PROFILE}, locked)")
     result = run(
-        ["cargo", "test", "--release", "--locked", "-p", "prisena-core", "--lib", "--no-run",
+        ["cargo", "test", *profile_args(), "--locked", "-p", "prisena-core", "--lib", "--no-run",
          "--message-format=json"],
         capture=True,
         timeout=5400,
@@ -372,7 +380,8 @@ def build_driver_harness():
                 and message.get("target", {}).get("name") == "prisena_core"
                 and message.get("profile", {}).get("test")
                 and message.get("executable")):
-            return message["executable"]
+            DRIVER_BINARY = pathlib.Path(message["executable"])
+            return str(DRIVER_BINARY)
     raise SystemExit("prisena-core test executable not found")
 
 
@@ -568,6 +577,10 @@ def environment():
             ["docker", "exec", container(SERVERS[0]), "sh", "-c", "apk list -I libssl3 2>/dev/null"]
         ),
         "source_sha256": source_hashes(),
+        "profile": HARNESS_PROFILE,
+        "source_commit": output(["git", "-C", str(REPOSITORY), "rev-parse", "HEAD"]),
+        "driver_binary_sha256": hashlib.sha256(DRIVER_BINARY.read_bytes()).hexdigest() if DRIVER_BINARY else None,
+        "certgen_binary_sha256": hashlib.sha256(BINARY.read_bytes()).hexdigest(),
     }
 
 
@@ -578,7 +591,9 @@ def source_hashes():
     paths += sorted((SPIKE / "src").rglob("*.rs"))
     paths += sorted(path for path in HARNESS.rglob("*") if path.is_file() and "__pycache__" not in path.parts)
     paths += [REPOSITORY / "Cargo.lock", REPOSITORY / "crates" / "prisena-core" / "Cargo.toml"]
-    paths += sorted(DRIVER_SOURCES.rglob("*.rs"))
+    paths += sorted((REPOSITORY / "crates/prisena-core/src/workspace_browser").rglob("*.rs"))
+    paths += [REPOSITORY / p for p in ("crates/prisena-core/src/workspace_root.rs",
+        "crates/prisena-format-plugin-host/src/recognition.rs", "src-tauri/src/format_plugin_runtime.rs")]
     paths += sorted((REPOSITORY / "crates" / "prisena-core" / "src" / "captured_copy").glob("*.rs"))
     return {
         str(path.relative_to(REPOSITORY)): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -657,15 +672,22 @@ def save_results(combined, record, names=("matrix", "perf", "driver-matrix", "dr
 
 
 def main():
+    global HARNESS_PROFILE, BINARY
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["up", "matrix", "perf", "driver", "capture", "layout", "layout-all", "down", "all"])
     parser.add_argument("--remove-images", action="store_true")
+    parser.add_argument("--debug-harness", action="store_true",
+                        help="layout protocol correctness only; Core and certgen share debug profile")
     parser.add_argument("--with-nosize", action="store_true",
                         help="opt-in capture-only no-SIZE server (up/all; down for failed setup)")
     parser.add_argument("--driver", choices=["formal", "prototype", "both"], default="formal",
                         help="routes `all` runs (default: the formal prisena-core Driver)")
     parser.add_argument("--record", help="copy the combined result JSON to this path")
     args = parser.parse_args()
+    if args.debug_harness and args.command not in ("layout", "layout-all"):
+        parser.error("--debug-harness is only for layout/layout-all protocol checks")
+    HARNESS_PROFILE = "debug" if args.debug_harness else "release"
+    BINARY = TARGET / HARNESS_PROFILE / "ftp-spike"
     if args.with_nosize and args.command not in ("up", "all", "down"):
         parser.error("start with up --with-nosize, then run capture or driver")
     passed = True

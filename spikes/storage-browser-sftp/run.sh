@@ -10,6 +10,7 @@
 #                            russh-sftp/openssh-sftp-client/ssh2 build or scenarios;
 #                            used to re-test a russh version (WP10a)
 #   ./run.sh --driver --only layout  WP14 finite marker/request-count cases
+#   --debug-harness          layout protocol correctness only; default remains release
 #   ./run.sh --driver        drive the formal Driver instead: release-build the
 #                            prisena-core unit-test binary and run its ignored
 #                            `driver::sftp::harness` scenarios, one process each,
@@ -34,6 +35,10 @@ KEEP_IMAGE=0
 ONLY=""
 DRIVER=0
 FAIL_CHECK=0
+DEBUG_HARNESS=0
+DRIVER_PROFILE=release
+DRIVER_PROFILE_ARGS=(--release)
+DRIVER_BINARY_SHA=""
 ENGINES="mini russh-sftp openssh-sftp ssh2"
 CARGO_FEATURES=()
 while [ $# -gt 0 ]; do
@@ -42,6 +47,7 @@ while [ $# -gt 0 ]; do
         --only) ONLY="$2"; shift ;;
         --lane-b) ENGINES="mini"; CARGO_FEATURES=(--no-default-features) ;;
         --driver) DRIVER=1 ;;
+        --debug-harness) DEBUG_HARNESS=1 ;;
         --fail-check) FAIL_CHECK=1 ;;
         --results)
             case "$2" in
@@ -55,6 +61,14 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$RESULTS" ]; then
     if [ "$DRIVER" = 1 ]; then RESULTS="$HERE/results/driver"; else RESULTS="$HERE/results"; fi
+fi
+if [ "$DEBUG_HARNESS" = 1 ]; then
+    if [ "$DRIVER" != 1 ] || [ "$ONLY" != layout ]; then
+        echo "--debug-harness is only for --driver --only layout protocol checks" >&2
+        exit 2
+    fi
+    DRIVER_PROFILE=debug
+    DRIVER_PROFILE_ARGS=()
 fi
 has_engine() { case " $ENGINES " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
@@ -143,7 +157,7 @@ export SB_CONTAINER="$CONTAINER" SB_DOCKER="$DOCKER"
 if [ "$DRIVER" = 1 ]; then
     # ---- formal Driver (prisena-core, release unit-test binary) --------------
     REPO="$(cd "$HERE/../.." && pwd)"
-    TEST_BIN="$(cd "$REPO" && cargo test -p prisena-core --release --locked --no-run --message-format=json 2>/dev/null \
+    TEST_BIN="$(cd "$REPO" && cargo test -p prisena-core ${DRIVER_PROFILE_ARGS[@]+"${DRIVER_PROFILE_ARGS[@]}"} --locked --no-run --message-format=json 2>/dev/null \
         | python3 -I -c 'import json, sys
 for line in sys.stdin:
     try:
@@ -154,6 +168,7 @@ for line in sys.stdin:
             and message.get("profile", {}).get("test") and message.get("executable"):
         print(message["executable"])')"
     [ -x "$TEST_BIN" ] || { echo "prisena-core test binary not built" >&2; exit 1; }
+    DRIVER_BINARY_SHA="$(shasum -a 256 "$TEST_BIN" | cut -d' ' -f1)"
     # One process per scenario (its own peak RSS) with a hard 600 s alarm. A
     # scenario fails when its process fails (each one asserts its semantic
     # checks after printing them) or its result cannot be read; the run goes
@@ -358,7 +373,14 @@ fi
 
 # ---- environment record (no secrets) -------------------------------------------
 python3 -I - "$RESULTS/environment.json" <<EOF
-import json, sys
+import hashlib, json, pathlib, sys
+root = pathlib.Path("$HERE").parents[1]
+paths = list((root / "crates/prisena-core/src/workspace_browser").rglob("*.rs"))
+paths += [root / p for p in ["Cargo.toml", "Cargo.lock", "crates/prisena-core/src/workspace_root.rs",
+    "crates/prisena-format-plugin-host/src/recognition.rs", "src-tauri/src/format_plugin_runtime.rs"]]
+paths += [path for path in pathlib.Path("$HERE/harness").rglob("*")
+    if path.is_file() and "__pycache__" not in path.parts]
+paths += [pathlib.Path("$HERE/run.sh")]
 json.dump({
     "date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
     "host": "$(uname -sm)",
@@ -371,6 +393,9 @@ json.dump({
     "fixtureSeconds": $FIXTURE_SECONDS,
     "bindings": ["127.0.0.1:2222->ephemeral", "127.0.0.1:2223->ephemeral", "127.0.0.1:2224->ephemeral", "127.0.0.1:2225->ephemeral"],
     "driverCommit": "$DRIVER_COMMIT",
+    "driverProfile": "$DRIVER_PROFILE",
+    "driverBinarySha256": "$DRIVER_BINARY_SHA",
+    "sourceSha256": {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)},
     "driverUncommittedPaths": "$DRIVER_DIRTY",
 }, open(sys.argv[1], "w"), indent=2)
 EOF
