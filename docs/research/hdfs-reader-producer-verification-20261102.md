@@ -1,6 +1,9 @@
 # HD-12 Reader producer — source and component verification
 
 Base: merged HD-10 `b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5` (#970).
+Final status: required HD-12 code checks and independent specification/funding
+review passed. The full Worker matrix is bound to `16c4f748`; the only later
+Rust edit is the declaration-order formatting correction described below.
 This record covers the internal Reader producer, private contracts and separate
 service-only configuration. The actual Host exporter/predebit/startup caller,
 reap/final receipt, Worker source admission and native application acceptance
@@ -97,15 +100,15 @@ watch Host cancel/EOF. Source now independently carries the allowed service name
 type, and native import uses that source-derived identity. Every post-Start
 receive observes both FDs and the original deadline. Both paths have regression
 tests. That audit did not cover the later complete funding/profile/report source;
-final independent review remains required.
+final independent specification and funding review are recorded below.
 
 ## Remaining validation and integration
 
 The full affected-package unit/doc/strict checks subsequently passed on
 `cccd2025`: 394 library tests, two existing helper tests and six doctests, with
 six existing ignored tests unexecuted; all-targets strict had zero warnings.
-They predate the IPC correction below. Host/default-Worker graph gates and
-source-bound checks after that correction remain pending at this checkpoint.
+They predate the IPC correction below. The successful post-correction checks and full required Worker gate are
+recorded below.
 No UI, external host, real credential, HDFS acceptance fixture or application
 Reader execution was performed by this task. Real NN/DN/cipher/confinement,
 original Host export/aggregate/reap/Worker-alias receipts, mutation/native
@@ -139,8 +142,80 @@ live is not charged twice. Preflight and native imported-credential ownership
 retain their separate crypto payments. No caller-local guard estimates lifetime.
 A normal ownership test moves/borrows the frame, proves its IPC debit survives
 handoff, and verifies source+capsule/source+range overlap, oversubscription
-refusal and actual final-owner retirement. The 19 current Reader tests pass;
-full post-correction checks and same-reviewer confirmation remain pending here.
+refusal and actual final-owner retirement. The 19 current Reader tests pass. The original funding reviewer independently
+closed the P2 on `16c4f748`, found no new confirmed P1/P2, and checked the source
+page rounding, combined capsule payment, overlap/move/error/last-owner lifetime
+and exact authentication inventory/patch. Full post-correction results follow.
 The auth Reader-supply source joins BUILD_ID inputs and its exact additive source
 patch/inventory is refreshed; no dependency identity, ceiling or native gate
 changes.
+
+
+## Final required gates — `16c4f748`
+
+The production IPC correction is
+`16c4f748770e350cb13ffd92ee9a277874315b62`. No Rust behavior changed during the
+following complete validation:
+
+- Core, contract and Worker-runtime production library checks passed.
+- All eight affected packages passed full locked unit/doc tests: 397 library
+  tests, two existing helper tests and six doctests. Six existing ignored tests,
+  including the real DN fixture, remained unexecuted. The 19 Reader regressions
+  are included in those results.
+- All eight packages passed locked all-targets Clippy with `-D warnings`.
+- `bun run format-host:check` passed the Host and schema-export engine-free
+  graphs for both macOS targets. No Host edge to Worker runtime, DN or mapped
+  storage was admitted.
+- The COMPLETE original `bun run default-worker:check` reached its final
+  success line and exited zero. It ran 54 test commands and 54 strict commands:
+  SDK all-features, nine native format plugins across 14 feature modes,
+  the Parquet generator, and all 38 Worker feature selections, followed by their
+  required strict checks. All 38 Worker test executables and 38 Worker strict
+  checks completed. This is the full 108-command gate, not an extracted graph
+  subset. Existing ignored tests were not enabled.
+- Exact source inventories/patches, all 298 checked relative file links and
+  `git diff --check b4a2371d...HEAD` passed. All 903 package identities remain
+  unchanged.
+
+The native-plugin test modes returned Avro15, CSV8, Delta112/112, DuckDB33,
+Hudi236/236, Iceberg159/159, ORC27, Paimon120/121 and Parquet25/25 passed cases;
+the SDK returned191 and the generator3. Counts repeated across feature modes
+are not distinct tests. Existing vendored dependency warnings and the macOS
+large unwind-table linker warning remain in the raw logs; selected-package
+warnings-denied strict commands succeeded. No warning was suppressed or changed
+for this work.
+
+The full gate log is `/private/tmp/hd12-worker-complete-matrix.log`; its actual
+last line is `default Worker plugin features, isolated libraries, catalog
+fixtures, and graph are valid`. Focused post-correction results are in
+`hd12-postfix-tests.log`, `hd12-postfix-strict.log` and `hd12-host-graph.log`.
+An earlier mistakenly graph-labelled invocation was interrupted when its full
+scope became clear. The coordinator explicitly required the complete gate;
+the resumed original script ran from its beginning through its successful end.
+The interrupted invocation is not the passing evidence.
+
+Every command used the same coordinator-leased `sb-hd3/target`, two build jobs
+and incremental compilation disabled. The script had no nested-target override.
+To preserve disk headroom, the coordinator approved exactly eight already-run,
+unopened Worker test executables for cache recovery. Before unlink, each was
+rechecked as a regular non-symlink with unchanged size/mtime/inode, no `lsof`
+users and a recorded SHA-256 plus successful source log. Recovery was3.218GiB;
+`/private/tmp/hd12-approved-test-cache-recovery.json` records the exact files and
+proof. No Core test executable, other Worker binary, library/rmeta/build tree,
+app bundle, source, `*-checks` artifact, log or evidence was deleted.
+
+Final workspace rustfmt requested only alphabetical ordering of the two adjacent
+`hdfs_reader_serve` / `hdfs_reader_startup` module declarations in runtime
+`lib.rs`. The coordinator authorized that minimal freeze exception. Neither
+module uses `macro_use`, `macro_rules!` or `macro_export`; definitions and behavior
+are unchanged, and the file is outside the added Reader BUILD_ID source closure.
+After swapping those declarations, workspace format and the locked runtime
+production library check passed. That is the only post-matrix Rust change;
+the full 108 commands were not unnecessarily repeated for declaration ordering
+or this final documentation.
+
+Specification review reported no confirmed P1/P2 at `cccd2025`; the same funding
+reviewer closed its sole IPC-live P2 at `16c4f748`. These checks qualify the HD-12
+source slice only. They do not implement or qualify the actual Host original
+predebit/exporter, final receipt/reap/Format Worker alias closure, Reader native
+confinement or application Parquet Open. Those HD-13–HD-16 gates remain explicit.
