@@ -14,6 +14,20 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## HDFS Connection Check — scoped native observations, 2026-11-02
+
+The [HD-3 native record](research/hdfs-connection-check-native-verification-20261102.md)
+records actual Default key import, Check, restart/replacement, authentication
+pause and explicit recovery at `e2c9bdd4` / `af400f5b`, with a Local Parquet
+regression and partial appearance/keyboard observations. The user explicitly
+selected the public Default key and its weak-protection warning stayed visible;
+this does not satisfy the master-password checklist. The appearance/settings
+revision defect found on the first build was repaired and rechecked natively.
+Legacy comparison and fixture cleanup passed in the recorded scope. The full
+presentation matrix, C1/WP-H2, HD-6/Reader and default-switch gates remain open.
+The earlier locked-session history is preserved in the
+[continuation record](research/storage-browser-resume-verification-20261102.md#原生验收的实际边界).
+
 ## Storage Browser owner session — all pending work packages
 
 This run-sheet is **not an acceptance record** and changes no expected result.

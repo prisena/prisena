@@ -113,6 +113,15 @@ HD-5 的实际接线先用 `retire_gate` 复现 `retained: None`，再在 acquis
 
 这些源码 PR 沿既有 opt-in candidate 流程合入，不标记 C1/WP-H2 或 owner native 已接受，也不满足 WP-F/WP-L 的默认切换门。
 
+### 解锁后的后续证据
+
+用户随后解锁 Mac。[限定范围的 HD-3 原生记录](hdfs-connection-check-native-verification-20261102.md)
+保留了真实导入、Check、重启/替换、认证暂停/显式恢复、legacy 对照和清理。
+用户明确选择 Default key，弱保护警告可见；Master password 路径仍未验收。
+原生运行发现的共享设置 Revision 刷新问题由 [#967](https://github.com/prisena/prisena/pull/967)
+修复，先以 3 项测试复现、再通过 2772 项前端测试和真实原生重验。
+这不改写上面的锁屏历史或关闭完整 C1/WP-H2、HD-6/Reader、WP12 或默认切换门。
+
 ## 仍未完成
 
 - HD-6 的 Mounted Root Check、Root/应用浏览接线与对应原生验收。
@@ -120,5 +129,5 @@ HD-5 的实际接线先用 `retire_gate` 复现 `retained: None`，再在 acquis
 - HDFS Reader/Open 的后续 HD-10、HD-12–16，以及之后的 Preview/SQL 阶段。
 - WP14 的被动远程表布局提示。
 - WP-F 默认切换及 WP-L 清理仍需要 owner 的 Local/S3 原生证据；本轮没有改变开关。
-- HD-3 和 WP12 的原生凭证、界面及 App/Worker 验收。浏览器视觉检查因 Work 设置禁用本机浏览器控制而未运行。
+- HD-3 的 Master password/完整展示矩阵及 WP12 的原生验收。HD-3 Default key 子集已由上面的解锁后记录覆盖。
   自动测试与 Browser Mock 不替代这些证据；执行入口见 [Local Acceptance](../LOCAL_ACCEPTANCE.md)。

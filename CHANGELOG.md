@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Refresh the Connections projection when application preferences advance the
+  shared Settings Document Revision. A form opened after an appearance change
+  now uses the current revision instead of failing before native credential
+  input. Already-open drafts still require reopening, and in-flight Checks
+  retain their original task and Connection Revision.
+
 - Keep rejected HDFS Ready actors visible through CR-4's native rejection
   policy. Explicit rejection, deadline arithmetic refusal and begin refusal
   close locally and transfer the real actor plus its original reservations to
