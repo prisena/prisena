@@ -33,6 +33,9 @@ metadata-leaf edge, with a distinct borrowed Host API and original
 requested-layout witness storage under
 [ADR-0248](decisions/0248-borrow-token-free-host-observations-under-requested-layout-funding.md).
 The Host still depends on neither mapped-storage nor the DataNode transport.
+The [HD-10 verification record](research/hdfs-host-file-observation-verification-20261102.md)
+separates passing source/component/graph checks from the unrun owned-fixture and
+later application gates.
 
 HD-11 adds the source-only
 [`prisena-hdfs-dn`](../crates/prisena-hdfs-dn/README.md) transport: a single
