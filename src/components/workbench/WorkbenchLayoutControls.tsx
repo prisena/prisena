@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState, type FocusEvent } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   WorkbenchLayoutProjection,
@@ -12,6 +12,7 @@ import {
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
 import { cx } from "../../shared/classNames";
+import { WORKBENCH_VIEW_PRESENTATION } from "./workbenchViewPresentation";
 
 const regionControlById = {
   primarySidebar: {
@@ -101,6 +102,12 @@ export function WorkbenchLayoutControls({
   onTransition(transition: WorkbenchLayoutTransition): void;
 }) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const suppressedViews = customizeLayoutRegionControls.flatMap(({ region }) => (
+    projection.regions[region].suppressed
+      ? projection.regions[region].views.map(({ id }) => ({ id, region }))
+      : []
+  ));
   const titleId = useId();
   const descriptionId = useId();
   const panelAlignmentNoteId = useId();
@@ -126,9 +133,12 @@ export function WorkbenchLayoutControls({
       ))}
       <div className="customize-layout-menu">
         <Popover
+          open={open}
+          onOpenChange={setOpen}
           ariaLabelledBy={titleId}
           ariaDescribedBy={descriptionId}
           contentClassName="customize-layout-popover"
+          onFocusCapture={scrollLayoutFocusIntoView}
           trigger={(
             <button
               className="workbench-layout-controls__customize"
@@ -153,6 +163,38 @@ export function WorkbenchLayoutControls({
               <p id={descriptionId}>{t("layout.description")}</p>
             </div>
           </div>
+
+          {suppressedViews.length > 0 && (
+            <fieldset className="customize-layout-recovery">
+              <legend>{t("layout.suppressedTools")}</legend>
+              <p className="customize-layout-alignment__note">{t("layout.suppressedToolsNote")}</p>
+              <div className="customize-layout-recovery__actions">
+                {suppressedViews.map(({ id, region }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-recover-workbench-view={id}
+                    onClick={() => {
+                      // Explicit placement through the Dock's existing intents.
+                      // A side-docked Panel first returns to the bottom; a View
+                      // already in it keeps its order when selected again.
+                      onTransition({ type: "panel.move", position: "bottom" });
+                      onTransition(region === "bottomPanel"
+                        ? { type: "view.reveal", view: id }
+                        : { type: "view.move", view: id, toRegion: "bottomPanel" });
+                      setOpen(false);
+                    }}
+                  >
+                    <WorkbenchIcon name={WORKBENCH_VIEW_PRESENTATION[id].icon} />
+                    <span>{t("shell.moveViewTo", {
+                      view: t(WORKBENCH_VIEW_PRESENTATION[id].title),
+                      region: t("shell.bottomPanel"),
+                    })}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
           <fieldset className="customize-layout-visibility">
             <legend>{t("layout.visibility")}</legend>
@@ -283,4 +325,25 @@ function RegionVisibilityToggle({
       )}
     </button>
   );
+}
+
+/** Radix loops focus with preventScroll; keep that focus inside this popup. */
+function scrollLayoutFocusIntoView(event: FocusEvent<HTMLDivElement>) {
+  const viewport = event.currentTarget;
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || target === viewport || !viewport.contains(target)
+    || viewport.clientHeight === 0) return;
+  const bounds = viewport.getBoundingClientRect();
+  const control = target.getBoundingClientRect();
+  // Four pixels leave room for the existing focus ring and its offset.
+  const top = bounds.top + viewport.clientTop + 4;
+  const bottom = bounds.top + viewport.clientTop + viewport.clientHeight - 4;
+  const delta = control.top < top ? control.top - top
+    : control.bottom > bottom ? control.bottom - bottom : 0;
+  if (delta !== 0) {
+    viewport.scrollTop = Math.max(0, Math.min(
+      viewport.scrollHeight - viewport.clientHeight,
+      viewport.scrollTop + delta,
+    ));
+  }
 }

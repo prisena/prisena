@@ -127,7 +127,7 @@ describe("the Explorer's Storage Browser projection", () => {
       expect(view.items().map((item) => item.querySelector(".workspace-explorer-entry__name")?.textContent ?? item.textContent))
         .toEqual(["Show earlier items", "docs", "a.parquet", "b.parquet", "Show more (3 shown)"]);
       const summary = view.dom.container.querySelector(".storage-browser-summary")!.textContent;
-      expect(summary).toBe("3 shown · more available · as the server reported");
+      expect(summary).toBe("3 shown · more available · as the source reported");
       for (const secret of ["lease-1", "cursor-secret", "anchor-secret", "epoch", "sequence", "reset"]) {
         expect(view.text()).not.toContain(secret);
       }
@@ -219,6 +219,70 @@ describe("the Explorer's Storage Browser projection", () => {
       expect(view.text()).toContain("Loading…");
       await view.press("ArrowLeft");
       expect(view.row("docs").getAttribute("aria-expanded")).toBe("false");
+    } finally { await view.dom.dispose(); }
+  });
+
+  test("keyboard navigation keeps its target visible when selection republishes the rows in a short viewport", async () => {
+    const view = await mount();
+    try {
+      await view.emit(event(LEASE, 1, 1, complete(Array.from({ length: 10 }, (_, index) => (
+        entry(`f${index}`, `file-${index}.parquet`)
+      )))));
+      const viewport = view.dom.container.querySelector<HTMLElement>(".storage-browser-tree")!;
+      // Supply only the measured viewport height: HappyDOM does not lay out
+      // pixels. The test exercises the real controller/React scroll updates.
+      Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 54 });
+      await act(async () => { view.button("file-0.parquet").focus(); await settle(); });
+      for (let index = 0; index < 6; index += 1) await view.press("ArrowDown");
+      expect(document.activeElement === view.button("file-6.parquet")).toBe(true);
+      expect(view.row("file-6.parquet").getAttribute("aria-selected")).toBe("true");
+      expect(viewport.scrollTop).toBe(100);
+      await view.press("End");
+      expect(document.activeElement === view.button("file-9.parquet")).toBe(true);
+      expect(viewport.scrollTop).toBe(166);
+      await view.press("Home");
+      expect(document.activeElement === view.button("file-0.parquet")).toBe(true);
+      expect(viewport.scrollTop).toBe(0);
+      for (let index = 0; index < 6; index += 1) await view.press("ArrowDown");
+      await view.emit(event(LEASE, 1, 2, patch(1, {
+        upserts: [entry("before", "before.parquet")],
+        order: ["before", ...Array.from({ length: 10 }, (_, index) => `f${index}`)],
+      })));
+      // A later native change above the viewport still keeps its retained top
+      // row at the same offset: keyboard scrolling did not disable anchoring.
+      expect(viewport.scrollTop).toBe(122);
+      expect(document.activeElement === view.button("file-6.parquet")).toBe(true);
+    } finally { await view.dom.dispose(); }
+  });
+
+  test("keyboard scrolling uses mixed copy-row heights and reaches an initially virtualized last row", async () => {
+    const copyRoot: WorkspaceRootBinding = {
+      ...SFTP_ROOT, remote: { ...SFTP_ROOT.remote!, fileOpen: { kind: "copy", limitBytes: 512 * 1024 * 1024 } },
+    };
+    let opens = 0;
+    const view = await mount(() => { opens += 1; }, { root: copyRoot });
+    try {
+      await view.emit(event(LEASE, 1, 1, complete(Array.from({ length: 30 }, (_, index) => (
+        index % 2 === 0
+          ? directoryEntry(`r${index}`, `row-${index}`, index + 1)
+          : entry(`r${index}`, `row-${index}`, { size: 100, recognition: {
+            kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }],
+          } })
+      )))));
+      const viewport = view.dom.container.querySelector<HTMLElement>(".storage-browser-tree")!;
+      Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 54 });
+      expect(view.row("row-29")).toBeUndefined();
+      await act(async () => { view.button("row-0").focus(); await settle(); });
+      for (let index = 0; index < 6; index += 1) await view.press("ArrowDown");
+      expect(document.activeElement === view.button("row-6")).toBe(true);
+      expect(viewport.scrollTop).toBe(166);
+      await view.press("End");
+      expect(document.activeElement === view.button("row-29")).toBe(true);
+      expect(viewport.scrollTop).toBe(936);
+      await view.press("Home");
+      expect(document.activeElement === view.button("row-0")).toBe(true);
+      expect(viewport.scrollTop).toBe(0);
+      expect(opens).toBe(0);
     } finally { await view.dom.dispose(); }
   });
 
@@ -518,7 +582,7 @@ describe("times on the projection", () => {
         }),
       )));
       expect(view.dom.container.querySelector(".storage-browser-summary")!.textContent)
-        .toBe("1 shown · as the server reported · folder checked (time unknown)");
+        .toBe("1 shown · as the source reported · folder checked (time unknown)");
       // The modification time is left out rather than invented or thrown.
       expect(view.button("a.parquet").getAttribute("aria-description")).toBe("File · 1 B");
     } finally { await view.dom.dispose(); }

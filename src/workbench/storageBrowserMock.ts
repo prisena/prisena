@@ -14,7 +14,9 @@
  * Enabled only in the development realm, outside Tauri, with
  * `?storageBrowser=mock`; `&storageBrowserScenario=` selects `rebinding`,
  * `notActivated`, `paused` or `reset` for the Root. `openCopy` seeds trusted
- * SFTP/FTPS Mounts and opens one Root (`openCopyProtocol=sftp|ftps`).
+ * SFTP/FTPS Mounts and opens one Root (`openCopyProtocol=sftp|ftps`). Add
+ * `&layoutHints=1` to that scenario for illustrative Root/directory hints;
+ * these are recorded mock facts, never a renderer-side marker matcher.
  */
 import type {
   BrowserAckRequest,
@@ -28,6 +30,7 @@ import type {
   BrowserEvent,
   BrowserEventBody,
   BrowserFreshnessState,
+  BrowserLayoutHint,
   BrowserObserveRequest,
   BrowserReceiptOutcome,
   BrowserReleaseRequest,
@@ -52,6 +55,8 @@ export type StorageBrowserMockScenario = "default" | "rebinding" | "notActivated
 
 export interface StorageBrowserMockOptions {
   readonly scenario?: StorageBrowserMockScenario;
+  /** Presentation-only positive facts for the existing remote Root specimen. */
+  readonly layoutHints?: boolean;
   /** Runs a delivery later; the Browser Mock uses a timer, a test steps it by hand. */
   readonly schedule?: (run: () => void, delayMs: number) => void;
   readonly now?: () => number;
@@ -67,6 +72,7 @@ interface MockNode {
   readonly formatId?: string;
   readonly behavior: Behavior;
   readonly children: MockNode[];
+  readonly layoutHint?: BrowserLayoutHint;
 }
 
 interface MockLease {
@@ -162,12 +168,23 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
   const schedule = options.schedule ?? ((run, delayMs) => { globalThis.setTimeout(run, delayMs); });
   const now = options.now ?? Date.now;
   const tree = mockTree();
-  const copyTree = node("Copies", "directory", "plain", [
+  const singleHint: BrowserLayoutHint = { formats: [{ formatId: "delta", callability: "unsupported" }] };
+  const ambiguousHint: BrowserLayoutHint = { formats: [
+    { formatId: "delta", callability: "unsupported" }, { formatId: "iceberg", callability: "unsupported" },
+  ] };
+  const layouts: MockNode[] = options.layoutHints ? [
+    node("_delta_log", "directory"),
+    { ...node("layout-table", "directory", "plain", [node("_delta_log", "directory")]), layoutHint: singleHint },
+    { ...node("layout-ambiguous", "directory", "plain", [node("_delta_log", "directory"), node("metadata", "directory")]), layoutHint: ambiguousHint },
+    node("layout-without-hint", "directory", "plain", [file("notes.txt")]),
+  ] : [];
+  const copyTree: MockNode = { ...node("Copies", "directory", "plain", [
     ...tree.children.filter((item) => item.name !== "prisena-demo.parquet"),
     file("prisena-demo.parquet", 346_300),
     file("copy-fails.parquet", 346_300),
     file("too-large.parquet", BROWSER_MOCK_COPY_LIMIT_BYTES + 1),
-  ]);
+    ...layouts,
+  ]), ...(options.layoutHints ? { layoutHint: singleHint } : {}) };
   const nodes = new Map<number, MockNode>();
   const index = (current: MockNode) => {
     nodes.set(current.id, current);
@@ -284,8 +301,13 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
   const statusOf = (lease: MockLease): BrowserViewStatus => {
     const total = lease.node.children.length;
     const unordered = lease.node.behavior === "unordered";
+    const invalidating = lease.root.kind !== "active" && lease.root.kind !== "paused"
+      || lease.root.kind === "paused" && (lease.root.issue.code === "revoked" || lease.root.issue.code === "trustChanged")
+      || lease.freshness.kind === "paused" && (lease.freshness.issue.code === "revoked" || lease.freshness.issue.code === "trustChanged");
     return {
       root: lease.root,
+      ...((lease.ftps || lease.sftp) && lease.end > 0 && !invalidating && lease.node.layoutHint
+        ? { layoutHint: lease.node.layoutHint } : {}),
       coverage: coverageOf(lease),
       freshness: {
         state: lease.freshness,
@@ -638,6 +660,7 @@ export function storageBrowserPreviewPort(): StorageBrowserPort | null {
         scenario: scenario === "rebinding" || scenario === "notActivated" || scenario === "paused" || scenario === "reset" || scenario === "openCopy"
           ? scenario
           : "default",
+        layoutHints: parameters.get("layoutHints") === "1",
       })
     : null;
   return previewPort;

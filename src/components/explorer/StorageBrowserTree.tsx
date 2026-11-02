@@ -15,7 +15,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import type { Formatters } from "../../format";
 import { cx } from "../../shared/classNames";
 import { useObservedSize } from "../../shared/useObservedSize";
-import type { BrowserEntry, BrowserOpenSelection } from "../../generated/wire/types";
+import type { BrowserEntry, BrowserLayoutHint, BrowserOpenSelection } from "../../generated/wire/types";
 import type { StorageBrowserOpenOptions, WorkspaceRootBinding } from "../../types";
 import { targetKindOfFormat } from "../../formats/frontend/catalog";
 import { beginWorkspaceEntryDrag, type WorkspaceEntryDragPayload } from "../workbench/DocumentTabSplitDrag";
@@ -31,6 +31,8 @@ import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIc
 import { formatIcon } from "../primitives/targetKindIcon";
 import {
   flattenStorageBrowser,
+  committedLayoutHint,
+  layoutHintFacts,
   instantIso,
   noticeFact,
   rootKindLabel,
@@ -39,6 +41,7 @@ import {
   storageBrowserFileAction,
   storageBrowserCopyServer,
   storageBrowserProtocol,
+  storageBrowserShowsLayoutHints,
   STORAGE_BROWSER_ROW_HEIGHT,
   type StorageBrowserFact,
   type StorageBrowserProtocol,
@@ -130,11 +133,14 @@ export function StorageBrowserRootSection({
   const { t, formats } = useI18n();
   const protocol = storageBrowserProtocol(root);
   const rootDirectory = browser.snapshot.directories.get(STORAGE_BROWSER_ROOT);
+  const layoutHint = expanded && storageBrowserShowsLayoutHints(root) ? committedLayoutHint(rootDirectory) : undefined;
+  const layoutDescription = layoutHint ? describeLayoutHint(layoutHint, t, formats) : "";
   const notice = browser.snapshot.notice;
-  const summary = notice
+  const observationSummary = notice
     ? formatStorageBrowserFact(noticeFact(notice), t, formats)
     : rootSummaryFacts(rootDirectory, protocol, root.remote?.fileOpen)
       .map((fact) => formatStorageBrowserFact(fact, t, formats)).join(" · ");
+  const summary = [observationSummary, layoutDescription].filter(Boolean).join(" · ");
   const busy = rootDirectory?.phase === "observing"
     || (rootDirectory?.projection ? projectionStaleness(rootDirectory.projection) !== null : false);
 
@@ -153,13 +159,15 @@ export function StorageBrowserRootSection({
           type="button"
           className="workspace-explorer-root__toggle"
           aria-expanded={expanded}
-          title={root.displayPath}
+          title={layoutDescription ? `${root.displayPath}\n${layoutDescription}` : root.displayPath}
+          aria-description={layoutDescription || undefined}
           onClick={onToggle}
         >
           <WorkbenchIcon name={expanded ? "chevronDown" : "chevron"} />
           <WorkbenchIcon name="folder" />
-          <span>
+          <span className="storage-browser-root__label">
             <strong>{root.displayName}</strong>
+            {layoutHint && <LayoutHintMark hint={layoutHint} description={layoutDescription} />}
           </span>
         </button>
         <span className="workspace-explorer-root__kind">{t(rootKindLabel(root))}</span>
@@ -240,13 +248,14 @@ function StorageBrowserTree({
   const copyActive = snapshot.directories.get(STORAGE_BROWSER_ROOT)?.projection?.status?.root.kind === "active";
   const canOpen = onOpenSelection !== undefined;
   const canShowConnections = onShowConnections !== undefined;
+  const layoutHints = storageBrowserShowsLayoutHints(root);
   const rows = useMemo(
-    () => flattenStorageBrowser(snapshot, 1, { protocol, canShowConnections }).map((row) => {
+    () => flattenStorageBrowser(snapshot, 1, { protocol, canShowConnections, layoutHints }).map((row) => {
       if (row.kind !== "entry" || !canOpen) return row;
       const action = storageBrowserFileAction(root, row.entry);
       return action?.kind === "copy" && copyActive ? { ...row, height: action.description && action.disabledReason ? 62 : 44 } : row;
     }),
-    [canOpen, canShowConnections, copyActive, protocol, root, snapshot],
+    [canOpen, canShowConnections, copyActive, layoutHints, protocol, root, snapshot],
   );
   const geometry = useMemo(() => rowGeometry(rows), [rows]);
   const rowIndex = useMemo(() => new Map(rows.map((row, index) => [row.key, index])), [rows]);
@@ -357,6 +366,10 @@ function StorageBrowserTree({
     else if (bottom > viewport.scrollTop + viewport.clientHeight) {
       viewport.scrollTop = Math.max(0, bottom - viewport.clientHeight);
     }
+    // Selection republishes the controller snapshot in this same gesture.
+    // Anchor at the keyboard's new position before those rows arrive, so the
+    // retained-row anchoring effect does not restore the previous viewport.
+    scrollAnchorRef.current = scrollAnchorAt(rows, geometry.offsets, viewport.scrollTop);
     setScrollTop(viewport.scrollTop);
   };
 
@@ -666,7 +679,8 @@ function StorageBrowserEntryRow({
   const copy = action?.kind === "copy";
   const openable = action !== null && !action.disabled && !openDisabled;
   const copyDescription = actionDescription(action, t, formats);
-  const description = [entryDescription(entry, t, formats, !copy || !action.disabled), copyDescription].filter(Boolean).join(" · ");
+  const layoutDescription = row.layoutHint ? describeLayoutHint(row.layoutHint, t, formats) : "";
+  const description = [entryDescription(entry, t, formats, !copy || !action.disabled), copyDescription, layoutDescription].filter(Boolean).join(" · ");
   const descriptionId = useId();
   return (
     <div
@@ -708,6 +722,10 @@ function StorageBrowserEntryRow({
         <WorkbenchIcon name={entryIcon(entry)} />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name">{entry.name.display}</span>
+          {row.layoutHint && <LayoutHintMark hint={row.layoutHint} description={layoutDescription} />}
+          {row.layoutHint && <span className="storage-browser-layout-caption" title={layoutDescription} aria-hidden="true">
+            {layoutDescription}
+          </span>}
         </span>
         <EntryRecognition entry={entry} t={t} />
       </button>
@@ -731,6 +749,19 @@ function StorageBrowserEntryRow({
       </>}
     </div>
   );
+}
+
+function describeLayoutHint(hint: BrowserLayoutHint, t: Translate, formats: Formatters): string {
+  return layoutHintFacts(hint).map((fact) => formatStorageBrowserFact(fact, t, formats)).join(" · ");
+}
+
+/** A secondary mark, never an interactive format/open control. */
+function LayoutHintMark({ hint, description }: { hint: BrowserLayoutHint; description: string }) {
+  const ambiguous = hint.formats.length > 1;
+  return <span className="storage-browser-layout-mark" data-layout-hint-mark={ambiguous ? "ambiguous" : "single"}
+    title={description} aria-hidden="true">
+    <WorkbenchIcon name={ambiguous ? "dataFile" : formatIcon(hint.formats[0].formatId)} />
+  </span>;
 }
 
 function actionDescription(action: StorageBrowserFileAction | null, t: Translate, formats: Formatters): string {

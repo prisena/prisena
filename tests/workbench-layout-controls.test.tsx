@@ -167,8 +167,8 @@ describe("Workbench layout controls", () => {
     expect(source).toContain('type: "region.toggle"');
     expect(source).toContain('type: "panel.align"');
     expect(source).toContain('type: "reset"');
-    expect(source).not.toContain('type: "panel.move"');
-    expect(source).not.toContain("onOpenChange");
+    expect(source).toContain('type: "panel.move"');
+    expect(source).toContain('type: "view.move"');
     expect(source.match(/export function/g) ?? []).toHaveLength(1);
   });
 });
