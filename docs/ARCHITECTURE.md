@@ -1322,7 +1322,9 @@ is accepted (owner D1, 2026-10-29) and is amended by
 CR-1 v2 contract and synchronized migration. The observation core, five Drivers
 and sim use that contract; S3's network-byte obligations are a qualified v1
 exception described below. [ADR-0239](decisions/0239-complete-storage-browser-native-integration-seams.md)
-adds coordinator-approved CR-2 integration seams. WP7's Local/S3 application
+adds coordinator-approved CR-2 integration seams. [ADR-0246](decisions/0246-retain-prepared-work-through-storage-browser-rejection.md)
+adds CR-4's native rejection ownership hook; wire and resource limits are unchanged.
+WP7's Local/S3 application
 path is opt-in pending full UI/Open parity and native acceptance; the old
 RootSource remains the default through the native switch.
 
@@ -1363,6 +1365,22 @@ Backpressure is an idle Duration starting when a Batch returns, checked on the
 next next(). The core runner independently times the handoff, signals
 StopHandle(Capacity) and finishes Partial(Backpressure) if polling stops. An
 unsent or core-refused result requires restart and cannot transfer continuation.
+
+Ready preparation does not prove that its grant's actor has exited. Both
+`Prepared<G>` and `PreparedOperation<G>` carry a mandatory static rejection
+function, `fn(G, Box<dyn RetainedOwnership>) -> Option<Box<dyn RetainedOwnership>>`.
+Arithmetic refusal, effective Slice refusal and begin refusal invoke it once,
+consuming the original grant and reservations. The idle helper returns `None`
+only after synchronous destruction actually releases them. An actor-backed
+producer requests stop and returns its real unfinished owner and original
+payment in `PreparationFailure.retained`; the core charges preparation cost
+once and places that owner in the existing endpoint quarantine until actual
+retirement. Aggregate payment without this transfer does not make unfinished
+work visible to the Scheduler. Raw Drop only provides the adapter's stop and
+original-account retention fallback for a live actor; it is not an implicit
+quarantine publication. The core continues driving stopped work to explicit
+reject or finish and never discards an unfinished future. CR-4 supplies this
+native seam; HD-5 supplies the HDFS actor implementation separately.
 
 Driver finish returns unsettled facts and original live owners. After its
 operation-specific projection and actual continuation decisions, the core
@@ -2671,6 +2689,18 @@ allocator overhead and last runtime-waker residence remain the ADR-0245 D-H2
 residual, not an RSS, secret-erasure or native-allocation bound. The process
 Check task and fixed tables remain process-paid; per-Slice actor payments retire
 at confirmed join and actual owned-handle destruction.
+
+HD-5 selects CR-4's `HdfsGrant::reject` policy for every Ready grant. Explicit
+rejection, arithmetic refusal and begin refusal close the native NN locally
+and return its actual Closing owner plus original reservations to the Core.
+The one handoff Box is prepaid before acquisition with the original account's
+control payment, never a projection payment. It remains visible in Scheduler
+quarantine until actual join; its own control storage cannot keep its report
+nonzero. Synchronous close returns no retained work. Successful begin releases
+the unused rejection quote after its own admission/payment succeeds. This also
+covers stop/expiry discovered immediately after acquisition. Raw Drop remains
+only the native stop/table fallback and publishes no Scheduler settlement;
+ordinary Core paths must explicitly reject or drive begin/finish.
 
 HDFS remains `ExplicitAndManualOnly`; HD-5 refuses automatic browsing. HD-7 owns
 the provisional `driver/hdfs/policy.rs` automatic interval correction and native

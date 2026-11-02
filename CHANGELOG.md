@@ -6,6 +6,23 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Keep rejected HDFS Ready actors visible through CR-4's native rejection
+  policy. Explicit rejection, deadline arithmetic refusal and begin refusal
+  close locally and transfer the real actor plus its original reservations to
+  quarantine until join. A single handoff Box is prepaid before acquisition
+  from the original control account; it never counts itself as a projection.
+  Successful begin releases the unused quote, and synchronously closed grants
+  return no fictitious retained work. Source/credential limits and application
+  activation are unchanged.
+
+- Make Storage Browser Ready rejection preserve actual unfinished ownership
+  (CR-4, ADR-0246). Prepared envelopes explicitly select a static rejection
+  hook: synchronous idle release returns no owner, while an actor returns its
+  real owner and original payment for endpoint quarantine. Preparation cost
+  is charged once. Raw Drop remains a stop/retention fallback, so the core
+  must drive stopped work to explicit reject or finish. This native contract
+  correction adds no wire, limit, authority or HDFS application capability.
+
 - Keep an unsettled SFTP connection permit reported exactly once while its
   session and queued key-decryption work exit. A shared owner now has one fixed
   report instead of moving between watches, which could briefly omit or double

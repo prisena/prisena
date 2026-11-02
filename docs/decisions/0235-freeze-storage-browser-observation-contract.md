@@ -1,5 +1,7 @@
 # ADR-0235: Freeze the Storage Browser observation contract
 
+> **Partial lifecycle amendment, 2026-11-02:** [ADR-0246](0246-retain-prepared-work-through-storage-browser-rejection.md) (CR-4) replaces decision 2's assumption that every Ready preparation releases synchronously. Explicit rejection transfers actual unfinished actor ownership and its original payment to Scheduler quarantine; raw Drop alone is not that handoff. The original body below is unchanged.
+
 - **Date:** 2026-10-29
 - **Status:** Accepted. On 2026-10-29 the owner accepted the storage browser
   execution plan and chose the recommended default for its decision gates

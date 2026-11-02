@@ -626,29 +626,46 @@ impl std::fmt::Debug for PreparationFailure {
     }
 }
 
+/// Native-only rejection policy selected by the Driver before returning Ready.
+/// It consumes the original grant and reservations exactly once, requests only
+/// local stop/close, and returns any still-live work with its original payment.
+/// It must not block, abort, acquire new authority or start source/cleanup IO.
+/// Returned owners and their handoff storage are prepaid before Ready. None
+/// means actual synchronous release; Some remains observable until real exit.
+/// The static function pointer captures nothing and allocates no callback.
+pub(crate) type RejectPrepared<G> =
+    fn(G, Box<dyn RetainedOwnership>) -> Option<Box<dyn RetainedOwnership>>;
+
+/// Select only when dropping this grant and its reservations synchronously
+/// releases everything they own. An actor-backed grant needs its own policy.
+pub(crate) fn release_idle_prepared<G>(
+    grant: G,
+    reservations: Box<dyn RetainedOwnership>,
+) -> Option<Box<dyn RetainedOwnership>> {
+    drop(grant);
+    drop(reservations);
+    None
+}
+
 impl PreparationFailure {
-    /// Refusal after a Ready preparation but before any source work. A Ready
-    /// grant and its pre-Slice reservations hold no unfinished work, so
-    /// dropping them here IS the actual, synchronous release: an HDFS NN
-    /// channel permit returns before this failure does. Only the incurred cost
-    /// survives. Quarantine is for work that has not exited, never for idle
-    /// owners whose live resources could not reach zero while held.
-    fn releasing_idle<G>(
+    /// Both arithmetic rejection and rejection before begin use the Driver's
+    /// original policy. Correlation and cumulative cost remain unchanged.
+    fn rejecting<G>(
         operation: OperationId,
         binding: Option<BindingRevision>,
         failure: BrowserFailure,
         cost: WorkCost,
         grant: G,
         reservations: Box<dyn RetainedOwnership>,
+        reject_grant: RejectPrepared<G>,
     ) -> Box<Self> {
-        drop(grant);
-        drop(reservations);
+        let retained = reject_grant(grant, reservations);
         Box::new(Self {
             operation,
             binding,
             failure,
             cost,
-            retained: None,
+            retained,
             directory_observation: None,
         })
     }
@@ -660,6 +677,13 @@ impl PreparationFailure {
 /// and signing material under the selected fresh/root policy; HDFS G owns
 /// this Slice's original-Binding NN credential; SFTP/FTP G owns vault-static
 /// material. A grant supplies no body-read authority.
+///
+/// Ready may retain an idle protocol actor. Explicit rejection transfers its
+/// remaining work through reject_grant; normal transfer does not call it.
+/// Raw Rust Drop is not rejection and makes no Scheduler-visible settlement:
+/// source-specific Drop may only stop and retain its original native owner.
+/// The Core must keep driving preparation to rejection or begin/finish.
+#[must_use = "reject a ready preparation explicitly or transfer it to begin"]
 pub(crate) struct Prepared<G> {
     pub request: PreparationRequest,
     /// Set after pre-Slice reservations, BEFORE credential acquisition.
@@ -668,20 +692,24 @@ pub(crate) struct Prepared<G> {
     pub grant: G,
     /// Includes HDFS NN channel/permit and original aggregate-account owners.
     /// Transfer into begin and settlement; never release on a timer or hide
-    /// pending work behind Drop. A pending task retains its payment until join,
-    /// so a Driver returns Ready only after its preparation work has exited:
-    /// what remains here is idle, and dropping it is a real release.
+    /// pending work behind Drop. A pending task retains its payment until join;
+    /// rejection returns its real owner through the selected policy below.
     pub reservations: Box<dyn RetainedOwnership>,
     pub preparation_cost: WorkCost,
+    pub reject_grant: RejectPrepared<G>,
 }
 
 /// The single ownership transfer to begin. Generation is frozen in slice;
 /// no method on the running operation may acquire/substitute another one.
+/// Like Prepared, raw Drop does not invoke the rejection policy or publish a
+/// settlement. The admitted operation takes over the original lifecycle.
+#[must_use = "reject explicitly or transfer the original owners into an operation"]
 pub(crate) struct PreparedOperation<G> {
     pub slice: OperationSlice,
     pub grant: G,
     pub reservations: Box<dyn RetainedOwnership>,
     pub preparation_cost: WorkCost,
+    pub reject_grant: RejectPrepared<G>,
 }
 
 impl<G: Send + 'static> Prepared<G> {
@@ -699,13 +727,14 @@ impl<G: Send + 'static> Prepared<G> {
                     .map(|cleanup| (deadline, cleanup))
             });
         let Some((deadline, cleanup_deadline)) = deadlines else {
-            return Err(PreparationFailure::releasing_idle(
+            return Err(PreparationFailure::rejecting(
                 self.request.id,
                 self.request.binding,
                 failure(BrowserErrorCode::Limit),
                 self.preparation_cost,
                 self.grant,
                 self.reservations,
+                self.reject_grant,
             ));
         };
         let request = self.request;
@@ -735,21 +764,34 @@ impl<G: Send + 'static> Prepared<G> {
             grant: self.grant,
             reservations: self.reservations,
             preparation_cost: self.preparation_cost,
+            reject_grant: self.reject_grant,
         })
     }
 }
 
 impl<G: Send + 'static> PreparedOperation<G> {
-    /// A begin admission failure keeps the already incurred cost and releases
-    /// the idle grant/reservations at once (see `releasing_idle`).
+    /// A begin admission failure preserves incurred cost and uses the same
+    /// policy as an arithmetic rejection, including any unfinished owners.
     pub fn reject(self, failure: BrowserFailure) -> Box<PreparationFailure> {
-        PreparationFailure::releasing_idle(
+        PreparationFailure::rejecting(
             self.slice.id,
             self.slice.binding,
             failure,
             self.preparation_cost,
             self.grant,
             self.reservations,
+            self.reject_grant,
+        )
+    }
+
+    /// Successful begin transfers the frozen slice and original owners without
+    /// invoking rejection. Their existing operation/finish lifecycle takes over.
+    pub fn into_parts(self) -> (OperationSlice, G, Box<dyn RetainedOwnership>, WorkCost) {
+        (
+            self.slice,
+            self.grant,
+            self.reservations,
+            self.preparation_cost,
         )
     }
 }
@@ -2463,6 +2505,7 @@ mod tests {
                 }));
             }
             Ok(Prepared {
+                reject_grant: crate::workspace_browser::contract::release_idle_prepared,
                 request,
                 started_at: Tick(100),
                 generation: None,
@@ -2750,6 +2793,7 @@ mod tests {
             let drops = Arc::new(AtomicUsize::new(0));
             let grant_drops = Arc::new(AtomicUsize::new(0));
             let prepared = Prepared {
+                reject_grant: crate::workspace_browser::contract::release_idle_prepared,
                 request: fixture_preparation_request(1),
                 started_at: if overflow { Tick(u64::MAX) } else { Tick(100) },
                 generation: None,
@@ -2785,7 +2829,7 @@ mod tests {
         }
     }
 
-    fn fixture_preparation_request(id: u64) -> PreparationRequest {
+    pub(super) fn fixture_preparation_request(id: u64) -> PreparationRequest {
         PreparationRequest {
             id: OperationId(id),
             owner: fixture_directory().owner,
@@ -2830,6 +2874,7 @@ mod tests {
         struct Grant(u64); // intentionally neither Clone nor Debug/serde
         let drops = Arc::new(AtomicUsize::new(0));
         let prepared = Prepared {
+            reject_grant: crate::workspace_browser::contract::release_idle_prepared,
             request: fixture_preparation_request(1),
             started_at: Tick(100),
             generation: Some(Generation {
@@ -3788,3 +3833,6 @@ mod tests {
         assert!(!probe.proves_name_absence(&current));
     }
 }
+
+#[cfg(test)]
+mod ready_rejection_tests;

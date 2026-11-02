@@ -81,6 +81,10 @@ impl StopHandle for HdfsStop {
 /// real KDC/NN stream byte (including errors/late work) in this original ledger.
 /// The monitor outlives work and all paid aliases; Drop never refunds spending.
 pub(crate) trait DiscoveryAccount: RetainedOwnership + 'static {
+    /// Original-account control storage, deliberately not an activity report.
+    /// It must not keep an observer live merely because that observer holds it.
+    type ControlPayment: Send + Sync + 'static;
+    fn reserve_control(&self, bytes: usize) -> Result<Self::ControlPayment, BrowserFailure>;
     fn cost(&self) -> WorkCost;
     fn record(&self, delta: WorkCost);
     fn reserve_projection(
@@ -304,6 +308,57 @@ pub(crate) struct HdfsGrant<R: Runtime> {
     recovery_epoch: Option<u64>,
     deadline: Tick,
     stop: HdfsStop,
+    rejection_payment: <R::Account as DiscoveryAccount>::ControlPayment,
+}
+
+/// One prepaid Box on a rejected Ready, with its Closing owner stored inline.
+/// No projection payment or observer-owned byte counter can keep this alive.
+struct RejectedGrant<R: Runtime> {
+    closing: <R::Nn as NameNode>::Closing,
+    reservations: Box<dyn RetainedOwnership>,
+    _payment: <R::Account as DiscoveryAccount>::ControlPayment,
+}
+impl<R: Runtime> RetainedOwnership for RejectedGrant<R> {
+    fn live_resources(&self) -> LiveResources {
+        let live = self.closing.live_resources();
+        if live == LiveResources::default() {
+            // Real work has joined. The remaining idle controls/reservations
+            // retire when the Core consumes this zero report and drops us.
+            live
+        } else {
+            add_resources(live, self.reservations.live_resources())
+        }
+    }
+}
+fn reject_prepared_nn<R: Runtime + 'static>(
+    nn: R::Nn,
+    reservations: Box<dyn RetainedOwnership>,
+    payment: <R::Account as DiscoveryAccount>::ControlPayment,
+) -> Option<Box<dyn RetainedOwnership>> {
+    let closing = nn.close();
+    match closing {
+        Some(closing) if closing.live_resources() != LiveResources::default() => {
+            Some(Box::new(RejectedGrant::<R> {
+                closing,
+                reservations,
+                _payment: payment,
+            }))
+        }
+        closing => {
+            drop(closing);
+            drop(reservations);
+            drop(payment);
+            None
+        }
+    }
+}
+impl<R: Runtime + 'static> HdfsGrant<R> {
+    fn reject(
+        self,
+        reservations: Box<dyn RetainedOwnership>,
+    ) -> Option<Box<dyn RetainedOwnership>> {
+        reject_prepared_nn::<R>(self.nn, reservations, self.rejection_payment)
+    }
 }
 
 impl<R: Runtime> HdfsDriver<R> {
@@ -511,20 +566,20 @@ fn preparation_failure(
     })
 }
 
+fn add_resources(mut sum: LiveResources, live: LiveResources) -> LiveResources {
+    sum.bytes = sum.bytes.saturating_add(live.bytes);
+    sum.file_descriptors = sum.file_descriptors.saturating_add(live.file_descriptors);
+    sum.sockets = sum.sockets.saturating_add(live.sockets);
+    sum.tasks = sum.tasks.saturating_add(live.tasks);
+    sum.permits = sum.permits.saturating_add(live.permits);
+    sum
+}
 struct Owners(Vec<Box<dyn RetainedOwnership>>);
 impl RetainedOwnership for Owners {
     fn live_resources(&self) -> LiveResources {
-        self.0
-            .iter()
-            .fold(LiveResources::default(), |mut sum, owner| {
-                let live = owner.live_resources();
-                sum.bytes = sum.bytes.saturating_add(live.bytes);
-                sum.file_descriptors = sum.file_descriptors.saturating_add(live.file_descriptors);
-                sum.sockets = sum.sockets.saturating_add(live.sockets);
-                sum.tasks = sum.tasks.saturating_add(live.tasks);
-                sum.permits = sum.permits.saturating_add(live.permits);
-                sum
-            })
+        self.0.iter().fold(LiveResources::default(), |sum, owner| {
+            add_resources(sum, owner.live_resources())
+        })
     }
 }
 
@@ -675,6 +730,12 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
                 return Err(preparation_failure(&request, error, account.cost(), None));
             }
         };
+        // Reserve the complete rejection handoff before acquisition/Ready.
+        // Rejection can happen after expiry, when no new allocation payment
+        // may be acquired. The native Runtime separately quotes Grant storage.
+        let rejection_payment = account
+            .reserve_control(std::mem::size_of::<RejectedGrant<R>>())
+            .map_err(|error| preparation_failure(&request, error, account.cost(), None))?;
         account.record(WorkCost {
             authentications: 1,
             ..WorkCost::default()
@@ -737,15 +798,8 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
             None
         };
         if let Some(error) = refusal {
-            let retained = if let Some(owner) = acquired.nn.close() {
-                Some(
-                    Box::new(Owners(vec![Box::new(owner), reservation.ownership]))
-                        as Box<dyn RetainedOwnership>,
-                )
-            } else {
-                drop(reservation.ownership);
-                None
-            };
+            let retained =
+                reject_prepared_nn::<R>(acquired.nn, reservation.ownership, rejection_payment);
             return Err(preparation_failure(
                 &request,
                 error,
@@ -755,6 +809,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
         }
         let generation = acquired.generation;
         Ok(Prepared {
+            reject_grant: HdfsGrant::<R>::reject,
             grant: HdfsGrant {
                 nn: acquired.nn,
                 directory_state,
@@ -764,6 +819,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
                 recovery_epoch,
                 deadline,
                 stop,
+                rejection_payment,
             },
             request,
             started_at,
