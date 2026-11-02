@@ -46,6 +46,7 @@ struct AccountState {
     live: LiveResources,
     peak_bytes: u64,
     refuse_projection: bool,
+    refuse_control: bool,
 }
 #[derive(Default, Clone)]
 struct Account(Arc<Mutex<AccountState>>);
@@ -83,6 +84,13 @@ impl Drop for Payment {
     }
 }
 impl DiscoveryAccount for Account {
+    type ControlPayment = Payment;
+    fn reserve_control(&self, bytes: usize) -> Result<Self::ControlPayment, BrowserFailure> {
+        if self.0.lock().unwrap().refuse_control {
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
+        }
+        Ok(self.pay(bytes))
+    }
     fn cost(&self) -> WorkCost {
         self.0.lock().unwrap().cost
     }
@@ -169,6 +177,7 @@ struct Fixture {
     logins: Mutex<VecDeque<Login>>,
     calls: Mutex<Vec<(Rpc, Tick)>>,
     acquisitions: AtomicU64,
+    refuse_control: AtomicBool,
     retired: AtomicU64,
     retire_wait_ms: AtomicU64,
     retire_waits: Mutex<Vec<CleanupAllowance>>,
@@ -217,7 +226,11 @@ impl Runtime for MockRuntime {
                     pool.channels += 1;
                     pool.background += usize::from(background);
                     let account = Arc::new(Account::default());
-                    account.0.lock().unwrap().live.permits = 1;
+                    {
+                        let mut state = account.0.lock().unwrap();
+                        state.live.permits = 1;
+                        state.refuse_control = self.fixture.refuse_control.load(Ordering::SeqCst);
+                    }
                     self.fixture
                         .accounts
                         .lock()
@@ -1784,4 +1797,56 @@ impl BrowserClock for MockRuntime {
     fn now(&self) -> Tick {
         self.clock.tick()
     }
+}
+
+#[tokio::test]
+async fn hdfs_ready_rejection_control_refusal_precedes_any_acquisition() {
+    let h = harness(vec![]);
+    h.runtime
+        .fixture
+        .refuse_control
+        .store(true, Ordering::SeqCst);
+    let req = request(1);
+    let error = h
+        .driver
+        .prepare(req.clone(), h.driver.new_stop_handle(req.id))
+        .await
+        .err()
+        .expect("the original control quote is refused");
+    assert_eq!(
+        error.failure.limiting_axis,
+        Some(BrowserLimitReason::ResourceCapacity)
+    );
+    assert!(error.retained.is_none());
+    assert_eq!(error.cost.authentications, 0);
+    assert_eq!(h.runtime.fixture.acquisitions.load(Ordering::SeqCst), 0);
+    assert!(h.runtime.fixture.calls.lock().unwrap().is_empty());
+    assert_eq!(h.runtime.pool.state.lock().unwrap().channels, 0);
+    for account in h.runtime.fixture.accounts.lock().unwrap().iter() {
+        assert_eq!(account.live_resources(), LiveResources::default());
+    }
+}
+
+#[tokio::test]
+async fn hdfs_ready_rejection_releases_idle_owners_without_quarantine() {
+    let h = harness(vec![]);
+    let req = request(1);
+    let ready = h
+        .driver
+        .prepare(req.clone(), h.driver.new_stop_handle(req.id))
+        .await
+        .unwrap();
+    let account = h.runtime.fixture.accounts.lock().unwrap()[0].clone();
+    assert!(account.live_resources().bytes > 0);
+    let error = ready
+        .into_operation()
+        .unwrap()
+        .reject(failure(BrowserErrorCode::Revoked));
+    assert!(
+        error.retained.is_none(),
+        "a synchronous close cannot fabricate unfinished work"
+    );
+    assert_eq!(h.runtime.pool.state.lock().unwrap().channels, 0);
+    assert_eq!(h.runtime.fixture.retired.load(Ordering::SeqCst), 1);
+    assert_eq!(account.live_resources(), LiveResources::default());
 }

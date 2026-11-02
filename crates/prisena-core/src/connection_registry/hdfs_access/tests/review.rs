@@ -74,14 +74,19 @@ async fn refuses_parallel_unproven_binding_acquisitions_before_one_authenticatio
     for peer in &peers {
         peer.io.gate.release();
     }
-    assert_eq!(refused.len(), 11);
-    assert!(refused.iter().all(|result| matches!(
-        result,
-        Err(HdfsAccessFailure::KdcBudget(HdfsKdcRefusal::RateLimited))
-    )));
+    assert!(
+        refused.is_empty(),
+        "unproven concurrent acquisitions queue before vault/KDC"
+    );
     for run in pending {
         assert!(run.await.is_err());
     }
+    assert_eq!(
+        total.load(Ordering::SeqCst),
+        1,
+        "AuthPaused wakes waiters without another KDC request"
+    );
+    assert_eq!(fixture.vault.reads.load(Ordering::SeqCst), 1);
     drop(runs);
     for operation in &mut operations {
         operation.drain().await;

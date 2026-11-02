@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Keep rejected HDFS Ready actors visible through CR-4's native rejection
+  policy. Explicit rejection, deadline arithmetic refusal and begin refusal
+  close locally and transfer the real actor plus its original reservations to
+  quarantine until join. A single handoff Box is prepaid before acquisition
+  from the original control account; it never counts itself as a projection.
+  Successful begin releases the unused quote, and synchronously closed grants
+  return no fictitious retained work. Source/credential limits and application
+  activation are unchanged.
+
 - Make Storage Browser Ready rejection preserve actual unfinished ownership
   (CR-4, ADR-0246). Prepared envelopes explicitly select a static rejection
   hook: synchronous idle release returns no owner, while an actor returns its
@@ -20,6 +29,41 @@ interfaces are still experimental.
   count the permit during concurrent sampling. Only the last work's actual
   exit releases it; dropping its report does not release live work. Deterministic
   tests cover both interleavings without changing protocol limits or pins.
+
+- Close HD-5 acquisition-order and retirement gaps: Check and browse take the
+  Binding preparation hold before reserving an NN channel; canceled Checks
+  release that hold before waiting for the actual vault owner. Accepted work
+  waits for full preparation slots and wakes when a hold becomes an acquisition.
+  Directory scheduling state stays paid by its Root through the last alias,
+  independently of the Slice that first visits it. Discovery preflight reserves
+  room for two complete existing KDC request/reply envelopes before any vault
+  or network work. Resource ceilings and application activation are unchanged.
+  Seven regressions and the affected HDFS unit suite pass. Both HD-8 mixed-name
+  directory tests now pass against the owned Hadoop/KDC fixture; they establish
+  protocol/component evidence, not native vault/UI or application acceptance.
+
+- Repair HD-5 retirement and concurrent acquisition: external projections and
+  actual unfinished work determine owner liveness; pre-vault synchronization
+  and read-only settlement wakes serialize unproven Bindings without another
+  KDC request. NN reservations are single-use, Reader-aware and released at
+  actual local close independently of reap; Check queues at Priority before
+  credentials. Tests now exercise the production command loop and real
+  Driver/Scheduler retirement, with deterministic shared-ledger isolation.
+  Deadline/configuration/limit failures preserve their categories. Numeric-only
+  DNS cause remains native for HD-6; no frozen WebView or application entry
+  changes. Both HD-8 protocol/Driver fixture checks are opt-in and were unrun
+  at this first review checkpoint; the later result is recorded above.
+
+- Add the unconnected HDFS browse Runtime (HD-5, ADR-0245 D-H3/D-H4/D-H5):
+  one paid NN-only actor per Slice, shared private Check/discovery acquisition,
+  query-only Host KDC snapshots and AuthPaused refusal before vault IO. The
+  aggregate reserves channels before Slice time, with foreground/priority
+  precedence and at most one background channel, never the last. Close/join
+  or retained quarantine preserves original owners, payments and typed leaf
+  failures. Adds in-process B-HD9/cancellation/retirement/baseline tests and
+  an ignored HD-8 mixed-directory B-HD7 protocol check. Application entry,
+  native acceptance, DNS and HD-7 automatic calibration remain separate;
+  dependencies, WebView contracts and resource ceilings are unchanged.
 
 - Notify the original Storage Browser Window after scheduler payment release,
   and its installed pump after Local budget payment release or Root retirement

@@ -262,7 +262,7 @@ fn sender_alias_payment<P: PersistentDriverLease>() -> Result<SenderAliasPayment
 type CheckFuture = Pin<Box<dyn Future<Output = Produced> + Send + 'static>>;
 /// Poll the original future in place. A panic is terminal for that future;
 /// discard its opaque payload and drop it before the owner begins drain.
-pub(super) async fn caught<F: Future>(future: F) -> Result<F::Output, HdfsAccessFailure> {
+pub(crate) async fn caught<F: Future>(future: F) -> Result<F::Output, HdfsAccessFailure> {
     tokio::pin!(future);
     poll_fn(
         |context| match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(context))) {

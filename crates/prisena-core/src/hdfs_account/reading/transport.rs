@@ -253,6 +253,7 @@ impl ReadingOperationAccount {
             _payment: Permit {
                 operation: self.original.clone(),
                 claim,
+                nn_unreserved: 0,
             },
         })
     }
@@ -357,6 +358,7 @@ mod normal_tests {
 
     #[test]
     fn normal_host_nn_and_reader_claims_share_one_original_matching_domain() {
+        let _nn_serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
         let reading = reading();
         let original = reading.preparation_account().clone();
         let kdc = original.reserve_kdc_exchange(512).unwrap();
@@ -393,6 +395,7 @@ mod normal_tests {
 
     #[test]
     fn normal_later_host_nn_admission_preserves_burned_reader_assignments() {
+        let _nn_serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
         let reading = reading();
         let original = reading.preparation_account().clone();
         let allocation = reading.assign_reader_transport(plan()).unwrap();

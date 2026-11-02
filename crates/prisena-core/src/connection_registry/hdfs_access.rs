@@ -1,21 +1,24 @@
 //! Native HDFS Host access foundation. No renderer command or file authority.
-//! The only network operation here is an explicit Connection Check. Directory
-//! Root/cursor integration and bounded DNS resolution remain separate gates.
+//! Check and discovery share one private vault/NN-only acquisition path. HD-5
+//! supplies the browsing actor; application entry and bounded DNS stay separate.
 mod budget;
 mod classification;
 #[cfg(test)]
 mod codegen_tests;
+mod discovery;
 mod dispatch;
 mod kdc;
 mod namenode;
 mod pins;
 pub mod supervisor;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod vault;
 use crate::hdfs_account as ledger;
-pub use budget::{HdfsAcquisitionKind, HdfsKdcBudgetSnapshot, HdfsKdcRefusal};
+pub(crate) use budget::HdfsAcquisitionAdmission;
+pub use budget::{HdfsAcquisitionKind, HdfsKdcBudgetSnapshot, HdfsKdcBudgetWatch, HdfsKdcRefusal};
 pub use classification::{HdfsFailureClass, HdfsKdcFailure};
+pub(crate) use kdc::MIN_DISCOVERY_STREAM;
 use vault::RetirementWatch;
 pub use vault::{HdfsVaultReadHold, HdfsVaultReadResult};
 
@@ -26,6 +29,7 @@ use krb5::checked::CheckedTime;
 use prisena_hdfs_auth::{AcquisitionIo, AcquisitionLimits, AuthFailure};
 use prisena_hdfs_nn::{Control, Failure as NnFailure};
 use std::net::SocketAddr;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::time::Instant;
 
@@ -33,6 +37,9 @@ use std::time::Instant;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HdfsAccessFailure {
     Authority,
+    UnsupportedPath,
+    Protocol,
+    DiscoveryLimit(HdfsDiscoveryLimit),
     Credential(ConnectionAvailability),
     DnsNotImplemented,
     Canceled,
@@ -47,10 +54,21 @@ pub enum HdfsAccessFailure {
     Authentication(AuthFailure),
     NameNode(NnFailure),
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HdfsDiscoveryLimit {
+    Requests,
+    Bytes,
+}
 impl fmt::Display for HdfsAccessFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Authority => "HDFS Connection authority changed",
+            Self::UnsupportedPath => "HDFS discovery path or configuration unsupported",
+            Self::Protocol => "HDFS discovery command state",
+            Self::DiscoveryLimit(HdfsDiscoveryLimit::Requests) => {
+                "HDFS discovery request allowance"
+            }
+            Self::DiscoveryLimit(HdfsDiscoveryLimit::Bytes) => "HDFS discovery byte allowance",
             Self::Credential(_) => "HDFS saved credential unavailable",
             Self::DnsNotImplemented => "HDFS bounded Host DNS resolution is not implemented",
             Self::Canceled => "HDFS Host operation canceled",
@@ -63,7 +81,7 @@ impl fmt::Display for HdfsAccessFailure {
             Self::Kdc(_) => "HDFS KDC acquisition refused",
             Self::TaskFailed => "HDFS Host operation task failed",
             Self::Authentication(_) => "HDFS Host authentication failed",
-            Self::NameNode(_) => "HDFS NameNode authentication Check failed",
+            Self::NameNode(_) => "HDFS NameNode operation failed",
         })
     }
 }
@@ -81,9 +99,9 @@ pub struct HdfsOperationIdentity {
 
 /// Private strong aliases only; release Arc backing before the value carrying
 /// its original control payment. No Weak/raw Arc escapes.
-struct ControlArc<T>(Option<Arc<T>>);
+pub(crate) struct ControlArc<T>(Option<Arc<T>>);
 impl<T> ControlArc<T> {
-    fn new(value: T) -> Self {
+    pub(crate) fn new(value: T) -> Self {
         Self(Some(Arc::new(value)))
     }
 }
@@ -122,6 +140,7 @@ struct AuthorityControl {
     stopping: AtomicBool,
     changed: Notify,
     deadline: Instant,
+    nn_deadline: Mutex<Instant>,
     last_wall: AtomicU64,
     now: CredentialNow,
     account: ledger::OperationAccount,
@@ -137,6 +156,14 @@ impl AuthorityControl {
         }
         if Instant::now() >= self.deadline {
             return Err(HdfsAccessFailure::Deadline);
+        }
+        if Instant::now()
+            >= *self
+                .nn_deadline
+                .lock()
+                .map_err(|_| HdfsAccessFailure::Funding)?
+        {
+            return Err(HdfsAccessFailure::NameNode(NnFailure::Deadline));
         }
         self.account
             .checkpoint()
@@ -201,9 +228,23 @@ impl AuthorityControl {
                 biased;
                 _ = &mut canceled => {},
                 _ = &mut revoked => {},
-                _ = tokio::time::sleep_until(self.deadline.into()) => return,
+                _ = tokio::time::sleep_until(self.nn_attempt_deadline().into()) => return,
             }
         }
+    }
+}
+impl AuthorityControl {
+    fn nn_attempt_deadline(&self) -> Instant {
+        *self.nn_deadline.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    fn set_nn_deadline(&self, deadline: Instant) -> Result<()> {
+        self.check()?;
+        *self
+            .nn_deadline
+            .lock()
+            .map_err(|_| HdfsAccessFailure::Funding)? = deadline.min(self.deadline);
+        self.changed.notify_waiters();
+        Ok(())
     }
 }
 impl Control for AuthorityControl {
@@ -213,6 +254,7 @@ impl Control for AuthorityControl {
             HdfsAccessFailure::Revoked => NnFailure::Revoked,
             HdfsAccessFailure::Deadline => NnFailure::Deadline,
             HdfsAccessFailure::Funding => NnFailure::Funding,
+            HdfsAccessFailure::NameNode(error) => error,
             _ => NnFailure::Clock,
         })
     }
@@ -231,8 +273,9 @@ impl HdfsCancelHandle {
     }
 }
 
-/// One original Revision/Binding reservation, frozen before native vault IO.
-/// No Clone/Debug/Serialize; no secret or endpoint getters enter the WebView.
+/// One original Host Revision/Binding reservation, frozen before native vault IO.
+/// Check keeps its existing public name; crate-private discovery uses the same
+/// owned acquisition/drain path. No Clone/Debug/Serialize or WebView getters.
 #[must_use = "retain the native owner and drain pending vault work after cancellation"]
 pub struct HdfsCheckOperation {
     identity: HdfsOperationIdentity,
@@ -249,8 +292,11 @@ pub struct HdfsCheckOperation {
     vault_future_panicked: bool,
     _configuration_payment: ledger::Permit,
     queue_payment: Option<ledger::Permit>,
+    acquisition_admission: Option<HdfsAcquisitionAdmission>,
     #[cfg(test)]
     backend: Option<Arc<tests::Backend>>,
+    #[cfg(test)]
+    discovery_backend: Option<Arc<discovery::TestBackend>>,
 }
 struct PendingVault {
     read: NativeCredentialFuture<
@@ -266,6 +312,36 @@ impl Drop for HdfsCheckOperation {
     }
 }
 impl ConnectionAuthority {
+    /// Native constructor preserves the exact unsupported DNS cause for HD-6,
+    /// without adding or overloading a frozen WebView qualification variant.
+    pub(crate) fn validate_hdfs_discovery_configuration(
+        &self,
+        id: &str,
+        revision: &str,
+        binding: &str,
+    ) -> Result<()> {
+        let connection = self
+            .require_connection(id)
+            .map_err(|_| HdfsAccessFailure::Authority)?;
+        ensure_connection_revision(connection, revision)
+            .map_err(|_| HdfsAccessFailure::Authority)?;
+        if connection.credential_binding.binding_id != binding {
+            return Err(HdfsAccessFailure::Authority);
+        }
+        let ConnectionAccessV1::Hdfs(config) = &connection.access else {
+            return Err(HdfsAccessFailure::UnsupportedPath);
+        };
+        if config.config().namenode().endpoint().ip_addr().is_none()
+            || config
+                .config()
+                .kdc_endpoints()
+                .iter()
+                .any(|endpoint| endpoint.ip_addr().is_none())
+        {
+            return Err(HdfsAccessFailure::DnsNotImplemented);
+        }
+        Ok(())
+    }
     fn require_current_hdfs_check(&self, identity: &HdfsOperationIdentity) -> Result<()> {
         let connection = self
             .require_connection(&identity.connection_id)
@@ -306,6 +382,21 @@ impl ConnectionAuthority {
         let account = ledger::HdfsAggregate::global()
             .begin_host_operation(deadline)
             .map_err(|_| HdfsAccessFailure::Funding)?;
+        self.reserve_hdfs_operation(
+            connection_id,
+            connection_revision,
+            HdfsAcquisitionKind::ConnectionCheck,
+            account,
+        )
+    }
+    fn reserve_hdfs_operation(
+        &mut self,
+        connection_id: &str,
+        connection_revision: &str,
+        kind: HdfsAcquisitionKind,
+        account: ledger::OperationAccount,
+    ) -> Result<HdfsCheckOperation> {
+        let deadline = account.deadline();
         let queue_payment = account
             .reserve_queue(1024)
             .map_err(|_| HdfsAccessFailure::Funding)?;
@@ -376,7 +467,7 @@ impl ConnectionAuthority {
         Ok(HdfsCheckOperation {
             identity,
             config,
-            kind: HdfsAcquisitionKind::ConnectionCheck,
+            kind,
             numeric_nn,
             control: ControlArc::new(AuthorityControl {
                 gate,
@@ -384,6 +475,7 @@ impl ConnectionAuthority {
                 stopping: AtomicBool::new(false),
                 changed: Notify::new(),
                 deadline,
+                nn_deadline: Mutex::new(deadline),
                 last_wall: AtomicU64::new(0),
                 now: Arc::clone(&self.credential_now),
                 account: account.clone(),
@@ -398,8 +490,11 @@ impl ConnectionAuthority {
             vault_future_panicked: false,
             _configuration_payment: configuration_payment,
             queue_payment: Some(queue_payment),
+            acquisition_admission: None,
             #[cfg(test)]
             backend: None,
+            #[cfg(test)]
+            discovery_backend: None,
         })
     }
 }
@@ -457,12 +552,107 @@ impl HdfsCheckOperation {
         original_io: &I,
         namenode: &N,
     ) -> Result<HdfsCheckResult> {
+        // The controller has dequeued this operation. The NN waiter pays the
+        // actual next queue; do not count the old mailbox position a second time.
+        self.queue_payment = None;
+        // Discovery acquires this Binding hold before its NN reservation. Use
+        // the same order for Check: a Check waiting on a browse hold must not
+        // occupy the channels that browse needs to release that hold.
+        self.reserve_acquisition().await?;
+        // Priority joins the same bounded queue before vault/KDC work. A full
+        // browser pool must not burn a Check acquisition and then refuse it.
+        let channel = tokio::select! {
+            biased;
+            _ = self.control.changed() => return Err(self.control.check().err().unwrap_or(HdfsAccessFailure::Canceled)),
+            channel = ledger::HdfsAggregate::global().reserve_nn_channel(ledger::NnChannelClass::Priority, self.control.deadline) =>
+                channel.map_err(|e| if e == ledger::BudgetFailure::Deadline { HdfsAccessFailure::Deadline } else { HdfsAccessFailure::Funding })?,
+        };
+        let _config_payment = self
+            .account
+            .reserve_kerberos_owned(256 * 1024)
+            .map_err(|_| HdfsAccessFailure::Funding)?;
+        let config = self.config.clone();
+        let services = self.acquire_services(&config, original_io).await?;
+        self.control.check()?;
+        let funding = self
+            .account
+            .begin_nn_reserved(
+                prisena_hdfs_nn::ConnectionAllowance {
+                    max_calls: 0,
+                    max_stream_bytes: 32 * 1024 * 1024,
+                    max_admitted_logical_bytes: 32 * 1024 * 1024,
+                },
+                Arc::new(channel),
+            )
+            .map_err(|_| HdfsAccessFailure::Funding)?;
+        let credential = services.credential(0).ok_or(HdfsAccessFailure::Authority)?;
+        let expires_at = credential.endtime();
+        let (proof, close) = tokio::select! {
+            biased;
+            _ = self.control.changed() => return Err(self.control.check().err().unwrap_or(HdfsAccessFailure::Canceled)),
+            result = namenode.check(
+                prisena_hdfs_nn::NameNodeBinding { config: self.config.config(), numeric: self.numeric_nn },
+                credential, &self.control, &funding,
+            ) => result.map_err(HdfsAccessFailure::NameNode)?,
+        };
+        drop(services);
+        let observed_at_seconds = self.control.check()?.seconds();
+        let payment = self
+            .account
+            .reserve_kerberos_owned(4096)
+            .map_err(|_| HdfsAccessFailure::Funding)?;
+        Ok(HdfsCheckResult {
+            identity: self.identity.clone(),
+            proof,
+            close,
+            expires_at,
+            observed_at_seconds,
+            answered_kdc_endpoint_ordinal: None,
+            _payment: payment,
+        })
+    }
+    async fn reserve_acquisition(&mut self) -> Result<()> {
+        self.control.check()?;
+        if self.acquisition_admission.is_none() {
+            loop {
+                let watch = HdfsKdcBudgetWatch::capture();
+                match budget::reserve_preparation(
+                    &self.identity.credential_binding_id,
+                    self.kind,
+                    self.control.deadline,
+                ) {
+                    Ok(admission) => {
+                        self.acquisition_admission = Some(admission);
+                        break;
+                    }
+                    Err(HdfsAccessFailure::KdcBudget(HdfsKdcRefusal::RateLimited)) => {
+                        let snapshot = budget::snapshot_binding(
+                            &self.identity.credential_binding_id,
+                            self.kind,
+                        )?;
+                        if !snapshot.waits_for_acquisition() {
+                            return Err(HdfsAccessFailure::KdcBudget(HdfsKdcRefusal::RateLimited));
+                        }
+                        let retry = snapshot.retry_at;
+                        wait_for_budget(&self.control, watch, retry).await?;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Ok(())
+    }
+    async fn acquire_services<'config, I: dispatch::TrackedIo>(
+        &mut self,
+        config: &'config HdfsConnectionSettingsV1,
+        original_io: &I,
+    ) -> Result<prisena_hdfs_auth::AuthServiceSet<'config, ledger::Permit>> {
         if self.started {
             return Err(HdfsAccessFailure::Authority);
         }
         self.started = true;
         self.queue_payment = None;
-        self.control.check()?;
+        self.reserve_acquisition().await?;
         let read = self
             .store
             .hdfs_read
@@ -503,11 +693,9 @@ impl HdfsCheckOperation {
             .payload()
             .map_err(|error| HdfsAccessFailure::Credential(native_store_availability(error)))?;
         self.control.check()?;
-        let raw = borrowed_hdfs_keytab(self.config.config().client_principal().as_str(), payload)
-            .map_err(|_| {
-            HdfsAccessFailure::Credential(ConnectionAvailability::Misconfigured)
-        })?;
-        let subset = [self.config.config().namenode()];
+        let raw = borrowed_hdfs_keytab(config.config().client_principal().as_str(), payload)
+            .map_err(|_| HdfsAccessFailure::Credential(ConnectionAvailability::Misconfigured))?;
+        let subset = [config.config().namenode()];
         let _io_payment = self
             .account
             .reserve_kerberos_owned(std::mem::size_of::<
@@ -516,12 +704,12 @@ impl HdfsCheckOperation {
             .map_err(|_| HdfsAccessFailure::Funding)?;
         let observed_io = classification::ObservedIo::new(
             original_io,
-            self.config.config().client_principal().as_str(),
+            config.config().client_principal().as_str(),
         );
         let io = AcquisitionIo::new(observed_io);
         let preparation_funding = self.account.preparation_funding();
         let mut prepared =
-            prisena_hdfs_auth::prepare(self.config.config(), raw, &subset, &preparation_funding)
+            prisena_hdfs_auth::prepare(config.config(), raw, &subset, &preparation_funding)
                 .map_err(HdfsAccessFailure::Authentication)?;
         let mut acquisition = prepared
             .begin(
@@ -536,12 +724,32 @@ impl HdfsCheckOperation {
             )
             .map_err(HdfsAccessFailure::Authentication)?;
         self.control.check()?;
-        let debit = budget::debit(
-            &self.identity.credential_binding_id,
-            self.kind,
-            self.control.deadline,
-            original_io.dispatch(),
-        )?;
+        let debit = loop {
+            let watch = HdfsKdcBudgetWatch::capture();
+            let admission = self
+                .acquisition_admission
+                .as_mut()
+                .ok_or(HdfsAccessFailure::Authority)?;
+            match budget::debit(
+                &self.identity.credential_binding_id,
+                self.kind,
+                self.control.deadline,
+                original_io.dispatch(),
+                admission,
+            ) {
+                Ok(debit) => break debit,
+                Err(HdfsAccessFailure::KdcBudget(HdfsKdcRefusal::RateLimited)) => {
+                    let snapshot = admission.snapshot()?;
+                    if !snapshot.waits_for_acquisition() {
+                        return Err(HdfsAccessFailure::KdcBudget(HdfsKdcRefusal::RateLimited));
+                    }
+                    let retry = snapshot.retry_at;
+                    wait_for_budget(&self.control, watch, retry).await?;
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        self.account.record_kdc_acquisition();
         let acquired = tokio::select! {
             biased;
             _ = self.control.changed() => Err(AuthFailure::Provider(krb5::host::HostFailure::Canceled)),
@@ -570,40 +778,7 @@ impl HdfsCheckOperation {
         drop(acquisition);
         drop(prepared);
         drop(issued);
-        self.control.check()?;
-        let funding = self
-            .account
-            .begin_nn(prisena_hdfs_nn::ConnectionAllowance {
-                max_calls: 0,
-                max_stream_bytes: 32 * 1024 * 1024,
-                max_admitted_logical_bytes: 32 * 1024 * 1024,
-            })
-            .map_err(|_| HdfsAccessFailure::Funding)?;
-        let credential = services.credential(0).ok_or(HdfsAccessFailure::Authority)?;
-        let expires_at = credential.endtime();
-        let (proof, close) = tokio::select! {
-            biased;
-            _ = self.control.changed() => return Err(self.control.check().err().unwrap_or(HdfsAccessFailure::Canceled)),
-            result = namenode.check(
-                prisena_hdfs_nn::NameNodeBinding { config: self.config.config(), numeric: self.numeric_nn },
-                credential, &self.control, &funding,
-            ) => result.map_err(HdfsAccessFailure::NameNode)?,
-        };
-        drop(services);
-        let observed_at_seconds = self.control.check()?.seconds();
-        let payment = self
-            .account
-            .reserve_kerberos_owned(4096)
-            .map_err(|_| HdfsAccessFailure::Funding)?;
-        Ok(HdfsCheckResult {
-            identity: self.identity.clone(),
-            proof,
-            close,
-            expires_at,
-            observed_at_seconds,
-            answered_kdc_endpoint_ordinal: None,
-            _payment: payment,
-        })
+        Ok(services)
     }
     fn poll_vault_retired(&self, context: &std::task::Context<'_>) -> std::task::Poll<()> {
         match &self.vault_retired {
@@ -616,6 +791,10 @@ impl HdfsCheckOperation {
     /// not a timer used to claim producer/account zero.
     async fn drain(&mut self) -> HdfsDrainReport {
         self.control.stop();
+        // No future KDC dispatch can begin. Release only the synchronization
+        // hold now; any dispatched debit and the actual vault owner retain
+        // their independent outcome/payment obligations through retirement.
+        self.acquisition_admission = None;
         if self.vault_future_panicked {
             if self
                 .vault_retired
@@ -655,5 +834,25 @@ impl HdfsCheckOperation {
                 .as_ref()
                 .is_none_or(|retired| retired.retired()),
         }
+    }
+}
+
+/// Budget settlement wakes before retry_at; that time remains the fallback for
+/// an unknown KDC outcome. The waiter's original deadline always wins.
+async fn wait_for_budget(
+    control: &AuthorityControl,
+    watch: HdfsKdcBudgetWatch,
+    retry: Option<Instant>,
+) -> Result<()> {
+    control.check()?;
+    let until = retry
+        .filter(|at| *at > Instant::now())
+        .unwrap_or(control.deadline)
+        .min(control.deadline);
+    tokio::select! {
+        biased;
+        _ = control.changed() => Err(control.check().err().unwrap_or(HdfsAccessFailure::Canceled)),
+        _ = watch.changed() => { control.check()?; Ok(()) },
+        _ = tokio::time::sleep_until(until.into()) => { control.check()?; Ok(()) },
     }
 }

@@ -12,6 +12,11 @@ use std::time::{Duration, Instant};
 use tokio::net::{TcpSocket, TcpStream};
 use zeroize::Zeroizing;
 
+// Admit two complete existing request/reply envelopes (AS + NN TGS), with
+// two four-byte lengths per exchange, before starting any credential work.
+// A one-byte request lower bound cannot cover the real encoded requests.
+// This quote changes no stream ceiling; retries still consume the same share.
+pub(crate) const MIN_DISCOVERY_STREAM: u64 = 2 * (2 * 64 * 1024 + 8);
 pub(super) struct KdcIo<'a, T = TcpTransport> {
     addresses: [Option<SocketAddr>; 8], // inherited configured KDC bound
     control: &'a AuthorityControl,
@@ -22,6 +27,9 @@ pub(super) struct KdcIo<'a, T = TcpTransport> {
     answered: AtomicBool,
     transport: T,
     dispatch: DispatchState,
+    stream_ceiling: u64,
+    attempt_ceiling: u32,
+    discovery_limit: std::sync::atomic::AtomicU8,
 }
 struct Busy<'a>(&'a AtomicBool);
 impl Drop for Busy<'_> {
@@ -103,12 +111,26 @@ impl<'a, T> KdcIo<'a, T> {
             answered: AtomicBool::new(false),
             transport,
             dispatch: DispatchState::default(),
+            stream_ceiling: ledger::KDC_STREAM_CEILING,
+            attempt_ceiling: ledger::KDC_EXCHANGE_CEILING,
+            discovery_limit: std::sync::atomic::AtomicU8::new(0),
+        }
+    }
+    pub(super) fn discovery_limit(&self) -> Option<super::HdfsDiscoveryLimit> {
+        match self.discovery_limit.load(Ordering::Acquire) {
+            1 => Some(super::HdfsDiscoveryLimit::Requests),
+            2 => Some(super::HdfsDiscoveryLimit::Bytes),
+            _ => None,
         }
     }
     pub(super) fn answered_endpoint_ordinal(&self) -> Option<usize> {
         self.answered
             .load(Ordering::Acquire)
             .then(|| self.selected.load(Ordering::Acquire) + 1)
+    }
+    pub(super) fn limit_discovery(&mut self, stream_bytes: u64, attempts: u32) {
+        self.stream_ceiling = self.stream_ceiling.min(stream_bytes);
+        self.attempt_ceiling = self.attempt_ceiling.min(attempts);
     }
 }
 impl<T: Transport> TrackedIo for KdcIo<'_, T> {
@@ -163,6 +185,19 @@ impl<T: Transport> HostIo for KdcIo<'_, T> {
                 .ok_or(HostFailure::Transport)?;
             // Each physical failover burns an original exchange and stream share;
             // the provider's logical ordinal/deadline is never reset or extended.
+            let assigned = self.account.snapshot().assigned;
+            if assigned.kdc_exchanges >= self.attempt_ceiling {
+                self.discovery_limit.store(1, Ordering::Release);
+                return Err(HostFailure::Budget);
+            }
+            if assigned
+                .kdc_stream_bytes
+                .checked_add(bytes as u64)
+                .is_none_or(|n| n > self.stream_ceiling)
+            {
+                self.discovery_limit.store(2, Ordering::Release);
+                return Err(HostFailure::Budget);
+            }
             let spending = self
                 .account
                 .reserve_kdc_exchange(bytes as u64)

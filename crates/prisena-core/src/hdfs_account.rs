@@ -14,8 +14,10 @@ use prisena_hdfs_nn::{
     CONNECTION_PLATFORM_BYTES, CONNECTION_RUST_OWNER_BYTES, Claim, ConnectionAllowance,
     Failure as NnFailure, Funding, ResourceKind, Spending,
 };
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 
 const MIB: usize = 1024 * 1024;
 const PREPARATION_BYTES: usize = 256 * 1024;
@@ -36,7 +38,7 @@ const MUTEX_BACKING_BYTES: usize = 64 + 8 - 1;
 #[cfg(not(target_vendor = "apple"))]
 const MUTEX_BACKING_BYTES: usize = 0;
 const GLOBAL_CONTROL: Live = Live {
-    bytes: MUTEX_BACKING_BYTES,
+    bytes: MUTEX_BACKING_BYTES * 2 + std::mem::size_of::<Notify>(),
     kerberos_bytes: 0,
     retained_bytes: 0,
     nn_channels: 0,
@@ -250,6 +252,7 @@ const ROOT_LIMITS: Live = Live {
 /// Cumulative actual/admitted work. None of these values are ever refunded.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SpendingSnapshot {
+    pub kdc_acquisitions: u64,
     pub kdc_sent: u64,
     pub kdc_received: u64,
     pub kdc_logical_request: u64,
@@ -263,6 +266,7 @@ pub struct SpendingSnapshot {
 }
 #[derive(Clone, Copy)]
 enum Event {
+    KdcAcquisition,
     KdcSent(u64),
     KdcReceived(u64),
     KdcLogicalRequest(u64),
@@ -272,6 +276,7 @@ enum Event {
 impl SpendingSnapshot {
     fn record(&mut self, event: Event) -> bool {
         let (counter, delta) = match event {
+            Event::KdcAcquisition => (&mut self.kdc_acquisitions, 1),
             Event::KdcSent(n) => (&mut self.kdc_sent, n),
             Event::KdcReceived(n) => (&mut self.kdc_received, n),
             Event::KdcLogicalRequest(n) => (&mut self.kdc_logical_request, n),
@@ -330,6 +335,10 @@ struct AggregateState {
     peak: Live,
     spent: SpendingSnapshot,
     fault: bool,
+    nn_reserved: usize,
+    nn_unreserved: usize,
+    background_nn: usize,
+    nn_waiters: [usize; 3],
 }
 #[derive(Default)]
 struct RootState {
@@ -391,6 +400,7 @@ fn remove(live: &mut Live, claim: Live) -> bool {
 /// this singleton in each process is expressly NOT a shared aggregate.
 pub struct HdfsAggregate {
     state: OwnedMutex<AggregateState>,
+    nn_changed: Notify,
 }
 impl HdfsAggregate {
     pub fn global() -> &'static Self {
@@ -403,6 +413,7 @@ impl HdfsAggregate {
                 peak: GLOBAL_CONTROL,
                 ..AggregateState::default()
             }),
+            nn_changed: Notify::new(),
         })
     }
     pub fn snapshot(&self) -> AggregateSnapshot {
@@ -508,6 +519,68 @@ impl HdfsAggregate {
     ) -> BudgetResult<OperationAccount> {
         self.begin_operation(Some(root.clone()), deadline)
     }
+
+    /// Scheduling reservation only, inside the original aggregate. Acquire
+    /// before starting a discovery Slice; no credential or socket is created.
+    /// Activation/preparation/Reader callers use Priority, explicit browsing
+    /// uses Foreground, and automatic browsing uses Background.
+    pub async fn reserve_nn_channel(
+        &'static self,
+        class: NnChannelClass,
+        deadline: Instant,
+    ) -> BudgetResult<NnChannelReservation> {
+        if Instant::now() >= deadline {
+            return Err(BudgetFailure::Deadline);
+        }
+        if let Some(channel) = self.try_nn_channel(class)? {
+            return Ok(channel);
+        }
+        let waiter = NnWaiter::new(self, class)?;
+        loop {
+            let changed = self.nn_changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if Instant::now() >= deadline {
+                return Err(BudgetFailure::Deadline);
+            }
+            if let Some(channel) = self.try_nn_channel(class)? {
+                return Ok(channel);
+            }
+            tokio::select! {
+                _ = &mut changed => {},
+                _ = tokio::time::sleep_until(deadline.into()) => return Err(BudgetFailure::Deadline),
+            }
+            // Keep the original paid waiter across every wake; no new queue.
+            let _ = &waiter;
+        }
+    }
+
+    fn try_nn_channel(
+        &'static self,
+        class: NnChannelClass,
+    ) -> BudgetResult<Option<NnChannelReservation>> {
+        let mut state = lock(&self.state);
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        let higher_waiting = state.nn_waiters[..class as usize].iter().any(|n| *n > 0);
+        // Existing four-channel ceiling; background <=1 and never the last.
+        let occupied = state.nn_reserved.saturating_add(state.nn_unreserved);
+        if higher_waiting
+            || occupied >= AGGREGATE_LIMITS.nn_channels
+            || (class == NnChannelClass::Background
+                && (state.background_nn != 0 || occupied >= AGGREGATE_LIMITS.nn_channels - 1))
+        {
+            return Ok(None);
+        }
+        state.nn_reserved += 1;
+        state.background_nn += usize::from(class == NnChannelClass::Background);
+        Ok(Some(NnChannelReservation {
+            aggregate: self,
+            class,
+            state: AtomicU8::new(0),
+        }))
+    }
     fn begin_operation(
         &'static self,
         root: Option<RootAccount>,
@@ -552,6 +625,106 @@ impl HdfsAggregate {
                 ..OperationState::default()
             }),
         })))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NnChannelClass {
+    Priority = 0,
+    Foreground = 1,
+    Background = 2,
+}
+
+/// Held through actual client destruction and task join, including quarantine.
+pub struct NnChannelReservation {
+    aggregate: &'static HdfsAggregate,
+    class: NnChannelClass,
+    // Reserved -> consumed by exactly one Funding -> released. Released is
+    // independent of alias/JoinHandle residence and never grants another use.
+    state: AtomicU8,
+}
+impl NnChannelReservation {
+    pub(crate) fn is_reserved(&self) -> bool {
+        self.state.load(Ordering::Acquire) != 2
+    }
+    pub(crate) fn release_unused(&self) {
+        if self
+            .state
+            .compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            self.release_count();
+        }
+    }
+    fn release(&self) {
+        if self.state.swap(2, Ordering::AcqRel) != 2 {
+            self.release_count();
+        }
+    }
+    fn release_count(&self) {
+        let mut state = lock(&self.aggregate.state);
+        if let Some(next) = state.nn_reserved.checked_sub(1) {
+            state.nn_reserved = next;
+        } else {
+            state.fault = true;
+        }
+        if self.class == NnChannelClass::Background {
+            if let Some(next) = state.background_nn.checked_sub(1) {
+                state.background_nn = next;
+            } else {
+                state.fault = true;
+            }
+        }
+        drop(state);
+        self.aggregate.nn_changed.notify_waiters();
+    }
+}
+impl Drop for NnChannelReservation {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+struct NnWaiter {
+    aggregate: &'static HdfsAggregate,
+    class: NnChannelClass,
+    payment: PersistentReservation,
+}
+impl NnWaiter {
+    fn new(aggregate: &'static HdfsAggregate, class: NnChannelClass) -> BudgetResult<Self> {
+        let payment = aggregate.reserve_persistent_owned(std::alloc::Layout::new::<Self>())?;
+        let mut state = lock(&aggregate.state);
+        if state.live.queued_operations >= AGGREGATE_LIMITS.queued_operations {
+            drop(state);
+            let mut payment = payment;
+            payment.retired_after_owned_drop();
+            return Err(BudgetFailure::Limit);
+        }
+        state.live.queued_operations += 1;
+        state.peak = state.peak.maximum(state.live);
+        state.nn_waiters[class as usize] += 1;
+        Ok(Self {
+            aggregate,
+            class,
+            payment,
+        })
+    }
+}
+impl Drop for NnWaiter {
+    fn drop(&mut self) {
+        let mut state = lock(&self.aggregate.state);
+        if let Some(next) = state.nn_waiters[self.class as usize].checked_sub(1) {
+            state.nn_waiters[self.class as usize] = next;
+        } else {
+            state.fault = true;
+        }
+        if let Some(next) = state.live.queued_operations.checked_sub(1) {
+            state.live.queued_operations = next;
+        } else {
+            state.fault = true;
+        }
+        drop(state);
+        self.payment.retired_after_owned_drop();
+        self.aggregate.nn_changed.notify_waiters();
     }
 }
 /// One aggregate-only original debit. This has no Clone, deadline, Root or
@@ -628,6 +801,60 @@ impl RootAccount {
     pub fn retained(&self) -> Live {
         lock(&self.0.state).live
     }
+    /// Native Root-generation controller storage, independent of Slice time.
+    pub fn reserve_owned(&self, bytes: usize) -> BudgetResult<RootReservation> {
+        let bytes = bytes
+            .checked_add(std::mem::size_of::<RootReservation>())
+            .ok_or(BudgetFailure::Limit)?;
+        let claim = Live {
+            bytes,
+            retained_bytes: bytes,
+            ..Live::default()
+        };
+        let mut aggregate = lock(&self.0.aggregate.state);
+        let mut root = lock(&self.0.state);
+        if aggregate.fault || root.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        let next = aggregate
+            .live
+            .add(claim)
+            .filter(|v| v.fits(AGGREGATE_LIMITS))
+            .ok_or(BudgetFailure::Limit)?;
+        let retained = root
+            .live
+            .add(claim)
+            .filter(|v| v.fits(ROOT_LIMITS))
+            .ok_or(BudgetFailure::Limit)?;
+        aggregate.live = next;
+        aggregate.peak = aggregate.peak.maximum(next);
+        root.live = retained;
+        Ok(RootReservation {
+            root: self.clone(),
+            claim,
+        })
+    }
+}
+pub struct RootReservation {
+    root: RootAccount,
+    claim: Live,
+}
+impl RootReservation {
+    pub(crate) fn claim(&self) -> Live {
+        self.claim
+    }
+}
+impl Drop for RootReservation {
+    fn drop(&mut self) {
+        let mut aggregate = lock(&self.root.0.aggregate.state);
+        let mut root = lock(&self.root.0.state);
+        if !remove(&mut aggregate.live, self.claim) {
+            aggregate.fault = true;
+        }
+        if !remove(&mut root.live, self.claim) {
+            root.fault = true;
+        }
+    }
 }
 struct OperationInner {
     aggregate: &'static HdfsAggregate,
@@ -659,6 +886,11 @@ impl Drop for OperationInner {
 #[derive(Clone)]
 pub struct OperationAccount(AccountArc<OperationInner>);
 impl OperationAccount {
+    /// Reporting only. The private hdfs_access debit path is the sole caller;
+    /// this neither grants a budget debit nor changes an acquisition window.
+    pub(crate) fn record_kdc_acquisition(&self) {
+        self.record(Event::KdcAcquisition, true);
+    }
     pub fn deadline(&self) -> Instant {
         self.0.deadline
     }
@@ -700,6 +932,17 @@ impl OperationAccount {
         self.reserve_live(
             Live {
                 bytes,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    /// Browser copies remain in the same original Root retained-data share.
+    pub fn reserve_discovery_projection(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                retained_bytes: bytes,
                 ..Live::default()
             },
             Reservation::None,
@@ -801,6 +1044,25 @@ impl OperationAccount {
         })
     }
     pub fn begin_nn(&self, allowance: ConnectionAllowance) -> BudgetResult<NnFunding> {
+        // Pay before the shared reservation's Arc exists; the returned funding
+        // then carries its own selected backing quote without a lifetime gap.
+        let _channel_backing =
+            self.reserve_owned(std::mem::size_of::<NnChannelReservation>() + ARC_HEADER_BYTES)?;
+        let channel = self
+            .0
+            .aggregate
+            .try_nn_channel(NnChannelClass::Priority)?
+            .ok_or(BudgetFailure::Limit)?;
+        self.begin_nn_reserved(allowance, Arc::new(channel))
+    }
+    pub fn begin_nn_reserved(
+        &self,
+        allowance: ConnectionAllowance,
+        channel: Arc<NnChannelReservation>,
+    ) -> BudgetResult<NnFunding> {
+        if !std::ptr::eq(channel.aggregate, self.0.aggregate) {
+            return Err(BudgetFailure::InvalidClaim);
+        }
         if allowance.max_calls > NN_CALL_CEILING
             || allowance.max_stream_bytes == 0
             || allowance.max_stream_bytes > NN_STREAM_CEILING
@@ -809,21 +1071,31 @@ impl OperationAccount {
         {
             return Err(BudgetFailure::InvalidClaim);
         }
-        let payment = self.reserve_live(
-            Live {
-                bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
-                // This dedicated mixed NN controller owns authentication IO too.
-                // Keep its entire existing Rust/control quote in the sublimit.
-                kerberos_bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
-                ..Live::default()
-            },
-            Reservation::Nn(allowance),
-        )?;
+        channel
+            .state
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| BudgetFailure::InvalidClaim)?;
+        let payment = self
+            .reserve_live(
+                Live {
+                    bytes: std::mem::size_of::<NnFunding>()
+                        + MUTEX_BACKING_BYTES
+                        + std::mem::size_of::<NnChannelReservation>()
+                        + ARC_HEADER_BYTES,
+                    // This dedicated mixed NN controller owns authentication IO too.
+                    // Keep its entire existing Rust/control quote in the sublimit.
+                    kerberos_bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
+                    ..Live::default()
+                },
+                Reservation::Nn(allowance),
+            )
+            .inspect_err(|_| channel.release())?;
         Ok(NnFunding {
             operation: self.clone(),
             allowance,
             state: OwnedMutex::new(NnState::default()),
             _payment: payment,
+            _channel: channel,
         })
     }
     fn reserve_live(&self, mut claim: Live, reservation: Reservation) -> BudgetResult<Permit> {
@@ -891,6 +1163,7 @@ impl OperationAccount {
         Ok(Permit {
             operation: self.clone(),
             claim,
+            nn_unreserved: 0,
         })
     }
     fn record(&self, event: Event, valid_attempt: bool) {
@@ -1004,6 +1277,13 @@ impl Reservation {
 pub struct Permit {
     operation: OperationAccount,
     claim: Live,
+    nn_unreserved: usize,
+}
+impl Permit {
+    /// Requested live ownership only; never a join or resource-release receipt.
+    pub fn claim(&self) -> Live {
+        self.claim
+    }
 }
 impl Drop for Permit {
     fn drop(&mut self) {
@@ -1025,6 +1305,17 @@ impl Drop for Permit {
             && !remove(&mut root.live, self.claim.root_projection())
         {
             root.fault = true;
+        }
+        if let Some(remaining) = aggregate.nn_unreserved.checked_sub(self.nn_unreserved) {
+            aggregate.nn_unreserved = remaining;
+        } else {
+            aggregate.fault = true;
+        }
+        drop(operation);
+        drop(root);
+        drop(aggregate);
+        if self.nn_unreserved > 0 {
+            self.operation.0.aggregate.nn_changed.notify_waiters();
         }
         // Assigned and spent are intentionally untouched, including unused shares.
     }
@@ -1169,12 +1460,23 @@ pub struct NnFunding {
     operation: OperationAccount,
     allowance: ConnectionAllowance,
     state: OwnedMutex<NnState>,
+    _channel: Arc<NnChannelReservation>,
     _payment: Permit,
+}
+impl Drop for NnFunding {
+    fn drop(&mut self) {
+        self._channel.release();
+    }
 }
 impl NnFunding {
     pub fn allowance(&self) -> ConnectionAllowance {
         self.allowance
     }
+    /// Native adapter calls this only after consuming/closing its sole client.
+    pub(crate) fn connection_closed(&self) {
+        self._channel.release();
+    }
+
     fn claim(&self, claim: Claim) -> BudgetResult<Permit> {
         let retained = matches!(
             claim.kind,
@@ -1247,6 +1549,7 @@ impl Funding for NnFunding {
         let mut state = lock(&self.state);
         if state.fault
             || state.connected
+            || self._channel.state.load(Ordering::Acquire) != 1
             || allowance != self.allowance
             || claim.kind != ResourceKind::Connection
         {
@@ -1333,6 +1636,7 @@ mod tests {
 
     #[test]
     fn normal_nn_crypto_owners_share_the_original_kerberos_dimension() {
+        let _nn_serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
         let operation = operation();
         let original = operation.snapshot().live;
         let funding = operation.begin_nn(allowance()).expect("original NN share");
@@ -1372,6 +1676,7 @@ mod tests {
 
     #[test]
     fn normal_nn_controller_and_connection_keep_original_distinct_payments() {
+        let _nn_serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
         let operation = operation();
         let original = operation.snapshot().live;
         let funding = operation.begin_nn(allowance()).expect("original NN share");
@@ -1399,5 +1704,58 @@ mod tests {
         assert_eq!(operation.snapshot().live, original);
         assert_eq!(operation.snapshot().assigned, assigned);
         assert!(!operation.snapshot().accounting_fault);
+    }
+    #[test]
+    fn hdfs_repair_channel_reservation_is_single_use_and_free_queue_is_not_required() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let host =
+            crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::new()
+                .unwrap();
+        host.block_on(async {
+            let aggregate = HdfsAggregate::global();
+            let channel = Arc::new(
+                aggregate
+                    .reserve_nn_channel(
+                        NnChannelClass::Priority,
+                        Instant::now() + Duration::from_secs(10),
+                    )
+                    .await
+                    .unwrap(),
+            );
+            let a = operation();
+            let b = operation();
+            let funding = a.begin_nn_reserved(allowance(), channel.clone()).unwrap();
+            assert!(matches!(
+                b.begin_nn_reserved(allowance(), channel.clone()),
+                Err(BudgetFailure::InvalidClaim)
+            ));
+            drop(funding);
+            assert!(!channel.is_reserved());
+            assert!(matches!(
+                b.begin_nn_reserved(allowance(), channel),
+                Err(BudgetFailure::InvalidClaim)
+            ));
+            let before = aggregate.snapshot().live;
+            let waiters = (0..AGGREGATE_LIMITS.queued_operations)
+                .map(|_| NnWaiter::new(aggregate, NnChannelClass::Priority).unwrap())
+                .collect::<Vec<_>>();
+            let free = aggregate
+                .reserve_nn_channel(
+                    NnChannelClass::Priority,
+                    Instant::now() + Duration::from_secs(10),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                aggregate.snapshot().live.queued_operations,
+                AGGREGATE_LIMITS.queued_operations
+            );
+            drop((free, waiters));
+            assert_eq!(
+                aggregate.snapshot().live.queued_operations,
+                before.queued_operations
+            );
+        })
+        .unwrap();
     }
 }

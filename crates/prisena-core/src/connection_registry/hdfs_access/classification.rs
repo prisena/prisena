@@ -66,6 +66,9 @@ impl HdfsAccessFailure {
         use HdfsFailureClass as Class;
         match self {
             Self::Authority | Self::Revoked => Class::Revoked,
+            Self::UnsupportedPath => Class::Source,
+            Self::Protocol => Class::Internal,
+            Self::DiscoveryLimit(_) => Class::Limit,
             Self::Credential(_) => Class::CredentialUnavailable,
             Self::DnsNotImplemented | Self::Clock => Class::EnvironmentPolicy,
             Self::Canceled => Class::Canceled,

@@ -2527,17 +2527,21 @@ by begin; preparation refusal cannot silently drop it.
 
 ### HDFS
 
-The current RootSource has no HDFS browsing path. WP-H1 implements the native
-`NamespaceDriver` in `workspace_browser/driver/hdfs/` with deterministic mock
-NN fixtures; there is no production `Runtime` implementation or application
-constructor. Stage E/WP-H2 must compose original Host acquisition, bounded
-resolution, the NN transport and aggregate accounting before native acceptance.
+The current RootSource has no HDFS browsing path. WP-H1 supplies the native
+`NamespaceDriver`; HD-5 adds its production `NativeRuntime`/`NativeNameNode` in
+`workspace_browser/driver/hdfs/runtime.rs`. Application construction, Mounted
+Root checks, scheduler/browser branches and native acceptance remain HD-6.
+Host names still return `DnsNotImplemented` before vault IO (HD-9); only the
+configured numeric KDC/NN endpoints can be used. No Host DN or file-source
+storage dependency is added (ADR-0245 decision 17).
 
 HDFS uses one Driver per Root. The Root fixes owner, mount and Binding; each
 operation routes through its core-issued DirectoryBinding locator within that
 Root, with its own frozen directory, capability/policy epoch and StopHandle.
 Directory scheduling state is separately bounded and paid in the original
-aggregate. Opening a directory checks its expected fileId: a changed or missing
+Root account through its last operation alias, independently of the first
+visiting Slice. Its shared owner destroys Arc/mutex backing before payment
+retires. Opening a directory checks its expected fileId: a changed or missing
 required identity reports IdentityChanged/IdentityUnverifiable and refuses
 listing. The Driver reserves an aggregate child-account channel before starting
 the Slice, then charges fresh credential preparation and all subsequent work to
@@ -2578,9 +2582,10 @@ implemented.
 
 The locations prohibition is structural: `NameNode` exposes only open/list/
 retire, and the leaf fixes `getListing(needLocation=false)` and uses
-location-free `getFileInfo` for its initial kind check. A mock's constant flag
-would not prove actual RPC behavior. Host admission of `getFileInfo` remains
-pending. Its `NotDirectory` result means replacement; null/missing means
+location-free `getFileInfo` for its initial kind check (ADR-0245 D-H3).
+HD-5 calls those exact leaf methods; a mock's constant flag does not prove
+actual RPC behavior. The ignored HD-8 mixed-directory test is the coordinator's
+protocol-library check; it is not application acceptance. Its `NotDirectory` result means replacement; null/missing means
 absence. All special directory observations have `Unknown` completeness basis
 and never establish an empty directory. `InvalidScope`/`InvalidBinding` refuse
 the operation's scope, without marking the whole Binding revoked.
@@ -2617,50 +2622,102 @@ file returns `ReplacedByNonDirectory`; unsupported/unknown targets return
 under the sole committer, not retain a directory identity for the replacement.
 A zero/missing fileId on a directory supplies no identity-change proof.
 
-`Runtime::reserve` requires the existing aggregate's child-account interface:
-background calibration across Windows holds at most one NN channel, never the
-last free channel, and yields to Activation/preparation/Readers. The current
-in-process `hdfs_account` has no browser priority-reservation adapter; that
-adapter and real cross-role funding remain Stage E work. The mock simulates
-these scheduling rules and payments; production scheduling and native
-allocation are not proved by that simulation. `Runtime::Nn: 'static` can be an
-owned actor handle: the task owns config/Control/Funding, constructs the borrowed
-`NnClient` internally and receives bounded typed commands. Stop uses the same
-Control; retirement joins or retains the actual task/payment in quarantine.
-No lifetime extension, leaked owner or detached task is required or admitted.
+HD-5 constructs one `begin_root` account per native Runtime/Root generation and
+one `begin_discovery_operation` per Slice, after reserving an NN channel.
+The aggregate's shared reservation adapter covers ordinary `begin_nn` callers
+as well: background holds at most one channel across Windows, cannot take the
+last free channel, and queued Activation/preparation/Reader work has priority
+over foreground browsing, which has priority over background. Check takes its
+Binding preparation hold before queuing at Priority, in the same order as
+browsing; neither performs vault/KDC work before its channel reservation.
+Reader escrow channels participate in the same
+effective occupied count; they cannot hide behind a second four-channel cap.
+An immediately available channel needs no queued-operation slot. The bounded
+pre-Slice wait is cancelable and has the request's separate reservation deadline;
+it does not consume or renew the later Slice wall clock. Root controls, request
+copies, projections, the actor future/selected boxed Tokio Cell and the fixed
+mailbox have original payments. Projected data can retain its original account
+after NN retirement without retaining the channel. The NativeAccount monitor
+reports only external projections; AccountHold reports only an untransferred
+reservation. Their own control/payment bytes never keep a Scheduler owner alive.
+Projection Drop decreases the monitor, so observation and quarantine owners can
+reach zero and be collected without manually dropping the account.
 
-A shared `BindingBudget` preflights pause/backoff/rate without spending before
-channel reservation, then checks and debits automatic acquisition after the
-wait. CR-1 fixes **explicit = ForegroundDirect** in the BrowserInterest contract. WP2/WP7 must derive that class only from an
-authorized native gesture command and enforce a separate foreground rate limit;
-a renderer-supplied interest label is insufficient. A user's expansion gesture
-should be explicit because it requests fresh access. `ExpandedDirectory` also
-denotes retained interest and automatic maintenance, so the Driver treats that
-class as automatic and refuses it while D3 is pending. The native gesture provenance requirement does not make every expanded
-directory an exemption from D3. Explicit requests spend no automatic quota.
-Pending D3 values disable automatic acquisition only. Automatic requests are
-spaced by ceil(interval/count), a constant-space
-no-burst rate that cannot double the allowance at window boundaries. Network
-backoff applies to every class: its ceiling doubles from max/32 up to max,
-with random half-to-full-ceiling jitter. Without a decided backoff ceiling,
-the implementation retains **15 s as a provisional D3 number awaiting owner
-acceptance**; the HDFS operation deadline/retry window does not select this
-cooldown. If jitter entropy fails, use the finite maximum without jitter and
-keep the network-failure category; entropy loss does not permanently pause the
-Binding. This changes no cryptographic entropy or protection requirement.
-Preauthentication/key-version/principal failures pause the Binding, including
-late failures. NN permission refusal pauses automatic discovery of its scope;
-foreground retry remains available, and `Reconcile` or `RequalifyLimitedScope`
-can recheck after the configured permission interval under the same automatic
-acquisition budget. The latter also permits recovery when permission pause and
-coverage limitation coexist; ordinary Reconcile still cannot bypass the
-coverage limit.
+The production Runtime queries only HD-1's `hdfs_kdc_budget` snapshots. The
+private shared Check/discovery acquisition path alone debits and records the
+Binding budget, after the native vault hold and NN-only AS/TGS preparation.
+`AuthPaused` refuses browsing before a vault read. A bounded native preparation
+hold closes the gap before private debit: it synchronizes acquisition but
+spends no window attempt and contains no credential. Before a recorded success,
+later Slices and accepted Checks wait before vault IO and channel reservation.
+Full preparation slots use the same bounded wait. Read-only notifications wake
+waiters when a hold becomes an acquisition and on settlement or cancellation;
+success and AuthPaused are observed without an extra KDC request. Canceled
+Checks release their preparation hold before awaiting a late vault producer,
+while the producer's actual payment remains live;
+`retry_at` remains the fallback for an unknown dispatched KDC outcome. Each
+wait uses its own reservation deadline and reports Deadline when it expires,
+while exhausted acquisition windows remain Authorization. Registry authority
+and the private debit recheck every actual acquisition. One frozen Tick/Instant
+start supplies the account, Driver Slice and NN attempt deadlines. `max_calls`, NN stream and
+physical assignments are clamped to the original Slice's remaining allowance;
+actual KDC/NN callbacks provide socket-byte costs, including errors and late work.
+
+Each actor owns configuration, Control and Funding and constructs its borrowed
+`NnClient` internally. Its one-slot typed command/reply exchange moves original
+Directory/ServerCursor/LeafListing owners, never raw markers. A fresh native
+scope nonce on every acquisition prevents cross-Slice cursor reuse, while the
+Root generation stays frozen. Stop wakes the same acquisition/NN Control.
+Local close sends no protocol traffic. A typed directory refusal closes NN
+transport immediately but keeps projection admission until finish, so the
+Driver can still pay its terminal directory observation. Retirement joins within its cleanup
+allowance or returns the actual unfinished owner/payment to quarantine. The
+single-use reservation releases on confirmed local client close, independently
+of join/reap. An actor stopped before NN construction releases its unused
+reservation before draining a late vault producer, including at its operation
+deadline. Unjoined work reports actual NN socket/FD claims and stays paid. A fixed
+32-slot process table (the existing queue ceiling) also retains the sole join
+handle if a caller drops its future or idle Grant; it is reaped by later Runtime
+queries/reservations or a retained owner's liveness check. No cleanup task is
+detached and timeout never reports release. HD-6 must keep the closed
+`HdfsHostRuntime` continuously driven through
+`shutdown_discovery_until(deadline)` before runtime teardown; timeout keeps
+supervision and the original payments. Tokio scheduler/timer/I/O-driver backing,
+allocator overhead and last runtime-waker residence remain the ADR-0245 D-H2
+residual, not an RSS, secret-erasure or native-allocation bound. The process
+Check task and fixed tables remain process-paid; per-Slice actor payments retire
+at confirmed join and actual owned-handle destruction.
+
+HD-5 selects CR-4's `HdfsGrant::reject` policy for every Ready grant. Explicit
+rejection, arithmetic refusal and begin refusal close the native NN locally
+and return its actual Closing owner plus original reservations to the Core.
+The one handoff Box is prepaid before acquisition with the original account's
+control payment, never a projection payment. It remains visible in Scheduler
+quarantine until actual join; its own control storage cannot keep its report
+nonzero. Synchronous close returns no retained work. Successful begin releases
+the unused rejection quote after its own admission/payment succeeds. This also
+covers stop/expiry discovered immediately after acquisition. Raw Drop remains
+only the native stop/table fallback and publishes no Scheduler settlement;
+ordinary Core paths must explicitly reject or drive begin/finish.
+
+HDFS remains `ExplicitAndManualOnly`; HD-5 refuses automatic browsing. HD-7 owns
+the provisional `driver/hdfs/policy.rs` automatic interval correction and native
+calibration. The old constant-space automatic count/cadence and jittered
+backoff remain synthetic WP-H1 policy, not the production acquisition budget.
+Native NN TrustChanged/WrongCredential/Revoked and reachability failures stop
+that Slice with their exact category; they do not mutate the KDC Binding pause
+or the old synthetic backoff. D-H5's authentication pause is driven only by the
+private KDC outcome, and D3 admits no automatic retry. Native operation paths
+therefore skip synthetic failed/succeeded state and entropy sampling. NN
+permission refusal still retains its separate directory pause.
+CR-1 still requires **explicit = ForegroundDirect** to come only from an
+authorized native gesture; a renderer interest is no authority. NN permission
+refusal retains the existing per-directory pause and explicit retry behavior.
 A successful complete traversal clears that permission pause only if no newer
-refusal occurred since its source request. Binding recovery instead freezes its
-failure epoch before fresh credential acquisition: an old Generation's later
-NN success cannot clear a newer KDC outage or another directory's network
-failure. No automatic timer is enabled; D3 count/cadence and native acceptance
-remain WP-H2.
+refusal occurred since its source request. In the synthetic policy only, Binding
+recovery freezes its failure epoch; a native NN success never clears the Host's
+KDC failure state. No automatic timer is enabled; native acceptance and HD-7 calibration remain
+separate.
 
 The mock tests cover B25/B26/B27/B28/B30, including charged retained remainders,
 foreground contention, expiry/no new dispatch and no successful End on late
