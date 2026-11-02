@@ -1140,6 +1140,48 @@ async fn pump(browser: &mut StorageBrowser<Arc<Fake>>, n: usize) {
     }
 }
 #[tokio::test]
+async fn index_projection_stays_refused_until_d9_triggers() {
+    let fake = fake(false);
+    let mut browser =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut indexed) = observe(1) else {
+        unreachable!()
+    };
+    indexed.query.sort = BrowserSort::NameWithinQualifiedIndex;
+    assert!(matches!(
+        browser.command(&owner(1), Command::Observe(indexed)),
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Refused {
+                refusal: BrowserCommandRefusal::UnsupportedProjection
+            },
+            ..
+        }
+    ));
+    pump(&mut browser, 8).await;
+    assert_eq!(browser.stats().leases, 0);
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 0);
+
+    let view = observed(browser.command(&owner(1), observe(2)));
+    pump(&mut browser, 40).await;
+    let mut sequence = 3;
+    let status = next_page(
+        &mut browser,
+        &view,
+        &mut sequence,
+        &["name-0", "name-1", "name-2"],
+    );
+    assert_eq!(
+        status.navigation.mode,
+        BrowserProjectionMode::ResidentWindow
+    );
+    assert!(matches!(
+        status.navigation.relocation,
+        BrowserRelocation::RetainedOnly | BrowserRelocation::Unavailable
+    ));
+}
+#[tokio::test]
 async fn b13_independent_leases_owners_replay_and_document_retirement() {
     let fake = fake(false);
     let mut b =
