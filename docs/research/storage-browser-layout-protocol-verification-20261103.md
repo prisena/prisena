@@ -1,7 +1,10 @@
 # WP14-2/4 implementation and protocol evidence — 2026-11-03
 
 This record qualifies finite **debug protocol correctness and request counts**.
-It does not qualify release performance, first-window/publish timing, native
+A later [release loopback measurement](storage-browser-layout-performance-20261103.md)
+is independently bound to its own source and binary and does not promote these
+debug results. This protocol record does not qualify release performance,
+first-window/publish timing, native
 application behavior or owner acceptance. Those remain the combined native
 workflow in [LOCAL_ACCEPTANCE](../LOCAL_ACCEPTANCE.md#storage-browser-wp14--remote-layout-hints--owner-smoke-pending).
 

@@ -2,8 +2,10 @@
 
 Date: 2026-11-02. Historical preparation record. On 2026-11-03 the
 [source-bound debug protocol runs](storage-browser-layout-protocol-verification-20261103.md)
-passed; that follow-up supersedes the unexecuted-protocol status below. Release
-timing and native owner acceptance remain pending.
+passed; that follow-up supersedes the unexecuted-protocol status below.
+[Finite release loopback timings](storage-browser-layout-performance-20261103.md)
+were recorded separately afterward, with all samples and small positive median
+differences. Native owner acceptance remains pending.
 Base candidate: WP14-2 `9acbc4cf397819271ca6e5ab61c54353b8539f9c`.
 The WP14-2 branch is retained unchanged. The work is on the separate
 `codex/storage-layout-acceptance-20261102` branch in the same managed tree.
