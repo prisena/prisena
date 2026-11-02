@@ -2,8 +2,8 @@
 
 **Status:** the internal implementation, synthetic tests, strict checks and Host
 graph gate pass. The owned-fixture `needBlockToken=false` protocol check passed
-before and after the funding review correction below; final independent
-re-review remains pending. This does not
+before and after the funding review correction below. Independent re-review
+closed the P2 with no new P1/P2 findings. This does not
 enable application HDFS Open, a Reader, DataNode body access or native acceptance.
 
 The initial component-tested code is `d94466af9b196c014c58267dd79411c88cb18b8f`,
@@ -143,6 +143,14 @@ Core all-target strict Clippy and all-workspace format checks passed. Logs:
 bytes; two exact `.gitattributes` paths apply the repository's existing
 `whitespace=-blank-at-eol` convention to unified-diff context. The actual review
 range `git diff --check a8d8612d...HEAD` and source/patch verification passed.
+
+The coordinator additionally ran the complete Core library suite on the
+corrected source: **1377 passed, 0 failed, 50 ignored**, in 59.89 s
+(`hd10-full-core-after-fix.log` in the session directory below). Independent
+funding re-review checked payment-before-construction, failure slot release,
+unchanged final quote and successful Drop order, and closed the P2. The
+independent Spec/protocol review found no P1/P2. These checks do not replace
+the later application or Reader acceptance gates.
 
 ## Actual owned-fixture protocol observations
 
