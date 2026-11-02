@@ -256,6 +256,9 @@ fn retain_request(
     })
 }
 
+// The real witness stays inline in the measured original result/oneshot quote;
+// adding a Box here would introduce another separately paid retirement owner.
+#[allow(clippy::large_enum_variant)]
 enum Observed {
     Absent,
     Closed(HdfsContentWitness),
@@ -543,9 +546,8 @@ impl HdfsCheckOperation {
         };
         drop(response);
         let observed_at_seconds = control.check()?.seconds();
-        // The IO adapter borrows config; its original claim remains until its
-        // own destruction, before config ownership transfers to the result.
-        drop(io);
+        // KdcIo contains borrowed/inline state only. Its final use precedes the
+        // config transfer; its original inline-state payment lasts to return.
         Ok(HdfsFileObservation {
             identity: self.identity.clone(),
             request,
