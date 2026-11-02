@@ -6,6 +6,25 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Present native passive remote layout hints on expanded directory rows and
+  Root headers (WP14-3). All hinted formats and their native callability are
+  included in the description; ambiguity uses a neutral mark. Hints never
+  add an Open action or request, and disappear when the directory is collapsed.
+  The Browser Mock specimens prove presentation only; native production and
+  acceptance remain the separate WP14-2/4 work. System/Light/Dark
+  Browser Mock checks at 1280×720 and 400×270 passed; the
+  [verification record](docs/research/storage-browser-layout-ui-verification-20261102.md)
+  preserves the source, keyboard checks and native/VoiceOver limits.
+- Offer an explicit move to the bottom Panel in Customize Layout for Tools
+  suppressed by a narrow window. The popover scrolls within the available
+  height and keeps controls visible across keyboard focus loops; existing
+  region minimums and requested visibility remain unchanged.
+  Keyboard navigation in a short Storage Browser viewport keeps its new scroll
+  anchor when selection updates arrive, so the focused row stays visible.
+- Use source-neutral wording for generic reported observations, and distinguish
+  paging through already observed items from resuming a paused listing when a
+  partial traversal requires a restart. Paging actions and limits are unchanged.
+
 - Add the contract-only optional Storage Browser layout hint (WP14-1, CR-5,
   ADR-0247). Native construction and generated/receiver checks bound its
   positive format list, preserve native callability, and reject duplicate or

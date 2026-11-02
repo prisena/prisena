@@ -20,6 +20,7 @@ import type {
   BrowserEntry,
   BrowserErrorCode,
   BrowserLimitReason,
+  BrowserLayoutHint,
   BrowserRecovery,
   BrowserQualificationReason,
   BrowserRemovalReason,
@@ -30,7 +31,7 @@ import type {
 } from "../../generated/wire/types";
 import type { MessageKey } from "../../i18n";
 import type { WorkspaceRoot } from "../../types";
-import { presentedPluginManifests } from "../../formats/frontend/targetPresentation";
+import { formatLabelKey, presentedPluginManifests } from "../../formats/frontend/targetPresentation";
 import {
   childDirectoryKey,
   STORAGE_BROWSER_ROOT,
@@ -70,8 +71,43 @@ export type StorageBrowserProtocol = "sftp" | "ftps";
 
 export interface StorageBrowserRowOptions {
   readonly protocol?: StorageBrowserProtocol;
+  /** A supported remote source; native alone decides whether a hint exists. */
+  readonly layoutHints?: boolean;
   /** The Window can show its Connections view (the unlock and trust path). */
   readonly canShowConnections?: boolean;
+}
+
+/** Layout hints are only presented on the remote source kinds selected by ADR-0244. */
+export function storageBrowserShowsLayoutHints(root: Pick<WorkspaceRoot, "kind" | "remote">): boolean {
+  if (root.kind === "localDirectory") return false;
+  switch (root.remote?.transport) {
+    case "httpsSystemTrust": case "httpCleartext": case "sshPinnedHostKey": case "ftpsPinnedCertificate": return true;
+    default: return false;
+  }
+}
+
+/** Never expose Begin staging, another directory's status, or absent/negative guesses. */
+export function committedLayoutHint(directory: StorageBrowserDirectory | undefined): BrowserLayoutHint | undefined {
+  return directory?.projection?.view ? directory.projection.status?.layoutHint : undefined;
+}
+
+const LAYOUT_CALLABILITY_MESSAGES = {
+  unsupported: "storageBrowser.layout.unsupported",
+  notQualified: "storageBrowser.layout.notQualified",
+  supported: "storageBrowser.layout.supported",
+  unknown: "storageBrowser.layout.unknown",
+  disallowed: "storageBrowser.layout.disallowed",
+} satisfies Record<BrowserLayoutHint["formats"][number]["callability"], MessageKey>;
+
+/** Names come from the selected catalog; callability remains the native fact. */
+export function layoutHintFacts(hint: BrowserLayoutHint): StorageBrowserFact[] {
+  return [{ tone: "info", message: hint.formats.length === 1 ? "storageBrowser.layout.single" : "storageBrowser.layout.multiple" },
+    ...hint.formats.map((candidate): StorageBrowserFact => {
+      const label = formatLabelKey(candidate.formatId);
+      return { tone: "info", message: LAYOUT_CALLABILITY_MESSAGES[candidate.callability], params: {
+        format: label ? { kind: "message", key: label } : { kind: "text", value: candidate.formatId },
+      } };
+    })];
 }
 
 /**
@@ -223,6 +259,8 @@ export type StorageBrowserTreeRow =
       readonly unresolvedDirectory: boolean;
       readonly expanded: boolean;
       readonly selected: boolean;
+      /** Positive facts of this expanded directory's own committed lease. */
+      readonly layoutHint?: BrowserLayoutHint;
     }
   | {
       readonly kind: "note";
@@ -253,14 +291,14 @@ export function flattenStorageBrowser(
   depth = 1,
   options: StorageBrowserRowOptions = {},
 ): StorageBrowserTreeRow[] {
-  const rows = flattenRows(snapshot, depth);
+  const rows = flattenRows(snapshot, depth, options.layoutHints ?? false);
   const shown = options.protocol === "sftp" ? rows.map(sftpRow)
     : options.protocol === "ftps" ? rows.map(ftpsRow)
     : rows;
   return options.canShowConnections ? withConnectionsOffers(shown) : shown;
 }
 
-function flattenRows(snapshot: StorageBrowserSnapshot, depth: number): StorageBrowserTreeRow[] {
+function flattenRows(snapshot: StorageBrowserSnapshot, depth: number, layoutHints: boolean): StorageBrowserTreeRow[] {
   const rows: StorageBrowserTreeRow[] = [];
   const visit = (directoryKey: StorageBrowserDirectoryKey, rowDepth: number) => {
     const directory = snapshot.directories.get(directoryKey);
@@ -310,6 +348,8 @@ function flattenRows(snapshot: StorageBrowserSnapshot, depth: number): StorageBr
       const navigable = directoryLike && entry.directoryBindingEpoch !== undefined;
       const childKey = navigable ? childDirectoryKey(directoryKey, entry.displayId) : null;
       const expanded = childKey !== null && snapshot.expanded.has(childKey);
+      const layoutHint = layoutHints && expanded && childKey !== null
+        ? committedLayoutHint(snapshot.directories.get(childKey)) : undefined;
       rows.push({
         kind: "entry",
         key: entryRowKey(directoryKey, entry.displayId),
@@ -323,6 +363,7 @@ function flattenRows(snapshot: StorageBrowserSnapshot, depth: number): StorageBr
         unresolvedDirectory: directoryLike && !navigable,
         expanded,
         selected: selection !== null && selectionCovers(selection, entry, positions),
+        ...(layoutHint ? { layoutHint } : {}),
       });
       if (expanded && childKey !== null) visit(childKey, rowDepth + 1);
     });
@@ -354,7 +395,7 @@ function flattenRows(snapshot: StorageBrowserSnapshot, depth: number): StorageBr
           message: "storageBrowser.showMore",
           params: { count: count(entries.length) },
           ...(traversal?.kind === "partial"
-            ? { detail: { tone: "info", message: "storageBrowser.morePaused", params: { reason: limit(traversal.reason) } } }
+            ? { detail: { tone: "info", message: traversal.restartRequired ? "storageBrowser.moreObserved" : "storageBrowser.morePaused", params: { reason: limit(traversal.reason) } } }
             : {}),
         },
         failure: null,

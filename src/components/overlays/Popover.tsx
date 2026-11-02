@@ -1,5 +1,5 @@
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import type { ReactElement, ReactNode, RefObject } from "react";
+import type { FocusEventHandler, ReactElement, ReactNode, RefObject } from "react";
 
 /**
  * The Action-plane popover, and the only module that names Radix.
@@ -32,6 +32,7 @@ export function Popover({
   collisionPadding = 8,
   avoidCollisions = true,
   initialFocusRef,
+  onFocusCapture,
   onClosed,
 }: {
   trigger: ReactElement;
@@ -60,6 +61,8 @@ export function Popover({
    * popover that opens onto a search field rather than onto a list.
    */
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** A content owner may keep focus visible inside its own scroll viewport. */
+  onFocusCapture?: FocusEventHandler<HTMLDivElement>;
   /** Runs as the popover closes, for callers that reset their own state. */
   onClosed?(): void;
 } & (
@@ -87,6 +90,7 @@ export function Popover({
           aria-labelledby={ariaLabelledBy}
           aria-describedby={ariaDescribedBy}
           role="dialog"
+          onFocusCapture={onFocusCapture}
           side={side}
           align={align}
           sideOffset={sideOffset}

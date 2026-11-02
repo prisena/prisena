@@ -1,3 +1,4 @@
+import { WORKBENCH_VIEW_PRESENTATION as VIEW_META } from "./workbenchViewPresentation";
 import { PerformanceProfiler } from "../../performance/PerformanceProfiler";
 import { measureUiAction } from "../../performance/uiActionPerformance";
 import {
@@ -121,53 +122,6 @@ const PANEL_POSITION_LABEL: Record<WorkbenchPanelPosition, MessageKey> = {
   left: "shell.movePanelLeft",
   bottom: "shell.movePanelBottom",
   right: "shell.movePanelRight",
-};
-
-const VIEW_META: Record<WorkbenchViewId, {
-  title: MessageKey;
-  hint: MessageKey;
-  icon: WorkbenchIconName;
-}> = {
-  workspaceExplorer: {
-    title: "shell.workspaceExplorerView",
-    hint: "shell.workspaceExplorerHint",
-    icon: "explorer",
-  },
-  activeTabOutline: {
-    title: "shell.activeTabOutlineView",
-    hint: "shell.activeTabOutlineHint",
-    icon: "outline",
-  },
-  properties: {
-    title: "shell.propertiesView",
-    hint: "shell.propertiesHint",
-    icon: "properties",
-  },
-  preview: {
-    title: "shell.previewView",
-    hint: "shell.previewHint",
-    icon: "results",
-  },
-  physicalEntries: {
-    title: "shell.physicalEntriesView",
-    hint: "shell.physicalEntriesHint",
-    icon: "introspect",
-  },
-  selectedBytes: {
-    title: "shell.selectedBytesView",
-    hint: "shell.selectedBytesHint",
-    icon: "bytes",
-  },
-  runResults: {
-    title: "shell.runResultsView",
-    hint: "shell.runResultsHint",
-    icon: "results",
-  },
-  planOperator: {
-    title: "shell.planOperatorView",
-    hint: "shell.planOperatorHint",
-    icon: "plan",
-  },
 };
 
 const REGION_META: Record<WorkbenchRegionId, {
