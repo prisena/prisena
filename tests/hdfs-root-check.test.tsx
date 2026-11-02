@@ -16,6 +16,8 @@ import { I18nProvider, messages } from "../src/i18n";
 import { englishMarkup as render } from "./markupQueries";
 import { buttonNamed, mountReactDom } from "./reactDomFixture";
 import { settle } from "./workspace-browser-port";
+import { CONNECTION_REGISTRY_CHANGED_EVENT } from "../src/connectionRegistryEvents";
+import { APPLICATION_SETTINGS_CHANGED_EVENT, DEFAULT_SETTINGS_VIEW } from "../src/applicationSettings";
 
 const connection: ConnectionProjection = {
   connectionId: "connection.hdfs.root", connectionRevision: "revision.hdfs.root.1", displayName: "Fictitious HDFS",
@@ -108,7 +110,7 @@ test("a Root result stops describing a changed path, Mount, owner, Revision or p
     { ...mount, root: { protocol: "hdfs", config: { absolutePath: "/other" } } } satisfies MountedRootProjection]) {
     expect(currentHdfsRootCheck(response, connection, changed)).toBeNull();
   }
-  const state = connectionsReducer(initialConnectionsState, { type: "hdfs-root-check/recorded", mountId: mount.mountId, record: response });
+  const state = connectionsReducer(initialConnectionsState, { type: "hdfs-root-check/recorded", mountId: mount.mountId, record: response, registryRevision: 1 });
   expect(connectionsReducer(state, { type: "credentials/changed", invalidateChecks: false }).hdfsRootChecks).toBe(state.hdfsRootChecks);
   expect(connectionsReducer(state, { type: "credentials/changed" }).hdfsRootChecks).toEqual({});
 });
@@ -117,7 +119,7 @@ test("a registry-observed path replacement cannot resurrect an older Root proof 
   const registry = { documentRevision: 1, connections: [connection], mountedRoots: [mount],
     connectionDeletionTombstoneCount: 0, credentialCleanupTombstoneCount: 0 };
   let state = connectionsReducer(initialConnectionsState, { type: "registry/loaded", runtime: { status: "ready", registry } });
-  state = connectionsReducer(state, { type: "hdfs-root-check/recorded", mountId: mount.mountId, record: directory() });
+  state = connectionsReducer(state, { type: "hdfs-root-check/recorded", mountId: mount.mountId, record: directory(), registryRevision: 1 });
   // An unrelated preference revision preserves the same Mount observation.
   state = connectionsReducer(state, { type: "registry/loaded", runtime: { status: "ready", registry: { ...registry, documentRevision: 2 } } });
   expect(state.hdfsRootChecks[mount.mountId]).toBeDefined();
@@ -128,6 +130,96 @@ test("a registry-observed path replacement cannot resurrect an older Root proof 
   expect(state.hdfsRootChecks).toEqual({});
   state = connectionsReducer(state, { type: "registry/loaded", runtime: { status: "ready", registry: { ...registry, documentRevision: 4 } } });
   expect(state.hdfsRootChecks).toEqual({});
+});
+
+test("actual registry events fence coalesced A to B to A and preserve newer observations against late events", () => {
+  let state = connectionsReducer(initialConnectionsState, { type: "hdfs-root-check/recorded", mountId: mount.mountId, record: directory(), registryRevision: 1 });
+  state = connectionsReducer(state, { type: "registry/changed", documentRevision: 3 });
+  expect(state.hdfsRootChecks).toEqual({});
+  // A stale reply cannot enter the state after the barrier, even if its path matches A.
+  state = connectionsReducer(state, { type: "hdfs-root-check/recorded", mountId: mount.mountId, record: directory(), registryRevision: 1 });
+  expect(state.hdfsRootChecks).toEqual({});
+  state = connectionsReducer(state, { type: "hdfs-root-check/recorded", mountId: mount.mountId, record: directory(), registryRevision: 4 });
+  expect(connectionsReducer(state, { type: "registry/changed", documentRevision: 2 })).toBe(state);
+  expect(connectionsReducer(state, { type: "registry/changed", documentRevision: 4 }).hdfsRootChecks[mount.mountId]).toBeDefined();
+});
+
+test("coalesced native registry refresh retires completed and delayed HDFS proofs while appearance changes do not", async () => {
+  const dom = await mountReactDom(null);
+  const callbacks = new Map<number, (value: unknown) => void>();
+  const listeners = new Map<number, { event: string; handler: number }>();
+  let callbackId = 0, eventId = 0, revision = 1;
+  const emit = (event: string, documentRevision: number) => {
+    const payload = event === APPLICATION_SETTINGS_CHANGED_EVENT
+      ? { ...structuredClone(DEFAULT_SETTINGS_VIEW), documentRevision,
+        workerJobs: { ...structuredClone(DEFAULT_SETTINGS_VIEW.workerJobs), application: {
+          ...DEFAULT_SETTINGS_VIEW.workerJobs.application, appliedDocumentRevision: documentRevision,
+        } } }
+      : { documentRevision };
+    for (const [id, listener] of listeners) if (listener.event === event) {
+      callbacks.get(listener.handler)?.({ event, id, payload });
+    }
+  };
+  Reflect.set(window, "__TAURI_INTERNALS__", {
+    transformCallback(handler: (value: unknown) => void) { callbacks.set(++callbackId, handler); return callbackId; },
+    async invoke(command: string, args: Record<string, unknown> = {}) {
+      if (command === "plugin:event|listen" && typeof args.event === "string" && typeof args.handler === "number") {
+        listeners.set(++eventId, { event: args.event, handler: args.handler }); return eventId;
+      }
+      if (command === "plugin:event|unlisten" && typeof args.eventId === "number") { listeners.delete(args.eventId); return; }
+      throw Error(`Unexpected command ${command}`);
+    },
+  });
+  Reflect.set(window, "__TAURI_EVENT_PLUGIN_INTERNALS__", {
+    unregisterListener(_event: string, id: number) { const listener = listeners.get(id); if (listener) callbacks.delete(listener.handler); },
+  });
+  const registry = spyOn(inspectorApi, "getConnectionRegistry").mockImplementation(async () => ({ status: "ready", registry: {
+    documentRevision: revision, connections: [connection], mountedRoots: [mount],
+    connectionDeletionTombstoneCount: 0, credentialCleanupTombstoneCount: 0,
+  } }));
+  let incoming = request;
+  let pending: ReturnType<typeof Promise.withResolvers<HdfsMountedRootCheckResponse>> | null = null;
+  const check = spyOn(inspectorApi, "checkHdfsMountedRoot").mockImplementation(async value => {
+    incoming = value; return pending ? pending.promise : directory(value);
+  });
+  let latest: ReturnType<typeof useConnectionsRegistry> | undefined;
+  function Harness() { latest = useConnectionsRegistry({ canBindRootHere: true, onOpenMountedRoot: async () => {} }); return null; }
+  const view = () => { if (!latest) throw Error("not mounted"); return latest; };
+  try {
+    await dom.update(<I18nProvider><Harness /></I18nProvider>);
+    await act(async () => { await view().actions.checkHdfsMountedRoot(mount, connection); });
+    expect(view().state.hdfsRootChecks[mount.mountId]).toBeDefined();
+    // A -> B -> A reached revision 3, then appearance reached revision 4.
+    // Its refresh arrives first and only sees final A; old proof still exists
+    // until the delayed genuine registry events cross its start revision 1.
+    const original = view().state.hdfsRootChecks[mount.mountId];
+    revision = 4;
+    await act(async () => { emit(APPLICATION_SETTINGS_CHANGED_EVENT, 4); });
+    expect(view().registry?.documentRevision).toBe(4);
+    expect(view().state.hdfsRootChecks[mount.mountId]).toBe(original);
+    // Both mutation refreshes also return final A at 4; neither sees B.
+    await act(async () => { emit(CONNECTION_REGISTRY_CHANGED_EVENT, 2); emit(CONNECTION_REGISTRY_CHANGED_EVENT, 3); });
+    expect(view().state.hdfsRootChecks).toEqual({});
+    await act(async () => { await view().actions.checkHdfsMountedRoot(mount, connection); });
+    const renewed = view().state.hdfsRootChecks[mount.mountId];
+    expect(renewed).toBeDefined();
+    await act(async () => { emit(CONNECTION_REGISTRY_CHANGED_EVENT, 2); });
+    expect(view().state.hdfsRootChecks[mount.mountId]).toBe(renewed);
+    revision = 5;
+    await act(async () => { emit(APPLICATION_SETTINGS_CHANGED_EVENT, 5); });
+    expect(view().registry?.documentRevision).toBe(5);
+    expect(view().state.hdfsRootChecks[mount.mountId]).toBe(renewed);
+    pending = Promise.withResolvers<HdfsMountedRootCheckResponse>();
+    let task = Promise.resolve();
+    await act(async () => { task = view().actions.checkHdfsMountedRoot(mount, connection); });
+    revision = 7;
+    await act(async () => { emit(CONNECTION_REGISTRY_CHANGED_EVENT, 6); emit(CONNECTION_REGISTRY_CHANGED_EVENT, 7); });
+    await act(async () => { pending?.resolve(directory(incoming)); await task; });
+    expect(view().state.hdfsRootChecks).toEqual({});
+    expect(view().state.busy).toBeNull();
+  } finally {
+    await dom.dispose(); registry.mockRestore(); check.mockRestore();
+  }
 });
 
 for (const change of ["revision", "path", "delete"] as const) test(`an in-flight Root Check cannot publish after a ${change} change`, async () => {

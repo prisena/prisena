@@ -25,7 +25,7 @@ pub use budget::{HdfsAcquisitionKind, HdfsKdcBudgetSnapshot, HdfsKdcBudgetWatch,
 pub use classification::{HdfsFailureClass, HdfsKdcFailure};
 pub(crate) use kdc::MIN_DISCOVERY_STREAM;
 pub(super) use mount::HdfsMountNamespace;
-pub use mount::HdfsMountScope;
+pub use mount::{HdfsMountScope, HdfsMountedRootCapture};
 pub use observation::{
     HdfsContentWitness, HdfsFileObservation, HdfsFileObservationOperation, HdfsObservationTarget,
 };

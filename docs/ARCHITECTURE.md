@@ -2585,6 +2585,14 @@ Window/Root epoch before any vault read. Lock contention is a bounded wait,
 not a fabricated authority failure. The scheduler queries the Host budget and
 debits only ordinary request rate, with `authentication=false`.
 
+Open Root and Root Check capture their original paid Mount scope in the same
+registry critical section as the initial configuration snapshot, before native
+vault unlock. The unlock future retains that opaque capture; completion checks
+the same owner, and the Core checker receives it explicitly. It never mints a
+new scope after the wait. A path edit, including A→B→A during unlock, therefore
+refuses before HDFS keytab acquisition or KDC/NN activity. Open Root transfers
+the original capture into its seed and binds the actual Root ID later.
+
 Native Mount scope owners distinguish A→B→A from an unchanged path. The existing
 1024-Mount ceiling bounds a process-paid fixed slot table; each owner, key and
 typed path is paid by its original Root account. Mutations synchronously
@@ -2615,6 +2623,11 @@ symlink and permission failures before generic Browser projection. The check
 uses the ordinary Driver launch/settlement path, stops after its first batch,
 drains and revalidates current scope before publication. Its DTO/string payment
 survives Tauri serialization. It grants no directory traversal or file authority.
+The sidebar separately fences historical proof on actual Connection registry
+change events. Each result records the registry revision seen before its Check;
+newer mutation events retire it even if refreshes coalesce past A→B→A. Delayed
+older events preserve newer Checks, and appearance-only settings refreshes do
+not invalidate them. This presentation barrier grants no native authority.
 
 HDFS uses one Driver per Root. The Root fixes owner, mount and Binding; each
 operation routes through its core-issued DirectoryBinding locator within that

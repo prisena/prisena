@@ -217,6 +217,7 @@ pub async fn check_hdfs_mounted_root(
     registry: &impl BrowserMountAccess,
     owner: Arc<crate::Workbench>,
     request: HdfsMountedRootCheckRequest,
+    capture: crate::connection_registry::hdfs_access::HdfsMountedRootCapture,
     precondition: Result<(), HdfsAccessFailure>,
 ) -> Result<HdfsRootCheckReply, BrowserCommandRefusal> {
     if !request.valid() {
@@ -224,18 +225,16 @@ pub async fn check_hdfs_mounted_root(
     }
     let started = Instant::now();
     let (mount, connection) = registry.configuration(&request.mount_id).await?;
-    if connection.connection_revision != request.connection_revision {
+    if connection.connection_revision != request.connection_revision
+        || !capture.matches(&mount, &connection)
+    {
         return Err(BrowserCommandRefusal::StaleDirectoryBinding);
     }
     let crate::application_settings::MountedRootScopeV1::Hdfs(scope) = &mount.root else {
         return Err(unavailable(BrowserErrorCode::UnsupportedPath));
     };
     let root = scope.root();
-    let account = ledger::HdfsAggregate::global().begin_root().map_err(|_| {
-        refusal(super::super::super::policy::limited(
-            BrowserLimitReason::ResourceCapacity,
-        ))
-    })?;
+    let account = capture.account().clone();
     let response_payment = account
         .reserve_owned(
             std::mem::size_of::<HdfsRootCheckReply>()
@@ -286,6 +285,7 @@ pub async fn check_hdfs_mounted_root(
                 directory.clone(),
                 fence,
                 account.clone(),
+                capture.scope().clone(),
             )
             .await
         }
@@ -314,9 +314,10 @@ pub async fn check_hdfs_mounted_root(
     // Re-read after actual drain: an edit/delete while awaiting registry or NN
     // cannot publish this result for a newer committed Mount or Binding.
     let (current_mount, current_connection) = registry.configuration(&request.mount_id).await?;
-    if mount_scope
-        .as_ref()
-        .is_some_and(|scope| !scope.is_current())
+    if !capture.matches(&current_mount, &current_connection)
+        || mount_scope
+            .as_ref()
+            .is_some_and(|scope| !scope.is_current())
         || current_mount.root != mount.root
         || current_connection.connection_revision != request.connection_revision
         || current_connection.credential_binding_id != connection.credential_binding_id

@@ -240,6 +240,47 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
 }
 
 impl ApplicationRegistryState {
+    /// The original action snapshot and paid scope are indivisible. A later
+    /// native unlock may only validate this capture, never mint a replacement.
+    pub(crate) async fn mounted_root_action(
+        &self,
+        mount_id: &str,
+    ) -> Result<
+        (
+            prisena_core::connection_registry::MountedRootProjection,
+            prisena_core::connection_registry::ConnectionProjection,
+            Option<prisena_core::connection_registry::hdfs_access::HdfsMountedRootCapture>,
+        ),
+        String,
+    > {
+        let mut runtime = self.runtime.lock().await;
+        let authority = ready_authority(&mut runtime)?;
+        let snapshot = authority.snapshot();
+        let mounted = snapshot
+            .mounted_roots
+            .into_iter()
+            .find(|root| root.mount_id == mount_id)
+            .ok_or_else(|| "unknownMountedRoot".to_owned())?;
+        let connection = snapshot
+            .connections
+            .into_iter()
+            .find(|connection| connection.connection_id == mounted.connection_id)
+            .ok_or_else(|| "unknownConnection".to_owned())?;
+        let capture = if matches!(
+            &connection.access,
+            prisena_core::application_settings::ConnectionAccessV1::Hdfs(_)
+        ) {
+            Some(
+                authority
+                    .capture_hdfs_mounted_root(mount_id, &connection.connection_revision)
+                    .map_err(|_| "hdfsRootCaptureUnavailable".to_owned())?,
+            )
+        } else {
+            None
+        };
+        Ok((mounted, connection, capture))
+    }
+
     pub(crate) async fn hdfs_mount_scope(
         &self,
         mount: &str,
@@ -2065,6 +2106,10 @@ fn validate_request_id(request_id: &str) -> Result<(), String> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "connection_runtime_hdfs_root_tests.rs"]
+mod hdfs_root_unlock_tests;
 
 #[cfg(test)]
 mod tests {

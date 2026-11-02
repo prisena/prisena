@@ -526,8 +526,8 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
     if mount_id.is_empty() {
         return Err(r#"{"code":"invalidIdentity","subject":"mount"}"#.to_owned());
     }
-    let (mounted, connection) = registry
-        .mounted_root_binding(&mount_id)
+    let (mounted, connection, hdfs_capture) = registry
+        .mounted_root_action(&mount_id)
         .await
         .map_err(|code| format!(r#"{{"code":"referenceNotFound","subject":"{code}"}}"#))?;
     if connection.access.sftp().is_some() {
@@ -554,6 +554,7 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
             disposition,
             mounted,
             connection,
+            hdfs_capture.ok_or_else(|| "hdfsRootCaptureUnavailable".to_owned())?,
         )
         .await;
     }
@@ -627,10 +628,11 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
     )
 }
 
-/// Mount one SFTP Root (WP10b), on the opt-in Storage Browser path only. It
+/// Mount one HDFS Root (HD-6), on the opt-in Storage Browser path only. It
 /// is memory-only: no connection, no client and no secret is retained; the
 /// explicit gesture may unlock the vault, and every Browser operation then
 /// acquires its own material from the original Binding.
+#[allow(clippy::too_many_arguments)]
 async fn open_hdfs_mounted_root<R: Runtime>(
     window: &WebviewWindow<R>,
     state: &SelectedHostState,
@@ -639,6 +641,7 @@ async fn open_hdfs_mounted_root<R: Runtime>(
     disposition: OpenRootDisposition,
     mounted: prisena_core::connection_registry::MountedRootProjection,
     connection: prisena_core::connection_registry::ConnectionProjection,
+    capture: prisena_core::connection_registry::hdfs_access::HdfsMountedRootCapture,
 ) -> Result<PickWorkspaceRootResponse, String> {
     if !prisena_core::workspace_browser::application::enabled() {
         return Err(r#"{"code":"unsupportedProtocol","subject":"hdfs"}"#.to_owned());
@@ -650,6 +653,9 @@ async fn open_hdfs_mounted_root<R: Runtime>(
     else {
         return Err("unsupportedConnectionProtocol".to_owned());
     };
+    if !capture.matches(&mounted, &connection) {
+        return Err("staleConnectionRevision".to_owned());
+    }
     let owner = state.source_workbench(window)?;
     let preflight = registry
         .hdfs_browser_preflight(&connection.connection_id, &connection.connection_revision)
@@ -658,19 +664,28 @@ async fn open_hdfs_mounted_root<R: Runtime>(
     // Binding a Root grants no credential lease. A paused Binding can still
     // show its saved path; the Driver refuses before any vault/KDC activity.
     if preflight.refusal.is_none() {
-        registry
-            .ensure_connection_credentials(window, &connection.connection_id)
-            .await?;
+        let vault = window.state::<crate::credential_vault::CredentialVaultState>();
+        await_hdfs_root_unlock(
+            &capture,
+            mounted.mount_id.len() + connection.connection_revision.len(),
+            async {
+                vault.ensure_ready(window).await.map_err(|_| {
+                    prisena_core::connection_registry::hdfs_access::HdfsAccessFailure::Credential(
+                        prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                    )
+                })
+            },
+        )
+        .await
+        .map_err(|failure| match failure {
+            prisena_core::connection_registry::hdfs_access::HdfsAccessFailure::Authority => {
+                "staleConnectionRevision".to_owned()
+            }
+            _ => "credentialUnavailable".to_owned(),
+        })?;
     }
     let current_owner = state.source_workbench(window)?;
-    let (current_mount, current_connection) = registry
-        .mounted_root_binding(&mounted.mount_id)
-        .await
-        .map_err(|_| "unknownMountedRoot".to_owned())?;
-    if !Arc::ptr_eq(&owner, &current_owner)
-        || current_mount.root != mounted.root
-        || current_connection.connection_revision != connection.connection_revision
-    {
+    if !Arc::ptr_eq(&owner, &current_owner) || !capture.matches(&mounted, &connection) {
         return Err("staleConnectionRevision".to_owned());
     }
     let endpoint = access.config().namenode().endpoint();
@@ -685,22 +700,9 @@ async fn open_hdfs_mounted_root<R: Runtime>(
         endpoint.port(),
         root.root().absolute_path().as_str()
     );
-    let activation_account = prisena_core::hdfs_account::HdfsAggregate::global()
-        .begin_root()
-        .map_err(|_| "hdfsRootCapacity".to_owned())?;
-    let activation_scope = registry
-        .hdfs_mount_scope(
-            &mounted.mount_id,
-            &connection.connection_revision,
-            &activation_account,
-        )
-        .await
-        .map_err(|_| "staleConnectionRevision".to_owned())?;
-    let activation = prisena_core::workspace_browser::application::HdfsRootActivationSeed::new(
-        activation_scope,
-        activation_account,
-    )
-    .map_err(|_| "hdfsRootCapacity".to_owned())?;
+    let activation =
+        prisena_core::workspace_browser::application::HdfsRootActivationSeed::from_capture(capture)
+            .map_err(|_| "hdfsRootCapacity".to_owned())?;
     state.bind_browser_remote_workspace(
         window.app_handle(),
         window.label(),
@@ -722,6 +724,32 @@ async fn open_hdfs_mounted_root<R: Runtime>(
     )
 }
 
+/// Both native Root actions cross this exact unlock boundary with the original
+/// registry capture. Unlocking the process vault itself grants no HDFS access.
+pub(crate) async fn await_hdfs_root_unlock(
+    capture: &prisena_core::connection_registry::hdfs_access::HdfsMountedRootCapture,
+    retained_bytes: usize,
+    unlock: impl std::future::Future<
+        Output = Result<bool, prisena_core::connection_registry::hdfs_access::HdfsAccessFailure>,
+    >,
+) -> Result<(), prisena_core::connection_registry::hdfs_access::HdfsAccessFailure> {
+    use prisena_core::connection_registry::hdfs_access::HdfsAccessFailure as Failure;
+    if !capture.is_current() {
+        return Err(Failure::Authority);
+    }
+    let unlocked =
+        prisena_core::connection_registry::HdfsCheckUnlock::reserve(unlock, retained_bytes)?
+            .await?;
+    if !capture.is_current() {
+        return Err(Failure::Authority);
+    }
+    if unlocked {
+        Ok(())
+    } else {
+        Err(Failure::Canceled)
+    }
+}
+
 /// HD-6: explicit Root Check. The native registry supplies the literal path,
 /// while the core owns the single batch, current-Revision and drain proof.
 #[tauri::command]
@@ -738,8 +766,8 @@ pub(crate) async fn check_hdfs_mounted_root<R: Runtime>(
     if !request.valid() {
         return Err("invalidRequest".to_owned());
     }
-    let (mount, connection) = registry
-        .mounted_root_binding(&request.mount_id)
+    let (mount, connection, capture) = registry
+        .mounted_root_action(&request.mount_id)
         .await
         .map_err(|_| "unknownMountedRoot".to_owned())?;
     if !matches!(
@@ -754,6 +782,7 @@ pub(crate) async fn check_hdfs_mounted_root<R: Runtime>(
     if connection.connection_revision != request.connection_revision {
         return Err("staleConnectionRevision".to_owned());
     }
+    let capture = capture.ok_or_else(|| "unsupportedConnectionProtocol".to_owned())?;
     let owner = host.source_workbench(&window)?;
     let precondition = async {
         let budget = registry
@@ -765,19 +794,14 @@ pub(crate) async fn check_hdfs_mounted_root<R: Runtime>(
         let vault = window.state::<crate::credential_vault::CredentialVaultState>();
         let bytes =
             request.request_id.len() + request.mount_id.len() + request.connection_revision.len();
-        let mut unlock = prisena_core::connection_registry::HdfsCheckUnlock::reserve(
-            vault.ensure_ready(&window),
-            bytes,
-        )?;
-        match (&mut unlock).await {
-            Ok(true) => {}
-            Ok(false) => return Err(Failure::Canceled),
-            Err(_) => {
-                return Err(Failure::Credential(
+        await_hdfs_root_unlock(&capture, bytes, async {
+            vault.ensure_ready(&window).await.map_err(|_| {
+                Failure::Credential(
                     prisena_core::connection_registry::ConnectionAvailability::Unavailable,
-                ));
-            }
-        }
+                )
+            })
+        })
+        .await?;
         let current = host
             .source_workbench(&window)
             .map_err(|_| Failure::Canceled)?;
@@ -791,6 +815,7 @@ pub(crate) async fn check_hdfs_mounted_root<R: Runtime>(
         registry.inner(),
         owner,
         request,
+        capture,
         precondition,
     )
     .await

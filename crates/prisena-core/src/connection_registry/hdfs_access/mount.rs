@@ -7,6 +7,39 @@ use std::sync::OnceLock;
 
 // The existing application-settings maximum, not a new discovery allowance.
 const MOUNT_SLOTS: usize = 1024;
+
+/// Original native action scope, captured while holding the same registry lock
+/// as its configuration snapshot, before any credential-unlock await. It owns
+/// metadata payment only: no credential, network operation, or Browser lease.
+/// Moving it into Open Root or Root Check never re-captures the current scope.
+pub struct HdfsMountedRootCapture {
+    scope: HdfsMountScope,
+    account: ledger::RootAccount,
+    _payment: ledger::RootReservation,
+}
+impl HdfsMountedRootCapture {
+    pub fn is_current(&self) -> bool {
+        self.scope.is_current()
+    }
+    pub fn matches(
+        &self,
+        mount: &MountedRootProjection,
+        connection: &ConnectionProjection,
+    ) -> bool {
+        self.scope.matches(
+            &mount.mount_id,
+            &connection.connection_id,
+            &connection.connection_revision,
+            &connection.credential_binding_id,
+        ) && matches!(&mount.root, MountedRootScopeV1::Hdfs(root) if root.root() == self.scope.root())
+    }
+    pub(crate) fn scope(&self) -> &HdfsMountScope {
+        &self.scope
+    }
+    pub(crate) fn account(&self) -> &ledger::RootAccount {
+        &self.account
+    }
+}
 struct ScopeOwner {
     namespace: u64,
     mount: String,
@@ -195,6 +228,25 @@ impl Drop for HdfsMountScope {
 }
 
 impl ConnectionAuthority {
+    pub fn capture_hdfs_mounted_root(
+        &mut self,
+        mount_id: &str,
+        revision: &str,
+    ) -> Result<HdfsMountedRootCapture> {
+        let account = ledger::HdfsAggregate::global()
+            .begin_root()
+            .map_err(|_| HdfsAccessFailure::Funding)?;
+        let payment = account
+            .reserve_owned(std::mem::size_of::<HdfsMountedRootCapture>())
+            .map_err(|_| HdfsAccessFailure::Funding)?;
+        let scope = self.capture_hdfs_mount_scope(mount_id, revision, &account)?;
+        Ok(HdfsMountedRootCapture {
+            scope,
+            account,
+            _payment: payment,
+        })
+    }
+
     pub fn capture_hdfs_mount_scope(
         &mut self,
         mount_id: &str,

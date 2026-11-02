@@ -107,6 +107,17 @@ impl BrowserMountAccess for Registry {
     }
 }
 
+impl Registry {
+    async fn capture(&self, request: &HdfsMountedRootCheckRequest) -> HdfsMountedRootCapture {
+        self.fixture
+            .lock()
+            .await
+            .authority
+            .capture_hdfs_mounted_root(&request.mount_id, &request.connection_revision)
+            .unwrap()
+    }
+}
+
 fn uint(tag: u8, value: u64) -> Vec<u8> {
     let mut out = vec![tag << 3];
     variable(value, &mut out);
@@ -218,6 +229,84 @@ fn live_accounts_retired(registry: &Registry) {
 }
 
 #[test]
+fn original_root_check_capture_refuses_a_b_and_aba_before_any_keytab_kdc_or_nn_activity() {
+    let host = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        let _serial = TEST_LOCK.lock().await;
+        let baseline = ledger::HdfsAggregate::global()
+            .begin_root()
+            .unwrap()
+            .retained();
+        for aba in [false, true] {
+            let (registry, owner, request) = setup(
+                &host,
+                script(
+                    Ok(bytes(1, &status("", true))),
+                    vec![Ok(listing(&["a"], 0))],
+                ),
+                usize::MAX,
+            );
+            let capture = registry.capture(&request).await;
+            let original = capture.account().clone();
+            // This is the same opaque value Tauri retains across its native
+            // master-unlock await; do not substitute a new current capture.
+            for path in [Some("/acceptance/bob"), aba.then_some("/acceptance/alice")]
+                .into_iter()
+                .flatten()
+            {
+                let mut fixture = registry.fixture.lock().await;
+                let revision = fixture.authority.settings.snapshot().document_revision();
+                fixture
+                    .authority
+                    .apply(ConnectionChangeIntent::UpdateHdfsMountedRoot {
+                        expected_document_revision: revision,
+                        mount_id: request.mount_id.clone(),
+                        display_name: "Changed".into(),
+                        root: crate::hdfs_settings::HdfsMountedRootSettingsV1::from_root(
+                            HdfsMountedRootV1::new(path).unwrap(),
+                        ),
+                    })
+                    .unwrap();
+            }
+            assert!(matches!(
+                check_hdfs_mounted_root(&registry, owner, request, capture, Ok(())).await,
+                Err(BrowserCommandRefusal::StaleDirectoryBinding)
+            ));
+            assert_eq!(
+                registry
+                    .fixture
+                    .lock()
+                    .await
+                    .vault
+                    .reads
+                    .load(Ordering::SeqCst),
+                0
+            );
+            assert_eq!(
+                registry.backend.io.calls.load(Ordering::SeqCst),
+                0,
+                "KDC requests"
+            );
+            assert_eq!(
+                registry.backend.calls.load(Ordering::SeqCst),
+                0,
+                "NN transport calls"
+            );
+            let listing = registry.backend.listing.as_ref().unwrap();
+            assert_eq!(listing.open_calls.load(Ordering::SeqCst), 0);
+            assert_eq!(listing.list_calls.load(Ordering::SeqCst), 0);
+            assert!(registry.accounts.lock().unwrap().is_empty());
+            assert_eq!(
+                original.retained(),
+                baseline,
+                "capture and scope metadata refunded"
+            );
+        }
+    })
+    .unwrap();
+}
+
+#[test]
 fn application_root_check_uses_one_basic_info_and_one_admitted_listing_batch() {
     let host = supervisor::process::HdfsHostRuntime::new().unwrap();
     host.block_on(async {
@@ -232,7 +321,8 @@ fn application_root_check_uses_one_basic_info_and_one_admitted_listing_batch() {
                 ),
                 usize::MAX,
             );
-            let reply = check_hdfs_mounted_root(&registry, owner, request.clone(), Ok(()))
+            let capture = registry.capture(&request).await;
+            let reply = check_hdfs_mounted_root(&registry, owner, request.clone(), capture, Ok(()))
                 .await
                 .unwrap();
             let value = serde_json::to_value(&reply).unwrap();
@@ -278,7 +368,8 @@ fn application_root_check_preserves_native_leaf_outcomes_and_never_lists_a_refus
             (NnFailure::AccessDenied, "permissionDenied"),
         ] {
             let (registry, owner, request) = setup(&host, script(Err(failure), vec![]), usize::MAX);
-            let reply = check_hdfs_mounted_root(&registry, owner, request, Ok(()))
+            let capture = registry.capture(&request).await;
+            let reply = check_hdfs_mounted_root(&registry, owner, request, capture, Ok(()))
                 .await
                 .unwrap();
             assert_eq!(
@@ -319,8 +410,10 @@ fn application_root_check_cancel_and_midflight_edit_do_not_publish_old_proof() {
             let task_registry = registry.clone();
             let task_owner = owner.clone();
             let task_request = request.clone();
+            let capture = registry.capture(&request).await;
             let check = tokio::spawn(async move {
-                check_hdfs_mounted_root(&task_registry, task_owner, task_request, Ok(())).await
+                check_hdfs_mounted_root(&task_registry, task_owner, task_request, capture, Ok(()))
+                    .await
             });
             tokio::time::timeout(Duration::from_secs(2), async {
                 while registry.backend.reached.load(Ordering::Acquire) != 6 {

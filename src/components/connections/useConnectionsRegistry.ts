@@ -159,6 +159,9 @@ export function useConnectionsRegistry({
   const taskSequence = useRef(0);
   const activeTask = useRef<string | null>(null);
   const refreshSequence = useRef(0);
+  // Updated synchronously by real registry events, before any refresh awaits.
+  // Preference-only refreshes must not cross this HDFS observation barrier.
+  const hdfsRegistryBarrier = useRef(0);
 
   const refresh = useCallback(async (minimumRevision = 0) => {
     refreshSequence.current += 1;
@@ -198,6 +201,9 @@ export function useConnectionsRegistry({
     };
     if (isTauri()) {
       void connectConnectionRegistryChanges((change) => {
+        if (disposed) return;
+        hdfsRegistryBarrier.current = Math.max(hdfsRegistryBarrier.current, change.documentRevision);
+        dispatch({ type: "registry/changed", documentRevision: change.documentRevision });
         void refresh(change.documentRevision);
       }).then(registered).catch((error) => {
         dispatch({ type: "operation/failed", message: tRef.current(connectionFailureMessageKey(errorMessage(error))) });
@@ -605,6 +611,7 @@ export function useConnectionsRegistry({
   ) => {
     if (mountedRoot.root.protocol !== "hdfs" || subject.access.protocol !== "hdfs") return;
     const requestId = claimTask("hdfs-mounted-root-check");
+    const registryRevision = readyRegistry(stateRef.current)?.documentRevision ?? 0;
     dispatch({ type: "operation/started", operation: `root-check:${mountedRoot.mountId}`, keepNotice: true, owner: requestId });
     try {
       const response = await inspectorApi.checkHdfsMountedRoot({
@@ -617,8 +624,8 @@ export function useConnectionsRegistry({
       const current = readyRegistry(stateRef.current);
       const connection = current?.connections.find((item) => item.connectionId === subject.connectionId);
       const mount = current?.mountedRoots.find((item) => item.mountId === response.mountId);
-      if (connection && mount && currentHdfsRootCheck(response, connection, mount)) {
-        dispatch({ type: "hdfs-root-check/recorded", mountId: response.mountId, record: response });
+      if (registryRevision >= hdfsRegistryBarrier.current && connection && mount && currentHdfsRootCheck(response, connection, mount)) {
+        dispatch({ type: "hdfs-root-check/recorded", mountId: response.mountId, record: response, registryRevision });
       }
     } catch (error) {
       if (activeTask.current === requestId) {

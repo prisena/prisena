@@ -115,6 +115,7 @@ fn native_scope(generation: u64) -> Result<ScopeId, HdfsAccessFailure> {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn native_runtime<R: BrowserMountAccess>(
     clock: Arc<dyn BrowserClock>,
     registry: &R,
@@ -123,6 +124,7 @@ async fn native_runtime<R: BrowserMountAccess>(
     directory: DirectoryBinding,
     current: ControlArc<HdfsCurrentRoot>,
     account: ledger::RootAccount,
+    mount_scope: HdfsMountScope,
 ) -> Result<
     (
         NativeRuntime,
@@ -137,9 +139,6 @@ async fn native_runtime<R: BrowserMountAccess>(
         return Err(HdfsAccessFailure::UnsupportedPath);
     };
     let root = scope.root();
-    let mount_scope = registry
-        .hdfs_mount_scope(&mount.mount_id, &connection.connection_revision, &account)
-        .await?;
     if !mount_scope.matches(
         &mount.mount_id,
         &binding.connection,
@@ -315,6 +314,16 @@ impl ApplicationBrowser {
             }
         })
         .map_err(|error| refusal(access_failure(error)))?;
+        let original_scope = if let Some(previous) = &previous {
+            previous.scope.clone()
+        } else if let Some(seed) = &seed_context {
+            seed.scope.clone()
+        } else {
+            registry
+                .hdfs_mount_scope(&mount.mount_id, &connection.connection_revision, &account)
+                .await
+                .map_err(|error| refusal(access_failure(error)))?
+        };
         let (runtime, budget, binding, mount_scope) = native_runtime(
             self.runtime.clock.clone(),
             registry,
@@ -323,6 +332,7 @@ impl ApplicationBrowser {
             directory.clone(),
             fence,
             account.clone(),
+            original_scope,
         )
         .await
         .map_err(|error| refusal(access_failure(error)))?;

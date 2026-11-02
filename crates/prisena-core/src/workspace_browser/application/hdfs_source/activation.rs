@@ -6,16 +6,25 @@ use super::*;
 // Native Workspace Root IDs are `root-` plus a checked u64 counter.
 const ROOT_ID_BYTES: usize = 25;
 
-/// Created only by the native Open Root route after current registry checks.
+/// Created only from the native Open Root route's original pre-unlock capture.
 /// No serde, Clone, credentials or Browser lease. Its original Root account is
 /// transferred through binding and the first accepted Root observation.
 pub struct HdfsRootActivationSeed {
     scope: HdfsMountScope,
     account: ledger::RootAccount,
     _payment: ledger::RootReservation,
+    // Keep the pre-unlock capture's own inline payment until the seed retires.
+    _capture: Option<crate::connection_registry::hdfs_access::HdfsMountedRootCapture>,
 }
 impl HdfsRootActivationSeed {
-    pub fn new(
+    pub fn from_capture(
+        capture: crate::connection_registry::hdfs_access::HdfsMountedRootCapture,
+    ) -> Result<Self, HdfsAccessFailure> {
+        let mut seed = Self::new(capture.scope().clone(), capture.account().clone())?;
+        seed._capture = Some(capture);
+        Ok(seed)
+    }
+    pub(crate) fn new(
         scope: HdfsMountScope,
         account: ledger::RootAccount,
     ) -> Result<Self, HdfsAccessFailure> {
@@ -33,6 +42,7 @@ impl HdfsRootActivationSeed {
             scope,
             account,
             _payment: payment,
+            _capture: None,
         })
     }
     pub(crate) fn matches_facts(&self, facts: &crate::workspace_root::RemoteRootFacts) -> bool {
