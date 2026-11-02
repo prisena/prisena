@@ -7,6 +7,7 @@ process count. `--readdir PATH`: readdir(3)-only entry count (no lstat).
 
 import json
 import os
+import re
 import sys
 
 
@@ -45,6 +46,16 @@ def descriptors(pid):
 
 
 def main(argv):
+    if "--layout-requests" in argv:
+        # DEBUG3 is opt-in for this small cohort. Export counts only, never
+        # raw logs, user names, paths, host keys or authentication material.
+        with open("/var/log/messages", encoding="utf-8", errors="replace") as stream:
+            lines = list(stream)
+        requests = sum(bool(re.search(r"request [0-9]+:", line)) for line in lines)
+        sessions = sum("session opened for local user" in line for line in lines)
+        closed = sum("session closed for local user" in line for line in lines)
+        print(json.dumps({"requests": requests, "sessions": sessions, "closedSessions": closed}))
+        return
     if "--readdir" in argv:
         path = argv[argv.index("--readdir") + 1]
         print(json.dumps({"path": path, "readdirEntries": len(os.listdir(path.encode()))}))

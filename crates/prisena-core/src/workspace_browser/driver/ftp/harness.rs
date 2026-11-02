@@ -56,6 +56,7 @@ struct HarnessConfig {
     relay_host: Option<String>,
     /// WP12c's fixed fixture-only mtime mutator (no credential arguments).
     capture_change_helper: Option<PathBuf>,
+    layout_count_helper: Option<PathBuf>,
 }
 
 struct Context {
@@ -288,6 +289,27 @@ async fn listing(
     wall: Duration,
     keep_names: bool,
 ) -> (Value, Vec<(Vec<u8>, BrowserEntryKind)>) {
+    listing_with_layout(
+        context,
+        target,
+        path,
+        stop_after_batches,
+        wall,
+        keep_names,
+        None,
+    )
+    .await
+}
+
+async fn listing_with_layout(
+    context: &Context,
+    target: &Target,
+    path: &[u8],
+    stop_after_batches: Option<usize>,
+    wall: Duration,
+    keep_names: bool,
+    mut layout: Option<crate::workspace_browser::projection::Projection>,
+) -> (Value, Vec<(Vec<u8>, BrowserEntryKind)>) {
     let (driver, clock) = target.driver(context);
     let authority = TestAuthority::new(Arc::clone(&clock));
     let epoch_before = driver.capability_epoch();
@@ -328,6 +350,18 @@ async fn listing(
             DriverStep::Batch(batch) => {
                 batches += 1;
                 entries += batch.entries.len() as u64;
+                if let Some(projection) = &mut layout {
+                    for entry in &batch.entries {
+                        projection
+                            .apply(
+                                entry.clone(),
+                                batch.evidence.clone(),
+                                None,
+                                batch.evidence.interval.end,
+                            )
+                            .expect("layout projection");
+                    }
+                }
                 first_batch_ms.get_or_insert(started.elapsed().as_secs_f64() * 1e3);
                 if keep_names && names.len() < 10_000 {
                     names.extend(
@@ -395,6 +429,7 @@ async fn listing(
     let transfer = facts.transfer;
     let summary = json!({
         "terminal": terminal,
+        "layout_hint": layout.as_ref().and_then(|projection| projection.layout.hint()),
         "entries": entries,
         "batches": batches,
         "elapsed_ms": elapsed_ms,
@@ -1487,4 +1522,206 @@ mod capture_cases {
             "WP12c capture matrix failed; inspect driver-capture.json"
         );
     }
+}
+
+fn layout_projection(
+    path: &[u8],
+    enabled: bool,
+) -> crate::workspace_browser::projection::Projection {
+    use crate::workspace_browser::{
+        browser::layout::LayoutEvidence, core_tests::fixture_policy, policy::Policy,
+        projection::Projection,
+    };
+    use prisena_format_plugin_contract::{
+        RecognitionMarkerKindV1, RecognitionMarkerV1, SourceMode,
+    };
+    use prisena_format_plugin_host::DirectoryLayoutRule;
+    let mut projection = Projection::new(
+        super::tests::directory_binding(path),
+        Policy::resolve(&fixture_policy()).unwrap(),
+    );
+    if enabled {
+        let markers = ["_delta_log", "metadata", "schema", ".hoodie"].map(|path| {
+            [RecognitionMarkerV1 {
+                path: path.into(),
+                kind: RecognitionMarkerKindV1::Directory,
+            }]
+        });
+        let rules = ["delta", "iceberg", "paimon", "hudi"]
+            .iter()
+            .zip(&markers)
+            .map(|(format_id, markers)| DirectoryLayoutRule {
+                format_id,
+                source_modes: &[SourceMode::LocalFd],
+                markers,
+            })
+            .collect::<Vec<_>>();
+        projection.layout =
+            LayoutEvidence::test_rules(&rules, EndpointKind::Ftps, CapabilityEpoch(1));
+    }
+    projection
+}
+
+fn layout_counts(context: &Context, server: &ServerEntry) -> Value {
+    let helper = context
+        .config
+        .layout_count_helper
+        .as_ref()
+        .expect("layout count helper");
+    let output = std::process::Command::new("python3")
+        .arg("-I")
+        .arg(helper)
+        .arg(&server.name)
+        .output()
+        .expect("layout server count helper");
+    assert!(
+        output.status.success(),
+        "layout server counter must be readable"
+    );
+    serde_json::from_slice(&output.stdout).expect("layout counter JSON")
+}
+
+// Driver completion/settlement happened before this call. Observe its terminal
+// server event and then three equal numeric snapshots; timeout is a failure,
+// not permission to assume that logs flushed. Real cohort execution must still
+// qualify this ordered-log fence and its exclusive-traffic precondition.
+async fn layout_settled_counts(context: &Context, server: &ServerEntry, before: &Value) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut previous = Value::Null;
+    let mut stable = 0;
+    loop {
+        let current = layout_counts(context, server);
+        let complete = current["quit"].as_u64().unwrap() > before["quit"].as_u64().unwrap()
+            && current["requests"].as_u64().unwrap() > before["requests"].as_u64().unwrap();
+        stable = if complete && current == previous {
+            stable + 1
+        } else {
+            0
+        };
+        if stable >= 2 {
+            return current;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "server completion/quiet counter fence unavailable"
+        );
+        previous = current;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "WP14: harness/run.py layout-all; exclusive container slot"]
+async fn container_layout() {
+    let (context, out) = load().expect("WP14 harness configuration");
+    let mut cases = Vec::new();
+    let mut passed = true;
+    for server in &context.config.servers {
+        let target = Target::new(&context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+        if !server.mlsd {
+            let (result, names) = listing_with_layout(
+                &context,
+                &target,
+                b"/t",
+                None,
+                WALL,
+                true,
+                Some(layout_projection(b"/t", true)),
+            )
+            .await;
+            let ok = result["terminal"]["code"] == "NotQualified"
+                && names.is_empty()
+                && result["layout_hint"].is_null();
+            passed &= ok;
+            cases.push(json!({"server":server.name,"pass":ok,"noMlsdNegative":result}));
+            continue;
+        }
+        for path in ["/t", "/s", "/u", "/f"] {
+            let mut modes = Vec::new();
+            for enabled in [false, true] {
+                let before = layout_counts(&context, server);
+                let (result, names) = listing_with_layout(
+                    &context,
+                    &target,
+                    path.as_bytes(),
+                    None,
+                    WALL,
+                    true,
+                    Some(layout_projection(path.as_bytes(), enabled)),
+                )
+                .await;
+                assert_eq!(
+                    result["cleanup"]["quit_reply"], 221,
+                    "count boundary requires completed QUIT, not just an elapsed sleep"
+                );
+                let after = layout_settled_counts(&context, server, &before).await;
+                let counters = before
+                    .as_object()
+                    .expect("server counts")
+                    .iter()
+                    .map(|(key, value)| {
+                        let delta = after[key]
+                            .as_u64()
+                            .expect("counter")
+                            .checked_sub(value.as_u64().expect("counter"))
+                            .expect("monotonic counter");
+                        (key.clone(), json!(delta))
+                    })
+                    .collect::<serde_json::Map<_, _>>();
+                let actual = result["layout_hint"]["formats"]
+                    .as_array()
+                    .map(|formats| {
+                        formats
+                            .iter()
+                            .map(|format| format["formatId"].as_str().unwrap())
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let expected = if enabled && path == "/t" {
+                    vec!["delta", "hudi", "iceberg", "paimon"]
+                } else {
+                    vec![]
+                };
+                let expected_kind = match path {
+                    "/s" => BrowserEntryKind::Symlink,
+                    "/f" => BrowserEntryKind::File,
+                    _ => BrowserEntryKind::Directory,
+                };
+                let expected_names: &[&[u8]] = match path {
+                    "/t" => &[b"_delta_log", b"metadata", b"schema", b".hoodie"],
+                    "/u" => &[b"_DELTA_LOG"],
+                    _ => &[b"_delta_log"],
+                };
+                let raw_kinds = names.len() == expected_names.len()
+                    && expected_names.iter().all(|expected| {
+                        names.iter().any(|(name, kind)| {
+                            name.as_slice() == *expected && *kind == expected_kind
+                        })
+                    });
+                let ok = actual == expected && result["terminal"]["kind"] == "End" && raw_kinds;
+                passed &= ok;
+                modes.push(json!({"enabled":enabled,"pass":ok,"serverRequests":counters,
+                    "names":names.iter().map(|(name,kind)|json!({"rawHex":hex(name),"kind":kind})).collect::<Vec<_>>(),
+                    "result":result}));
+            }
+            let counts_equal = modes[0]["serverRequests"] == modes[1]["serverRequests"]
+                && modes[0]["serverRequests"]["mlsd"]
+                    .as_u64()
+                    .is_some_and(|n| n > 0)
+                && ["authentications", "logical_requests", "physical_attempts"]
+                    .iter()
+                    .all(|axis| {
+                        modes[0]["result"]["settlement"]["cost"][*axis]
+                            == modes[1]["result"]["settlement"]["cost"][*axis]
+                    });
+            passed &= counts_equal;
+            cases.push(json!({"server":server.name,"path":path,"zeroExtraRequests":counts_equal,"modes":modes}));
+        }
+    }
+    let report = json!({"pass":passed,"evidenceClass":"protocol-library","cases":cases});
+    std::fs::write(out, serde_json::to_vec_pretty(&report).unwrap()).expect("layout report");
+    assert!(
+        passed,
+        "WP14 layout protocol assertions failed; inspect numeric report"
+    );
 }

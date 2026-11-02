@@ -9,6 +9,7 @@
 #   ./run.sh --lane-b        prototype lane B only (owned codec over russh): no
 #                            russh-sftp/openssh-sftp-client/ssh2 build or scenarios;
 #                            used to re-test a russh version (WP10a)
+#   ./run.sh --driver --only layout  WP14 finite marker/request-count cases
 #   ./run.sh --driver        drive the formal Driver instead: release-build the
 #                            prisena-core unit-test binary and run its ignored
 #                            `driver::sftp::harness` scenarios, one process each,
@@ -59,13 +60,7 @@ has_engine() { case " $ENGINES " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/prisena-sftp-spike.XXXXXX")"
 CONTAINER="prisena-sftp-spike-$$"
-cleanup() {
-    "$DOCKER" rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
-    if [ "$KEEP_IMAGE" = 0 ]; then
-        "$DOCKER" image rm "$IMAGE" >/dev/null 2>&1 || true
-    fi
-    rm -rf "$WORK"
-}
+. "$HERE/harness/cleanup.sh"
 trap cleanup EXIT
 
 want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
@@ -106,6 +101,7 @@ chmod 644 "$WORK"/server/*
 # outside the container.
 EXTRA_CAPS=()
 if [ "$DRIVER" = 1 ]; then EXTRA_CAPS=(--cap-add NET_ADMIN); fi
+if [ "$ONLY" = layout ]; then EXTRA_CAPS+=(--env SB_LAYOUT_TRACE=1); fi
 "$DOCKER" run -d --name "$CONTAINER" \
     --memory 6g \
     --cap-add SYS_PTRACE ${EXTRA_CAPS[@]+"${EXTRA_CAPS[@]}"} \
@@ -214,6 +210,7 @@ for line in sys.stdin:
         driver_run auth harness_auth HOME="$WORK/decoy-home" SSH_AUTH_SOCK="$WORK/agent.sock"
     fi
     if want behaviors; then driver_run behaviors harness_behaviors; fi
+    if [ "$ONLY" = layout ]; then driver_run layout harness_layout; fi
     if want list; then
         # WP-P: SB_LIST_NETEM_MS adds netem delay (ms, server egress) per pass
         # set; SB_LIST_DIRS / SB_LIST_READAHEADS narrow the matrix.

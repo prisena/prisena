@@ -42,4 +42,9 @@ syslogd -O /var/log/messages
 /usr/sbin/sshd -f /opt/harness/sshd_config_weak -E /var/log/sshd-weak.log
 /usr/sbin/sshd -f /opt/harness/sshd_config_rsa -E /var/log/sshd-rsa.log
 /usr/sbin/sshd -f /opt/harness/sshd_config_rekey -E /var/log/sshd-rekey.log
-exec /usr/sbin/sshd -D -e -f /opt/harness/sshd_config
+main_config=/opt/harness/sshd_config
+if [ "${SB_LAYOUT_TRACE:-0}" = 1 ]; then
+    sed 's/sftp-server -l INFO /sftp-server -l DEBUG3 /' "$main_config" > /run/sshd-layout.conf
+    main_config=/run/sshd-layout.conf
+fi
+exec /usr/sbin/sshd -D -e -f "$main_config"

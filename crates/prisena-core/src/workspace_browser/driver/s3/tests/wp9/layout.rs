@@ -4,7 +4,7 @@ use super::*;
 use prisena_format_plugin_contract::{RecognitionMarkerKindV1, RecognitionMarkerV1, SourceMode};
 use prisena_format_plugin_host::DirectoryLayoutRule;
 
-async fn comparison(with_rules: bool, objects: usize) -> (usize, u64, u128) {
+async fn comparison(with_rules: bool, objects: usize) -> (usize, u64, u128, u128) {
     let mut items = (0..objects)
         .map(|n| object(&format!("tables/file-{n:05}.parquet")))
         .collect::<String>();
@@ -66,10 +66,25 @@ async fn comparison(with_rules: bool, objects: usize) -> (usize, u64, u128) {
     } else {
         assert!(hint.is_none());
     }
+    #[cfg(feature = "storage-browser-measurements")]
+    let publish_ns = {
+        // Reuse the actual paid lease/window. Time the existing native publish
+        // seam, not a second serialization or matching implementation.
+        let started = Instant::now();
+        for _ in 0..50 {
+            core.browser
+                .test_publish_view(&directory().owner, &view, false)
+                .unwrap();
+        }
+        started.elapsed().as_nanos() / 50
+    };
+    #[cfg(not(feature = "storage-browser-measurements"))]
+    let publish_ns = 0;
     (
         server.count(),
         core.gates.acquired.load(Ordering::Acquire),
         elapsed,
+        publish_ns,
     )
 }
 
@@ -128,25 +143,34 @@ async fn passive_layout_real_s3_prefix_does_not_normalize_case_escapes_or_extra_
 async fn passive_layout_first_window_measurement() {
     let mut baseline = Vec::new();
     let mut hints = Vec::new();
+    let mut baseline_publish = Vec::new();
+    let mut hints_publish = Vec::new();
     for i in 0..20 {
         for enabled in [i % 2 == 0, i % 2 != 0] {
-            let (requests, acquisitions, ns) = comparison(enabled, 499).await;
+            let (requests, acquisitions, ns, publish_ns) = comparison(enabled, 499).await;
             assert_eq!((requests, acquisitions), (1, 1));
             if enabled {
                 hints.push(ns);
+                hints_publish.push(publish_ns);
             } else {
                 baseline.push(ns);
+                baseline_publish.push(publish_ns);
             }
         }
     }
     baseline.sort_unstable();
     hints.sort_unstable();
+    baseline_publish.sort_unstable();
+    hints_publish.sort_unstable();
     println!(
         "WP14_LAYOUT_FIRST_WINDOW {}",
         serde_json::json!({
             "samplesPerMode":20, "rowsPerResponse":500, "httpRequests":1, "acquisitions":1,
             "withoutHintsMedianNs":baseline[10], "withHintsMedianNs":hints[10],
-            "withoutHintsMaxNs":baseline[19], "withHintsMaxNs":hints[19]
+            "withoutHintsMaxNs":baseline[19], "withHintsMaxNs":hints[19],
+            "publishCallsPerSample":50,
+            "withoutHintsPublishMedianNs":baseline_publish[10], "withHintsPublishMedianNs":hints_publish[10],
+            "withoutHintsPublishMaxNs":baseline_publish[19], "withHintsPublishMaxNs":hints_publish[19]
         })
     );
 }

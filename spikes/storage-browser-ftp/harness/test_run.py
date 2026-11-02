@@ -16,7 +16,7 @@ SPEC.loader.exec_module(HARNESS)
 
 class HarnessTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(dir=HARNESS.REPOSITORY / "target")
+        self.directory = tempfile.TemporaryDirectory(prefix="prisena-ftp-harness-test-")
         self.addCleanup(self.directory.cleanup)
         patch = mock.patch.object(HARNESS, "WORK", pathlib.Path(self.directory.name) / "work")
         patch.start()
@@ -83,6 +83,76 @@ class HarnessTests(unittest.TestCase):
         for result in [subprocess.CompletedProcess([], 1, "", ""), subprocess.CompletedProcess([], 0, "", "")]:
             with mock.patch.object(HARNESS, "run", return_value=result):
                 self.assertIsNone(HARNESS.server_connections(HARNESS.SERVERS[0]))
+
+    def _local_secrets(self):
+        for name in ("secrets", "tls"):
+            path = HARNESS.WORK / name
+            path.mkdir(parents=True, exist_ok=True)
+            (path / "synthetic").write_text("test-only")
+
+    def test_cleanup_always_removes_local_secrets_and_refuses_unknown_remote_state(self):
+        for mode in ("success", "nonzero", "timeout", "oserror", "probe_nonzero", "volume_probe_nonzero", "residual", "volume_residual"):
+            with self.subTest(mode=mode):
+                self._local_secrets()
+                def external(args, **kwargs):
+                    self.assertEqual(kwargs["timeout"], 30)
+                    deleting = args[1] == "rm"
+                    verifying = args[1] == "ps"
+                    volume_probe = args[1:3] == ["volume", "ls"]
+                    if deleting and mode == "timeout":
+                        raise subprocess.TimeoutExpired(args, 30)
+                    if deleting and mode == "oserror":
+                        raise OSError("synthetic daemon failure")
+                    rc = 3 if (deleting and mode == "nonzero") or (verifying and mode == "probe_nonzero") or (volume_probe and mode == "volume_probe_nonzero") else 0
+                    out = "leftover" if (verifying and mode == "residual") or (volume_probe and mode == "volume_residual") else ""
+                    return subprocess.CompletedProcess(args, rc, out, "")
+                with mock.patch.object(HARNESS, "run", side_effect=external):
+                    report = HARNESS.down(with_nosize=False)
+                self.assertEqual(report["released"], mode == "success")
+                self.assertFalse((HARNESS.WORK / "secrets").exists())
+                self.assertFalse((HARNESS.WORK / "tls").exists())
+                if mode == "probe_nonzero":
+                    self.assertIsNone(report["leftover_containers"])
+                if mode == "volume_probe_nonzero":
+                    self.assertIsNone(report["leftover_volumes"])
+
+    def test_local_cleanup_failure_cannot_report_success(self):
+        self._local_secrets()
+        with mock.patch.object(HARNESS, "run", return_value=subprocess.CompletedProcess([], 0, "", "")), \
+                mock.patch.object(HARNESS.shutil, "rmtree", side_effect=OSError("synthetic local failure")):
+            report = HARNESS.down(with_nosize=False)
+        self.assertFalse(report["released"])
+        self.assertEqual(len([error for error in report["errors"] if error["phase"].startswith("remove-local:")]), 2)
+
+    def test_layout_all_preserves_primary_failure_and_records_failed_cleanup(self):
+        original = subprocess.TimeoutExpired(["synthetic-layout"], 1)
+        record = pathlib.Path(self.directory.name) / "layout.json"
+        def setup(**_kwargs):
+            self._local_secrets()
+            raise original
+        with mock.patch.object(sys, "argv", ["run.py", "layout-all", "--record", str(record)]), \
+                mock.patch.object(HARNESS, "build_driver_harness", return_value="fake"), \
+                mock.patch.object(HARNESS, "up", side_effect=setup), \
+                mock.patch.object(HARNESS, "run", side_effect=OSError("synthetic daemon unavailable")):
+            with self.assertRaises(subprocess.TimeoutExpired) as raised:
+                HARNESS.main()
+        self.assertIs(raised.exception, original)
+        report = json.loads(record.read_text())
+        self.assertEqual(report["run_failure"]["kind"], "TimeoutExpired")
+        self.assertFalse(report["cleanup"]["released"])
+        self.assertFalse((HARNESS.WORK / "secrets").exists())
+        self.assertFalse((HARNESS.WORK / "tls").exists())
+
+    def test_layout_all_cleanup_failure_changes_success_to_nonzero(self):
+        with mock.patch.object(sys, "argv", ["run.py", "layout-all"]), \
+                mock.patch.object(HARNESS, "build_driver_harness", return_value="fake"), \
+                mock.patch.object(HARNESS, "up"), \
+                mock.patch.object(HARNESS, "environment", return_value={}), \
+                mock.patch.object(HARNESS, "driver_layout", return_value=True), \
+                mock.patch.object(HARNESS, "down", return_value={"released":False,"errors":["synthetic"]}):
+            with self.assertRaises(SystemExit) as raised:
+                HARNESS.main()
+        self.assertEqual(raised.exception.code, 1)
 
     def _failed_capture_records_all(self, result):
         record = pathlib.Path(self.directory.name) / "record.json"
