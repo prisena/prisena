@@ -50,6 +50,10 @@ _Avoid_: Open Attempt, Structure Availability, Live Read Availability, file vali
 The Root-bound, non-authoritative current-Revision observation used only by ordinary `focusOrOpen`: a temporary local descriptor/witness or the remote protocol's bounded native observation under the Root's exact discovery Access Lease. An exact match may focus an existing Inspection Session; otherwise the observation is discarded before a new authoritative Open acquires its own source binding.
 _Avoid_: Entry Recognition, Open Attempt, Inspection Session source binding
 
+**Remote Layout Hint**:
+A positive observation that a remote directory's own listing contains the markers of one or more admitted format layouts. It carries the native callability of those formats, without identifying an Inspection Target, asserting a table Revision or authorizing Open. Its absence makes no negative statement about the directory.
+_Avoid_: Entry Recognition, table detection, remote table, Open candidate
+
 **Connection**:
 A named, reusable access context for one remote service. It binds that service's location and security policy to a Credential Binding, but owns no mounted discovery scope, Inspection Target, Inspection Session, Target Revision, or evidence.
 _Avoid_: Workspace Root, dataset, source, credential, Inspection Session

@@ -295,6 +295,7 @@ fn end(directory: &DirectoryBinding, id: u64, basis: CompletenessBasis) -> Enume
 }
 fn status() -> BrowserViewStatus {
     BrowserViewStatus {
+        layout_hint: None,
         root: BrowserRootState::Active,
         coverage: Reconcile::new(Policy::resolve(&fixture_policy()).unwrap()).coverage,
         freshness: BrowserFreshness {
@@ -313,6 +314,30 @@ fn status() -> BrowserViewStatus {
             anchor: None,
         },
     }
+}
+
+#[test]
+fn cr5_layout_hint_status_omits_absence_and_round_trips_positive_facts() {
+    let mut state = status();
+    let absent = serde_json::to_value(&state).unwrap();
+    assert!(absent.get("layoutHint").is_none());
+    assert_eq!(
+        serde_json::from_value::<BrowserViewStatus>(absent).unwrap(),
+        state
+    );
+    state.layout_hint = Some(
+        BrowserLayoutHint::try_new(vec![BrowserFormatCandidate {
+            format_id: "delta".into(),
+            callability: BrowserQualificationState::Unsupported,
+        }])
+        .unwrap(),
+    );
+    let encoded = serde_json::to_value(&state).unwrap();
+    assert_eq!(encoded["layoutHint"]["formats"][0]["formatId"], "delta");
+    assert_eq!(
+        serde_json::from_value::<BrowserViewStatus>(encoded).unwrap(),
+        state
+    );
 }
 fn wire_entries(n: usize) -> Vec<BrowserEntry> {
     let d = directory();

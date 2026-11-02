@@ -212,6 +212,24 @@ describe("applying Storage Browser events (B09, WebView part)", () => {
     expect(pendingAcknowledgement(state)).toBe(events.at(-1)!.sequence);
   });
 
+  test("CR-5 layout hints follow the committed status through snapshot and standalone updates", () => {
+    const oldStatus = status({ layoutHint: { formats: [{ formatId: "delta", callability: "unsupported" }] } });
+    const newStatus = status({ layoutHint: { formats: [{ formatId: "iceberg", callability: "unsupported" }] } });
+    const base = apply(fresh(), event(LEASE, 1, 1, complete([entry("old")], oldStatus)));
+    const snapshot = segmented(LEASE, 1, 2, "layout-snapshot", [[entry("new")]], newStatus);
+    const staging = apply(base, ...snapshot.slice(0, -1));
+    expect(staging.status?.layoutHint).toEqual(oldStatus.layoutHint);
+    expect(staging.staging?.status.layoutHint).toEqual(newStatus.layoutHint);
+    const committed = apply(staging, snapshot[snapshot.length - 1]);
+    expect(committed.status?.layoutHint).toEqual(newStatus.layoutHint);
+    const stale = event(LEASE, 1, 5, statusEvent({ epoch: 1, sequence: 1 }, oldStatus));
+    const refused = applyBrowserEvent(committed, stale, encodedBytes(stale));
+    expect(refused.outcome).toEqual({ kind: "refused", reason: "staleStatus" });
+    expect(refused.state.status?.layoutHint).toEqual(newStatus.layoutHint);
+    const cleared = apply(refused.state, event(LEASE, 1, 6, statusEvent({ epoch: 1, sequence: 4 }, status())));
+    expect(cleared.status?.layoutHint).toBeUndefined();
+  });
+
   test("an aborted segmented snapshot keeps the old view and asks for one reset", () => {
     const base = apply(fresh(), event(LEASE, 1, 1, complete([entry("old")])));
     const [begin, chunk] = segmented(LEASE, 1, 2, "snap", [[entry("a")], [entry("b")]]);

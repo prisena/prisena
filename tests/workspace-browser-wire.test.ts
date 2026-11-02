@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decodeBrowserEvent } from "../src/workbench/storageBrowserWire";
-import { complete, event, status, withNavigation } from "./workspace-browser-fixtures";
+import { complete, event, patch, status, statusEvent, withNavigation } from "./workspace-browser-fixtures";
+import type { BrowserLayoutHint, BrowserViewStatus } from "../src/generated/wire/types";
+import { MAX_BROWSER_CANDIDATES, MAX_BROWSER_FORMAT_ID_BYTES } from "../src/generated/wire/constants";
 import {
   BROWSER_REFERENCE,
   MAX_BROWSER_DISPLAY_NAME_BYTES,
@@ -90,4 +92,78 @@ test("CR-3 Local polling causes stay a closed generated wire enum", () => {
     } } } };
     expect(() => decodeBrowserEvent(invalid)).toThrow();
   }
+});
+
+describe("CR-5 passive layout hint wire", () => {
+  function layoutHint(ids: readonly string[]): BrowserLayoutHint {
+    const [first, ...rest] = ids;
+    if (first === undefined) throw new Error("positive layout fixture needs one format");
+    return { formats: [
+      { formatId: first, callability: "unsupported" },
+      ...rest.map((formatId) => ({ formatId, callability: "unsupported" as const })),
+    ] };
+  }
+
+  function carriers(state: BrowserViewStatus) {
+    return [
+      event("lease-1", 1, 1, complete([], state)),
+      event("lease-1", 1, 2, patch(1, { order: [] }, state)),
+      event("lease-1", 1, 3, statusEvent({ epoch: 1, sequence: 2 }, state)),
+      event("lease-1", 2, 1, { kind: "snapshot", snapshot: {
+        kind: "begin", snapshotId: "snapshot-1", totalRows: 1,
+        totalEncodedBytes: 1, chunks: 1, status: state,
+      } }),
+    ];
+  }
+
+  test("generates optional shape and bounds from Rust", () => {
+    const definitions = schema("browser-event").definitions;
+    expect(definitions.BrowserViewStatus.required).not.toContain("layoutHint");
+    expect(definitions.BrowserLayoutHint.properties!.formats.minItems).toBe(1);
+    expect(definitions.BrowserLayoutHint.properties!.formats.maxItems).toBe(MAX_BROWSER_CANDIDATES);
+    expect(MAX_BROWSER_FORMAT_ID_BYTES).toBe(rustConstant("MAX_BROWSER_FORMAT_ID_BYTES"));
+    expect(definitions.BrowserFormatCandidate.properties!.formatId.maxLength).toBe(MAX_BROWSER_FORMAT_ID_BYTES);
+  });
+
+  test("keeps absence unchanged and carries native hints on every status envelope", () => {
+    for (const value of carriers(status())) expect(decodeBrowserEvent(value).event).toEqual(value);
+    const hint = layoutHint(["delta", "iceberg"]);
+    for (const value of carriers(status({ layoutHint: hint }))) {
+      expect(decodeBrowserEvent(value).event).toEqual(value);
+    }
+  });
+
+  test("refuses duplicate ids even with different callability, and refuses unsorted ids", () => {
+    const invalid: BrowserLayoutHint[] = [layoutHint(["delta", "delta"]), layoutHint(["iceberg", "delta"]), {
+      formats: [{ formatId: "delta", callability: "supported" }, { formatId: "delta", callability: "unsupported" }],
+    }];
+    for (const hint of invalid) {
+      for (const value of carriers(status({ layoutHint: hint }))) {
+        expect(() => decodeBrowserEvent(value)).toThrow();
+      }
+    }
+  });
+
+  test("uses UTF-8 order and byte bounds, including supplementary characters", () => {
+    for (const ids of [["\ue000", "\u{10000}"], ["中".repeat(42)], ["a".repeat(MAX_BROWSER_FORMAT_ID_BYTES)]]) {
+      const value = event("lease-1", 1, 1, complete([], status({ layoutHint: layoutHint(ids) })));
+      expect(decodeBrowserEvent(value).event).toEqual(value);
+    }
+    for (const ids of [["\u{10000}", "\ue000"], ["中".repeat(43)], [""]]) {
+      const value = event("lease-1", 1, 1, complete([], status({ layoutHint: layoutHint(ids) })));
+      expect(() => decodeBrowserEvent(value)).toThrow();
+    }
+  });
+
+  test("requires a positive bounded list without added authority fields", () => {
+    const full = Array.from({ length: MAX_BROWSER_CANDIDATES }, (_, i) => `format-${String(i).padStart(2, "0")}`);
+    const value = event("lease-1", 1, 1, complete([], status({ layoutHint: layoutHint(full) })));
+    expect(decodeBrowserEvent(value).event).toEqual(value);
+    for (const hint of [{ formats: [] }, layoutHint([...full, "zzz"]), { ...layoutHint(["delta"]), open: true }]) {
+      const invalid: unknown = { ...value, body: { kind: "snapshot", snapshot: { kind: "complete", window: {
+        entries: [], status: { ...status(), layoutHint: hint },
+      } } } };
+      expect(() => decodeBrowserEvent(invalid)).toThrow();
+    }
+  });
 });

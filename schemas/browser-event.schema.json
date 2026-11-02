@@ -706,6 +706,24 @@
       ],
       "type": "object"
     },
+    "BrowserLayoutHint": {
+      "additionalProperties": false,
+      "description": "Positive, passive layout information from one directory's own observation lease (ADR-0244, CR-5). This is not Entry Recognition, an Open input or a source grant. Native supplies callability; the renderer must not infer it. Formats are strictly increasing by their format id's UTF-8 bytes. Absent hints, rather than an empty list, express that no positive hint is held.",
+      "properties": {
+        "formats": {
+          "items": {
+            "$ref": "#/definitions/BrowserFormatCandidate"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "formats"
+      ],
+      "type": "object"
+    },
     "BrowserLeaseAcquisition": {
       "oneOf": [
         {
@@ -1653,6 +1671,14 @@
         "freshness": {
           "$ref": "#/definitions/BrowserFreshness"
         },
+        "layoutHint": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BrowserLayoutHint"
+            }
+          ],
+          "description": "Travels with the same committed view as all other status facts. None makes no negative statement, even for a complete listing. CR-5 adds only the wire shape; existing producers keep this absent until WP14-2."
+        },
         "navigation": {
           "$ref": "#/definitions/BrowserNavigation"
         },
@@ -1727,6 +1753,7 @@
     "MAX_BROWSER_DISPLAY_NAME_BYTES": 16384,
     "MAX_BROWSER_EVENT_BYTES": 8388608,
     "MAX_BROWSER_EVENT_ROWS": 500,
+    "MAX_BROWSER_FORMAT_ID_BYTES": 128,
     "MAX_BROWSER_PIN_INTENTS": 500,
     "MAX_BROWSER_RAW_NAME_BYTES": 4096,
     "MAX_BROWSER_RAW_NAME_HEX_CHARS": 8192,

@@ -14,6 +14,7 @@ import type {
   BrowserEntry,
   BrowserEvent,
   BrowserIssue,
+  BrowserLayoutHint,
   BrowserName,
   BrowserReceiptOutcome,
   BrowserViewStatus,
@@ -24,6 +25,7 @@ import { freezeWire, parseWire, utf8ByteLength, validateWire, WireValidationErro
 import {
   MAX_BROWSER_EVENT_BYTES, MAX_BROWSER_EVENT_ROWS, MAX_BROWSER_DISPLAY_NAME_BYTES,
   MAX_BROWSER_TEXT_BYTES, MAX_BROWSER_PIN_INTENTS, MAX_BROWSER_REFERENCE_BYTES, BROWSER_REFERENCE,
+  MAX_BROWSER_FORMAT_ID_BYTES,
 } from "../generated/wire/constants";
 export {
   MAX_BROWSER_EVENT_BYTES, MAX_BROWSER_EVENT_ROWS, MAX_BROWSER_DISPLAY_NAME_BYTES,
@@ -104,6 +106,7 @@ function checkScopeText(scope: BrowserCoverageScope) {
 }
 
 function checkStatusText(status: BrowserViewStatus) {
+  if (status.layoutHint !== undefined) checkLayoutHint(status.layoutHint);
   if (status.root.kind === "paused") checkIssueText(status.root.issue);
   if (status.freshness.state.kind === "paused") checkIssueText(status.freshness.state.issue);
   if (status.freshness.lastCalibration) checkScopeText(status.freshness.lastCalibration.scope);
@@ -113,6 +116,28 @@ function checkStatusText(status: BrowserViewStatus) {
     checkText(traversal.basis.profile, MAX_BROWSER_TEXT_BYTES, "qualification profile");
     checkScopeText(traversal.basis.scope);
   }
+}
+
+/** Schema owns shape/count; native and the renderer both refuse noncanonical
+ * format-id order and UTF-8 byte overflow. This never changes callability. */
+function checkLayoutHint(hint: BrowserLayoutHint) {
+  const encoder = new TextEncoder();
+  let previous: Uint8Array | undefined;
+  for (const candidate of hint.formats) {
+    checkText(candidate.formatId, MAX_BROWSER_FORMAT_ID_BYTES, "layout format id");
+    const current = encoder.encode(candidate.formatId);
+    if (previous !== undefined && !strictlyIncreasingBytes(previous, current)) {
+      throw new WireValidationError("Storage Browser event", "has duplicate or unsorted layout format ids");
+    }
+    previous = current;
+  }
+}
+
+function strictlyIncreasingBytes(left: Uint8Array, right: Uint8Array): boolean {
+  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+    if (left[index] !== right[index]) return left[index] < right[index];
+  }
+  return left.length < right.length;
 }
 
 function checkText(value: string, maxBytes: number, what: string) {

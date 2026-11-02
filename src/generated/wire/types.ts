@@ -2700,6 +2700,22 @@ export interface BrowserKeyBoundary {
     readonly name: BrowserName;
 }
 /**
+ * Positive, passive layout information from one directory's own observation lease (ADR-0244, CR-5). This is not Entry Recognition, an Open input or a source grant. Native supplies callability; the renderer must not infer it. Formats are strictly increasing by their format id's UTF-8 bytes. Absent hints, rather than an empty list, express that no positive hint is held.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserLayoutHint".
+ */
+export interface BrowserLayoutHint {
+    /**
+     * @minItems 1
+     * @maxItems 64
+     */
+    readonly formats: [
+        BrowserFormatCandidate,
+        ...readonly (BrowserFormatCandidate)[]
+    ];
+}
+/**
  * One document plugin's recording: its Open result, the replies of every operation a bounded crawl met, the operation class of every recorded Function and, for a plugin with Query, its recorded Runs.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2915,6 +2931,10 @@ export interface BrowserViewRef {
 export interface BrowserViewStatus {
     readonly coverage: BrowserCoverage;
     readonly freshness: BrowserFreshness;
+    /**
+     * Travels with the same committed view as all other status facts. None makes no negative statement, even for a complete listing. CR-5 adds only the wire shape; existing producers keep this absent until WP14-2.
+     */
+    readonly layoutHint?: BrowserLayoutHint;
     readonly navigation: BrowserNavigation;
     readonly root: BrowserRootState;
 }

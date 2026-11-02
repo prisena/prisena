@@ -25,6 +25,7 @@ pub const MAX_BROWSER_EVENT_ROWS: usize = 500;
 pub const MAX_BROWSER_SNAPSHOT_ROWS: usize = 20_000;
 pub const MAX_BROWSER_PIN_INTENTS: usize = 500;
 pub const MAX_BROWSER_CANDIDATES: usize = 64;
+pub const MAX_BROWSER_FORMAT_ID_BYTES: usize = 128;
 pub const MAX_BROWSER_EVENT_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_BROWSER_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
 // JSON Schema uses ECMAScript regexes without multiline mode: $ already
@@ -181,7 +182,7 @@ pub enum BrowserRecognition {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserFormatCandidate {
-    #[schemars(length(min = 1, max = 128))]
+    #[schemars(length(min = 1, max = "MAX_BROWSER_FORMAT_ID_BYTES"))]
     pub format_id: String,
     /// Recognition is a hint. This separate state never grants source access.
     pub callability: BrowserQualificationState,
@@ -852,6 +853,50 @@ pub struct BrowserRemoval {
     pub reason: BrowserRemovalReason,
 }
 
+/// Positive, passive layout information from one directory's own observation
+/// lease (ADR-0244, CR-5). This is not Entry Recognition, an Open input or a
+/// source grant. Native supplies callability; the renderer must not infer it.
+/// Formats are strictly increasing by their format id's UTF-8 bytes. Absent
+/// hints, rather than an empty list, express that no positive hint is held.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BrowserLayoutHint {
+    #[schemars(length(min = 1, max = "MAX_BROWSER_CANDIDATES"))]
+    formats: Vec<BrowserFormatCandidate>,
+}
+
+impl BrowserLayoutHint {
+    /// Native producers use this constructor after the original observation
+    /// reservation has admitted the evidence and its publication storage.
+    /// Invalid input is refused, never sorted, deduplicated or truncated.
+    pub fn try_new(formats: Vec<BrowserFormatCandidate>) -> Result<Self, BrowserCommandRefusal> {
+        let hint = Self { formats };
+        hint.validate()?;
+        Ok(hint)
+    }
+
+    pub fn formats(&self) -> &[BrowserFormatCandidate] {
+        &self.formats
+    }
+
+    /// Shape only; deserialization does not establish observation provenance.
+    pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        if !(1..=MAX_BROWSER_CANDIDATES).contains(&self.formats.len())
+            || self.formats.iter().any(|candidate| {
+                candidate.format_id.is_empty()
+                    || candidate.format_id.len() > MAX_BROWSER_FORMAT_ID_BYTES
+            })
+            || self
+                .formats
+                .windows(2)
+                .any(|pair| pair[0].format_id >= pair[1].format_id)
+        {
+            return Err(BrowserCommandRefusal::InvalidRequest);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserViewStatus {
@@ -859,6 +904,11 @@ pub struct BrowserViewStatus {
     pub coverage: BrowserCoverage,
     pub freshness: BrowserFreshness,
     pub navigation: BrowserNavigation,
+    /// Travels with the same committed view as all other status facts. None
+    /// makes no negative statement, even for a complete listing. CR-5 adds
+    /// only the wire shape; existing producers keep this absent until WP14-2.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout_hint: Option<BrowserLayoutHint>,
 }
 
 /// Identity of committed projection content, distinct from the event stream's
@@ -1182,6 +1232,75 @@ impl BrowserOpenSelection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn layout_candidate(format_id: impl Into<String>) -> BrowserFormatCandidate {
+        BrowserFormatCandidate {
+            format_id: format_id.into(),
+            callability: BrowserQualificationState::Unsupported,
+        }
+    }
+
+    #[test]
+    fn layout_hint_constructor_bounds_and_preserves_native_facts() {
+        let formats = (0..MAX_BROWSER_CANDIDATES)
+            .map(|i| layout_candidate(format!("format-{i:02}")))
+            .collect::<Vec<_>>();
+        let hint = BrowserLayoutHint::try_new(formats.clone()).unwrap();
+        assert_eq!(hint.formats(), formats);
+        assert_eq!(hint.validate(), Ok(()));
+        let encoded = serde_json::to_value(&hint).unwrap();
+        assert_eq!(encoded["formats"][0]["callability"], "unsupported");
+        assert_eq!(
+            serde_json::from_value::<BrowserLayoutHint>(encoded).unwrap(),
+            hint
+        );
+        assert!(BrowserLayoutHint::try_new(vec![]).is_err());
+        let too_many = (0..=MAX_BROWSER_CANDIDATES)
+            .map(|i| layout_candidate(format!("format-{i:02}")))
+            .collect();
+        assert!(BrowserLayoutHint::try_new(too_many).is_err());
+    }
+
+    #[test]
+    fn layout_hint_constructor_refuses_duplicates_and_unsorted_ids() {
+        for ids in [["delta", "delta"], ["iceberg", "delta"]] {
+            assert!(
+                BrowserLayoutHint::try_new(ids.into_iter().map(layout_candidate).collect())
+                    .is_err()
+            );
+        }
+        // Different callability never makes duplicate format ids distinct.
+        let mut duplicate = layout_candidate("delta");
+        duplicate.callability = BrowserQualificationState::Supported;
+        assert!(BrowserLayoutHint::try_new(vec![layout_candidate("delta"), duplicate]).is_err());
+        // UTF-8 ordering differs from UTF-16 ordering at this boundary.
+        assert!(
+            BrowserLayoutHint::try_new(vec![
+                layout_candidate("\u{e000}"),
+                layout_candidate("\u{10000}")
+            ])
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn layout_hint_format_ids_obey_utf8_byte_bounds() {
+        assert!(BrowserLayoutHint::try_new(vec![layout_candidate("")]).is_err());
+        assert!(
+            BrowserLayoutHint::try_new(vec![layout_candidate(
+                "a".repeat(MAX_BROWSER_FORMAT_ID_BYTES)
+            )])
+            .is_ok()
+        );
+        assert!(
+            BrowserLayoutHint::try_new(vec![layout_candidate(
+                "a".repeat(MAX_BROWSER_FORMAT_ID_BYTES + 1)
+            )])
+            .is_err()
+        );
+        assert!(BrowserLayoutHint::try_new(vec![layout_candidate("中".repeat(42))]).is_ok());
+        assert!(BrowserLayoutHint::try_new(vec![layout_candidate("中".repeat(43))]).is_err());
+    }
 
     fn view() -> BrowserViewRef {
         BrowserViewRef {
