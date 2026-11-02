@@ -1,6 +1,6 @@
 --- a/crates/prisena-hdfs-auth/src/reader_supply.rs
 +++ b/crates/prisena-hdfs-auth/src/reader_supply.rs
-@@ -1,8 +1,9 @@
+@@ -1,9 +1,10 @@
  //! Service-only Reader import algorithm, with no IO or ambient authentication.
  //!
 -//! The required original Host-controlled partition adapter is intentionally not
@@ -13,3 +13,4 @@
  
  #![forbid(unsafe_code)]
  
+ use core::mem::size_of;

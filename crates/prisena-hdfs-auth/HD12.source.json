@@ -61,7 +61,7 @@
   },
   "patch": {
     "path": "hd12-reader-service-config.patch",
-    "sha256": "cc3be85f156e4bd619afd410d857a0dbe6e067769bcc492088d019dee6b98147",
+    "sha256": "69336fb0bcd72b2c7bc19b17729e71a55fc7595690c5a017bb0177afb5c9f73f",
     "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5"
   }
 }
