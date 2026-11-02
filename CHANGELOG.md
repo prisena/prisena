@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Keep an unsettled SFTP connection permit reported exactly once while its
+  session and queued key-decryption work exit. A shared owner now has one fixed
+  report instead of moving between watches, which could briefly omit or double
+  count the permit during concurrent sampling. Only the last work's actual
+  exit releases it; dropping its report does not release live work. Deterministic
+  tests cover both interleavings without changing protocol limits or pins.
+
 - Notify the original Storage Browser Window after scheduler payment release,
   and its installed pump after Local budget payment release or Root retirement
   (PS-E, performance record F13). Closed Windows keep reaping retired owners;

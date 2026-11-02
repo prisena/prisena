@@ -2029,10 +2029,14 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceOperation for SftpOperatio
             None
         } else {
             // The connection permit stays paid until every such work exits.
-            if let Some(reservations) = reservations {
-                park_until_all_exit(&unexited, reservations);
-            }
-            Some(Box::new(OperationRemainder::new(unexited, Vec::new())))
+            let owners = reservations
+                .into_iter()
+                .map(|reservations| {
+                    Box::new(park_until_all_exit(&unexited, reservations))
+                        as Box<dyn RetainedOwnership>
+                })
+                .collect();
+            Some(Box::new(OperationRemainder::new(unexited, owners)))
         };
         {
             let mut stats = lock(&self.stats);
