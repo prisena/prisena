@@ -677,15 +677,15 @@ def main():
     parser.add_argument("command", choices=["up", "matrix", "perf", "driver", "capture", "layout", "layout-all", "down", "all"])
     parser.add_argument("--remove-images", action="store_true")
     parser.add_argument("--debug-harness", action="store_true",
-                        help="layout protocol correctness only; Core and certgen share debug profile")
+                        help="layout-all protocol correctness only; Core and certgen share debug profile")
     parser.add_argument("--with-nosize", action="store_true",
                         help="opt-in capture-only no-SIZE server (up/all; down for failed setup)")
     parser.add_argument("--driver", choices=["formal", "prototype", "both"], default="formal",
                         help="routes `all` runs (default: the formal prisena-core Driver)")
     parser.add_argument("--record", help="copy the combined result JSON to this path")
     args = parser.parse_args()
-    if args.debug_harness and args.command not in ("layout", "layout-all"):
-        parser.error("--debug-harness is only for layout/layout-all protocol checks")
+    if args.debug_harness and args.command != "layout-all":
+        parser.error("--debug-harness is only for layout-all protocol checks")
     HARNESS_PROFILE = "debug" if args.debug_harness else "release"
     BINARY = TARGET / HARNESS_PROFILE / "ftp-spike"
     if args.with_nosize and args.command not in ("up", "all", "down"):

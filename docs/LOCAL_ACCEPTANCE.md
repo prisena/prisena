@@ -3833,10 +3833,12 @@ repeat visual/native checks in the owner's environment.
 
 ## Storage Browser WP14 — remote layout hints — owner smoke pending
 
-Status: preparation only. WP14-2's source and automated checks are recorded in
-[its verification record](research/storage-browser-layout-native-verification-20261102.md).
-The following protocol, timing and combined native checks have **not** passed
-by virtue of that record, WP14-3 Browser Mock checks or these instructions.
+Status: owner smoke and release timing pending. The source-bound **debug**
+OpenSSH/Pure-FTPd/ProFTPD protocol and request-count checks passed on 2026-11-03;
+[their verification record](research/storage-browser-layout-protocol-verification-20261103.md)
+retains exact sources, artifacts, failures and cleanup. The following combined
+native workflow and timing checks have **not** passed by virtue of those
+protocol results, WP14-3 Browser Mock checks or these instructions.
 Bind each result to the combined source commit, build selection, artifact hash
 and exact fixture cohort before changing this status.
 

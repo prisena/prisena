@@ -1,6 +1,9 @@
 # WP14-4 protocol and native acceptance preparation
 
-Date: 2026-11-02. Status: source preparation, not acceptance.
+Date: 2026-11-02. Historical preparation record. On 2026-11-03 the
+[source-bound debug protocol runs](storage-browser-layout-protocol-verification-20261103.md)
+passed; that follow-up supersedes the unexecuted-protocol status below. Release
+timing and native owner acceptance remain pending.
 Base candidate: WP14-2 `9acbc4cf397819271ca6e5ab61c54353b8539f9c`.
 The WP14-2 branch is retained unchanged. The work is on the separate
 `codex/storage-layout-acceptance-20261102` branch in the same managed tree.
@@ -80,6 +83,9 @@ The coordinator approved explicit `--debug-harness` for protocol correctness
 only on 2026-11-03 because the shared target has no release cache. Default
 release behavior remains unchanged. Core and FTP certificate generator use the
 same selected profile, and reports record profile, source and binary hashes.
+FTP's standalone `layout --debug-harness` is rejected before any Cargo or
+Docker call; debug is admitted only by the self-contained `layout-all` route.
+The standalone route retains its previous default release behavior.
 Debug protocol results cannot qualify first-window/publish performance or a
 release artifact; the release measurement above requires its own later quiet
 and resource slot. This changes test-runner configuration, not production

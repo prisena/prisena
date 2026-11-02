@@ -102,6 +102,19 @@ class HarnessTests(unittest.TestCase):
                 self.assertTrue(all(("--release" in call) == (profile == "release") for call in calls))
                 self.assertTrue(all("--locked" in call for call in calls))
 
+    def test_standalone_layout_refuses_debug_before_any_external_operation(self):
+        with mock.patch.object(sys,"argv",["run.py","layout","--debug-harness"]), \
+                mock.patch.object(HARNESS,"run") as external, \
+                mock.patch.object(HARNESS,"build_driver_harness") as build, \
+                mock.patch.object(HARNESS,"driver_layout") as layout, \
+                mock.patch("sys.stderr"):
+            with self.assertRaises(SystemExit) as raised:
+                HARNESS.main()
+        self.assertEqual(raised.exception.code,2)
+        external.assert_not_called()
+        build.assert_not_called()
+        layout.assert_not_called()
+
     def _local_secrets(self):
         for name in ("secrets", "tls"):
             path = HARNESS.WORK / name
