@@ -1,13 +1,16 @@
 # HD-10 Host file observation: source and component verification
 
 **Status:** the internal implementation, synthetic tests, strict checks and Host
-graph gate pass; independent publication review remains pending. The owned-fixture `needBlockToken=false` protocol check is
-implemented as an ignored test but has **not run in this record**. This does not
+graph gate pass. The owned-fixture `needBlockToken=false` protocol check passed
+before and after the funding review correction below; final independent
+re-review remains pending. This does not
 enable application HDFS Open, a Reader, DataNode body access or native acceptance.
 
-The tested code is `d94466af9b196c014c58267dd79411c88cb18b8f`, rebased onto main
-`a8d8612d` after the WP14 contract increment. Subsequent changes in this record
-are documentation only. The narrow Host storage choice is
+The initial component-tested code is `d94466af9b196c014c58267dd79411c88cb18b8f`,
+rebased onto main `a8d8612d` after the WP14 contract increment. The first
+protocol run used `06ecbdc4` (only documentation after that code). Funding review
+then found a P2; the corrected code and second protocol run are bound to
+`62bf92ae87a2e7c9b9522d3ed3cda961e112f52d`. The narrow Host storage choice is
 [ADR-0248](../decisions/0248-borrow-token-free-host-observations-under-requested-layout-funding.md),
 implementing ADR-0245 D-H12/17 without weakening the Reader Storage contract.
 
@@ -51,7 +54,7 @@ implementing ADR-0245 D-H12/17 without weakening the Reader Storage contract.
   15 seconds. Draining the Host phase leaves the original reading account open;
   normal Check/discovery drain still closes its own operation account.
 
-## Actual checks
+## Initial component checks
 
 Rust **1.98.1**, macOS **27.0.1 (26A434), arm64**. The shared target was used
 only during the coordinator's exclusive leases; tracked Rust mtimes were
@@ -86,7 +89,7 @@ component measurement, not an 8 MiB worst-case, release, network, full native
 control-clock or UI latency claim. Checkpoints do not interrupt an individual
 synchronous pass; limits and late publication refusal still apply.
 
-Final test executable SHA-256:
+Initial `d94466af` component-test executable SHA-256 (not the later funding fix):
 
 - Core: `35cf841ecfe470bf341893dd26b8c20b38cd585e40fdc0d56fb7897f5a4351f4`.
 - file-observation: `301dde9f6d56ceb39e651b8223c78e2cc534afceed69c9e5fcab550a3a5d9222`.
@@ -106,15 +109,75 @@ cargo test -p prisena-core --lib --locked hdfs_process_aggregate_baseline -- --i
 python3 -I -B crates/prisena-hdfs-file-observation/verify-source.py
 ```
 
-## Remaining protocol and application gates
+## Funding review correction and revalidation
+
+Independent Spec review found no P1/P2. Standards/funding review identified a
+P2 in the fresh-channel call: evaluating `Arc::new(channel)` before entering
+`begin_nn_reserved` allocated its backing before the full controller payment.
+The existing successful `NnFunding` field order already retired `_channel`
+before `_payment`; it was preserved and needed no extra backing charge.
+
+`62bf92ae` adds `begin_nn_reserved_owned` for a newly reserved channel. It
+performs the original validation, single-consumption and full `reserve_live`
+admission before the real Arc constructor, and keeps that one payment in the
+returned funding owner. Payment refusal releases the original reserved slot
+without allocating the Arc or assigning NN work. The identical fresh-channel
+pattern in Check and synchronous `begin_nn` now uses the same helper. The
+already-shared discovery API retains its original separately prepaid actor
+backing contract. Channel priority, counts, selected final quote and retirement
+order are unchanged.
+
+The new test drives actual `reserve_live` refusal with synthetic ledger pressure,
+and puts a tripwire at the production helper's Arc constructor. Reinstating the
+old order made it fail (`left: 1`, `right: 0`); restoring prepayment passed.
+Success observes the exact full quote before construction and one construction;
+failure and final Drop restore the original slot/live baselines, while assigned
+work is not refunded.
+
+After the correction: HD-10 unit filter **6 passed / 1 fixture ignored**,
+NN-account regressions **4 passed**, process aggregate baseline **1 passed**,
+Core all-target strict Clippy and all-workspace format checks passed. Logs:
+`/private/tmp/hd10-arc-{red,green}.log`, `hd10-account-regressions.log`,
+`hd10-process-after-arc.log`, `hd10-strict-after-arc.log` and
+`hd10-format-after-arc.log`. Both exact additive patches retain their original
+bytes; two exact `.gitattributes` paths apply the repository's existing
+`whitespace=-blank-at-eol` convention to unified-diff context. The actual review
+range `git diff --check a8d8612d...HEAD` and source/patch verification passed.
+
+## Actual owned-fixture protocol observations
+
+The coordinator ran `hd10_fixture_token_free_oracle_observation` twice against
+the owned HD-8 fixture, first at `06ecbdc4`, then at `62bf92ae`. Both returned the
+complete **346,300-byte / 6-block** oracle witness, **1 mapped numeric DN** and
+**1 admitted NN RPC**; original-account retirement and actual process-driver
+join assertions passed. The test uses a test vault adapter and the fixture's
+explicit synthetic keytab. It is **protocol-library evidence**, not native
+credential input, application Open, Reader or deployment acceptance.
+
+Non-secret records are under `/private/tmp/prisena-storage-completion/native/`:
+
+| Source | Test log | Observation JSON | Observation window |
+| --- | --- | --- | ---: |
+| `06ecbdc4` | `hd10-token-free-test.log` | `hd10-observation.json` | 684799 ms |
+| `62bf92ae` | `hd10-paid-token-free-test.log` | `hd10-paid-observation.json` | 78881 ms |
+
+Each window contains exactly one external alice AS ISSUE, one NEEDED_PREAUTH
+and one NN TGS ISSUE; requested/ticket/session enctypes are all 20. NN external
+connection, alice authentication and `auth-conf` counts are each one. The only
+external ClientProtocol call is `getLocatedFileInfo` (one), corresponding to one
+allowed external `getfileinfo` audit row. There are no DataNode events or atime
+changes. Internal heartbeat counts are fixture traffic, not application RPCs.
+These window lengths include observation/setup time and are **not** test or
+network-execution durations. The test harness separately reported 0.04 s and
+0.02 s for its two complete tests; neither is presented as isolated RPC latency.
+
+## Remaining application gates
 
 With the coordinator-owned HD-8 fixture running, explicitly set
 `PRISENA_HDFS_ACCEPTANCE_KEYTAB` to its synthetic `alice.keytab`, then run
-`hd10_fixture_token_free_oracle_observation -- --ignored --test-threads=1`.
-It must observe the oracle's complete 346,300-byte / 6-block witness, one mapped
-numeric DN and one NN RPC, with no Host DN connection. Capture server audit/RPC
-and atime evidence separately. The test uses a test vault adapter, so even a pass
-is **protocol-library evidence**, not native credential or application acceptance.
+`hd10_fixture_token_free_oracle_observation -- --ignored --test-threads=1` to
+reproduce the scoped protocol check. Keep server audit/RPC and atime evidence
+separate from the test log, as above.
 
 Reader confinement/private supply, source fences, ranges, actual Reader exit/reap,
 Parquet Open and native application verification remain HD-12 onward. No existing
