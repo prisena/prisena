@@ -1181,7 +1181,11 @@ public plugin interface.
     within the stated modification-time precision, non-POSIX handle semantics
     and same-size/same-time name replacements can go undetected; no source snapshot or path containment
     is proved. No local copy path or descriptor identity enters these labels.
-    Application Open Copy dispatch and native acceptance remain WP12f/h work.
+    The Host's Open Copy dispatch (WP12f) creates these deliveries on the
+    opt-in Storage Browser path only
+    ([Architecture](ARCHITECTURE.md#captured-copies-wp12)); owner native
+    acceptance is pending
+    ([Local Acceptance](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending)).
     The ignored M1 remote Open measurement uses
     `ParquetOpenBudget::default()`; application Open policies are frozen and
     truncated to their Session allowance, so optional-index fallback may
@@ -3240,6 +3244,15 @@ names that Job. The Host then pushes, in order:
 | `completed {jobId, workerTiming?}` | The Job succeeded; its result is ready to fetch |
 | `failed {jobId, code, subject?, diagnostic?, detailOmitted?, workerTiming?, resultAvailable?}` | The Worker's failure and optional bounded public detail, or the Host's own failure when it can no longer follow the Job |
 | `canceled {jobId, resultAvailable?}` | The Job was canceled |
+
+An SFTP/FTPS Open Copy ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md))
+starts as a Host stage on the same Channel, before any Worker Job exists:
+after `submitted`, `progress` carries the Host-only state `copyingSource`
+with `completed` and `total` as exact decimal byte strings, at most four per
+second. The Worker Open that follows keeps the same `jobId` and sends no
+second `submitted`. A copy that fails ends in `failed` with an
+`OpenCopyFailureCode` and subject `capturedCopy`; a canceled one in
+`canceled`. Worker state forwarding never emits `copyingSource`.
 
 Exactly one terminal event ends the stream. `resultAvailable` is present,
 and true, only when a failed or canceled Query kept partial Run Evidence: its

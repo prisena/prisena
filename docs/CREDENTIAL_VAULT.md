@@ -128,6 +128,45 @@ never hides the server's certificate. The FTPS Connection Check only decodes the
 (`localConstructionOnly`). Certificate trust records are non-secret settings,
 not vault records ([FTPS Connections](FTPS_CONNECTIONS.md#certificate-trust)).
 
+## SFTP/FTPS Open Copy credential use — implemented, native acceptance pending
+
+On the opt-in Storage Browser path, Open Copy
+([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md);
+[SFTP](SFTP_CONNECTIONS.md#opening-files) and
+[FTPS](FTPS_CONNECTIONS.md#opening-files) Connections) reads the vault at most
+once per copy:
+
+- **Trust first.** The Host revalidates the accepted copy authority before
+  anything else. A Connection without a confirmed host key or certificate, or
+  with one awaiting review, refuses the copy without reading the vault or
+  showing a sheet.
+- **Explicit gesture.** Unlike browsing, which never prompts, Open Copy may
+  present the owner Window's native **Unlock credentials** sheet when the
+  vault is locked. This happens before
+  any copy slot is reserved, and the sheet belongs to the pending Opening:
+  closing or canceling the Opening or its Window dismisses it. Canceling the
+  sheet ends the Opening as `vaultCanceled` ("Vault unlock was canceled. No
+  copy was made. Unlock the vault and try Open Copy again."), with no
+  connection attempt; an unusable vault ends it as `credentialUnavailable`.
+- **One acquisition, one connection.** The copy then acquires the original
+  Binding's material once: the registry checks the exact Connection,
+  Revision, Binding and trust epoch under its lock and reads the vault
+  outside it. The material serves the copy's one sign-in and is not retained
+  for the Mount or the copy.
+- **Lock.** Locking the vault stops later acquisitions only: a copy that has
+  acquired its material finishes and opens. A published copy needs no
+  credential, so its Preview, Page detail, Page bytes and SQL keep working
+  while the vault is locked, with no sheet. **Copy Again** is a new copy and
+  acquires again, so it asks to unlock a locked vault.
+- **Boundary.** The Format Worker receives only the copy's read-only
+  descriptor and non-secret provenance; no SFTP/FTPS secret, pin or user name
+  reaches the Worker or the WebView.
+
+Unit and in-process command tests cover these rules; the native sheet,
+cancellation and lock behavior are steps of the owner's
+[Open Copy acceptance](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending),
+which has not been run.
+
 ## Using saved credentials
 
 Create or edit a Connection and select **Saved credential · local vault**. Save

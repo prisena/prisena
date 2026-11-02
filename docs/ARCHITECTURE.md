@@ -1638,7 +1638,7 @@ gate. Invalid cursors never initiate discovery; the external receipt still repla
 once, and deferred advancement keeps ForegroundDirect. After the mount credit is consumed, passive rendering only reads cached
 content or shows NotActivated; Connect/refresh/expansion is explicit. Credential acquisition is charged to the real native credential Binding,
 using the shared independent minute budget. WP8 enables Local budgeted calibration and lazy FSEvents on this opt-in path;
-S3 still uses ExplicitAndManualOnly until WP9. HDFS/SFTP/FTPS have no new application entry point.
+At the WP7 checkpoint S3 was ExplicitAndManualOnly; WP9 now supplies its budgeted calibration. WP10b/WP11b subsequently added opt-in SFTP/FTPS browsing, and WP12 added Open Copy. HD-3 adds opt-in HDFS Connection Check; HDFS application browsing still awaits HD-6.
 The core's cursor, epoch and ACK rules remain owned by CR-1, without local
 copies or modifications of those rules in this adapter.
 
@@ -1802,7 +1802,8 @@ source gates. No HDFS credential or RPC policy is changed here.
   subset from `CaptureFailureCode::ALL`, plus orchestration's `vaultCanceled`;
   the extensible Job failure `code` keeps the existing operation failure
   bound of printable ASCII and 96 bytes. The Open adapter reads the
-  Root-summary API separately for presentation; WP12g owns the Copy UI.
+  Root-summary API separately for presentation; the Copy UI is described
+  under [Explorer and Tabs](#explorer-and-tabs-wp12g).
 - `application/s3_source.rs` defers HTTP-client construction and rebind-time
   acquisition to the Driver's paid prepare. Every S3 prepare also compares the
   current native registry binding/scope, so a delayed registry event cannot
@@ -2813,15 +2814,23 @@ Mount refuses as `{"code":"unsupportedProtocol","subject":"sftp"}`.
   OCC commit with epoch + 1), `clear_sftp_host_key_observation` (no trust;
   fences the Connection's Roots), `check_sftp_mounted_root` (its reply echoes
   the Mount's `absolutePath`); SFTP mutations reuse `apply_connection_mutation`
-  with the native SFTP credential sheet. Browser Open refuses SFTP rows and the
-  Explorer offers none (the frontend reads SFTP from the `sshPinnedHostKey`
-  transport); recognition uses declaration hints only.
+  with the native SFTP credential sheet. The frontend reads SFTP from the
+  `sshPinnedHostKey` transport; recognition uses declaration hints only.
+- **Open.** An SFTP Root reports `fileOpen` `copy` (512 MiB). Browser Open of
+  one of its files is the explicit captured copy of
+  [Captured copies](#captured-copies-wp12) (WP12, ADR-0242): only
+  `CurrentNameBinding` on a regular file, never a directory, a direct read or
+  live remote ranges. The Explorer offers **Open Copy** only on rows a
+  `capturedCopy` plugin declares (Parquet alone).
 
-Driver behavior, unchanged from WP10a: D6 route B
+Driver behavior, from WP10a: D6 route B
 ([ADR-0237](decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)):
 russh 0.65.0 with only `ring` (defaults, `rsa`, compression and aws-lc off)
 carries Prisena's bounded SFTP v3 browse codec (INIT, OPENDIR, READDIR, CLOSE,
-LSTAT, REALPATH; no OPEN/READ, WP12). `prepare` reserves a connection permit
+LSTAT, REALPATH). Browsing never opens a file; the bounded OPEN, READ, FSTAT
+and DATA codecs that WP12b added serve only the separate capture transport
+([Capture kernel and transports](#capture-kernel-and-transports)).
+`prepare` reserves a connection permit
 and admits the Binding's vault-static material without I/O: Ed25519/ECDSA
 OpenSSH keys (optional passphrase, bcrypt-pbkdf at most 128 rounds) or a
 password; RSA, DSA, security-key and certificate keys are refused before any
@@ -2881,7 +2890,8 @@ Mount refuses through `remote_roots::ftps_open_gate` as
   `BrowserRootSource::Ftps` for that transport; the legacy listing,
   recognition and Open paths refuse it, and the core's per-operation Root
   field (`remote_root`, shared with SFTP) keeps its locator through rebinding
-  and refuses Browser Open.
+  and routes Browser Open to the captured-copy branch
+  ([Captured copies](#captured-copies-wp12)).
 - **Source.** `application/ftps_source.rs` installs one `StorageBrowser` over
   `FtpDriver<ApplicationFtpsSource>` per Root (`FreshPerOperation`,
   `BudgetedWhileActivated`, at most two concurrent operations per Binding, a
@@ -2947,11 +2957,18 @@ Mount refuses through `remote_roots::ftps_open_gate` as
   Roots), `check_ftps_mounted_root` (its reply echoes the Mount's
   `absolutePath`); FTPS mutations reuse `apply_connection_mutation` with the
   native FTPS password sheet. The frontend reads FTPS from the
-  `ftpsPinnedCertificate` transport; FTPS rows offer no Open.
+  `ftpsPinnedCertificate` transport.
+- **Open.** As for SFTP: an FTPS Root reports `fileOpen` `copy` (512 MiB),
+  and its file rows offer **Open Copy** through the captured-copy branch
+  ([Captured copies](#captured-copies-wp12)); FTPS has no live remote read
+  (NotQualified, ADR-0242).
 
 Driver behavior, from WP11a ([ADR-0236](decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md)),
 with WP11b's trust seam: a hand-written client on the Host's existing tokio,
-tokio-rustls and rustls (ring) identities, with no FTP library.
+tokio-rustls and rustls (ring) identities, with no FTP library. Browsing
+never retrieves a file: the `TYPE I`, `SIZE` and `RETR` commands WP12c added
+serve only the capture transport
+([Capture kernel and transports](#capture-kernel-and-transports)).
 
 - **Connections.** One Driver serves one FTPS endpoint, trust decision
   (explicit roots with the configured name, a SHA-256 leaf pin, or the
@@ -3022,14 +3039,64 @@ tokio-rustls and rustls (ring) identities, with no FTP library.
 ### Captured copies (WP12)
 
 [ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
-qualifies one read profile for SFTP and FTPS files. The Host captures one
-regular file into a local copy bounded by its Session, and the Worker reads
-only that copy, through its local descriptor path. WP12a puts the
-protocol-neutral kernel in `prisena-core/src/captured_copy/`. WP12f connects
-the WP12b/WP12c transports through the native Host Open Job. Its in-process
-SFTP/FTPS tests exercise capture through Worker `captured_copy` admission.
-Parquet declaration/presentation, the WP12g UI and native acceptance remain
-separate integration gates; this is not a new native acceptance.
+qualifies one read profile for SFTP and FTPS files, the explicit captured
+copy. The Host transfers one regular file once, sequentially, into an
+unlinked local copy bounded by its Session; the Format Worker reads only that
+copy's read-only descriptor, through its local descriptor path. It receives
+no SFTP/FTPS credential, pin, endpoint authority or user name, and its network
+profile is unchanged. Open, Preview, Page detail, Page bytes and read-only SQL
+all read the same copy. Live remote ranges are not qualified: SFTP's are
+deferred (ADR-0242's R4) and FTPS's are NotQualified.
+
+What exists, and where:
+
+| Part | Package | Owner of the detail |
+| --- | --- | --- |
+| Kernel, store, quota, runtime (WP12a) | `prisena-core/src/captured_copy/` | [Capture kernel and transports](#capture-kernel-and-transports) |
+| SFTP and FTPS transports (WP12b, WP12c) | `workspace_browser/driver/sftp/capture.rs`, `driver/ftp/retrieve.rs` | the same subsection |
+| Private `captured_copy` source (WP12d) | contract, Host, Worker runtime | [plugin guide](PLUGINS.md#bounds-and-authority) |
+| Parquet copy Sessions and labels (WP12e) | `plugins/formats/parquet/` | the plugin guide |
+| WebView wire (WP12f0) and Host orchestration (WP12f) | `host_api.rs`, `application/captured_open.rs`, `src-tauri` | [Host Open Copy orchestration](#host-open-copy-orchestration-wp12f) |
+| Explorer, Opening and File Tabs (WP12g) | `src/` | [Explorer and Tabs](#explorer-and-tabs-wp12g) |
+
+Everything above runs only on the opt-in Storage Browser path
+(`PRISENA_STORAGE_BROWSER=1`), where the native Host creates the copy store at
+startup; the legacy default has no SFTP/FTPS Root to copy from. Evidence so
+far is design correctness (unit and in-process command tests), protocol
+library (the SFTP and FTPS container harnesses) and the M1 fixture
+measurement, recorded in the
+[WP12 verification record](research/storage-browser-sftp-ftps-reading-verification-20261101.md).
+Owner native acceptance has not been run; its checklist is
+[SFTP/FTPS Open Copy](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending).
+The default switch (WP-F) is not merged and waits for the owner's native
+acceptance; its plan keeps SFTP/FTPS, and Open Copy with them, off the default
+path until their own native acceptance passes.
+
+#### Explorer and Tabs (WP12g)
+
+The Explorer reads each Root's native `fileOpen`. On a `copy` Root it offers
+**Open Copy**, never Open, on a file row whose declared-extension candidate
+belongs to a selected plugin that declares `capturedCopy` for a file target:
+row action, context menu, Enter, double-click and drag to a Pane. The row says
+"Copies {size} to a temporary file on this Mac, then opens the copy". A row
+without a listed size, or above the Root's `limitBytes`, is disabled with its
+reason ("Larger than the 512 MiB copy limit ({size} bytes)"); a file exactly at
+the limit stays copyable, and directories offer nothing. The request echoes
+`copy.limitBytes`; native checks it again. The Root summary says "files open as
+a temporary copy on this Mac (up to 512 MiB)".
+
+An Opening Tab shows `copyingSource` progress as exact bytes ("Copying from
+{server}… {done} of {total}", then "Opening copy…" holding the last count) with
+Cancel. Every `OpenCopyFailureCode` has its own sentence and an unknown code a
+general one. A `focusSession` reply focuses the existing Tab without a dispatch.
+File Tab, Document, Properties and Revision show "Copy · SFTP" or
+"Copy · FTPS" and the copy's `sha256:<hex>` Revision only from the typed
+`sourceAccess: capturedCopy`, never from path or revision text. **Copy Again**
+replaces Open Latest on copy Tabs: it captures into a new Session and keeps the
+old one. The Browser Mock scenario
+`?storageBrowser=mock&storageBrowserScenario=openCopy` (`&openCopyProtocol=ftps`
+for FTPS) replays a recorded copy Document, progress, a failure, Copy Again and
+focus; it is presentation evidence only.
 
 #### Host Open Copy orchestration (WP12f)
 
@@ -3270,9 +3337,61 @@ not qualify a protocol or native application acceptance.
     the envelope stays retained there with the capture's slot. After the
     settlement, the sealed copy's read-only descriptor lives on with its
     Session, paid by its quota lease rather than the scheduler.
-  - WP12f must stop every capture and await its settlement before it drops
-    the kernel. Dropping the kernel earlier drops the captures' payments and
-    slots while blocking work may still run.
+  - Shutdown (WP12f) stops every capture and awaits its settlement before it
+    drops the kernel. Dropping the kernel earlier would drop the captures'
+    payments and slots while blocking work may still run.
+- **SFTP transport (WP12b, `driver/sftp/capture.rs`).**
+  - `SftpCaptureTransport` reuses the installed browsing Driver's russh
+    transport and host-key decision, engine and codec, cleanup tickets and
+    quarantine, but always makes a new connection: it never shares a browsing
+    connection (russh R2, one busy channel stalls its connection). Its
+    operation holds one of the Driver's two per-Binding connection permits
+    through cleanup and quarantine.
+  - `prepare` does no I/O: it admits SFTP only, a wall within
+    `REKEY_SAFE_WALL` (50 min) and the original Binding's vault-static
+    material, acquired once; material without a pin is refused as
+    `trustChanged`, so a copy never performs first contact. Its rekey budget
+    counts both directions (requests and control frames out, DATA and replies
+    in, handshake, window adjustments, keepalives and cleanup) and is checked
+    again after `LSTAT` with the real size and the server-narrowed chunk; the
+    connection's total stays below `REKEY_SAFE_BYTES` (768 MiB), and a
+    server-initiated re-key ends the capture as `protocol`.
+  - `run` debits the attempt before DNS/TCP, sends `limits@openssh.com` with
+    the first `LSTAT`, refuses a non-regular file before `OPEN`, opens for
+    reading only and admits the `FSTAT` that must match `LSTAT`, then pipelines
+    `READ`s within the 2 MiB window and the channel queue, attributed by
+    request id and re-requested on short replies. Each 64 MiB boundary waits
+    for its own `FSTAT`; `READ` at the size must return EOF; the final `FSTAT`,
+    `CLOSE` (OK) and `LSTAT` must agree. A stop ends dispatch at once; `finish`
+    collects replies (a late `HANDLE` is closed), sends `CLOSE`, retires the
+    channel EOF-first and joins, each under its ticket. Secrets are dropped
+    when `connect` returns.
+  - D8 proposals: `ReadLimits::PROPOSED` (32 KiB reads, 32 in flight, 4
+    re-requests per read and 1,024 per capture), a 4 KiB control-reply
+    allowance, a 128-byte SSH packet overhead, 64 KiB of handshake output and
+    the last four captures' counters kept for diagnostics.
+- **FTPS transport (WP12c, `driver/ftp/retrieve.rs`).**
+  - `FtpCaptureTransport::new` takes a permit from the installed browsing
+    Driver's own Binding pool and refuses another pool's, so browsing and
+    copying together never exceed the Binding's two operations. One control
+    connection per capture, with browsing's TLS-only setup and per-operation
+    leaf verifier.
+  - It sends `TYPE I`, then `MLST` (a file with size and modify; `unique`
+    kept as a digest when present; a missing modify is refused, with no `MDTM`
+    fallback) and `SIZE` when FEAT offers it, admits the sink, opens exactly
+    one EPSV data connection (no PASV) that must resume the control TLS
+    session and present the pinned leaf, and sends one `RETR` from offset 0
+    with no `REST`. Completion requires `close_notify`, EOF, then 226/250,
+    and exactly `SIZE` bytes when `SIZE` exists; otherwise the length basis
+    is the authenticated stream end, and the reservation is the 512 MiB cap
+    until the seal. The final `MLST`/`SIZE` and `unique` must match.
+  - Cleanup closes the data connection first, then `ABOR`, the NOOP sentinel
+    and `QUIT`, or retires the control connection when it cannot be
+    synchronized (ADR-0236 item 7). A stop during FEAT, TYPE, MLST or SIZE
+    takes the same sentinel route.
+  - D8 proposals: the 64 KiB read buffer, clamped to the 256 KiB write
+    bound, and a ciphertext allowance of twice the admitted body limit plus
+    the handshake allowance (`ftps.cipherBudget`, reported as `protocol`).
 - **Bounds.** D8 proposals adopted under the owner's delegation
   (2026-10-31); WP-P measurement may revise them. `policy::captured_copy`
   holds:
@@ -3296,10 +3415,18 @@ not qualify a protocol or native application acceptance.
   - at most 4,096 directory entries inspected by one startup cleanup
     (`MAX_CLEANUP_ENTRIES`);
   - 200 tries, 10 ms apart, for the store's shared lock.
-- **Evidence.** Design-correctness tests only: the in-memory fake transport, a
-  real store in a temporary directory, child-process crash models and the
-  real scheduler. There is no protocol-library proof, native acceptance or
-  performance measurement yet.
+- **Evidence.** Design correctness: the in-memory fake transport, a real store
+  in a temporary directory, child-process crash models, the real scheduler,
+  the scripted SFTP server and fake FTPS server, and in-process Host/Worker
+  command tests. Protocol library: the SFTP harness's 21 `capture-*` runs
+  (plus its baseline) against OpenSSH 10.3p1 and the FTPS harness's 17
+  capture cases against Pure-FTPd 1.0.54, ProFTPD 1.3.9c, a no-`SIZE`
+  Pure-FTPd variant and vsftpd.
+  Performance: SFTP throughput at 0/25/50 ms injected delay and the M1
+  remote-Open read ratio. The
+  [verification record](research/storage-browser-sftp-ftps-reading-verification-20261101.md)
+  binds each to its commit and lists what is not measured. No native
+  acceptance exists yet.
 
 ### IPC
 
@@ -4372,7 +4499,9 @@ are specified in [Credential Vault](CREDENTIAL_VAULT.md).
 Settings persist non-secret Connections/Mounts, appearance, engine/Open/Worker
 policies and the whole-plugin defaults, one per format. They do not persist runtime Tabs,
 Sessions, Runs, Root references or Workspace layout. Secret material belongs
-only to the vault.
+only to the vault. An SFTP/FTPS captured copy is not persisted either: it is an
+unlinked temporary file that lives as long as its Session
+([Captured copies](#captured-copies-wp12)).
 
 The Workbench State Document (ADR-0173, `prisena-core::workbench_state`)
 remembers Workbench state, not configuration: the Tool Dock layout a Workspace
@@ -4424,7 +4553,9 @@ credentials. Worker processes are confined by a Seatbelt profile (ADR-0167):
 a compromised decoder reads the descriptors and currently granted read-only
 table-root subtrees its Worker holds, writes only
 its scratch directory and a granted output directory, and reaches the network
-only in a remote-reading plugin; the Host is not confined. Worker source reads and
+only in a remote-reading plugin; the Host is not confined. On the opt-in
+Storage Browser path the Host also transfers, without parsing them, the body
+bytes of SFTP/FTPS files for captured copies (ADR-0242). Worker source reads and
 generation writes are descriptor-bound, but Workspace discovery remains
 path-based and does not eliminate filesystem TOCTOU races there. Tauri
 CSP is currently disabled; signing, notarization and distribution trust are

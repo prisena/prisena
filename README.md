@@ -131,7 +131,8 @@ remains bound to `b99d1001`.
 Opened data stays read-only. File structure is captured at Open; Preview and
 a Page's detail perform bounded reads: Preview while its Tool shows a local
 page, and a Page's detail when a local Page opens. A remote source reads either
-only when you ask. Query results retain a bounded
+only when you ask. An SFTP or FTPS file (opt-in Storage Browser) is read from
+the server once, by Open Copy, and every later read uses that local copy. Query results retain a bounded
 window while reporting totals from the completed execution.
 
 ## Saved credentials
@@ -343,9 +344,12 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
 - Current product support is local-only. S3-compatible Connections remain a
   development capability with separate native, credential, and distribution
   acceptance gates; see [remote-reading status](docs/S3_REMOTE_READING.md).
-  SFTP and FTPS Connections and browsing exist only on the opt-in Storage
-  Browser path (`PRISENA_STORAGE_BROWSER=1`), cannot open files yet and await
-  native acceptance; see [SFTP Connections](docs/SFTP_CONNECTIONS.md) and
+  SFTP and FTPS Connections, browsing and **Open Copy** exist only on the
+  opt-in Storage Browser path (`PRISENA_STORAGE_BROWSER=1`) and await native
+  acceptance. Open Copy copies one Parquet file of at most 512 MiB into a
+  temporary, unnamed copy on this Mac, which Open, Preview and SQL then read;
+  there is no live remote reading, and directories, tables and larger files
+  cannot be opened; see [SFTP Connections](docs/SFTP_CONNECTIONS.md) and
   [FTPS Connections](docs/FTPS_CONNECTIONS.md). FTPS is TLS only (no plaintext
   FTP or anonymous access) and each Connection trusts one explicitly
   confirmed certificate, so a renewed certificate must be confirmed again.

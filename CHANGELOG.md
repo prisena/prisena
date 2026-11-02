@@ -75,6 +75,42 @@ interfaces are still experimental.
   native acceptance, DNS and HD-7 automatic calibration remain separate;
   dependencies, WebView contracts and resource ceilings are unchanged.
 
+- Document SFTP/FTPS captured-copy reading and its owner acceptance (WP12h,
+  ADR-0242, map #912). Documentation only: no code, wire type or D8 value
+  changes, and no native run is claimed.
+  - WP12 as merged on 2026-11-01: the capture kernel seam (#940), copy store,
+    quota and capture runtime (#944), SFTP (#942) and FTPS (#947) capture
+    transports, the private `captured_copy` source (#948), WebView wire
+    (#953), Parquet copy Sessions and labels (#954), Host Open Copy
+    orchestration (#959) and the Explorer and Tab frontend (#960). On the
+    opt-in Storage Browser path a Parquet file of at most 512 MiB on SFTP or
+    FTPS opens, previews and queries through Open Copy: the Host copies it
+    once into an unlinked, Session-bound local copy, and the Worker reads only
+    that copy's read-only descriptor. The entries below record each step;
+    #940, #942, #944 and #947 added none.
+  - Architecture: Captured copies is one subsection with an overview, the
+    Explorer and Tabs contract, and the SFTP and FTPS transports beside the
+    kernel; the SFTP and FTP subsections route Open there, and the evidence
+    note now lists the container harnesses and measurements.
+  - SFTP and FTPS Connections gain "Opening files"; Credential Vault gains
+    Open Copy credential use; Security gains "SFTP/FTPS captured copies
+    (ADR-0242)" with the scoped trust-model exception, data on disk and a
+    threat table, plus a known limitation and a release gate; Product Map,
+    README and the plugin guide (Job events, delivery status) are updated.
+    ADR-0140's status preface and the decision index now say ADR-0242 is
+    implemented on the opt-in path; ADR bodies are unchanged.
+  - Local Acceptance gains the owner checklist "SFTP/FTPS Open Copy (WP12)"
+    (B-R1, B-R2, B-R8, B-R14, B-R16, B-R19, B-R20, B-R23, B-R24, B-R26, B-R27)
+    with its container steps, cross-referenced from the run-sheet. WP10b and
+    WP11b step 5 now expect the copy summary and Open Copy rows, and two test
+    names renamed by WP12f are corrected.
+  - New [WP12 verification record](docs/research/storage-browser-sftp-ftps-reading-verification-20261101.md):
+    the SFTP (22/22) and FTPS (17/17) harness results bound to their commits,
+    M1 and SFTP capture throughput, and what is not measured yet.
+    The FTPS harness guide now links its final recorded evidence; acceptance
+    starts always use the separate owner-session profile, and the concurrency
+    bound is stated per credential Binding.
+
 - Notify the original Storage Browser Window after scheduler payment release,
   and its installed pump after Local budget payment release or Root retirement
   (PS-E, performance record F13). Closed Windows keep reaping retired owners;

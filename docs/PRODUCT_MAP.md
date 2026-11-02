@@ -432,7 +432,9 @@ Connections manages named S3-compatible service settings and saved mounted paths
 Optional bounded bucket discovery does not replace manual bucket/prefix entry.
 A Session retains the exact accepted Connection Revision and source binding;
 editing a Connection does not silently retarget existing work. Remote body reads
-remain contained Worker operations. See [S3 remote reading](S3_REMOTE_READING.md)
+remain contained Worker operations; the SFTP/FTPS Open Copy below is the scoped
+exception, in which the Host copies one file and the Worker reads only the copy.
+See [S3 remote reading](S3_REMOTE_READING.md)
 for the implemented slice and its separate release gates.
 
 Settings now writes local V8 and portable V7 with explicit S3/HDFS/SFTP/FTPS access
@@ -456,10 +458,13 @@ native password or OpenSSH-key entry into the vault, explicit host-key
 confirmation with a changed key stopping connections, the Mounted Root Check
 and budgeted read-only listing. On the legacy default, saved and imported SFTP
 rows stay read-only and every SFTP mutation or command is refused
-(owner-accepted 2026-10-31, #912). SFTP Open/Preview/SQL is decided as an
-explicit captured copy ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md), WP12) but not yet implemented, and
-native acceptance is pending; [SFTP Connections](SFTP_CONNECTIONS.md) owns the
-distinction.
+(owner-accepted 2026-10-31, #912). On the opt-in path a Parquet file of at most
+512 MiB opens, previews and queries through an explicit **Open Copy**
+([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md), WP12):
+the Host copies it once into a temporary, unnamed, Session-bound local copy
+that only the Parquet plugin reads, and **Copy Again** copies it into a new
+Session. Native acceptance of browsing and of Open Copy is pending;
+[SFTP Connections](SFTP_CONNECTIONS.md) owns the distinction.
 
 FTPS Connections (WP11b, [ADR-0241](decisions/0241-configure-ftps-connections-with-vault-passwords-and-pinned-leaf-certificates.md))
 exist only on the opt-in Storage Browser path under the owner's D7 decision
@@ -472,8 +477,9 @@ one MLSD batch of a directory) and budgeted read-only listing at most as
 complete as the server reported. FTPS follows the three SFTP rules the owner accepted on
 2026-10-31: exponential recovery, 4 connection attempts per Connection per
 minute, and read-only rows on the legacy default. System-root or private-CA
-trust is deferred; FTPS Open/Preview/SQL is decided as an explicit captured
-copy (ADR-0242, WP12) but not yet implemented; native acceptance is pending;
+trust is deferred. FTPS Parquet files open, preview and query through the same
+Open Copy (ADR-0242, WP12), over one TLS data connection per copy; native
+acceptance of browsing and of Open Copy is pending;
 [FTPS Connections](FTPS_CONNECTIONS.md) owns the distinction.
 
 The owner's direct 2026-10-28 instruction selects pure Rust client/authentication and staged application implementation under [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md). It replaces the client/MIT direction of ADR-0220 while preserving its first-cohort requirements. Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. The pure non-secret contract leaf and opt-in Connection Check are implemented; native Check acceptance and application directory/file access remain pending. [The excluded Docker proof](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md) passes its normal Linux authentication/read cohort, separately from macOS/app acceptance. The later [controlled Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md) also passes actual external AS/TGS and native reads with checked imports, explicit source inventories and retained owning payments; that excluded runtime remains separate. The application workspace now selects the same immutable controlled provider for `prisena-hdfs-auth`, with an independent locked interface harness and preserved existing dependency identities. Native keytab admission and the opt-in Host Connection Check call this leaf; Worker/read callers and application HDFS browsing remain disabled.
@@ -536,12 +542,14 @@ The following are not current product capabilities or accepted guarantees:
   arbitrarily large Plan artifacts.
 - OS sandboxing, race-free local filesystem containment, a whole-application
   memory ceiling or a release performance SLA.
-- Opening SFTP or FTPS files. Decided, not yet implemented (WP12,
-  [ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md),
-  under the owner's 2026-10-31 delegation): an explicit Open Copy in which the
-  Host copies one regular file of at most 512 MiB into a temporary,
-  Session-bound local copy that only Parquet reads. Live SFTP range reading
-  is deferred, and live FTPS range reading is not qualified.
+- SFTP and FTPS reading beyond Open Copy. The explicit Open Copy of
+  [ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)
+  (WP12, under the owner's 2026-10-31 delegation) is implemented on the opt-in
+  path only and awaits owner native acceptance. Not available: live SFTP
+  range reading (deferred until ADR-0242's revisit conditions hold), live
+  FTPS range reading (not qualified), files above the 512 MiB copy limit,
+  directories and tables, formats other than Parquet, resumed transfers,
+  shared or persistent copies, and Open Copy on the default path.
 - Whole-directory sort, search, exact counts and revisiting beyond the
   Storage Browser's resident window. Decided, not yet implemented (WP13,
   [ADR-0243](decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)):
@@ -558,8 +566,9 @@ The following are not current product capabilities or accepted guarantees:
   no Open. Remote table Open, directory or table download copies and Catalog
   integration (Hive Metastore, Glue, Iceberg REST, Unity) are not adopted; a
   future Catalog needs its own record satisfying C1–C6.
-- HDFS browsing and opening one Parquet file remain unimplemented; HD-3
-  implements only opt-in Connection Check, with native acceptance pending
+- HDFS application browsing and opening one Parquet file remain unimplemented.
+  HD-5 supplies the internal browsing Runtime; HD-6 owns its application wiring.
+  HD-3 implements opt-in Connection Check, with native acceptance pending
   ([ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md),
   under the owner's 2026-10-31 delegation): Check and browsing run in the Host
   on the opt-in path once the Host credential and protection gates (Stage C1)
