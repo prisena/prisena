@@ -40,48 +40,7 @@ fn hdfs_hd1_owned_fixture_check() {
             fixture.authority.credential_now = Arc::new(SystemTime::now);
             // Test-only native adapter. The live application still uses the vault; no
             // environment/file credential source is added to the production resolver.
-            let store = NativeCredentialStore::new(
-                |_, _| async { Ok(()) },
-                |_| async { Err(NativeCredentialStoreError::Unavailable) },
-                |_| async { Ok(()) },
-            )
-            .with_hdfs_read(move |hold| async move {
-                // The original64KiB hold pays the envelope; the simultaneously live
-                // bounded raw keytab has an independent original Kerberos payment.
-                let raw_payment = hold
-                    .fixture_account()
-                    .reserve_kerberos_owned(crate::hdfs_credential::MAX_HDFS_KEYTAB_BYTES + 1)
-                    .map_err(|_| NativeCredentialStoreError::Unavailable)?;
-                tokio::task::spawn_blocking(move || {
-                    let _raw_payment = raw_payment;
-                    let result = (|| {
-                        if !hold.may_read() {
-                            return Err(NativeCredentialStoreError::Unavailable);
-                        }
-                        let path = match client {
-                            "alice" => "/private/tmp/prisena-hdfs-acceptance/keytabs/alice.keytab",
-                            _ => "/private/tmp/prisena-hdfs-acceptance/keytabs/bob.keytab",
-                        };
-                        let maximum = crate::hdfs_credential::MAX_HDFS_KEYTAB_BYTES + 1;
-                        let mut raw = Zeroizing::new(Vec::new());
-                        raw.try_reserve_exact(maximum)
-                            .map_err(|_| NativeCredentialStoreError::Unavailable)?;
-                        open_fixture_keytab(Path::new(path))?
-                            .take(
-                                u64::try_from(maximum)
-                                    .map_err(|_| NativeCredentialStoreError::Unavailable)?,
-                            )
-                            .read_to_end(&mut raw)
-                            .map_err(|_| NativeCredentialStoreError::Unavailable)?;
-                        NativeHdfsCredential::new(&format!("{client}@PRISENA.TEST"), raw)
-                            .and_then(NativeHdfsCredential::into_payload)
-                            .map_err(|_| NativeCredentialStoreError::Misconfigured)
-                    })();
-                    hold.complete(result)
-                })
-                .await
-                .map_err(|_| NativeCredentialStoreError::Unavailable)
-            });
+            let store = fixture_store(client);
             fixture.authority.native_credential_store = Some(store);
             let qualification = DriverTaskQualification::selected(&host_runtime).unwrap();
             let (submitter, driver) =
@@ -119,6 +78,53 @@ fn hdfs_hd1_owned_fixture_check() {
             assert_retired(&account);
         })
         .unwrap();
+}
+
+pub(in crate::connection_registry::hdfs_access) fn fixture_store(
+    client: &'static str,
+) -> NativeCredentialStore {
+    NativeCredentialStore::new(
+        |_, _| async { Ok(()) },
+        |_| async { Err(NativeCredentialStoreError::Unavailable) },
+        |_| async { Ok(()) },
+    )
+    .with_hdfs_read(move |hold| async move {
+        // The original64KiB hold pays the envelope; the simultaneously live
+        // bounded raw keytab has an independent original Kerberos payment.
+        let raw_payment = hold
+            .fixture_account()
+            .reserve_kerberos_owned(crate::hdfs_credential::MAX_HDFS_KEYTAB_BYTES + 1)
+            .map_err(|_| NativeCredentialStoreError::Unavailable)?;
+        tokio::task::spawn_blocking(move || {
+            let _raw_payment = raw_payment;
+            let result = (|| {
+                if !hold.may_read() {
+                    return Err(NativeCredentialStoreError::Unavailable);
+                }
+                let path = match client {
+                    "alice" => "/private/tmp/prisena-hdfs-acceptance/keytabs/alice.keytab",
+                    _ => "/private/tmp/prisena-hdfs-acceptance/keytabs/bob.keytab",
+                };
+                let maximum = crate::hdfs_credential::MAX_HDFS_KEYTAB_BYTES + 1;
+                let mut raw = Zeroizing::new(Vec::new());
+                raw.try_reserve_exact(maximum)
+                    .map_err(|_| NativeCredentialStoreError::Unavailable)?;
+                open_fixture_keytab(Path::new(path))?
+                    .take(
+                        u64::try_from(maximum)
+                            .map_err(|_| NativeCredentialStoreError::Unavailable)?,
+                    )
+                    .read_to_end(&mut raw)
+                    .map_err(|_| NativeCredentialStoreError::Unavailable)?;
+                NativeHdfsCredential::new(&format!("{client}@PRISENA.TEST"), raw)
+                    .and_then(NativeHdfsCredential::into_payload)
+                    .map_err(|_| NativeCredentialStoreError::Misconfigured)
+            })();
+            hold.complete(result)
+        })
+        .await
+        .map_err(|_| NativeCredentialStoreError::Unavailable)
+    })
 }
 
 fn private_directory(metadata: &std::fs::Metadata, uid: u32) -> bool {
@@ -163,8 +169,7 @@ fn open_fixture_keytab(
 #[test]
 fn refuses_fixture_directories_with_wrong_mode_owner_or_symbolic_links() {
     use std::os::unix::fs::symlink;
-    let state =
-        tempfile::TempDir::new_in(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target")).unwrap();
+    let state = tempfile::TempDir::new().unwrap();
     std::fs::set_permissions(state.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let directory = state.path().join("keytabs");
     std::fs::create_dir(&directory).unwrap();

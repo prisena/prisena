@@ -1,6 +1,5 @@
-//! WP-H1: native browser adapter over the admitted NN listing, mock-qualified
-//! only. Stage E supplies the original Host acquisition/aggregate/transport
-//! caller; there is deliberately no production Runtime implementation.
+//! Native browser adapter over the admitted NN listing. HD-5 supplies the
+//! production actor Runtime; application entry and native acceptance are HD-6.
 //! One Driver serves one Root. Each operation routes by the requested
 //! DirectoryBinding locator within that Root, keeping bounded paid scheduling
 //! state per directory and freezing that operation's binding/epochs/StopHandle.
@@ -17,6 +16,7 @@ pub(crate) mod leaf_pages;
 pub(crate) mod listing;
 mod operation;
 pub(crate) mod policy;
+pub(crate) mod runtime;
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +31,7 @@ use tokio::sync::Notify;
 
 use super::super::contract::*;
 use super::super::wire::*;
+use crate::connection_registry::hdfs_access::ControlArc;
 use leaf_pages::Listing;
 #[cfg(test)]
 use policy::nn_failure;
@@ -124,6 +125,35 @@ pub(crate) struct AcquisitionFailure {
 pub(crate) trait Runtime: BrowserClock {
     type Account: DiscoveryAccount;
     type Nn: NameNode + 'static;
+    fn uses_host_kdc_budget(&self) -> bool {
+        false
+    }
+    fn started_at(&self, _account: &Self::Account) -> Option<Tick> {
+        None
+    }
+    fn root_directory_state(&self) -> Option<SharedDirectoryState> {
+        None
+    }
+    /// Directory scheduling state lasts for the Root, beyond any one Slice.
+    /// Native runtimes pay it from the Root account; synthetic runtimes may use
+    /// their existing common account for the same bounded storage.
+    fn reserve_directory_state(
+        &self,
+        account: &Self::Account,
+        bytes: usize,
+    ) -> Result<Box<dyn RetainedOwnership>, BrowserFailure> {
+        account.reserve_projection(bytes)
+    }
+    /// HD-1 is the sole budget owner. None keeps the synthetic WP-H1 policy.
+    fn hdfs_kdc_budget(
+        &self,
+        _class: BrowserInterest,
+    ) -> Result<
+        Option<crate::connection_registry::hdfs_access::HdfsKdcBudgetSnapshot>,
+        BrowserFailure,
+    > {
+        Ok(None)
+    }
     fn reserve(
         &self,
         request: &PreparationRequest,
@@ -200,6 +230,27 @@ struct DirectoryState {
     permission_epoch: Option<u64>,
 }
 
+pub(crate) type SharedDirectoryState = ControlArc<DirectoryStateOwner>;
+
+/// Private aliases retain payment through the last operation's scheduling
+/// state. ControlArc frees its Arc backing before destroying this value; the
+/// mutex and its platform backing then retire before the original payment.
+pub(crate) struct DirectoryStateOwner {
+    state: Mutex<DirectoryState>,
+    _payment: Option<Box<dyn RetainedOwnership>>,
+}
+impl DirectoryStateOwner {
+    fn shared(payment: Option<Box<dyn RetainedOwnership>>) -> SharedDirectoryState {
+        ControlArc::new(Self {
+            state: Mutex::default(),
+            _payment: payment,
+        })
+    }
+    fn lock(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, DirectoryState>> {
+        self.state.lock()
+    }
+}
+
 impl Default for DirectoryState {
     fn default() -> Self {
         Self {
@@ -235,19 +286,18 @@ pub(crate) struct HdfsDriver<R: Runtime> {
     directory: DirectoryBinding,
     capability: CapabilityEpoch,
     policy: PolicyEpoch,
-    state: Arc<Mutex<DirectoryState>>,
+    state: SharedDirectoryState,
     children: Mutex<Vec<DirectoryStateEntry>>,
 }
 
 struct DirectoryStateEntry {
     directory: DirectoryBinding,
-    state: Arc<Mutex<DirectoryState>>,
-    _payment: Box<dyn RetainedOwnership>,
+    state: SharedDirectoryState,
 }
 
 pub(crate) struct HdfsGrant<R: Runtime> {
     nn: R::Nn,
-    directory_state: Arc<Mutex<DirectoryState>>,
+    directory_state: SharedDirectoryState,
     account: Arc<R::Account>,
     request: PreparationRequest,
     generation: Generation,
@@ -264,13 +314,16 @@ impl<R: Runtime> HdfsDriver<R> {
         capability: CapabilityEpoch,
         policy: PolicyEpoch,
     ) -> Self {
+        let state = runtime
+            .root_directory_state()
+            .unwrap_or_else(|| DirectoryStateOwner::shared(None));
         Self {
             runtime,
             binding,
             directory,
             capability,
             policy,
-            state: Arc::default(),
+            state,
             children: Mutex::default(),
         }
     }
@@ -302,9 +355,9 @@ impl<R: Runtime> HdfsDriver<R> {
     fn known_state(
         &self,
         directory: &DirectoryBinding,
-    ) -> Result<Option<Arc<Mutex<DirectoryState>>>, BrowserFailure> {
+    ) -> Result<Option<SharedDirectoryState>, BrowserFailure> {
         if directory == &self.directory {
-            return Ok(Some(Arc::clone(&self.state)));
+            return Ok(Some(self.state.clone()));
         }
         Ok(self
             .children
@@ -312,14 +365,14 @@ impl<R: Runtime> HdfsDriver<R> {
             .map_err(|_| failure(BrowserErrorCode::Protocol))?
             .iter()
             .find(|entry| entry.directory == *directory)
-            .map(|entry| Arc::clone(&entry.state)))
+            .map(|entry| entry.state.clone()))
     }
 
     fn reserve_directory_state(
         &self,
         directory: &DirectoryBinding,
         account: &R::Account,
-    ) -> Result<Arc<Mutex<DirectoryState>>, BrowserFailure> {
+    ) -> Result<SharedDirectoryState, BrowserFailure> {
         if let Some(state) = self.known_state(directory)? {
             return Ok(state);
         }
@@ -328,25 +381,25 @@ impl<R: Runtime> HdfsDriver<R> {
             .lock()
             .map_err(|_| failure(BrowserErrorCode::Protocol))?;
         if let Some(entry) = children.iter().find(|entry| entry.directory == *directory) {
-            return Ok(Arc::clone(&entry.state));
+            return Ok(entry.state.clone());
         }
         if children.len() >= HDFS_DISCOVERY_CEILINGS.cached_directories_per_root - 1 {
             return Err(limited(BrowserLimitReason::DirectoryCapacity));
         }
         // Covers the slot's Vec growth, the bounded binding copy and its state.
-        // Retained in the original aggregate until this Root Driver retires.
-        let payment = account.reserve_projection(
+        // Retained in the original Root aggregate through the last state alias.
+        let payment = self.runtime.reserve_directory_state(
+            account,
             2 * std::mem::size_of::<DirectoryStateEntry>()
-                + std::mem::size_of::<Mutex<DirectoryState>>()
+                + std::mem::size_of::<DirectoryStateOwner>()
                 + directory.locator.len()
                 + directory.root.0.len()
                 + 128,
         )?;
-        let state = Arc::new(Mutex::new(DirectoryState::default()));
+        let state = DirectoryStateOwner::shared(Some(payment));
         children.push(DirectoryStateEntry {
             directory: directory.clone(),
-            state: Arc::clone(&state),
-            _payment: payment,
+            state: state.clone(),
         });
         Ok(state)
     }
@@ -391,8 +444,12 @@ impl<R: Runtime> HdfsDriver<R> {
         stop: &HdfsStop,
     ) -> Result<(), BrowserFailure> {
         self.validate(request, stop)?;
-        self.binding
-            .preflight(self.runtime.now(), request.scheduling_class)?;
+        if let Some(snapshot) = self.runtime.hdfs_kdc_budget(request.scheduling_class)? {
+            runtime::budget_preflight(snapshot)?;
+        } else {
+            self.binding
+                .preflight(self.runtime.now(), request.scheduling_class)?;
+        }
         let Some(directory_state) = self.known_state(&request.directory)? else {
             return Ok(());
         };
@@ -589,16 +646,25 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
         let directory_state = self
             .reserve_directory_state(&request.directory, &account)
             .map_err(|error| preparation_failure(&request, error, account.cost(), None))?;
-        let started_at = self.runtime.now();
+        let started_at = self
+            .runtime
+            .started_at(&account)
+            .unwrap_or_else(|| self.runtime.now());
         let checked = self.preflight(&request, &stop).and_then(|()| {
-            if started_at >= request.reservation_deadline {
+            if self.runtime.now() >= request.reservation_deadline {
                 return Err(limited(BrowserLimitReason::Deadline));
             }
             let deadline = add(started_at, request.limits.wall)?;
             if started_at >= deadline {
                 return Err(limited(BrowserLimitReason::Deadline));
             }
-            self.binding.admit(started_at, request.scheduling_class)?;
+            if self
+                .runtime
+                .hdfs_kdc_budget(request.scheduling_class)?
+                .is_none()
+            {
+                self.binding.admit(started_at, request.scheduling_class)?;
+            }
             self.claim_permission_recheck(&request, started_at)?;
             Ok((deadline, self.binding.recovery_epoch()?))
         });
@@ -630,8 +696,10 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
             Err(error) => {
                 // Late authentication rejection still pauses this Binding;
                 // refusing publication must not erase that security outcome.
-                self.binding
-                    .failed(&error.error.browser(), self.runtime.now());
+                if !self.runtime.uses_host_kdc_budget() {
+                    self.binding
+                        .failed(&error.error.browser(), self.runtime.now());
+                }
                 let failure = if self.runtime.now() >= deadline {
                     failure(BrowserErrorCode::OperationExpired)
                 } else if stop.is_stopped() {

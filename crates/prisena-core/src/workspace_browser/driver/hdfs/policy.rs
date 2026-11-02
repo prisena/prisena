@@ -29,6 +29,7 @@ pub(super) fn limited(axis: BrowserLimitReason) -> BrowserFailure {
 /// these distinctions from the admitted Host acquisition caller.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AcquisitionError {
+    Host(crate::connection_registry::hdfs_access::HdfsAccessFailure),
     Unreachable,
     Timeout,
     Preauthentication,
@@ -43,6 +44,7 @@ pub(crate) enum AcquisitionError {
 impl AcquisitionError {
     pub fn browser(self) -> BrowserFailure {
         failure(match self {
+            Self::Host(error) => return super::runtime::access_failure(error),
             Self::Unreachable | Self::Timeout => BrowserErrorCode::EndpointUnavailable,
             Self::Preauthentication | Self::KeyVersion | Self::PrincipalUnknown => {
                 BrowserErrorCode::Unauthorized

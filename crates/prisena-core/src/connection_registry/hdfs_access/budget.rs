@@ -52,6 +52,11 @@ pub struct HdfsKdcBudgetSnapshot {
     pub refusal: Option<HdfsKdcRefusal>,
     pub retry_at: Option<Instant>,
 }
+impl HdfsKdcBudgetSnapshot {
+    pub fn waits_for_acquisition(self) -> bool {
+        self.refusal == Some(HdfsKdcRefusal::RateLimited) && self.used < FOREGROUND
+    }
+}
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct BindingKey {
     bytes: [u8; ID_BYTES],
@@ -79,6 +84,11 @@ struct Flight {
     deadline: Instant,
     released_with_unknown_result: bool,
 }
+#[derive(Clone, Copy)]
+struct Preparing {
+    ordinal: u64,
+    deadline: Instant,
+}
 struct State {
     attempts: [Option<(Instant, bool)>; FOREGROUND as usize],
     last_now: Instant,
@@ -93,6 +103,8 @@ struct State {
     last_success: u64,
     last_success_at: Option<Instant>,
     flights: [Option<Flight>; FOREGROUND as usize],
+    preparing: [Option<Preparing>; FOREGROUND as usize],
+    next_preparing: u64,
     last_network: u64,
     auth_pause_at: u64,
     policy_pause_at: u64,
@@ -113,12 +125,22 @@ impl State {
             last_success: 0,
             last_success_at: None,
             flights: [None; FOREGROUND as usize],
+            preparing: [None; FOREGROUND as usize],
+            next_preparing: 0,
             last_network: 0,
             auth_pause_at: 0,
             policy_pause_at: 0,
         }
     }
     fn query(&mut self, kind: HdfsAcquisitionKind, now: Instant) -> HdfsKdcBudgetSnapshot {
+        self.query_owned(kind, now, None)
+    }
+    fn query_owned(
+        &mut self,
+        kind: HdfsAcquisitionKind,
+        now: Instant,
+        own: Option<u64>,
+    ) -> HdfsKdcBudgetSnapshot {
         let mut refusal = None;
         let mut retry_at = None;
         if now < self.last_now {
@@ -132,6 +154,11 @@ impl State {
                     flight.released_with_unknown_result && now >= flight.deadline
                 }) {
                     *flight = None;
+                }
+            }
+            for preparation in &mut self.preparing {
+                if preparation.is_some_and(|hold| now >= hold.deadline) {
+                    *preparation = None;
                 }
             }
             for attempt in &mut self.attempts {
@@ -170,7 +197,14 @@ impl State {
                 && !self
                     .last_success_at
                     .is_some_and(|success| now.duration_since(success) < WINDOW)
-                && self.flights.iter().flatten().count() >= UNPROVEN_IN_FLIGHT
+                && self.flights.iter().flatten().count()
+                    + self
+                        .preparing
+                        .iter()
+                        .flatten()
+                        .filter(|hold| Some(hold.ordinal) != own)
+                        .count()
+                    >= UNPROVEN_IN_FLIGHT
             {
                 refusal = Some(HdfsKdcRefusal::RateLimited);
                 retry_at = self
@@ -178,6 +212,25 @@ impl State {
                     .iter()
                     .flatten()
                     .map(|flight| flight.deadline)
+                    .chain(
+                        self.preparing
+                            .iter()
+                            .flatten()
+                            .filter(|hold| Some(hold.ordinal) != own)
+                            .map(|hold| hold.deadline),
+                    )
+                    .min();
+            }
+            if refusal.is_none() && own.is_none() && self.preparing.iter().all(Option::is_some) {
+                // This is bounded synchronization capacity, not exhaustion of
+                // the acquisition window. Accepted operations wait without
+                // holding an NN channel until a hold converts or retires.
+                refusal = Some(HdfsKdcRefusal::RateLimited);
+                retry_at = self
+                    .preparing
+                    .iter()
+                    .flatten()
+                    .map(|hold| hold.deadline)
                     .min();
             }
             if refusal.is_none()
@@ -226,8 +279,18 @@ impl State {
             retry_at,
         }
     }
+    #[cfg(test)]
     fn debit(&mut self, kind: HdfsAcquisitionKind, now: Instant, deadline: Instant) -> Result<u64> {
-        if let Some(refusal) = self.query(kind, now).refusal {
+        self.debit_owned(kind, now, deadline, None)
+    }
+    fn debit_owned(
+        &mut self,
+        kind: HdfsAcquisitionKind,
+        now: Instant,
+        deadline: Instant,
+        own: Option<u64>,
+    ) -> Result<u64> {
+        if let Some(refusal) = self.query_owned(kind, now, own).refusal {
             return Err(HdfsAccessFailure::KdcBudget(refusal));
         }
         // Check every fallible funding slot before burning an attempt or ordinal.
@@ -249,6 +312,9 @@ impl State {
             released_with_unknown_result: false,
         });
         self.next = next;
+        if let Some(own) = own {
+            self.release_preparation(own);
+        }
         self.used += 1;
         if kind.automatic() {
             self.automatic_used += 1;
@@ -257,6 +323,40 @@ impl State {
             self.last_check = Some(now);
         }
         Ok(self.next)
+    }
+    fn reserve_preparation(
+        &mut self,
+        kind: HdfsAcquisitionKind,
+        now: Instant,
+        deadline: Instant,
+    ) -> Result<u64> {
+        if now >= deadline {
+            return Err(HdfsAccessFailure::Deadline);
+        }
+        if let Some(refusal) = self.query(kind, now).refusal {
+            return Err(HdfsAccessFailure::KdcBudget(refusal));
+        }
+        let ordinal = self
+            .next_preparing
+            .checked_add(1)
+            .ok_or(HdfsAccessFailure::Funding)?;
+        let slot = self
+            .preparing
+            .iter_mut()
+            .find(|slot| slot.is_none())
+            .ok_or(HdfsAccessFailure::KdcBudget(HdfsKdcRefusal::RateLimited))?;
+        *slot = Some(Preparing { ordinal, deadline });
+        self.next_preparing = ordinal;
+        Ok(ordinal)
+    }
+    fn release_preparation(&mut self, ordinal: u64) {
+        if let Some(slot) = self
+            .preparing
+            .iter_mut()
+            .find(|slot| slot.is_some_and(|hold| hold.ordinal == ordinal))
+        {
+            *slot = None;
+        }
     }
     fn release_flight(&mut self, ordinal: u64) {
         if let Some(flight) = self
@@ -340,7 +440,7 @@ struct Entry {
     state: State,
 }
 struct Table {
-    entries: [Option<Entry>; CONNECTIONS],
+    entries: Box<[Option<Entry>]>,
     _payment: ledger::PersistentReservation,
 }
 // Static control, including its lazy Darwin mutex, is charged once before use.
@@ -348,6 +448,28 @@ struct Table {
 // Bindings. A late debit receipt cannot recreate a removed Binding.
 static TABLE: Mutex<Option<Table>> = Mutex::new(None);
 static TABLE_PAID: AtomicBool = AtomicBool::new(false);
+static CHANGED: Notify = Notify::const_new();
+static CHANGE_EPOCH: AtomicU64 = AtomicU64::new(0);
+fn changed() {
+    CHANGE_EPOCH.fetch_add(1, Ordering::AcqRel);
+    CHANGED.notify_waiters();
+}
+/// Read-only settlement wakeup. It carries no identity, credential or debit.
+pub struct HdfsKdcBudgetWatch(u64);
+impl HdfsKdcBudgetWatch {
+    pub fn capture() -> Self {
+        Self(CHANGE_EPOCH.load(Ordering::Acquire))
+    }
+    pub async fn changed(self) {
+        let notified = CHANGED.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if CHANGE_EPOCH.load(Ordering::Acquire) != self.0 {
+            return;
+        }
+        notified.await;
+    }
+}
 fn table() -> Result<std::sync::MutexGuard<'static, Option<Table>>> {
     let mut admission = None;
     if !TABLE_PAID.load(Ordering::Acquire) {
@@ -357,7 +479,12 @@ fn table() -> Result<std::sync::MutexGuard<'static, Option<Table>>> {
             0
         };
         let layout = Layout::from_size_align(
-            std::mem::size_of_val(&TABLE) + std::mem::size_of_val(&TABLE_PAID) + backing,
+            std::mem::size_of_val(&TABLE)
+                + CONNECTIONS * std::mem::size_of::<Option<Entry>>()
+                + std::mem::size_of_val(&TABLE_PAID)
+                + std::mem::size_of_val(&CHANGED)
+                + std::mem::size_of_val(&CHANGE_EPOCH)
+                + 2 * backing,
             std::mem::align_of_val(&TABLE),
         )
         .map_err(|_| HdfsAccessFailure::Funding)?;
@@ -370,9 +497,19 @@ fn table() -> Result<std::sync::MutexGuard<'static, Option<Table>>> {
     // The static Darwin Mutex is paid before its first actual lock/backing.
     let mut table = TABLE.lock().map_err(|_| HdfsAccessFailure::Funding)?;
     if table.is_none() {
-        let payment = admission.take().ok_or(HdfsAccessFailure::Funding)?;
+        let mut payment = admission.take().ok_or(HdfsAccessFailure::Funding)?;
+        // Initialize the fixed paid table in place on the heap. Building the
+        // entire connection table as a stack temporary multiplies its Layout
+        // across this initialization path and can exhaust a normal test stack.
+        let mut entries = Vec::new();
+        if entries.try_reserve_exact(CONNECTIONS).is_err() {
+            drop(entries);
+            payment.retired_after_owned_drop();
+            return Err(HdfsAccessFailure::Funding);
+        }
+        entries.resize_with(CONNECTIONS, || None);
         *table = Some(Table {
-            entries: std::array::from_fn(|_| None),
+            entries: entries.into_boxed_slice(),
             _payment: payment,
         });
         TABLE_PAID.store(true, Ordering::Release);
@@ -422,7 +559,7 @@ fn with_current<T>(
     let mut guard = table()?;
     let table = guard.as_mut().ok_or(HdfsAccessFailure::Funding)?;
     let connections = authority.settings.snapshot().connections();
-    for slot in &mut table.entries {
+    for slot in table.entries.iter_mut() {
         if slot.as_ref().is_some_and(|entry| {
             !connections
                 .iter()
@@ -447,6 +584,141 @@ impl ConnectionAuthority {
         })
     }
 }
+/// A pre-vault synchronization hold, not a KDC attempt/window debit. Only the
+/// private acquisition path can turn it into the existing budget debit.
+/// The fixed table uses the existing foreground/flight capacity, with no cache.
+pub(crate) struct HdfsAcquisitionAdmission {
+    key: BindingKey,
+    ordinal: u64,
+    kind: HdfsAcquisitionKind,
+    active: bool,
+}
+impl HdfsAcquisitionAdmission {
+    pub(super) fn renew_for_operation(&mut self, deadline: Instant) -> Result<()> {
+        let mut guard = table()?;
+        let state = guard
+            .as_mut()
+            .and_then(|table| {
+                table
+                    .entries
+                    .iter_mut()
+                    .flatten()
+                    .find(|entry| entry.key == self.key)
+            })
+            .ok_or(HdfsAccessFailure::Authority)?;
+        let hold = state
+            .state
+            .preparing
+            .iter_mut()
+            .flatten()
+            .find(|hold| hold.ordinal == self.ordinal)
+            .ok_or(HdfsAccessFailure::Deadline)?;
+        if Instant::now() >= hold.deadline {
+            return Err(HdfsAccessFailure::Deadline);
+        }
+        hold.deadline = deadline;
+        Ok(())
+    }
+    pub(super) fn snapshot(&self) -> Result<HdfsKdcBudgetSnapshot> {
+        let mut guard = table()?;
+        let entry = guard
+            .as_mut()
+            .and_then(|table| {
+                table
+                    .entries
+                    .iter_mut()
+                    .flatten()
+                    .find(|entry| entry.key == self.key)
+            })
+            .ok_or(HdfsAccessFailure::Authority)?;
+        Ok(entry
+            .state
+            .query_owned(self.kind, Instant::now(), Some(self.ordinal)))
+    }
+}
+impl Drop for HdfsAcquisitionAdmission {
+    fn drop(&mut self) {
+        if self.active {
+            if let Ok(mut guard) = table()
+                && let Some(entry) = guard.as_mut().and_then(|table| {
+                    table
+                        .entries
+                        .iter_mut()
+                        .flatten()
+                        .find(|entry| entry.key == self.key)
+                })
+            {
+                entry.state.release_preparation(self.ordinal);
+            }
+            changed();
+        }
+    }
+}
+pub(super) fn snapshot_binding(
+    binding: &str,
+    kind: HdfsAcquisitionKind,
+) -> Result<HdfsKdcBudgetSnapshot> {
+    let key = BindingKey::new(binding)?;
+    let mut guard = table()?;
+    let entry = guard
+        .as_mut()
+        .and_then(|table| {
+            table
+                .entries
+                .iter_mut()
+                .flatten()
+                .find(|entry| entry.key == key)
+        })
+        .ok_or(HdfsAccessFailure::Authority)?;
+    Ok(entry.state.query(kind, Instant::now()))
+}
+pub(super) fn reserve_preparation(
+    binding: &str,
+    kind: HdfsAcquisitionKind,
+    deadline: Instant,
+) -> Result<HdfsAcquisitionAdmission> {
+    let key = BindingKey::new(binding)?;
+    let mut guard = table()?;
+    let entry = guard
+        .as_mut()
+        .and_then(|table| {
+            table
+                .entries
+                .iter_mut()
+                .flatten()
+                .find(|entry| entry.key == key)
+        })
+        .ok_or(HdfsAccessFailure::Authority)?;
+    let ordinal = entry
+        .state
+        .reserve_preparation(kind, Instant::now(), deadline)?;
+    Ok(HdfsAcquisitionAdmission {
+        key,
+        ordinal,
+        kind,
+        active: true,
+    })
+}
+impl ConnectionAuthority {
+    pub(crate) fn reserve_hdfs_acquisition(
+        &self,
+        id: &str,
+        revision: &str,
+        kind: HdfsAcquisitionKind,
+        deadline: Instant,
+    ) -> Result<HdfsAcquisitionAdmission> {
+        let key = current(self, id, revision)?;
+        // Initialize/refresh under registry authority before private hold admission.
+        self.hdfs_kdc_budget(id, revision, kind)?;
+        reserve_preparation(
+            std::str::from_utf8(&key.bytes[..key.length])
+                .map_err(|_| HdfsAccessFailure::Authority)?,
+            kind,
+            deadline,
+        )
+    }
+}
+
 // No crate-wide debit API: HD-5 schedules from hdfs_kdc_budget snapshots. Only
 // this private module and its hdfs_access parent can admit/record real work.
 #[must_use = "record the bounded outcome; a dropped acquisition debit is never refunded"]
@@ -477,6 +749,8 @@ impl HdfsKdcDebit<'_> {
             );
         }
         self.finished = true;
+        drop(guard);
+        changed();
         Ok(())
     }
 }
@@ -498,6 +772,7 @@ impl Drop for HdfsKdcDebit<'_> {
                 .state
                 .finish_flight(self.ordinal, self.dispatch.uncertain());
         }
+        changed();
     }
 }
 pub(super) fn debit<'a>(
@@ -505,6 +780,7 @@ pub(super) fn debit<'a>(
     kind: HdfsAcquisitionKind,
     deadline: Instant,
     dispatch: &'a DispatchState,
+    admission: &mut HdfsAcquisitionAdmission,
 ) -> Result<HdfsKdcDebit<'a>> {
     let key = BindingKey::new(binding)?;
     let mut guard = table()?;
@@ -518,9 +794,31 @@ pub(super) fn debit<'a>(
                 .find(|entry| entry.key == key)
         })
         .ok_or(HdfsAccessFailure::Authority)?;
+    if admission.key != key || admission.kind != kind || !admission.active {
+        return Err(HdfsAccessFailure::Authority);
+    }
+    if !state
+        .state
+        .preparing
+        .iter()
+        .flatten()
+        .any(|hold| hold.ordinal == admission.ordinal && Instant::now() < hold.deadline)
+    {
+        return Err(HdfsAccessFailure::Deadline);
+    }
+    let ordinal =
+        state
+            .state
+            .debit_owned(kind, Instant::now(), deadline, Some(admission.ordinal))?;
+    admission.active = false;
+    // A hold-to-flight conversion frees a preparation slot even while the KDC
+    // exchange remains in flight. Publish that change after releasing the table
+    // lock; settlement is not the first opportunity for a waiter to proceed.
+    drop(guard);
+    changed();
     Ok(HdfsKdcDebit {
         key,
-        ordinal: state.state.debit(kind, Instant::now(), deadline)?,
+        ordinal,
         kind,
         finished: false,
         dispatch,

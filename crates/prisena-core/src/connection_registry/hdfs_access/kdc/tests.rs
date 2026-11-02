@@ -21,6 +21,7 @@ fn control(account: &ledger::OperationAccount) -> ControlArc<AuthorityControl> {
         stopping: AtomicBool::new(false),
         changed: tokio::sync::Notify::new(),
         deadline: account.deadline(),
+        nn_deadline: Mutex::new(account.deadline()),
         last_wall: AtomicU64::new(0),
         now: Arc::new(SystemTime::now),
         account: account.clone(),
@@ -261,4 +262,37 @@ fn refuses_to_erase_preauth_dispatch_when_cancellation_races_the_final_write() {
     assert!(!dispatch.uncertain());
     drop(control);
     assert_retired(&account);
+}
+
+#[tokio::test]
+async fn hdfs_repair_kdc_slice_limits_refuse_before_transport_with_exact_axis() {
+    for (bytes, attempts, expected) in [
+        (1, 73, super::super::HdfsDiscoveryLimit::Bytes),
+        (
+            32 * 1024 * 1024,
+            0,
+            super::super::HdfsDiscoveryLimit::Requests,
+        ),
+    ] {
+        let account = ledger::HdfsAggregate::global()
+            .begin_host_operation(Instant::now() + Duration::from_secs(10))
+            .unwrap();
+        let control = control(&account);
+        let mut io = KdcIo::with_transport(
+            addresses(),
+            &control,
+            &account,
+            TestTransport::new(vec![Step::Reply]),
+        );
+        io.limit_discovery(bytes, attempts);
+        assert_eq!(
+            io.exchange(&[1], allowance(&account, 1)).await.err(),
+            Some(HostFailure::Budget)
+        );
+        assert_eq!(io.discovery_limit(), Some(expected));
+        assert_eq!(io.transport.calls.load(Ordering::SeqCst), 0);
+        drop(io);
+        drop(control);
+        assert_retired(&account);
+    }
 }

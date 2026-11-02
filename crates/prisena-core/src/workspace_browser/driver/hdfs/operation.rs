@@ -24,7 +24,8 @@ pub(crate) struct HdfsOperation<R: Runtime> {
     runtime: Arc<R>,
     binding: Arc<BindingBudget>,
     binding_recovery: Option<u64>,
-    state: Arc<Mutex<DirectoryState>>,
+    synthetic_binding_policy: bool,
+    state: SharedDirectoryState,
     slice: OperationSlice,
     nn: R::Nn,
     account: Arc<R::Account>,
@@ -64,6 +65,7 @@ impl<R: Runtime> HdfsOperation<R> {
             idle_deadline: None,
             binding: Arc::clone(&driver.binding),
             binding_recovery: prepared.grant.recovery_epoch,
+            synthetic_binding_policy: !driver.runtime.uses_host_kdc_budget(),
             state: prepared.grant.directory_state,
 
             slice: prepared.slice,
@@ -209,7 +211,9 @@ impl<R: Runtime> HdfsOperation<R> {
         let now = self.runtime.now();
         let source_failed = result.is_err();
         if let Err(error) = &result {
-            self.binding.failed(error, now);
+            if self.synthetic_binding_policy {
+                self.binding.failed(error, now);
+            }
             if error.code == BrowserErrorCode::PermissionDenied
                 && let Ok(mut state) = self.state.lock()
             {
@@ -249,7 +253,10 @@ impl<R: Runtime> HdfsOperation<R> {
                 cost: difference(self.account.cost(), before),
             },
         );
-        if !source_failed && let Err(error) = &gate {
+        if !source_failed
+            && self.synthetic_binding_policy
+            && let Err(error) = &gate
+        {
             self.binding.failed(error, now);
         }
         // A local refusal wins even if a test/future authority admits the ticket.
@@ -263,7 +270,9 @@ impl<R: Runtime> HdfsOperation<R> {
                 Ok(observed.evidence)
             }
             CompletionDecision::Refused(refused) => {
-                self.binding.failed(&refused.failure, now);
+                if self.synthetic_binding_policy {
+                    self.binding.failed(&refused.failure, now);
+                }
                 Err(refused.failure)
             }
             CompletionDecision::InvalidTicket(_) => Err(failure(BrowserErrorCode::Protocol)),
@@ -645,7 +654,9 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                     state.permission = None;
                 }
             }
-            if let Some(recovery) = self.recovery {
+            if self.synthetic_binding_policy
+                && let Some(recovery) = self.recovery
+            {
                 self.binding.succeeded(recovery.binding);
             }
         }

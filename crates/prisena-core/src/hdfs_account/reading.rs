@@ -172,6 +172,14 @@ impl ReadingOperationAccount {
         if aggregate.fault {
             return Err(BudgetFailure::Accounting);
         }
+        if aggregate
+            .nn_reserved
+            .saturating_add(aggregate.nn_unreserved)
+            .saturating_add(total.nn_channels)
+            > AGGREGATE_LIMITS.nn_channels
+        {
+            return Err(BudgetFailure::Limit);
+        }
         let aggregate_next = aggregate
             .live
             .add(total)
@@ -193,6 +201,7 @@ impl ReadingOperationAccount {
         // All fallible checks precede the one commit. No shared spending or
         // assignment is refunded/reset, and no reading budget is inferred from
         // an arbitrary peer's counter echo.
+        aggregate.nn_unreserved += total.nn_channels;
         aggregate.live = aggregate_next;
         aggregate.peak = aggregate.peak.maximum(aggregate_next);
         operation.live = operation_next;
@@ -201,6 +210,7 @@ impl ReadingOperationAccount {
         drop(aggregate);
         let debits = claims.map(|claim| Permit {
             operation: self.original.clone(),
+            nn_unreserved: claim.nn_channels,
             claim,
         });
         Ok(HostReadEscrow {
@@ -439,6 +449,7 @@ mod tests {
 
     #[test]
     fn normal_reading_classes_keep_the_original_started_deadline() {
+        let _nn_serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
         for class in [
             Operation::Open,
             Operation::Preview,
@@ -460,6 +471,7 @@ mod tests {
 
     #[test]
     fn normal_original_reading_escrow_prepays_the_same_live_account() {
+        let _nn_serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
         let started = Instant::now();
         let frozen = FrozenReadingOperation::freeze(
             started,
@@ -508,5 +520,67 @@ mod tests {
         assert_eq!(retired.admission_closed, before.admission_closed);
         assert!(original.checkpoint().is_ok());
         assert!(!retired.accounting_fault);
+    }
+    #[test]
+    fn hdfs_repair_reader_channels_share_priority_capacity_with_browsing() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let host =
+            crate::connection_registry::hdfs_access::supervisor::process::HdfsHostRuntime::new()
+                .unwrap();
+        host.block_on(async {
+            use crate::hdfs_account::NnChannelClass;
+            use std::future::Future;
+            let aggregate = HdfsAggregate::global();
+            let before = aggregate.snapshot().live;
+            let mut readers = Vec::new();
+            for _ in 0..3 {
+                let start = Instant::now();
+                let frozen = FrozenReadingOperation::freeze(
+                    start,
+                    start + Duration::from_secs(60),
+                    budget(Operation::Open),
+                )
+                .unwrap();
+                readers.push(
+                    aggregate
+                        .begin_reading_operation(frozen)
+                        .unwrap()
+                        .into_escrow(correlation(), plan())
+                        .unwrap(),
+                );
+            }
+            assert_eq!(aggregate.snapshot().live.nn_channels, 3);
+            assert!(
+                aggregate
+                    .try_nn_channel(NnChannelClass::Background)
+                    .unwrap()
+                    .is_none()
+            );
+            let until = Instant::now() + Duration::from_secs(10);
+            let last = aggregate
+                .reserve_nn_channel(NnChannelClass::Foreground, until)
+                .await
+                .unwrap();
+            let mut priority =
+                Box::pin(aggregate.reserve_nn_channel(NnChannelClass::Priority, until));
+            let mut foreground =
+                Box::pin(aggregate.reserve_nn_channel(NnChannelClass::Foreground, until));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(priority.as_mut().poll(&mut cx).is_pending());
+            assert!(foreground.as_mut().poll(&mut cx).is_pending());
+            drop(readers.pop());
+            assert!(foreground.as_mut().poll(&mut cx).is_pending());
+            let priority = priority.await.unwrap();
+            assert!(foreground.as_mut().poll(&mut cx).is_pending());
+            drop(priority);
+            let foreground = foreground.await.unwrap();
+            drop((foreground, last, readers));
+            let after = aggregate.snapshot().live;
+            assert_eq!(
+                (after.nn_channels, after.readers, after.queued_operations),
+                (before.nn_channels, before.readers, before.queued_operations)
+            );
+        })
+        .unwrap();
     }
 }

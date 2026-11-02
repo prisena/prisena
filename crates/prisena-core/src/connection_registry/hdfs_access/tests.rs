@@ -10,7 +10,7 @@ use std::task::{Context, Poll, Waker};
 use zeroize::Zeroizing;
 pub(super) mod peer;
 mod review;
-pub(super) static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Default)]
 pub(super) struct Gate {
@@ -69,18 +69,22 @@ impl Fixture {
     pub fn new() -> Self {
         Self::with_kdc_ports(&[18088, 18089])
     }
-    fn with_kdc_ports(ports: &[u16]) -> Self {
+    pub(in crate::connection_registry::hdfs_access) fn with_kdc_ports(ports: &[u16]) -> Self {
+        Self::with_nn_host(ports, "127.0.0.1")
+    }
+    pub(in crate::connection_registry::hdfs_access) fn with_nn_host(
+        ports: &[u16],
+        nn_host: &str,
+    ) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         let generation = NEXT.fetch_add(1, Ordering::SeqCst);
-        let directory =
-            tempfile::TempDir::new_in(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target"))
-                .unwrap();
+        let directory = tempfile::TempDir::new().unwrap();
         let connections = ["alice", "bob"].map(|client| serde_json::json!({
             "connectionId":client,"connectionRevision":format!("revision.{client}"),"displayName":client,"presentationOrder":0,
             "access":{"protocol":"hdfs","config":{
                 "schemaVersion":1,"realm":"PRISENA.TEST","clientPrincipal":format!("{client}@PRISENA.TEST"),
                 "kdcEndpoints":ports.iter().map(|port| serde_json::json!({"host":"127.0.0.1","port":port})).collect::<Vec<_>>(),
-                "nameNode":{"endpoint":{"host":"127.0.0.1","port":18020},"servicePrincipal":"nn/fixture.test@PRISENA.TEST"},
+                "nameNode":{"endpoint":{"host":nn_host,"port":18020},"servicePrincipal":"nn/fixture.test@PRISENA.TEST"},
                 "dataNodeMappings":[{"advertisedEndpoint":{"host":"127.0.0.1","port":19866},"connectEndpoint":{"host":"127.0.0.1","port":19868},"servicePrincipal":"dn/fixture.test@PRISENA.TEST"}],
                 "protection":"aes256Sha2GssapiPrivacyV1"
             }},
@@ -523,4 +527,4 @@ pub(super) struct Backend {
     pub nn: TestNameNode,
 }
 
-mod fixture;
+pub(in crate::connection_registry::hdfs_access) mod fixture;

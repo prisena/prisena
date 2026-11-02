@@ -87,6 +87,70 @@ permit Drop only retires live resource obligations. Shared physical admissions
 cover KDC and NN here; a later real DN controller needs its own complete attempt
 and spending integration, rather than inferring it from `reserve_dn_attempt`.
 
+## HD-5 discovery reservation and reporting
+
+`reserve_nn_channel(NnChannelClass, deadline)` shares the original four-channel
+capacity with Reader escrow: effective occupancy is native reservations plus
+the tagged escrow NN claims, checked atomically at escrow commit as well as at
+reservation. Priority precedes Foreground and Background; Background has at
+most one reservation and cannot take the last free channel. The fast path tries
+an available channel before allocating a bounded paid NnWaiter/queue slot.
+`begin_nn` remains a synchronous Priority try (Limit if full). Actual Check
+first acquires the same Binding preparation hold as browsing, then queues with
+`reserve_nn_channel(Priority, original_deadline)` before vault/KDC work and
+passes that reservation to `begin_nn_reserved`. This common order prevents
+Checks from occupying all channels while waiting for a browse hold. Future native
+preparation/Reader callers use the same Priority reservation interface; this
+accounting does not activate those roles.
+
+`begin_nn_reserved` consumes each reservation exactly once, even through Arc
+aliases. `NnFunding::connection_closed` is used only after consuming the actual
+client; Funding Drop is the failure fallback. Pool release then wakes waiters
+without depending on task join/reap. A pre-NN canceled/expired actor releases its
+unused reservation before native vault drain; outstanding task/credential
+owners remain supervised and paid. Reader escrow Drop retires its tagged slot
+only with its actual original Permits; remote escrow still retains obligations
+without the separate native receipts. No counter is inferred from an actor
+merely becoming idle, and physical NN claims retain their independent cap.
+
+`RootAccount::reserve_owned` includes the requested `RootReservation` backing
+in every quote, including when its caller boxes the returned payment. The
+directory-state caller additionally quotes its shared owner, Arc header and
+platform mutex backing before allocation.
+
+`RootAccount::reserve_owned` pays Root-generation controls and directory
+scheduling state. A private shared owner retains the latter through its last
+operation alias, destroys the Arc and mutex backing before releasing payment,
+and never pins the first Slice that visits the directory. Each Slice uses
+`begin_discovery_operation`; its `reserve_discovery_projection` pays original
+Root-retained copies. `Permit::claim` exposes requested live ownership only.
+NativeAccount reports an explicitly tracked projection byte total, decreased
+by Projection Drop, while AccountHold reports only an untransferred reservation.
+Neither reports its own control/payment as releasable work: Scheduler observation
+and quarantine owners can reach zero. Unjoined actor owners separately report
+actual task/NN socket/FD claims. Per-operation exact baseline and real Driver →
+Scheduler retirement tests prove release independently of this monitor.
+
+Check/discovery share `acquire_services`. Both pay an additional simultaneous
+immutable configuration clone with the existing selected 256 KiB Kerberos quote
+before cloning; this is an increased live quote, not a changed ceiling. The
+fixed Binding table, its bounded pre-vault preparation slots and read-only
+settlement Notify are process-paid by their actual Layouts. The fixed table is
+initialized on the heap to avoid large stack temporaries. Preparation holds do
+not debit KDC windows; `kdc_acquisitions` records actual private budget admission
+once. A canceled Check releases its preparation hold before awaiting the actual
+vault producer; producer and unknown dispatched-KDC obligations remain separate.
+Full preparation slots make already accepted operations wait within their own
+deadline, and hold-to-flight conversion wakes them before KDC settlement.
+KDC IO reports Slice request/stream exhaustion separately from allocation
+capacity; discovery rejects impossible request/byte shares before registry begin
+or vault IO. Byte preflight requires room for two complete existing 64 KiB
+request/64 KiB reply envelopes with their length words, plus an NN share;
+the real requests and any retry still consume the original Slice allowance.
+Account, Driver and NN attempts derive deadlines from the same
+frozen Tick/Instant start. Original control residence, runtime backing and
+allocator overhead retain the D-H2 limitations described below.
+
 ## Original reading operation and live escrow
 
 `reading::FrozenReadingOperation` preserves the original started/deadline and
@@ -189,8 +253,10 @@ eliminate KDC-side failure counting. An expired uncertainty hold is separate
 from lost active work: a forgotten debit with neither record nor Drop can keep
 that Binding refused for the rest of the process. A lost driver already
 requires restart under its once-per-process admission rule. Only the private
-`hdfs_access` acquisition path can debit and record; HD-5 receives the
-query-only `hdfs_kdc_budget` snapshot. AuthPaused and window counters are
+`hdfs_access` acquisition path can debit and record. HD-5 receives the query-only
+`hdfs_kdc_budget` snapshot and settlement wakeups; its pre-vault synchronization
+hold is not a budget debit. A waiter never sends another KDC request before
+eligibility and stops at its own deadline. AuthPaused and window counters are
 process-local and clear on restart. This is accepted because D3 restoration or
 import leaves Roots unactivated and never acquires automatically; a restart
 can enable another explicit user attempt, so repeated manual attempts across

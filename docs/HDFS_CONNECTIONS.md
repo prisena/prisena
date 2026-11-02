@@ -42,8 +42,14 @@ binds the build-time pins, the measured Layouts and the Host's closed
 current-thread `HdfsHostRuntime` (no caller-supplied builder or callback), the
 ledger-baseline tests are unit tests, and the residual risks are written in
 [HDFS accounting](HDFS_ACCOUNTING.md). Nothing calls it yet: HD-3 connects
-Connection Check and drives that runtime on its own thread. Bounded DNS, Root
-composition and native credential acceptance remain required.
+Connection Check and drives that runtime on its own thread. HD-5 now supplies
+the unconnected browsing Runtime: Check and discovery share the private native
+vault/NN-only AS/TGS path and its sole budget debit/record. Browsing reads the
+Host snapshot, refuses AuthPaused before vault IO and waits to the original
+`retry_at` for an unproven in-flight acquisition, with an earlier settlement
+notification and the waiter's own deadline. HD-6 owns Root/application
+composition and shutdown wiring; numeric endpoints remain required until HD-9.
+Native credential and application acceptance remain required.
 See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
 
 ## Configuration and durable identity
@@ -160,9 +166,14 @@ Apply ADR-0226's literal absolute path containment, 4096-byte/depth-128/componen
 
 ## KDC budget, failover and host names — decided 2026-10-31
 
-[ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) D-H5 to D-H7, decided under the owner's 2026-10-31 delegation, set how the Host acquires Kerberos credentials for every HDFS operation. HD-1 implemented the budget, `AuthPaused` and KDC failover in the Host acquisition layer; nothing in the application calls them yet (HD-3 connects Connection Check, HD-5 browsing). HD-7 adds calibration after WP-H2's native acceptance; optional HD-9 adds host-name resolution, which is not implemented. Today the Host's only network operation is the uncalled Connection Check: it tries the configured KDCs in order (D-H7), refuses a host-name KDC or NameNode endpoint with `DnsNotImplemented`, and allows at most 73 KDC exchanges within its 15 s deadline.
+[ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) D-H5 to D-H7, decided under the owner's 2026-10-31 delegation, set how the Host acquires Kerberos credentials for every HDFS operation. HD-1 implemented the budget, `AuthPaused` and KDC failover in the Host acquisition layer; nothing in the application calls them yet (HD-3 connects Connection Check; HD-5 supplies browsing Runtime, HD-6 connects it). HD-7 adds calibration after WP-H2's native acceptance; optional HD-9 adds host-name resolution, which is not implemented. The unconnected Check and browsing callers share acquisition: it tries the configured KDCs in order (D-H7), refuses a host-name KDC or NameNode endpoint with `DnsNotImplemented`, and allows at most 73 KDC exchanges within its 15 s deadline.
 
-**One budget per Binding (D-H5).** The budget lives in the Host acquisition layer (`hdfs_access`) and covers every HDFS operation: Connection Check, Mounted Root Check, browsing slices, Activation and preparation observations, and reading-Job preparation. The browser scheduler queries it instead of debiting acquisitions itself; request rate and fairness keep the scheduler's existing `admit_rate` path with `authentication=false`, as SFTP does. Per Binding and 60 s window: at most 12 foreground (`ForegroundDirect`) acquisitions and at most 1 automatic acquisition, counted within the 12; background work never takes the last one. Until a Binding records a success in the current window, at most one acquisition is in flight; another is refused with a `retry_at` at that acquisition's deadline, and an acquisition cancelled after its complete preauthentication request was sent keeps the slot until its original deadline (at most 15 s), so at most one possibly failed preauthentication per 15 s goes unrecorded (D8, adopted under the owner's 2026-10-31 delegation and revisable by measurement). The scheduler gets a read-only snapshot; only the acquisition path debits and records. For HDFS these decided values replace D8's generic 4 acquisitions per Binding per 60 s; SFTP and FTPS keep their own connection-attempt budgets, and 4 per minute stays the fallback if native acceptance meets KDC-side alerts. Today the browser core would debit one acquisition per HDFS slice against that generic budget (the implemented D8 value, adopted 2026-10-31 and revisable by measurement), but no HDFS slice runs outside tests.
+**One budget per Binding (D-H5).** The budget lives in the Host acquisition layer (`hdfs_access`) and covers every HDFS operation: Connection Check, Mounted Root Check, browsing slices, Activation and preparation observations, and reading-Job preparation. The browser scheduler queries it instead of debiting acquisitions itself; request rate and fairness keep the scheduler's existing `admit_rate` path with `authentication=false`, as SFTP does. Per Binding and 60 s window: at most 12 foreground (`ForegroundDirect`) acquisitions and at most 1 automatic acquisition, counted within the 12; background work never takes the last one. Until a Binding records a success in the current window, at most one acquisition is in flight; the snapshot reports `retry_at` at that acquisition's deadline. Native browsing
+queues before vault/channel admission and wakes as soon as it settles: success
+admits the next acquisition, authentication refusal ends waiters with AuthPaused,
+and the waiter's own deadline reports Deadline rather than Authorization. A
+private preparation hold also covers the interval before debit; it spends no
+attempt. An acquisition cancelled after its complete preauthentication request was sent keeps the slot until its original deadline (at most 15 s), so at most one possibly failed preauthentication per 15 s goes unrecorded (D8, adopted under the owner's 2026-10-31 delegation and revisable by measurement). The scheduler gets a read-only snapshot; only the acquisition path debits and records. For HDFS these decided values replace D8's generic 4 acquisitions per Binding per 60 s; SFTP and FTPS keep their own connection-attempt budgets, and 4 per minute stays the fallback if native acceptance meets KDC-side alerts. Today the browser core would debit one acquisition per HDFS slice against that generic budget (the implemented D8 value, adopted 2026-10-31 and revisable by measurement), but no HDFS slice runs outside tests.
 
 | Failure class | Examples | Effect |
 | --- | --- | --- |
@@ -171,6 +182,16 @@ Apply ADR-0226's literal absolute path containment, 4096-byte/depth-128/componen
 | Network | Connection failure or timeout, EOF before any byte | Switch KDCs (D-H7), then back off exponentially from the floor: min(floor × 2^(n−1), max(floor, 30 min)), as in ADR-0240 item 10. |
 
 Calibration follows in HD-7: `BudgetedWhileActivated` with floors of 300 s for visible and 900 s for expanded directories, no background-class calibration, a budgeted recheck every 900 s after a permission pause, and the HDFS Driver's automatic interval corrected to this budget. That Driver currently derives its automatic spacing from the 1 s request window (1 s ÷ 4 = 250 ms), a defect HD-7 fixes; it has no effect while no HDFS Driver runs outside tests.
+
+Native NN protection, wrong-credential, revocation and network errors keep their
+exact per-Slice categories. They do not feed the synthetic Binding pause/backoff
+or consume jitter entropy: D-H5's Binding state is controlled by KDC outcomes,
+with no automatic native browsing under current D3. Directory permission pause
+remains separate. Host/KDC clocks map to Protocol or OperationExpired; unsupported
+protection/key configuration maps to UnsupportedPath or CredentialUnavailable,
+not a claim that trust changed. The Runtime constructor preserves native
+`DnsNotImplemented` for HD-6's numeric-only explanation; the frozen Browser
+contract uses UnsupportedPath, not EndpointUnavailable, and gains no enum here.
 
 **KDC order (D-H7).** The Host tries the configured KDCs in order and moves to the next only after a connection failure, a connection timeout or an EOF before any byte. Once any KDC reply arrives, KRB-ERROR or AS/TGS-REP, it does not switch. All attempts stay within the operation's deadline and its 73-exchange limit, and the native Check result records which KDC answered (`answered_kdc_endpoint_ordinal()`, a one-based configured ordinal; its wire and UI belong to HD-3).
 
