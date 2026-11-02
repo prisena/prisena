@@ -99,13 +99,22 @@ because of TIME_WAIT sockets left by Docker Desktop's forwarder.
 | Switch | Observation inside the container |
 | --- | --- |
 | baseline | `kinit` with `alice.keytab` succeeds; TGT lifetime 36,000 s |
-| `kdc-no-enctype20 alice` | `kinit` fails: "Generic preauthentication failure"; `kdc-offer alice` earlier showed PREAUTH_REQUIRED with PA-ETYPE-INFO2 `[]` (normally `[20]`) |
+| `kdc-no-enctype20 alice` | `kinit` fails: "Generic preauthentication failure"; the historical `kdc-offer alice` output was PREAUTH_REQUIRED / `[]` (normally `[20]`), but that probe did not distinguish absent ETYPE-INFO2 from an explicitly empty list; see the correction below |
 | `kdc-restore` | `kinit` with the original keytab succeeds again |
 | `kvno-rotate alice` | kvno 2; old keytab "Preauthentication failed" (one NEEDED_PREAUTH, one PREAUTH_FAILED), exported kvno-2 keytab succeeds |
 | `ticket-lifetime alice 60` | TGT lifetime 60 s |
 | `kdc stop` / `start` | published port closed / open |
 | `nn-protection integrity` / `privacy` | privacy client refused (`SaslException: No common protection layer between client and server`), no QoP negotiated; restored client works |
 | `ls-limit 1000` / `7` | `mixed` in one batch of 21 / three of 7 |
+
+**2026-11-02 correction:** a bounded credential-free metadata probe on the
+same pinned image reported PA types `[136, 133]` after `kdc-no-enctype20`,
+with neither ETYPE-INFO nor ETYPE-INFO2 present. Thus the old `[]` output
+does not prove an explicitly empty PA-ETYPE-INFO2. The current host probe
+reports missing offers as `null`, separately from present-but-empty `[]`.
+The source-bound [Master native record](../../docs/research/hdfs-connection-check-master-native-verification-20261102.md)
+records the actual application refusal and the newer observation; it does not
+rewrite this earlier fixture run as native acceptance.
 
 A Connection with a wrong NameNode SPN was simulated in the container with
 MIT `kvno nn/wrong.test@PRISENA.TEST`: the KDC logged TGS_REQ

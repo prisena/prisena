@@ -21,10 +21,16 @@ records actual Default key import, Check, restart/replacement, authentication
 pause and explicit recovery at `e2c9bdd4` / `af400f5b`, with a Local Parquet
 regression and partial appearance/keyboard observations. The user explicitly
 selected the public Default key and its weak-protection warning stayed visible;
-this does not satisfy the master-password checklist. The appearance/settings
+that historical run does not satisfy the master-password checklist. The appearance/settings
 revision defect found on the first build was repaired and rechecked natively.
 Legacy comparison and fixture cleanup passed in the recorded scope. The full
 presentation matrix, C1/WP-H2, HD-6/Reader and default-switch gates remain open.
+The separate [Master password record](research/hdfs-connection-check-master-native-verification-20261102.md)
+binds native import, lock/cancel/unlock, restart, three server-side refusals and
+explicit recovery, and the 12-per-minute Connection Check budget to `2d5e68a9`.
+It also corrects the fixture probe's missing-versus-empty ETYPE-INFO2 reporting;
+the application authentication policy is unchanged. This is a scoped HD-3
+record, not complete vault, browser, Reader or presentation acceptance.
 The earlier locked-session history is preserved in the
 [continuation record](research/storage-browser-resume-verification-20261102.md#原生验收的实际边界).
 

@@ -158,12 +158,18 @@ explicit action, no fallback, and bounded KDC/NameNode counts in `diff`.
 
 | Switch | Expected refusal | Fixture facts |
 | --- | --- | --- |
-| `ctl nn-protection integrity` (restore `privacy`) | protection: no auth-conf offered | `kdc` issues AS/TGS normally; `rpc` shows the connection but no `auth-conf` QoP |
-| `ctl kdc-no-enctype20 alice` (restore `kdc-restore`) | enctype policy: 20 required | `kdc-offer alice` prints `[]`; the KDC answers PREAUTH_REQUIRED with no usable enctype, not ETYPE_NOSUPP; no request lists another enctype |
+| `ctl nn-protection integrity` (restore `privacy`) | protection: no auth-conf offered | `kdc` issues AS/TGS normally; the application must not complete an auth-conf handshake. Total `rpc.negotiatedQop` is not origin-qualified; service restarts may add internal handshakes |
+| `ctl kdc-no-enctype20 alice` (restore `kdc-restore`) | protection/authentication for the recorded missing-hints response; explicit ETYPE_NOSUPP or unsupported offers separately exercise enctype-policy classification | The recorded KDC answers PREAUTH_REQUIRED with PA types `[136, 133]`, neither ETYPE-INFO nor ETYPE-INFO2, not ETYPE_NOSUPP; no request lists another enctype. Run `kdc-offer` outside the app window |
 | Connection SPN `nn/wrong.test@PRISENA.TEST` (no switch) | wrong service principal | TGS_REQ logged `LOOKING_UP_SERVER` (S_PRINCIPAL_UNKNOWN); no second SPN is tried |
 | `ctl kvno-rotate alice` (restore `kdc-restore`) | authentication; pauses automatic work | exactly one PREAUTH_FAILED per explicit attempt |
 | `ctl kdc stop` (restore `kdc start`) | KDC unavailable; backoff | no `external` NameNode connection |
 | `ctl ticket-lifetime alice 60` (optional; restore `kdc-restore`) | Generation expiry → Partial (B-HD12) | TGT and service ticket end after 60 s |
+
+For the integrity case, mark while privacy still works, switch to integrity,
+run the application Check, restore privacy, then collect the diff: the
+observer's namespace walk itself requires privacy. Keep the subsequent
+successful application Check in its own window, and separate internal
+restart/observer traffic from external application traffic.
 
 ## HDFS Open WP-H3 / Stage F — owner smoke pending (profile `read`)
 

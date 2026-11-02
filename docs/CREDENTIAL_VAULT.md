@@ -11,15 +11,16 @@ ADR-0152 supersedes the earlier Keychain, environment-variable and AWS Profile
 credential-storage choices. Historical Keychain acceptance failures do not
 describe the new vault backend.
 
-## HDFS native keytab input — implemented, native acceptance pending
+## HDFS native keytab input — implemented, scoped native evidence recorded
 
-[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) replaces the client/MIT implementation direction with pure Rust authentication. Native keytab/vault input, original Binding, Host-only acquisition and the service-only Reader policy below survive unchanged. The pure contract leaf enables no secret or network resolver; the native core now uses the separate authentication leaf for strict keytab admission only.
+[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) replaces the client/MIT implementation direction with pure Rust authentication. Native keytab/vault input, original Binding, Host-only acquisition and the service-only Reader policy below survive unchanged. The pure contract leaf enables no secret or network resolver; the native core uses the separate authentication leaf for strict keytab admission and HD-3 opt-in Connection Check.
 
 Local V6 / portable V5 now preserves validated non-secret HDFS configuration.
 Restoring a valid local Binding does not re-import its credential; portable
 import creates fresh local identities and requires later native re-entry.
-Stored HDFS remains unchecked and current operations refuse it before AWS
-credential acquisition or S3 access. HDFS create/replace now opens an owner-window
+Restored HDFS remains unchecked. HD-3's explicit opt-in Connection Check uses
+the Host HDFS acquisition path; it never enters AWS acquisition or S3 access.
+HDFS create/replace now opens an owner-window
 principal confirmation and file picker, then stages a distinct PSHK version 1
 envelope in the existing vault transaction. It contains a 13-byte header, the
 canonical configured principal (1–1024 UTF-8 bytes) and the complete keytab
@@ -29,8 +30,12 @@ with pre/post metadata checks. Strict admission requires the unique type-20,
 32-byte key at the highest actual matching KVNO; it never selects another
 principal or an older key. Raw and encoded owners are zeroizing; no byte-erasure
 promise follows. Every access replacement requires fresh import/Binding/Revision.
-HDFS authentication Check and application readers remain disabled. Native
-interaction and vault-transaction acceptance must be recorded separately.
+With `PRISENA_STORAGE_BROWSER=1`, Connection Check performs real KDC acquisition
+and a mutual NameNode GSSAPI/auth-conf handshake; legacy Check and application
+readers remain disabled. The [Default key record](research/hdfs-connection-check-native-verification-20261102.md)
+and separate [Master password record](research/hdfs-connection-check-master-native-verification-20261102.md)
+bind native input, locking and recovery observations to their actual cohorts.
+They do not complete the full vault matrix, C1/WP-H2 or Reader acceptance.
 
 [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), accepted through the owner's direct reply on 2026-10-27, preserves [ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) clauses 1–2: native bounded keytab-copy import into the vault, explicit principal and exact Binding/Connection Revision, existing payload/metadata limits and AWS compatibility. Its import location is not a live source; external-cache/password login remains outside scope. Existing SQLCipher/rusqlite, protection and storage policies remain unchanged.
 
@@ -38,14 +43,15 @@ For each reading Job or Host access operation, the selected route uses the origi
 
 Vault lock stops later acquisition without recalling already issued material. Connection edits do not retarget retained Sessions; cancellation/revocation reject late supply and preserve retained evidence. Reader cleanup stops/joins payload and final-control work and retires native owners; successful publication additionally needs Host-confirmed actual Reader exit/reap/copy cleanup and an exact final receipt. Returned value aliases remain funded after reap. Cleanup makes no per-ticket server-cancellation or byte-erasure promise. Issuer expiry and local validity remain distinct. Service credentials carry no cryptographic Job/path restriction, and separate block-token checks do not automatically bind their owner to the GSS peer.
 
-Current access resolvers and Worker material still implement AWS static/anonymous for S3. Native input now additionally supports HDFS keytab import, but no application action acquires HDFS runtime credentials. AWS PSKC v1/v2 stay separate from PSHK; S3 resolution never decodes an HDFS secret. The [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md) used synthetic keytabs outside the application and does not qualify its process-global file-backed configuration for production. Immutable per-owner configuration, all GSS paths, private transport, actual expiry/drain and source/account/native gates remain in the [HDFS plan](HDFS_IMPLEMENTATION_PLAN.md). The controlled DN cohort requires operator installation and shared-client qualification; [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the narrow20-only algorithm policy, while its coherent qualification remains open. [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) selects source authority/validation and finite budgets; source qualification remains open. [HDFS Connections](HDFS_CONNECTIONS.md) and ADR-0227 select safe native keytab/principal/configuration flows; native interaction acceptance and check/list/activation implementation and integration handoff remain open. Reader confinement/transport/aggregate funding and [Host acquisition](https://github.com/prisena/prisena/issues/814) require actual qualification; the existing S3 network profile does not prove Reader no-KDC behavior. The input/settings slice enables no application HDFS runtime credential acquisition or data access.
+Current access resolvers and Worker material still implement AWS static/anonymous for S3. Native input additionally supports HDFS keytab import; the explicit opt-in Connection Check acquires HDFS runtime credentials on the Host. AWS PSKC v1/v2 stay separate from PSHK; S3 resolution never decodes an HDFS secret. The [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md) used synthetic keytabs outside the application and does not qualify its process-global file-backed configuration for production. Immutable per-owner configuration, all GSS paths, private transport, actual expiry/drain and source/account/native gates remain in the [HDFS plan](HDFS_IMPLEMENTATION_PLAN.md). The controlled DN cohort requires operator installation and shared-client qualification; [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the narrow20-only algorithm policy, while its coherent qualification remains open. [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) selects source authority/validation and finite budgets; source qualification remains open. [HDFS Connections](HDFS_CONNECTIONS.md) and ADR-0227 select safe native keytab/principal/configuration flows; scoped native interaction and Check evidence is linked above, while list/activation integration and its qualification remain open. Reader confinement/transport/aggregate funding and [Host acquisition](https://github.com/prisena/prisena/issues/814) require actual qualification; the existing S3 network profile does not prove Reader no-KDC behavior. The input/settings slice alone enables no runtime acquisition or data access; HD-3 adds Connection Check, without directory or file access.
 
 The internal Host acquisition composition now retains original
 Connection/Binding/Revision and native vault-read holds through the actual
 blocking read, with a fixed-capacity supervisor and aggregate-paid controller.
-It is unconnected to application actions. Exact TaskCell/runtime/panic/native
-qualification, bounded DNS/Root composition and native credential acceptance
-remain required; the opaque process qualification has no caller constructor.
+HD-3 connects it to explicit opt-in Connection Check. Root composition and
+bounded DNS remain unavailable; the opaque process qualification has no caller
+constructor. The scoped native records above do not qualify application browsing
+or the Reader role.
 See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
 
 ## SFTP native credential input — implemented, native acceptance pending
@@ -351,7 +357,8 @@ collecting passwords, creating credentials or proving cryptographic behavior.
 The vault migration introduced in local schema V4 admits `vaultStatic` and
 `anonymous` for S3. Current local V8 / portable V7 wraps access/root by protocol;
 HDFS configuration requires vault-static metadata and now has a PSHK secret
-kind with native keytab import. Runtime KDC acquisition remains unconnected.
+kind with native keytab import. Runtime KDC acquisition is connected only to
+the explicit opt-in HDFS Connection Check.
 SFTP configuration (V7/V6 and later) is always vault-static with a PSSH
 secret; FTPS configuration (V8/V7) is always vault-static with a PFTP secret.
 Valid local V5-to-V6, V6-to-V7 and V7-to-V8 migrations preserve existing Binding IDs,
