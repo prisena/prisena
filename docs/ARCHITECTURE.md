@@ -2585,6 +2585,15 @@ Window/Root epoch before any vault read. Lock contention is a bounded wait,
 not a fabricated authority failure. The scheduler queries the Host budget and
 debits only ordinary request rate, with `authentication=false`.
 
+ADR-0250 gives only the NN constructor a fixed 1 MiB application receive
+plaintext profile, advertised as 1,048,648 protected-token bytes. Application
+frames and decoded/scratch owners retain 2 MiB and 3 MiB original Kerberos/Job
+payments; all total budgets, handshake/send caps, DN's default profile and
+cryptographic checks stay unchanged. Frame-bound refusals retain the protocol
+input limit reason. The NN source guide owns exact geometry and source gates;
+Host/Reader quote recomputation and contract BUILD_ID include the changed source.
+
+
 Open Root and Root Check capture their original paid Mount scope in the same
 registry critical section as the initial configuration snapshot, before native
 vault unlock. The unlock future retains that opaque capture; completion checks

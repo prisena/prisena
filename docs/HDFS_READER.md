@@ -1,5 +1,7 @@
 # HDFS Reader role and private handoff
 
+NN application responses use [ADR-0250](decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB receive profile, advertised before use and prepaid from the original account. DN and handshake/send bounds and all total budgets remain unchanged; the [NN source record](research/hdfs-nn-application-receive-profile-20261102.md) separates component evidence from paired native qualification.
+
 The Parquet leaf now preserves its reader-owned Bytes for one complete range of
 at most8 MiB, with exact-length validation, instead of copying into a new
 BytesMut. This retains that original owner through clone/slice aliases. Larger

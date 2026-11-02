@@ -25,6 +25,14 @@ interfaces are still experimental.
   paging through already observed items from resuming a paused listing when a
   partial traversal requires a restart. Paging actions and limits are unchanged.
 
+- Accept bounded large NameNode directory replies through an NN-only 1 MiB
+  application receive profile (ADR-0250). The advertised limit and original
+  frame/decoded payments now cover ordinary 1,000-status batches; frame-limit
+  refusals no longer appear as server identity changes. DN, handshake/send,
+  cryptographic checks and total budgets remain unchanged. Component traversal
+  reaches 5,000 visible entries with an Entries limit; paired native acceptance
+  remains separately recorded.
+
 - Add the contract-only optional Storage Browser layout hint (WP14-1, CR-5,
   ADR-0247). Native construction and generated/receiver checks bound its
   positive format list, preserve native callability, and reject duplicate or

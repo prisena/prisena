@@ -330,6 +330,12 @@ fn hdfs_hd6_owned_fixture_large_directory_through_driver() {
         }
         drop((owner, driver));
         assert_retired(&original);
+        let snapshot = original.snapshot();
+        println!("HD6_LARGE_BUDGET kerberos_peak={} job_peak={} permit_layout={} funding_layout={} native_client_layout={}",
+            snapshot.peak.kerberos_bytes, snapshot.peak.bytes, std::mem::size_of::<ledger::Permit>(),
+            std::mem::size_of::<ledger::NnFunding>(), std::mem::size_of::<NnClient<AuthorityControl, ledger::NnFunding>>());
+        assert!(snapshot.peak.kerberos_bytes <= 16 * 1024 * 1024);
+        assert!(snapshot.peak.bytes <= 128 * 1024 * 1024);
         assert_eq!(
             names.len(),
             5000,

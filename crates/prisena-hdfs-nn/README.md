@@ -3,9 +3,11 @@
 This internal engine-free leaf implements a bounded native NameNode transport for
 Connection Check and directory discovery. It uses only the exact root-controlled
 pure Rust `krb5` provider, the HDFS contract, Tokio and existing rand selection.
-The Core's internal in-process account selects this leaf's funding contracts;
-no business caller invokes its transport, and application HDFS actions remain
-disabled. The Format Worker has no dependency on it.
+The Core Host supplies its original in-process account; HD-12's staged Reader
+adapter supplies an authenticated original predebit. Opt-in Host Check/manual
+browsing and staged Reader source operations keep their separate activation and
+native gates in the owning HDFS guides. Business callers receive no transport
+or credential authority from this leaf.
 
 The caller provides a validated immutable configuration, an explicitly authorized
 numeric NameNode endpoint, one checked service credential, the original native
@@ -77,9 +79,9 @@ shares never reset those original ceilings. No eager recursive traversal exists.
 | --- | --- |
 | Connection: 2 MiB + 16 KiB; one channel | Before TcpSocket construction through stream Drop; requested 64 KiB buffers must each report at most 1 MiB. Core keeps the existing 2 MiB selected platform portion in Job ownership and additionally charges the existing 16 KiB Rust IO-owner portion to Kerberos. No kernel/RSS bound is inferred. |
 | GSS context: 2 MiB | Before checked context/token construction through final context Drop; its complete selected Rust quote is in the Kerberos dimension. |
-| CryptoControl: 1 MiB per overlapping lease | Initial AP-REQ, SASL send/receive, mixed handshake and framed seal work; the complete existing quote is in Kerberos. Request body at most 256 KiB, raw frame at most 128 KiB, handshake token at most 64 KiB. |
+| CryptoControl: 1 MiB per handshake/send lease; 2 MiB per NN application receive frame | Initial AP-REQ, SASL handshake/send and framed seal keep the existing quote. NN application receive prepays its fixed 1,065,032-byte frame ceiling separately. The complete claims stay in Kerberos and Job. Request body stays at most 256 KiB, handshake frame 128 KiB and handshake token 64 KiB. |
 | Ordinary Control: 1 MiB per overlapping lease | RPC and getFileInfo/getListing protobuf request construction stays ordinary Job ownership; protection work has separate CryptoControl owners. |
-| Decoded protected record: 64 KiB | Before verification/decryption through final Pending/plaintext free; the complete original quote is in Kerberos. Plaintext at most 16 KiB, protected token at most 16456 bytes and at most 8192 private records per client. |
+| NN decoded protected record and unwrap scratch: 3 MiB | Before verification/decryption through final Pending/plaintext free. NN advertises and enforces 1 MiB plaintext / 1,048,648 protected-token bytes, at most 8192 private records per client. The shared default/DN mechanism remains 16 KiB / 16,456 bytes. All actual claims use the original Kerberos and Job account. |
 | Logical response: exact admitted length, at most 8 MiB | Before reassembly through projection completion or the returned LocatedFileInfo owner's final Drop; admitted total never refunds on failure. |
 | LocatedFileInfo wrapper: actual generic inline size | HD-10 prepays this owner before request construction. It retains the logical response's separate original permit; no extra response copy or read occurs. |
 | Directory: 16 KiB plus typed state | Before Root/path/Arc ownership through last directory/page/cursor alias. |
@@ -91,18 +93,23 @@ mutex backing in Kerberos at its complete existing quote. Its generic
 Operation/Root/aggregate controllers and executor infrastructure retain their
 original Job ownership. Logical responses, paths/listings and their projection
 scratch stay separately paid metadata; a plaintext copy is not automatically a
-credential owner. The original 17 leaf reservation sites and their selected
-amounts remain unchanged; HD-10 adds the located-response wrapper reservation
-and one ordinary request-construction lease using the existing Control quote.
+credential owner. HD-10 added the located-response wrapper reservation and one ordinary request
+lease. ADR-0250 changes only the two NN application receive amounts above; the
+handshake/send sites, total budgets and retirement rules remain unchanged.
 The [purpose source record](../../docs/research/hdfs-nn-purpose-classification-source-20261029.md)
 binds the exact classification and simultaneous selected-claim arithmetic.
 
-Classification alone proves no provider scratch/output allocation upper. In
-particular, the existing 64 KiB decoded-record quote and successful post-call
-16 KiB plaintext check do not establish complete `unwrap` allocation bounds;
-the 2 MiB context quote does not silently absorb every later output. Fresh
-source/caller/target/features/artifact layout and native qualification remain
-required. No old normal or complete Working/caller proof is inherited.
+[ADR-0250](../../docs/decisions/0250-bound-namenode-application-receive-records.md)
+selects the separate NN application receive profile because Hadoop 3.5.0 wraps
+an entire RPC reply in one record. The selected source's variable requested
+backing is at most `F + 2P + 136` bytes, including optional rotation and retained
+decrypt capacity. Measured fixed layouts and synchronous requested-allocation
+cases support the selected 2/3 MiB quotes; they do not establish allocator usable
+size, stack-depth, kernel or RSS bounds. The current [source/verification
+record](../../docs/research/hdfs-nn-application-receive-profile-20261102.md) binds
+this evidence and keeps paired native acceptance separate. Earlier 64 KiB-record
+and native records remain historical. A frame-bound refusal is `Limit(Frame)`;
+actual cryptographic failures remain `Protection`.
 
 Generic permit backing, native registry/DTO copies, Tokio/runtime/allocator
 infrastructure and persistent controllers need separate actual original payments.
@@ -200,3 +207,15 @@ storage, caller payment/control layouts and runtime ownership. This conservative
 upper is reserved before payload and never increases original ledger ceilings.
 The additive source adaptation is recorded in `SOURCE.prisena.json` and
 `hd12-reader-service-config.patch`; earlier patches retain their original bases.
+
+## Fixed NN application receive source
+
+`applicationReceiveProfile` in SOURCE preserves HD-12's inventory/patch at its
+immutable successor base, records the new exact patch and current complete NN
+source inventory, and leaves the provider inventory/pin untouched. The Host and
+Reader recompute the same selected NN quote; contract BUILD_ID already includes
+NN sources. Run `python3 -I -B crates/prisena-hdfs-file-observation/verify-source.py`
+from the repository root, both NN/DN feature modes and strict gates, Core's
+original-account checks, the Reader final-reservation checks, and the documented
+owned-fixture large-directory loop. A component fixture run is not native UI or
+Reader activation acceptance.

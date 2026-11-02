@@ -17,13 +17,20 @@ const PROTOCOL: &str = "org.apache.hadoop.hdfs.protocol.ClientProtocol";
 const SASL_CALL: u64 = (-33i32) as u32 as u64;
 const CONTROL_BYTES: usize = 1024 * 1024;
 const MAX_SASL: usize = 128 * 1024;
+// Fixed NN application receive envelope; the handshake uses MAX_SASL. The
+// 16 KiB framing margin covers the existing bounded RPC header/error fields.
+const APPLICATION_FRAME_MAX: usize = crate::mechanism::NAMENODE_RECEIVE_TOKEN_BYTES + 16 * 1024;
+// The raw frame and decoded/rotated/output backing are independently paid from
+// the original caller's Kerberos and Job account before ownership (ADR-0250).
+const APPLICATION_FRAME_BYTES: usize = 2 * 1024 * 1024;
+const APPLICATION_DECODED_BYTES: usize = 3 * 1024 * 1024;
 const CONTEXT_BYTES: usize = 2 * 1024 * 1024;
 const CONNECTION_BYTES: usize = CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES;
 
 /// Conservative simultaneous reservation bound for one located-file call.
 /// This sums the selected claims at each of its twelve reservation sites, even
-/// where their lifetimes do not overlap: connection, context, five crypto
-/// workspaces, one decoded record, two RPC workspaces, one bounded logical
+/// where their lifetimes do not overlap: connection, context, four ordinary-sized crypto
+/// workspaces, one application receive frame, one decoded record, two RPC workspaces, one bounded logical
 /// response, and its inline returned owner. Repeated record/handshake iterations
 /// replace their previous owner before the same site runs again; there is no
 /// recursive dispatch or prefetch. Caller futures/configuration/observation
@@ -46,8 +53,9 @@ pub fn located_file_info_reservation_quote_for_owner(
     }
     let kerberos_bytes = CONNECTION_RUST_OWNER_BYTES
         .checked_add(CONTEXT_BYTES)?
-        .checked_add(CONTROL_BYTES.checked_mul(5)?)?
-        .checked_add(64 * 1024)?;
+        .checked_add(CONTROL_BYTES.checked_mul(4)?)?
+        .checked_add(APPLICATION_FRAME_BYTES)?
+        .checked_add(APPLICATION_DECODED_BYTES)?;
     Some(crate::LocatedFileReservationQuote {
         requested_bytes: CONNECTION_PLATFORM_BYTES
             .checked_add(kerberos_bytes)?
@@ -202,8 +210,8 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         if wall_tick(now)? < connect_clock {
             return Err(Failure::Clock);
         }
-        let (mechanism, initial) =
-            Mechanism::start_pre_authorized(credential, now).map_err(|_| Failure::Protection)?;
+        let (mechanism, initial) = Mechanism::start_namenode_pre_authorized(credential, now)
+            .map_err(|_| Failure::Protection)?;
         let mut client_id = [0; 16];
         rand::rngs::OsRng
             .try_fill_bytes(&mut client_id)
@@ -451,13 +459,24 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         self.write_raw(&body).await
     }
     async fn receive_sasl(&mut self) -> Result<PaidFrame<F::Permit>> {
+        self.receive_sasl_frame(MAX_SASL, CONTROL_BYTES).await
+    }
+    async fn receive_application_frame(&mut self) -> Result<PaidFrame<F::Permit>> {
+        self.receive_sasl_frame(APPLICATION_FRAME_MAX, APPLICATION_FRAME_BYTES)
+            .await
+    }
+    async fn receive_sasl_frame(
+        &mut self,
+        maximum: usize,
+        quote: usize,
+    ) -> Result<PaidFrame<F::Permit>> {
         let payment = self
             .funding
-            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
+            .reserve(Claim::bytes(ResourceKind::CryptoControl, quote))?;
         let mut prefix = [0; 4];
         self.read_raw(&mut prefix).await?;
         let length = u32::from_be_bytes(prefix) as usize;
-        if length == 0 || length > MAX_SASL {
+        if length == 0 || length > maximum {
             return Err(Failure::Limit(LimitReason::Frame));
         }
         let mut bytes = Vec::new();
@@ -586,17 +605,28 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         }
         Ok(())
     }
-    fn open_application_record(
-        &mut self,
-        token: &[u8],
-        now: i64,
-    ) -> Result<crate::mechanism::Plaintext> {
-        self.mechanism
-            .open_application(token, now)
-            .map_err(|failure| match failure {
-                crate::mechanism::Failure::ApplicationBounds => Failure::Limit(LimitReason::Frame),
-                _ => Failure::Protection,
-            })
+    fn open_application_record(&mut self, token: &[u8], now: i64) -> Result<Pending<F::Permit>> {
+        let payment = self.funding.reserve(Claim::bytes(
+            ResourceKind::DecodedRecord,
+            APPLICATION_DECODED_BYTES,
+        ))?;
+        let plain =
+            self.mechanism
+                .open_application(token, now)
+                .map_err(|failure| match failure {
+                    crate::mechanism::Failure::ApplicationBounds => {
+                        Failure::Limit(LimitReason::Frame)
+                    }
+                    _ => Failure::Protection,
+                })?;
+        if plain.as_bytes().is_empty() {
+            return Err(Failure::Protocol);
+        }
+        Ok(Pending {
+            bytes: plain.into_bytes(),
+            position: 0,
+            _payment: payment,
+        })
     }
     async fn read_plain(&mut self, output: &mut [u8], logical: bool) -> Result<()> {
         let mut used = 0;
@@ -607,7 +637,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                 .is_none_or(|p| p.position == p.bytes.len())
             {
                 self.pending = None;
-                let frame = self.receive_sasl().await?;
+                let frame = self.receive_application_frame().await?;
                 let fields = Message(frame.body());
                 fields.verify(&[1, 2, 3], &[], false, &mut Budget::default())?;
                 sasl_version(fields)?;
@@ -617,25 +647,15 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                 if self.progress.received_private_records >= 8192 {
                     return Err(Failure::Limit(LimitReason::PrivateRecords));
                 }
-                let payment = self
-                    .funding
-                    .reserve(Claim::bytes(ResourceKind::DecodedRecord, 64 * 1024))?;
                 let now = self.check()?.seconds();
-                let plain = self.open_application_record(fields.need_bytes(3)?, now)?;
-                if plain.as_bytes().is_empty() {
-                    return Err(Failure::Protocol);
-                }
+                let pending = self.open_application_record(fields.need_bytes(3)?, now)?;
                 self.progress.received_private_records = self
                     .progress
                     .received_private_records
                     .checked_add(1)
                     .filter(|v| *v <= 8192)
                     .ok_or(Failure::Limit(LimitReason::PrivateRecords))?;
-                self.pending = Some(Pending {
-                    bytes: plain.into_bytes(),
-                    position: 0,
-                    _payment: payment,
-                });
+                self.pending = Some(pending);
             }
             let pending = self.pending.as_mut().ok_or(Failure::Protocol)?;
             let count = (output.len() - used).min(pending.bytes.len() - pending.position);

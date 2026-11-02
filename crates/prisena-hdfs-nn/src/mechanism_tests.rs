@@ -193,7 +193,22 @@ fn sealed(sequence: u64, message: &[u8]) -> Vec<u8> {
 // Every later-phase case first verifies the ordinary earlier transitions and
 // the actual observation, so a malformed positive control cannot pass a case.
 pub(crate) fn at_phase(phase: Phase) -> Mechanism {
-    let mut mechanism = start();
+    at_phase_with_profile(phase, false)
+}
+pub(crate) fn at_namenode_phase(phase: Phase) -> Mechanism {
+    at_phase_with_profile(phase, true)
+}
+fn at_phase_with_profile(phase: Phase, namenode: bool) -> Mechanism {
+    let mut mechanism = if namenode {
+        Mechanism::start_namenode_pre_authorized(
+            &credential(),
+            CheckedTime::new(NOW, MICROSECONDS).unwrap(),
+        )
+        .unwrap()
+        .0
+    } else {
+        start()
+    };
     if phase == Phase::AwaitApRep {
         return mechanism;
     }
@@ -221,7 +236,7 @@ pub(crate) fn at_phase(phase: Phase) -> Mechanism {
     let verified = peer(Role::Acceptor, true)
         .verify_wrap_unsealed(selection.as_bytes())
         .unwrap();
-    let local_max = u32::try_from(LOCAL_RECEIVE_TOKEN_BYTES)
+    let local_max = u32::try_from(mechanism.receive_profile.token_bytes())
         .unwrap()
         .to_be_bytes();
     assert_eq!(
@@ -965,5 +980,94 @@ fn refuses_use_after_transport_failure_or_close() {
             .unwrap()
             .as_bytes(),
         MESSAGE
+    );
+}
+
+/// The same authenticated mechanism retains all checks; only the private NN
+/// constructor selects a larger advertised receive envelope (ADR-0250).
+#[test]
+fn namenode_receive_profile_advertises_and_accepts_bounded_records_only() {
+    let mut nn = at_namenode_phase(Phase::AuthConf);
+    let limits = nn.negotiated_limits().unwrap();
+    assert_eq!(
+        limits.local_advertised_receive_token_max,
+        NAMENODE_RECEIVE_TOKEN_BYTES
+    );
+    assert_eq!(limits.effective_send_plaintext_max, MAX_PLAINTEXT_BYTES);
+    for (index, length) in [70_041, NAMENODE_RECEIVE_PLAINTEXT_BYTES, 1]
+        .into_iter()
+        .enumerate()
+    {
+        let message = vec![0x39; length];
+        let token = peer(Role::Acceptor, true)
+            .emit_wrap_full(
+                u64::from(PEER_SEQUENCE) + 1 + index as u64,
+                &message,
+                0,
+                37,
+                Some(&[0x29; 16]),
+            )
+            .unwrap();
+        assert_eq!(token.len(), length + SEALED_OVERHEAD_BYTES);
+        let plain = nn.open_application(&token, NOW).unwrap();
+        assert_eq!(plain.as_bytes(), message);
+        assert!(plain.into_bytes().capacity() <= length + 32);
+    }
+    // The existing default constructor used by DN retains its exact envelope.
+    let mut dn = at_phase(Phase::AuthConf);
+    assert_eq!(
+        dn.negotiated_limits()
+            .unwrap()
+            .local_advertised_receive_token_max,
+        LOCAL_RECEIVE_TOKEN_BYTES
+    );
+    let large = sealed(
+        u64::from(PEER_SEQUENCE) + 1,
+        &vec![0x39; MAX_PLAINTEXT_BYTES + 1],
+    );
+    assert_eq!(
+        dn.open_application(&large, NOW).err(),
+        Some(Failure::ApplicationBounds)
+    );
+    let mut nn = at_namenode_phase(Phase::AuthConf);
+    assert_eq!(
+        nn.open_application(&vec![0; NAMENODE_RECEIVE_TOKEN_BYTES + 1], NOW)
+            .err(),
+        Some(Failure::ApplicationBounds)
+    );
+    assert_eq!(nn.phase(), Phase::Terminal);
+}
+
+#[test]
+fn namenode_receive_profile_preserves_integrity_sequence_and_handshake_checks() {
+    let next = u64::from(PEER_SEQUENCE) + 1;
+    let mut changed = sealed(next, &vec![0x39; 70_041]);
+    *changed.last_mut().unwrap() ^= 1;
+    for (token, expected) in [
+        (changed, Failure::ApplicationProtection),
+        (sealed(next + 1, MESSAGE), Failure::Sequence),
+        (
+            peer(Role::Initiator, true)
+                .emit_wrap_full(next, MESSAGE, 0, 0, Some(&[0x29; 16]))
+                .unwrap(),
+            Failure::ApplicationProtection,
+        ),
+    ] {
+        let mut nn = at_namenode_phase(Phase::AuthConf);
+        assert_eq!(nn.open_application(&token, NOW).err(), Some(expected));
+        assert_eq!(nn.phase(), Phase::Terminal);
+    }
+    let mut nn = at_namenode_phase(Phase::AuthConf);
+    let token = sealed(next, MESSAGE);
+    assert!(nn.open_application(&token, NOW).is_ok());
+    assert_eq!(
+        nn.open_application(&token, NOW).err(),
+        Some(Failure::Sequence)
+    );
+    let mut nn = at_namenode_phase(Phase::AwaitApRep);
+    assert_eq!(
+        nn.receive_ap_rep(&vec![0; MAX_CONTROL_TOKEN_BYTES + 1], NOW)
+            .err(),
+        Some(Failure::ControlTokenBounds)
     );
 }

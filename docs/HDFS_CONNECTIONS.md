@@ -1,5 +1,7 @@
 # HDFS Connections, mounts and activation
 
+NN application responses use [ADR-0250](decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB receive profile, advertised before use and prepaid from the original account. DN and handshake/send bounds and all total budgets remain unchanged; the [NN source record](research/hdfs-nn-application-receive-profile-20261102.md) separates component evidence from paired native qualification.
+
 **HDFS configuration/path editing, native keytab/vault input and opt-in
 Connection Check, Mounted Root Check and manual browsing are implemented on the opt-in path; full native acceptance remains pending.** Local V6 and
 portable V5 preserve explicit HDFS configuration beside S3. Restored/imported
