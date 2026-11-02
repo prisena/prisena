@@ -3038,16 +3038,18 @@ KDC/DNS/auth-file/scratch authority and does not change this Format Worker
 startup or S3 profile. Historical helper runs qualify neither the role nor
 its actual native library closure.
 
-The current Reader startup only exchanges Hello/Stop/Stopped and exits. Its
-private credential/range FDs are validated but not consumed. The separate fixed
+HD-12 preserves startup Hello/Stop/Stopped and adds a private Start/Profile/Grant
+continuation with actual Reader import, NN/DN production and Host terminal
+reporting. Its original Host debit/exporter/caller and native acceptance remain
+HD-13; [HDFS Reader](HDFS_READER.md) owns the exact boundary. The separate fixed
 range codec/client/SDK bridge has a distinct 492-byte native Reader descriptor
 grant and authenticated ordered Job-control claim/refusal path. Its one-use
 per-Job lease never enters retained `SourceAuthority`; actual runtime Job IDs
 are independently bound and physical sockets are checked/closed on rejection.
 The runtime refuses every supply until a genuine retained-source/readiness/
-witness and original cross-role payment gate exists. The real Reader HDFS
-producer and Host final receipt also remain unimplemented; these internal
-transport checks grant no plugin source authority.
+witness and original cross-role payment gate exists. The internal Reader producer does not create the still-missing Host final
+receipt or Worker source admission; these transport checks grant no plugin
+source authority.
 The internal SDK `range_storage` now supplies exact Vec-backed storage and a
 private Bytes-anchor registry using the actual original Task W/P. Its named
 channel keeps body-read/validation/seal/post-fence together; concrete mutable

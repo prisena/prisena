@@ -3,7 +3,9 @@
 //! Native socket/Reader/Job account qualification remains separate evidence.
 use super::*;
 use crate::test_support::{self as fixture, Case, Peer};
-use prisena_hdfs_contract::{DataNodeMappingInput, EndpointInput, ServiceBindingInput};
+use prisena_hdfs_contract::{
+    DataNodeMappingInput, EndpointInput, HdfsConnectionConfigV1, ServiceBindingInput,
+};
 use prisena_hdfs_nn::sasl::Phase;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

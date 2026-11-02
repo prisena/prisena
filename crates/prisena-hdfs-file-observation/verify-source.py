@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Read-only HD-10 source/patch closure check. No Cargo, network or credentials."""
+"""HD-10/HD-12 source closure. Only temporary historical patch-check files are written."""
 import hashlib
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -20,11 +21,27 @@ def verify_files(root, files):
         assert actual == expected, f'source inventory mismatch: {root.name}/{relative}'
 
 
-def verify_patch(root, record):
+def verify_patch(root, record, at_commit=None):
     path = root / record['path']
     assert hashlib.sha256(path.read_bytes()).hexdigest() == record['sha256'], 'patch digest'
-    subprocess.run(['git', 'apply', '--reverse', '--check', str(path)], cwd=REPO, check=True,
-                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if at_commit is None:
+        subprocess.run(['git', 'apply', '--reverse', '--check', str(path)], cwd=REPO, check=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    else:
+        # Earlier exact patches are checked against their immutable successor
+        # base, not misleadingly applied directly to today's further adaptation.
+        with tempfile.TemporaryDirectory(prefix='prisena-hdfs-source-') as scratch:
+            scratch = Path(scratch)
+            for line in path.read_text().splitlines():
+                if line.startswith('+++ b/'):
+                    relative = Path(line[6:])
+                    assert not relative.is_absolute() and '..' not in relative.parts
+                    target = scratch / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(subprocess.check_output(
+                        ['git', 'show', f'{at_commit}:{relative}'], cwd=REPO))
+            subprocess.run(['git', 'apply', '--reverse', '--check', str(path)], cwd=scratch,
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 def verify_prior(root, files, base):
@@ -43,16 +60,29 @@ def main():
     assert digest(HERE / 'Cargo.toml') == observation['hd10']['manifest'], 'leaf manifest'
     assert hashlib.sha256((HERE / 'source-provenance.json').read_bytes()).hexdigest() == observation['hd10']['installedProvenanceSha256'], 'installed original provenance'
     assert hashlib.sha256((HERE / 'kernel-adaptation.patch').read_bytes()).hexdigest() == observation['hd10']['initialKernelPatchSha256'], 'initial kernel patch'
-    verify_patch(HERE, observation['hd10']['patch'])
+    verify_patch(HERE, observation['hd10']['patch'], observation['hd12']['baseCommit'])
     verify_prior(HERE, observation['initialReviewedProductionFiles'], observation['hd10']['patch']['baseCommit'])
     nn_root = HERE.parent / 'prisena-hdfs-nn'
     nn = json.loads((nn_root / 'SOURCE.prisena.json').read_text())
     verify_files(nn_root, {entry['path']: {k: entry[k] for k in ['bytes', 'sha256']}
                            for entry in nn['productionFiles']})
-    verify_patch(nn_root, nn['hd10']['patch'])
+    verify_patch(nn_root, nn['hd10']['patch'], nn['hd12']['baseCommit'])
     verify_prior(nn_root, {entry['path']: {k: entry[k] for k in ['bytes', 'sha256']}
                            for entry in nn['productionFilesBeforeHd10']}, nn['hd10']['patch']['baseCommit'])
-    print('HD-10 source inventories and exact patches: passed')
+    for name in ['prisena-hdfs-contract', 'prisena-hdfs-auth', 'prisena-hdfs-nn',
+                 'prisena-hdfs-dn', 'prisena-hdfs-file-observation']:
+        root = HERE.parent / name
+        record_path = root / ('SOURCE.prisena.json' if name in [
+            'prisena-hdfs-nn', 'prisena-hdfs-file-observation'] else 'HD12.source.json')
+        data = json.loads(record_path.read_text())
+        record = data.get('hd12', data)
+        verify_files(root, record['installedSource'])
+        assert set(record['installedSource']) == {
+            str(path.relative_to(root)) for path in (root / 'src').rglob('*.rs')}, 'HD-12 source closure'
+        assert digest(root / 'Cargo.toml') == record['manifest'], 'HD-12 manifest'
+        verify_prior(root, record['sourceBeforeHd12'], record['baseCommit'])
+        verify_patch(root, record['patch'])
+    print('HD-10/HD-12 source inventories and exact patches: passed')
 
 
 if __name__ == '__main__':

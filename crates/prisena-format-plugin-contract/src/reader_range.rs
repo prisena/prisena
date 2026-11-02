@@ -72,7 +72,7 @@ pub enum Failure {
     Internal = 9,
 }
 impl Failure {
-    fn decode(value: u16) -> Result<Option<Self>, Error> {
+    pub(crate) fn decode(value: u16) -> Result<Option<Self>, Error> {
         match value {
             0 => Ok(None),
             1 => Ok(Some(Self::Canceled)),

@@ -12,6 +12,13 @@ prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 futures-util.workspace = true
 libc = "0.2"
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
+prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
+prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+prisena-hdfs-nn = { path = "../prisena-hdfs-nn" }
+prisena-hdfs-dn = { path = "../prisena-hdfs-dn" }
+prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation" }
+prisena-hdfs-mapped-storage = { path = "../prisena-hdfs-mapped-storage" }
+krb5.workspace = true
 rustix = { version = "1.1.4", features = ["fs", "net"] }
 serde = "1"
 serde_json = "1"
@@ -24,3 +31,5 @@ zeroize = "1.9"
 
 [dev-dependencies]
 tempfile = "3"
+prisena-hdfs-dn = { path = "../prisena-hdfs-dn", features = ["test-support"] }
+prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation", features = ["test-support"] }

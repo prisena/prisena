@@ -24,6 +24,7 @@ const BOOTSTRAP_KIND: u8 = 1;
 const HELLO_KIND: u8 = 2;
 const STOP_KIND: u8 = 3;
 const STOPPED_KIND: u8 = 4;
+const START_KIND: u8 = 5;
 const HEADER_BYTES: usize = 8 + 1 + 1 + 2 + 16;
 const CORRELATION_BYTES: usize = 12 * 32 + 8;
 const BUDGET_BYTES: usize = 6 * 8 + 2 * 4 + 6 + 2;
@@ -502,6 +503,22 @@ impl Bootstrap {
 
     pub fn verify_startup_stop(&self, frame: &[u8]) -> Result<[u8; 32], Error> {
         self.decode_control(STOP_KIND, frame)?
+            .ok_or(Error::Correlation)
+    }
+
+    /// Post-Hello private control command. Its fresh nonce must also match the
+    /// explicit original predebit and source/credential supply on the other lane.
+    /// Encoding this command is not payment or current native source authority.
+    pub fn encode_start<'a>(
+        &self,
+        supply_nonce: &[u8; 32],
+        output: &'a mut [u8],
+    ) -> Result<&'a [u8], Error> {
+        self.encode_control(START_KIND, Some(supply_nonce), output)
+    }
+
+    pub fn verify_start(&self, frame: &[u8]) -> Result<[u8; 32], Error> {
+        self.decode_control(START_KIND, frame)?
             .ok_or(Error::Correlation)
     }
 

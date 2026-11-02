@@ -1,10 +1,10 @@
-//! Actual same-binary Reader startup; source/credential serving remains closed.
+//! Actual same-binary Reader startup and private HD-12 producer continuation.
 //!
 //! This role has no adapter, Session, Query runtime, executor or worker thread.
 //! It accepts one non-secret bounded bootstrap, enters its profile with exact numeric TCP rules,
-//! emits a correlated Hello, accepts only StartupStop, then exits. It never
-//! reads the separate private or range lanes and cannot accept a credential or
-//! issue a source-completion report. Native qualification is separate.
+//! emits a correlated Hello, then accepts either StartupStop or the exact private
+//! Host Start command. Start continues to the paid Reader producer; HD-13's real
+//! Host caller and native qualification remain separate.
 
 #[cfg(target_os = "macos")]
 use std::{
@@ -67,8 +67,8 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
     // SAFETY: each fixed unique descriptor was validated as a connected Unix
     // stream. No other Rust owner has been constructed for these inherited FDs.
     let mut control = unsafe { UnixStream::from_raw_fd(READER_BOOTSTRAP_FD) };
-    let _private = unsafe { UnixStream::from_raw_fd(READER_PRIVATE_FD) };
-    let _range = unsafe { UnixStream::from_raw_fd(READER_RANGE_FD) };
+    let private = unsafe { UnixStream::from_raw_fd(READER_PRIVATE_FD) };
+    let range = unsafe { UnixStream::from_raw_fd(READER_RANGE_FD) };
     control
         .set_nonblocking(true)
         .map_err(|_| HdfsReaderStartupError::Descriptor)?;
@@ -110,6 +110,9 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
         .map_err(|_| HdfsReaderStartupError::Protocol)?;
     write_all_until(&mut control, hello, original_deadline.min(initial_deadline))?;
     read_exact_until(&mut control, &mut control_bytes, original_deadline)?;
+    if let Ok(supply_nonce) = bootstrap.verify_start(&control_bytes) {
+        return super::hdfs_reader_serve::run(&bootstrap, &control, private, range, supply_nonce);
+    }
     let shutdown_nonce = bootstrap
         .verify_startup_stop(&control_bytes)
         .map_err(|_| HdfsReaderStartupError::Protocol)?;
@@ -308,7 +311,11 @@ fn wait(stream: &UnixStream, events: i16, deadline: u64) -> Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn read_exact_until(stream: &mut UnixStream, mut bytes: &mut [u8], deadline: u64) -> Result<()> {
+pub(super) fn read_exact_until(
+    stream: &mut UnixStream,
+    mut bytes: &mut [u8],
+    deadline: u64,
+) -> Result<()> {
     while !bytes.is_empty() {
         checkpoint(deadline)?;
         match stream.read(bytes) {

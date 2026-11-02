@@ -79,12 +79,30 @@ pub enum HdfsProtectionPresetV1 {
 /// freezes DNS, resolves credentials or grants source/network authority.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HdfsConnectionConfigV1 {
+    services: HdfsServiceConfig,
+    kdcs: Vec<Endpoint>,
+}
+
+/// Validated service-only data shared by the transport leaves. Its fields and
+/// constructor are sealed; obtain a borrowed view from a Host or Reader config.
+/// This type has no KDC endpoint, acquisition method or network authority.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HdfsServiceConfig {
     realm: String,
     client: Principal,
-    kdcs: Vec<Endpoint>,
     namenode: ServiceBinding,
     datanodes: Vec<DataNodeMapping>,
 }
+
+/// The Reader's exact private service set. No KDC field exists and no conversion
+/// to the Host acquisition configuration is available.
+/// ```compile_fail
+/// use prisena_hdfs_contract::{HdfsConnectionConfigV1, HdfsReaderConfig};
+/// fn host_acquisition(_: &HdfsConnectionConfigV1) {}
+/// fn cannot_acquire(reader: &HdfsReaderConfig) { host_acquisition(reader); }
+/// ```
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HdfsReaderConfig(HdfsServiceConfig);
 
 impl HdfsConnectionConfigV1 {
     pub fn new(
@@ -101,6 +119,64 @@ impl HdfsConnectionConfigV1 {
             return Err(ValidationError::KdcEndpointCount);
         }
         if datanodes.is_empty() || datanodes.len() > 64 {
+            return Err(ValidationError::DataNodeMappingCount);
+        }
+        let services = HdfsServiceConfig::new(realm, client_principal, namenode, datanodes)?;
+        let kdcs = kdcs
+            .iter()
+            .map(|input| Endpoint::new(input.host, input.port))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { services, kdcs })
+    }
+    pub fn kdc_endpoints(&self) -> &[Endpoint] {
+        &self.kdcs
+    }
+}
+impl std::ops::Deref for HdfsConnectionConfigV1 {
+    type Target = HdfsServiceConfig;
+    fn deref(&self) -> &Self::Target {
+        &self.services
+    }
+}
+impl HdfsReaderConfig {
+    /// Constructor validates identities and mappings, never grants source or
+    /// endpoint authority. The private importer separately verifies its Host
+    /// correlation and only supplies the admitted numeric endpoint subset.
+    pub fn new(
+        realm: &str,
+        client_principal: &str,
+        namenode: ServiceBindingInput<'_>,
+        datanodes: &[DataNodeMappingInput<'_>],
+    ) -> Result<Self, ValidationError> {
+        let services = HdfsServiceConfig::new(realm, client_principal, namenode, datanodes)?;
+        if services.namenode.endpoint().ip_addr().is_none()
+            || services
+                .datanodes
+                .iter()
+                .any(|mapping| mapping.service().endpoint().ip_addr().is_none())
+        {
+            return Err(ValidationError::InvalidEndpoint);
+        }
+        Ok(Self(services))
+    }
+}
+impl std::ops::Deref for HdfsReaderConfig {
+    type Target = HdfsServiceConfig;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl HdfsServiceConfig {
+    fn new(
+        realm: &str,
+        client_principal: &str,
+        namenode: ServiceBindingInput<'_>,
+        datanodes: &[DataNodeMappingInput<'_>],
+    ) -> Result<Self, ValidationError> {
+        if !crate::principal::valid_realm(realm) {
+            return Err(ValidationError::InvalidRealm);
+        }
+        if datanodes.len() > 64 {
             return Err(ValidationError::DataNodeMappingCount);
         }
         let client = Principal::new(client_principal)?;
@@ -137,10 +213,6 @@ impl HdfsConnectionConfigV1 {
         Ok(Self {
             realm: realm.to_owned(),
             client,
-            kdcs: kdcs
-                .iter()
-                .map(|input| Endpoint::new(input.host, input.port))
-                .collect::<Result<_, _>>()?,
             namenode: ServiceBinding::new(namenode, realm)?,
             datanodes: mappings,
         })
@@ -152,10 +224,6 @@ impl HdfsConnectionConfigV1 {
 
     pub fn client_principal(&self) -> &Principal {
         &self.client
-    }
-
-    pub fn kdc_endpoints(&self) -> &[Endpoint] {
-        &self.kdcs
     }
 
     pub fn namenode(&self) -> &ServiceBinding {
@@ -175,5 +243,52 @@ impl HdfsConnectionConfigV1 {
 
     pub fn protection(&self) -> HdfsProtectionPresetV1 {
         HdfsProtectionPresetV1::Aes256Sha2GssapiPrivacy
+    }
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::*;
+    #[test]
+    fn hd12_reader_has_no_kdc_configuration_and_host_invariant_survives() {
+        let nn = ServiceBindingInput {
+            endpoint: EndpointInput {
+                host: "127.0.0.1",
+                port: 8020,
+            },
+            principal: "nn/fixture.test@PRISENA.TEST",
+        };
+        let reader = HdfsReaderConfig::new("PRISENA.TEST", "reader@PRISENA.TEST", nn, &[]).unwrap();
+        assert!(reader.datanode_mappings().is_empty());
+        assert!(matches!(
+            HdfsConnectionConfigV1::new("PRISENA.TEST", "reader@PRISENA.TEST", &[], nn, &[]),
+            Err(ValidationError::KdcEndpointCount)
+        ));
+        let named = ServiceBindingInput {
+            endpoint: EndpointInput {
+                host: "fixture.test",
+                port: 8020,
+            },
+            ..nn
+        };
+        assert!(matches!(
+            HdfsReaderConfig::new("PRISENA.TEST", "reader@PRISENA.TEST", named, &[]),
+            Err(ValidationError::InvalidEndpoint)
+        ));
+        let mapping = DataNodeMappingInput {
+            advertised: EndpointInput {
+                host: "fixture.test",
+                port: 9866,
+            },
+            connect: EndpointInput {
+                host: "fixture.test",
+                port: 9868,
+            },
+            principal: "dn/fixture.test@PRISENA.TEST",
+        };
+        assert!(matches!(
+            HdfsReaderConfig::new("PRISENA.TEST", "reader@PRISENA.TEST", nn, &[mapping]),
+            Err(ValidationError::InvalidEndpoint)
+        ));
     }
 }

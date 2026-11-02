@@ -189,3 +189,14 @@ resolver, Generation/Root lifecycle, normal async transport evidence, native
 credential flow, Reader/source/Parquet Preview/SQL and distribution qualification
 remain required. Stopped authentication/fault/replay/tamper/stress/sanitizer gates
 remain stopped.
+
+HD-12 narrows `NameNodeBinding.config` to the sealed `HdfsServiceConfig` view
+shared by the unchanged valid Host configuration and the distinct KDC-free
+Reader configuration. It adds no RPC or endpoint authority. The pure
+`located_file_info_reservation_quote<P>` sums the actual selected reservation
+sites for one located-file attempt (including its eight-MiB logical maximum and
+inline result owner); the Reader separately reserves complete observation
+storage, caller payment/control layouts and runtime ownership. This conservative
+upper is reserved before payload and never increases original ledger ceilings.
+The additive source adaptation is recorded in `SOURCE.prisena.json` and
+`hd12-reader-service-config.patch`; earlier patches retain their original bases.

@@ -19,6 +19,45 @@ const CONTROL_BYTES: usize = 1024 * 1024;
 const MAX_SASL: usize = 128 * 1024;
 const CONTEXT_BYTES: usize = 2 * 1024 * 1024;
 const CONNECTION_BYTES: usize = CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES;
+
+/// Conservative simultaneous reservation bound for one located-file call.
+/// This sums the selected claims at each of its twelve reservation sites, even
+/// where their lifetimes do not overlap: connection, context, five crypto
+/// workspaces, one decoded record, two RPC workspaces, one bounded logical
+/// response, and its inline returned owner. Repeated record/handshake iterations
+/// replace their previous owner before the same site runs again; there is no
+/// recursive dispatch or prefetch. Caller futures/configuration/observation
+/// storage and runtime residual remain separate, original obligations. HD-12's
+/// contract BUILD_ID includes this selected source closure (ADR-0249); this
+/// remains a requested-reservation quote, not binary/native attestation.
+pub fn located_file_info_reservation_quote<P>() -> Option<crate::LocatedFileReservationQuote> {
+    located_file_info_reservation_quote_for_owner(std::alloc::Layout::new::<LocatedFileInfo<P>>())
+}
+
+/// Host-side recomputation from the same source-bound Reader's measured
+/// returned-owner Layout. This is descriptive arithmetic only: the caller must
+/// authenticate the selected role/profile and retain its ORIGINAL predebit.
+/// No amount here grants a new balance or substitutes for actual owned storage.
+pub fn located_file_info_reservation_quote_for_owner(
+    owner: std::alloc::Layout,
+) -> Option<crate::LocatedFileReservationQuote> {
+    if owner.size() == 0 {
+        return None;
+    }
+    let kerberos_bytes = CONNECTION_RUST_OWNER_BYTES
+        .checked_add(CONTEXT_BYTES)?
+        .checked_add(CONTROL_BYTES.checked_mul(5)?)?
+        .checked_add(64 * 1024)?;
+    Some(crate::LocatedFileReservationQuote {
+        requested_bytes: CONNECTION_PLATFORM_BYTES
+            .checked_add(kerberos_bytes)?
+            .checked_add(CONTROL_BYTES.checked_mul(2)?)?
+            .checked_add(8 * 1024 * 1024)?
+            .checked_add(owner.size())?,
+        kerberos_bytes,
+        payment_count: 12,
+    })
+}
 struct PaidFrame<P> {
     bytes: Vec<u8>,
     start: usize,

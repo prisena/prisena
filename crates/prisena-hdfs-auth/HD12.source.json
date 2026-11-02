@@ -1,0 +1,67 @@
+{
+  "schema": "prisena-hdfs-hd12-source-v1",
+  "decision": "ADR-0249",
+  "scope": "Role-specific service configuration and Reader producer composition; no application activation or inherited historical test results",
+  "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5",
+  "sourceBeforeHd12": {
+    "src/acquisition_io.rs": {
+      "bytes": 5384,
+      "sha256": "7ba6498a4767c614041895400dc4e8324963420987218fdf049954f251d0530a"
+    },
+    "src/defensive_tests/peer.rs": {
+      "bytes": 14183,
+      "sha256": "265c14e13315e92e1782a18fe8170826b4ebb6c47ceff104477e716b473d57b3"
+    },
+    "src/defensive_tests.rs": {
+      "bytes": 38580,
+      "sha256": "3e5af745e6147263d65a1b359b9f4b266eedba3423cfda2233554904d5727778"
+    },
+    "src/keytab.rs": {
+      "bytes": 11873,
+      "sha256": "a834d26296dbd7bec415e28d83ebec9617fe301934ac8b08581376860c1f1483"
+    },
+    "src/lib.rs": {
+      "bytes": 19472,
+      "sha256": "c17c4808a50893f2f18ac7e4cfbdcc3ceeb6bff6be35278b3ff5a923d20105e9"
+    },
+    "src/reader_supply.rs": {
+      "bytes": 14237,
+      "sha256": "96a48585d9e049cfb76b4a52787d2f165df399efbb70242bbe58e15eb7c04f2c"
+    }
+  },
+  "installedSource": {
+    "src/acquisition_io.rs": {
+      "bytes": 5384,
+      "sha256": "7ba6498a4767c614041895400dc4e8324963420987218fdf049954f251d0530a"
+    },
+    "src/defensive_tests/peer.rs": {
+      "bytes": 14183,
+      "sha256": "265c14e13315e92e1782a18fe8170826b4ebb6c47ceff104477e716b473d57b3"
+    },
+    "src/defensive_tests.rs": {
+      "bytes": 38580,
+      "sha256": "3e5af745e6147263d65a1b359b9f4b266eedba3423cfda2233554904d5727778"
+    },
+    "src/keytab.rs": {
+      "bytes": 11873,
+      "sha256": "a834d26296dbd7bec415e28d83ebec9617fe301934ac8b08581376860c1f1483"
+    },
+    "src/lib.rs": {
+      "bytes": 19472,
+      "sha256": "c17c4808a50893f2f18ac7e4cfbdcc3ceeb6bff6be35278b3ff5a923d20105e9"
+    },
+    "src/reader_supply.rs": {
+      "bytes": 14318,
+      "sha256": "acefca79d51e633b0f195e6424505a259d0e197728208f07bdc73a35ad8c0c4d"
+    }
+  },
+  "manifest": {
+    "bytes": 481,
+    "sha256": "fe63f7183fc1dc19b3fd24a0a02b86ebca04293bcc2b5afd69715e0db33babab"
+  },
+  "patch": {
+    "path": "hd12-reader-service-config.patch",
+    "sha256": "cc3be85f156e4bd619afd410d857a0dbe6e067769bcc492088d019dee6b98147",
+    "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5"
+  }
+}

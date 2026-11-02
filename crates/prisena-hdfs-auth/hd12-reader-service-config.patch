@@ -1,0 +1,15 @@
+--- a/crates/prisena-hdfs-auth/src/reader_supply.rs
++++ b/crates/prisena-hdfs-auth/src/reader_supply.rs
+@@ -1,8 +1,9 @@
+ //! Service-only Reader import algorithm, with no IO or ambient authentication.
+ //!
+-//! The required original Host-controlled partition adapter is intentionally not
+-//! implemented here. A local account or anonymous successful payer is not that
+-//! adapter. Nothing in this module activates a Reader or claims cross-role debit.
++//! The required original Host-controlled partition is supplied by the private
++//! Reader runtime after its post-confinement inherited-FD grant. A local account
++//! or anonymous successful payer is not that adapter. HD-13 still owns the actual
++//! Host predebit/sender/reap caller; this leaf grants no application authority.
+ 
+ #![forbid(unsafe_code)]
+ 

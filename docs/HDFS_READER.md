@@ -22,20 +22,60 @@ fixture test for the coordinator. It has no Host dependency or application
 caller and does not implement Reader production, NN fences, C2 funding or
 native acceptance. Its exact scope and fixture commands are in the leaf guide.
 
-The current branch adds the same-binary `--hdfs-reader` startup before plugin or
-Query assembly, the allocation-free `hdfs_reader` bootstrap/Hello/Stop codec,
-Host `hdfs_reader_startup` process ownership, and runtime confinement entry. The
-startup-only implementation serves Stop/Stopped after Hello; it never reads its
-private credential or range lanes. No native application caller invokes it.
+HD-12 extends the same-binary `--hdfs-reader` startup after confinement and
+Hello with a private Start command. The Reader first sends a fixed 568-byte
+LayoutProfile on the Host control lane, measured from its actual selected Rust
+types. The Host recomputes the final reserve using the same NN/observation
+source and checks it inside the original predebit; it cannot add funding from
+the reported numbers. The Grant echoes the exact profile digest, which the
+Reader independently recomputes before reading any source/credential body. The separate Host lane supplies a fixed
+724-byte grant, the complete non-secret source witness and the existing service
+capsule. Their combined frame bound is 16 MiB. The grant repeats the original
+correlation, one-use nonce, absolute validity and explicit Host predebit, with
+disjoint matching NN-RPC/DN-segment and legacy NN payload/final shares.
+Legacy NN connections, calls, stream and logical assignments come from the
+original Host burned-assignment remainder; KDC stays Host-only, and DN never
+borrows the legacy KDC/NN connection domain. Unused subassignments remain burned.
+Bootstrap ceilings alone cannot construct
+the opaque runtime partition. Start/Profile/Grant fixed-frame ownership comes from the original Host startup
+control payment, before the imported partition exists. The actual original Host
+debit, sender, complete startup quote and receipt/reap caller remain HD-13; no application entry invokes this
+producer yet. [ADR-0249](decisions/0249-bind-reader-service-only-source-and-predebited-private-supply.md)
+owns the private protocol and distinct service-only configuration boundary.
 
-The staged service-only capsule now supplies an allocation-free binary
-preflight, actual original-account Host encoder and checked pure Rust Reader
-import code. All expected members and ticket DER are checked before importing
-any member. The frame owner binds original correlation/nonce/deadline and the
-slot is one-use. Its mandatory ReaderFunding native partition still has no
-implementation, and startup does not consume its private lane. This is neither
-a full file/source envelope nor a Host final receipt. The new provider surface
-and codegen/caller require fresh qualification; old proofs are not inherited.
+The Reader partition supplies the actual `ReaderFunding` used by `SupplySlot`.
+The independent source frame preserves each service's allowed name type as
+well as its canonical identity; capsule text cannot replace that expectation.
+Every post-Start receive checks Host cancellation/EOF, including partial secret
+frames. Every service and ticket is preflighted before any import, and every attempted
+supply burns its nonce. The Reader configuration has no KDC field and only
+frozen numeric NN/DN connect tuples. The Host configuration still requires its
+original nonempty KDC set. This does not authorize a fresh Reader-local global
+budget or any Host refund before actual reap.
+
+The producer compares `getLocatedFileInfo(true)` to the complete original
+witness before any DN body. It captures access only once, splits each requested
+range into block segments and uses the actual DN checksum/protected transport.
+Segments run sequentially, within the existing two-active maximum, each with at
+most three attempts and one 15-second retry window. Only connection/IO/EOF
+failures can retry, after actual old transport retirement. Private mapped
+quarantine is delivered only after the post-range full witness check. Finish
+closes payload before the independent final NN fence; all actual transport,
+observation and imported-credential owners retire before terminal reporting. A separate fixed 704-byte report goes only to the
+Host control lane, including failures before any range request. Its 25 named
+counters keep the legacy and matching domains distinct; it has no unified
+physical-attempt number and no refund or publication authority. Range ReaderDone
+still means AwaitHostCompletion. Payload delivery preserves 1,640 bytes for
+Finish input, range terminal output and the Host report; failed/canceled
+producers exit unsuccessfully. The Reader
+main thread owns and drives the complete current-thread runtime; bounded
+synchronous observation passes run there, with no detached producer or unjoined
+blocking task. There is no parallel prefetch or performance qualification.
+
+Source/storage tests and native acceptance remain separate. HD-12's checks are
+recorded in its source verification record when executed; the actual Host
+cross-process ledger, fixed-FD/native confinement workflow and receipt are still
+pending HD-13. ReaderDone itself never permits Session/result publication.
 
 The source-neutral `reader_range` codec, runtime `source_range` client and SDK
 `range_channel` bridge add exact, single-in-flight range transport. The fixed
@@ -68,9 +108,10 @@ HDFS retained-source/readiness/witness and cross-role payment gate does not yet
 exist. This transport implementation activates no source or renderer action.
 
 These are concrete internal implementations with mandatory caller ownership
-adapters. They do not implement private credential import, genuine native
-source preparation/admission, Host-controlled cross-role funding, Reader HDFS
-producer, last-Bytes/Arrow payment or registered async Parquet source. Pending
+adapters. HD-12 supplies the Reader producer and private import consumption;
+genuine native source preparation/admission, the original Host cross-role
+funding/sender, last-Bytes/Arrow payment and registered async Parquet source
+remain separate. Pending
 physical rights require real original payment before delivery; the typed wire
 and transport checks do not create it. Startup still needs
 its complete source-bound resource quote, original singleton adapter and actual
@@ -175,14 +216,14 @@ Required real native evidence includes the same selected executable role and act
 
 Run the coherent GSS/source matrix against the exact controlled server, force source mutations and final-fence failures, and compare authentic Parquet/Preview/SQL oracles. Then qualify real native vault/Connection/check/discovery/Open/live reads/Query, retained Session behavior, and the exact app bundle's native loading. Historical helper/component success is not this role; browser mock is not native. Shared ordinary-client compatibility, operator deployment/rollback and signing/distribution remain separate. No root dependency selection, app activation, new consistency claim, production cluster mutation or deployment authority follows from this document.
 
-### Partition criteria and residual risk — decided 2026-10-31, not implemented
+### Partition criteria and residual risk — Reader enforcement implemented, Host orchestration pending
 
-ADR-0245 D-H2 replaces the open-ended qualification wording of gates that have no constructor with finite criteria. On the Reader path these gates are the Host-controlled `ReaderFunding` partition behind the private capsule import, the Format Worker's `ImportedHostFormatPartition` and its Reader-supply admission. Today `ReaderFunding` has no implementation, `ImportedHostFormatPartition` has no constructor and the Job runtime refuses every Reader supply. Such a gate may open only when all three hold:
+ADR-0245 D-H2 replaces the open-ended qualification wording of gates that have no constructor with finite criteria. On the Reader path these gates are the Host-controlled `ReaderFunding` partition behind the private capsule import, the Format Worker's `ImportedHostFormatPartition` and its Reader-supply admission. HD-12 supplies runtime-private `ReaderFunding` enforcement for an explicit post-Hello Host grant; the real Host exporter/caller is still pending. `ImportedHostFormatPartition` has no constructor and the Job runtime still refuses every Reader supply. Such a gate may open only when all three hold:
 
 1. Its inputs come only from build-time pins (Tokio `=1.53.1` in the lock, rustc 1.98.1 in `rust-toolchain.toml`, bound by a build script or a constant) and from Layouts measured at run time.
 2. Unit tests prove that the `HdfsAggregate` ledger, task counts and payments return to baseline after success, failure, cancellation at every await point, injected panics and full queues or capacity.
 3. The residual risk is written down, as below.
 
-A cross-process partition is built only from a Host-authenticated private control message that binds the original Job, Binding, Generation, both process epochs and the readiness nonce and carries the Host's pre-debited amount. It is released on the actual Reader reap and the Format Worker's alias-release receipts, and tests prove that the ledger returns to baseline after the Job. HD-12 builds the Reader side, the capsule import with a real `ReaderFunding` partition; HD-13 builds the Host orchestration and the Worker-side partition that replaces the refusal. Neither is merged. The ceilings stay: 16 MiB Kerberos and 128 MiB per Job, 256 MiB aggregate, 4 NN channels, 8 DN attempts and 64 tasks, as the in-process Host account already encodes them.
+A cross-process partition is built only from a Host-authenticated private control message that binds the original Job, Binding, Generation, both process epochs and the readiness nonce and carries the Host's pre-debited amount. It is released on the actual Reader reap and the Format Worker's alias-release receipts, and tests prove that the ledger returns to baseline after the Job. HD-12 implements the Reader-side capsule import and partition enforcement; HD-13 must build the actual Host debit/export/orchestration and Worker-side partition that replaces the refusal. Reader enforcement cannot substitute for those unconnected callers or prove the original Host aggregate returned to baseline. The ceilings stay: 16 MiB Kerberos and 128 MiB per Job, 256 MiB aggregate, 4 NN channels, 8 DN attempts and 64 tasks, as the in-process Host account already encodes them.
 
 Residual risk on the Reader path: Tokio internals (scheduler queues, timers, I/O driver registration) and allocator overhead in the Reader and the Format Worker are not paid item by item; the 256 MiB aggregate is an accounting bound, not the RSS of any process; process task debits last until the process ends. The Host side of the same criteria, `DriverTaskQualification`, belongs to HD-1 and [HDFS accounting](HDFS_ACCOUNTING.md).

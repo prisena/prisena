@@ -9,8 +9,8 @@
       "sha256": "8427f575193ccc79e6c1d19a32e1a1c6541abb6dc06579f56a82746e0430b782"
     },
     "src/observation.rs": {
-      "bytes": 20601,
-      "sha256": "f07eedc1039b72cb04588e3dd34a6d3bc539cb6e3cab40329b88ff2d96298760"
+      "bytes": 20561,
+      "sha256": "98cd081983a0c004a94bbe71c35a70008adf18154443b3a0086e6840f07aa5fc"
     },
     "src/request.rs": {
       "bytes": 3786,
@@ -86,6 +86,126 @@
       "path": "hd10-host-observation.patch",
       "sha256": "d06becb5071a2918f21a834c9d25367fa179c622a9ddb589573f2f511ba254b3",
       "baseCommit": "69eceba8bf4ef81928382576e335a8499d25eafe"
+    }
+  },
+  "installedProductionFilesBeforeHd12": {
+    "src/lib.rs": {
+      "bytes": 3220,
+      "sha256": "8427f575193ccc79e6c1d19a32e1a1c6541abb6dc06579f56a82746e0430b782"
+    },
+    "src/observation.rs": {
+      "bytes": 20601,
+      "sha256": "f07eedc1039b72cb04588e3dd34a6d3bc539cb6e3cab40329b88ff2d96298760"
+    },
+    "src/request.rs": {
+      "bytes": 3786,
+      "sha256": "3eb88bab97bb01d7e9ea6a5a51038cd5f6976b3a305cc893b87b13fa17b89d62"
+    },
+    "src/storage.rs": {
+      "bytes": 5945,
+      "sha256": "1fb8c48fc40eedf75e854541e95c6eb02d26cea3b8a8de66cb62a5a37a0f3d23"
+    },
+    "src/wire/mod.rs": {
+      "bytes": 26020,
+      "sha256": "7158501e8e9b32d782945211de783b5e6ea7483848adb8db63b592e36ffd5c22"
+    },
+    "src/wire/shape.rs": {
+      "bytes": 28699,
+      "sha256": "0e83a5346578b535c0ee22699f0bf94abfe9b8f1c35d283d7d2ced24eb3a9d88"
+    },
+    "src/host.rs": {
+      "bytes": 8050,
+      "sha256": "826ef3c210a7c3cbcb4ea8265ba59a3e5a4a4bfd7f32a3f0788b65ad57cf9d65"
+    }
+  },
+  "hd12": {
+    "decision": "ADR-0249",
+    "scope": "Role-specific service configuration and Reader producer composition; no application activation or inherited historical test results",
+    "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5",
+    "sourceBeforeHd12": {
+      "src/host.rs": {
+        "bytes": 8050,
+        "sha256": "826ef3c210a7c3cbcb4ea8265ba59a3e5a4a4bfd7f32a3f0788b65ad57cf9d65"
+      },
+      "src/host_tests.rs": {
+        "bytes": 5873,
+        "sha256": "9931fb8e17f00c325a40de4b3b0f692886ab7e36ebf194a3ca8cc3b4bf730761"
+      },
+      "src/lib.rs": {
+        "bytes": 3220,
+        "sha256": "8427f575193ccc79e6c1d19a32e1a1c6541abb6dc06579f56a82746e0430b782"
+      },
+      "src/observation.rs": {
+        "bytes": 20601,
+        "sha256": "f07eedc1039b72cb04588e3dd34a6d3bc539cb6e3cab40329b88ff2d96298760"
+      },
+      "src/request.rs": {
+        "bytes": 3786,
+        "sha256": "3eb88bab97bb01d7e9ea6a5a51038cd5f6976b3a305cc893b87b13fa17b89d62"
+      },
+      "src/storage.rs": {
+        "bytes": 5945,
+        "sha256": "1fb8c48fc40eedf75e854541e95c6eb02d26cea3b8a8de66cb62a5a37a0f3d23"
+      },
+      "src/test_support.rs": {
+        "bytes": 4350,
+        "sha256": "d5accaa84cb360834a2895fd3c396302d3969a2ea3dd9afbffc630f1f012220d"
+      },
+      "src/wire/mod.rs": {
+        "bytes": 26020,
+        "sha256": "7158501e8e9b32d782945211de783b5e6ea7483848adb8db63b592e36ffd5c22"
+      },
+      "src/wire/shape.rs": {
+        "bytes": 28699,
+        "sha256": "0e83a5346578b535c0ee22699f0bf94abfe9b8f1c35d283d7d2ced24eb3a9d88"
+      }
+    },
+    "installedSource": {
+      "src/host.rs": {
+        "bytes": 8050,
+        "sha256": "826ef3c210a7c3cbcb4ea8265ba59a3e5a4a4bfd7f32a3f0788b65ad57cf9d65"
+      },
+      "src/host_tests.rs": {
+        "bytes": 5873,
+        "sha256": "9931fb8e17f00c325a40de4b3b0f692886ab7e36ebf194a3ca8cc3b4bf730761"
+      },
+      "src/lib.rs": {
+        "bytes": 3220,
+        "sha256": "8427f575193ccc79e6c1d19a32e1a1c6541abb6dc06579f56a82746e0430b782"
+      },
+      "src/observation.rs": {
+        "bytes": 20561,
+        "sha256": "98cd081983a0c004a94bbe71c35a70008adf18154443b3a0086e6840f07aa5fc"
+      },
+      "src/request.rs": {
+        "bytes": 3786,
+        "sha256": "3eb88bab97bb01d7e9ea6a5a51038cd5f6976b3a305cc893b87b13fa17b89d62"
+      },
+      "src/storage.rs": {
+        "bytes": 5945,
+        "sha256": "1fb8c48fc40eedf75e854541e95c6eb02d26cea3b8a8de66cb62a5a37a0f3d23"
+      },
+      "src/test_support.rs": {
+        "bytes": 4350,
+        "sha256": "d5accaa84cb360834a2895fd3c396302d3969a2ea3dd9afbffc630f1f012220d"
+      },
+      "src/wire/mod.rs": {
+        "bytes": 26020,
+        "sha256": "7158501e8e9b32d782945211de783b5e6ea7483848adb8db63b592e36ffd5c22"
+      },
+      "src/wire/shape.rs": {
+        "bytes": 28699,
+        "sha256": "0e83a5346578b535c0ee22699f0bf94abfe9b8f1c35d283d7d2ced24eb3a9d88"
+      }
+    },
+    "manifest": {
+      "bytes": 406,
+      "sha256": "427f7deb604dbec27636b22ee5e2ac9c25c9ccac9e65ef988ce6127d63fcec51"
+    },
+    "patch": {
+      "path": "hd12-reader-service-config.patch",
+      "sha256": "07dee0253ac8874b9bc04a14a9e44be673163b9ccbb5a162dc73cf8f216c86e4",
+      "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5"
     }
   }
 }

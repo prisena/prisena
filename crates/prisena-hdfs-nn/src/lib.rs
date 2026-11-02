@@ -18,7 +18,7 @@ pub use listing::{
     Directory, EntryKind, ListingBatch, ListingEntry, ListingPage, ListingPages, PageCursor,
     ServerCursor, UnsupportedEntry,
 };
-use prisena_hdfs_contract::{HdfsConnectionConfigV1, HdfsMountedRootV1};
+use prisena_hdfs_contract::{HdfsMountedRootV1, HdfsServiceConfig};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Instant;
@@ -142,7 +142,7 @@ pub struct DiscoveryScope<'a> {
 /// Explicit already resolved numeric NN association. Construction does no DNS.
 #[derive(Clone, Copy)]
 pub struct NameNodeBinding<'a> {
-    pub config: &'a HdfsConnectionConfigV1,
+    pub config: &'a HdfsServiceConfig,
     pub numeric: SocketAddr,
 }
 /// A disjoint, preassigned share of the original operation's remaining network
@@ -204,6 +204,17 @@ pub trait Control: Sync {
 /// mixed connection quote. These are requested ownership, not kernel/RSS bounds.
 pub const CONNECTION_PLATFORM_BYTES: usize = 2 * 1024 * 1024;
 pub const CONNECTION_RUST_OWNER_BYTES: usize = 16 * 1024;
+
+/// Source-bound reservation quote, not an allocation/RSS or account receipt.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LocatedFileReservationQuote {
+    pub requested_bytes: usize,
+    pub kerberos_bytes: usize,
+    pub payment_count: usize,
+}
+pub use transport::{
+    located_file_info_reservation_quote, located_file_info_reservation_quote_for_owner,
+};
 
 /// Independent resource/account claims; generic permit internals stay caller-paid.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

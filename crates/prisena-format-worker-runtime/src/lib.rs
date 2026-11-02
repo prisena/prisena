@@ -8,6 +8,7 @@ mod evidence;
 mod generation;
 mod grpc;
 mod hdfs_reader_startup;
+mod hdfs_reader_serve;
 mod job;
 mod local_execution;
 mod local_tree;

@@ -11,8 +11,8 @@
   "productionFiles": [
     {
       "path": "src/lib.rs",
-      "bytes": 12200,
-      "sha256": "fe4be2eaf688bf277a043bbd6702bea3664358b70a95def7913578c2bab5950d",
+      "bytes": 12562,
+      "sha256": "ef6c630e8b0aeb51e3d50284afe6da8f98fa04a43d848dc445dfcc1e984b0838",
       "frozenV2Sha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463",
       "unchangedFromFrozenV2": false
     },
@@ -39,8 +39,8 @@
     },
     {
       "path": "src/transport.rs",
-      "bytes": 43125,
-      "sha256": "def30149c559d107a42c1b5a73f318cdecfcb3541168781a2d90790e87d21034",
+      "bytes": 45115,
+      "sha256": "414491d7b39ec7deea40c0f286356098d33ff7ad527730c2ec6ca7b5e905bf7f",
       "frozenV2Sha256": "6032d6e616a5cbd30f17cda2907df5a349643c18e38daa2382cdca97f7fe98b6",
       "unchangedFromFrozenV2": false
     }
@@ -455,6 +455,117 @@
       "path": "hd10-located-observation.patch",
       "sha256": "ecc6aeab4ee49e135d08166fcddb8e09fa8595b87d3c0340a042bbde0fc0bfb4",
       "baseCommit": "69eceba8bf4ef81928382576e335a8499d25eafe"
+    }
+  },
+  "productionFilesBeforeHd12": [
+    {
+      "path": "src/lib.rs",
+      "bytes": 12200,
+      "sha256": "fe4be2eaf688bf277a043bbd6702bea3664358b70a95def7913578c2bab5950d",
+      "frozenV2Sha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463",
+      "unchangedFromFrozenV2": false
+    },
+    {
+      "path": "src/listing.rs",
+      "bytes": 45181,
+      "sha256": "07242cfba7b135487d03ace50ed042271688d3a5a89ae80b60dbdcd659738227",
+      "frozenV2Sha256": "55c99f7bb609094aa6aaae4b87005601af6a17d94dfc391db8939d283c0e302f",
+      "unchangedFromFrozenV2": false
+    },
+    {
+      "path": "src/mechanism.rs",
+      "bytes": 20189,
+      "sha256": "1adbe44697541f1314d85e5a25075803778d1623251bc7d06f83d9807396436a",
+      "frozenV2Sha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993",
+      "unchangedFromFrozenV2": false
+    },
+    {
+      "path": "src/proto.rs",
+      "bytes": 9427,
+      "sha256": "b9de8dc809841e6812a06b15eee516977ef65dfba7b46fea63c31f0b2dd3ac71",
+      "frozenV2Sha256": "774041ce7560626d952ada29a9f0121dca7ca9ef0d50902b365caa4f4b6cb33a",
+      "unchangedFromFrozenV2": false
+    },
+    {
+      "path": "src/transport.rs",
+      "bytes": 43125,
+      "sha256": "def30149c559d107a42c1b5a73f318cdecfcb3541168781a2d90790e87d21034",
+      "frozenV2Sha256": "6032d6e616a5cbd30f17cda2907df5a349643c18e38daa2382cdca97f7fe98b6",
+      "unchangedFromFrozenV2": false
+    }
+  ],
+  "hd12": {
+    "decision": "ADR-0249",
+    "scope": "Role-specific service configuration and Reader producer composition; no application activation or inherited historical test results",
+    "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5",
+    "sourceBeforeHd12": {
+      "src/lib.rs": {
+        "bytes": 12200,
+        "sha256": "fe4be2eaf688bf277a043bbd6702bea3664358b70a95def7913578c2bab5950d"
+      },
+      "src/listing.rs": {
+        "bytes": 45181,
+        "sha256": "07242cfba7b135487d03ace50ed042271688d3a5a89ae80b60dbdcd659738227"
+      },
+      "src/mechanism.rs": {
+        "bytes": 20189,
+        "sha256": "1adbe44697541f1314d85e5a25075803778d1623251bc7d06f83d9807396436a"
+      },
+      "src/mechanism_tests.rs": {
+        "bytes": 34533,
+        "sha256": "e4e2dd495189587dc65e95b0a62236c77d07e0f776708c3b24972088a024eaa6"
+      },
+      "src/proto.rs": {
+        "bytes": 9427,
+        "sha256": "b9de8dc809841e6812a06b15eee516977ef65dfba7b46fea63c31f0b2dd3ac71"
+      },
+      "src/transport.rs": {
+        "bytes": 43125,
+        "sha256": "def30149c559d107a42c1b5a73f318cdecfcb3541168781a2d90790e87d21034"
+      },
+      "src/transport_tests.rs": {
+        "bytes": 11572,
+        "sha256": "fb4259878c091213d20090b32c92ed8b7c90124a4932f82a9c34ee26efe70e07"
+      }
+    },
+    "installedSource": {
+      "src/lib.rs": {
+        "bytes": 12562,
+        "sha256": "ef6c630e8b0aeb51e3d50284afe6da8f98fa04a43d848dc445dfcc1e984b0838"
+      },
+      "src/listing.rs": {
+        "bytes": 45181,
+        "sha256": "07242cfba7b135487d03ace50ed042271688d3a5a89ae80b60dbdcd659738227"
+      },
+      "src/mechanism.rs": {
+        "bytes": 20189,
+        "sha256": "1adbe44697541f1314d85e5a25075803778d1623251bc7d06f83d9807396436a"
+      },
+      "src/mechanism_tests.rs": {
+        "bytes": 34533,
+        "sha256": "e4e2dd495189587dc65e95b0a62236c77d07e0f776708c3b24972088a024eaa6"
+      },
+      "src/proto.rs": {
+        "bytes": 9427,
+        "sha256": "b9de8dc809841e6812a06b15eee516977ef65dfba7b46fea63c31f0b2dd3ac71"
+      },
+      "src/transport.rs": {
+        "bytes": 45115,
+        "sha256": "414491d7b39ec7deea40c0f286356098d33ff7ad527730c2ec6ca7b5e905bf7f"
+      },
+      "src/transport_tests.rs": {
+        "bytes": 11572,
+        "sha256": "fb4259878c091213d20090b32c92ed8b7c90124a4932f82a9c34ee26efe70e07"
+      }
+    },
+    "manifest": {
+      "bytes": 580,
+      "sha256": "e1afffab537b6b1cc33b6403631098f64f64a6e58142b29f95e333bf896c5446"
+    },
+    "patch": {
+      "path": "hd12-reader-service-config.patch",
+      "sha256": "7d8b173fbdf521b1d9c76dd04cd44483774b2bc654a61afb627c935b60161996",
+      "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5"
     }
   }
 }
