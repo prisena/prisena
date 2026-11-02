@@ -747,6 +747,7 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
         .await;
         match result {
             Ok((started_at, lease, paid, checkpoint_bound, health)) => Ok(Prepared {
+                reject_grant: crate::workspace_browser::contract::release_idle_prepared,
                 generation: Some(lease.generation),
                 started_at,
                 grant: S3Grant {
@@ -824,12 +825,7 @@ impl<L: LeaseSource, T: HttpTransport> NamespaceDriver for S3Driver<L, T> {
         if let Err(error) = result {
             return Err(prepared.reject(error));
         }
-        let PreparedOperation {
-            slice,
-            grant,
-            reservations,
-            preparation_cost,
-        } = prepared;
+        let (slice, grant, reservations, preparation_cost) = prepared.into_parts();
         let mut prefix = self.source.prefix().to_vec();
         prefix.extend_from_slice(&slice.directory.locator);
         let (continuation, start_after, last_key, interval, omissions) = match work {

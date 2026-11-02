@@ -446,12 +446,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         authority: Arc<dyn OperationAuthority>,
         shared: Arc<DriverShared<S, T>>,
     ) -> Self {
-        let PreparedOperation {
-            slice,
-            grant,
-            reservations,
-            preparation_cost,
-        } = prepared;
+        let (slice, grant, reservations, preparation_cost) = prepared.into_parts();
         Self {
             slice,
             grant: Some(grant),
