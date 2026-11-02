@@ -18,6 +18,10 @@ metadata under the existing D-H2 residual, without weakening Reader Storage or
 adding mapped-storage/DataNode dependencies. Current scope is in
 [HDFS remote reading](docs/HDFS_REMOTE_READING.md).
 
+HD-12's private source/predebit and separate service-only Reader configuration
+are governed by [ADR-0249](docs/decisions/0249-bind-reader-service-only-source-and-predebited-private-supply.md).
+The Host orchestration, final receipt and application activation remain HD-13–HD-16.
+
 ## Current contract entry points
 
 | Area | Current contract | Governing decisions |

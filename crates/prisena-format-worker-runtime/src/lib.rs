@@ -7,6 +7,7 @@ mod descriptor_lane;
 mod evidence;
 mod generation;
 mod grpc;
+mod hdfs_reader_serve;
 mod hdfs_reader_startup;
 mod job;
 mod local_execution;

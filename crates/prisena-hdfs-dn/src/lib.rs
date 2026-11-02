@@ -11,7 +11,7 @@ mod transport;
 
 use core::fmt;
 use krb5::checked::CheckedTime;
-use prisena_hdfs_contract::HdfsConnectionConfigV1;
+use prisena_hdfs_contract::HdfsServiceConfig;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Instant;
@@ -100,7 +100,7 @@ pub type Result<T> = core::result::Result<T, Failure>;
 /// Original Job/Binding/Generation checks belong to Control, not these values.
 #[derive(Clone, Copy)]
 pub struct DataNodeBinding<'a> {
-    pub config: &'a HdfsConnectionConfigV1,
+    pub config: &'a HdfsServiceConfig,
     pub mapping_ordinal: usize,
     pub numeric: SocketAddr,
 }

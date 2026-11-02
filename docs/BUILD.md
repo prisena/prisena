@@ -119,7 +119,7 @@ its controlled provider for the auth leaf described above, with the later
 service/MSRV derivative recorded above. The new
 wrapper/dependency cohort and native caller integration require their own evidence.
 
-[ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select an explicit Reader role with internal startup/range foundations in the same selected `prisena-default-worker` executable: one process per reading Job, without plugin/Query assembly, receiving exact service credentials only after role-specific confinement/Hello. Normal Format Workers keep one process per plugin, the four lanes and one contract build identity; they receive no HDFS tickets/keys/block tokens. No second sidecar package, per-plugin artifact/receipt or caller library path is introduced. Qualify the exact Rust provider/source/feature and platform runtime closure; historical system Kerberos/MIT prototype linkage is outside the selected app client. The finite prototype does not qualify this new role or its actual app bundle. The current `--hdfs-reader` branch only exchanges startup Hello/Stop/Stopped; its real source/credential/range caller and native resource/confinement acceptance remain pending. Contract-module changes require rebuilding Host and Worker together. Preserve empty environments and no Reader keytab/TGT/KDC/default resolver grants; the ordinary S3 network profile remains unchanged. [Reader](https://github.com/prisena/prisena/issues/813), [Host acquisition](https://github.com/prisena/prisena/issues/814) and coherent source/native qualification remain open; the pure contract leaf and excluded Docker proof do not qualify HD-3's application Check or activate browsing/reading.
+[ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select an explicit Reader role with internal startup/range foundations in the same selected `prisena-default-worker` executable: one process per reading Job, without plugin/Query assembly, receiving exact service credentials only after role-specific confinement/Hello. Normal Format Workers keep one process per plugin, the four lanes and one contract build identity; they receive no HDFS tickets/keys/block tokens. No second sidecar package, per-plugin artifact/receipt or caller library path is introduced. Qualify the exact Rust provider/source/feature and platform runtime closure; historical system Kerberos/MIT prototype linkage is outside the selected app client. The finite prototype does not qualify this new role or its actual app bundle. HD-12 preserves Hello/Stop/Stopped and adds Start, measured LayoutProfile, private Grant/source/capsule import, the internal NN/DN producer and separate Host terminal report. Its actual Host exporter/caller, final receipt and native resource/confinement acceptance remain pending HD-13. Contract-module changes require rebuilding Host and Worker together. Preserve empty environments and no Reader keytab/TGT/KDC/default resolver grants; the ordinary S3 network profile remains unchanged. [Reader](https://github.com/prisena/prisena/issues/813), [Host acquisition](https://github.com/prisena/prisena/issues/814) and coherent source/native qualification remain open; the pure contract leaf and excluded Docker proof do not qualify HD-3's application Check or activate browsing/reading.
 
 The [standalone GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md) exercised a controlled cohort outside the workspace. Its DN receive path is GSS-only; ordinary-client coexistence and shared-client/upgrade/rollback qualification are unrun. Rust-client-to-stock-DN control does not prove the reverse client/server combination, and one-DN evidence does not certify a wider topology. Operator-managed server delivery and distribution/signing need separate evidence; no real-production deployment or cluster-administration authority follows.
 
@@ -822,7 +822,8 @@ Worker. The PATH, a plugin directory and renderer input are never searched.
 
 `crates/prisena-format-plugin-contract/build.rs` computes `PRISENA_BUILD_ID`:
 the first 16 hex digits of a SHA-256 over the relative paths and contents of
-that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/` in sorted order,
+that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/`, plus ADR-0249's
+explicit Reader quote source closure, in sorted order,
 never times or absolute paths. Host and Worker both compile it as `BUILD_ID`,
 beside `WORKER_PROTOCOL_VERSION`.
 
@@ -833,6 +834,17 @@ the reference protoc 33.4, review its updated `EXPECTED_DESCRIPTOR_SHA256`, then
 run `bun run wire:write`. The native-only Reader range grant/supply adds no
 WebView DTO or secret field: its private protobuf descriptor is regenerated
 through that same pinned procedure, and both processes require rebuilding.
+The Reader quote closure is enumerated in the build script: non-secret HDFS
+configuration, NN, file-observation and mapped-storage sources/manifests, and the
+Reader startup/serve/funding sources (including source tests), and the auth
+leaf's private Reader-supply payment contract. It binds the
+actual measured payment/NN-controller/result/partition layouts to the same
+selected source/pin interpretation on Host and Reader, without adding a Host
+Cargo dependency on the Worker runtime, mapped-storage or DN. It does not attest
+an executable or an executing compiler override. Runtime internals/allocator
+residual and native source/artifact qualification remain separate. The Proto
+file and its expected descriptor hash are unchanged by HD-12.
+
 Contract-source changes update `BUILD_ID`; rebuild the Host and Worker together. The additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))
 changed what a local grant means, so it is `prisena-worker-protocol-v3`; the

@@ -1,0 +1,74 @@
+--- a/crates/prisena-hdfs-file-observation/src/observation.rs
++++ b/crates/prisena-hdfs-file-observation/src/observation.rs
+@@ -5,7 +5,7 @@
+     Storage,
+ };
+ use core::mem::size_of;
+-use prisena_hdfs_contract::{DataNodeMapping, HdfsConnectionConfigV1, HostKind};
++use prisena_hdfs_contract::{DataNodeMapping, HdfsServiceConfig, HostKind};
+ use std::net::IpAddr;
+ use zeroize::Zeroize;
+ 
+@@ -157,7 +157,7 @@
+     blocks: F::Buffer<AccessSlot>,
+     replicas: F::Buffer<ReplicaSlot>,
+     bytes: PrivateBytes<F::Buffer<u8>>,
+-    config: &'config HdfsConnectionConfigV1,
++    config: &'config HdfsServiceConfig,
+     mappings: u64,
+     _owner: F::Permit,
+ }
+@@ -190,7 +190,7 @@
+     slot: &'a AccessSlot,
+     replicas: &'a [ReplicaSlot],
+     bytes: &'a [u8],
+-    config: &'a HdfsConnectionConfigV1,
++    config: &'a HdfsServiceConfig,
+ }
+ impl BlockAccess<'_> {
+     pub fn token(&self) -> Token<'_> {
+@@ -232,7 +232,7 @@
+ pub struct Replica<'a> {
+     slot: &'a ReplicaSlot,
+     bytes: &'a [u8],
+-    config: &'a HdfsConnectionConfigV1,
++    config: &'a HdfsServiceConfig,
+ }
+ impl Replica<'_> {
+     pub fn advertised_ip(&self) -> &str {
+@@ -308,7 +308,7 @@
+     request: &ObservationRequest<'_>,
+     length: LogicalLength,
+     logical: &[u8],
+-    config: &'config HdfsConnectionConfigV1,
++    config: &'config HdfsServiceConfig,
+     funding: &F,
+     control: &C,
+ ) -> Result<LocatedObservation<'config, F>> {
+@@ -452,7 +452,7 @@
+ 
+ fn plan_copy<F: Funding, C: Control>(
+     shape: &ClosedFileShape<'_, '_>,
+-    config: &HdfsConnectionConfigV1,
++    config: &HdfsServiceConfig,
+     funding: &F,
+     control: &C,
+ ) -> Result<CopyPlan> {
+@@ -511,7 +511,7 @@
+ 
+ pub(crate) fn mapped_replica(
+     replica: &wire::ReplicaView<'_>,
+-    config: &HdfsConnectionConfigV1,
++    config: &HdfsServiceConfig,
+ ) -> Result<u8> {
+     let ip = replica.ip.parse::<IpAddr>().map_err(|_| Failure::Mapping)?;
+     let mut found = None;
+@@ -532,7 +532,7 @@
+ }
+ pub(crate) fn validate_mappings(
+     access: &BlockAccessView<'_>,
+-    config: &HdfsConnectionConfigV1,
++    config: &HdfsServiceConfig,
+ ) -> Result<u64> {
+     let mut set = 0u64;
+     for index in 0..access.replica_count() {

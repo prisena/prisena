@@ -20,6 +20,14 @@ with contradictory service principals are refused. Several explicit mappings
 may select the same connect endpoint and exact service. `mapping_for` returns
 only an exact configured match; it performs no fallback or port derivation.
 
+HD-12 adds a separate `HdfsReaderConfig`: the exact admitted service subset,
+with numeric NN/DN connect tuples and no KDC field. It cannot be passed to Host
+acquisition. Zero DN mappings are permitted only in this service-only type for
+an empty file. Both roles borrow the sealed `HdfsServiceConfig` view for
+NN/DN/observation checks; the Host constructor and its nonempty KDC/mapping
+invariants are unchanged. This type split is recorded in
+[ADR-0249](../../docs/decisions/0249-bind-reader-service-only-source-and-predebited-private-supply.md).
+
 `Principal` uses its own reversible state-machine parse/unparse. Its canonical
 text is the unique spelling this module emits for the structured identity:
 components are separated by `/`, followed by one `@` and the realm; literal

@@ -1,0 +1,59 @@
+{
+  "schema": "prisena-hdfs-hd12-source-v1",
+  "decision": "ADR-0249",
+  "scope": "Role-specific service configuration and Reader producer composition; no application activation or inherited historical test results",
+  "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5",
+  "sourceBeforeHd12": {
+    "src/connection.rs": {
+      "bytes": 5590,
+      "sha256": "2fb3ade8361b08742a1a3782f5b4d30c4cc43f711dcc01e684874533e8479afa"
+    },
+    "src/endpoint.rs": {
+      "bytes": 3183,
+      "sha256": "28c61fcd9ba5b57c83848b97dd564b477943986cb0f989d5814e1fdab8001331"
+    },
+    "src/lib.rs": {
+      "bytes": 19605,
+      "sha256": "08d435b89a8972b43d4de764eaa326fd6fe3fe114f10d5a4d3d570836b748270"
+    },
+    "src/path.rs": {
+      "bytes": 3551,
+      "sha256": "745a117f675c7e495ff7249ab1070354af7a27998afa5a80d9daf1dee09b7426"
+    },
+    "src/principal.rs": {
+      "bytes": 5983,
+      "sha256": "07b9ad9bc92aadfbe8b8b8d9e4cacdb5c39fe87f17861d6373bbbe3781380256"
+    }
+  },
+  "installedSource": {
+    "src/connection.rs": {
+      "bytes": 9746,
+      "sha256": "dd93105b8ce9a4e584384a8018850f04d24ae373182e68dc1155edb6b87940e6"
+    },
+    "src/endpoint.rs": {
+      "bytes": 3183,
+      "sha256": "28c61fcd9ba5b57c83848b97dd564b477943986cb0f989d5814e1fdab8001331"
+    },
+    "src/lib.rs": {
+      "bytes": 19646,
+      "sha256": "075e6df37fe1d1037ce51ceda43d5d2a7f9a4062a0a757c5047d1eb60563aa96"
+    },
+    "src/path.rs": {
+      "bytes": 3551,
+      "sha256": "745a117f675c7e495ff7249ab1070354af7a27998afa5a80d9daf1dee09b7426"
+    },
+    "src/principal.rs": {
+      "bytes": 5983,
+      "sha256": "07b9ad9bc92aadfbe8b8b8d9e4cacdb5c39fe87f17861d6373bbbe3781380256"
+    }
+  },
+  "manifest": {
+    "bytes": 240,
+    "sha256": "d85b037cdf3d35526826338835a6c99c85869d7346dd151eab05a36ee9d39662"
+  },
+  "patch": {
+    "path": "hd12-reader-service-config.patch",
+    "sha256": "e4392cbb90eaaa57e8f2f4165f0cf64bc5c1d3bfc0183a82d36ad2425988adea",
+    "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5"
+  }
+}

@@ -254,6 +254,57 @@ wire export and native import remain unresolved/closed. This is assignment
 accounting, not actual Reader IO/retry enforcement or a source/refund receipt.
 See [the exact source record](research/hdfs-reading-matching-transport-verification-20261029.md).
 
+## HD-12 Reader consumption; original Host export remains HD-13
+
+The Reader's private fixed Grant has two distinct, simultaneously enforced
+transport domains. Matching NN-RPC/DN-segment calls, attempts, decoded bytes and
+stream shares retain their existing class limits. Legacy NN connections, calls,
+stream and logical bytes are explicit payload/final subshares of the SAME
+original Host account after its burned assignments. KDC exchanges/stream/logical
+ownership stay Host-only through final settlement. Reader DN attempts never
+consume or borrow the old KDC+NN connection-admission domain. The report names
+both domains separately; it never subtracts them into a unified remaining value.
+
+Host export must debit original `AssignedSnapshot`, not reconstruct availability
+from actual `Spent`: unused assigned portions were already burned. A Reader NN
+attempt burns its legacy connection, one-call, stream and logical upper along
+with the matching assignment before socket creation; every admitted logical
+reply is separately counted inside that original upper. Drop retires actual
+live owners only. Final legacy and matching shares are inaccessible to payload.
+The imported Reader controller performs no Host refund and proves no original
+`HdfsAggregate` zero; the actual exporter, original escrow/reap/alias-release
+receipts and combined ledger tests remain HD-13.
+
+The Reader's IPC-live dimension also pays the full page-rounded private source
+mapping and the actual secret-frame backing. The auth leaf's mandatory
+`reserve_kerberos_ipc_frame` reserves live/Kerberos/IPC together before its Vec
+allocation; the same SecretFrame payment survives actual wipe/free. Native
+credential import retains its separate original crypto payment. No frame live
+bytes are paid twice, and source/capsule/source-range overlaps cannot bypass the
+IPC cap. The cumulative Grant stream field remains range+terminal only; Host
+startup/delivery remains separately owned under the original operation, not a
+second copy of that range allowance.
+
+The fixed post-Start LayoutProfile comes only from the selected Reader's actual
+Layouts, authenticated by its inherited private FD, bootstrap/Start nonce and
+source-bound BUILD_ID. Host recomputes the checked NN quote plus the leaf's
+16 MiB decoded extent, payment bookkeeping and measured controller Layout,
+then checks the result inside its original predebit. Grant echoes the profile
+digest and Reader compares it before any body. Profile cannot enlarge a balance.
+Startup/Start/Profile/Grant controls require original Host startup payment;
+Bootstrap Budget is not that payment. Reader retains the source-derived final
+live headroom before payload, transfers it once after payload closes and actual
+attempts have retired, and keeps all 16/128/256 MiB ceilings. Reader observation
+storage still uses the strong mapped-storage contract, not ADR-0248.
+
+HD-10's existing preparation path assigns its complete 32 MiB NN stream share.
+HD-13 cannot use that path and then mint a fresh Reader share. It must add a
+narrow preparation entry with an original source-derived plan, reserving Reader
+and final shares before assigning the Host allowance. If the existing limits
+cannot fund that plan, refuse early. Activation and Check retain their existing
+behavior. [ADR-0249](decisions/0249-bind-reader-service-only-source-and-predebited-private-supply.md)
+records this coordinator decision; no additional ceiling or refund is selected.
+
 ## Persistent Host control
 
 `reserve_persistent_owned` and `reserve_persistent_task` charge the same sole

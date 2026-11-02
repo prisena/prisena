@@ -6085,8 +6085,15 @@ name = "prisena-format-worker-runtime"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "krb5",
  "libc",
  "prisena-format-plugin-contract",
+ "prisena-hdfs-auth",
+ "prisena-hdfs-contract",
+ "prisena-hdfs-dn",
+ "prisena-hdfs-file-observation",
+ "prisena-hdfs-mapped-storage",
+ "prisena-hdfs-nn",
  "prisena-worker-diagnostics",
  "rustix",
  "serde",

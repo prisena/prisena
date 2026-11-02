@@ -49,11 +49,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Emit `PRISENA_BUILD_ID`: the first 16 hex digits of a SHA-256 over this
 /// crate's own `Cargo.toml`, `build.rs` and every regular non-hidden file below
-/// `src/` and `proto/`, in sorted path order. Host and Worker both link this
+/// `src/` and `proto/`, plus the selected Reader reservation/source closure
+/// below (ADR-0249), in sorted path order. Host and Worker both link this
 /// crate, so binaries compiled from the same contract source carry the same
 /// identity, while a stale Worker binary left in the target directory does not
 /// (ADR-0155). The value depends only on file contents, never on time, paths
-/// outside the crate or the toolchain.
+/// outside the enumerated closure or the executing toolchain. This is no binary
+/// or complete dependency attestation; actual target/cohort gates still apply.
 fn emit_build_identity() -> Result<(), Box<dyn std::error::Error>> {
     let root =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("CARGO_MANIFEST_DIR is missing")?);
@@ -62,6 +64,32 @@ fn emit_build_identity() -> Result<(), Box<dyn std::error::Error>> {
         // A directory entry also reruns this script when a file is added.
         println!("cargo:rerun-if-changed={directory}");
         collect_files(&root, Path::new(directory), &mut inputs)?;
+    }
+    // The private Reader grant's original-payment interpretation includes the
+    // NN quote, complete observation/storage bound and measured Reader owners.
+    // Bind their selected source to the same Host/Reader contract identity,
+    // without introducing a Host dependency on the Reader runtime or DN leaf.
+    for directory in [
+        "../prisena-hdfs-contract/src",
+        "../prisena-hdfs-nn/src",
+        "../prisena-hdfs-file-observation/src",
+        "../prisena-hdfs-mapped-storage/src",
+        "../prisena-format-worker-runtime/src/hdfs_reader_serve",
+    ] {
+        println!("cargo:rerun-if-changed={directory}");
+        collect_files(&root, Path::new(directory), &mut inputs)?;
+    }
+    for file in [
+        "../prisena-hdfs-contract/Cargo.toml",
+        "../prisena-hdfs-nn/Cargo.toml",
+        "../prisena-hdfs-auth/src/reader_supply.rs",
+        "../prisena-hdfs-file-observation/Cargo.toml",
+        "../prisena-hdfs-mapped-storage/Cargo.toml",
+        "../prisena-format-worker-runtime/Cargo.toml",
+        "../prisena-format-worker-runtime/src/hdfs_reader_serve.rs",
+        "../prisena-format-worker-runtime/src/hdfs_reader_startup.rs",
+    ] {
+        inputs.push(PathBuf::from(file));
     }
     inputs.sort();
     let mut digest = Sha256::new();

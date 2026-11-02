@@ -52,3 +52,11 @@ python3 -I -B crates/prisena-hdfs-file-observation/verify-source.py
 [HDFS source contract](../../docs/HDFS_REMOTE_READING.md) owns admission and
 remaining gates. The [verification record](../../docs/research/hdfs-file-observation-storage-verification-20261029.md)
 separates source checks and actual memory tests from network/native acceptance.
+
+HD-12's Reader `observe` and private access views borrow the sealed
+`HdfsServiceConfig`; the token-free Host entry still requires the valid Host
+configuration. This admits the distinct KDC-free Reader type without weakening
+Host configuration or Reader Storage. Its exact additive source adaptation and
+all prior source inventories are recorded under `hd12` in `SOURCE.prisena.json`.
+The validator checks the earlier HD-10 patches at their immutable successor
+base, and the HD-12 patch against current installed sources.

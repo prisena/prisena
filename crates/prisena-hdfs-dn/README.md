@@ -171,3 +171,10 @@ alice keytab from the fixture's default state; for a custom state set
 `PRISENA_HDFS_FIXTURE_STATE` locally to the same state used for HD-8. Do not
 include its path, keytab, tokens or private object identities in evidence.
 Keep only source/artifact/command outcomes, counters and sanitized observations.
+
+HD-12's only production leaf change is the `DataNodeBinding.config` borrowed
+service view, shared by valid Host metadata and the separate KDC-free Reader
+configuration. The Reader owns retries/fences and never supplies a Host KDC
+configuration. `HD12.source.json` inventories every current source file against
+its exact merged pre-HD-12 base, with the additive
+`hd12-reader-service-config.patch`; it does not relabel earlier test evidence.

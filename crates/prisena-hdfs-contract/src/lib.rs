@@ -9,7 +9,8 @@ pub use path::{HdfsAbsolutePath, HdfsMountedRootV1};
 mod connection;
 pub use connection::{
     DataNodeMapping, DataNodeMappingInput, EndpointInput, HdfsConnectionConfigV1,
-    HdfsProtectionPresetV1, ServiceBinding, ServiceBindingInput,
+    HdfsProtectionPresetV1, HdfsReaderConfig, HdfsServiceConfig, ServiceBinding,
+    ServiceBindingInput,
 };
 
 /// A non-secret user-input validation failure.

@@ -11,6 +11,7 @@ mod failure;
 mod generation;
 pub mod grpc;
 pub mod hdfs_reader;
+pub mod hdfs_reader_source;
 pub mod hdfs_reader_supply;
 mod job_policy;
 mod operation;
