@@ -81,6 +81,10 @@ impl Delivery {
         self.retained_views()
             .map(|v| {
                 view_bytes(&v.entries)
+                    + v.status
+                        .layout_hint
+                        .as_ref()
+                        .map_or(0, BrowserLayoutHint::retained_bytes)
                     + v.removals.capacity() * std::mem::size_of::<BrowserRemoval>()
                     + v.removals
                         .iter()

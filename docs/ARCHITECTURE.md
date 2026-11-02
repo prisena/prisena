@@ -1492,8 +1492,8 @@ the native gesture provenance; retaining an interest does not permit polling.
 
 ### Remote layout hints (WP14, ADR-0244)
 
-WP14-1 adds optional `BrowserViewStatus.layoutHint`, omitted by every current
-producer. Its `formats` holds 1..=64 unique `BrowserFormatCandidate` values,
+WP14-1 adds optional `BrowserViewStatus.layoutHint`. Its `formats` holds
+1..=64 unique `BrowserFormatCandidate` values,
 strictly increasing by the format id's UTF-8 bytes; each id is nonempty and
 at most 128 UTF-8 bytes. Native producers use `BrowserLayoutHint::try_new` after
 funding their evidence/publication storage. The generated schema covers shape,
@@ -1505,10 +1505,47 @@ The fact belongs to the same committed view as the rest of status. It follows
 Complete/Begin, Patch and standalone Status rules, including the segmented
 snapshot's End commit and the standalone committed-view fence. Absence is not
 a negative table claim. It is not Entry Recognition, a source grant or an Open
-input. WP14-2's passive matching, original-reservation-funded marker retention
-and withdrawal, WP14-3's presentation and WP14-4's protocol/native acceptance
-remain separate. This contract-only slice performs no I/O and changes no
-Local, HDFS, legacy or file-row Open behavior.
+input. WP14-2 supplies the native producer described below; WP14-3 presentation
+and WP14-4 container/native acceptance remain separate. Local, HDFS, legacy
+and file-row Open behavior are unchanged.
+
+`RecognitionCatalog::directory_layout_rules()` borrows the admitted directory
+declarations without cloning their strings or marker arrays. `RemoteRecognition`
+retains the existing catalog owner and version; file recognition keeps its
+existing extension-only version, so marker-only changes do not reset file rows
+or schedule their recognition. The application passes this metadata to the core without
+issuing requests. A format whose directory rules already admit RemoteProxy is
+excluded from S3 hints, including when another provider's rule has deeper
+markers. CapturedCopy is file-only and does not make an SFTP/FTPS directory
+callable. Eligible hint formats therefore carry native `Unsupported` callability.
+
+`browser/layout.rs` owns a bounded marker index and evidence within each lease's
+`Projection`. Only single-component admitted markers are evaluated. Names are
+compared as raw bytes and kinds must match; no normalization is performed. The
+S3 Driver's canonical Prefix raw key retains its terminal `/`, so its match is
+the literal directory marker plus that one delimiter. The original raw key is
+retained for source-range comparisons and withdrawal. Extra delimiters, literal
+percent escapes, case variants, symlinks, unknown and unsupported kinds cannot
+become a marker through this adaptation.
+
+Positive evidence survives ordinary window eviction and filtering. Reconcile
+withdraws it at the point a qualified range or completed server-reported scope
+admits negative membership, including when the old marker row is no longer
+resident. Pass membership, observation intervals, capability/directory epochs
+and the original baseline cut still fence that decision. Partial or unknown
+coverage makes no negative claim. Kind/uncertainty changes, capability epochs,
+rebind/release and Revoked/TrustChanged fences retire the applicable evidence;
+a catalog-version change recomputes only from current retained rows.
+
+The original observation reservation pays the rule/index/evidence quote before
+installation, retains bounded future raw-key replacement headroom, and prepays
+the row window plus hint/status/encoding copies together before publication.
+Layout payment failure drops the optional positive hint without stopping the
+listing. The coordinator-approved CR-5 accounting accessor
+`BrowserLayoutHint::retained_bytes()` exposes actual vector and string capacities
+without changing wire fields or schemas. Delivery counts every retained view's
+hint, so an ACK baseline or pending snapshot remains paid after withdrawal or
+catalog replacement; only actual owner retirement releases that payment.
 
 ### Application integration candidate (WP7, 2026-10-30)
 
