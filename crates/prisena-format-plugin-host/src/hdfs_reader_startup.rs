@@ -6,6 +6,12 @@
 
 use prisena_format_plugin_contract::hdfs_reader::{BootstrapSpec, Correlation};
 
+mod execution;
+pub use execution::{
+    ConfinedReader, ReaderExecutionAuthority, ReaderExecutionReap, ReaderPrivateSupply,
+    ReaderRangeEndpoint, execute_hdfs_reader,
+};
+
 #[cfg(target_os = "macos")]
 use {
     prisena_format_plugin_contract::hdfs_reader::{
@@ -89,6 +95,22 @@ pub trait ReaderStartupAuthority {
     /// Report an actual unresolved owned pid/group. The supervisor retains the
     /// original permit if kill/reap cannot be established; it never asserts zero.
     fn record_unresolved_process(&self, process_id: i32);
+    /// Resource retirement only, including failed startup/preparation/delivery.
+    /// Only the sole native waiter constructs this proof, after all local ends
+    /// close and actual waitpid plus group absence. It grants no publication or
+    /// Format alias release. Source-free callers may rely on Permit Drop alone.
+    fn record_process_reaped(&self, _proof: ReaderProcessReaped) {}
+}
+
+/// Actual native process retirement; no public constructor, decoder or Clone.
+/// Separate from a successful source report and the final Host receipt.
+pub struct ReaderProcessReaped {
+    correlation: Correlation,
+}
+impl ReaderProcessReaped {
+    pub fn correlation(&self) -> &Correlation {
+        &self.correlation
+    }
 }
 
 /// Ordinary source-free startup completion. Only the real supervisor can create
@@ -158,10 +180,12 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
     // The guard takes the original permit immediately after successful spawn.
     // Every later early return closes channels and kills/reaps before payment.
     let mut process = ReaderProcess {
+        correlation,
         pid: Some(pid),
         group: Some(pid),
         wait_ownership_lost: false,
         parent_ends: Some([control, private, range]),
+        transferred_ends: None,
         permit: Some(permit),
         authority,
     };
@@ -237,23 +261,36 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
 
 #[cfg(target_os = "macos")]
 struct ReaderProcess<'a, A: ReaderStartupAuthority> {
+    correlation: Correlation,
     pid: Option<libc::pid_t>,
     group: Option<libc::pid_t>,
     wait_ownership_lost: bool,
     parent_ends: Option<[UnixStream; 3]>,
+    /// Supervision ends after the unique range endpoint moves to the Worker.
+    transferred_ends: Option<[UnixStream; 2]>,
     permit: Option<A::Permit>,
     authority: &'a A,
 }
 #[cfg(target_os = "macos")]
 impl<A: ReaderStartupAuthority> ReaderProcess<'_, A> {
     fn control_mut(&mut self) -> Result<&mut UnixStream> {
-        self.parent_ends
-            .as_mut()
-            .map(|ends| &mut ends[0])
-            .ok_or(ReaderStartupError::Transport)
+        if let Some(ends) = self.parent_ends.as_mut() {
+            Ok(&mut ends[0])
+        } else {
+            self.transferred_ends
+                .as_mut()
+                .map(|ends| &mut ends[0])
+                .ok_or(ReaderStartupError::Transport)
+        }
     }
     fn close_parent_ends(&mut self) {
         if let Some(ends) = self.parent_ends.take() {
+            for stream in &ends {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+            drop(ends);
+        }
+        if let Some(ends) = self.transferred_ends.take() {
             for stream in &ends {
                 let _ = stream.shutdown(std::net::Shutdown::Both);
             }
@@ -353,9 +390,16 @@ impl<A: ReaderStartupAuthority> Drop for ReaderProcess<'_, A> {
     fn drop(&mut self) {
         self.close_parent_ends();
         if self.pid.is_none() && self.group.is_none() {
+            self.authority.record_process_reaped(ReaderProcessReaped {
+                correlation: self.correlation,
+            });
             return;
         }
-        if !self.abort_and_reap() {
+        if self.abort_and_reap() {
+            self.authority.record_process_reaped(ReaderProcessReaped {
+                correlation: self.correlation,
+            });
+        } else {
             // Retain the original payment before invoking the mandatory report;
             // even a panicking report must not release an unresolved obligation.
             if let Some(permit) = self.permit.take() {

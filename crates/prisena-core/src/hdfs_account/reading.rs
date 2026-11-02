@@ -18,7 +18,9 @@ use prisena_format_plugin_contract::{
 };
 use std::time::{Duration, Instant};
 
+mod startup;
 pub mod transport;
+pub use startup::ReaderStartupDebit;
 pub(super) use transport::ReadingTransportState;
 
 const DOMAINS: usize = 5;
@@ -145,8 +147,36 @@ impl ReadingOperationAccount {
         correlation: Correlation,
         plan: ReadEscrowPlan,
     ) -> BudgetResult<HostReadEscrow> {
+        self.into_escrow_with_startup(correlation, plan, None)
+    }
+
+    /// The already-running Reader has one original startup/count owner. This
+    /// transition aliases that same debit; it does not reserve another Reader
+    /// or release startup resources while a process or delivery may own them.
+    /// On refusal the borrowed startup debit stays with its actual supervisor.
+    pub fn into_escrow_after_startup(
+        self,
+        correlation: Correlation,
+        plan: ReadEscrowPlan,
+        startup: &ReaderStartupDebit,
+    ) -> BudgetResult<HostReadEscrow> {
+        if !startup.matches(&self.original, &correlation) {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        self.into_escrow_with_startup(correlation, plan, Some(startup))
+    }
+
+    fn into_escrow_with_startup(
+        self,
+        correlation: Correlation,
+        plan: ReadEscrowPlan,
+        startup: Option<&ReaderStartupDebit>,
+    ) -> BudgetResult<HostReadEscrow> {
         self.frozen.checkpoint()?;
         let mut claims = plan.claims(self.frozen.requested_reader_budget)?;
+        if startup.is_some() {
+            claims[1].readers = 0;
+        }
         // These five physical Permits are Host controller bookkeeping, not
         // part of the Reader's importable byte cap. Charge them together to the
         // original Control domain without creating another allowance.
@@ -220,6 +250,7 @@ impl ReadingOperationAccount {
             plan,
             reservation_snapshot,
             _debits: debits,
+            _startup: startup.map(ReaderStartupDebit::retain),
         })
     }
 }
@@ -236,6 +267,8 @@ pub struct ReadEscrowPlan {
     pub format_bytes: usize,
     pub quarantine_bytes: usize,
     pub control_bytes: usize,
+    pub reader_ipc_bytes: usize,
+    pub format_ipc_bytes: usize,
     pub reader_tasks: u8,
     pub format_tasks: u8,
     pub control_tasks: u8,
@@ -250,11 +283,21 @@ impl ReadEscrowPlan {
             .reader_crypto_bytes
             .checked_add(self.reader_noncrypto_bytes)
             .ok_or(BudgetFailure::Limit)?;
+        let format_bytes = self
+            .format_bytes
+            .checked_add(self.quarantine_bytes)
+            .ok_or(BudgetFailure::Limit)?;
         if self.reader_crypto_bytes == 0
             || self.reader_noncrypto_bytes == 0
             || self.format_bytes == 0
             || self.quarantine_bytes == 0
             || self.control_bytes < std::mem::size_of::<HostReadEscrow>()
+            || self.reader_ipc_bytes == 0
+            || self.reader_ipc_bytes > reader_bytes
+            || self.format_ipc_bytes == 0
+            || self.format_ipc_bytes > format_bytes
+            || u64::try_from(self.reader_ipc_bytes).map_err(|_| BudgetFailure::Limit)?
+                > requested_reader_budget.ipc_live_bytes
             || u64::try_from(reader_bytes).map_err(|_| BudgetFailure::Limit)?
                 > requested_reader_budget.live_bytes
             || u64::try_from(self.reader_crypto_bytes).map_err(|_| BudgetFailure::Limit)?
@@ -273,6 +316,7 @@ impl ReadEscrowPlan {
             },
             Live {
                 bytes: self.reader_noncrypto_bytes,
+                ipc_bytes: self.reader_ipc_bytes,
                 nn_channels: 1,
                 dn_attempts: usize::from(self.datanode_attempts),
                 queued_operations: usize::from(self.reader_queues),
@@ -282,6 +326,7 @@ impl ReadEscrowPlan {
             },
             Live {
                 bytes: self.format_bytes,
+                ipc_bytes: self.format_ipc_bytes,
                 queued_operations: usize::from(self.format_queues),
                 tasks: usize::from(self.format_tasks),
                 ..Live::default()
@@ -311,6 +356,7 @@ pub struct HostReadEscrow {
     plan: ReadEscrowPlan,
     reservation_snapshot: OperationSnapshot,
     _debits: [Permit; DOMAINS],
+    _startup: Option<ReaderStartupDebit>,
 }
 impl HostReadEscrow {
     pub fn build_id(&self) -> &'static str {
@@ -332,6 +378,30 @@ impl HostReadEscrow {
     }
     pub fn current_snapshot(&self) -> OperationSnapshot {
         self.original.snapshot()
+    }
+
+    /// Export only the exact Reader share actually prepaid in this escrow.
+    /// A smaller payment cannot be labelled with its larger requested Budget.
+    pub fn prepaid_reader_budget(&self) -> BudgetResult<Budget> {
+        self.original.checkpoint()?;
+        let request = self.frozen.requested_reader_budget();
+        if u64::try_from(
+            self.plan
+                .reader_crypto_bytes
+                .checked_add(self.plan.reader_noncrypto_bytes)
+                .ok_or(BudgetFailure::Limit)?,
+        )
+        .ok()
+            != Some(request.live_bytes)
+            || u64::try_from(self.plan.reader_crypto_bytes).ok() != Some(request.kerberos_bytes)
+            || u64::try_from(self.plan.reader_ipc_bytes).ok() != Some(request.ipc_live_bytes)
+            || self.plan.reader_tasks != request.owned_tasks
+            || self.plan.reader_queues != request.queued_operations
+            || self.plan.datanode_attempts != request.datanode_attempts
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        Ok(request)
     }
 
     /// Consume BEFORE any FD/socket/process/IPC dispatch can leave an owner in
@@ -437,6 +507,8 @@ mod tests {
             format_bytes: 64 * 1024,
             quarantine_bytes: 128 * 1024,
             control_bytes: 64 * 1024,
+            reader_ipc_bytes: 32 * 1024,
+            format_ipc_bytes: 32 * 1024,
             reader_tasks: 1,
             format_tasks: 1,
             control_tasks: 0,
@@ -445,6 +517,139 @@ mod tests {
             control_queues: 0,
             datanode_attempts: 1,
         }
+    }
+
+    #[test]
+    fn startup_reader_debit_survives_the_final_escrow_without_a_second_reader() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let started = Instant::now();
+        let reading = HdfsAggregate::global()
+            .begin_reading_operation(
+                FrozenReadingOperation::freeze(
+                    started,
+                    started + Duration::from_secs(60),
+                    budget(Operation::Open),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let original = reading.preparation_account().clone();
+        let baseline = original.snapshot();
+        let startup = reading
+            .reserve_reader_startup(correlation(), 4096, 1024, 1, 1)
+            .unwrap();
+        assert_eq!(original.snapshot().live.readers, baseline.live.readers + 1);
+        assert_eq!(
+            original.snapshot().live.nn_channels,
+            baseline.live.nn_channels
+        );
+        assert_eq!(
+            original.snapshot().live.kerberos_bytes,
+            baseline.live.kerberos_bytes
+        );
+        let escrow = reading
+            .into_escrow_after_startup(correlation(), plan(), &startup)
+            .unwrap();
+        assert_eq!(original.snapshot().live.readers, baseline.live.readers + 1);
+        let held = original.snapshot().live;
+        drop(startup);
+        assert_eq!(
+            original.snapshot().live,
+            held,
+            "escrow owns the same startup backing/count"
+        );
+        drop(escrow);
+        assert_eq!(original.snapshot().live, baseline.live);
+        assert_eq!(original.snapshot().assigned, baseline.assigned);
+    }
+
+    #[test]
+    fn final_crypto_overlap_refusal_keeps_the_already_spawned_startup_debit() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let started = Instant::now();
+        let reading = HdfsAggregate::global()
+            .begin_reading_operation(
+                FrozenReadingOperation::freeze(
+                    started,
+                    started + Duration::from_secs(60),
+                    budget(Operation::Open),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let original = reading.preparation_account().clone();
+        let baseline = original.snapshot().live;
+        let startup = reading
+            .reserve_reader_startup(correlation(), 4096, 1024, 1, 1)
+            .unwrap();
+        let secret = original.reserve_kerberos_owned(16 * 1024 * 1024).unwrap();
+        let before = original.snapshot();
+        assert!(matches!(
+            reading.into_escrow_after_startup(correlation(), plan(), &startup),
+            Err(BudgetFailure::Limit)
+        ));
+        assert_eq!(original.snapshot().live, before.live);
+        assert_eq!(original.snapshot().assigned, before.assigned);
+        assert_eq!(original.snapshot().live.readers, 1);
+        // The real native caller keeps these until actual secret destruction
+        // and process reap. This unit creates neither a secret nor a process.
+        drop((secret, startup));
+        assert_eq!(original.snapshot().live, baseline);
+    }
+
+    #[test]
+    fn exported_reader_budget_requires_actual_equal_byte_ipc_and_count_debits() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let begin = || {
+            let started = Instant::now();
+            HdfsAggregate::global()
+                .begin_reading_operation(
+                    FrozenReadingOperation::freeze(
+                        started,
+                        started + Duration::from_secs(60),
+                        budget(Operation::Open),
+                    )
+                    .unwrap(),
+                )
+                .unwrap()
+        };
+        let smaller = begin().into_escrow(correlation(), plan()).unwrap();
+        assert_eq!(
+            smaller.prepaid_reader_budget(),
+            Err(BudgetFailure::InvalidClaim)
+        );
+        drop(smaller);
+        let mut exact = plan();
+        exact.reader_crypto_bytes = 1024 * 1024;
+        exact.reader_noncrypto_bytes = 7 * 1024 * 1024;
+        exact.reader_ipc_bytes = 1024 * 1024;
+        exact.reader_tasks = 2;
+        exact.reader_queues = 2;
+        let reading = begin();
+        let original = reading.preparation_account().clone();
+        let before = original.snapshot().live;
+        let secret = original.reserve_kerberos_ipc_owned(4096).unwrap();
+        let frame = original.reserve_ipc_owned(4096).unwrap();
+        let held = original.snapshot().live;
+        assert_eq!(held.ipc_bytes - before.ipc_bytes, 8192);
+        assert_eq!(held.kerberos_bytes - before.kerberos_bytes, 4096);
+        let escrow = reading.into_escrow(correlation(), exact).unwrap();
+        assert_eq!(
+            escrow.prepaid_reader_budget().unwrap(),
+            budget(Operation::Open)
+        );
+        assert_eq!(
+            original.snapshot().live.ipc_bytes - held.ipc_bytes,
+            exact.reader_ipc_bytes + exact.format_ipc_bytes
+        );
+        drop(escrow);
+        assert_eq!(
+            original.snapshot().live,
+            held,
+            "Host source/capsule still have their real IPC/crypto payment"
+        );
+        drop((frame, secret));
+        assert_eq!(original.snapshot().live, before);
     }
 
     #[test]

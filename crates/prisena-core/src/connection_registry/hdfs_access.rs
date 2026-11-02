@@ -28,6 +28,7 @@ pub(super) use mount::HdfsMountNamespace;
 pub use mount::{HdfsMountScope, HdfsMountedRootCapture};
 pub use observation::{
     HdfsContentWitness, HdfsFileObservation, HdfsFileObservationOperation, HdfsObservationTarget,
+    SharedHdfsFileObservation,
 };
 use vault::RetirementWatch;
 pub use vault::{HdfsVaultReadHold, HdfsVaultReadResult};
@@ -703,6 +704,26 @@ impl HdfsCheckOperation {
         config: &'config HdfsConnectionSettingsV1,
         original_io: &I,
     ) -> Result<prisena_hdfs_auth::AuthServiceSet<'config, ledger::Permit>> {
+        self.acquire_selected_services(
+            config,
+            original_io,
+            &[config.config().namenode()],
+            Duration::from_secs(60),
+        )
+        .await
+    }
+
+    /// The reading caller supplies only the immutable NN + actually observed
+    /// DN subset after its confined-Hello gate. Ordinary Check/discovery keeps
+    /// the NN-only wrapper above. The original once-only preparation and all
+    /// original KDC debit/drain behavior remain in this shared implementation.
+    async fn acquire_selected_services<'config, I: dispatch::TrackedIo>(
+        &mut self,
+        config: &'config HdfsConnectionSettingsV1,
+        original_io: &I,
+        subset: &[&'config prisena_hdfs_contract::ServiceBinding],
+        lifetime: Duration,
+    ) -> Result<prisena_hdfs_auth::AuthServiceSet<'config, ledger::Permit>> {
         if self.started {
             return Err(HdfsAccessFailure::Authority);
         }
@@ -751,7 +772,6 @@ impl HdfsCheckOperation {
         self.control.check()?;
         let raw = borrowed_hdfs_keytab(config.config().client_principal().as_str(), payload)
             .map_err(|_| HdfsAccessFailure::Credential(ConnectionAvailability::Misconfigured))?;
-        let subset = [config.config().namenode()];
         let _io_payment = self
             .account
             .reserve_kerberos_owned(std::mem::size_of::<
@@ -765,7 +785,7 @@ impl HdfsCheckOperation {
         let io = AcquisitionIo::new(observed_io);
         let preparation_funding = self.account.preparation_funding();
         let mut prepared =
-            prisena_hdfs_auth::prepare(config.config(), raw, &subset, &preparation_funding)
+            prisena_hdfs_auth::prepare(config.config(), raw, subset, &preparation_funding)
                 .map_err(HdfsAccessFailure::Authentication)?;
         let mut acquisition = prepared
             .begin(
@@ -775,7 +795,7 @@ impl HdfsCheckOperation {
                     deadline: self.control.deadline,
                     max_exchanges: 73,
                     max_logical_bytes: 16 * 1024 * 1024,
-                    lifetime: Duration::from_secs(60),
+                    lifetime,
                 },
             )
             .map_err(HdfsAccessFailure::Authentication)?;

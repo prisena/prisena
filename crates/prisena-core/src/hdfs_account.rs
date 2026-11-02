@@ -40,6 +40,7 @@ pub(crate) const MUTEX_BACKING_BYTES: usize = 0;
 const GLOBAL_CONTROL: Live = Live {
     bytes: MUTEX_BACKING_BYTES * 2 + std::mem::size_of::<Notify>(),
     kerberos_bytes: 0,
+    ipc_bytes: 0,
     retained_bytes: 0,
     nn_channels: 0,
     dn_attempts: 0,
@@ -129,6 +130,9 @@ pub type BudgetResult<T> = Result<T, BudgetFailure>;
 pub struct Live {
     pub bytes: usize,
     pub kerberos_bytes: usize,
+    /// Simultaneous retained IPC backing, already included in bytes and, for
+    /// secret frames, kerberos_bytes. This dimension creates no extra credit.
+    pub ipc_bytes: usize,
     pub retained_bytes: usize,
     pub nn_channels: usize,
     pub dn_attempts: usize,
@@ -140,7 +144,7 @@ pub struct Live {
     pub cursors: usize,
 }
 impl Live {
-    fn values(self) -> [usize; 11] {
+    fn values(self) -> [usize; 12] {
         [
             self.bytes,
             self.kerberos_bytes,
@@ -153,9 +157,10 @@ impl Live {
             self.directories,
             self.entries,
             self.cursors,
+            self.ipc_bytes,
         ]
     }
-    fn from_values(v: [usize; 11]) -> Self {
+    fn from_values(v: [usize; 12]) -> Self {
         Self {
             bytes: v[0],
             kerberos_bytes: v[1],
@@ -168,6 +173,7 @@ impl Live {
             directories: v[8],
             entries: v[9],
             cursors: v[10],
+            ipc_bytes: v[11],
         }
     }
     fn add(self, other: Self) -> Option<Self> {
@@ -201,6 +207,11 @@ impl Live {
         Self {
             bytes: self.retained_bytes,
             retained_bytes: self.retained_bytes,
+            ipc_bytes: if self.retained_bytes != 0 {
+                self.ipc_bytes
+            } else {
+                0
+            },
             directories: self.directories,
             entries: self.entries,
             cursors: self.cursors,
@@ -212,6 +223,7 @@ const AGGREGATE_LIMITS: Live = Live {
     bytes: 256 * MIB,
     // Each operation's stricter 16 MiB constraint remains independent.
     kerberos_bytes: 256 * MIB,
+    ipc_bytes: 256 * MIB,
     retained_bytes: 32 * MIB,
     nn_channels: 4,
     dn_attempts: 8,
@@ -225,6 +237,7 @@ const AGGREGATE_LIMITS: Live = Live {
 const OPERATION_LIMITS: Live = Live {
     bytes: 128 * MIB,
     kerberos_bytes: 16 * MIB,
+    ipc_bytes: 128 * MIB,
     retained_bytes: 32 * MIB,
     nn_channels: 1,
     dn_attempts: 2,
@@ -238,6 +251,7 @@ const OPERATION_LIMITS: Live = Live {
 const ROOT_LIMITS: Live = Live {
     bytes: 32 * MIB,
     kerberos_bytes: 0,
+    ipc_bytes: 32 * MIB,
     retained_bytes: 32 * MIB,
     nn_channels: 0,
     dn_attempts: 0,
@@ -814,12 +828,21 @@ impl RootAccount {
     }
     /// Native Root-generation controller storage, independent of Slice time.
     pub fn reserve_owned(&self, bytes: usize) -> BudgetResult<RootReservation> {
+        self.reserve_owned_in_domain(bytes, false)
+    }
+    /// Original retained-source metadata IPC backing. This account is a native
+    /// HDFS ledger owner, not a Browser observation lease or a source authority.
+    pub fn reserve_ipc_owned(&self, bytes: usize) -> BudgetResult<RootReservation> {
+        self.reserve_owned_in_domain(bytes, true)
+    }
+    fn reserve_owned_in_domain(&self, bytes: usize, ipc: bool) -> BudgetResult<RootReservation> {
         let bytes = bytes
             .checked_add(std::mem::size_of::<RootReservation>())
             .ok_or(BudgetFailure::Limit)?;
         let claim = Live {
             bytes,
             retained_bytes: bytes,
+            ipc_bytes: if ipc { bytes } else { 0 },
             ..Live::default()
         };
         let mut aggregate = lock(&self.0.aggregate.state);
@@ -969,6 +992,31 @@ impl OperationAccount {
             Live {
                 bytes,
                 kerberos_bytes: bytes,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    /// Actual private metadata frame backing, paid simultaneously in the same
+    /// original byte and IPC dimensions before allocation.
+    pub fn reserve_ipc_owned(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                ipc_bytes: bytes,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    /// A service capsule is both crypto-owned memory and retained IPC backing.
+    /// One actual Permit pays all three axes and survives zeroize/free.
+    pub fn reserve_kerberos_ipc_owned(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                kerberos_bytes: bytes,
+                ipc_bytes: bytes,
                 ..Live::default()
             },
             Reservation::None,
@@ -1190,7 +1238,10 @@ impl OperationAccount {
         // assignment domain. Do not reinterpret legacy KDC/NN-connection units.
         let reading_transport = operation
             .reading_transport
-            .map(|state| state.with_host_assignment(assigned))
+            .map(|state| match reservation {
+                Reservation::Nn(allowance) => state.with_host_assignment(allowance),
+                _ => Ok(state),
+            })
             .transpose()?;
         // All fallible checks precede these commits; a refused admission spends none.
         aggregate.live = global_next;

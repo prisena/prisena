@@ -57,6 +57,67 @@ fn hd10_requested_layout_is_admitted_before_allocation_and_retained_through_free
 }
 
 #[test]
+fn shared_observation_uses_its_prepaid_backing_and_keeps_the_complete_original_witness() {
+    let _serial = super::super::tests::TEST_LOCK.blocking_lock();
+    let mut fixture = Fixture::new();
+    let operation = fixture.operation("alice");
+    let account = operation.account();
+    let baseline = account.snapshot().live;
+    let Decoded {
+        outcome,
+        datanodes,
+        owner,
+    } = decode_case(&operation, &response(2, 1, TokenShape::Empty, false)).unwrap();
+    let configuration_payment = account.reserve_kerberos_owned(256 * 1024).unwrap();
+    // Synthetic decoded metadata only: no real transport/source admission is
+    // represented by these fixed close/time facts in this ownership unit test.
+    let observation = HdfsFileObservation {
+        identity: operation.identity.clone(),
+        request: request(&account),
+        config: operation.config.clone(),
+        outcome,
+        datanodes,
+        expires_at: 100,
+        observed_at_seconds: 1,
+        close: prisena_hdfs_nn::CloseReport {
+            stream_owner_released: true,
+            shutdown_requested_successfully: true,
+            progress: Default::default(),
+        },
+        answered_kdc_endpoint_ordinal: None,
+        _configuration_payment: configuration_payment,
+        _owner: owner,
+    };
+    let paid = account.snapshot().live;
+    account.close_admission();
+    let original = observation.into_shared();
+    let alias = original.clone();
+    assert_eq!(
+        account.snapshot().live,
+        paid,
+        "sharing uses the original before-allocation payment"
+    );
+    let content = alias.observation().content().unwrap().unwrap();
+    assert_eq!(
+        (content.file_id(), content.length(), content.block_count()),
+        (42, 2, 2)
+    );
+    drop(original);
+    assert_eq!(account.snapshot().live, paid);
+    assert_eq!(
+        alias
+            .observation()
+            .content()
+            .unwrap()
+            .unwrap()
+            .block_count(),
+        2
+    );
+    drop(alias);
+    assert_eq!(account.snapshot().live, baseline);
+}
+
+#[test]
 fn hd10_retained_content_compares_every_content_field_and_freezes_only_mapped_numeric_dn() {
     let _serial = super::super::tests::TEST_LOCK.blocking_lock();
     let mut fixture = Fixture::new();

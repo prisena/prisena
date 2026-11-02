@@ -10,6 +10,8 @@ use crate::hdfs_account::{
     OperationAccount, Permit, SpendingSnapshot, lock,
 };
 use prisena_format_plugin_contract::hdfs_reader::{Budget, Operation};
+use prisena_format_plugin_contract::hdfs_reader_source::LegacyNnShares;
+use prisena_hdfs_nn::ConnectionAllowance;
 use std::sync::Arc;
 
 /// Upper admissions, not observed work or a new source/transport capability.
@@ -135,17 +137,30 @@ impl ReadingTransportState {
     }
     pub(in crate::hdfs_account) fn with_host_assignment(
         mut self,
-        actual: AssignedSnapshot,
+        allowance: ConnectionAllowance,
     ) -> BudgetResult<Self> {
         // Existing max_calls is the non-retrying Host transport's whole RPC
         // upper. Burn its FULL upper against both logical-call and RPC-attempt
         // assignment domains, not its one NN-connection count. Unused claims
         // stay burned. This is conservative admission, not observed progress.
-        self.host_nn = RpcClaims {
-            calls: actual.nn_calls,
-            attempts: actual.nn_calls,
-            socket_stream_bytes: actual.nn_stream_bytes,
-        };
+        // Original legacy totals may already include the Reader's burned
+        // subshares. Only this actual Host admission enters host_nn; deriving
+        // it from the whole legacy snapshot would count Reader claims twice.
+        self.host_nn.calls = self
+            .host_nn
+            .calls
+            .checked_add(allowance.max_calls)
+            .ok_or(BudgetFailure::Limit)?;
+        self.host_nn.attempts = self
+            .host_nn
+            .attempts
+            .checked_add(allowance.max_calls)
+            .ok_or(BudgetFailure::Limit)?;
+        self.host_nn.socket_stream_bytes = self
+            .host_nn
+            .socket_stream_bytes
+            .checked_add(allowance.max_stream_bytes)
+            .ok_or(BudgetFailure::Limit)?;
         if !self.totals()?.fits(self.class) {
             return Err(BudgetFailure::Limit);
         }
@@ -209,6 +224,25 @@ impl ReadingOperationAccount {
         &self,
         plan: ReaderTransportPlan,
     ) -> BudgetResult<ReaderTransportAllocation> {
+        self.assign_reader(plan, None)
+    }
+
+    /// HD-13: burn both domains in the same original commit before any Host
+    /// preparation or Reader handoff can consume their remaining headroom.
+    /// Descriptive wire values cannot construct the returned paid owner.
+    pub fn assign_reader_transport_and_legacy(
+        &self,
+        plan: ReaderTransportPlan,
+        legacy: LegacyNnShares,
+    ) -> BudgetResult<ReaderTransportAllocation> {
+        self.assign_reader(plan, Some(legacy))
+    }
+
+    fn assign_reader(
+        &self,
+        plan: ReaderTransportPlan,
+        legacy: Option<LegacyNnShares>,
+    ) -> BudgetResult<ReaderTransportAllocation> {
         plan.matches_request(self.frozen.requested_reader_budget)?;
         let claim = Live {
             bytes: std::mem::size_of::<ReaderTransportAllocation>()
@@ -227,6 +261,10 @@ impl ReadingOperationAccount {
             .reading_transport
             .ok_or(BudgetFailure::InvalidClaim)?;
         let next_transport = current.assign_reader(plan)?;
+        let next_assigned = match legacy {
+            Some(shares) => burn_legacy(operation.assigned, shares)?,
+            None => operation.assigned,
+        };
         let aggregate_next = aggregate
             .live
             .add(claim)
@@ -245,11 +283,13 @@ impl ReadingOperationAccount {
         operation.live = operation_next;
         operation.peak = operation.peak.maximum(operation_next);
         operation.reading_transport = Some(next_transport);
+        operation.assigned = next_assigned;
         drop(operation);
         drop(aggregate);
         Ok(ReaderTransportAllocation {
             original: self.original.clone(),
             plan,
+            legacy,
             _payment: Permit {
                 operation: self.original.clone(),
                 claim,
@@ -266,11 +306,17 @@ impl ReadingOperationAccount {
 pub struct ReaderTransportAllocation {
     original: OperationAccount,
     plan: ReaderTransportPlan,
+    legacy: Option<LegacyNnShares>,
     _payment: Permit,
 }
 impl ReaderTransportAllocation {
     pub fn plan(&self) -> ReaderTransportPlan {
         self.plan
+    }
+    /// This reports only subshares actually burned by the same original commit.
+    /// It is not a new allowance or evidence of remote delivery/retirement.
+    pub fn legacy(&self) -> Option<LegacyNnShares> {
+        self.legacy
     }
     pub fn current_snapshot(&self) -> BudgetResult<ReadingTransportSnapshot> {
         self.original
@@ -290,6 +336,50 @@ impl ReaderTransportAllocation {
                 .expect("live original escrow account"),
         )
     }
+}
+
+fn burn_legacy(
+    mut assigned: AssignedSnapshot,
+    shares: LegacyNnShares,
+) -> BudgetResult<AssignedSnapshot> {
+    use crate::hdfs_account::{
+        NN_CALL_CEILING, NN_LOGICAL_CEILING, NN_STREAM_CEILING, PHYSICAL_ATTEMPT_CEILING,
+    };
+    for share in [shares.payload, shares.final_control] {
+        if share.connections == 0
+            || share.calls == 0
+            || share.stream_bytes == 0
+            || share.logical_bytes == 0
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        assigned.physical_attempts = assigned
+            .physical_attempts
+            .checked_add(share.connections)
+            .filter(|n| *n <= PHYSICAL_ATTEMPT_CEILING)
+            .ok_or(BudgetFailure::Limit)?;
+        assigned.nn_connections = assigned
+            .nn_connections
+            .checked_add(share.connections)
+            .filter(|n| *n <= PHYSICAL_ATTEMPT_CEILING)
+            .ok_or(BudgetFailure::Limit)?;
+        assigned.nn_calls = assigned
+            .nn_calls
+            .checked_add(share.calls)
+            .filter(|n| *n <= NN_CALL_CEILING)
+            .ok_or(BudgetFailure::Limit)?;
+        assigned.nn_stream_bytes = assigned
+            .nn_stream_bytes
+            .checked_add(share.stream_bytes)
+            .filter(|n| *n <= NN_STREAM_CEILING)
+            .ok_or(BudgetFailure::Limit)?;
+        assigned.nn_logical_bytes = assigned
+            .nn_logical_bytes
+            .checked_add(share.logical_bytes)
+            .filter(|n| *n <= NN_LOGICAL_CEILING)
+            .ok_or(BudgetFailure::Limit)?;
+    }
+    Ok(assigned)
 }
 
 #[cfg(test)]
@@ -354,6 +444,104 @@ mod normal_tests {
             max_stream_bytes: 1024,
             max_admitted_logical_bytes: 1024,
         }
+    }
+
+    fn legacy() -> LegacyNnShares {
+        use prisena_format_plugin_contract::hdfs_reader_source::LegacyNnShare;
+        LegacyNnShares {
+            payload: LegacyNnShare {
+                connections: 1,
+                calls: 1,
+                stream_bytes: 1024,
+                logical_bytes: 1024,
+            },
+            final_control: LegacyNnShare {
+                connections: 1,
+                calls: 1,
+                stream_bytes: 1024,
+                logical_bytes: 1024,
+            },
+        }
+    }
+
+    #[test]
+    fn reader_legacy_and_matching_assignments_burn_atomically_before_host_work() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let reading = reading();
+        let original = reading.preparation_account().clone();
+        let baseline = original.snapshot();
+        let allocation = reading
+            .assign_reader_transport_and_legacy(plan(), legacy())
+            .unwrap();
+        assert_eq!(allocation.legacy(), Some(legacy()));
+        let first = allocation.current_snapshot().unwrap();
+        assert_eq!(first.host_nn_rpc_claims, RpcClaims::default());
+        assert_eq!(first.rpc_segment_assignments.logical_calls_and_segments, 4);
+        assert_eq!(first.legacy_assigned.nn_connections, 2);
+        assert_eq!(first.legacy_assigned.physical_attempts, 2);
+        assert_eq!(first.legacy_assigned.nn_calls, 2);
+        assert_eq!(first.legacy_assigned.nn_stream_bytes, 2048);
+        let kdc = original.reserve_kdc_exchange(512).unwrap();
+        let nn = original.begin_nn(host_nn(1)).unwrap();
+        let used = allocation.current_snapshot().unwrap();
+        assert_eq!(used.host_nn_rpc_claims.calls, 1);
+        assert_eq!(used.host_nn_rpc_claims.socket_stream_bytes, 1024);
+        assert_eq!(used.rpc_segment_assignments.logical_calls_and_segments, 5);
+        assert_eq!(used.rpc_segment_assignments.hdfs_socket_stream_bytes, 5120);
+        assert_eq!(used.legacy_assigned.physical_attempts, 4);
+        assert_eq!(used.legacy_assigned.nn_connections, 3);
+        assert_eq!(used.legacy_assigned.kdc_exchanges, 1);
+        assert_eq!(used.legacy_assigned.nn_stream_bytes, 3072);
+        drop((nn, kdc, allocation));
+        let retired = original.snapshot();
+        assert_eq!(retired.live, baseline.live);
+        assert_eq!(
+            retired.assigned, used.legacy_assigned,
+            "unused assigned shares stay burned"
+        );
+        assert_eq!(retired.spent, baseline.spent);
+        assert!(matches!(
+            reading.assign_reader_transport_and_legacy(plan(), legacy()),
+            Err(BudgetFailure::Closed)
+        ));
+    }
+
+    #[test]
+    fn reader_legacy_refusal_does_not_partially_commit_matching_or_live_credit() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let reading = reading();
+        let original = reading.preparation_account().clone();
+        let before = original.snapshot();
+        let mut over = legacy();
+        over.payload.stream_bytes = 32 * 1024 * 1024;
+        assert!(matches!(
+            reading.assign_reader_transport_and_legacy(plan(), over),
+            Err(BudgetFailure::Limit)
+        ));
+        let refused = original.snapshot();
+        assert_eq!(refused.live, before.live);
+        assert_eq!(refused.assigned, before.assigned);
+        assert_eq!(refused.spent, before.spent);
+        assert!(
+            original
+                .reading_transport_snapshot()
+                .unwrap()
+                .unwrap()
+                .reader
+                .is_none()
+        );
+        // The rejected attempt did not consume the one original assignment.
+        let accepted = reading
+            .assign_reader_transport_and_legacy(plan(), legacy())
+            .unwrap();
+        drop(accepted);
+        let mut over_host = host_nn(1);
+        over_host.max_stream_bytes = 32 * 1024 * 1024;
+        assert!(matches!(
+            original.begin_nn(over_host),
+            Err(BudgetFailure::Limit)
+        ));
+        assert_eq!(original.snapshot().assigned.nn_stream_bytes, 2048);
     }
 
     #[test]

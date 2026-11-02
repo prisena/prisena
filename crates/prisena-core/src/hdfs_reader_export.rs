@@ -14,6 +14,13 @@ use prisena_format_plugin_contract::hdfs_reader_supply::{CapsuleSpec, Credential
 use prisena_hdfs_auth::reader_supply::{Identity, canonical_matches};
 use zeroize::Zeroize;
 
+mod profile;
+pub use profile::{VerifiedReaderProfile, verify_reader_profile};
+mod endpoints;
+pub use endpoints::ObservedReaderEndpoints;
+mod source;
+pub use source::{HostSourceFrame, encode_source, observed_content_fingerprint};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Failure {
     Funding,
@@ -144,7 +151,7 @@ pub fn encode(
         .checked_add(length)
         .ok_or(Failure::Funding)?;
     let payment = original_account
-        .reserve_kerberos_owned(quote)
+        .reserve_kerberos_ipc_owned(quote)
         .map_err(|_| Failure::Funding)?;
     let mut bytes = Vec::new();
     bytes

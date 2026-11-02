@@ -401,11 +401,57 @@ pub struct SourceSpec<'a> {
     pub blocks: &'a [Block<'a>],
 }
 impl SourceSpec<'_> {
+    /// Exact encoded extent for original Host admission before allocating a
+    /// source frame. This performs no allocation or semantic/source admission;
+    /// `encode` still validates the complete result against its Bootstrap.
+    pub fn encoded_len(&self) -> Result<usize, Error> {
+        if self.mappings.len() > 64 || self.blocks.len() > MAX_BLOCKS {
+            return Err(Error::Capacity);
+        }
+        let text = |value: &str| {
+            u16::try_from(value.len()).map_err(|_| Error::Capacity)?;
+            value.len().checked_add(2).ok_or(Error::Capacity)
+        };
+        let add = |total: usize, bytes: usize| {
+            total
+                .checked_add(bytes)
+                .filter(|n| *n <= MAX_PRIVATE_BYTES)
+                .ok_or(Error::Capacity)
+        };
+        let mut total = SOURCE_MAGIC.len();
+        for value in [
+            self.realm,
+            self.client,
+            self.namenode_service,
+            self.root,
+            self.path,
+        ] {
+            total = add(total, text(value)?)?;
+        }
+        total = add(total, 1 + 2)?;
+        for mapping in self.mappings {
+            total = add(total, text(mapping.advertised_host)?)?;
+            total = add(total, 2)?;
+            total = add(total, text(mapping.service)?)?;
+            total = add(total, 1)?;
+        }
+        total = add(total, 3 * 8 + 2)?;
+        for block in self.blocks {
+            total = add(total, text(block.pool)?)?;
+            total = add(total, 4 * 8)?;
+        }
+        Ok(total)
+    }
+
     pub fn encode<'a>(
         &self,
         output: &'a mut [u8],
         bootstrap: &Bootstrap,
     ) -> Result<&'a [u8], Error> {
+        let exact_length = self.encoded_len()?;
+        if output.len() < exact_length {
+            return Err(Error::Capacity);
+        }
         let mut w = Writer::new(output);
         w.bytes(SOURCE_MAGIC)?;
         for value in [
@@ -436,6 +482,9 @@ impl SourceSpec<'_> {
             }
         }
         let length = w.position;
+        if length != exact_length {
+            return Err(Error::Frame);
+        }
         Source::decode(&output[..length], bootstrap)?;
         Ok(&output[..length])
     }
@@ -877,7 +926,13 @@ mod tests {
             blocks: &[],
         };
         let mut bytes = [0; 4096];
+        let quoted = spec.encoded_len().unwrap();
+        assert_eq!(
+            spec.encode(&mut bytes[..quoted - 1], &bootstrap),
+            Err(Error::Capacity)
+        );
         let len = spec.encode(&mut bytes, &bootstrap).unwrap().len();
+        assert_eq!(len, quoted);
         let source = Source::decode(&bytes[..len], &bootstrap).unwrap();
         assert_eq!(source.block_count(), 0);
         assert!(Source::decode(&bytes[..len + 1], &bootstrap).is_err());
