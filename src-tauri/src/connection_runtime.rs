@@ -13,16 +13,21 @@ use prisena_core::application_settings::{
     DamagedSettings, NativeSettings, PORTABLE_SETTINGS_MAX_BYTES, RecoverableSettings,
     SettingsRecoveryError, SettingsSnapshot, SettingsStartup, UnsupportedSettings,
 };
+use prisena_core::connection_registry::hdfs_access::{
+    HdfsAccessFailure, HdfsAcquisitionKind, HdfsKdcBudgetSnapshot, HdfsKdcRefusal,
+};
 use prisena_core::connection_registry::{
     ConnectionAuthority, ConnectionAuthorityError, ConnectionChangeIntent,
     ConnectionMutationOutcome, ConnectionRegistrySnapshot, NativeCredentialPresentationError,
     NativeCredentialStoreError, NativeCredentialStoreOperation,
 };
 use prisena_core::host_api::{
-    ConnectionCheckResponse, ConnectionMutationRequest, ConnectionRegistryChanged,
-    ConnectionRegistryRuntimeProjection, ConnectionRevocationResponse, EngineOptionView,
-    FtpsCertificateConfirmationOutcome, LocalPluginDefaultView, PortableSettingsExportResponse,
-    PreferenceMutationRequest, RegistryReplacementResponse, SftpHostKeyConfirmationOutcome,
+    ConnectionCheckReply, ConnectionCheckResponse, ConnectionMutationRequest,
+    ConnectionRegistryChanged, ConnectionRegistryRuntimeProjection, ConnectionRevocationResponse,
+    EngineOptionView, FtpsCertificateConfirmationOutcome, HdfsConnectionCheckFacts,
+    HdfsConnectionCheckOutcome, HdfsConnectionCheckResponse, LocalPluginDefaultView,
+    PortableSettingsExportResponse, PreferenceMutationRequest, RegistryReplacementResponse,
+    SftpHostKeyConfirmationOutcome,
 };
 use prisena_format_plugin_host::FrozenHostJobPolicy;
 use prisena_format_plugin_host::contract::WorkerOpenReadPolicyV1;
@@ -39,6 +44,45 @@ use crate::macos_credential_sheet::native_static_credential_presenter;
 
 const CONNECTION_REGISTRY_CHANGED_EVENT: &str = "prisena://connection-registry/changed";
 const APPLICATION_SETTINGS_CHANGED_EVENT: &str = "prisena://application-settings/changed";
+
+enum HdfsCheckRuntimeState {
+    Dormant,
+    Running(prisena_core::connection_registry::HdfsConnectionCheckRuntime),
+    Failed(HdfsAccessFailure),
+    Closed,
+}
+
+static HDFS_CHECK_RUNTIME: std::sync::Mutex<HdfsCheckRuntimeState> =
+    std::sync::Mutex::new(HdfsCheckRuntimeState::Dormant);
+
+/// Called on a blocking Host thread, serialized against terminal process exit.
+fn hdfs_check_submitter()
+-> Result<prisena_core::connection_registry::HdfsConnectionCheckSubmitter, HdfsAccessFailure> {
+    let mut state = HDFS_CHECK_RUNTIME
+        .lock()
+        .map_err(|_| HdfsAccessFailure::TaskFailed)?;
+    if matches!(*state, HdfsCheckRuntimeState::Dormant) {
+        *state = match prisena_core::connection_registry::HdfsConnectionCheckRuntime::start() {
+            Ok(runtime) => HdfsCheckRuntimeState::Running(runtime),
+            Err(error) => HdfsCheckRuntimeState::Failed(error),
+        };
+    }
+    match &*state {
+        HdfsCheckRuntimeState::Running(runtime) => runtime.submitter(),
+        HdfsCheckRuntimeState::Failed(error) => Err(*error),
+        _ => Err(HdfsAccessFailure::Canceled),
+    }
+}
+
+/// Close admission, then actually stop/join the dedicated runtime thread. No
+/// registry lock is held during vault drain. Never initializes a dormant driver.
+pub(crate) fn shutdown_hdfs_checks() {
+    let retired = match HDFS_CHECK_RUNTIME.lock() {
+        Ok(mut state) => std::mem::replace(&mut *state, HdfsCheckRuntimeState::Closed),
+        Err(poison) => std::mem::replace(&mut *poison.into_inner(), HdfsCheckRuntimeState::Closed),
+    };
+    drop(retired);
+}
 
 #[derive(Clone)]
 pub(crate) struct ApplicationRegistryState {
@@ -1311,11 +1355,163 @@ pub(crate) fn ftps_gate(browser_enabled: bool, targets_ftps: bool) -> Result<(),
 pub(crate) async fn check_connection<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, ApplicationRegistryState>,
+    host: State<'_, crate::SelectedHostState>,
     connection_id: String,
     connection_revision: String,
     request_id: String,
-) -> Result<ConnectionCheckResponse, String> {
+) -> Result<ConnectionCheckReply, String> {
     validate_request_id(&request_id)?;
+    let hdfs = {
+        let runtime = state.runtime.lock().await;
+        ready_authority_ref(&runtime)?
+            .hdfs_connection_check_target(
+                &connection_id,
+                &connection_revision,
+                prisena_core::workspace_browser::application::enabled(),
+            )
+            .map_err(|error| match error {
+                ConnectionAuthorityError::UnsupportedProtocol => "unsupportedConnectionProtocol",
+                _ => "connectionCheckFailed",
+            })?
+            .is_some()
+    };
+    if hdfs {
+        let owner = host.source_workbench(&owner_window)?;
+        let started = std::time::Instant::now();
+        let mut response_payment = None;
+        // Refuse a paused/rate-limited Binding before opening an unlock sheet.
+        let preflight = {
+            let runtime = state.runtime.lock().await;
+            ready_authority_ref(&runtime)?.hdfs_kdc_budget(
+                &connection_id,
+                &connection_revision,
+                HdfsAcquisitionKind::ConnectionCheck,
+            )
+        };
+        let preflight = preflight.and_then(|budget| match budget.refusal {
+            Some(refusal) => Err(HdfsAccessFailure::KdcBudget(refusal)),
+            None => Ok(()),
+        });
+        let result = async {
+            preflight?;
+            let vault = owner_window.state::<crate::credential_vault::CredentialVaultState>();
+            let request_bytes = [&request_id, &connection_id, &connection_revision]
+                .into_iter()
+                .try_fold(0_usize, |bytes, value| bytes.checked_add(value.capacity()))
+                .ok_or(HdfsAccessFailure::Funding)?;
+            let mut unlock = prisena_core::connection_registry::HdfsCheckUnlock::reserve(
+                vault.ensure_ready(&owner_window),
+                request_bytes,
+            )?;
+            match (&mut unlock).await {
+                Ok(true) => {}
+                Ok(false) => return Err(HdfsAccessFailure::Canceled),
+                Err(_) => {
+                    return Err(HdfsAccessFailure::Credential(
+                        prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                    ));
+                }
+            }
+            let current_owner = host
+                .source_workbench(&owner_window)
+                .map_err(|_| HdfsAccessFailure::Authority)?;
+            if !Arc::ptr_eq(&owner, &current_owner) {
+                return Err(HdfsAccessFailure::Authority);
+            }
+            let submitter = tauri::async_runtime::spawn_blocking(hdfs_check_submitter)
+                .await
+                .map_err(|_| HdfsAccessFailure::TaskFailed)??;
+            let (operation, proof_string_bytes) = {
+                let mut runtime = state.runtime.lock().await;
+                let authority =
+                    ready_authority(&mut runtime).map_err(|_| HdfsAccessFailure::Authority)?;
+                // Retain the pending slot across runtime startup and registry
+                // queueing too. Under this lock there is no await between its
+                // actual release and the operation's own queue admission.
+                drop(unlock);
+                let operation = authority.begin_hdfs_check(&connection_id, &connection_revision)?;
+                let config = authority
+                    .hdfs_connection_check_target(&connection_id, &connection_revision, true)
+                    .map_err(|_| HdfsAccessFailure::Authority)?
+                    .ok_or(HdfsAccessFailure::Authority)?
+                    .config();
+                let bytes = [
+                    config.realm().len(),
+                    config.client_principal().as_str().len(),
+                    config.namenode().principal().as_str().len(),
+                ]
+                .into_iter()
+                .try_fold(0_usize, |total, bytes| total.checked_add(bytes))
+                .ok_or(HdfsAccessFailure::Funding)?;
+                (operation, bytes)
+            };
+            // Prepay the one response owner and exact to_owned string requests
+            // from already admitted configuration/identities, before copying.
+            // This introduces no policy ceiling. The same original operation
+            // retains this claim through native result drain and serialization.
+            let mut strings = [&request_id, &connection_id, &connection_revision]
+                .into_iter()
+                .map(String::len)
+                .chain([proof_string_bytes]);
+            let bytes = strings
+                .try_fold(
+                    std::mem::size_of::<ConnectionCheckReply>(),
+                    |total, size| total.checked_add(size),
+                )
+                .ok_or(HdfsAccessFailure::Funding)?;
+            response_payment = Some(
+                operation
+                    .account()
+                    .reserve_kerberos_owned(bytes)
+                    .map_err(|_| HdfsAccessFailure::Funding)?,
+            );
+            submitter.check(owner, operation).await
+        }
+        .await;
+        let runtime = state.runtime.lock().await;
+        let authority = ready_authority_ref(&runtime)?;
+        // Failures also describe only their original committed Revision.
+        let config = authority
+            .hdfs_connection_check_target(&connection_id, &connection_revision, true)
+            .map_err(|_| "connectionCheckFailed".to_owned())?
+            .ok_or_else(|| "connectionCheckFailed".to_owned())?;
+        let result = result.and_then(|completion| {
+            completion.publish(authority, |published| {
+                let facts = HdfsConnectionCheckFacts::from_published(config, published)?;
+                Ok(hdfs_check_response(
+                    &request_id,
+                    &connection_id,
+                    &connection_revision,
+                    started,
+                    HdfsConnectionCheckOutcome::Succeeded { facts },
+                    None,
+                ))
+            })
+        });
+        let response = match result {
+            Ok(response) => response,
+            Err(error) => {
+                let budget = authority.hdfs_kdc_budget(
+                    &connection_id,
+                    &connection_revision,
+                    HdfsAcquisitionKind::ConnectionCheck,
+                );
+                let (failure, budget) = match budget {
+                    Ok(budget) => (error, Some(budget)),
+                    Err(error) => (error, None),
+                };
+                hdfs_check_failure_response(
+                    &request_id,
+                    &connection_id,
+                    &connection_revision,
+                    started,
+                    failure,
+                    budget,
+                )
+            }
+        };
+        return Ok(ConnectionCheckReply::hdfs(response, response_payment));
+    }
     state
         .refuse_sftp_without_browser(SftpTarget::Connection(&connection_id))
         .await?;
@@ -1330,10 +1526,78 @@ pub(crate) async fn check_connection<R: Runtime>(
         .check_current(&connection_id, &connection_revision)
         .await
         .map_err(|_| "connectionCheckFailed".to_owned())?;
-    Ok(ConnectionCheckResponse {
+    Ok(ConnectionCheckReply::local(ConnectionCheckResponse {
         request_id,
         outcome,
-    })
+    }))
+}
+
+fn hdfs_check_response(
+    request_id: &str,
+    connection_id: &str,
+    connection_revision: &str,
+    started: std::time::Instant,
+    outcome: HdfsConnectionCheckOutcome,
+    retry_at: Option<std::time::Instant>,
+) -> HdfsConnectionCheckResponse {
+    let now = std::time::Instant::now();
+    let observed_at_unix_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or(0);
+    let next_check_at_unix_ms = retry_at.and_then(|retry| {
+        let remaining = retry.saturating_duration_since(now);
+        // Round upward for display; only the original monotonic Host budget
+        // admits an attempt. No renderer countdown grants acquisition authority.
+        let millis =
+            remaining.as_millis() + u128::from(!remaining.subsec_nanos().is_multiple_of(1_000_000));
+        observed_at_unix_ms.checked_add(u64::try_from(millis).ok()?)
+    });
+    HdfsConnectionCheckResponse {
+        request_id: request_id.to_owned(),
+        connection_id: connection_id.to_owned(),
+        connection_revision: connection_revision.to_owned(),
+        observed_at_unix_ms,
+        elapsed_ms: u64::try_from(now.saturating_duration_since(started).as_millis()).unwrap_or(0),
+        next_check_at_unix_ms,
+        outcome,
+    }
+}
+
+fn hdfs_check_failure_response(
+    request_id: &str,
+    connection_id: &str,
+    connection_revision: &str,
+    started: std::time::Instant,
+    failure: HdfsAccessFailure,
+    budget: Option<HdfsKdcBudgetSnapshot>,
+) -> HdfsConnectionCheckResponse {
+    let paused = budget.is_some_and(|budget| budget.auth_paused);
+    let outcome = if paused {
+        HdfsConnectionCheckOutcome::AuthPaused {
+            failure: (!matches!(
+                failure,
+                HdfsAccessFailure::KdcBudget(HdfsKdcRefusal::AuthPaused)
+            ))
+            .then_some(failure.into()),
+        }
+    } else {
+        HdfsConnectionCheckOutcome::Failed {
+            failure: failure.into(),
+        }
+    };
+    let retry_at = budget
+        .and_then(|budget| budget.retry_at)
+        .or_else(|| paused.then(std::time::Instant::now));
+    hdfs_check_response(
+        request_id,
+        connection_id,
+        connection_revision,
+        started,
+        outcome,
+        retry_at,
+    )
 }
 
 #[tauri::command]
@@ -1732,6 +1996,84 @@ mod tests {
     use super::*;
     use prisena_core::application_preferences::WorkerJobSetting;
     use prisena_core::connection_registry::PreferenceMutation;
+
+    #[test]
+    fn hdfs_check_auth_pause_reports_the_host_retry_time_and_fixed_failure_only() {
+        let started = std::time::Instant::now();
+        let budget = HdfsKdcBudgetSnapshot {
+            used: 1,
+            automatic_used: 0,
+            auth_paused: true,
+            automatic_paused: false,
+            refusal: Some(HdfsKdcRefusal::AuthPaused),
+            retry_at: started.checked_add(std::time::Duration::from_secs(60)),
+        };
+        let response = hdfs_check_failure_response(
+            "check.hdfs",
+            "connection.hdfs",
+            "revision.hdfs",
+            started,
+            HdfsAccessFailure::Kdc(
+                prisena_core::connection_registry::hdfs_access::HdfsKdcFailure::Preauthentication,
+            ),
+            Some(budget),
+        );
+        assert!(matches!(
+            response.outcome,
+            HdfsConnectionCheckOutcome::AuthPaused { failure: Some(_) }
+        ));
+        assert!(response.next_check_at_unix_ms.unwrap() > response.observed_at_unix_ms);
+        let repeated = hdfs_check_failure_response(
+            "check.hdfs",
+            "connection.hdfs",
+            "revision.hdfs",
+            started,
+            HdfsAccessFailure::KdcBudget(HdfsKdcRefusal::AuthPaused),
+            Some(budget),
+        );
+        assert!(matches!(
+            repeated.outcome,
+            HdfsConnectionCheckOutcome::AuthPaused { failure: None }
+        ));
+        let encoded = serde_json::to_value(repeated).unwrap();
+        assert_eq!(encoded.as_object().unwrap().len(), 7);
+        assert!(encoded["outcome"]["failure"].is_null());
+        for forbidden in [
+            "keytab",
+            "ticketBytes",
+            "sessionKey",
+            "credentialBinding",
+            "generation",
+            "192.0.2",
+            "private-peer-detail",
+        ] {
+            assert!(!encoded.to_string().contains(forbidden));
+        }
+    }
+
+    #[test]
+    fn hdfs_check_environment_refusal_is_not_an_authentication_pause() {
+        let response = hdfs_check_failure_response(
+            "check.hdfs",
+            "connection.hdfs",
+            "revision.hdfs",
+            std::time::Instant::now(),
+            HdfsAccessFailure::DnsNotImplemented,
+            None,
+        );
+        let HdfsConnectionCheckOutcome::Failed { failure } = response.outcome else {
+            panic!("a missing DNS implementation must not pause authentication");
+        };
+        assert_eq!(
+            failure.class,
+            prisena_core::host_api::HdfsCheckFailureClass::EnvironmentPolicy
+        );
+        assert_eq!(
+            failure.reason,
+            prisena_core::host_api::HdfsCheckFailureReason::DnsNotImplemented
+        );
+        assert_eq!(response.next_check_at_unix_ms, None);
+    }
 
     #[test]
     fn captured_copy_production_probe_classifies_current_registry_facts() {

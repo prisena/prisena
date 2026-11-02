@@ -53,6 +53,179 @@ use prisena_format_plugin_contract::WorkerJobSettingsV1;
 
 type CredentialNow = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
+pub type HdfsConnectionCheckSubmitter =
+    hdfs_access::supervisor::HdfsCheckSubmitter<hdfs_access::supervisor::AggregateDriverPayment>;
+
+/// A native unlock waiter paid before polling or boxing it. It shares the
+/// original aggregate's 32 queue slots with admitted operations. Dropping the
+/// waiter destroys its future before refund; no network deadline runs while a
+/// person interacts with the sheet. The vault still owns its native presenter.
+pub struct HdfsCheckUnlock<F: Future> {
+    future: Option<Pin<Box<F>>>,
+    payment: crate::hdfs_account::PersistentReservation,
+}
+
+impl<F: Future> HdfsCheckUnlock<F> {
+    pub fn reserve(
+        future: F,
+        retained_request_bytes: usize,
+    ) -> Result<Self, hdfs_access::HdfsAccessFailure> {
+        use hdfs_access::HdfsAccessFailure as Failure;
+        let layout = std::alloc::Layout::new::<Self>()
+            .extend(std::alloc::Layout::new::<F>())
+            .and_then(|(layout, _)| {
+                layout.extend(std::alloc::Layout::array::<u8>(retained_request_bytes)?)
+            })
+            .map_err(|_| Failure::Funding)?
+            .0
+            .pad_to_align();
+        let payment = crate::hdfs_account::HdfsAggregate::global()
+            .reserve_pending_host_check(layout)
+            .map_err(|_| Failure::Funding)?;
+        Ok(Self {
+            future: Some(Box::pin(future)),
+            payment,
+        })
+    }
+}
+
+impl<F: Future> Future for HdfsCheckUnlock<F> {
+    type Output = F::Output;
+
+    fn poll(
+        self: Pin<&mut Self>,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let this = self.get_mut();
+        let result = this
+            .future
+            .as_mut()
+            .expect("unlock waiter polled after completion")
+            .as_mut()
+            .poll(context);
+        if result.is_ready() {
+            drop(this.future.take());
+        }
+        result
+    }
+}
+
+impl<F: Future> Drop for HdfsCheckUnlock<F> {
+    fn drop(&mut self) {
+        drop(self.future.take());
+        self.payment.retired_after_owned_drop();
+    }
+}
+
+struct HdfsCheckRuntimeStop {
+    stopped: AtomicBool,
+    changed: Notify,
+}
+
+/// Application routing for the one HD-1 process driver. Construct lazily on a
+/// blocking Host thread, only for an explicit opt-in HDFS Check. The dedicated
+/// thread continuously drives the closed runtime through actual driver join.
+/// D-H2's runtime/allocator residual also covers OS thread/runtime internals;
+/// this payment covers these additional Rust owners, not thread stack or RSS.
+pub struct HdfsConnectionCheckRuntime {
+    submitter: Option<HdfsConnectionCheckSubmitter>,
+    stop: Option<Arc<HdfsCheckRuntimeStop>>,
+    thread: Option<std::thread::JoinHandle<Result<(), hdfs_access::HdfsAccessFailure>>>,
+    payment: crate::hdfs_account::PersistentReservation,
+}
+
+impl HdfsConnectionCheckRuntime {
+    pub fn start() -> Result<Self, hdfs_access::HdfsAccessFailure> {
+        use hdfs_access::HdfsAccessFailure as Failure;
+        use hdfs_access::supervisor::process::{
+            DriverJoinOutcome, DriverTaskQualification, HdfsHostRuntime, HdfsProcessDriver,
+        };
+        let (layout, _) = std::alloc::Layout::new::<Self>()
+            .extend(std::alloc::Layout::new::<(
+                usize,
+                usize,
+                HdfsCheckRuntimeStop,
+            )>())
+            .map_err(|_| Failure::Funding)?;
+        let mut payment = crate::hdfs_account::HdfsAggregate::global()
+            .reserve_persistent_owned(layout.pad_to_align())
+            .map_err(|_| Failure::Funding)?;
+        let prepared = (|| {
+            let runtime = HdfsHostRuntime::new()?;
+            let qualification = DriverTaskQualification::selected(&runtime)?;
+            let (submitter, driver) = HdfsProcessDriver::start(runtime.handle(), &qualification)?;
+            let stop = Arc::new(HdfsCheckRuntimeStop {
+                stopped: AtomicBool::new(false),
+                changed: Notify::new(),
+            });
+            let thread_stop = Arc::clone(&stop);
+            let thread = std::thread::Builder::new()
+                .name("prisena-hdfs-check".into())
+                .spawn(move || {
+                    runtime.block_on(async {
+                        loop {
+                            let changed = thread_stop.changed.notified();
+                            tokio::pin!(changed);
+                            changed.as_mut().enable();
+                            if thread_stop.stopped.load(Ordering::Acquire) {
+                                break;
+                            }
+                            changed.await;
+                        }
+                        let report = driver.shutdown().await?;
+                        match report.outcome {
+                            DriverJoinOutcome::Completed(result) => result,
+                            DriverJoinOutcome::TaskFailed => Err(Failure::TaskFailed),
+                        }
+                    })?
+                })
+                .map_err(|_| Failure::TaskFailed)?;
+            Ok((submitter, stop, thread))
+        })();
+        match prepared {
+            Ok((submitter, stop, thread)) => Ok(Self {
+                submitter: Some(submitter),
+                stop: Some(stop),
+                thread: Some(thread),
+                payment,
+            }),
+            Err(error) => {
+                // HD-1 retains any unjoined driver/task claim on spawn failure.
+                // These wrapper owners themselves have actually been destroyed.
+                payment.retired_after_owned_drop();
+                Err(error)
+            }
+        }
+    }
+
+    pub fn submitter(
+        &self,
+    ) -> Result<HdfsConnectionCheckSubmitter, hdfs_access::HdfsAccessFailure> {
+        self.submitter
+            .as_ref()
+            .ok_or(hdfs_access::HdfsAccessFailure::Canceled)?
+            .try_clone()
+    }
+}
+
+impl Drop for HdfsConnectionCheckRuntime {
+    fn drop(&mut self) {
+        if let Some(stop) = &self.stop {
+            stop.stopped.store(true, Ordering::Release);
+            stop.changed.notify_waiters();
+        }
+        if let Some(thread) = self.thread.take() {
+            match thread.join() {
+                Ok(Ok(())) => {}
+                _ => self.payment.abandon(),
+            }
+        }
+        drop(self.submitter.take());
+        drop(self.stop.take());
+        self.payment.retired_after_owned_drop();
+    }
+}
+
 /// The sole application-wide owner of current Connection configuration.
 pub struct ConnectionAuthority {
     settings: NativeSettings,
@@ -2063,6 +2236,24 @@ impl ConnectionAuthority {
         Ok(applied(receipt, target))
     }
 
+    /// HDFS Check routing only. Legacy refuses before vault or runtime startup;
+    /// other protocols keep their existing local Check path. Revalidate after
+    /// any native unlock sheet, before reserving the HD-1 operation.
+    pub fn hdfs_connection_check_target(
+        &self,
+        connection_id: &str,
+        connection_revision: &str,
+        browser_enabled: bool,
+    ) -> Result<Option<&HdfsConnectionSettingsV1>, ConnectionAuthorityError> {
+        let connection = self.require_connection(connection_id)?;
+        ensure_connection_revision(connection, connection_revision)?;
+        match &connection.access {
+            ConnectionAccessV1::Hdfs(config) if browser_enabled => Ok(Some(config)),
+            ConnectionAccessV1::Hdfs(_) => Err(ConnectionAuthorityError::UnsupportedProtocol),
+            _ => Ok(None),
+        }
+    }
+
     /// Resolves only local configuration/source construction. The current
     /// tracer completes anonymous construction and reports every not-yet-
     /// composed source as unavailable without reading or falling back.
@@ -3500,6 +3691,67 @@ mod tests {
 
     type InMemoryNativeItems = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
+    #[test]
+    #[ignore = "run alone: exercises the process-global 32-slot Check queue"]
+    fn hdfs_connection_check_unlock_waiters_share_original_queue_and_retire_real_futures() {
+        struct Waiter(Arc<AtomicUsize>);
+        impl Future for Waiter {
+            type Output = ();
+            fn poll(self: Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+                std::task::Poll::Pending
+            }
+        }
+        impl Drop for Waiter {
+            fn drop(&mut self) {
+                // Its backing is still paid while the future is destroyed.
+                assert!(
+                    crate::hdfs_account::HdfsAggregate::global()
+                        .snapshot()
+                        .live
+                        .queued_operations
+                        > 0
+                );
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let aggregate = crate::hdfs_account::HdfsAggregate::global();
+        let before = aggregate.snapshot();
+        let account = aggregate
+            .begin_host_operation(std::time::Instant::now() + Duration::from_secs(15))
+            .unwrap();
+        let operation_slot = account.reserve_queue(1).unwrap();
+        let retired = Arc::new(AtomicUsize::new(0));
+        let mut waiters = Vec::new();
+        for _ in 0..31 {
+            waiters.push(HdfsCheckUnlock::reserve(Waiter(Arc::clone(&retired)), 1024).unwrap());
+        }
+        assert_eq!(aggregate.snapshot().live.queued_operations, 32);
+        assert!(matches!(
+            HdfsCheckUnlock::reserve(std::future::pending::<()>(), 1024),
+            Err(hdfs_access::HdfsAccessFailure::Funding)
+        ));
+        drop(waiters.pop());
+        assert_eq!(retired.load(Ordering::SeqCst), 1);
+        assert_eq!(aggregate.snapshot().live.queued_operations, 31);
+        let replacement = HdfsCheckUnlock::reserve(Waiter(Arc::clone(&retired)), 1024).unwrap();
+        drop(waiters);
+        drop(replacement);
+        assert_eq!(retired.load(Ordering::SeqCst), 32);
+        let mut handoff = HdfsCheckUnlock::reserve(std::future::ready(()), 1024).unwrap();
+        assert_eq!(aggregate.snapshot().live.queued_operations, 2);
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(Pin::new(&mut handoff).poll(&mut context).is_ready());
+        // Completed unlock still owns its slot during runtime-startup/registry
+        // waits; the caller releases it only at synchronous operation handoff.
+        assert_eq!(aggregate.snapshot().live.queued_operations, 2);
+        drop(handoff);
+        assert_eq!(aggregate.snapshot().live.queued_operations, 1);
+        drop(operation_slot);
+        drop(account);
+        assert_eq!(aggregate.snapshot().live, before.live);
+        assert!(!aggregate.snapshot().accounting_fault);
+    }
+
     fn in_memory_native_store() -> (NativeCredentialStore, InMemoryNativeItems) {
         let items = Arc::new(Mutex::new(HashMap::<String, Vec<u8>>::new()));
         let add_items = Arc::clone(&items);
@@ -3647,6 +3899,91 @@ mod tests {
             signing_region: "us-east-1".to_owned(),
             default_bucket_region: "us-east-1".to_owned(),
         }
+    }
+
+    // The HD-1 driver can start only once per process, and its task payment is
+    // intentionally retained. Run separately from the other driver unit tests.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    #[ignore = "run alone: cargo test -p prisena-core --locked --lib hdfs_connection_check_runtime_joins -- --ignored --test-threads=1"]
+    fn hdfs_connection_check_runtime_joins_its_thread_and_original_driver() {
+        let aggregate = crate::hdfs_account::HdfsAggregate::global();
+        let before = aggregate.snapshot();
+        let runtime = HdfsConnectionCheckRuntime::start().unwrap();
+        let submitter = runtime.submitter().unwrap();
+        drop(submitter);
+        drop(runtime); // signals stop, awaits actual driver join, joins the OS thread
+        let after = aggregate.snapshot();
+        assert!(!after.accounting_fault);
+        assert!(after.live.bytes > before.live.bytes); // retained process task only
+        let mut expected = before.live;
+        expected.tasks += 1;
+        expected.bytes = after.live.bytes;
+        assert_eq!(after.live, expected);
+        assert!(HdfsConnectionCheckRuntime::start().is_err());
+        assert_eq!(aggregate.snapshot().live, after.live);
+        assert!(!aggregate.snapshot().accounting_fault);
+    }
+
+    #[tokio::test]
+    async fn hdfs_connection_check_routing_preserves_legacy_and_revision_fences() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut settings =
+            settings_with_connection(directory.path(), CredentialSource::VaultStatic {});
+        let config: HdfsConnectionSettingsV1 = serde_json::from_value(serde_json::json!({
+            "schemaVersion":1,"realm":"EXAMPLE.TEST","clientPrincipal":"viewer@EXAMPLE.TEST",
+            "kdcEndpoints":[{"host":"would-contact.invalid","port":88}],
+            "nameNode":{"endpoint":{"host":"nn.invalid","port":8020},"servicePrincipal":"nn/explicit@EXAMPLE.TEST"},
+            "dataNodeMappings":[{"advertisedEndpoint":{"host":"dn.invalid","port":9866},"connectEndpoint":{"host":"dn.invalid","port":9868},"servicePrincipal":"dn/explicit@EXAMPLE.TEST"}],
+            "protection":"aes256Sha2GssapiPrivacyV1"
+        })).unwrap();
+        settings
+            .apply(
+                1,
+                SettingsMutation::CreateConnection {
+                    connection: ConnectionRecord {
+                        connection_id: "connection.hdfs".into(),
+                        display_name: "Fictitious HDFS".into(),
+                        presentation_order: 1,
+                        connection_revision: "revision.hdfs.1".into(),
+                        access: ConnectionAccessV1::Hdfs(config.clone()),
+                        credential_binding: CredentialBinding {
+                            binding_id: "binding.hdfs".into(),
+                            source: CredentialSource::VaultStatic {},
+                        },
+                        host_key_trust: None,
+                        certificate_trust: None,
+                    },
+                },
+            )
+            .unwrap();
+        let authority = ConnectionAuthority::new(settings);
+        assert!(matches!(
+            authority.hdfs_connection_check_target("connection.hdfs", "revision.hdfs.1", false),
+            Err(ConnectionAuthorityError::UnsupportedProtocol)
+        ));
+        assert_eq!(
+            authority
+                .hdfs_connection_check_target("connection.hdfs", "revision.hdfs.1", true)
+                .unwrap(),
+            Some(&config)
+        );
+        assert!(matches!(
+            authority.hdfs_connection_check_target("connection.hdfs", "revision.stale", true),
+            Err(ConnectionAuthorityError::StaleConnectionRevision { .. })
+        ));
+        assert!(
+            authority
+                .hdfs_connection_check_target("connection.source", "revision.source.1", false)
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            authority
+                .check_current("connection.hdfs", "revision.hdfs.1")
+                .await,
+            Err(ConnectionAuthorityError::UnsupportedProtocol)
+        ));
     }
 
     #[tokio::test]

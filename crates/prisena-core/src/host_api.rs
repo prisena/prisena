@@ -1990,6 +1990,279 @@ pub struct ConnectionCheckResponse {
     pub outcome: ConnectionCheckOutcome,
 }
 
+/// `check_connection` preserves the existing local reply for other protocols.
+/// HDFS has a separate authentication/protection proof, never local readiness.
+#[derive(Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct ConnectionCheckReply {
+    value: ConnectionCheckReplyValue,
+    /// Native ownership only. The original operation pays its DTO strings
+    /// before they are copied; this hold survives through Tauri serialization.
+    #[serde(skip)]
+    _payment: Option<crate::hdfs_account::Permit>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(untagged)]
+#[schemars(rename = "ConnectionCheckReply")]
+enum ConnectionCheckReplyValue {
+    Local(ConnectionCheckResponse),
+    Hdfs(HdfsConnectionCheckResponse),
+}
+
+impl ConnectionCheckReply {
+    pub fn local(response: ConnectionCheckResponse) -> Self {
+        Self {
+            value: ConnectionCheckReplyValue::Local(response),
+            _payment: None,
+        }
+    }
+
+    pub fn hdfs(
+        response: HdfsConnectionCheckResponse,
+        payment: Option<crate::hdfs_account::Permit>,
+    ) -> Self {
+        Self {
+            value: ConnectionCheckReplyValue::Hdfs(response),
+            _payment: payment,
+        }
+    }
+}
+
+/// Fixed HD-1 categories. No provider error text or credential identity dump.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HdfsCheckFailureClass {
+    Network,
+    Authentication,
+    EnvironmentPolicy,
+    Protection,
+    Permission,
+    Source,
+    Limit,
+    CredentialUnavailable,
+    Revoked,
+    Canceled,
+    Internal,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HdfsCheckFailureReason {
+    Authority,
+    Credential,
+    DnsNotImplemented,
+    Canceled,
+    Revoked,
+    Deadline,
+    Clock,
+    Entropy,
+    Funding,
+    AuthPaused,
+    AutomaticPaused,
+    RateLimited,
+    Backoff,
+    Preauthentication,
+    ClientUnknown,
+    ClientRevoked,
+    KeyExpired,
+    AsReplyRejected,
+    ClockSkew,
+    EnctypePolicy,
+    OtherRefusal,
+    TaskFailed,
+    Authentication,
+    NameNode,
+    UnsupportedPath,
+    Protocol,
+    DiscoveryRequests,
+    DiscoveryBytes,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HdfsCheckFailure {
+    pub class: HdfsCheckFailureClass,
+    pub reason: HdfsCheckFailureReason,
+}
+
+impl From<crate::connection_registry::hdfs_access::HdfsAccessFailure> for HdfsCheckFailure {
+    fn from(failure: crate::connection_registry::hdfs_access::HdfsAccessFailure) -> Self {
+        use crate::connection_registry::hdfs_access::{
+            HdfsAccessFailure as Failure, HdfsFailureClass as Class, HdfsKdcFailure as Kdc,
+            HdfsKdcRefusal as Refusal,
+        };
+        let class = match failure.class() {
+            Class::Network => HdfsCheckFailureClass::Network,
+            Class::Authentication => HdfsCheckFailureClass::Authentication,
+            Class::EnvironmentPolicy => HdfsCheckFailureClass::EnvironmentPolicy,
+            Class::Protection => HdfsCheckFailureClass::Protection,
+            Class::Permission => HdfsCheckFailureClass::Permission,
+            Class::Source => HdfsCheckFailureClass::Source,
+            Class::Limit => HdfsCheckFailureClass::Limit,
+            Class::CredentialUnavailable => HdfsCheckFailureClass::CredentialUnavailable,
+            Class::Revoked => HdfsCheckFailureClass::Revoked,
+            Class::Canceled => HdfsCheckFailureClass::Canceled,
+            Class::Internal => HdfsCheckFailureClass::Internal,
+        };
+        use HdfsCheckFailureReason as Reason;
+        let reason = match failure {
+            Failure::Authority => Reason::Authority,
+            Failure::Credential(_) => Reason::Credential,
+            Failure::DnsNotImplemented => Reason::DnsNotImplemented,
+            Failure::Canceled => Reason::Canceled,
+            Failure::Revoked => Reason::Revoked,
+            Failure::Deadline => Reason::Deadline,
+            Failure::Clock | Failure::KdcBudget(Refusal::Clock) => Reason::Clock,
+            Failure::Entropy => Reason::Entropy,
+            Failure::Funding => Reason::Funding,
+            Failure::KdcBudget(Refusal::AuthPaused) => Reason::AuthPaused,
+            Failure::KdcBudget(Refusal::AutomaticPaused) => Reason::AutomaticPaused,
+            Failure::KdcBudget(Refusal::RateLimited) => Reason::RateLimited,
+            Failure::KdcBudget(Refusal::Backoff) => Reason::Backoff,
+            Failure::Kdc(Kdc::Preauthentication) => Reason::Preauthentication,
+            Failure::Kdc(Kdc::ClientUnknown) => Reason::ClientUnknown,
+            Failure::Kdc(Kdc::ClientRevoked) => Reason::ClientRevoked,
+            Failure::Kdc(Kdc::KeyExpired) => Reason::KeyExpired,
+            Failure::Kdc(Kdc::AsReplyRejected) => Reason::AsReplyRejected,
+            Failure::Kdc(Kdc::ClockSkew) => Reason::ClockSkew,
+            Failure::Kdc(Kdc::EnctypePolicy) => Reason::EnctypePolicy,
+            Failure::Kdc(Kdc::OtherRefusal) => Reason::OtherRefusal,
+            Failure::TaskFailed => Reason::TaskFailed,
+            Failure::Authentication(_) => Reason::Authentication,
+            Failure::NameNode(_) => Reason::NameNode,
+            Failure::UnsupportedPath => Reason::UnsupportedPath,
+            Failure::Protocol => Reason::Protocol,
+            Failure::DiscoveryLimit(
+                crate::connection_registry::hdfs_access::HdfsDiscoveryLimit::Requests,
+            ) => Reason::DiscoveryRequests,
+            Failure::DiscoveryLimit(
+                crate::connection_registry::hdfs_access::HdfsDiscoveryLimit::Bytes,
+            ) => Reason::DiscoveryBytes,
+        };
+        Self { class, reason }
+    }
+}
+
+/// Non-secret facts of one completed NN mutual GSS/auth-conf handshake.
+/// The AP-REP verification is a successful Check's state-machine postcondition,
+/// not a claim derived from requested flags. No directory or DataNode is read.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HdfsConnectionCheckFacts {
+    #[schemars(range(min = 1, max = 8))]
+    pub answered_kdc_endpoint_ordinal: u8,
+    #[schemars(length(min = 1, max = 255))]
+    pub realm: String,
+    #[schemars(length(min = 1, max = 1024))]
+    pub client_principal: String,
+    #[schemars(length(min = 1, max = 1024))]
+    pub namenode_service_principal: String,
+    #[schemars(range(min = 20, max = 20))]
+    pub session_key_enctype: i32,
+    #[schemars(range(min = 32, max = 32))]
+    pub session_key_bytes: u8,
+    pub acceptor_subkey: bool,
+    #[schemars(schema_with = "hdfs_check_verified")]
+    pub auth_conf_selected: bool,
+    #[schemars(schema_with = "hdfs_check_verified")]
+    pub ap_rep_verified: bool,
+    pub ticket_expires_at_unix_ms: u64,
+}
+
+fn hdfs_check_verified(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+    schemars::schema::SchemaObject {
+        instance_type: Some(schemars::schema::InstanceType::Boolean.into()),
+        const_value: Some(true.into()),
+        ..Default::default()
+    }
+    .into()
+}
+
+impl HdfsConnectionCheckFacts {
+    /// Construct under `HdfsCheckCompletion::publish` while its original paid
+    /// result is retained. The admitted configuration bounds these three strings.
+    pub fn from_published(
+        config: &HdfsConnectionSettingsV1,
+        published: &crate::connection_registry::hdfs_access::supervisor::PublishedHdfsCheck,
+    ) -> Result<Self, crate::connection_registry::hdfs_access::HdfsAccessFailure> {
+        Self::from_proof(
+            config,
+            published.proof(),
+            published.answered_kdc_endpoint_ordinal(),
+            published.credential_expires_at_seconds(),
+        )
+    }
+
+    fn from_proof(
+        config: &HdfsConnectionSettingsV1,
+        proof: prisena_hdfs_nn::CheckProof,
+        ordinal: Option<usize>,
+        expires_at: i64,
+    ) -> Result<Self, crate::connection_registry::hdfs_access::HdfsAccessFailure> {
+        use crate::connection_registry::hdfs_access::HdfsAccessFailure as Failure;
+        if proof.message_key_enctype != 20
+            || proof.expected_encryption_key_bytes != 32
+            || !proof.auth_conf_selected
+        {
+            return Err(Failure::NameNode(prisena_hdfs_nn::Failure::Protection));
+        }
+        let config = config.config();
+        let ordinal = ordinal
+            .filter(|ordinal| (1..=config.kdc_endpoints().len()).contains(ordinal))
+            .and_then(|ordinal| u8::try_from(ordinal).ok())
+            .ok_or(Failure::Authority)?;
+        let ticket_expires_at_unix_ms = u64::try_from(expires_at)
+            .ok()
+            .and_then(|seconds| seconds.checked_mul(1000))
+            .ok_or(Failure::Clock)?;
+        Ok(Self {
+            answered_kdc_endpoint_ordinal: ordinal,
+            realm: config.realm().to_owned(),
+            client_principal: config.client_principal().as_str().to_owned(),
+            namenode_service_principal: config.namenode().principal().as_str().to_owned(),
+            session_key_enctype: proof.message_key_enctype,
+            session_key_bytes: 32,
+            acceptor_subkey: proof.acceptor_subkey,
+            auth_conf_selected: proof.auth_conf_selected,
+            ap_rep_verified: true,
+            ticket_expires_at_unix_ms,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum HdfsConnectionCheckOutcome {
+    Succeeded {
+        facts: HdfsConnectionCheckFacts,
+    },
+    Failed {
+        failure: HdfsCheckFailure,
+    },
+    #[serde(rename_all = "camelCase")]
+    AuthPaused {
+        /// Present for the attempt that failed; absent for a budget-only refusal.
+        #[schemars(default)]
+        failure: Option<HdfsCheckFailure>,
+    },
+}
+
+/// Opt-in HDFS reply. Times are observations only; this grants no IO authority.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HdfsConnectionCheckResponse {
+    pub request_id: String,
+    pub connection_id: String,
+    pub connection_revision: String,
+    pub observed_at_unix_ms: u64,
+    pub elapsed_ms: u64,
+    /// Host budget converted from its monotonic deadline for display only.
+    #[schemars(default)]
+    pub next_check_at_unix_ms: Option<u64>,
+    pub outcome: HdfsConnectionCheckOutcome,
+}
+
 /// The reply of `revoke_previous_connection_revisions`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2819,6 +3092,194 @@ pub struct PluginPerformanceSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hdfs_check_config() -> HdfsConnectionSettingsV1 {
+        serde_json::from_value(serde_json::json!({
+            "schemaVersion":1,"realm":"EXAMPLE.TEST","clientPrincipal":"viewer@EXAMPLE.TEST",
+            "kdcEndpoints":[{"host":"192.0.2.88","port":88}],
+            "nameNode":{"endpoint":{"host":"192.0.2.20","port":8020},"servicePrincipal":"nn/explicit@EXAMPLE.TEST"},
+            "dataNodeMappings":[{"advertisedEndpoint":{"host":"192.0.2.66","port":9866},"connectEndpoint":{"host":"192.0.2.66","port":9868},"servicePrincipal":"dn/explicit@EXAMPLE.TEST"}],
+            "protection":"aes256Sha2GssapiPrivacyV1"
+        })).unwrap()
+    }
+
+    #[test]
+    fn hdfs_check_proof_exposes_only_named_nonsecret_facts() {
+        let proof = prisena_hdfs_nn::CheckProof {
+            requested_flags: 0,
+            message_key_enctype: 20,
+            expected_encryption_key_bytes: 32,
+            acceptor_subkey: true,
+            auth_conf_selected: true,
+            progress: Default::default(),
+        };
+        let config = hdfs_check_config();
+        let facts =
+            HdfsConnectionCheckFacts::from_proof(&config, proof, Some(1), 1_700_000_060).unwrap();
+        assert!(facts.ap_rep_verified);
+        // T-N1 erratum (2026-11-01): an acceptor subkey is optional; the
+        // mechanism uses the admitted initiator subkey when it is absent.
+        let without_acceptor = HdfsConnectionCheckFacts::from_proof(
+            &config,
+            prisena_hdfs_nn::CheckProof {
+                acceptor_subkey: false,
+                ..proof
+            },
+            Some(1),
+            1_700_000_060,
+        )
+        .unwrap();
+        assert!(!without_acceptor.acceptor_subkey);
+        assert_eq!(facts.ticket_expires_at_unix_ms, 1_700_000_060_000);
+        let encoded = serde_json::to_value(facts).unwrap();
+        let fields: std::collections::BTreeSet<_> = encoded
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            fields,
+            std::collections::BTreeSet::from([
+                "answeredKdcEndpointOrdinal",
+                "realm",
+                "clientPrincipal",
+                "namenodeServicePrincipal",
+                "sessionKeyEnctype",
+                "sessionKeyBytes",
+                "acceptorSubkey",
+                "authConfSelected",
+                "apRepVerified",
+                "ticketExpiresAtUnixMs",
+            ])
+        );
+        for ordinal in [None, Some(0), Some(2)] {
+            assert!(
+                HdfsConnectionCheckFacts::from_proof(&config, proof, ordinal, 1_700_000_060)
+                    .is_err()
+            );
+        }
+        for invalid in [
+            prisena_hdfs_nn::CheckProof {
+                message_key_enctype: 18,
+                ..proof
+            },
+            prisena_hdfs_nn::CheckProof {
+                expected_encryption_key_bytes: 16,
+                ..proof
+            },
+            prisena_hdfs_nn::CheckProof {
+                auth_conf_selected: false,
+                ..proof
+            },
+        ] {
+            assert!(
+                HdfsConnectionCheckFacts::from_proof(&config, invalid, Some(1), 1_700_000_060)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn hdfs_check_failure_categories_preserve_hd1_without_diagnostic_text() {
+        use crate::connection_registry::hdfs_access::{
+            HdfsAccessFailure as F, HdfsKdcFailure as K,
+        };
+        use HdfsCheckFailureClass as C;
+        use prisena_hdfs_nn::Failure as N;
+        let cases = [
+            (F::NameNode(N::Connect), C::Network),
+            (F::Kdc(K::Preauthentication), C::Authentication),
+            (F::DnsNotImplemented, C::EnvironmentPolicy),
+            (F::NameNode(N::Protection), C::Protection),
+            (F::NameNode(N::AccessDenied), C::Permission),
+            (F::NameNode(N::NotFound), C::Source),
+            (F::Funding, C::Limit),
+            (F::UnsupportedPath, C::Source),
+            (F::Protocol, C::Internal),
+            (
+                F::DiscoveryLimit(
+                    crate::connection_registry::hdfs_access::HdfsDiscoveryLimit::Requests,
+                ),
+                C::Limit,
+            ),
+            (
+                F::DiscoveryLimit(
+                    crate::connection_registry::hdfs_access::HdfsDiscoveryLimit::Bytes,
+                ),
+                C::Limit,
+            ),
+            (
+                F::Credential(crate::connection_registry::ConnectionAvailability::Locked),
+                C::CredentialUnavailable,
+            ),
+            (F::Revoked, C::Revoked),
+            (F::Canceled, C::Canceled),
+            (F::TaskFailed, C::Internal),
+        ];
+        for (failure, class) in cases {
+            let safe = HdfsCheckFailure::from(failure);
+            assert_eq!(safe.class, class);
+            assert_eq!(
+                serde_json::to_value(safe)
+                    .unwrap()
+                    .as_object()
+                    .unwrap()
+                    .len(),
+                2
+            );
+        }
+        for (failure, reason) in [
+            (
+                K::Preauthentication,
+                HdfsCheckFailureReason::Preauthentication,
+            ),
+            (K::ClientUnknown, HdfsCheckFailureReason::ClientUnknown),
+            (K::ClientRevoked, HdfsCheckFailureReason::ClientRevoked),
+            (K::KeyExpired, HdfsCheckFailureReason::KeyExpired),
+            (K::AsReplyRejected, HdfsCheckFailureReason::AsReplyRejected),
+            (K::ClockSkew, HdfsCheckFailureReason::ClockSkew),
+            (K::EnctypePolicy, HdfsCheckFailureReason::EnctypePolicy),
+            (K::OtherRefusal, HdfsCheckFailureReason::OtherRefusal),
+        ] {
+            assert_eq!(HdfsCheckFailure::from(F::Kdc(failure)).reason, reason);
+        }
+    }
+
+    #[test]
+    fn hdfs_check_response_retains_original_payment_through_serialization() {
+        use crate::connection_registry::hdfs_access::HdfsAccessFailure;
+        let account = crate::hdfs_account::HdfsAggregate::global()
+            .begin_host_operation(std::time::Instant::now() + std::time::Duration::from_secs(15))
+            .unwrap();
+        let baseline = account.snapshot().live;
+        let payment = account
+            .reserve_kerberos_owned(std::mem::size_of::<ConnectionCheckReply>())
+            .unwrap();
+        let response = ConnectionCheckReply::hdfs(
+            HdfsConnectionCheckResponse {
+                request_id: "check.hdfs".into(),
+                connection_id: "connection.hdfs".into(),
+                connection_revision: "revision.hdfs".into(),
+                observed_at_unix_ms: 1_700_000_000_000,
+                elapsed_ms: 0,
+                next_check_at_unix_ms: None,
+                outcome: HdfsConnectionCheckOutcome::Failed {
+                    failure: HdfsAccessFailure::DnsNotImplemented.into(),
+                },
+            },
+            Some(payment),
+        );
+        account.close_admission();
+        let value = serde_json::to_value(&response).unwrap();
+        assert!(account.snapshot().live.bytes > baseline.bytes);
+        assert_eq!(value.as_object().unwrap().len(), 7);
+        assert!(value.get("value").is_none());
+        assert!(value.get("_payment").is_none());
+        drop(response);
+        assert_eq!(account.snapshot().live, baseline);
+        assert!(!account.snapshot().accounting_fault);
+    }
 
     #[test]
     fn remote_file_open_shapes_round_trip_without_native_authority() {

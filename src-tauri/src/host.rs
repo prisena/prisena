@@ -209,7 +209,7 @@ impl SelectedHostState {
 
     /// Source acquisition never creates an owner for a delayed invocation.
     /// Native setup/window builders register each live Workbench in advance.
-    fn source_workbench<R: Runtime>(
+    pub(crate) fn source_workbench<R: Runtime>(
         &self,
         window: &WebviewWindow<R>,
     ) -> Result<Arc<Workbench>, String> {
@@ -2555,6 +2555,7 @@ fn shutdown_selected_host(
     format_plugins: &format_plugin_runtime::FormatPluginRuntime,
 ) {
     host.shutdown();
+    connection_runtime::shutdown_hdfs_checks();
     let _ = format_plugins.shutdown();
 }
 

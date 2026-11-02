@@ -6,7 +6,7 @@ import type {
   ConnectionRegistrySnapshot,
   MountedRootProjection,
 } from "../../api";
-import type { FtpsMountedRootCheckOutcome, SftpMountedRootCheckOutcome } from "../../api/types";
+import type { FtpsMountedRootCheckOutcome, HdfsConnectionCheckResponse, SftpMountedRootCheckOutcome } from "../../api/types";
 import { ftpsCheckAwaitsCertificateReview, ftpsTrustBlocksConnections, ftpsTrustState } from "./ftpsTrust";
 import { sftpTrustBlocksConnections, sftpTrustState } from "./sftpTrust";
 
@@ -60,6 +60,7 @@ export type DiscoveryState =
 export interface ConnectionCheckRecord {
   revision: string;
   availability: ConnectionAvailability;
+  hdfs?: HdfsConnectionCheckResponse;
 }
 
 /**

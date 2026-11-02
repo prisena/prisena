@@ -360,6 +360,7 @@ export type ConnectionAvailability = ("unchecked" | "ready" | "missing" | "locke
  * via the `definition` "ConnectionCheckProof".
  */
 export type ConnectionCheckProof = "localConstructionOnly";
+export type ConnectionCheckReply = (ConnectionCheckResponse | HdfsConnectionCheckResponse);
 export type ConnectionEndpoint = ({
     readonly kind: "awsRegional";
     readonly region: string;
@@ -1273,6 +1274,27 @@ export type FtpsQualificationFinding = ("machineListingUnavailable" | "tlsRefuse
  */
 export type FtpsRootListingCompleteness = ("serverReported" | "knownTruncated" | "firstBatchOnly");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
+/**
+ * Fixed HD-1 categories. No provider error text or credential identity dump.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsCheckFailureClass".
+ */
+export type HdfsCheckFailureClass = ("network" | "authentication" | "environmentPolicy" | "protection" | "permission" | "source" | "limit" | "credentialUnavailable" | "revoked" | "canceled" | "internal");
+export type HdfsCheckFailureReason = ("authority" | "credential" | "dnsNotImplemented" | "canceled" | "revoked" | "deadline" | "clock" | "entropy" | "funding" | "authPaused" | "automaticPaused" | "rateLimited" | "backoff" | "preauthentication" | "clientUnknown" | "clientRevoked" | "keyExpired" | "asReplyRejected" | "clockSkew" | "enctypePolicy" | "otherRefusal" | "taskFailed" | "authentication" | "nameNode" | "unsupportedPath" | "protocol" | "discoveryRequests" | "discoveryBytes");
+export type HdfsConnectionCheckOutcome = ({
+    readonly facts: HdfsConnectionCheckFacts;
+    readonly kind: "succeeded";
+} | {
+    readonly failure: HdfsCheckFailure;
+    readonly kind: "failed";
+} | {
+    /**
+     * Present for the attempt that failed; absent for a budget-only refusal.
+     */
+    readonly failure: (HdfsCheckFailure | null);
+    readonly kind: "authPaused";
+});
 /**
  * The native application's latest status of the saved WebView frame policy. This is a runtime observation, never a stored preference or proof of a particular callback or display refresh rate.
  *
@@ -2403,6 +2425,7 @@ export interface WireRoots {
     readonly BucketDiscoveryResponse: BucketDiscoveryResponse;
     readonly BucketRegionResolutionResponse: BucketRegionResolutionResponse;
     readonly CapabilityDirectoryInvalidationV1: CapabilityDirectoryInvalidationV1;
+    readonly ConnectionCheckReply: ConnectionCheckReply;
     readonly ConnectionCheckResponse: ConnectionCheckResponse;
     readonly ConnectionMutationOutcome: ConnectionMutationOutcome;
     readonly ConnectionMutationRequest: ConnectionMutationRequest;
@@ -2436,6 +2459,7 @@ export interface WireRoots {
     readonly FormatQueryRequest: FormatQueryRequest;
     readonly FtpsCertificateConfirmationOutcome: FtpsCertificateConfirmationOutcome;
     readonly FtpsMountedRootCheckResponse: FtpsMountedRootCheckResponse;
+    readonly HdfsConnectionCheckResponse: HdfsConnectionCheckResponse;
     readonly LocalOpenSourceCancelRequest: LocalOpenSourceCancelRequest;
     readonly LocalOpenSourceCancelResponse: LocalOpenSourceCancelResponse;
     readonly LocalOpenSourceRequest: LocalOpenSourceRequest;
@@ -4139,6 +4163,46 @@ export interface GenerationWorkerBindingV1 {
     readonly operationKey: string;
     readonly processEpoch: string;
     readonly workerGroupId: string;
+}
+export interface HdfsCheckFailure {
+    readonly class: HdfsCheckFailureClass;
+    readonly reason: HdfsCheckFailureReason;
+}
+/**
+ * Non-secret facts of one completed NN mutual GSS/auth-conf handshake. The AP-REP verification is a successful Check's state-machine postcondition, not a claim derived from requested flags. No directory or DataNode is read.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsConnectionCheckFacts".
+ */
+export interface HdfsConnectionCheckFacts {
+    readonly acceptorSubkey: boolean;
+    readonly answeredKdcEndpointOrdinal: number;
+    readonly apRepVerified: true;
+    readonly authConfSelected: true;
+    readonly clientPrincipal: string;
+    readonly namenodeServicePrincipal: string;
+    readonly realm: string;
+    readonly sessionKeyBytes: number;
+    readonly sessionKeyEnctype: number;
+    readonly ticketExpiresAtUnixMs: number;
+}
+/**
+ * Opt-in HDFS reply. Times are observations only; this grants no IO authority.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsConnectionCheckResponse".
+ */
+export interface HdfsConnectionCheckResponse {
+    readonly connectionId: string;
+    readonly connectionRevision: string;
+    readonly elapsedMs: number;
+    /**
+     * Host budget converted from its monotonic deadline for display only.
+     */
+    readonly nextCheckAtUnixMs: (number | null);
+    readonly observedAtUnixMs: number;
+    readonly outcome: HdfsConnectionCheckOutcome;
+    readonly requestId: string;
 }
 export interface HdfsConnectionSettingsV1 {
     readonly clientPrincipal: string;

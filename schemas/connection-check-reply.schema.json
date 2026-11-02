@@ -1,0 +1,324 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "$ref": "#/definitions/ConnectionCheckResponse"
+    },
+    {
+      "$ref": "#/definitions/HdfsConnectionCheckResponse"
+    }
+  ],
+  "definitions": {
+    "ConnectionAvailability": {
+      "description": "Sanitized current-source availability. Restored records begin unchecked.",
+      "enum": [
+        "unchecked",
+        "ready",
+        "missing",
+        "locked",
+        "expired",
+        "unavailable",
+        "misconfigured",
+        "revoked"
+      ],
+      "type": "string"
+    },
+    "ConnectionCheckOutcome": {
+      "additionalProperties": false,
+      "description": "One safe Connection Check outcome. It is not remote authentication proof.",
+      "properties": {
+        "availability": {
+          "$ref": "#/definitions/ConnectionAvailability"
+        },
+        "proof": {
+          "$ref": "#/definitions/ConnectionCheckProof"
+        }
+      },
+      "required": [
+        "availability",
+        "proof"
+      ],
+      "type": "object"
+    },
+    "ConnectionCheckProof": {
+      "description": "The only claim made by a Connection Check.",
+      "enum": [
+        "localConstructionOnly"
+      ],
+      "type": "string"
+    },
+    "ConnectionCheckResponse": {
+      "additionalProperties": false,
+      "description": "The reply of `check_connection`.",
+      "properties": {
+        "outcome": {
+          "$ref": "#/definitions/ConnectionCheckOutcome"
+        },
+        "requestId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "requestId"
+      ],
+      "type": "object"
+    },
+    "HdfsCheckFailure": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "$ref": "#/definitions/HdfsCheckFailureClass"
+        },
+        "reason": {
+          "$ref": "#/definitions/HdfsCheckFailureReason"
+        }
+      },
+      "required": [
+        "class",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "HdfsCheckFailureClass": {
+      "description": "Fixed HD-1 categories. No provider error text or credential identity dump.",
+      "enum": [
+        "network",
+        "authentication",
+        "environmentPolicy",
+        "protection",
+        "permission",
+        "source",
+        "limit",
+        "credentialUnavailable",
+        "revoked",
+        "canceled",
+        "internal"
+      ],
+      "type": "string"
+    },
+    "HdfsCheckFailureReason": {
+      "enum": [
+        "authority",
+        "credential",
+        "dnsNotImplemented",
+        "canceled",
+        "revoked",
+        "deadline",
+        "clock",
+        "entropy",
+        "funding",
+        "authPaused",
+        "automaticPaused",
+        "rateLimited",
+        "backoff",
+        "preauthentication",
+        "clientUnknown",
+        "clientRevoked",
+        "keyExpired",
+        "asReplyRejected",
+        "clockSkew",
+        "enctypePolicy",
+        "otherRefusal",
+        "taskFailed",
+        "authentication",
+        "nameNode",
+        "unsupportedPath",
+        "protocol",
+        "discoveryRequests",
+        "discoveryBytes"
+      ],
+      "type": "string"
+    },
+    "HdfsConnectionCheckFacts": {
+      "additionalProperties": false,
+      "description": "Non-secret facts of one completed NN mutual GSS/auth-conf handshake. The AP-REP verification is a successful Check's state-machine postcondition, not a claim derived from requested flags. No directory or DataNode is read.",
+      "properties": {
+        "acceptorSubkey": {
+          "type": "boolean"
+        },
+        "answeredKdcEndpointOrdinal": {
+          "format": "uint8",
+          "maximum": 8,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "apRepVerified": {
+          "const": true,
+          "type": "boolean"
+        },
+        "authConfSelected": {
+          "const": true,
+          "type": "boolean"
+        },
+        "clientPrincipal": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "namenodeServicePrincipal": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "realm": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "sessionKeyBytes": {
+          "format": "uint8",
+          "maximum": 32,
+          "minimum": 32,
+          "type": "integer"
+        },
+        "sessionKeyEnctype": {
+          "format": "int32",
+          "maximum": 20,
+          "minimum": 20,
+          "type": "integer"
+        },
+        "ticketExpiresAtUnixMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "acceptorSubkey",
+        "answeredKdcEndpointOrdinal",
+        "apRepVerified",
+        "authConfSelected",
+        "clientPrincipal",
+        "namenodeServicePrincipal",
+        "realm",
+        "sessionKeyBytes",
+        "sessionKeyEnctype",
+        "ticketExpiresAtUnixMs"
+      ],
+      "type": "object"
+    },
+    "HdfsConnectionCheckOutcome": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "facts": {
+              "$ref": "#/definitions/HdfsConnectionCheckFacts"
+            },
+            "kind": {
+              "enum": [
+                "succeeded"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "facts",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "failure": {
+              "$ref": "#/definitions/HdfsCheckFailure"
+            },
+            "kind": {
+              "enum": [
+                "failed"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "failure",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "failure": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/HdfsCheckFailure"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Present for the attempt that failed; absent for a budget-only refusal."
+            },
+            "kind": {
+              "enum": [
+                "authPaused"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "failure",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HdfsConnectionCheckResponse": {
+      "additionalProperties": false,
+      "description": "Opt-in HDFS reply. Times are observations only; this grants no IO authority.",
+      "properties": {
+        "connectionId": {
+          "type": "string"
+        },
+        "connectionRevision": {
+          "type": "string"
+        },
+        "elapsedMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nextCheckAtUnixMs": {
+          "description": "Host budget converted from its monotonic deadline for display only.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "observedAtUnixMs": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outcome": {
+          "$ref": "#/definitions/HdfsConnectionCheckOutcome"
+        },
+        "requestId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connectionId",
+        "connectionRevision",
+        "elapsedMs",
+        "nextCheckAtUnixMs",
+        "observedAtUnixMs",
+        "outcome",
+        "requestId"
+      ],
+      "type": "object"
+    }
+  },
+  "title": "ConnectionCheckReply",
+  "x-prisena-direction": "output"
+}

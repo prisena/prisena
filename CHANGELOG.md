@@ -13,6 +13,16 @@ interfaces are still experimental.
   exit releases it; dropping its report does not release live work. Deterministic
   tests cover both interleavings without changing protocol limits or pins.
 
+- Connect the opt-in HDFS Connection Check end to end (HD-3, ADR-0245): the
+  Host drives HD-1's credential acquisition and NN mutual GSS/auth-conf on its
+  dedicated supervised runtime, drains original work and fences the Revision
+  before constructing a typed non-secret proof. Show answering KDC order,
+  identity/protection facts, ticket expiry and elapsed time, with fixed failure
+  classes and AuthPaused's next allowed explicit Check. Legacy refusal stays
+  unchanged; directory, DataNode and cluster availability are not claimed.
+  Browser Mock specimens are presentation only; fixture and native acceptance
+  remain separate. No dependencies, capabilities or resource limits change.
+
 - Close HD-5 acquisition-order and retirement gaps: Check and browse take the
   Binding preparation hold before reserving an NN channel; canceled Checks
   release that hold before waiting for the actual vault owner. Accepted work

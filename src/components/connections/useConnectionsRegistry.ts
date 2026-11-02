@@ -295,6 +295,34 @@ export function useConnectionsRegistry({
     const requestId = claimTask("connection-check");
     dispatch({ type: "operation/started", operation: `check:${subject.connectionId}`, owner: requestId });
     try {
+      if (subject.access.protocol === "hdfs") {
+        const response = await inspectorApi.checkHdfsConnection({
+          connectionId: subject.connectionId, connectionRevision: subject.connectionRevision, requestId,
+        }, subject.access.config);
+        if (activeTask.current !== response.requestId) {
+          dispatch({ type: "operation/abandoned", owner: requestId });
+          return;
+        }
+        // A registry event may arrive after native publication but before this
+        // reply. Neither the proof nor its notice describes the replacement.
+        const current = readyRegistry(stateRef.current)?.connections.find(
+          (connection) => connection.connectionId === response.connectionId,
+        );
+        if (current?.access.protocol !== "hdfs"
+          || current.connectionRevision !== response.connectionRevision) {
+          settleTask(requestId);
+          return;
+        }
+        dispatch({ type: "check/recorded", connectionId: subject.connectionId, record: {
+          revision: response.connectionRevision,
+          availability: response.outcome.kind === "succeeded" ? "ready" : "unavailable",
+          hdfs: response,
+        } });
+        // HDFS facts render only through the Revision-bound result panel/list.
+        // A global notice would survive a later registry replacement.
+        settleTask(requestId);
+        return;
+      }
       const response = await inspectorApi.checkConnection({
         connectionId: subject.connectionId,
         connectionRevision: subject.connectionRevision,

@@ -130,7 +130,7 @@ export function HdfsConnectionForm({ mode, basis, displayName: initialName = "",
         <strong>{t("connections.hdfsNativeKeytabTitle")}</strong>
         <span>{t(mode === "edit" ? "connections.hdfsReplaceKeytabMessage" : "connections.hdfsNativeKeytabMessage")}</span>
       </div>
-      <div className="connections-sidebar__notice"><span>{t("connections.hdfsSavedMessage")}</span></div>
+      <div className="connections-sidebar__notice"><span>{t("connections.hdfs.savedMessage")}</span></div>
       <FormFailure message={failure} focusRef={failureRef} />
       <FormActions busy={busy} submitDisabled={stale} onCancel={onCancel} submitLabel={t("connections.hdfsImportAndSave")} />
     </form>
@@ -210,7 +210,7 @@ export function HdfsMountForm({ basis, mountedRoot, busy, onCancel, onSubmit }: 
       <Field label={t("connections.hdfsAbsolutePath")}><input required maxLength={4096} autoCapitalize="none" spellCheck={false} value={absolutePath} onChange={(event) => setAbsolutePath(event.target.value)} /></Field>
       <p className="connections-sidebar__empty-copy">{t("connections.hdfsLiteralPath")}</p>
     </fieldset>
-    <div className="connections-sidebar__notice"><span>{t("connections.hdfsSavedMessage")}</span></div>
+    <div className="connections-sidebar__notice"><span>{t("connections.hdfs.savedMessage")}</span></div>
     <FormFailure message={failure} focusRef={failureRef} />
     <FormActions busy={busy} submitDisabled={stale} onCancel={onCancel} submitLabel={t("connections.save")} />
   </form>;

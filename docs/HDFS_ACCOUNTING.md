@@ -3,8 +3,9 @@
 `prisena_core::hdfs_account` is the original in-process Host resource/spending
 foundation. Its only aggregate constructor is `HdfsAggregate::global()`. The
 module performs no network, credential/vault, registry, renderer, process or file
-operation. No business caller is connected in this increment. It grants neither
-source authorization nor a successful cleanup/native qualification.
+operation. HD-3 uses it for the opt-in Connection Check and its pre-operation
+native unlock wait; it grants neither source authorization nor successful
+cleanup/native qualification.
 
 ## Owning API
 
@@ -16,6 +17,17 @@ their original 15-second ceiling. The separate reading constructor below models
 longer original class deadlines without changing those constructors. Current
 Connection/Binding/Generation/Root identity and authorization remain caller
 obligations; the ledger does not manufacture a current access lease.
+
+HD-3's `reserve_pending_host_check` charges the original aggregate queue and
+byte dimensions before boxing/polling a native unlock waiter. It competes with
+operations under the unchanged 32-slot cap. Its quote includes the waiter and
+future Layouts plus retained request string capacities. It grants no KDC/NN
+activity; the network operation's 15 s deadline starts only after unlock and
+new owner/Revision admission. Destroying the waiter future precedes retirement
+of this payment. A completed waiter keeps its admission guard across runtime
+startup and registry waits; under the registry lock it is released immediately
+before operation admission, with no asynchronous gap. The vault remains the
+owner of its native presentation.
 
 Every allocation/control/task/queue/Reader/DN resource needs its own justified
 quote before construction. `reserve_owned`, `reserve_task`, `reserve_queue`,
