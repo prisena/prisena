@@ -110,10 +110,20 @@ an available channel before allocating a bounded paid NnWaiter/queue slot.
 `begin_nn` remains a synchronous Priority try (Limit if full). Actual Check
 first acquires the same Binding preparation hold as browsing, then queues with
 `reserve_nn_channel(Priority, original_deadline)` before vault/KDC work and
-passes that reservation to `begin_nn_reserved`. This common order prevents
+passes that reservation to `begin_nn_reserved_owned`. This common order prevents
 Checks from occupying all channels while waiting for a browse hold. Future native
 preparation/Reader callers use the same Priority reservation interface; this
 accounting does not activate those roles.
+
+Fresh Check/Host-observation reservations and synchronous `begin_nn` use
+`begin_nn_reserved_owned`: the unchanged full `NnFunding` quote is admitted
+before the channel's `Arc` is constructed. Payment refusal releases the original
+reserved slot without allocating that Arc or assigning NN work. Success keeps
+one backing payment in `NnFunding`, whose `_channel` field drops before
+`_payment`; no second temporary backing claim is retained. The already-shared
+`begin_nn_reserved` path remains for the discovery actor, whose original control
+owner prepays its Arc before construction. Both paths preserve the same
+single-consumption, channel-priority and allowance semantics.
 
 `begin_nn_reserved` consumes each reservation exactly once, even through Arc
 aliases. `NnFunding::connection_closed` is used only after consuming the actual

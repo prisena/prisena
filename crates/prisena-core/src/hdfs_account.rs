@@ -1055,22 +1055,50 @@ impl OperationAccount {
         })
     }
     pub fn begin_nn(&self, allowance: ConnectionAllowance) -> BudgetResult<NnFunding> {
-        // Pay before the shared reservation's Arc exists; the returned funding
-        // then carries its own selected backing quote without a lifetime gap.
-        let _channel_backing =
-            self.reserve_owned(std::mem::size_of::<NnChannelReservation>() + ARC_HEADER_BYTES)?;
         let channel = self
             .0
             .aggregate
             .try_nn_channel(NnChannelClass::Priority)?
             .ok_or(BudgetFailure::Limit)?;
-        self.begin_nn_reserved(allowance, Arc::new(channel))
+        self.begin_nn_reserved_owned(allowance, channel)
     }
+    /// A newly reserved channel has not allocated shared backing. Prepay the
+    /// complete existing controller/backing quote before constructing its Arc.
+    /// The returned NnFunding keeps this single payment until after Arc Drop.
+    pub fn begin_nn_reserved_owned(
+        &self,
+        allowance: ConnectionAllowance,
+        channel: NnChannelReservation,
+    ) -> BudgetResult<NnFunding> {
+        self.begin_nn_owned_with(allowance, channel, Arc::new)
+    }
+    fn begin_nn_owned_with(
+        &self,
+        allowance: ConnectionAllowance,
+        channel: NnChannelReservation,
+        make_arc: impl FnOnce(NnChannelReservation) -> Arc<NnChannelReservation>,
+    ) -> BudgetResult<NnFunding> {
+        let payment = self.reserve_nn_funding(allowance, &channel)?;
+        // The private seam lets unit tests prove no constructor is invoked on
+        // payment refusal. Production always passes the actual Arc::new above.
+        Ok(self.paid_nn_funding(allowance, make_arc(channel), payment))
+    }
+    /// Already-shared channel backing must be prepaid by its original caller
+    /// before that Arc exists (the discovery actor retains that original hold).
+    /// Fresh reservations should use begin_nn_reserved_owned instead.
     pub fn begin_nn_reserved(
         &self,
         allowance: ConnectionAllowance,
         channel: Arc<NnChannelReservation>,
     ) -> BudgetResult<NnFunding> {
+        let payment = self.reserve_nn_funding(allowance, &channel)?;
+        Ok(self.paid_nn_funding(allowance, channel, payment))
+    }
+    fn reserve_nn_funding(
+        &self,
+        allowance: ConnectionAllowance,
+        channel: &NnChannelReservation,
+    ) -> BudgetResult<Permit> {
         if !std::ptr::eq(channel.aggregate, self.0.aggregate) {
             return Err(BudgetFailure::InvalidClaim);
         }
@@ -1086,28 +1114,34 @@ impl OperationAccount {
             .state
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| BudgetFailure::InvalidClaim)?;
-        let payment = self
-            .reserve_live(
-                Live {
-                    bytes: std::mem::size_of::<NnFunding>()
-                        + MUTEX_BACKING_BYTES
-                        + std::mem::size_of::<NnChannelReservation>()
-                        + ARC_HEADER_BYTES,
-                    // This dedicated mixed NN controller owns authentication IO too.
-                    // Keep its entire existing Rust/control quote in the sublimit.
-                    kerberos_bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
-                    ..Live::default()
-                },
-                Reservation::Nn(allowance),
-            )
-            .inspect_err(|_| channel.release())?;
-        Ok(NnFunding {
+        self.reserve_live(
+            Live {
+                bytes: std::mem::size_of::<NnFunding>()
+                    + MUTEX_BACKING_BYTES
+                    + std::mem::size_of::<NnChannelReservation>()
+                    + ARC_HEADER_BYTES,
+                // This dedicated mixed NN controller owns authentication IO too.
+                // Keep its entire existing Rust/control quote in the sublimit.
+                kerberos_bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
+                ..Live::default()
+            },
+            Reservation::Nn(allowance),
+        )
+        .inspect_err(|_| channel.release())
+    }
+    fn paid_nn_funding(
+        &self,
+        allowance: ConnectionAllowance,
+        channel: Arc<NnChannelReservation>,
+        payment: Permit,
+    ) -> NnFunding {
+        NnFunding {
             operation: self.clone(),
             allowance,
             state: OwnedMutex::new(NnState::default()),
             _payment: payment,
             _channel: channel,
-        })
+        }
     }
     fn reserve_live(&self, mut claim: Live, reservation: Reservation) -> BudgetResult<Permit> {
         // Inline permit bookkeeping is also paid, separately from provider bytes.
@@ -1768,5 +1802,81 @@ mod tests {
             );
         })
         .unwrap();
+    }
+
+    #[test]
+    fn hd10_owned_nn_channel_prepaid_before_arc_and_refusal_releases_the_original_slot() {
+        use std::cell::Cell;
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        let aggregate = HdfsAggregate::global();
+        let operation = operation();
+        let original = operation.snapshot().live;
+        let reserved_before = lock(&aggregate.state).nn_reserved;
+        // Refuse on the unchanged original Kerberos dimension without actually
+        // allocating a large payload. This exercises reserve_live's failure,
+        // rather than replacing the production payment with a fake receipt.
+        let pressure = operation
+            .reserve_kerberos_owned(OPERATION_LIMITS.kerberos_bytes - original.kerberos_bytes)
+            .unwrap();
+        let pressured = operation.snapshot();
+        let channel = aggregate
+            .try_nn_channel(NnChannelClass::Priority)
+            .unwrap()
+            .unwrap();
+        assert_eq!(lock(&aggregate.state).nn_reserved, reserved_before + 1);
+        let allocations = Cell::new(0usize);
+        let result = operation.begin_nn_owned_with(allowance(), channel, |channel| {
+            allocations.set(allocations.get() + 1);
+            Arc::new(channel)
+        });
+        assert!(matches!(result, Err(BudgetFailure::Limit)));
+        assert_eq!(
+            allocations.get(),
+            0,
+            "refused payment must precede Arc allocation"
+        );
+        assert_eq!(lock(&aggregate.state).nn_reserved, reserved_before);
+        assert_eq!(operation.snapshot().live, pressured.live);
+        assert_eq!(operation.snapshot().assigned, pressured.assigned);
+        drop(pressure);
+        assert_eq!(operation.snapshot().live, original);
+
+        let channel = aggregate
+            .try_nn_channel(NnChannelClass::Priority)
+            .unwrap()
+            .unwrap();
+        let expected_bytes = std::mem::size_of::<NnFunding>()
+            + MUTEX_BACKING_BYTES
+            + std::mem::size_of::<NnChannelReservation>()
+            + ARC_HEADER_BYTES
+            + std::mem::size_of::<Permit>();
+        let funding = operation
+            .begin_nn_owned_with(allowance(), channel, |channel| {
+                // The exact existing full quote is already live at the actual Arc
+                // constructor point, with no temporary second backing payment.
+                assert_eq!(
+                    operation.snapshot().live.bytes,
+                    original.bytes + expected_bytes
+                );
+                allocations.set(allocations.get() + 1);
+                Arc::new(channel)
+            })
+            .unwrap();
+        assert_eq!(allocations.get(), 1);
+        assert_eq!(
+            operation.snapshot().live.bytes,
+            original.bytes + expected_bytes
+        );
+        assert_eq!(lock(&aggregate.state).nn_reserved, reserved_before + 1);
+        let assigned = operation.snapshot().assigned;
+        drop(funding);
+        assert_eq!(lock(&aggregate.state).nn_reserved, reserved_before);
+        assert_eq!(operation.snapshot().live, original);
+        assert_eq!(
+            operation.snapshot().assigned,
+            assigned,
+            "retirement never refunds assigned work"
+        );
+        assert!(!operation.snapshot().accounting_fault);
     }
 }

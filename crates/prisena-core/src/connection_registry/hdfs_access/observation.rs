@@ -478,13 +478,13 @@ impl HdfsCheckOperation {
         let answered_kdc_endpoint_ordinal = io.answered_endpoint_ordinal();
         let funding = self
             .account
-            .begin_nn_reserved(
+            .begin_nn_reserved_owned(
                 prisena_hdfs_nn::ConnectionAllowance {
                     max_calls: 1,
                     max_stream_bytes: 32 * 1024 * 1024,
                     max_admitted_logical_bytes: 8 * 1024 * 1024,
                 },
-                Arc::new(channel),
+                channel,
             )
             .map_err(|_| HdfsAccessFailure::Funding)?;
         let credential = services.credential(0).ok_or(HdfsAccessFailure::Authority)?;
