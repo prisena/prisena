@@ -25,6 +25,12 @@ interfaces are still experimental.
   paging through already observed items from resuming a paused listing when a
   partial traversal requires a restart. Paging actions and limits are unchanged.
 
+- Document the Storage Browser's current per-source large-directory bounds
+  and add the WP13-0 regression that rejects index sorting before source work.
+  Ordinary observations remain resident windows; this adds no index, whole-
+  directory search, source seek or new limit. WP13-M measurements and the
+  ADR-0243 trigger decisions remain separate.
+
 - Add the contract-only optional Storage Browser layout hint (WP14-1, CR-5,
   ADR-0247). Native construction and generated/receiver checks bound its
   positive format list, preserve native callability, and reject duplicate or
