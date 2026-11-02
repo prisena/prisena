@@ -187,6 +187,7 @@ pub(in crate::connection_registry::hdfs_access) async fn exercise(
         HdfsAccessFailure::TaskFailed
     );
     assert_retired(&account);
+    super::super::observation::tests::exercise_submission(&submitter, &owner).await;
     // N4: bounded shutdown must return while quarantine still owns a blocked
     // native producer. A later wait must join the same original task/driver.
     let exit_gate = Arc::new(Gate::default());

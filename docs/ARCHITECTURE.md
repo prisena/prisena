@@ -1313,6 +1313,22 @@ Q2).
 
 ## Storage Browser
 
+HD-10's separate Host file-preparation API uses a fresh original
+Connection/Binding operation for one `getLocatedFileInfo(false)` observation.
+The NN leaf retains the paid, correlated logical response; the engine-free
+file-observation leaf borrows caller-paid scratch and exposes only complete
+content/location views. Core owns the immutable full content witness and freezes
+all referenced main/tail mapping service endpoints to numeric tuples. It reads no
+DataNode body and retains no block token. The existing process-owned HDFS driver
+has typed Check/Observation results under its original 32-slot mailbox, real
+producer/vault drain and current publication fences. The Host's distinct
+requested-layout storage contract, bounded synchronous decode on the dedicated
+HDFS runtime and allocator residual are recorded in
+[ADR-0248](decisions/0248-borrow-token-free-host-observations-under-requested-layout-funding.md).
+Its only added graph edge is Core → file-observation (ADR-0245 decision 17);
+mapped-storage and DataNode transport remain excluded from the Host. HD-15 still
+owns application source/Root admission, so this internal API enables no Open.
+
 WP0 freezes definitions under `prisena-core/src/workspace_browser/{contract,wire}.rs`
 and their schema roots for downstream development; modifications after merge
 require a CR. Module lists in `workspace_browser/mod.rs` and `driver/mod.rs`

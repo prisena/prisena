@@ -3,12 +3,13 @@ use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsMountedRootV1};
 
 /// Borrowed exact request parameters. This binds parser correlation/containment,
 /// not native Connection Revision, Binding, Generation or source authorization.
-/// Both Host preparation and Reader fences request actual block tokens: the
-/// selected complete-observation contract does not admit `needBlockToken=false`.
+/// This Reader request always requests actual block tokens. Host metadata uses
+/// the separate HostObservationRequest, which cannot be passed to `observe`.
 pub struct ObservationRequest<'a> {
     path: &'a HdfsAbsolutePath,
     call_id: u32,
     client_id: &'a [u8; 16],
+    need_block_token: bool,
 }
 impl<'a> ObservationRequest<'a> {
     pub fn new(
@@ -24,6 +25,7 @@ impl<'a> ObservationRequest<'a> {
             path,
             call_id,
             client_id,
+            need_block_token: true,
         })
     }
     pub fn method(&self) -> &'static str {
@@ -66,7 +68,42 @@ impl<'a> ObservationRequest<'a> {
         out[pos..pos + path.len()].copy_from_slice(path);
         pos += path.len();
         out[pos] = 16;
-        out[pos + 1] = 1;
+        out[pos + 1] = u8::from(self.need_block_token);
         Ok(out)
+    }
+}
+
+/// ADR-0245 D-H12's token-free Host request. Its distinct type prevents a Host
+/// observation from entering the Reader's token-bearing result API.
+/// ```compile_fail
+/// use prisena_hdfs_file_observation::{HostObservationRequest, ObservationRequest};
+/// fn reader_request(host: HostObservationRequest<'_>) -> ObservationRequest<'_> { host }
+/// ```
+pub struct HostObservationRequest<'a>(pub(crate) ObservationRequest<'a>);
+impl<'a> HostObservationRequest<'a> {
+    pub fn new(
+        root: &'a HdfsMountedRootV1,
+        path: &'a HdfsAbsolutePath,
+        call_id: u32,
+        client_id: &'a [u8; 16],
+    ) -> Result<Self> {
+        let mut request = ObservationRequest::new(root, path, call_id, client_id)?;
+        request.need_block_token = false;
+        Ok(Self(request))
+    }
+    pub fn method(&self) -> &'static str {
+        self.0.method()
+    }
+    pub fn path(&self) -> &HdfsAbsolutePath {
+        self.0.path()
+    }
+    pub fn call_id(&self) -> u32 {
+        self.0.call_id()
+    }
+    pub fn encoded_body_bytes(&self) -> usize {
+        self.0.encoded_body_bytes()
+    }
+    pub fn encode_body<'b>(&self, target: &'b mut [u8]) -> Result<&'b [u8]> {
+        self.0.encode_body(target)
     }
 }

@@ -2,6 +2,13 @@
 use crate::{Failure, LimitReason, Result};
 pub(crate) const MAX_REQUEST: usize = 256 * 1024;
 pub(crate) const MAX_LOGICAL: usize = 8 * 1024 * 1024;
+
+pub(crate) fn located_file_info_request(path: &str, need_block_token: bool) -> Result<Vec<u8>> {
+    let mut request = Builder::new();
+    request.text(1, path)?;
+    request.uint(2, u64::from(need_block_token))?;
+    Ok(request.finish())
+}
 #[derive(Clone, Copy)]
 pub(crate) enum Value<'a> {
     UInt(u64),

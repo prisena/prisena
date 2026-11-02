@@ -1,0 +1,780 @@
+--- a/crates/prisena-hdfs-file-observation/src/lib.rs
++++ b/crates/prisena-hdfs-file-observation/src/lib.rs
+@@ -5,21 +5,31 @@
+ //! remain the caller's real implementations, not proof supplied by this crate.
+ #![forbid(unsafe_code)]
+ 
++mod host;
++#[cfg(test)]
++mod host_tests;
+ mod observation;
+ mod request;
+ mod storage;
++#[cfg(any(test, feature = "test-support"))]
++pub mod test_support;
+ #[allow(
+     dead_code,
+     reason = "preserve the inventoried bounded kernel interfaces"
+ )]
+ mod wire;
+ 
++pub use host::{
++    HostBlockLocations, HostClosedObservation, HostContent, HostLocatedObservation, HostReplica,
++    HostRequirements, host_requirements, observe_host,
++};
+ pub use observation::{
+     BlockAccess, BlockContent, ClosedObservation, ContentWitness, LocatedObservation,
+     PrivateAccess, Replica, Token, observe,
+ };
+-pub use request::ObservationRequest;
++pub use request::{HostObservationRequest, ObservationRequest};
+ pub use storage::{AllocationClaim, Funding, OwnerClaim, ResourceKind, Spending, Storage};
++pub use wire::BlockShapeSlot as HostScratchSlot;
+ pub use wire::NnLogicalLength as LogicalLength;
+ 
+ use core::fmt;
+--- a/crates/prisena-hdfs-file-observation/src/observation.rs
++++ b/crates/prisena-hdfs-file-observation/src/observation.rs
+@@ -428,14 +428,14 @@
+     }))
+ }
+ 
+-fn wire_failure(error: wire::WireError) -> Failure {
++pub(crate) fn wire_failure(error: wire::WireError) -> Failure {
+     if error.kind == wire::WireErrorKind::Unsupported {
+         Failure::Unsupported
+     } else {
+         Failure::Wire
+     }
+ }
+-fn shape_failure(error: wire::ShapeError) -> Failure {
++pub(crate) fn shape_failure(error: wire::ShapeError) -> Failure {
+     if error.kind == wire::ShapeErrorKind::Unsupported {
+         Failure::Unsupported
+     } else {
+@@ -509,7 +509,10 @@
+     Ok(plan)
+ }
+ 
+-fn mapped_replica(replica: &wire::ReplicaView<'_>, config: &HdfsConnectionConfigV1) -> Result<u8> {
++pub(crate) fn mapped_replica(
++    replica: &wire::ReplicaView<'_>,
++    config: &HdfsConnectionConfigV1,
++) -> Result<u8> {
+     let ip = replica.ip.parse::<IpAddr>().map_err(|_| Failure::Mapping)?;
+     let mut found = None;
+     for (index, mapping) in config.datanode_mappings().iter().enumerate() {
+@@ -527,7 +530,10 @@
+     }
+     found.ok_or(Failure::Mapping)
+ }
+-fn validate_mappings(access: &BlockAccessView<'_>, config: &HdfsConnectionConfigV1) -> Result<u64> {
++pub(crate) fn validate_mappings(
++    access: &BlockAccessView<'_>,
++    config: &HdfsConnectionConfigV1,
++) -> Result<u64> {
+     let mut set = 0u64;
+     for index in 0..access.replica_count() {
+         let replica = access.replica(index).ok_or(Failure::Shape)?;
+--- a/crates/prisena-hdfs-file-observation/src/request.rs
++++ b/crates/prisena-hdfs-file-observation/src/request.rs
+@@ -3,12 +3,13 @@
+ 
+ /// Borrowed exact request parameters. This binds parser correlation/containment,
+ /// not native Connection Revision, Binding, Generation or source authorization.
+-/// Both Host preparation and Reader fences request actual block tokens: the
+-/// selected complete-observation contract does not admit `needBlockToken=false`.
++/// This Reader request always requests actual block tokens. Host metadata uses
++/// the separate HostObservationRequest, which cannot be passed to `observe`.
+ pub struct ObservationRequest<'a> {
+     path: &'a HdfsAbsolutePath,
+     call_id: u32,
+     client_id: &'a [u8; 16],
++    need_block_token: bool,
+ }
+ impl<'a> ObservationRequest<'a> {
+     pub fn new(
+@@ -24,6 +25,7 @@
+             path,
+             call_id,
+             client_id,
++            need_block_token: true,
+         })
+     }
+     pub fn method(&self) -> &'static str {
+@@ -66,7 +68,42 @@
+         out[pos..pos + path.len()].copy_from_slice(path);
+         pos += path.len();
+         out[pos] = 16;
+-        out[pos + 1] = 1;
++        out[pos + 1] = u8::from(self.need_block_token);
+         Ok(out)
+     }
+ }
++
++/// ADR-0245 D-H12's token-free Host request. Its distinct type prevents a Host
++/// observation from entering the Reader's token-bearing result API.
++/// ```compile_fail
++/// use prisena_hdfs_file_observation::{HostObservationRequest, ObservationRequest};
++/// fn reader_request(host: HostObservationRequest<'_>) -> ObservationRequest<'_> { host }
++/// ```
++pub struct HostObservationRequest<'a>(pub(crate) ObservationRequest<'a>);
++impl<'a> HostObservationRequest<'a> {
++    pub fn new(
++        root: &'a HdfsMountedRootV1,
++        path: &'a HdfsAbsolutePath,
++        call_id: u32,
++        client_id: &'a [u8; 16],
++    ) -> Result<Self> {
++        let mut request = ObservationRequest::new(root, path, call_id, client_id)?;
++        request.need_block_token = false;
++        Ok(Self(request))
++    }
++    pub fn method(&self) -> &'static str {
++        self.0.method()
++    }
++    pub fn path(&self) -> &HdfsAbsolutePath {
++        self.0.path()
++    }
++    pub fn call_id(&self) -> u32 {
++        self.0.call_id()
++    }
++    pub fn encoded_body_bytes(&self) -> usize {
++        self.0.encoded_body_bytes()
++    }
++    pub fn encode_body<'b>(&self, target: &'b mut [u8]) -> Result<&'b [u8]> {
++        self.0.encode_body(target)
++    }
++}
+--- a/crates/prisena-hdfs-file-observation/src/wire/shape.rs
++++ b/crates/prisena-hdfs-file-observation/src/wire/shape.rs
+@@ -352,6 +352,25 @@
+     block_slots: &'scratch mut [BlockShapeSlot],
+     duplicate_order: &'scratch mut [u16],
+ ) -> Result<LocatedFileShape<'wire, 'scratch>, ShapeError> {
++    observe_closed_file_with_tokens(checked, block_slots, duplicate_order, true)
++}
++
++/// The Host has the same content/location/presence checks as a Reader. Its
++/// required TokenProto must be explicitly empty, never a retained read token.
++pub(crate) fn observe_host_closed_file<'wire, 'scratch>(
++    checked: WireCheckedResponse<'wire>,
++    block_slots: &'scratch mut [BlockShapeSlot],
++    duplicate_order: &'scratch mut [u16],
++) -> Result<LocatedFileShape<'wire, 'scratch>, ShapeError> {
++    observe_closed_file_with_tokens(checked, block_slots, duplicate_order, false)
++}
++
++fn observe_closed_file_with_tokens<'wire, 'scratch>(
++    checked: WireCheckedResponse<'wire>,
++    block_slots: &'scratch mut [BlockShapeSlot],
++    duplicate_order: &'scratch mut [u16],
++    need_block_token: bool,
++) -> Result<LocatedFileShape<'wire, 'scratch>, ShapeError> {
+     let Some(wire) = checked.file_status_wire() else {
+         return Ok(LocatedFileShape::Absent);
+     };
+@@ -429,7 +448,7 @@
+         match f.number {
+             1 => file_length = Some(f.number()?),
+             2 => {
+-                let b = parse_block(wire, f.span()?).map_err(|mut e| {
++                let b = parse_block(wire, f.span()?, need_block_token).map_err(|mut e| {
+                     e.block = Some(count);
+                     e
+                 })?;
+@@ -439,7 +458,7 @@
+                 *slot = b;
+                 count += 1;
+             }
+-            4 => tail = Some(parse_block(wire, f.span()?)?),
++            4 => tail = Some(parse_block(wire, f.span()?, need_block_token)?),
+             3 => uc = Some(f.number()?),
+             5 => complete = Some(f.number()?),
+             _ => {}
+@@ -511,7 +530,11 @@
+     }))
+ }
+ 
+-fn parse_block(wire: &[u8], span: Span) -> Result<BlockShapeSlot, ShapeError> {
++fn parse_block(
++    wire: &[u8],
++    span: Span,
++    need_block_token: bool,
++) -> Result<BlockShapeSlot, ShapeError> {
+     let mut b = BlockShapeSlot::EMPTY;
+     let mut fields = Fields::new(wire, span)?;
+     let (mut extended, mut offset, mut corrupt, mut token) = (None, None, None, None);
+@@ -649,10 +672,13 @@
+     b.identifier = required(identifier, 1)?;
+     b.password = required(password, 2)?;
+     b.service = required(service, 4)?;
+-    if b.identifier.len == 0
+-        || b.password.len != 32
+-        || required(kind, 3)?.bytes(wire)? != b"HDFS_BLOCK_TOKEN"
+-    {
++    let kind = required(kind, 3)?.bytes(wire)?;
++    let valid_token = if need_block_token {
++        b.identifier.len != 0 && b.password.len == 32 && kind == b"HDFS_BLOCK_TOKEN"
++    } else {
++        b.identifier.len == 0 && b.password.len == 0 && kind.is_empty() && b.service.len == 0
++    };
++    if !valid_token {
+         return Err(err(
+             ShapeErrorKind::Access,
+             "block token shape",
+--- /dev/null
++++ b/crates/prisena-hdfs-file-observation/src/host.rs
+@@ -0,0 +1,225 @@
++//! ADR-0248: allocation-free Host metadata admission into caller-paid slices.
++//! This does not implement or weaken the Reader's complete Storage contract.
++use crate::observation::{mapped_replica, shape_failure, validate_mappings, wire_failure};
++use crate::{
++    BlockContent, ContentWitness, Control, Failure, Funding, HostObservationRequest,
++    HostScratchSlot, LogicalLength, MAX_DECODED_BYTES, Result, wire,
++};
++use prisena_hdfs_contract::{DataNodeMapping, HdfsConnectionConfigV1};
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct HostRequirements {
++    pub block_slots: usize,
++    pub duplicate_order_slots: usize,
++    /// Exact requested Layout bytes of scratch only. Retained output and all
++    /// inline/control storage remain independent caller payments and share the
++    /// unchanged 16 MiB decoded-owner ceiling with this scratch.
++    pub scratch_layout_bytes: usize,
++}
++
++fn checked<'a>(
++    request: &HostObservationRequest<'_>,
++    length: LogicalLength,
++    logical: &'a [u8],
++) -> Result<wire::WireCheckedResponse<'a>> {
++    let checked = wire::preflight_get_located_file_info(length, logical, request.call_id())
++        .map_err(wire_failure)?;
++    wire::selected_correlation(&checked, request.0.client_id()).map_err(wire_failure)?;
++    Ok(checked)
++}
++
++pub fn host_requirements(
++    request: &HostObservationRequest<'_>,
++    length: LogicalLength,
++    logical: &[u8],
++    control: &impl Control,
++) -> Result<HostRequirements> {
++    control.checkpoint()?;
++    let checked = checked(request, length, logical)?;
++    let needed = wire::closed_shape_scratch(&checked).map_err(shape_failure)?;
++    let bytes = needed
++        .block_slots
++        .checked_mul(core::mem::size_of::<HostScratchSlot>())
++        .and_then(|n| {
++            n.checked_add(
++                needed
++                    .duplicate_order_slots
++                    .checked_mul(core::mem::size_of::<u16>())?,
++            )
++        })
++        .filter(|n| *n <= MAX_DECODED_BYTES)
++        .ok_or(Failure::Limit)?;
++    control.checkpoint()?;
++    Ok(HostRequirements {
++        block_slots: needed.block_slots,
++        duplicate_order_slots: needed.duplicate_order_slots,
++        scratch_layout_bytes: bytes,
++    })
++}
++
++pub enum HostLocatedObservation<'wire, 'scratch, 'config> {
++    Absent,
++    Closed(HostClosedObservation<'wire, 'scratch, 'config>),
++}
++pub struct HostClosedObservation<'wire, 'scratch, 'config> {
++    shape: wire::ClosedFileShape<'wire, 'scratch>,
++    config: &'config HdfsConnectionConfigV1,
++    mappings: u64,
++}
++impl HostClosedObservation<'_, '_, '_> {
++    pub fn content(&self) -> HostContent<'_> {
++        HostContent(self.shape.content())
++    }
++    pub fn block_locations(&self, ordinal: usize) -> Option<HostBlockLocations<'_>> {
++        Some(HostBlockLocations {
++            access: self.shape.access(ordinal)?,
++            config: self.config,
++        })
++    }
++    /// Includes the redundant tail's configured locations, even when that tail
++    /// lists different replicas from the corresponding main-vector block.
++    pub fn configured_mappings(&self) -> impl Iterator<Item = (usize, &DataNodeMapping)> {
++        self.config
++            .datanode_mappings()
++            .iter()
++            .enumerate()
++            .filter(|(ordinal, _)| self.mappings & (1u64 << ordinal) != 0)
++    }
++}
++pub struct HostContent<'a>(wire::FileContentView<'a>);
++impl HostContent<'_> {
++    pub fn file_id(&self) -> u64 {
++        self.0.file_id()
++    }
++    pub fn length(&self) -> u64 {
++        self.0.length()
++    }
++    pub fn modification_time(&self) -> u64 {
++        self.0.modification_time()
++    }
++    pub fn block_count(&self) -> usize {
++        self.0.block_count()
++    }
++    pub fn block(&self, ordinal: usize) -> Option<BlockContent<'_>> {
++        let block = self.0.block(ordinal)?;
++        Some(BlockContent {
++            pool_id: block.pool_id,
++            block_id: block.block_id,
++            generation_stamp: block.generation_stamp,
++            offset: block.offset,
++            length: block.length,
++        })
++    }
++    pub fn same_content<F: Funding>(&self, reader: &ContentWitness<F>) -> bool {
++        self.file_id() == reader.file_id()
++            && self.length() == reader.length()
++            && self.modification_time() == reader.modification_time()
++            && self.block_count() == reader.block_count()
++            && (0..self.block_count()).all(|i| self.block(i) == reader.block(i))
++    }
++}
++pub struct HostBlockLocations<'a> {
++    access: wire::BlockAccessView<'a>,
++    config: &'a HdfsConnectionConfigV1,
++}
++impl HostBlockLocations<'_> {
++    pub fn replica_count(&self) -> usize {
++        self.access.replica_count()
++    }
++    pub fn replica(&self, ordinal: usize) -> Option<HostReplica<'_>> {
++        let replica = self.access.replica(ordinal)?;
++        let mapping = mapped_replica(&replica, self.config).ok()?;
++        Some(HostReplica {
++            replica,
++            mapping,
++            config: self.config,
++        })
++    }
++}
++pub struct HostReplica<'a> {
++    replica: wire::ReplicaView<'a>,
++    mapping: u8,
++    config: &'a HdfsConnectionConfigV1,
++}
++impl HostReplica<'_> {
++    pub fn advertised_ip(&self) -> &str {
++        self.replica.ip
++    }
++    pub fn advertised_host(&self) -> &str {
++        self.replica.host
++    }
++    pub fn uuid(&self) -> &str {
++        self.replica.uuid
++    }
++    pub fn advertised_transfer_port(&self) -> u16 {
++        self.replica.transfer_port
++    }
++    pub fn configured_mapping_ordinal(&self) -> usize {
++        usize::from(self.mapping)
++    }
++    pub fn configured_mapping(&self) -> &DataNodeMapping {
++        &self.config.datanode_mappings()[usize::from(self.mapping)]
++    }
++}
++
++/// Validate one complete token-free Host response using only caller-owned
++/// scratch. All required content and location fields, redundant tail, complete
++/// vector and immutable mapping checks are retained. Reader token admission is
++/// unchanged. No allocation, socket, file access, or token getter exists here.
++pub fn observe_host<'wire, 'scratch, 'config>(
++    request: &HostObservationRequest<'_>,
++    length: LogicalLength,
++    logical: &'wire [u8],
++    config: &'config HdfsConnectionConfigV1,
++    block_slots: &'scratch mut [HostScratchSlot],
++    duplicate_order: &'scratch mut [u16],
++    control: &impl Control,
++) -> Result<HostLocatedObservation<'wire, 'scratch, 'config>> {
++    control.checkpoint()?;
++    let checked = checked(request, length, logical)?;
++    control.checkpoint()?;
++    let needed = wire::closed_shape_scratch(&checked).map_err(shape_failure)?;
++    let bytes = block_slots
++        .len()
++        .checked_mul(core::mem::size_of::<HostScratchSlot>())
++        .and_then(|n| {
++            n.checked_add(
++                duplicate_order
++                    .len()
++                    .checked_mul(core::mem::size_of::<u16>())?,
++            )
++        })
++        .filter(|n| *n <= MAX_DECODED_BYTES)
++        .ok_or(Failure::Limit)?;
++    if bytes == 0 && needed.block_slots != 0 {
++        return Err(Failure::Limit);
++    }
++    let shape = wire::observe_host_closed_file(checked, block_slots, duplicate_order)
++        .map_err(shape_failure)?;
++    control.checkpoint()?;
++    let wire::LocatedFileShape::Closed(shape) = shape else {
++        return Ok(HostLocatedObservation::Absent);
++    };
++    let mut mappings = 0;
++    let mut first_pool = None;
++    let content = shape.content();
++    for ordinal in 0..content.block_count() {
++        control.checkpoint()?;
++        let block = content.block(ordinal).ok_or(Failure::Shape)?;
++        if first_pool.is_some_and(|pool| pool != block.pool_id) {
++            return Err(Failure::Unsupported);
++        }
++        first_pool = Some(block.pool_id);
++        mappings |= validate_mappings(&shape.access(ordinal).ok_or(Failure::Shape)?, config)?;
++    }
++    if let Some(tail) = shape.redundant_tail_access() {
++        control.checkpoint()?;
++        mappings |= validate_mappings(&tail, config)?;
++    }
++    control.checkpoint()?;
++    Ok(HostLocatedObservation::Closed(HostClosedObservation {
++        shape,
++        config,
++        mappings,
++    }))
++}
+--- /dev/null
++++ b/crates/prisena-hdfs-file-observation/src/host_tests.rs
+@@ -0,0 +1,155 @@
++//! Synthetic public protobuf values only. Vec storage here is test scratch,
++//! not a production Funding implementation or native allocator qualification.
++use super::*;
++use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsConnectionConfigV1, HdfsMountedRootV1};
++use std::cell::Cell;
++
++use crate::test_support::{TokenShape, config, frame, response};
++struct Live;
++impl Control for Live {
++    fn checkpoint(&self) -> Result<()> {
++        Ok(())
++    }
++}
++fn host_case(logical: &[u8], config: &HdfsConnectionConfigV1) -> Result<(u64, usize, Vec<usize>)> {
++    let root = HdfsMountedRootV1::new("/acceptance").unwrap();
++    let path = HdfsAbsolutePath::new("/acceptance/oracle.parquet").unwrap();
++    let request = HostObservationRequest::new(&root, &path, 7, &[1; 16]).unwrap();
++    let length = LogicalLength::check(logical.len() as u32).unwrap();
++    let requirements = host_requirements(&request, length, logical, &Live)?;
++    let mut slots = vec![HostScratchSlot::EMPTY; requirements.block_slots];
++    let mut order = vec![0; requirements.duplicate_order_slots];
++    let observed = observe_host(
++        &request, length, logical, config, &mut slots, &mut order, &Live,
++    )?;
++    let HostLocatedObservation::Closed(closed) = observed else {
++        return Ok((0, 0, vec![]));
++    };
++    let content = closed.content();
++    if content.block_count() > 0 {
++        assert_eq!(content.block(0).unwrap().offset, 0);
++        assert_eq!(
++            content.block(content.block_count() - 1).unwrap().offset,
++            content.length() - 1
++        );
++    }
++    Ok((
++        content.file_id(),
++        content.block_count(),
++        closed.configured_mappings().map(|(n, _)| n).collect(),
++    ))
++}
++
++#[test]
++fn host_request_is_token_free_and_reader_encoding_stays_token_bearing() {
++    let root = HdfsMountedRootV1::new("/acceptance").unwrap();
++    let path = HdfsAbsolutePath::new("/acceptance/oracle.parquet").unwrap();
++    let mut target = [0; 256];
++    let host = HostObservationRequest::new(&root, &path, 7, &[1; 16]).unwrap();
++    assert_eq!(host.encode_body(&mut target).unwrap().last(), Some(&0));
++    let reader = ObservationRequest::new(&root, &path, 7, &[1; 16]).unwrap();
++    assert_eq!(reader.encode_body(&mut target).unwrap().last(), Some(&1));
++    let outside = HdfsAbsolutePath::new("/other").unwrap();
++    assert!(HostObservationRequest::new(&root, &outside, 7, &[1; 16]).is_err());
++}
++
++#[test]
++fn host_preserves_content_empty_files_and_all_mappings_without_tokens() {
++    assert_eq!(
++        host_case(&response(2, 8, TokenShape::Empty, false), &config(8)).unwrap(),
++        (42, 2, (0..8).collect())
++    );
++    assert_eq!(
++        host_case(&response(0, 1, TokenShape::Empty, false), &config(1)).unwrap(),
++        (42, 0, vec![])
++    );
++    assert_eq!(host_case(&frame(&[]), &config(1)).unwrap(), (0, 0, vec![]));
++}
++
++#[test]
++fn host_does_not_accept_reader_tokens_or_missing_token_fields() {
++    for shape in [
++        TokenShape::Valid,
++        TokenShape::Missing,
++        TokenShape::MissingService,
++    ] {
++        assert!(host_case(&response(1, 1, shape, false), &config(1)).is_err());
++    }
++    let logical = response(1, 1, TokenShape::Empty, false);
++    let checked = wire::preflight_get_located_file_info(
++        LogicalLength::check(logical.len() as u32).unwrap(),
++        &logical,
++        7,
++    )
++    .unwrap();
++    let mut slots = vec![wire::BlockShapeSlot::EMPTY; 2];
++    assert!(wire::observe_closed_file(checked, &mut slots, &mut [0; 2]).is_err());
++}
++
++#[test]
++fn host_requires_the_complete_tail_and_every_replica_mapping() {
++    assert!(host_case(&response(2, 1, TokenShape::Empty, true), &config(1)).is_err());
++    assert_eq!(
++        host_case(&response(1, 2, TokenShape::Empty, false), &config(1)).err(),
++        Some(Failure::Mapping)
++    );
++    let mut logical = response(1, 1, TokenShape::Empty, false);
++    logical.pop();
++    assert!(host_case(&logical, &config(1)).is_err());
++}
++
++#[test]
++fn host_checks_original_cancellation_between_bounded_phases_and_blocks() {
++    struct CancelAfter(Cell<usize>);
++    impl Control for CancelAfter {
++        fn checkpoint(&self) -> Result<()> {
++            let count = self.0.get();
++            self.0.set(count.saturating_sub(1));
++            if count == 0 {
++                Err(Failure::Canceled)
++            } else {
++                Ok(())
++            }
++        }
++    }
++    let root = HdfsMountedRootV1::new("/acceptance").unwrap();
++    let path = HdfsAbsolutePath::new("/acceptance/oracle.parquet").unwrap();
++    let request = HostObservationRequest::new(&root, &path, 7, &[1; 16]).unwrap();
++    let logical = response(3, 1, TokenShape::Empty, false);
++    let length = LogicalLength::check(logical.len() as u32).unwrap();
++    let requirements = host_requirements(&request, length, &logical, &Live).unwrap();
++    for remaining in [0, 1, 2, 3] {
++        let mut slots = vec![HostScratchSlot::EMPTY; requirements.block_slots];
++        let mut order = vec![0; requirements.duplicate_order_slots];
++        assert_eq!(
++            observe_host(
++                &request,
++                length,
++                &logical,
++                &config(1),
++                &mut slots,
++                &mut order,
++                &CancelAfter(Cell::new(remaining))
++            )
++            .err(),
++            Some(Failure::Canceled)
++        );
++    }
++}
++
++#[test]
++fn host_maximum_wire_block_vector_remains_bounded_and_complete() {
++    let logical = response(4095, 1, TokenShape::Empty, false);
++    assert!(logical.len() < 8 * 1024 * 1024);
++    let start = std::time::Instant::now();
++    assert_eq!(
++        host_case(&logical, &config(1)).unwrap(),
++        (42, 4095, vec![0])
++    );
++    eprintln!(
++        "HD10_HOST_MAX_SHAPE logical_bytes={} elapsed_us={}",
++        logical.len(),
++        start.elapsed().as_micros()
++    );
++    assert!(host_case(&response(4096, 1, TokenShape::Empty, false), &config(1)).is_err());
++}
+--- /dev/null
++++ b/crates/prisena-hdfs-file-observation/src/test_support.rs
+@@ -0,0 +1,153 @@
++//! Synthetic token-free/token-bearing protobuf builders for unit callers only.
++//! No transport, credential acquisition, file/source grant or native evidence.
++use prisena_hdfs_contract::{
++    DataNodeMappingInput, EndpointInput, HdfsConnectionConfigV1, ServiceBindingInput,
++};
++
++fn varint(mut value: u64) -> Vec<u8> {
++    let mut out = Vec::new();
++    while value >= 128 {
++        out.push(value as u8 | 128);
++        value >>= 7;
++    }
++    out.push(value as u8);
++    out
++}
++fn scalar(field: u32, value: u64) -> Vec<u8> {
++    [varint(u64::from(field) * 8), varint(value)].concat()
++}
++fn bytes(field: u32, value: &[u8]) -> Vec<u8> {
++    [
++        varint(u64::from(field) * 8 + 2),
++        varint(value.len() as u64),
++        value.to_vec(),
++    ]
++    .concat()
++}
++pub fn frame(body: &[u8]) -> Vec<u8> {
++    let header = [scalar(1, 7), scalar(2, 0), bytes(7, &[1; 16])].concat();
++    [
++        varint(header.len() as u64),
++        header,
++        varint(body.len() as u64),
++        body.to_vec(),
++    ]
++    .concat()
++}
++#[derive(Clone, Copy)]
++pub enum TokenShape {
++    Empty,
++    Valid,
++    Missing,
++    MissingService,
++}
++fn block(ordinal: usize, replicas: usize, token: TokenShape) -> Vec<u8> {
++    let extended = [
++        bytes(1, b"BP"),
++        scalar(2, ordinal as u64 + 1),
++        scalar(3, ordinal as u64 + 1),
++        scalar(4, 1),
++    ]
++    .concat();
++    let mut out = [bytes(1, &extended), scalar(2, ordinal as u64), scalar(4, 0)].concat();
++    for n in 0..replicas {
++        let id = [
++            bytes(1, b"127.0.0.1"),
++            bytes(2, b"fixture.test"),
++            bytes(3, format!("dn-{n}").as_bytes()),
++            scalar(4, 19866 + n as u64),
++            scalar(5, 19000),
++            scalar(6, 19001),
++        ]
++        .concat();
++        out.extend(bytes(3, &bytes(1, &id)));
++    }
++    match token {
++        TokenShape::Missing => {}
++        TokenShape::Valid => out.extend(bytes(
++            5,
++            &[
++                bytes(1, b"synthetic-id"),
++                bytes(2, &[0x5a; 32]),
++                bytes(3, b"HDFS_BLOCK_TOKEN"),
++                bytes(4, b""),
++            ]
++            .concat(),
++        )),
++        TokenShape::Empty | TokenShape::MissingService => {
++            let mut fields = [bytes(1, b""), bytes(2, b""), bytes(3, b"")].concat();
++            if matches!(token, TokenShape::Empty) {
++                fields.extend(bytes(4, b""));
++            }
++            out.extend(bytes(5, &fields));
++        }
++    }
++    out.extend(bytes(6, &vec![0; replicas]));
++    out
++}
++pub fn response(blocks: usize, replicas: usize, token: TokenShape, changed_tail: bool) -> Vec<u8> {
++    let mut locations = [
++        scalar(1, blocks as u64),
++        scalar(3, 0),
++        scalar(5, u64::from(blocks != 0)),
++    ]
++    .concat();
++    for i in 0..blocks {
++        locations.extend(bytes(2, &block(i, replicas, token)));
++    }
++    if blocks != 0 {
++        locations.extend(bytes(
++            4,
++            &block(blocks - 1 + usize::from(changed_tail), replicas, token),
++        ));
++    }
++    let status = [
++        scalar(1, 2),
++        bytes(2, b""),
++        scalar(3, blocks as u64),
++        bytes(4, &scalar(1, 0o600)),
++        bytes(5, b"alice"),
++        bytes(6, b"users"),
++        scalar(7, 7),
++        scalar(8, 0),
++        scalar(10, 1),
++        scalar(11, 64),
++        bytes(12, &locations),
++        scalar(13, 42),
++        scalar(18, 0),
++    ]
++    .concat();
++    frame(&bytes(1, &status))
++}
++pub fn config(replicas: usize) -> HdfsConnectionConfigV1 {
++    let mappings = (0..replicas)
++        .map(|n| DataNodeMappingInput {
++            advertised: EndpointInput {
++                host: "127.0.0.1",
++                port: 19866 + n as u16,
++            },
++            connect: EndpointInput {
++                host: "127.0.0.1",
++                port: 20866 + n as u16,
++            },
++            principal: "dn/fixture.test@PRISENA.TEST",
++        })
++        .collect::<Vec<_>>();
++    HdfsConnectionConfigV1::new(
++        "PRISENA.TEST",
++        "alice@PRISENA.TEST",
++        &[EndpointInput {
++            host: "127.0.0.1",
++            port: 18088,
++        }],
++        ServiceBindingInput {
++            endpoint: EndpointInput {
++                host: "127.0.0.1",
++                port: 18020,
++            },
++            principal: "nn/fixture.test@PRISENA.TEST",
++        },
++        &mappings,
++    )
++    .unwrap()
++}
+--- a/crates/prisena-hdfs-file-observation/Cargo.toml
++++ b/crates/prisena-hdfs-file-observation/Cargo.toml
+@@ -6,6 +6,10 @@
+ publish = false
+ description = "Bounded single-RPC HDFS file observations in paid caller storage"
+ 
++[features]
++# Synthetic protobuf builders only; never selected by application defaults.
++test-support = []
++
+ [dependencies]
+ prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+ zeroize = "=1.9.0"

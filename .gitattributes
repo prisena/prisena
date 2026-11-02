@@ -78,6 +78,8 @@ spikes/hdfs-pure-rust-client/checked-host/evidence/*-client-from-v5.patch whites
 
 # Preserve exact bounded-kernel adaptation context, including blank context lines.
 crates/prisena-hdfs-file-observation/kernel-adaptation.patch whitespace=-blank-at-eol
+crates/prisena-hdfs-file-observation/hd10-host-observation.patch whitespace=-blank-at-eol
+crates/prisena-hdfs-nn/hd10-located-observation.patch whitespace=-blank-at-eol
 
 # Frozen HDFS layout evidence retains original EOF and unified-diff context bytes.
 spikes/hdfs-pure-rust-client/host-working-proof/stored/checks/adapter/src/lib.rs whitespace=-blank-at-eof

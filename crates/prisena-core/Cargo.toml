@@ -21,6 +21,7 @@ prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
 # supervision. It composes no format crate and no execution engine.
 prisena-model = { path = "../prisena-model" }
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation" }
 prisena-hdfs-nn = { path = "../prisena-hdfs-nn" }
 krb5 = { workspace = true, features = ["prisena-host-acquisition"] }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
@@ -58,6 +59,7 @@ url = "2.5.8"
 zeroize = "1.9"
 
 [dev-dependencies]
+prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation", features = ["test-support"] }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "net"] }

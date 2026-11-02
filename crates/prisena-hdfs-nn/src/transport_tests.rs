@@ -291,3 +291,56 @@ fn refuses_check_proof_after_mechanism_failure_and_retires_local_owners() {
     assert_eq!(funding.live.load(Ordering::SeqCst), 0);
     assert_eq!(funding.connections.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn located_file_info_encodes_the_explicit_token_policy() {
+    for requested in [false, true] {
+        let bytes = proto::located_file_info_request("/warehouse/one.parquet", requested).unwrap();
+        let message = Message(&bytes);
+        assert_eq!(message.need_bytes(1).unwrap(), b"/warehouse/one.parquet");
+        assert_eq!(message.need_uint(2).unwrap(), u64::from(requested));
+        message
+            .verify(&[1, 2], &[], false, &mut Budget::default())
+            .unwrap();
+    }
+}
+
+#[test]
+fn located_file_info_refuses_missing_or_foreign_scope_before_rpc_admission() {
+    let config = config("reader@PRISENA.TEST", "nn/fixture.test@PRISENA.TEST");
+    let control = TestControl;
+    let funding = TestFunding::default();
+    let root = prisena_hdfs_contract::HdfsMountedRootV1::new("/warehouse").unwrap();
+    let path = HdfsAbsolutePath::new("/other/one.parquet").unwrap();
+    for scoped in [false, true] {
+        let mut client = client(
+            &config,
+            &control,
+            &funding,
+            fixture::at_phase(Phase::AuthConf),
+        );
+        if scoped {
+            client.scope = Some(DiscoveryScope {
+                id: crate::ScopeId {
+                    root_generation: 1,
+                    authorization_nonce: [1; 16],
+                },
+                mounted_root: &root,
+            });
+        }
+        let error = complete(client.get_located_file_info(&path, false)).err();
+        assert_eq!(
+            error,
+            Some(if scoped {
+                Failure::InvalidScope
+            } else {
+                Failure::WrongOperation
+            })
+        );
+        assert_eq!(client.progress().admitted_calls, 0);
+        assert!(client.failed);
+        client.close();
+        assert_eq!(funding.live.load(Ordering::SeqCst), 0);
+    }
+    assert_eq!(funding.connections.load(Ordering::SeqCst), 0);
+}

@@ -2,6 +2,7 @@
 //! funding and a fixed32-slot mailbox. The process owner binds the finite D-H2
 //! qualification to actual spawn and sole join; application entry is separate.
 //! No per-Check producer is detached.
+use super::observation::{HdfsFileObservation, HdfsFileObservationOperation, ObservationRequest};
 use super::{
     AuthorityControl, ControlArc, HdfsAccessFailure, HdfsCancelHandle, HdfsCheckOperation,
     HdfsCheckResult, HdfsDrainReport, ledger,
@@ -63,6 +64,7 @@ struct Command {
     owner: Arc<Workbench>,
     operation: HdfsCheckOperation,
     response: ResponseSender,
+    observation: Option<ObservationRequest>,
 }
 struct CancelOnDrop(Option<HdfsCancelHandle>);
 impl Drop for CancelOnDrop {
@@ -210,6 +212,30 @@ impl<P: PersistentDriverLease> HdfsCheckSubmitter<P> {
         owner: Arc<Workbench>,
         operation: HdfsCheckOperation,
     ) -> Result<HdfsCheckCompletion, HdfsAccessFailure> {
+        match self.submit(owner, operation, None).await? {
+            Completion::Check(result) => Ok(result),
+            Completion::Observation(_) => Err(HdfsAccessFailure::Protocol),
+        }
+    }
+    /// The same bounded mailbox and actual process-owned producer/drain as
+    /// Check. Dropping this requester cancels admission, never the owned drain.
+    pub async fn observe(
+        &self,
+        owner: Arc<Workbench>,
+        operation: HdfsFileObservationOperation,
+    ) -> Result<HdfsFileObservationCompletion, HdfsAccessFailure> {
+        let HdfsFileObservationOperation { operation, request } = operation;
+        match self.submit(owner, operation, Some(request)).await? {
+            Completion::Observation(result) => Ok(result),
+            Completion::Check(_) => Err(HdfsAccessFailure::Protocol),
+        }
+    }
+    async fn submit(
+        &self,
+        owner: Arc<Workbench>,
+        operation: HdfsCheckOperation,
+        observation: Option<ObservationRequest>,
+    ) -> Result<Completion, HdfsAccessFailure> {
         self.owner.persistent.checkpoint()?;
         if !owner.hdfs_owner_current() {
             return Err(HdfsAccessFailure::Authority);
@@ -236,6 +262,7 @@ impl<P: PersistentDriverLease> HdfsCheckSubmitter<P> {
                 owner,
                 operation,
                 response,
+                observation,
             });
             state.len += 1;
         }
@@ -282,10 +309,22 @@ struct Pending {
 }
 struct Produced {
     owner: Arc<Workbench>,
-    result: Result<HdfsCheckResult, HdfsAccessFailure>,
+    result: Result<OperationResult, HdfsAccessFailure>,
     drain: HdfsDrainReport,
     control: ControlArc<AuthorityControl>,
     quarantine: Option<HdfsCheckOperation>,
+}
+// Keep results inline in the source-measured producer and fixed oneshot layout;
+// a separate Box would require another original allocation/retirement owner.
+#[allow(clippy::large_enum_variant)]
+enum OperationResult {
+    Check(HdfsCheckResult),
+    Observation(HdfsFileObservation),
+}
+#[allow(clippy::large_enum_variant)]
+enum Completion {
+    Check(HdfsCheckCompletion),
+    Observation(HdfsFileObservationCompletion),
 }
 impl Pending {
     fn new(command: Command) -> Result<Self, HdfsAccessFailure> {
@@ -293,6 +332,7 @@ impl Pending {
             owner,
             mut operation,
             response,
+            observation,
         } = command;
         let account = operation.account();
         let cancellation = operation.cancel_handle();
@@ -306,7 +346,12 @@ impl Pending {
                         task_cancellation.cancel();
                         Err(HdfsAccessFailure::Canceled)
                     },
-                    result = operation.run() => result,
+                    result = async {
+                        match observation {
+                            Some(request) => operation.run_file_observation(request).await.map(OperationResult::Observation),
+                            None => operation.run().await.map(OperationResult::Check),
+                        }
+                    } => result,
                 }
             })
             .await
@@ -385,11 +430,21 @@ impl Pending {
         {
             Err(HdfsAccessFailure::Authority)
         } else {
-            produced.result.map(|result| HdfsCheckCompletion {
-                owner: produced.owner,
-                result,
-                drain: produced.drain,
-                control: produced.control,
+            produced.result.map(|result| match result {
+                OperationResult::Check(result) => Completion::Check(HdfsCheckCompletion {
+                    owner: produced.owner,
+                    result,
+                    drain: produced.drain,
+                    control: produced.control,
+                }),
+                OperationResult::Observation(result) => {
+                    Completion::Observation(HdfsFileObservationCompletion {
+                        owner: produced.owner,
+                        result,
+                        drain: produced.drain,
+                        control: produced.control,
+                    })
+                }
             })
         };
         if let Some(response) = self.response.take() {
@@ -615,6 +670,7 @@ impl<P: PersistentDriverLease> Drop for HdfsCheckDriver<P> {
                 owner,
                 operation,
                 response,
+                observation: _,
             }) = command
             {
                 operation.cancel_handle().cancel();
@@ -647,6 +703,36 @@ pub struct HdfsCheckCompletion {
     result: HdfsCheckResult,
     drain: HdfsDrainReport,
     control: ControlArc<AuthorityControl>,
+}
+/// File metadata is delivered only after the actual original producer and vault
+/// owner retire. The caller still supplies the current Root/source fence under
+/// its registry lock; this type never grants Reader or file-body access.
+pub struct HdfsFileObservationCompletion {
+    owner: Arc<Workbench>,
+    result: HdfsFileObservation,
+    drain: HdfsDrainReport,
+    control: ControlArc<AuthorityControl>,
+}
+impl HdfsFileObservationCompletion {
+    pub fn drain(&self) -> HdfsDrainReport {
+        self.drain
+    }
+    pub fn publish<R>(
+        self,
+        authority: &ConnectionAuthority,
+        publish: impl FnOnce(HdfsFileObservation) -> Result<R, HdfsAccessFailure>,
+    ) -> Result<R, HdfsAccessFailure> {
+        self.owner.with_hdfs_owner_current(|| {
+            authority.require_current_hdfs_check(&self.result.identity)?;
+            let now = self.control.publication_current()?;
+            if now.seconds() >= self.result.expires_at {
+                return Err(HdfsAccessFailure::Credential(
+                    crate::connection_registry::ConnectionAvailability::Expired,
+                ));
+            }
+            publish(self.result)
+        })?
+    }
 }
 impl HdfsCheckCompletion {
     /// Call under the actual native Connection registry lock. Workbench and

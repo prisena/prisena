@@ -1,6 +1,6 @@
 {
   "schema": "prisena-hdfs-nn-installed-source-v1",
-  "scope": "Internal engine-free NN Check/directory library and shared preauthorized RFC4752 sasl API; no application caller or file-source authority",
+  "scope": "Engine-free NN Check, directory and bounded getLocatedFileInfo transport; no caller source or file-body authority",
   "baseCommit": "310c79138b2f0888e6de5b0719e8adc73e1af027",
   "frozenV2Origin": {
     "inventorySha256": "65fd9127e599a263acce7b11ced8c7e6c749dcfda4d706070041b02352cd4f59",
@@ -11,8 +11,8 @@
   "productionFiles": [
     {
       "path": "src/lib.rs",
-      "bytes": 12181,
-      "sha256": "b225c2bd073d7aad9aa664d1a7cdd4c41bebd6e721cd782851893ce374ec54d7",
+      "bytes": 12200,
+      "sha256": "fe4be2eaf688bf277a043bbd6702bea3664358b70a95def7913578c2bab5950d",
       "frozenV2Sha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463",
       "unchangedFromFrozenV2": false
     },
@@ -32,15 +32,15 @@
     },
     {
       "path": "src/proto.rs",
-      "bytes": 9185,
-      "sha256": "042023234fc04db905fe30187bc2197171e56a5c68e9528f9abcc85cb6b3c056",
+      "bytes": 9427,
+      "sha256": "b9de8dc809841e6812a06b15eee516977ef65dfba7b46fea63c31f0b2dd3ac71",
       "frozenV2Sha256": "774041ce7560626d952ada29a9f0121dca7ca9ef0d50902b365caa4f4b6cb33a",
       "unchangedFromFrozenV2": false
     },
     {
       "path": "src/transport.rs",
-      "bytes": 40146,
-      "sha256": "fd7eef5f29a81413d0502f84f009c4ae7cfd29c24c08f3f6f77c3a3203f9d827",
+      "bytes": 43125,
+      "sha256": "def30149c559d107a42c1b5a73f318cdecfcb3541168781a2d90790e87d21034",
       "frozenV2Sha256": "6032d6e616a5cbd30f17cda2907df5a349643c18e38daa2382cdca97f7fe98b6",
       "unchangedFromFrozenV2": false
     }
@@ -409,5 +409,52 @@
     "providerSourceChanged": false,
     "selectedQuotesAndCapsChanged": false,
     "nativeAcceptanceInherited": false
+  },
+  "productionFilesBeforeHd10": [
+    {
+      "path": "src/lib.rs",
+      "bytes": 12181,
+      "sha256": "b225c2bd073d7aad9aa664d1a7cdd4c41bebd6e721cd782851893ce374ec54d7",
+      "frozenV2Sha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463",
+      "unchangedFromFrozenV2": false
+    },
+    {
+      "path": "src/listing.rs",
+      "bytes": 45181,
+      "sha256": "07242cfba7b135487d03ace50ed042271688d3a5a89ae80b60dbdcd659738227",
+      "frozenV2Sha256": "55c99f7bb609094aa6aaae4b87005601af6a17d94dfc391db8939d283c0e302f",
+      "unchangedFromFrozenV2": false
+    },
+    {
+      "path": "src/mechanism.rs",
+      "bytes": 20189,
+      "sha256": "1adbe44697541f1314d85e5a25075803778d1623251bc7d06f83d9807396436a",
+      "frozenV2Sha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993",
+      "unchangedFromFrozenV2": false
+    },
+    {
+      "path": "src/proto.rs",
+      "bytes": 9185,
+      "sha256": "042023234fc04db905fe30187bc2197171e56a5c68e9528f9abcc85cb6b3c056",
+      "frozenV2Sha256": "774041ce7560626d952ada29a9f0121dca7ca9ef0d50902b365caa4f4b6cb33a",
+      "unchangedFromFrozenV2": false
+    },
+    {
+      "path": "src/transport.rs",
+      "bytes": 40146,
+      "sha256": "fd7eef5f29a81413d0502f84f009c4ae7cfd29c24c08f3f6f77c3a3203f9d827",
+      "frozenV2Sha256": "6032d6e616a5cbd30f17cda2907df5a349643c18e38daa2382cdca97f7fe98b6",
+      "unchangedFromFrozenV2": false
+    }
+  ],
+  "scopeBeforeHd10": "Internal engine-free NN Check/directory library and shared preauthorized RFC4752 sasl API; no application caller or file-source authority",
+  "hd10": {
+    "decision": "ADR-0245 D-H12 and ADR-0248",
+    "scope": "Bounded single-RPC correlated logical response and explicit needBlockToken flag; caller performs complete shape/storage admission",
+    "patch": {
+      "path": "hd10-located-observation.patch",
+      "sha256": "ecc6aeab4ee49e135d08166fcddb8e09fa8595b87d3c0340a042bbde0fc0bfb4",
+      "baseCommit": "69eceba8bf4ef81928382576e335a8499d25eafe"
+    }
   }
 }
