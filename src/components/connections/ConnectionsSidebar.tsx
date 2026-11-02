@@ -7,7 +7,6 @@ import {
 import {
   type BucketCandidate,
   type ConnectionAddressing,
-  type ConnectionAvailability,
   type ConnectionEndpoint,
   inspectorApi,
   type ConnectionProjection,
@@ -22,6 +21,8 @@ import {
 import { useI18n } from "../../i18n";
 import { RouteHeader, Field, FormActions } from "./ConnectionFormParts";
 import { HdfsConnectionForm, HdfsMountForm } from "./HdfsConnectionForm";
+import { currentHdfsCheck, HdfsCheckResult, useHdfsCheckRetryPending } from "./HdfsCheckResult";
+import { hdfsConnectionCheckNoticeKey } from "./connectionCheckNotice";
 import { SftpConnectionForm, SftpMountForm } from "./SftpConnectionForm";
 import { SftpRootCheckResult } from "./SftpRootCheckResult";
 import { SftpTrustPanel } from "./SftpTrustPanel";
@@ -50,6 +51,7 @@ import {
   currentFtpsRootCheck,
   currentSftpRootCheck,
   type DiscoveryState,
+  type ConnectionCheckRecord,
   type FtpsRootCheckRecord,
   type SftpRootCheckRecord,
 } from "./connectionsState";
@@ -194,6 +196,7 @@ export function ConnectionsSidebar({
           <ConnectionList
             registry={registry}
             checks={checks}
+            hdfsAvailable={sftpAvailable}
             busy={busy}
             onOpen={(connectionId) => go({ kind: "detail", connectionId })}
             onCreate={() => go({ kind: "create" })}
@@ -248,6 +251,7 @@ export function ConnectionsSidebar({
             registry={registry}
             connection={connection}
             checks={checks}
+            hdfsAvailable={sftpAvailable}
             vault={vault.vault}
             rootChecks={rootChecks}
             sftpRootChecks={sftpRootChecks}
@@ -484,12 +488,14 @@ export function RegistrySettings({
 function ConnectionList({
   registry,
   checks,
+  hdfsAvailable,
   busy,
   onOpen,
   onCreate,
 }: {
   registry: ConnectionRegistrySnapshot;
-  checks: Record<string, { revision: string; availability: ConnectionAvailability }>;
+  checks: Record<string, ConnectionCheckRecord>;
+  hdfsAvailable: boolean;
   busy: string | null;
   onOpen(connectionId: string): void;
   onCreate(): void;
@@ -511,9 +517,12 @@ function ConnectionList({
     <div className="connections-sidebar__list">
       {registry.connections.map((connection) => {
         const check = checks[connection.connectionId];
+        const hdfsCheck = hdfsAvailable ? currentHdfsCheck(check, connection) : undefined;
         const trust = sftpTrustState(connection);
         const certificate = ftpsTrustState(connection);
-        const availability = connection.access.protocol === "hdfs" ? "unchecked" : sftpTrustBlocksConnections(trust) && trust
+        const availability = connection.access.protocol === "hdfs"
+          ? hdfsCheck ? t(hdfsConnectionCheckNoticeKey(hdfsCheck.outcome)) : "unchecked"
+          : sftpTrustBlocksConnections(trust) && trust
           ? t(SFTP_TRUST_MESSAGES[trust.kind])
           : ftpsTrustBlocksConnections(certificate) && certificate
             ? t(FTPS_TRUST_MESSAGES[certificate.kind])
@@ -552,10 +561,11 @@ function ConnectionList({
   );
 }
 
-function ConnectionDetail({
+export function ConnectionDetail({
   registry,
   connection,
   checks,
+  hdfsAvailable,
   vault,
   rootChecks,
   sftpRootChecks,
@@ -583,7 +593,8 @@ function ConnectionDetail({
 }: {
   registry: ConnectionRegistrySnapshot;
   connection: ConnectionProjection;
-  checks: Record<string, { revision: string; availability: ConnectionAvailability }>;
+  checks: Record<string, ConnectionCheckRecord>;
+  hdfsAvailable: boolean;
   vault: CredentialVaultProjection | null;
   rootChecks: Record<string, string>;
   sftpRootChecks: Record<string, SftpRootCheckRecord>;
@@ -621,7 +632,12 @@ function ConnectionDetail({
     (root) => root.connectionId === connection.connectionId,
   );
   const check = checks[connection.connectionId];
-  const availability = connection.access.protocol === "hdfs" ? "unchecked" : check?.revision === connection.connectionRevision
+  const hdfsCheck = hdfsAvailable ? currentHdfsCheck(check, connection) : undefined;
+  const hdfsRetryPending = useHdfsCheckRetryPending(hdfsCheck);
+  const checkAvailable = remoteOperations || (connection.access.protocol === "hdfs" && hdfsAvailable);
+  const availability = connection.access.protocol === "hdfs"
+    ? hdfsCheck ? t(hdfsConnectionCheckNoticeKey(hdfsCheck.outcome)) : "unchecked"
+    : check?.revision === connection.connectionRevision
     ? check.availability
     : connection.availability;
   return (
@@ -640,7 +656,12 @@ function ConnectionDetail({
           <span>{t("connections.cleartextMessage")}</span>
         </div>
       )}
-      {connection.access.protocol === "hdfs" && <HdfsUnavailableNotice />}
+      {connection.access.protocol === "hdfs" && (hdfsAvailable
+        ? <div className="connections-sidebar__notice" data-connection-protocol="hdfs">
+          <strong>{t("connections.hdfs.check.availableTitle")}</strong>
+          <span>{t("connections.hdfs.check.availableMessage")}</span>
+          <small>{t("connections.hdfs.check.numericOnly")}</small>
+        </div> : <HdfsUnavailableNotice />)}
       {sftp && !sftpAvailable && (
         <div className="connections-sidebar__notice" data-connection-protocol="sftp">
           <strong>{t("connections.sftp.optInTitle")}</strong>
@@ -686,11 +707,13 @@ function ConnectionDetail({
         />
       )}
       <div className="connections-sidebar__actions">
-        <button type="button" disabled={busy !== null || !remoteOperations} onClick={onCheck}>
+        <button type="button" disabled={busy !== null || !checkAvailable || hdfsRetryPending} onClick={onCheck}>
           {busy === `check:${connection.connectionId}` ? t("connections.checking") : t("connections.check")}
         </button>
         <button type="button" disabled={busy !== null || readOnly} onClick={onEditAccess}>{t("connections.editAccess")}</button>
       </div>
+
+      {hdfsCheck && <HdfsCheckResult response={hdfsCheck} />}
 
       <details className="connections-sidebar__technical">
         <summary>{t("connections.technicalDetails")}</summary>

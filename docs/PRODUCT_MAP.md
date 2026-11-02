@@ -443,9 +443,11 @@ Saved HDFS configuration displays an unchecked protocol summary. Access commands
 refuse it before AWS credentials or S3 work. The inline HDFS configuration/path
 editors and owner-window native keytab/vault import are implemented. Access
 edits require fresh native import; stale forms cannot acquire a newer mutation
-basis silently. Authentication Check, directory browsing and application
-Parquet Open/Preview/SQL remain unfinished. Native credential interaction and
-HDFS access acceptance remain separate from source implementation;
+basis silently. HD-3 implements an explicit Connection Check on the opt-in
+Storage Browser path: Host Kerberos acquisition and NN mutual GSS/auth-conf,
+with fixed failure categories and original-Revision protocol facts. Directory
+browsing and application Parquet Open/Preview/SQL remain unfinished. Native
+credential/Check acceptance remains separate from source implementation;
 [HDFS Connections](HDFS_CONNECTIONS.md) owns the distinction.
 
 SFTP Connections (WP10b, [ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md))
@@ -474,7 +476,7 @@ trust is deferred; FTPS Open/Preview/SQL is decided as an explicit captured
 copy (ADR-0242, WP12) but not yet implemented; native acceptance is pending;
 [FTPS Connections](FTPS_CONNECTIONS.md) owns the distinction.
 
-The owner's direct 2026-10-28 instruction selects pure Rust client/authentication and staged application implementation under [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md). It replaces the client/MIT direction of ADR-0220 while preserving its first-cohort requirements. Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. The pure non-secret contract leaf is implemented; application HDFS access is still unimplemented and unaccepted. [The excluded Docker proof](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md) passes its normal Linux authentication/read cohort, separately from macOS/app acceptance. The later [controlled Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md) also passes actual external AS/TGS and native reads with checked imports, explicit source inventories and retained owning payments; that excluded runtime remains separate. The application workspace now selects the same immutable controlled provider for `prisena-hdfs-auth`, with an independent locked interface harness and preserved existing dependency identities. Native keytab admission now calls this leaf; Host acquisition/Worker callers and HDFS access remain disabled.
+The owner's direct 2026-10-28 instruction selects pure Rust client/authentication and staged application implementation under [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md). It replaces the client/MIT direction of ADR-0220 while preserving its first-cohort requirements. Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. The pure non-secret contract leaf and opt-in Connection Check are implemented; native Check acceptance and application directory/file access remain pending. [The excluded Docker proof](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md) passes its normal Linux authentication/read cohort, separately from macOS/app acceptance. The later [controlled Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md) also passes actual external AS/TGS and native reads with checked imports, explicit source inventories and retained owning payments; that excluded runtime remains separate. The application workspace now selects the same immutable controlled provider for `prisena-hdfs-auth`, with an independent locked interface harness and preserved existing dependency identities. Native keytab admission and the opt-in Host Connection Check call this leaf; Worker/read callers and application HDFS browsing remain disabled.
 
 Through a direct reply on 2026-10-27, the owner accepted [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md)'s service-only GSSAPI route and required operator-installed, inventoried controlled DataNode cohort. It preserves native vault-owned keytab input and explicit principal under [ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md), with Host-owned KDC/keytab/TGT acquisition and a finite exact NN/DN service-credential set for the per-Job Reader role selected by ADR-0228. Original Binding, fixed validity, non-refreshing Generations, lock/revocation and retained-evidence rules survive. The Reader gets no keytab/TGT/KDC/default identity grant, and the Format Worker gets no HDFS service credential/block token; no silent refresh/fallback or per-ticket server-cancellation promise is adopted.
 
@@ -491,7 +493,7 @@ not an implemented distribution or supported shipping JDK. Normal RFC4752 proof
 and metadata evidence remain finite; real NN/DN/ordinary coexistence and all
 application/native gates remain open.
 
-[ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the 20-only GSSAPI/auth-conf and block-token policy. Source/protection/budget/drain and native qualification remain gated in the [HDFS map](https://github.com/prisena/prisena/issues/752). [HDFS remote reading](HDFS_REMOTE_READING.md) selects ordinary closed-file observed witnesses and private range/final fences; it claims no atomic read, lease or all-intermediate-change detection. [HDFS Connections](HDFS_CONNECTIONS.md) now implements distinct non-secret settings variants and migration; native keytab input is implemented but awaits native interaction acceptance; scoped checks, Open As and activation witnesses remain pending. [HDFS Reader](HDFS_READER.md) still requires the per-Job role, post-confinement service-only supply, shared funding and actual exit/reap receipt. The settings slice grants none of that source authority. The older token-only task #769 remains off route. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) separates policy, components and actual native Open/live-read/SQL acceptance.
+[ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the 20-only GSSAPI/auth-conf and block-token policy. Source/protection/budget/drain and native qualification remain gated in the [HDFS map](https://github.com/prisena/prisena/issues/752). [HDFS remote reading](HDFS_REMOTE_READING.md) selects ordinary closed-file observed witnesses and private range/final fences; it claims no atomic read, lease or all-intermediate-change detection. [HDFS Connections](HDFS_CONNECTIONS.md) now implements distinct non-secret settings variants and migration; native keytab input is implemented but awaits native interaction acceptance; opt-in Connection Check is implemented with native acceptance pending; Mounted Root checks, Open As and activation witnesses remain pending. [HDFS Reader](HDFS_READER.md) still requires the per-Job role, post-confinement service-only supply, shared funding and actual exit/reap receipt. The settings slice grants none of that source authority. The older token-only task #769 remains off route. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) separates policy, components and actual native Open/live-read/SQL acceptance.
 
 Saved credentials use one application-wide SQLCipher vault. Master password is
 the default. The explicit public-key mode remains labelled weak protection;
@@ -556,8 +558,8 @@ The following are not current product capabilities or accepted guarantees:
   no Open. Remote table Open, directory or table download copies and Catalog
   integration (Hive Metastore, Glue, Iceberg REST, Unity) are not adopted; a
   future Catalog needs its own record satisfying C1–C6.
-- HDFS Check, browsing and opening one Parquet file. Decided, not yet
-  implemented
+- HDFS browsing and opening one Parquet file remain unimplemented; HD-3
+  implements only opt-in Connection Check, with native acceptance pending
   ([ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md),
   under the owner's 2026-10-31 delegation): Check and browsing run in the Host
   on the opt-in path once the Host credential and protection gates (Stage C1)

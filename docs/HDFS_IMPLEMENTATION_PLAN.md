@@ -104,9 +104,13 @@ subsequent gates; this is no full source envelope or complete application path.
 The internal Host acquisition composition now retains original
 Connection/Binding/Revision and native vault-read holds through the actual
 blocking read, with a fixed-capacity supervisor and aggregate-paid controller.
-It is unconnected to application actions. Exact TaskCell/runtime/panic/native
-qualification, bounded DNS/Root composition and native credential acceptance
-remain required; the opaque process qualification has no caller constructor.
+HD-1 supplies the finite build-pin/Layout qualification constructor under
+ADR-0245 D-H2. HD-3 connects the process driver to explicit opt-in Connection
+Check on a dedicated continuously driven runtime thread and joins it at process
+exit. It returns non-secret NN authentication/protection facts after original
+work drains and the current Revision is checked. Native Check/credential
+acceptance, bounded DNS and Root composition remain pending; runtime/allocator
+residuals retain their ADR-0245 limits.
 See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
 
 The [original reading-account increment](research/hdfs-reading-original-escrow-verification-20261029.md) adds the selected
@@ -327,8 +331,8 @@ source/Reader and native gates. It replaces the earlier client/MIT selection.
 | --- | --- |
 | Rust normal protocol proof | [Merged PR](https://github.com/prisena/prisena/pull/856), `fbc9bf7f`: exact normal Linux keytab AS/TGS, NN/DN privacy, complete/range oracle reads, CRC/EOF and actual cleanup. [Evidence](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md). Not application/macOS acceptance. |
 | Shared identity/configuration/path contracts | [Merged contracts PR](https://github.com/prisena/prisena/pull/859): dependency-free `prisena-hdfs-contract`, strict public constructors and contained literal paths; no network or activation. Root locked/strict checks and independent review passed. |
-| Controlled Rust provider and Host authentication | [Implemented auth leaf and checked normal cohort](research/hdfs-auth-adapter-verification-20261028.md): exact root provider, original source/license inventory, current-key/subset and checked service-only output. The real native Host acquisition/funding/IO caller remains pending. |
-| Native keytab/vault and protocol-qualified Connections | [Merged settings PR](https://github.com/prisena/prisena/pull/871): local/portable S3-preserving migration and native saved display. [Input PR](https://github.com/prisena/prisena/pull/877) implements bounded native keytab copy and original Binding/OCC/cleanup; its source integration follows the [formal integration record](research/hdfs-foundation-formal-integration-20261029.md). Positive native credential acceptance and genuine HDFS auth/root checks remain pending. |
+| Controlled Rust provider and Host authentication | [Implemented auth leaf and checked normal cohort](research/hdfs-auth-adapter-verification-20261028.md): exact root provider, original source/license inventory, current-key/subset and checked service-only output. HD-1 implements the finite Host qualification and HD-3 connects opt-in Connection Check; actual native acceptance remains pending. |
+| Native keytab/vault and protocol-qualified Connections | [Merged settings PR](https://github.com/prisena/prisena/pull/871): local/portable S3-preserving migration and native saved display. [Input PR](https://github.com/prisena/prisena/pull/877) implements bounded native keytab copy and original Binding/OCC/cleanup; its source integration follows the [formal integration record](research/hdfs-foundation-formal-integration-20261029.md). HD-3 implements opt-in Connection Check; positive native credential/Check acceptance and application Root checks remain pending. |
 | Host directory discovery and activation | Bounded getListing with owned cursors/coverage, explicit mount/Entry/Open As and fresh complete observation before Session reuse. |
 | Same-binary Reader and range transport | Post-confinement Hello/private exact-service supply, numeric endpoint policy, shared ledger, actual stop/join/reap and Host publication receipt. |
 | Existing Parquet reader integration | Source-neutral Reader backing, getLocatedFileInfo witness, per-range/final fences; actual native Open then Preview/detail then read-only SQL, retaining existing capture and result evidence. |

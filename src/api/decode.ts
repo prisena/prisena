@@ -14,6 +14,8 @@ import type {
   BucketDiscoveryResponse,
   BucketRegionResolutionResponse,
   ConnectionCheckResponse,
+  HdfsConnectionCheckResponse,
+  HdfsConnectionSettingsV1,
   ConnectionMutationOutcome,
   ConnectionRegistryRuntimeProjection,
   ConnectionRegistrySnapshot,
@@ -37,6 +39,7 @@ import {
   validateBucketDiscoveryResponse,
   validateBucketRegionResolutionResponse,
   validateConnectionCheckResponse,
+  validateHdfsConnectionCheckResponse,
   validateConnectionMutationOutcome,
   validateConnectionRegistryRuntimeProjection,
   validateConnectionRevocationResponse,
@@ -434,6 +437,42 @@ export function decodeConnectionCheckResponse(
   return validateWire(value, validateConnectionCheckResponse, "Native Connection Check", {
     check: (response) => {
       if (response.requestId !== expected.requestId) refuse("Native Connection Check", "returned an invalid response");
+    },
+  });
+}
+
+export function decodeHdfsConnectionCheckResponse(
+  value: unknown,
+  expected: ConnectionCheckRequest,
+  config: HdfsConnectionSettingsV1,
+): HdfsConnectionCheckResponse {
+  const subject = "Native HDFS Connection Check";
+  return validateWire(value, validateHdfsConnectionCheckResponse, subject, {
+    check: (response) => {
+      if (response.requestId !== expected.requestId
+        || response.connectionId !== expected.connectionId
+        || response.connectionRevision !== expected.connectionRevision) refuse(subject, "returned a mismatched response");
+      const validTime = (time: number) => Number.isSafeInteger(time) && !Number.isNaN(new Date(time).getTime());
+      if (!validTime(response.observedAtUnixMs) || !Number.isSafeInteger(response.elapsedMs)
+        || (response.nextCheckAtUnixMs !== null && !validTime(response.nextCheckAtUnixMs))) {
+        refuse(subject, "returned invalid times");
+      }
+      const outcome = response.outcome;
+      if (outcome.kind === "authPaused" && response.nextCheckAtUnixMs === null) {
+        refuse(subject, "omitted the paused Check's next allowed time");
+      }
+      if (outcome.kind === "succeeded") {
+        const facts = outcome.facts;
+        if (facts.realm !== config.realm || facts.clientPrincipal !== config.clientPrincipal
+          || facts.namenodeServicePrincipal !== config.nameNode.servicePrincipal
+          || facts.answeredKdcEndpointOrdinal > config.kdcEndpoints.length
+          || new TextEncoder().encode(facts.realm).length > 255
+          || new TextEncoder().encode(facts.clientPrincipal).length > 1024
+          || new TextEncoder().encode(facts.namenodeServicePrincipal).length > 1024
+          || !validTime(facts.ticketExpiresAtUnixMs)
+          || facts.ticketExpiresAtUnixMs <= response.observedAtUnixMs
+          || response.nextCheckAtUnixMs !== null) refuse(subject, "returned incoherent protection facts");
+      }
     },
   });
 }

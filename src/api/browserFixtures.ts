@@ -34,6 +34,9 @@ import type {
   ConnectionMutation,
   ConnectionMutationOutcome,
   ConnectionMutationTarget,
+  ConnectionCheckRequest,
+  HdfsConnectionCheckResponse,
+  HdfsConnectionSettingsV1,
   ConnectionRegistrySnapshot,
   FtpsCertificateClearRequest,
   FtpsCertificateConfirmationOutcome,
@@ -197,6 +200,62 @@ function seedStorageBrowserPreviewConnections(): void {
 }
 
 seedStorageBrowserPreviewConnections();
+
+export type HdfsCheckFixtureScenario = "success" | "authPaused" | "dnsNotImplemented" | "enctypePolicy";
+
+/** Presentation only: fictitious identities and no credential or transport IO. */
+export function hdfsConnectionCheckFixture(
+  scenario: HdfsCheckFixtureScenario,
+  request: ConnectionCheckRequest,
+  config: HdfsConnectionSettingsV1,
+  now = Date.now(),
+): HdfsConnectionCheckResponse {
+  const common = { ...request, observedAtUnixMs: now, elapsedMs: 240, nextCheckAtUnixMs: null };
+  switch (scenario) {
+    case "success": return { ...common, outcome: { kind: "succeeded", facts: {
+      answeredKdcEndpointOrdinal: 1, realm: config.realm, clientPrincipal: config.clientPrincipal,
+      namenodeServicePrincipal: config.nameNode.servicePrincipal, sessionKeyEnctype: 20, sessionKeyBytes: 32,
+      acceptorSubkey: true, authConfSelected: true, apRepVerified: true, ticketExpiresAtUnixMs: now + 60_000,
+    } } };
+    case "authPaused": return { ...common, nextCheckAtUnixMs: now + 60_000, outcome: {
+      kind: "authPaused", failure: { class: "authentication", reason: "preauthentication" },
+    } };
+    case "dnsNotImplemented": return { ...common, outcome: {
+      kind: "failed", failure: { class: "environmentPolicy", reason: "dnsNotImplemented" },
+    } };
+    case "enctypePolicy": return { ...common, outcome: {
+      kind: "failed", failure: { class: "environmentPolicy", reason: "enctypePolicy" },
+    } };
+  }
+}
+
+if (storageBrowserPreview()) {
+  browserConnectionRegistry = { ...browserConnectionRegistry, connections: [...browserConnectionRegistry.connections, {
+    connectionId: "connection.mock.hdfs", displayName: "HDFS authentication", presentationOrder: 3,
+    connectionRevision: "revision.mock.hdfs.1", credentialBindingId: "binding.mock.hdfs.1",
+    credentialSource: { kind: "vaultStatic" }, availability: "unchecked",
+    access: { protocol: "hdfs", config: {
+      schemaVersion: 1, realm: "EXAMPLE.TEST", clientPrincipal: "viewer@EXAMPLE.TEST",
+      kdcEndpoints: [{ host: "192.0.2.88", port: 88 }],
+      nameNode: { endpoint: { host: "192.0.2.20", port: 8020 }, servicePrincipal: "nn/explicit@EXAMPLE.TEST" },
+      dataNodeMappings: [{ advertisedEndpoint: { host: "192.0.2.66", port: 9866 },
+        connectEndpoint: { host: "192.0.2.66", port: 9868 }, servicePrincipal: "dn/explicit@EXAMPLE.TEST" }],
+      protection: "aes256Sha2GssapiPrivacyV1",
+    } },
+  }] };
+}
+
+/** `?storageBrowser=mock&hdfsCheck=authPaused` selects the paused specimen. */
+export function browserHdfsConnectionCheck(request: ConnectionCheckRequest): HdfsConnectionCheckResponse {
+  if (!storageBrowserPreview()) throw new Error("unsupportedConnectionProtocol");
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === request.connectionId);
+  if (!connection || connection.connectionRevision !== request.connectionRevision) throw new Error("staleConnectionRevision");
+  if (connection.access.protocol !== "hdfs") throw new Error("unsupportedConnectionProtocol");
+  const selection = new URLSearchParams(window.location.search).get("hdfsCheck");
+  const scenario = selection === "authPaused" || selection === "dnsNotImplemented" || selection === "enctypePolicy"
+    ? selection : "success";
+  return hdfsConnectionCheckFixture(scenario, request, connection.access.config);
+}
 
 /** Mock capability guard; stored HDFS records never enter an S3 stand-in. */
 export function browserS3Access(connectionId: string, revision?: string) {

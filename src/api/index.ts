@@ -28,6 +28,7 @@ import {
   decodeAwsBucketRegionResolutionResponse,
   decodeBucketDiscoveryResponse,
   decodeConnectionCheckResponse,
+  decodeHdfsConnectionCheckResponse,
   decodeConnectionMutationOutcome,
   decodeConnectionRegistryRuntime,
   decodeConnectionRevocationResponse,
@@ -85,6 +86,7 @@ import {
   browserFtpsConnectionCheck,
   browserFtpsMountedRoot,
   browserFtpsMountedRootCheck,
+  browserHdfsConnectionCheck,
 } from "./browserFixtures";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -118,6 +120,8 @@ import type {
   BucketDiscoveryResponse,
   ConnectionCheckRequest,
   ConnectionCheckResponse,
+  HdfsConnectionCheckResponse,
+  HdfsConnectionSettingsV1,
   ConnectionMutation,
   ConnectionMutationOutcome,
   ConnectionRegistryRuntime,
@@ -357,6 +361,19 @@ export const inspectorApi = {
       connectionRevision: request.connectionRevision,
       requestId: request.requestId,
     }), request);
+  },
+
+  async checkHdfsConnection(
+    request: ConnectionCheckRequest,
+    config: HdfsConnectionSettingsV1,
+  ): Promise<HdfsConnectionCheckResponse> {
+    if (!request.connectionId || !request.connectionRevision || !request.requestId) {
+      throw new Error("Connection Check request is invalid");
+    }
+    const response = isTauri()
+      ? await invoke<unknown>("check_connection", { ...request })
+      : await mockDelay(browserHdfsConnectionCheck(request), 160);
+    return decodeHdfsConnectionCheckResponse(response, request, config);
   },
 
   async revokePreviousConnectionRevisions(

@@ -31,12 +31,12 @@ below retain their original uncompiled/metadata-only status as history.
 
 ## HDFS settings and staged source/Reader foundations
 
-[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. Native keytab import now invokes only its borrowed strict admission interface; no current app action drives acquisition or HDFS transport.
+[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. Native keytab import uses its borrowed strict admission interface. HD-3 connects explicit opt-in Connection Check to Host acquisition and the NN mutual GSS/auth-conf handshake; native acceptance remains pending, and no app browsing or DataNode read is enabled.
 
 The internal Host acquisition composition now retains original
 Connection/Binding/Revision and native vault-read holds through the actual
 blocking read, with a fixed-capacity supervisor and aggregate-paid controller.
-It is unconnected to application actions. The Host-only
+HD-3 connects it to explicit Connection Check on the opt-in Storage Browser path. The Host-only
 `DriverTaskQualification::selected(&HdfsHostRuntime)` constructor binds build
 pins and measured Layouts to the actual ID of a closed, callback-free Host
 runtime. It rejects external runtimes; bounded DNS/Root composition, native
@@ -55,9 +55,9 @@ credentials, retains actual socket/GSS/response owners, requires original
 Control and mandatory externally retained funding/spending, and exposes bounded
 one-use directory cursors. Check performs no application RPC; directory metadata
 uses basic getFileInfo/getListing without block locations. Core's internal
-`hdfs_account` module now selects its funding contracts; no business caller
-invokes the transport. Actual Host admission/resolution/Root authority, normal
-async protocol and native acceptance remain open; it grants no file source or
+`hdfs_account` module selects its funding contracts. HD-3 invokes the NN
+authentication Check only; application directory/Root authority and native
+acceptance remain open; it grants no file source or
 Reader authority. Its [guide](../crates/prisena-hdfs-nn/README.md) owns finite local
 quotes and the caller's separate obligations.
 
@@ -125,8 +125,10 @@ change and an owner-window keytab confirmation/picker. The distinct bounded PSHK
 vault envelope retains the complete admitted keytab and canonical client, using
 existing OCC, staging/compensation and cleanup. Every HDFS access replacement
 requires a fresh native import/Binding/Revision. Mount create/update writes only
-the literal configured path and retains the existing Mount ID on edit. Check,
-directory browsing and Parquet access remain disabled; no acquisition runs.
+the literal configured path and retains the existing Mount ID on edit. HD-3
+enables an explicit opt-in Connection Check with non-secret NN protection facts;
+legacy Check, directory browsing and Parquet access remain disabled. Native
+credential/Check acceptance is pending.
 Existing S3 private lease/material and Worker source wire remain S3-specific.
 See [Application Settings](APPLICATION_SETTINGS.md) and [HDFS Connections](HDFS_CONNECTIONS.md).
 

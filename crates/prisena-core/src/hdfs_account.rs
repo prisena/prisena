@@ -432,7 +432,7 @@ impl HdfsAggregate {
         &'static self,
         layout: std::alloc::Layout,
     ) -> BudgetResult<PersistentReservation> {
-        self.reserve_persistent(layout, 0)
+        self.reserve_persistent(layout, 0, 0)
     }
     /// The same original aggregate task slot and byte ceiling, acquired before
     /// an actual long-lived producer is created. This is not a Tokio/native task
@@ -441,20 +441,31 @@ impl HdfsAggregate {
         &'static self,
         layout: std::alloc::Layout,
     ) -> BudgetResult<PersistentReservation> {
-        self.reserve_persistent(layout, 1)
+        self.reserve_persistent(layout, 1, 0)
+    }
+    /// One pre-operation native Check waiter, competing for the existing
+    /// aggregate queue and byte limits. It grants no credential or IO authority
+    /// and does not start the later finite network operation's deadline.
+    pub(crate) fn reserve_pending_host_check(
+        &'static self,
+        layout: std::alloc::Layout,
+    ) -> BudgetResult<PersistentReservation> {
+        self.reserve_persistent(layout, 0, 1)
     }
     fn reserve_persistent(
         &'static self,
         layout: std::alloc::Layout,
         tasks: usize,
+        queued_operations: usize,
     ) -> BudgetResult<PersistentReservation> {
         let bytes = layout.size();
-        if bytes == 0 || tasks > 1 {
+        if bytes == 0 || tasks > 1 || queued_operations > 1 {
             return Err(BudgetFailure::Limit);
         }
         let claim = Live {
             bytes,
             tasks,
+            queued_operations,
             ..Live::default()
         };
         let mut aggregate = lock(&self.state);
