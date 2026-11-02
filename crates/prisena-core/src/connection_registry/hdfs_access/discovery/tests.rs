@@ -16,6 +16,7 @@ use std::pin::Pin;
 use std::task::{Context, Waker};
 mod command_loop;
 mod fixture;
+mod ready_rejection;
 mod round_two;
 
 struct Registry {

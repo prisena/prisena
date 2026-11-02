@@ -371,6 +371,12 @@ impl RetainedOwnership for NativeAccount {
     }
 }
 impl DiscoveryAccount for NativeAccount {
+    type ControlPayment = ledger::Permit;
+    fn reserve_control(&self, bytes: usize) -> Result<Self::ControlPayment, BrowserFailure> {
+        self.original
+            .reserve_owned(bytes)
+            .map_err(|error| budget_failure(error, false))
+    }
     fn cost(&self) -> WorkCost {
         let mut cost = *self.recorded.lock().unwrap_or_else(|p| p.into_inner());
         let snapshot = self.original.snapshot();

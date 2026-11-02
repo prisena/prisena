@@ -1,6 +1,6 @@
 # Storage Browser 与 HDFS 接续验证（2026-11-02）
 
-**状态：本轮源码实现与自动验证；正向凭证和完整原生验收仍待完成。**
+**状态：源码已按工作包发布；首轮证据与发布复评分别记录。正向凭证和完整原生验收仍待完成。**
 基线是 main `1204e6f74d8a010e6c6a575467a67aab54e3a58e`（[#961](https://github.com/prisena/prisena/pull/961)）。
 按 [实施 map #912](https://github.com/prisena/prisena/issues/912) 和
 [执行计划](storage-browser-execution-plan-20261029.md)，接续已有的 HD-3、HD-5、WP12h 工作树；
@@ -8,7 +8,7 @@
 HDFS 的总体范围仍由 [实施计划](../HDFS_IMPLEMENTATION_PLAN.md) 与
 [ADR-0245](../decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) 约束。
 
-## 本轮实现
+## 首轮组合实现
 
 - **HD-3：opt-in Connection Check。** 接通 Host 获取与 NN 认证/保护事实的生成 wire 和界面；旧路径继续拒绝。
   解锁等待从原聚合账户预留队列和字节，覆盖解锁、运行时启动及 registry 等待，随后同步交接到有限操作。
@@ -25,7 +25,7 @@ HDFS 的总体范围仍由 [实施计划](../HDFS_IMPLEMENTATION_PLAN.md) 与
 依赖版本、Cargo 锁、冻结的 Browser contract/wire、资源上限与默认路径开关均未改变。
 Host Check 的新 wire 由 Rust 生成；组合时补齐了 HD-5 失败类别的界面映射。
 
-## 独立评审
+## 首轮独立评审
 
 | 轴 | 发现 | 处理 |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Host Check 的新 wire 由 Rust 生成；组合时补齐了 HD-5 失败类别的
 | Spec | 旧 Revision 的全局成功提示可能继续显示 | 使用 Revision 绑定的结果面板，覆盖两个到达顺序；复评关闭 |
 | SFTP 追加复评 | 交接期间漏报/双计与最后实际析构 | 唯一报告机制与真实退出 share；独立复评无剩余 P1/P2 |
 
-## 自动验证
+## 首轮自动验证
 
 环境：macOS 27.0.1 / arm64，Rust 1.98.1，Bun 1.4.2。
 调试构建复用已空闲的 HD-3 target；编译前更新组合树源文件时间，并核对编译路径来自组合树。
@@ -77,9 +77,41 @@ HDFS 使用已有 HD-8 `browse` fixture，仅回环端口与本次生成的虚�
 HDFS `down` 确认正常退出、容器/私有状态不存在、keytab 删除、端口释放。
 三个 SFTP harness 正常退出；其专属容器均已不存在，脚本清理了各自生成的凭据。
 
-本轮最终变更中 47 个源码/生成文件的路径→SHA-256 清单（按路径排序、紧凑 JSON）的摘要为
+首轮组合变更中 47 个源码/生成文件的路径→SHA-256 清单（按路径排序、紧凑 JSON）的摘要为
 `c3c733bd9c4ac8409e0a9d7473bd9024d9b62e3f980b3aea06a3f32bbc3e5c71`。
 日志和非秘密结构化结果保存在本机 `/private/tmp/prisena-resume-*`；该摘要不代替 Git commit 或原生验收。
+
+## 发布复评与合入（2026-11-02）
+
+用户随后明确要求创建 PR 并合入。按一工作包一 PR 拆分，使用普通合并接入前置主线，没有强制推送。
+
+| PR | 内容 | 合入提交 |
+| --- | --- | --- |
+| [#962](https://github.com/prisena/prisena/pull/962) | SFTP 许可唯一报告与实际退出 | `dc8e9956` |
+| [#966](https://github.com/prisena/prisena/pull/966) | CR-4 / ADR-0246，显式 Ready 拒绝的原 owner 移交 | `9e67c02d` |
+| [#963](https://github.com/prisena/prisena/pull/963) | HD-5 Runtime、原账户与真实 actor 拒绝策略 | `05d76697` |
+| [#964](https://github.com/prisena/prisena/pull/964) | HD-3 opt-in Connection Check | `da3c44c1` |
+| [#965](https://github.com/prisena/prisena/pull/965) | WP12h 与本记录收尾 | 本文所在文档 PR |
+
+发布前的独立 Spec 复评发现另一处 P2：NativeNameNode 的 Drop 只请求停止，但通用 Ready 拒绝直接返回 `retained: None`，使 Scheduler 先报 Released；原 HDFS 账本虽然仍付费，quarantine 看不到尚未退出的 actor。
+[ADR-0246](../decisions/0246-retain-prepared-work-through-storage-browser-rejection.md) 通过正式 CR 修正这一假设。Prepared/PreparedOperation 的必填静态 hook 统一处理算术、Core 与 begin 拒绝；idle 路径仍同步释放，actor 路径传递真实 owner。Raw Drop 不是 Scheduler 移交。wire、来源权限、依赖与上限没有改变。
+
+HD-5 的实际接线先用 `retire_gate` 复现 `retained: None`，再在 acquisition 前由原账户预付单个拒绝 Box 的控制存储。显式、算术和 begin 拒绝均保持真实 actor 在 quarantine 中直到 join；正常 begin 退还未用 quote，观察者的控制付款不计入自身活性。4 项回归通过，独立复评关闭该 P2。
+
+发布验证：
+
+- CR-4 独立树：1321 项 Core release 测试通过、45 ignored；严格 Clippy、120 个 schema、3 个生成输出及格式检查通过。
+- HD-5 最终 head `0695f3125f8c93c020c954a366f6766c83b5e693`：全 workspace 4424 passed、0 failed、83 ignored；严格 Clippy 通过。真实 HD-8 Runtime/Driver 两条列举测试重新通过；外部仍仅 2 次 getFileInfo、6 次 getListing、2 次 auth-conf，无文件 Open、DN 读取或 atime 变化；fixture 正常清理。
+- HD-3 最终 head `855393922ecae05d2f50bc4e66ae138f65d8b5dc`：全 workspace **4430 passed、0 failed、85 ignored**；Bun **2769 passed、0 failed**；前端生产构建、全量严格 Clippy、122 个 schema/3 个生成输出、Host 图、格式与 diff 检查通过。全局解锁队列和 runtime/thread join 又各以独立进程显式通过。
+- 文档 PR 的所有代码与已合入的 `da3c44c1` 相同；文档本身不能产生另一份 native acceptance。
+
+### 原生验收的实际边界
+
+在 `124fad5b` 构建了标准 Tauri debug `.app` 与匹配的默认 Parquet Worker（build `01458e2555e4e116`），使用独立 identifier `app.prisena.sb-resume-hd3-20261102`。这是 CR-4 前的构建记录，不代表当前主线原生验收。
+
+浏览器控制仍被 Work 设置禁用；原生 app 控制可发现系统，但实际打开测试包时，工具报告 Mac 已锁定且自动解锁暂停。用户明确回复“暂时无法解锁，继续处理代码”。因此 UI smoke、正向 keytab/vault 输入、HDFS Check 成功/认证暂停、外观/键盘均记为**未运行**；没有输入新密码或凭证，没有绕过锁屏。已恢复测试前保存的 Prisena 窗口偏好；独立 profile 保留以供后续 owner 验收。
+
+这些源码 PR 沿既有 opt-in candidate 流程合入，不标记 C1/WP-H2 或 owner native 已接受，也不满足 WP-F/WP-L 的默认切换门。
 
 ## 仍未完成
 

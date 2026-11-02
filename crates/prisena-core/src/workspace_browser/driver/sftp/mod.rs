@@ -590,6 +590,7 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceDriver for SftpDriver<S, T
             }
         };
         Ok(Prepared {
+            reject_grant: crate::workspace_browser::contract::release_idle_prepared,
             request,
             started_at,
             generation: None,

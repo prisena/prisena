@@ -689,6 +689,7 @@ mod tests {
 
     fn slice(env: &SimEnv, request: PreparationRequest, expires: Option<Tick>) -> OperationSlice {
         Prepared {
+            reject_grant: crate::workspace_browser::contract::release_idle_prepared,
             request,
             started_at: env.clock().now(),
             generation: Some(Generation {
