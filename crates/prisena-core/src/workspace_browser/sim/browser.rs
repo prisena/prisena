@@ -852,6 +852,7 @@ impl ReferenceBrowser {
         };
         let omissions = end.map(|end| end.omissions).unwrap_or_default();
         BrowserViewStatus {
+            layout_hint: None,
             root: BrowserRootState::Active,
             coverage: BrowserCoverage {
                 scope: BrowserCoverageScope::QueriedDirectory,

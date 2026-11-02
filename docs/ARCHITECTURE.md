@@ -1324,6 +1324,8 @@ and sim use that contract; S3's network-byte obligations are a qualified v1
 exception described below. [ADR-0239](decisions/0239-complete-storage-browser-native-integration-seams.md)
 adds coordinator-approved CR-2 integration seams. [ADR-0246](decisions/0246-retain-prepared-work-through-storage-browser-rejection.md)
 adds CR-4's native rejection ownership hook; wire and resource limits are unchanged.
+[ADR-0247](decisions/0247-carry-passive-layout-hints-in-browser-status.md) adds
+CR-5's optional layout-hint status contract, without enabling its producer or UI.
 WP7's Local/S3 application
 path is opt-in pending full UI/Open parity and native acceptance; the old
 RootSource remains the default through the native switch.
@@ -1471,6 +1473,26 @@ and shares the adopted four-per-minute binding acquisition budget. ManualOnly
 sources require a ForegroundDirect command for discovery/requalification;
 automatic interests read cached projections or stay NotActivated. WP7 supplies
 the native gesture provenance; retaining an interest does not permit polling.
+
+### Remote layout hints (WP14, ADR-0244)
+
+WP14-1 adds optional `BrowserViewStatus.layoutHint`, omitted by every current
+producer. Its `formats` holds 1..=64 unique `BrowserFormatCandidate` values,
+strictly increasing by the format id's UTF-8 bytes; each id is nonempty and
+at most 128 UTF-8 bytes. Native producers use `BrowserLayoutHint::try_new` after
+funding their evidence/publication storage. The generated schema covers shape,
+count and character limits; the constructor and WebView receiver additionally
+reject byte overflow, duplicates and noncanonical order. They do not sort or
+normalize the input, infer a format, or alter callability.
+
+The fact belongs to the same committed view as the rest of status. It follows
+Complete/Begin, Patch and standalone Status rules, including the segmented
+snapshot's End commit and the standalone committed-view fence. Absence is not
+a negative table claim. It is not Entry Recognition, a source grant or an Open
+input. WP14-2's passive matching, original-reservation-funded marker retention
+and withdrawal, WP14-3's presentation and WP14-4's protocol/native acceptance
+remain separate. This contract-only slice performs no I/O and changes no
+Local, HDFS, legacy or file-row Open behavior.
 
 ### Application integration candidate (WP7, 2026-10-30)
 

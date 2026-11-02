@@ -1,5 +1,7 @@
 # ADR-0235: Freeze the Storage Browser observation contract
 
+> **Wire supplement, 2026-11-02:** [ADR-0247](0247-carry-passive-layout-hints-in-browser-status.md) (CR-5) adds ADR-0244's optional passive layout hint to view status. Current producers omit it; matching and presentation remain separate work. The original body below is unchanged.
+
 > **Partial lifecycle amendment, 2026-11-02:** [ADR-0246](0246-retain-prepared-work-through-storage-browser-rejection.md) (CR-4) replaces decision 2's assumption that every Ready preparation releases synchronously. Explicit rejection transfers actual unfinished actor ownership and its original payment to Scheduler quarantine; raw Drop alone is not that handoff. The original body below is unchanged.
 
 - **Date:** 2026-10-29

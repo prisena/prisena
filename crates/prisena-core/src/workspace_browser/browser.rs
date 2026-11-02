@@ -1353,6 +1353,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             BrowserFreshnessState::Unobserved
         };
         let status = BrowserViewStatus {
+            layout_hint: None,
             root: if lease.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
                 && lease.interest != BrowserInterest::ForegroundDirect
                 && lease.reconcile.applied.is_none()

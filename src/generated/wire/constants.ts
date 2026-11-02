@@ -5,6 +5,7 @@ export const MAX_BROWSER_CANDIDATES: number = 64;
 export const MAX_BROWSER_DISPLAY_NAME_BYTES: number = 16384;
 export const MAX_BROWSER_EVENT_BYTES: number = 8388608;
 export const MAX_BROWSER_EVENT_ROWS: number = 500;
+export const MAX_BROWSER_FORMAT_ID_BYTES: number = 128;
 export const MAX_BROWSER_PIN_INTENTS: number = 500;
 export const MAX_BROWSER_RAW_NAME_BYTES: number = 4096;
 export const MAX_BROWSER_RAW_NAME_HEX_CHARS: number = 8192;

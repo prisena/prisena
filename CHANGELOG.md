@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the contract-only optional Storage Browser layout hint (WP14-1, CR-5,
+  ADR-0247). Native construction and generated/receiver checks bound its
+  positive format list, preserve native callability, and reject duplicate or
+  unsorted ids and UTF-8 byte overflow. Every current producer omits the field;
+  passive matching, presentation and native acceptance remain separate. The
+  hint is not recognition or Open authority and adds no requests or sources.
+
 - Refresh the Connections projection when application preferences advance the
   shared Settings Document Revision. A form opened after an appearance change
   now uses the current revision instead of failing before native credential
