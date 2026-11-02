@@ -60,6 +60,9 @@ zeroize = "1.9"
 
 [dev-dependencies]
 prisena-hdfs-file-observation = { path = "../prisena-hdfs-file-observation", features = ["test-support"] }
+# HD-6 only: real bounded directory/listing constructors for offline source
+# composition tests. The production NN dependency above has no test feature.
+prisena-hdfs-nn = { path = "../prisena-hdfs-nn", features = ["test-support"] }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "net"] }

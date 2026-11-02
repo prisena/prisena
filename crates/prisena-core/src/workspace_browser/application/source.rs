@@ -7,6 +7,58 @@ use crate::connection_registry::{
 };
 
 pub trait BrowserMountAccess: Clone + Send + Sync + 'static {
+    fn hdfs_mount_scope(
+        &self,
+        _mount: &str,
+        _revision: &str,
+        _account: &crate::hdfs_account::RootAccount,
+    ) -> impl std::future::Future<
+        Output = Result<
+            crate::connection_registry::hdfs_access::HdfsMountScope,
+            crate::connection_registry::hdfs_access::HdfsAccessFailure,
+        >,
+    > + Send {
+        async { Err(crate::connection_registry::hdfs_access::HdfsAccessFailure::Authority) }
+    }
+    fn hdfs_discovery_runtime(
+        &self,
+    ) -> impl std::future::Future<
+        Output = Result<
+            crate::connection_registry::HdfsDiscoveryRuntime,
+            crate::connection_registry::hdfs_access::HdfsAccessFailure,
+        >,
+    > + Send {
+        async { Err(crate::connection_registry::hdfs_access::HdfsAccessFailure::Authority) }
+    }
+    /// HD-6: only the original Binding's shared scheduling state. This performs
+    /// no credential acquisition and does not authorize a later operation.
+    fn hdfs_discovery_budget(
+        &self,
+        _connection: &str,
+        _revision: &str,
+        _binding: &str,
+        _account: &crate::hdfs_account::RootAccount,
+    ) -> impl std::future::Future<
+        Output = Result<
+            crate::connection_registry::hdfs_access::HdfsDiscoveryBudget,
+            crate::connection_registry::hdfs_access::HdfsAccessFailure,
+        >,
+    > + Send {
+        async { Err(crate::connection_registry::hdfs_access::HdfsAccessFailure::Authority) }
+    }
+    /// Await the native registry mutex and revalidate the exact original
+    /// request there. The paid future must do no IO before begin_native.
+    fn begin_hdfs_discovery(
+        &self,
+        request: crate::connection_registry::hdfs_access::HdfsDiscoveryRequest,
+    ) -> Result<
+        crate::connection_registry::hdfs_access::HdfsDiscoveryBegin,
+        crate::connection_registry::hdfs_access::HdfsAccessFailure,
+    > {
+        request.prepare(|_| async {
+            Err(crate::connection_registry::hdfs_access::HdfsAccessFailure::Authority)
+        })
+    }
     fn reacquire(
         &self,
         intent: crate::connection_registry::SessionAccessIntent,
@@ -184,6 +236,16 @@ impl ApplicationBrowser {
             let (mount, connection) = registry.configuration(&facts.mount_id).await?;
             permit.check()?;
             self.source_current(&document, &root_id)?;
+            if matches!(
+                &connection.access,
+                crate::application_settings::ConnectionAccessV1::Hdfs(_)
+            ) {
+                return self
+                    .prepare_hdfs_source(
+                        workbench, document, root_id, gesture, registry, permit, mount, connection,
+                    )
+                    .await;
+            }
             if connection.access.sftp().is_some() {
                 return self
                     .prepare_sftp_source(

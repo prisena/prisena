@@ -32,6 +32,15 @@ interfaces are still experimental.
   passive matching, presentation and native acceptance remain separate. The
   hint is not recognition or Open authority and adds no requests or sources.
 
+- Add opt-in HDFS Mounted Root Check and manual directory browsing (HD-6).
+  A Root Check keeps exact directory/missing/symlink/permission outcomes and
+  inspects only basic file info plus one listing batch. New operations acquire
+  from the current registry under the original Host KDC budget; Root edits,
+  including A→B→A, synchronously fence old work. Only an original accepted
+  native activation can continue across a document replacement, with fresh
+  leases and credentials. File Open, automatic calibration and native browsing
+  qualification remain separate gates.
+
 - Refresh the Connections projection when application preferences advance the
   shared Settings Document Revision. A form opened after an appearance change
   now uses the current revision instead of failing before native credential

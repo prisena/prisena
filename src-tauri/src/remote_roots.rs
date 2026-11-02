@@ -542,6 +542,21 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
         )
         .await;
     }
+    if matches!(
+        &connection.access,
+        prisena_core::application_settings::ConnectionAccessV1::Hdfs(_)
+    ) {
+        return open_hdfs_mounted_root(
+            &window,
+            &state,
+            &registry,
+            &format_plugins,
+            disposition,
+            mounted,
+            connection,
+        )
+        .await;
+    }
     if connection.access.ftps().is_some() {
         return open_ftps_mounted_root(
             &window,
@@ -616,6 +631,177 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
 /// is memory-only: no connection, no client and no secret is retained; the
 /// explicit gesture may unlock the vault, and every Browser operation then
 /// acquires its own material from the original Binding.
+async fn open_hdfs_mounted_root<R: Runtime>(
+    window: &WebviewWindow<R>,
+    state: &SelectedHostState,
+    registry: &ApplicationRegistryState,
+    format_plugins: &FormatPluginRuntime,
+    disposition: OpenRootDisposition,
+    mounted: prisena_core::connection_registry::MountedRootProjection,
+    connection: prisena_core::connection_registry::ConnectionProjection,
+) -> Result<PickWorkspaceRootResponse, String> {
+    if !prisena_core::workspace_browser::application::enabled() {
+        return Err(r#"{"code":"unsupportedProtocol","subject":"hdfs"}"#.to_owned());
+    }
+    let (
+        prisena_core::application_settings::ConnectionAccessV1::Hdfs(access),
+        prisena_core::application_settings::MountedRootScopeV1::Hdfs(root),
+    ) = (&connection.access, &mounted.root)
+    else {
+        return Err("unsupportedConnectionProtocol".to_owned());
+    };
+    let owner = state.source_workbench(window)?;
+    let preflight = registry
+        .hdfs_browser_preflight(&connection.connection_id, &connection.connection_revision)
+        .await
+        .map_err(|_| "staleConnectionRevision".to_owned())?;
+    // Binding a Root grants no credential lease. A paused Binding can still
+    // show its saved path; the Driver refuses before any vault/KDC activity.
+    if preflight.refusal.is_none() {
+        registry
+            .ensure_connection_credentials(window, &connection.connection_id)
+            .await?;
+    }
+    let current_owner = state.source_workbench(window)?;
+    let (current_mount, current_connection) = registry
+        .mounted_root_binding(&mounted.mount_id)
+        .await
+        .map_err(|_| "unknownMountedRoot".to_owned())?;
+    if !Arc::ptr_eq(&owner, &current_owner)
+        || current_mount.root != mounted.root
+        || current_connection.connection_revision != connection.connection_revision
+    {
+        return Err("staleConnectionRevision".to_owned());
+    }
+    let endpoint = access.config().namenode().endpoint();
+    let host = endpoint.host();
+    let display_path = format!(
+        "hdfs://{}:{}{}",
+        if host.contains(':') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        },
+        endpoint.port(),
+        root.root().absolute_path().as_str()
+    );
+    let activation_account = prisena_core::hdfs_account::HdfsAggregate::global()
+        .begin_root()
+        .map_err(|_| "hdfsRootCapacity".to_owned())?;
+    let activation_scope = registry
+        .hdfs_mount_scope(
+            &mounted.mount_id,
+            &connection.connection_revision,
+            &activation_account,
+        )
+        .await
+        .map_err(|_| "staleConnectionRevision".to_owned())?;
+    let activation = prisena_core::workspace_browser::application::HdfsRootActivationSeed::new(
+        activation_scope,
+        activation_account,
+    )
+    .map_err(|_| "hdfsRootCapacity".to_owned())?;
+    state.bind_browser_remote_workspace(
+        window.app_handle(),
+        window.label(),
+        disposition,
+        BrowserRemoteBinding {
+            facts: RemoteRootFacts {
+                mount_id: mounted.mount_id,
+                connection_id: connection.connection_id,
+                connection_name: connection.display_name,
+                connection_revision: connection.connection_revision,
+                transport: prisena_core::workspace_root::RemoteRootTransport::HdfsGssapiPrivacy,
+                file_open: prisena_core::workspace_root::RemoteRootFileOpen::None,
+            },
+            display_name: mounted.display_name,
+            display_path,
+            recognition: format_plugins.remote_recognition(),
+            hdfs_activation: Some(activation),
+        },
+    )
+}
+
+/// HD-6: explicit Root Check. The native registry supplies the literal path,
+/// while the core owns the single batch, current-Revision and drain proof.
+#[tauri::command]
+pub(crate) async fn check_hdfs_mounted_root<R: Runtime>(
+    window: WebviewWindow<R>,
+    registry: State<'_, ApplicationRegistryState>,
+    host: State<'_, SelectedHostState>,
+    request: prisena_core::host_api::HdfsMountedRootCheckRequest,
+) -> Result<prisena_core::workspace_browser::application::HdfsRootCheckReply, String> {
+    use prisena_core::connection_registry::hdfs_access::HdfsAccessFailure as Failure;
+    if !prisena_core::workspace_browser::application::enabled() {
+        return Err("unsupportedConnectionProtocol".to_owned());
+    }
+    if !request.valid() {
+        return Err("invalidRequest".to_owned());
+    }
+    let (mount, connection) = registry
+        .mounted_root_binding(&request.mount_id)
+        .await
+        .map_err(|_| "unknownMountedRoot".to_owned())?;
+    if !matches!(
+        &mount.root,
+        prisena_core::application_settings::MountedRootScopeV1::Hdfs(_)
+    ) || !matches!(
+        &connection.access,
+        prisena_core::application_settings::ConnectionAccessV1::Hdfs(_)
+    ) {
+        return Err("unsupportedConnectionProtocol".to_owned());
+    }
+    if connection.connection_revision != request.connection_revision {
+        return Err("staleConnectionRevision".to_owned());
+    }
+    let owner = host.source_workbench(&window)?;
+    let precondition = async {
+        let budget = registry
+            .hdfs_browser_preflight(&connection.connection_id, &request.connection_revision)
+            .await?;
+        if let Some(refusal) = budget.refusal {
+            return Err(Failure::KdcBudget(refusal));
+        }
+        let vault = window.state::<crate::credential_vault::CredentialVaultState>();
+        let bytes =
+            request.request_id.len() + request.mount_id.len() + request.connection_revision.len();
+        let mut unlock = prisena_core::connection_registry::HdfsCheckUnlock::reserve(
+            vault.ensure_ready(&window),
+            bytes,
+        )?;
+        match (&mut unlock).await {
+            Ok(true) => {}
+            Ok(false) => return Err(Failure::Canceled),
+            Err(_) => {
+                return Err(Failure::Credential(
+                    prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                ));
+            }
+        }
+        let current = host
+            .source_workbench(&window)
+            .map_err(|_| Failure::Canceled)?;
+        if !Arc::ptr_eq(&owner, &current) {
+            return Err(Failure::Canceled);
+        }
+        Ok(())
+    }
+    .await;
+    prisena_core::workspace_browser::application::check_hdfs_mounted_root(
+        registry.inner(),
+        owner,
+        request,
+        precondition,
+    )
+    .await
+    .map_err(|refusal| match refusal {
+        prisena_core::workspace_browser::wire::BrowserCommandRefusal::StaleDirectoryBinding => {
+            "staleConnectionRevision".to_owned()
+        }
+        _ => "hdfsMountedRootCheckUnavailable".to_owned(),
+    })
+}
+
 async fn open_sftp_mounted_root<R: Runtime>(
     window: &WebviewWindow<R>,
     state: &SelectedHostState,
@@ -661,6 +847,7 @@ async fn open_sftp_mounted_root<R: Runtime>(
             display_name: mounted.display_name,
             display_path,
             recognition: format_plugins.remote_recognition(),
+            hdfs_activation: None,
         },
     )
 }
@@ -772,6 +959,7 @@ async fn open_ftps_mounted_root<R: Runtime>(
             display_name: mounted.display_name,
             display_path,
             recognition: format_plugins.remote_recognition(),
+            hdfs_activation: None,
         },
     )
 }

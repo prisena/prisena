@@ -124,6 +124,8 @@ pub(crate) struct BrowserRemoteBinding {
     pub(crate) display_name: String,
     pub(crate) display_path: String,
     pub(crate) recognition: prisena_core::workspace_root::RemoteRecognition,
+    pub(crate) hdfs_activation:
+        Option<prisena_core::workspace_browser::application::HdfsRootActivationSeed>,
 }
 
 impl SelectedHostState {
@@ -510,6 +512,11 @@ impl SelectedHostState {
             binding.display_path,
             binding.recognition,
         );
+        let prepared = if let Some(seed) = binding.hdfs_activation {
+            prepared.with_hdfs_activation(seed).map_err(command_error)?
+        } else {
+            prepared
+        };
         self.bind_prepared_mount_with(
             app,
             caller_window_id,
@@ -1596,6 +1603,50 @@ fn browser_refusal(
 impl prisena_core::workspace_browser::application::BrowserMountAccess
     for connection_runtime::ApplicationRegistryState
 {
+    async fn hdfs_mount_scope(
+        &self,
+        mount: &str,
+        revision: &str,
+        account: &prisena_core::hdfs_account::RootAccount,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::HdfsMountScope,
+        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
+    > {
+        connection_runtime::ApplicationRegistryState::hdfs_mount_scope(
+            self, mount, revision, account,
+        )
+        .await
+    }
+    async fn hdfs_discovery_runtime(
+        &self,
+    ) -> Result<
+        prisena_core::connection_registry::HdfsDiscoveryRuntime,
+        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
+    > {
+        self.hdfs_browser_runtime().await
+    }
+    async fn hdfs_discovery_budget(
+        &self,
+        connection: &str,
+        revision: &str,
+        binding: &str,
+        account: &prisena_core::hdfs_account::RootAccount,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBudget,
+        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
+    > {
+        self.hdfs_browser_budget(connection, revision, binding, account)
+            .await
+    }
+    fn begin_hdfs_discovery(
+        &self,
+        request: prisena_core::connection_registry::hdfs_access::HdfsDiscoveryRequest,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBegin,
+        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
+    > {
+        self.begin_hdfs_browser_discovery(request)
+    }
     async fn reacquire(
         &self,
         intent: prisena_core::connection_registry::SessionAccessIntent,
@@ -2532,6 +2583,7 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         connection_runtime::confirm_ftps_certificate,
         connection_runtime::clear_ftps_certificate_observation,
         remote_roots::check_ftps_mounted_root,
+        remote_roots::check_hdfs_mounted_root,
         remote_roots::discover_buckets,
         remote_roots::resolve_aws_bucket_region,
         remote_roots::check_mounted_root,

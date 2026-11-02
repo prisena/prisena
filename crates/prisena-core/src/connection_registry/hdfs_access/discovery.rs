@@ -150,9 +150,11 @@ impl Factory<'_> {
                 funding,
             })),
             #[cfg(test)]
-            Self::Test(backend) => TestSession::connect(backend, credential, funding)
-                .await
-                .map(ConnectedSession::Test),
+            Self::Test(backend) => {
+                TestSession::connect(backend, credential, funding, scope, limits)
+                    .await
+                    .map(ConnectedSession::Test)
+            }
         }
     }
 }
@@ -421,12 +423,23 @@ pub(super) struct TestBackend {
     pub failure: NnFailure,
     pub retire_hold: AtomicBool,
     pub retire_gate: super::tests::Gate,
+    pub listing: Option<Arc<TestListingScript>>,
+}
+#[cfg(test)]
+pub(super) struct TestListingScript {
+    pub directory: std::result::Result<Vec<u8>, NnFailure>,
+    pub batches: Vec<std::result::Result<Vec<u8>, NnFailure>>,
+    pub open_calls: AtomicUsize,
+    pub list_calls: AtomicUsize,
 }
 #[cfg(test)]
 struct TestSession<'a> {
     backend: &'a TestBackend,
     funding: &'a ledger::NnFunding,
     connection: ledger::Permit,
+    scope: DiscoveryScope<'a>,
+    limits: prisena_hdfs_nn::Limits,
+    listing_ordinal: usize,
 }
 #[cfg(test)]
 impl<'a> TestSession<'a> {
@@ -434,6 +447,8 @@ impl<'a> TestSession<'a> {
         backend: &'a TestBackend,
         credential: &CheckedServiceCredential,
         funding: &'a ledger::NnFunding,
+        scope: DiscoveryScope<'a>,
+        limits: prisena_hdfs_nn::Limits,
     ) -> prisena_hdfs_nn::Result<Self> {
         use prisena_hdfs_nn::Funding;
         assert_eq!(credential.service().components, ["nn", "fixture.test"]);
@@ -460,6 +475,9 @@ impl<'a> TestSession<'a> {
             backend,
             funding,
             connection,
+            scope,
+            limits,
+            listing_ordinal: 0,
         })
     }
 }
@@ -467,25 +485,73 @@ impl<'a> TestSession<'a> {
 impl Session<NativeProtocol> for TestSession<'_> {
     async fn open_directory(
         &mut self,
-        _: &HdfsAbsolutePath,
+        path: &HdfsAbsolutePath,
     ) -> prisena_hdfs_nn::Result<prisena_hdfs_nn::Directory<ledger::Permit>> {
         self.backend.reached.store(4, Ordering::Release);
         if self.backend.stage == 4 {
             self.backend.gate.wait().await;
         }
-        Err(self.backend.failure)
+        if let Some(script) = &self.backend.listing {
+            script.open_calls.fetch_add(1, Ordering::SeqCst);
+            let raw = script.directory.as_ref().map_err(|error| *error)?;
+            prisena_hdfs_nn::test_support::directory(
+                raw,
+                self.scope,
+                path,
+                self.limits,
+                self.funding,
+            )
+        } else {
+            Err(self.backend.failure)
+        }
     }
     async fn list_first(
         &mut self,
-        _: prisena_hdfs_nn::Directory<ledger::Permit>,
+        directory: prisena_hdfs_nn::Directory<ledger::Permit>,
     ) -> prisena_hdfs_nn::Result<LeafListing<ledger::Permit>> {
-        Err(self.backend.failure)
+        if let Some(script) = &self.backend.listing {
+            script.list_calls.fetch_add(1, Ordering::SeqCst);
+            let ordinal = self.listing_ordinal;
+            self.listing_ordinal += 1;
+            self.backend.reached.store(6, Ordering::Release);
+            if self.backend.stage == 6 {
+                self.backend.gate.wait().await;
+            }
+            let raw = script
+                .batches
+                .get(ordinal)
+                .ok_or(NnFailure::WrongOperation)?
+                .as_ref()
+                .map_err(|error| *error)?;
+            LeafListing::from_batch(
+                prisena_hdfs_nn::test_support::listing(raw, directory, self.funding)?,
+                self.funding,
+            )
+        } else {
+            Err(self.backend.failure)
+        }
     }
     async fn continue_listing(
         &mut self,
-        _: prisena_hdfs_nn::ServerCursor<ledger::Permit>,
+        cursor: prisena_hdfs_nn::ServerCursor<ledger::Permit>,
     ) -> prisena_hdfs_nn::Result<LeafListing<ledger::Permit>> {
-        Err(self.backend.failure)
+        if let Some(script) = &self.backend.listing {
+            script.list_calls.fetch_add(1, Ordering::SeqCst);
+            let ordinal = self.listing_ordinal;
+            self.listing_ordinal += 1;
+            let raw = script
+                .batches
+                .get(ordinal)
+                .ok_or(NnFailure::WrongOperation)?
+                .as_ref()
+                .map_err(|error| *error)?;
+            LeafListing::from_batch(
+                prisena_hdfs_nn::test_support::continue_listing(raw, cursor, self.funding)?,
+                self.funding,
+            )
+        } else {
+            Err(self.backend.failure)
+        }
     }
     fn close(self) {
         drop(self.connection);

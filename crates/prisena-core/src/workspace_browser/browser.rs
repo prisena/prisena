@@ -167,6 +167,13 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     pub total_cost: WorkCost,
     recognition_rules: [u8; 32],
     recognition_marker_fds: u32,
+    /// Native HD-6 only. Synthetic HDFS Drivers keep their existing test budget.
+    /// This read-only view cannot acquire credentials or construct a Generation.
+    hdfs_budget: Option<
+        crate::connection_registry::hdfs_access::ControlArc<
+            crate::connection_registry::hdfs_access::HdfsDiscoveryBudget,
+        >,
+    >,
     #[cfg(test)]
     test_bad_locator: Option<BrowserDisplayId>,
     #[cfg(test)]
@@ -210,6 +217,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             recognition_marker_fds: (prisena_format_plugin_contract::MAX_RECOGNITION_MARKERS
                 * prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH)
                 as u32,
+            hdfs_budget: None,
             #[cfg(test)]
             test_bad_locator: None,
             #[cfg(test)]
@@ -230,6 +238,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
     }
     pub fn driver(&self) -> &D {
         &self.driver
+    }
+    pub(crate) fn set_hdfs_budget(
+        &mut self,
+        budget: crate::connection_registry::hdfs_access::ControlArc<
+            crate::connection_registry::hdfs_access::HdfsDiscoveryBudget,
+        >,
+    ) {
+        self.hdfs_budget = Some(budget);
     }
     pub fn take_hint_flush(&mut self) -> bool {
         std::mem::take(&mut self.hint_flush_pending)
@@ -2328,6 +2344,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 continue;
             }
             let admitted_at = self.clock.now();
+            let mut hdfs_retry = None;
             let admission = self
                 .authority
                 .acquisition_allowed(pending.request.acquisition)
@@ -2360,6 +2377,37 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                             pending.request.scheduling_class,
                             admitted_at,
                         )
+                    } else if self.leases[i].traits.endpoint == EndpointKind::Hdfs
+                        && let Some(budget) = &self.hdfs_budget
+                    {
+                        let binding = pending
+                            .request
+                            .binding
+                            .as_ref()
+                            .ok_or_else(|| failure(BrowserErrorCode::Unauthorized))?;
+                        if !budget.matches(&binding.connection, &binding.revision, &binding.binding)
+                        {
+                            return Err(failure(BrowserErrorCode::ContinuationInvalid));
+                        }
+                        let snapshot = budget
+                            .snapshot(super::driver::hdfs::runtime::acquisition_kind(
+                                pending.request.scheduling_class,
+                            ))
+                            .map_err(super::driver::hdfs::runtime::access_failure)?;
+                        hdfs_retry = snapshot.retry_at.and_then(|deadline| {
+                            let wait =
+                                deadline.saturating_duration_since(std::time::Instant::now());
+                            admitted_at
+                                .0
+                                .checked_add(u64::try_from(wait.as_millis()).ok()?)
+                                .map(Tick)
+                        });
+                        self.scheduler.admit_hdfs_operation(
+                            &account,
+                            pending.request.scheduling_class,
+                            admitted_at,
+                            snapshot,
+                        )
                     } else {
                         self.scheduler.admit_rate(
                             &account,
@@ -2372,8 +2420,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             if let Err(error) = admission {
                 self.note_acquisition_wait(i, &pending, &error);
                 self.leases[i].pause = Some(error);
-                self.leases[i].next_due =
-                    after(self.clock.now(), self.policy.scheduler.credential_interval);
+                self.leases[i].next_due = hdfs_retry
+                    .filter(|retry| *retry > self.clock.now())
+                    .unwrap_or_else(|| {
+                        after(self.clock.now(), self.policy.scheduler.credential_interval)
+                    });
                 self.leases[i].recovery_not_before = self.leases[i].next_due;
                 self.restore_pending(i, pending);
                 continue;

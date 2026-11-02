@@ -1,6 +1,7 @@
 //! Native HDFS Host access foundation. No renderer command or file authority.
 //! Check and discovery share one private vault/NN-only acquisition path. HD-5
 //! supplies the browsing actor; application entry and bounded DNS stay separate.
+mod browser;
 mod budget;
 mod classification;
 #[cfg(test)]
@@ -8,6 +9,7 @@ mod codegen_tests;
 mod discovery;
 mod dispatch;
 mod kdc;
+mod mount;
 mod namenode;
 mod observation;
 mod pins;
@@ -16,10 +18,14 @@ pub mod supervisor;
 pub(crate) mod tests;
 mod vault;
 use crate::hdfs_account as ledger;
+pub(crate) use browser::HdfsCurrentRoot;
+pub use browser::{HdfsDiscoveryBegin, HdfsDiscoveryBudget, HdfsDiscoveryRequest};
 pub(crate) use budget::HdfsAcquisitionAdmission;
 pub use budget::{HdfsAcquisitionKind, HdfsKdcBudgetSnapshot, HdfsKdcBudgetWatch, HdfsKdcRefusal};
 pub use classification::{HdfsFailureClass, HdfsKdcFailure};
 pub(crate) use kdc::MIN_DISCOVERY_STREAM;
+pub(super) use mount::HdfsMountNamespace;
+pub use mount::HdfsMountScope;
 pub use observation::{
     HdfsContentWitness, HdfsFileObservation, HdfsFileObservationOperation, HdfsObservationTarget,
 };
@@ -33,8 +39,8 @@ use krb5::checked::CheckedTime;
 use prisena_hdfs_auth::{AcquisitionIo, AcquisitionLimits, AuthFailure};
 use prisena_hdfs_nn::{Control, Failure as NnFailure};
 use std::net::SocketAddr;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 /// Fixed native failures. No peer errors, secret bytes or import paths.
@@ -140,6 +146,7 @@ fn control_arc_layout<T>() -> Result<usize> {
 
 struct AuthorityControl {
     gate: Arc<RevocationGate>,
+    mount_scope: OnceLock<HdfsMountScope>,
     canceled: AtomicBool,
     stopping: AtomicBool,
     changed: Notify,
@@ -157,6 +164,13 @@ impl AuthorityControl {
         }
         if self.gate.revoked.load(Ordering::Acquire) {
             return Err(HdfsAccessFailure::Revoked);
+        }
+        if self
+            .mount_scope
+            .get()
+            .is_some_and(|scope| !scope.is_current())
+        {
+            return Err(HdfsAccessFailure::Authority);
         }
         if Instant::now() >= self.deadline {
             return Err(HdfsAccessFailure::Deadline);
@@ -188,6 +202,13 @@ impl AuthorityControl {
     /// rejects external cancellation, revocation, expiry, clock reversal or any
     /// accounting fault; this is no replacement for registry/Window fencing.
     fn publication_current(&self) -> Result<CheckedTime> {
+        if self
+            .mount_scope
+            .get()
+            .is_some_and(|scope| !scope.is_current())
+        {
+            return Err(HdfsAccessFailure::Authority);
+        }
         if self.canceled.load(Ordering::Acquire) {
             return Err(HdfsAccessFailure::Canceled);
         }
@@ -222,6 +243,13 @@ impl AuthorityControl {
         loop {
             let canceled = self.changed.notified();
             let revoked = self.gate.changed.notified();
+            let scope = async {
+                if let Some(scope) = self.mount_scope.get() {
+                    scope.changed().await
+                } else {
+                    std::future::pending::<()>().await
+                }
+            };
             tokio::pin!(canceled, revoked);
             canceled.as_mut().enable();
             revoked.as_mut().enable();
@@ -232,6 +260,7 @@ impl AuthorityControl {
                 biased;
                 _ = &mut canceled => {},
                 _ = &mut revoked => {},
+                _ = scope => {},
                 _ = tokio::time::sleep_until(self.nn_attempt_deadline().into()) => return,
             }
         }
@@ -256,6 +285,7 @@ impl Control for AuthorityControl {
         self.check().map_err(|error| match error {
             HdfsAccessFailure::Canceled => NnFailure::Canceled,
             HdfsAccessFailure::Revoked => NnFailure::Revoked,
+            HdfsAccessFailure::Authority => NnFailure::InvalidScope,
             HdfsAccessFailure::Deadline => NnFailure::Deadline,
             HdfsAccessFailure::Funding => NnFailure::Funding,
             HdfsAccessFailure::NameNode(error) => error,
@@ -495,6 +525,7 @@ impl ConnectionAuthority {
             numeric_nn,
             control: ControlArc::new(AuthorityControl {
                 gate,
+                mount_scope: OnceLock::new(),
                 canceled: AtomicBool::new(false),
                 stopping: AtomicBool::new(false),
                 changed: Notify::new(),

@@ -26,6 +26,7 @@ import { confirmableCertificate, ftpsTrustState } from "./ftpsTrust";
 import { confirmableObservation, sftpTrustState } from "./sftpTrust";
 import {
   connectionsReducer,
+  currentHdfsRootCheck,
   discoveryOutlivedItsConnection,
   initialConnectionsState,
   readyRegistry,
@@ -58,6 +59,10 @@ export interface ConnectionsActions {
   revokePrevious(subject: ConnectionProjection): Promise<void>;
   discoverBuckets(subject: ConnectionProjection, cursor?: string): Promise<void>;
   checkMountedRoot(
+    mountedRoot: MountedRootProjection,
+    subject: ConnectionProjection,
+  ): Promise<void>;
+  checkHdfsMountedRoot(
     mountedRoot: MountedRootProjection,
     subject: ConnectionProjection,
   ): Promise<void>;
@@ -594,6 +599,35 @@ export function useConnectionsRegistry({
     if (current) void refresh();
   }, [claimTask, refresh, settleTask, t]);
 
+  const checkHdfsMountedRoot = useCallback(async (
+    mountedRoot: MountedRootProjection,
+    subject: ConnectionProjection,
+  ) => {
+    if (mountedRoot.root.protocol !== "hdfs" || subject.access.protocol !== "hdfs") return;
+    const requestId = claimTask("hdfs-mounted-root-check");
+    dispatch({ type: "operation/started", operation: `root-check:${mountedRoot.mountId}`, keepNotice: true, owner: requestId });
+    try {
+      const response = await inspectorApi.checkHdfsMountedRoot({
+        mountId: mountedRoot.mountId, connectionRevision: subject.connectionRevision, requestId,
+      }, mountedRoot.root.config.absolutePath);
+      if (activeTask.current !== response.requestId) {
+        dispatch({ type: "operation/abandoned", owner: requestId });
+        return;
+      }
+      const current = readyRegistry(stateRef.current);
+      const connection = current?.connections.find((item) => item.connectionId === subject.connectionId);
+      const mount = current?.mountedRoots.find((item) => item.mountId === response.mountId);
+      if (connection && mount && currentHdfsRootCheck(response, connection, mount)) {
+        dispatch({ type: "hdfs-root-check/recorded", mountId: response.mountId, record: response });
+      }
+    } catch (error) {
+      if (activeTask.current === requestId) {
+        dispatch({ type: "operation/failed", message: t(connectionFailureMessageKey(errorMessage(error))) });
+      }
+    }
+    settleTask(requestId);
+  }, [claimTask, settleTask, t]);
+
   const confirmFtpsCertificate = useCallback(async (subject: ConnectionProjection) => {
     const registry = readyRegistry(stateRef.current);
     const observation = confirmableCertificate(ftpsTrustState(subject));
@@ -765,6 +799,7 @@ export function useConnectionsRegistry({
       revokePrevious,
       discoverBuckets,
       checkMountedRoot,
+      checkHdfsMountedRoot,
       openMountedRoot,
       confirmSftpHostKey,
       clearSftpHostKeyObservation,

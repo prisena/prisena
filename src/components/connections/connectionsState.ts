@@ -6,7 +6,7 @@ import type {
   ConnectionRegistrySnapshot,
   MountedRootProjection,
 } from "../../api";
-import type { FtpsMountedRootCheckOutcome, HdfsConnectionCheckResponse, SftpMountedRootCheckOutcome } from "../../api/types";
+import type { FtpsMountedRootCheckOutcome, HdfsConnectionCheckResponse, HdfsMountedRootCheckResponse, SftpMountedRootCheckOutcome } from "../../api/types";
 import { ftpsCheckAwaitsCertificateReview, ftpsTrustBlocksConnections, ftpsTrustState } from "./ftpsTrust";
 import { sftpTrustBlocksConnections, sftpTrustState } from "./sftpTrust";
 
@@ -87,6 +87,9 @@ export interface FtpsRootCheckRecord {
   outcome: FtpsMountedRootCheckOutcome;
 }
 
+/** The complete historical native reply, retained only for its exact Mount. */
+export type HdfsRootCheckRecord = HdfsMountedRootCheckResponse;
+
 export interface ConnectionsState {
   runtime: ConnectionRegistryRuntime | null;
   route: ConnectionsRoute;
@@ -107,6 +110,7 @@ export interface ConnectionsState {
   sftpRootChecks: Record<string, SftpRootCheckRecord>;
   /** FTPS Mounted Root Checks, keyed by mount id. */
   ftpsRootChecks: Record<string, FtpsRootCheckRecord>;
+  hdfsRootChecks: Record<string, HdfsRootCheckRecord>;
   discovery: DiscoveryState;
 }
 
@@ -121,6 +125,7 @@ export const initialConnectionsState: ConnectionsState = {
   rootChecks: {},
   sftpRootChecks: {},
   ftpsRootChecks: {},
+  hdfsRootChecks: {},
   discovery: { kind: "idle" },
 };
 
@@ -146,6 +151,7 @@ export type ConnectionsAction =
   | { type: "root-check/recorded"; mountId: string; label: string }
   | { type: "sftp-root-check/recorded"; mountId: string; record: SftpRootCheckRecord }
   | { type: "ftps-root-check/recorded"; mountId: string; record: FtpsRootCheckRecord }
+  | { type: "hdfs-root-check/recorded"; mountId: string; record: HdfsRootCheckRecord }
   | { type: "discovery/set"; discovery: DiscoveryState };
 
 export function connectionsReducer(
@@ -195,10 +201,20 @@ export function connectionsReducer(
       if (action.invalidateChecks === false) return state;
       // An earlier successful check must not outlive a protection change.
       // Keep in-flight tasks and failures; only their old presentation expires.
-      return { ...state, checks: {}, rootChecks: {}, sftpRootChecks: {}, ftpsRootChecks: {}, notice: null };
+      return { ...state, checks: {}, rootChecks: {}, sftpRootChecks: {}, ftpsRootChecks: {}, hdfsRootChecks: {}, notice: null };
 
-    case "registry/loaded":
-      return { ...state, runtime: reconcile(state, action.runtime), failure: null };
+    case "registry/loaded": {
+      const runtime = reconcile(state, action.runtime);
+      const registry = runtime.status === "ready" ? runtime.registry : null;
+      // Observing a changed Mount retires the old proof permanently: changing
+      // A -> B -> A must not make the earlier A result reappear.
+      const hdfsRootChecks = Object.fromEntries(Object.entries(state.hdfsRootChecks).filter(([id, record]) => {
+        const mount = registry?.mountedRoots.find((root) => root.mountId === id);
+        const connection = mount && registry?.connections.find((item) => item.connectionId === mount.connectionId);
+        return mount && connection && currentHdfsRootCheck(record, connection, mount) !== null;
+      }));
+      return { ...state, runtime, hdfsRootChecks, failure: null };
+    }
 
     case "registry/unavailable":
       return { ...state, runtime: { status: "unavailable" }, failure: action.message };
@@ -214,6 +230,7 @@ export function connectionsReducer(
         rootChecks: {},
         sftpRootChecks: {},
         ftpsRootChecks: {},
+        hdfsRootChecks: {},
         discovery: { kind: "idle" },
       };
 
@@ -241,9 +258,28 @@ export function connectionsReducer(
         ftpsRootChecks: { ...state.ftpsRootChecks, [action.mountId]: action.record },
       };
 
+    case "hdfs-root-check/recorded":
+      return {
+        ...state,
+        hdfsRootChecks: { ...state.hdfsRootChecks, [action.mountId]: action.record },
+      };
+
     case "discovery/set":
       return { ...state, discovery: action.discovery };
   }
+}
+
+/** Path edits keep the Connection Revision, so both identities and the path matter. */
+export function currentHdfsRootCheck(
+  record: HdfsRootCheckRecord | undefined,
+  connection: ConnectionProjection,
+  mountedRoot: MountedRootProjection,
+): HdfsRootCheckRecord | null {
+  if (!record || connection.access.protocol !== "hdfs" || mountedRoot.root.protocol !== "hdfs"
+    || record.mountId !== mountedRoot.mountId || mountedRoot.connectionId !== connection.connectionId
+    || record.connectionRevision !== connection.connectionRevision
+    || record.absolutePath !== mountedRoot.root.config.absolutePath) return null;
+  return record;
 }
 
 /**

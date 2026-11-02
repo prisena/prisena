@@ -31,7 +31,7 @@ below retain their original uncompiled/metadata-only status as history.
 
 ## HDFS settings and staged source/Reader foundations
 
-[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. Native keytab import uses its borrowed strict admission interface. HD-3 connects explicit opt-in Connection Check to Host acquisition and the NN mutual GSS/auth-conf handshake; native acceptance remains pending, and no app browsing or DataNode read is enabled.
+[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. Native keytab import uses its borrowed strict admission interface. HD-3 connects explicit opt-in Connection Check to Host acquisition and NN mutual GSS/auth-conf. HD-6 adds opt-in manual browsing and Root Check through the same Host boundary; its native qualification remains pending and no DataNode read is enabled.
 
 The internal Host acquisition composition now retains original
 Connection/Binding/Revision and native vault-read holds through the actual
@@ -1676,7 +1676,7 @@ gate. Invalid cursors never initiate discovery; the external receipt still repla
 once, and deferred advancement keeps ForegroundDirect. After the mount credit is consumed, passive rendering only reads cached
 content or shows NotActivated; Connect/refresh/expansion is explicit. Credential acquisition is charged to the real native credential Binding,
 using the shared independent minute budget. WP8 enables Local budgeted calibration and lazy FSEvents on this opt-in path;
-At the WP7 checkpoint S3 was ExplicitAndManualOnly; WP9 now supplies its budgeted calibration. WP10b/WP11b subsequently added opt-in SFTP/FTPS browsing, and WP12 added Open Copy. HD-3 adds opt-in HDFS Connection Check; HDFS application browsing still awaits HD-6.
+At the WP7 checkpoint S3 was ExplicitAndManualOnly; WP9 now supplies its budgeted calibration. WP10b/WP11b subsequently added opt-in SFTP/FTPS browsing, and WP12 added Open Copy. HD-3 adds opt-in HDFS Connection Check; HD-6 connects manual HDFS browsing with a separately owned native activation continuation.
 The core's cursor, epoch and ACK rules remain owned by CR-1, without local
 copies or modifications of those rules in this adapter.
 
@@ -2568,13 +2568,53 @@ by begin; preparation refusal cannot silently drop it.
 
 ### HDFS
 
-The current RootSource has no HDFS browsing path. WP-H1 supplies the native
-`NamespaceDriver`; HD-5 adds its production `NativeRuntime`/`NativeNameNode` in
-`workspace_browser/driver/hdfs/runtime.rs`. Application construction, Mounted
-Root checks, scheduler/browser branches and native acceptance remain HD-6.
+WP-H1 supplies the native `NamespaceDriver`; HD-5 adds its production
+`NativeRuntime`/`NativeNameNode`. HD-6 connects them through
+`workspace_browser/application/hdfs_source.rs`, an HDFS `BrowserRootSource`,
+and the opt-in native Mounted Root Check/Open Root commands. The Root holds
+configuration and accounting only; native browsing qualification remains open.
 Host names still return `DnsNotImplemented` before vault IO (HD-9); only the
 configured numeric KDC/NN endpoints can be used. No Host DN or file-source
 storage dependency is added (ADR-0245 decision 17).
+
+The Tauri registry uses an async mutex. HD-6 therefore retains only a read-only
+original-Binding budget view synchronously; the paid `HdfsDiscoveryBegin`
+future awaits that mutex within the original deadline. Its `begin_native`
+checks the current Connection Revision, Binding, typed Mount scope and native
+Window/Root epoch before any vault read. Lock contention is a bounded wait,
+not a fabricated authority failure. The scheduler queries the Host budget and
+debits only ordinary request rate, with `authentication=false`.
+
+Native Mount scope owners distinguish A→B→A from an unchanged path. The existing
+1024-Mount ceiling bounds a process-paid fixed slot table; each owner, key and
+typed path is paid by its original Root account. Mutations synchronously
+invalidate affected owners and wake in-flight control; indeterminate commits
+invalidate conservatively, while confirmed precommit failures and successful
+presentation-only edits preserve the scope. The last external alias removes
+its slot before releasing its original payment. No weak allocation or unbounded
+history remains.
+
+An accepted native Open Root carries a typed, paid activation seed through
+`PreparedWorkspaceRoot`; presentation text is never its authority. The seed is
+bound to the actual Root ID/generation. An accepted native Gesture or the first
+matching Open Root observation issues a private activation continuation tied to
+Window, Root generation, Mount epoch, Connection Revision/Binding and the exact
+scope owner. Document replacement retires its old leases and work, then may use
+that same original continuation once in the new document. It preserves the
+Root account and Mount epoch but acquires fresh credentials and a fresh native
+operation nonce. Saved configuration and mere Engine existence cannot issue a
+continuation. Edit/rebind/revoke/removal clears it; scope equality alone cannot
+restore a fenced owner.
+
+`HdfsMountedRootCheckResponse` contains only request/Mount/Revision echoes,
+literal path, observation/elapsed/retry times and a typed result. Success means
+one location-free `getFileInfo` plus the first `getListing` batch, at most 4096
+statuses, with `ServerReported` basis and the reported remaining count. A native
+observer keeps distinct `NotDirectory`, `NotFound`, `UnresolvedPath`/direct
+symlink and permission failures before generic Browser projection. The check
+uses the ordinary Driver launch/settlement path, stops after its first batch,
+drains and revalidates current scope before publication. Its DTO/string payment
+survives Tauri serialization. It grants no directory traversal or file authority.
 
 HDFS uses one Driver per Root. The Root fixes owner, mount and Binding; each
 operation routes through its core-issued DirectoryBinding locator within that
@@ -2720,10 +2760,10 @@ deadline. Unjoined work reports actual NN socket/FD claims and stays paid. A fix
 32-slot process table (the existing queue ceiling) also retains the sole join
 handle if a caller drops its future or idle Grant; it is reaped by later Runtime
 queries/reservations or a retained owner's liveness check. No cleanup task is
-detached and timeout never reports release. HD-6 must keep the closed
+detached and timeout never reports release. HD-6 keeps the closed
 `HdfsHostRuntime` continuously driven through
-`shutdown_discovery_until(deadline)` before runtime teardown; timeout keeps
-supervision and the original payments. Tokio scheduler/timer/I/O-driver backing,
+`shutdown_discovery_until(deadline)` before runtime teardown; successive bounded
+cleanup waits retain supervision and original payments until actual join. Tokio scheduler/timer/I/O-driver backing,
 allocator overhead and last runtime-waker residence remain the ADR-0245 D-H2
 residual, not an RSS, secret-erasure or native-allocation bound. The process
 Check task and fixed tables remain process-paid; per-Slice actor payments retire

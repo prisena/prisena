@@ -43,6 +43,7 @@ import {
   BROWSER_MOCK_COPY_LIMIT_BYTES,
   browserFtpsRootTrusted,
   browserSftpRootTrusted,
+  browserHdfsRoot,
   forgetBrowserStorageView,
   rememberBrowserStorageView,
 } from "../api/browserFixtures";
@@ -96,6 +97,7 @@ interface MockLease {
    */
   ftps: boolean;
   sftp: boolean;
+  hdfs: boolean;
   rootId: string;
 }
 
@@ -150,9 +152,19 @@ function mockTree(): MockNode {
 const hex = (text: string) => [...new TextEncoder().encode(text)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** Children in the source's order: unsigned UTF-8 bytes, or as stored for an unordered one. */
-function sourceOrder(directory: MockNode): MockNode[] {
-  if (directory.behavior === "unordered") return directory.children;
+function sourceOrder(directory: MockNode, hdfs = false): MockNode[] {
+  if (directory.behavior === "unordered" && !hdfs) return directory.children;
   return [...directory.children].sort((left, right) => {
+    if (hdfs) {
+      const a = new TextEncoder().encode(left.name);
+      const b = new TextEncoder().encode(right.name);
+      for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+        const signedA = (a[index] << 24) >> 24;
+        const signedB = (b[index] << 24) >> 24;
+        if (signedA !== signedB) return signedA - signedB;
+      }
+      return a.length - b.length;
+    }
     const a = hex(left.name);
     const b = hex(right.name);
     return a < b ? -1 : a > b ? 1 : 0;
@@ -185,6 +197,10 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     file("too-large.parquet", BROWSER_MOCK_COPY_LIMIT_BYTES + 1),
     ...layouts,
   ]), ...(options.layoutHints ? { layoutHint: singleHint } : {}) };
+  const hdfsTree = node("HDFS", "directory", "plain", [
+    ...tree.children.filter((item) => ["archive", "large", "limited", "locked"].includes(item.name)),
+    file("订单.parquet"), file("Alpha.parquet"), file("notes.txt"),
+  ]);
   const nodes = new Map<number, MockNode>();
   const index = (current: MockNode) => {
     nodes.set(current.id, current);
@@ -192,6 +208,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
   };
   index(tree);
   index(copyTree);
+  index(hdfsTree);
   const listeners = new Set<(payload: unknown) => void>();
   const leases = new Map<string, MockLease>();
   let nextLease = 1;
@@ -240,9 +257,9 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
   const displayId = (item: MockNode): BrowserDisplayId => `n${item.id}`;
   const bindingEpoch = (item: MockNode) => 1_000 + item.id;
 
-  const entryOf = (directory: MockNode, item: MockNode): BrowserEntry => ({
+  const entryOf = (directory: MockNode, item: MockNode, hdfs = false): BrowserEntry => ({
     displayId: displayId(item),
-    ...(comparatorOf(directory) === "noGlobalOrder" ? {} : { projectionAnchor: `k${item.id}` }),
+    ...(hdfs || comparatorOf(directory) === "noGlobalOrder" ? {} : { projectionAnchor: `k${item.id}` }),
     name: { display: item.name, rawHex: hex(item.name) },
     facet: "name",
     kind: item.kind,
@@ -250,12 +267,12 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     ...(item.kind === "directory" ? { directoryBindingEpoch: bindingEpoch(item) } : {}),
     ...(item.size !== undefined ? { size: item.size } : {}),
     ...(item.kind === "file" ? { modified: { unixSeconds: MOCK_MTIME + item.id * 60, nanoseconds: 0, precision: "seconds" } } : {}),
-    recognition: item.formatId
+    recognition: item.formatId && !hdfs
       ? { kind: "candidates", candidates: [{ formatId: item.formatId, callability: "supported" }] }
       : { kind: "notTarget" },
   });
 
-  const retained = (lease: MockLease) => sourceOrder(lease.node).slice(lease.start, lease.end);
+  const retained = (lease: MockLease) => sourceOrder(lease.node, lease.hdfs).slice(lease.start, lease.end);
 
   const coverageOf = (lease: MockLease): BrowserCoverage => {
     const total = lease.node.children.length;
@@ -290,7 +307,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
             ? { kind: "notStarted" }
             : lease.end < total
               ? { kind: "partial", reason: "entries", restartRequired: false }
-              : lease.ftps || lease.sftp
+              : lease.ftps || lease.sftp || lease.hdfs
                 ? { kind: "completedTraversal", basis: { kind: "serverReported" } }
                 : { kind: "completedTraversal", basis: { kind: "qualified", profile: "browser-mock", scope: { kind: "queriedDirectory" } } },
           progress: { kind: "available" },
@@ -312,18 +329,18 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       freshness: {
         state: lease.freshness,
         lastCalibration: { scope: { kind: "queriedDirectory" }, startedAtUnixMs: lease.calibratedAt - 140, finishedAtUnixMs: lease.calibratedAt },
-        leaseAcquisition: lease.ftps || lease.sftp ? "freshPerOperation" : "noCredential",
-        calibrationMode: "budgetedWhileActivated",
+        leaseAcquisition: lease.ftps || lease.sftp || lease.hdfs ? "freshPerOperation" : "noCredential",
+        calibrationMode: lease.hdfs ? "explicitAndManualOnly" : "budgetedWhileActivated",
       },
       navigation: {
         mode: "residentWindow",
-        relocation: unordered ? "retainedOnly" : "sourceKeySeek",
-        comparator: comparatorOf(lease.node),
+        relocation: lease.hdfs ? "restartTraversal" : unordered ? "retainedOnly" : "sourceKeySeek",
+        comparator: lease.hdfs ? "javaSignedBytes" : comparatorOf(lease.node),
         capabilityEpoch: 1,
         qualification: { client: "supported", server: "supported", configuration: "supported", application: "notQualified" },
         ...(lease.end > 0 && lease.end < total && lease.node.behavior !== "limited"
           ? { next: `c${lease.id.slice(6)}-${lease.end}` } : {}),
-        ...(lease.start > 0 ? { anchor: `a${lease.id.slice(6)}-${lease.start}` } : {}),
+        ...(lease.start > 0 && !lease.hdfs ? { anchor: `a${lease.id.slice(6)}-${lease.start}` } : {}),
       },
     };
   };
@@ -332,13 +349,13 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     if (lease.node.behavior === "unordered") return segmentedSnapshot(lease, delayMs);
     emit(lease, {
       kind: "snapshot",
-      snapshot: { kind: "complete", window: { entries: retained(lease).map((item) => entryOf(lease.node, item)), status: statusOf(lease) } },
+      snapshot: { kind: "complete", window: { entries: retained(lease).map((item) => entryOf(lease.node, item, lease.hdfs)), status: statusOf(lease) } },
     }, delayMs);
   };
 
   /** Begin, ordered chunks with their exact encoded total, End — shown only once End validates. */
   const segmentedSnapshot = (lease: MockLease, delayMs: number) => {
-    const rows = retained(lease).map((item) => entryOf(lease.node, item));
+    const rows = retained(lease).map((item) => entryOf(lease.node, item, lease.hdfs));
     const chunkRows = 10;
     const chunks = Math.max(1, Math.ceil(rows.length / chunkRows));
     const snapshotId = `s${lease.id.slice(6)}e${lease.epoch}q${lease.sequence + 1}`;
@@ -378,7 +395,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
   const committed = (lease: MockLease) => commits.set(lease.id, lease.sequence);
 
   const commitSnapshot = (lease: MockLease, delayMs?: number) => {
-    rememberBrowserStorageView(lease.rootId, { lease: lease.id, epoch: lease.epoch }, retained(lease).map((item) => entryOf(lease.node, item)));
+    rememberBrowserStorageView(lease.rootId, { lease: lease.id, epoch: lease.epoch }, retained(lease).map((item) => entryOf(lease.node, item, lease.hdfs)));
     snapshot(lease, delayMs);
     committed(lease);
   };
@@ -386,11 +403,11 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
   /** Make the window [start, end) current with one Patch on the exact last sent base. */
   const patchWindow = (lease: MockLease, start: number, end: number, extra: BrowserRemoval[] = []) => {
     const before = new Set(retained(lease).map(displayId));
-    const order = sourceOrder(lease.node);
+    const order = sourceOrder(lease.node, lease.hdfs);
     lease.start = start;
     lease.end = end;
     const after = order.slice(start, end);
-    rememberBrowserStorageView(lease.rootId, { lease: lease.id, epoch: lease.epoch }, after.map((item) => entryOf(lease.node, item)));
+    rememberBrowserStorageView(lease.rootId, { lease: lease.id, epoch: lease.epoch }, after.map((item) => entryOf(lease.node, item, lease.hdfs)));
     const afterIds = new Set(after.map(displayId));
     const removals: BrowserRemoval[] = [...before].filter((id) => !afterIds.has(id))
       .map((id) => ({ displayId: id, reason: "windowEvicted" as const }));
@@ -398,7 +415,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       kind: "patch",
       patch: {
         baseSequence: lease.sequence,
-        upserts: after.filter((item) => !before.has(displayId(item))).map((item) => entryOf(lease.node, item)),
+        upserts: after.filter((item) => !before.has(displayId(item))).map((item) => entryOf(lease.node, item, lease.hdfs)),
         removals: [...removals, ...extra],
         order: after.map(displayId),
         status: statusOf(lease),
@@ -424,7 +441,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     issue: { code: "trustChanged", recovery: "awaitTrustRepair", message: "TrustChanged" },
   };
 
-  const open = (item: MockNode, rootId: string, ftps = false, sftp = false, trusted = true): MockLease => {
+  const open = (item: MockNode, rootId: string, ftps = false, sftp = false, trusted = true, hdfs = false): MockLease => {
     const lease: MockLease = {
       id: `lease-${nextLease++}`,
       node: item,
@@ -440,6 +457,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       liveAdded: 0,
       ftps,
       sftp,
+      hdfs,
       rootId,
     };
     leases.set(lease.id, lease);
@@ -452,7 +470,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       emit(lease, { kind: "status", status: { state: statusOf(lease) } });
       return lease;
     }
-    if ((item === tree || item === copyTree) && scenario === "notActivated" && !rootActivated) {
+    if ((item === tree || item === copyTree || item === hdfsTree) && scenario === "notActivated" && !rootActivated) {
       lease.freshness = { kind: "unobserved" };
       lease.end = 0;
       emit(lease, { kind: "status", status: { state: statusOf(lease) } });
@@ -464,7 +482,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     if (item.behavior === "live") lease.freshness = { kind: "catchingUp" };
     commitSnapshot(lease);
     if (item.behavior === "live") scheduleLive(lease);
-    if ((item === tree || item === copyTree) && scenario === "reset" && !resetSent) {
+    if ((item === tree || item === copyTree || item === hdfsTree) && scenario === "reset" && !resetSent) {
       resetSent = true;
       emit(lease, { kind: "resetRequired", reset: { resetId: "mock-reset-1", reason: "slowConsumer" } }, 900, false);
     }
@@ -563,8 +581,9 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
       const ftpsTrusted = browserFtpsRootTrusted(request.root);
       const sftpTrusted = browserSftpRootTrusted(request.root);
       const remoteCopy = ftpsTrusted !== null || sftpTrusted !== null;
-      const lease = open(remoteCopy ? copyTree : tree, request.root, ftpsTrusted !== null, sftpTrusted !== null,
-        ftpsTrusted !== false && sftpTrusted !== false);
+      const hdfs = browserHdfsRoot(request.root);
+      const lease = open(hdfs ? hdfsTree : remoteCopy ? copyTree : tree, request.root, ftpsTrusted !== null, sftpTrusted !== null,
+        ftpsTrusted !== false && sftpTrusted !== false, hdfs);
       return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
     }
     if (request.directory.kind !== "entry") return refuse({ kind: "invalidRequest" });
@@ -574,7 +593,7 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
     const child = parent.node.children.find((item) => item.id === id);
     if (!child || child.kind !== "directory") return refuse({ kind: "invalidRequest" });
     if (request.directory.directoryBindingEpoch !== bindingEpoch(child)) return refuse({ kind: "staleDirectoryBinding" });
-    const lease = open(child, parent.rootId, parent.ftps, parent.sftp);
+    const lease = open(child, parent.rootId, parent.ftps, parent.sftp, true, parent.hdfs);
     return { kind: "observed", view: { lease: lease.id, epoch: lease.epoch } };
   };
 

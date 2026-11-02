@@ -67,7 +67,7 @@ impl DiscoveryAuthority for Registry {
         kind: HdfsAcquisitionKind,
         account: ledger::OperationAccount,
         admission: Option<HdfsAcquisitionAdmission>,
-    ) -> Result<HdfsCheckOperation> {
+    ) -> Result<HdfsDiscoveryBegin> {
         let ordinal = self.begins.fetch_add(1, Ordering::SeqCst);
         *self.last_account.lock().unwrap() = Some(account.clone());
         let mut operation = self.authority.lock().unwrap().begin_hdfs_discovery(
@@ -75,7 +75,7 @@ impl DiscoveryAuthority for Registry {
             &binding.revision,
             &binding.binding,
             kind,
-            account,
+            account.clone(),
             admission,
         )?;
         let backend = if ordinal == 0 {
@@ -90,11 +90,12 @@ impl DiscoveryAuthority for Registry {
                 failure: NnFailure::NotDirectory,
                 retire_hold: AtomicBool::new(false),
                 retire_gate: Gate::default(),
+                listing: None,
             })
         };
         self.backends.lock().unwrap().push(backend.clone());
         operation.discovery_backend = Some(backend);
-        Ok(operation)
+        HdfsDiscoveryBegin::new(async move { Ok(operation) }, &account)
     }
 }
 fn poll<F: Future>(future: Pin<&mut F>) -> std::task::Poll<F::Output> {
@@ -140,6 +141,7 @@ fn setup_failure(
             failure,
             retire_hold: AtomicBool::new(false),
             retire_gate: Gate::default(),
+            listing: None,
         }),
         begins: AtomicUsize::new(0),
         queries: AtomicUsize::new(0),

@@ -34,6 +34,60 @@ record, not complete vault, browser, Reader or presentation acceptance.
 The earlier locked-session history is preserved in the
 [continuation record](research/storage-browser-resume-verification-20261102.md#原生验收的实际边界).
 
+## HD-6 HDFS browsing — owner smoke pending
+
+This is an execution checklist, **not a native acceptance record**. Use the
+HD-8 [`browse` fixture](../spikes/hdfs-app-acceptance/README.md), an isolated
+master-password vault and an exact App/Worker build. Each new fixture run has
+new keys: the owner must import the current alice/bob keytabs through native
+sheets. Record source commit, artifact hashes, appearance/window sizes and
+separate `observe mark/diff` windows. The scoped HD-3 records above do not
+qualify this new source composition.
+
+1. Check committed Mounts for `/acceptance/alice`, its ordinary file, a missing
+   path, the symlink and a path through it, and `locked/`. Expect typed
+   directory/not-directory/missing/symlink/permission refusals, not a generic
+   ready flag. A successful check shows `ServerReported`, the first-batch count
+   and server remainder. Observe at most one basic `getFileInfo` plus one
+   location-free `getListing`; no DataNode or file-body activity.
+2. Open alice's Root, expand `mixed/`, and verify Java signed-byte order,
+   native paging and explicit/manual refresh. Opening a saved Connection or
+   restoring configuration alone must not acquire credentials. Files have no
+   Open/Open Copy action. The native root command remains disabled/refused in
+   legacy mode.
+3. Exercise directory→file, deletion/recreation, symlink and permission changes
+   using the owned fixture switches. A changed `fileId` retires child bindings;
+   missing/replaced/refused targets do not become an empty completed directory.
+   Before the large-directory case, set `ls-limit 1000` outside the observation
+   window; distinguish the 5000-entry limit from the earlier 64-batch request
+   limit with smaller batches. Both report limited coverage, without silently
+   rescanning an unreachable prefix.
+4. Lock the vault with a populated Root: retained rows remain evidence, while
+   new operations refuse acquisition without an unlock sheet or new KDC traffic.
+   Unlock manually and explicitly retry. Exercise cancellation/window close,
+   original-account retirement and the two independent alice/bob Roots. Alice
+   cannot acquire bob's scope through cached metadata or a changed editor.
+5. Edit the Mount/access while work is queued or in flight, including A→B→A;
+   old work must stop and the Root await a new browsing gesture. Replace the
+   WebView document using the existing B20 lifecycle procedure: an already
+   accepted native Root activation may continue once with a new lease and fresh
+   acquisition; old document commands/leases fail. Repeat with an unactivated
+   configuration, an edit before the first observation, and a revoked/removed
+   Root: none may gain automatic discovery from Engine existence or equal paths.
+6. Repeat the Host-budget cases from HD-8 B-HD20. The 13th browsing request uses
+   the existing Host budget and its actual retry time; it does not spend a second
+   generic Browser credential quota. AuthPaused remains recoverable only through
+   explicit Connection Check/new keytab, not a Root Check or browsing gesture.
+7. Verify the Root form, result, coverage, manual recovery and Explorer in
+   system/light/dark, at 400×270, with keyboard focus and accessibility names.
+   Record any VoiceOver execution separately. Recheck ordinary Local/S3 use.
+   Then quit normally and run fixture teardown with retained non-secret
+   observations; keep vault/keytabs/passwords out of evidence.
+
+These steps cover the implemented HD-6 parts of B-HD6/7/8/11/13–18/20.
+B-HD19 performance, complete C1/WP-H2 qualification, HD-7 automatic calibration
+and all Reader/Open/live-read/SQL gates remain separately tracked.
+
 ## Storage Browser owner session — all pending work packages
 
 This run-sheet is **not an acceptance record** and changes no expected result.

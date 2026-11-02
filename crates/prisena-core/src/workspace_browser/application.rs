@@ -129,6 +129,13 @@ enum Engine {
     ),
     /// One control connection per finite operation (WP11b).
     Ftps(StorageBrowser<WakeDriver<super::driver::ftp::FtpDriver<ApplicationFtpsSource>>>),
+    Hdfs(
+        StorageBrowser<
+            WakeDriver<
+                super::driver::hdfs::HdfsDriver<super::driver::hdfs::runtime::NativeRuntime>,
+            >,
+        >,
+    ),
 }
 
 macro_rules! with_engine {
@@ -140,6 +147,7 @@ macro_rules! with_engine {
             #[cfg(test)]
             Engine::SftpScripted($browser) => $body,
             Engine::Ftps($browser) => $body,
+            Engine::Hdfs($browser) => $body,
         }
     };
 }
@@ -154,6 +162,9 @@ mod recognition;
 pub use open::{BrowserOpenSource, open_refusal_code};
 // After `with_engine!`: macros are textually scoped.
 mod ftps_source;
+mod hdfs_source;
+pub(crate) use hdfs_source::{BoundHdfsActivationSeed, HdfsSeedContext};
+pub use hdfs_source::{HdfsRootActivationSeed, HdfsRootCheckReply, check_hdfs_mounted_root};
 mod sftp_source;
 use ftps_source::ApplicationFtpsSource;
 pub use ftps_source::{FtpsRootCheckReport, check_ftps_mounted_root};
@@ -179,6 +190,10 @@ struct State {
     binding: Option<BindingRevision>,
     rebinding: bool,
     mount_activation: bool,
+    hdfs_scope: Option<crate::connection_registry::hdfs_access::HdfsMountScope>,
+    hdfs_prepared: Option<hdfs_source::activation::HdfsActivationPreparation>,
+    hdfs_activation: Option<hdfs_source::activation::HdfsActivationContinuation>,
+    hdfs_resume: Option<hdfs_source::activation::HdfsDocumentResume>,
     inner_sequence: u64,
     preparation_version: u64,
     receipts: Receipts,
@@ -261,6 +276,10 @@ impl ApplicationBrowser {
                 binding: None,
                 rebinding: false,
                 mount_activation: false,
+                hdfs_scope: None,
+                hdfs_prepared: None,
+                hdfs_activation: None,
+                hdfs_resume: None,
                 inner_sequence: 0,
                 receipts: Receipts::new(policy.ipc),
                 preparation_version: 0,
@@ -395,6 +414,9 @@ impl ApplicationBrowser {
             Some(epoch) => state.owner.document = OwnerDocumentEpoch(epoch),
             None => state.live = false,
         }
+        // ADR-0235 D7: carry only an issued native Root owner (or its original
+        // unconsumed Open Root seed), never an Engine-derived permission flag.
+        hdfs_source::activation::retire_document(&mut state);
         drop(state);
         self.wake.notify_one();
     }
@@ -422,6 +444,7 @@ impl ApplicationBrowser {
     }
 
     fn remove_inner(state: &mut State) {
+        hdfs_source::activation::clear(state);
         #[cfg(feature = "host-test-support")]
         {
             state.copy_fixture = None;
@@ -950,6 +973,7 @@ impl ApplicationBrowser {
     }
 
     fn configuration_changed_state(state: &mut State) {
+        hdfs_source::activation::clear(state);
         if state.rebinding {
             return;
         }
@@ -987,6 +1011,7 @@ impl ApplicationBrowser {
         if !state.root.as_ref().is_some_and(|id| id.0 == root) {
             return;
         }
+        hdfs_source::activation::clear(&mut state);
         let owner = state.owner.clone();
         if let Some(engine) = &mut state.engine {
             with_engine!(
@@ -1026,6 +1051,13 @@ impl ApplicationBrowser {
 
     pub fn revoke_revision(&self, revision: &str) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if state
+            .binding
+            .as_ref()
+            .is_some_and(|binding| binding.revision == revision)
+        {
+            hdfs_source::activation::clear(&mut state);
+        }
         if let Some(binding) = state.binding.clone().filter(|b| b.revision == revision)
             && let Some(engine) = &mut state.engine
         {
@@ -1108,15 +1140,21 @@ impl ApplicationBrowser {
             let outcome = (|| {
                 let mut command = decode_command(kind, payload)?;
                 preparation?;
-                let mounting = state.mount_activation && matches!(&command, Command::Observe(r) if r.existing.is_none() && matches!(r.directory, BrowserDirectoryRef::Root));
+                let first_root = matches!(&command, Command::Observe(r) if r.existing.is_none() && matches!(r.directory, BrowserDirectoryRef::Root));
+                let mounting = state.mount_activation && first_root && hdfs_source::activation::can_mount(&state);
+                let resuming = first_root && hdfs_source::activation::can_resume(&state);
                 if mounting && let Command::Observe(request) = &mut command {
                     request.interest = BrowserInterest::ForegroundDirect;
                     request.activation = BrowserActivationIntent::ActivateForBrowsing;
                 }
+                if resuming && let Command::Observe(request) = &mut command {
+                    request.interest = BrowserInterest::ForegroundDirect;
+                    request.activation = BrowserActivationIntent::PreserveActivation;
+                }
                 if matches!(
                     kind,
                     BrowserCommandKind::Gesture | BrowserCommandKind::Advance
-                ) || mounting {
+                ) || mounting || resuming {
                     self.runtime
                         .scheduler
                         .admit_rate(
@@ -1195,6 +1233,8 @@ impl ApplicationBrowser {
                 }
                 if let BrowserReceiptOutcome::Observed { view } = &outcome {
                     if mounting { state.mount_activation = false; }
+                    hdfs_source::activation::accepted(&mut state,
+                        mounting || matches!(kind, BrowserCommandKind::Gesture), resuming);
                     let (intent, payment) = retained.take().ok_or(BrowserCommandRefusal::InvalidRequest)?;
                     if intent.activation == BrowserActivationIntent::ActivateForBrowsing
                         && let Some(Engine::Local(browser)) = &state.engine

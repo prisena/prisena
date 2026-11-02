@@ -36,6 +36,8 @@ import type {
   ConnectionMutationTarget,
   ConnectionCheckRequest,
   HdfsConnectionCheckResponse,
+  HdfsMountedRootCheckRequest,
+  HdfsMountedRootCheckResponse,
   HdfsConnectionSettingsV1,
   ConnectionRegistrySnapshot,
   FtpsCertificateClearRequest,
@@ -242,6 +244,9 @@ if (storageBrowserPreview()) {
         connectEndpoint: { host: "192.0.2.66", port: 9868 }, servicePrincipal: "dn/explicit@EXAMPLE.TEST" }],
       protection: "aes256Sha2GssapiPrivacyV1",
     } },
+  }], mountedRoots: [...browserConnectionRegistry.mountedRoots, {
+    mountId: "mount.mock.hdfs.data", connectionId: "connection.mock.hdfs", displayName: "HDFS data",
+    root: { protocol: "hdfs", config: { absolutePath: "/data" } },
   }] };
 }
 
@@ -255,6 +260,61 @@ export function browserHdfsConnectionCheck(request: ConnectionCheckRequest): Hdf
   const scenario = selection === "authPaused" || selection === "dnsNotImplemented" || selection === "enctypePolicy"
     ? selection : "success";
   return hdfsConnectionCheckFixture(scenario, request, connection.access.config);
+}
+
+/** Presentation only: the caller supplies a generated outcome, never a secret. */
+export function hdfsMountedRootCheckFixture(
+  outcome: HdfsMountedRootCheckResponse["outcome"],
+  request: HdfsMountedRootCheckRequest,
+  absolutePath: string,
+  now = Date.now(),
+): HdfsMountedRootCheckResponse {
+  return { ...request, absolutePath, observedAtUnixMs: now, elapsedMs: 180, nextCheckAtUnixMs: null, outcome };
+}
+
+function browserHdfsMount(mountId: string) {
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === mountId);
+  if (!mounted || mounted.root.protocol !== "hdfs") return null;
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === mounted.connectionId);
+  if (!storageBrowserPreview() || connection?.access.protocol !== "hdfs") throw new Error("unsupportedConnectionProtocol");
+  return { mounted, connection };
+}
+
+/** A mock Root is explicitly browse-only, as the HD-6 native source is. */
+export function browserHdfsMountedRoot(mountId: string): WorkspaceRoot | null {
+  const scope = browserHdfsMount(mountId);
+  if (!scope) return null;
+  const { mounted, connection } = scope;
+  if (mounted.root.protocol !== "hdfs" || connection.access.protocol !== "hdfs") return null;
+  const { host, port } = connection.access.config.nameNode.endpoint;
+  return {
+    kind: "remoteDirectory", rootId: `mock-hdfs-root-${mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`,
+    displayName: mounted.displayName,
+    displayPath: `hdfs://${host.includes(":") ? `[${host}]` : host}:${port}${mounted.root.config.absolutePath}`,
+    remote: { mountId, connectionId: connection.connectionId, connectionName: connection.displayName,
+      connectionRevision: connection.connectionRevision, transport: "hdfsGssapiPrivacy", fileOpen: { kind: "none" } },
+  };
+}
+
+export function browserHdfsMountedRootCheck(request: HdfsMountedRootCheckRequest): HdfsMountedRootCheckResponse {
+  const scope = browserHdfsMount(request.mountId);
+  if (!scope || scope.mounted.root.protocol !== "hdfs") throw new Error("HDFS Mounted Root is unknown");
+  if (scope.connection.connectionRevision !== request.connectionRevision) throw new Error("staleConnectionRevision");
+  const selected = new URLSearchParams(window.location.search).get("hdfsRootCheck");
+  let outcome: HdfsMountedRootCheckResponse["outcome"];
+  switch (selected) {
+    case "notDirectory": case "notFound": case "symlinkRefused": case "permissionDenied": case "unsupported":
+      outcome = { kind: selected }; break;
+    case "authPaused": outcome = { kind: "refused", failure: { class: "authentication", reason: "authPaused" } }; break;
+    default: outcome = { kind: "directory", basis: "serverReported", firstBatchEntries: 7, serverRemainingEntries: 14 };
+  }
+  return hdfsMountedRootCheckFixture(outcome, request, scope.mounted.root.config.absolutePath);
+}
+
+/** Only identifies the mock's configured HDFS Roots, not a source authority. */
+export function browserHdfsRoot(rootId: string): boolean {
+  return browserConnectionRegistry.mountedRoots.some((item) => item.root.protocol === "hdfs"
+    && rootId === `mock-hdfs-root-${item.mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`);
 }
 
 /** Mock capability guard; stored HDFS records never enter an S3 stand-in. */

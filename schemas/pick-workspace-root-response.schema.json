@@ -119,6 +119,13 @@
             "ftpsPinnedCertificate"
           ],
           "type": "string"
+        },
+        {
+          "description": "HDFS mutual GSSAPI with the configured enctype-20 privacy policy.",
+          "enum": [
+            "hdfsGssapiPrivacy"
+          ],
+          "type": "string"
         }
       ]
     },

@@ -2263,6 +2263,76 @@ pub struct HdfsConnectionCheckResponse {
     pub outcome: HdfsConnectionCheckOutcome,
 }
 
+/// Explicit opt-in Root Check input. The native registry resolves the path;
+/// a renderer cannot request an arbitrary path, Binding or Generation.
+const HDFS_ROOT_CHECK_ID_PATTERN: &str = "^[A-Za-z0-9._:-]+$";
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HdfsMountedRootCheckRequest {
+    #[schemars(length(min = 1, max = 128), regex = "HDFS_ROOT_CHECK_ID_PATTERN")]
+    pub request_id: String,
+    #[schemars(length(min = 1, max = 128), regex = "HDFS_ROOT_CHECK_ID_PATTERN")]
+    pub mount_id: String,
+    #[schemars(length(min = 1, max = 128), regex = "HDFS_ROOT_CHECK_ID_PATTERN")]
+    pub connection_revision: String,
+}
+impl HdfsMountedRootCheckRequest {
+    pub fn valid(&self) -> bool {
+        [&self.request_id, &self.mount_id, &self.connection_revision]
+            .into_iter()
+            .all(|value| {
+                !value.is_empty()
+                    && value.len() <= 128
+                    && value.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-')
+                    })
+            })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum HdfsRootCheckBasis {
+    ServerReported,
+}
+
+/// Exact native kind refusals, before the generic Browser error projection.
+/// A directory success proves only this one getFileInfo + getListing result.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum HdfsMountedRootCheckOutcome {
+    #[serde(rename_all = "camelCase")]
+    Directory {
+        basis: HdfsRootCheckBasis,
+        #[schemars(range(min = 0, max = 4096))]
+        first_batch_entries: u32,
+        server_remaining_entries: u32,
+    },
+    NotDirectory {},
+    NotFound {},
+    SymlinkRefused {},
+    PermissionDenied {},
+    Unsupported {},
+    Refused {
+        failure: HdfsCheckFailure,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HdfsMountedRootCheckResponse {
+    pub request_id: String,
+    pub mount_id: String,
+    pub connection_revision: String,
+    pub absolute_path: String,
+    pub observed_at_unix_ms: u64,
+    pub elapsed_ms: u64,
+    #[schemars(default)]
+    pub next_check_at_unix_ms: Option<u64>,
+    pub outcome: HdfsMountedRootCheckOutcome,
+}
+
 /// The reply of `revoke_previous_connection_revisions`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

@@ -34,9 +34,9 @@ const ARC_HEADER_BYTES: usize = 2 * std::mem::size_of::<usize>();
 // for its 64-byte / alignment-8 layout; keep an alignment allowance as well.
 // Linux's selected futex Mutex has no separately allocated backend.
 #[cfg(target_vendor = "apple")]
-const MUTEX_BACKING_BYTES: usize = 64 + 8 - 1;
+pub(crate) const MUTEX_BACKING_BYTES: usize = 64 + 8 - 1;
 #[cfg(not(target_vendor = "apple"))]
-const MUTEX_BACKING_BYTES: usize = 0;
+pub(crate) const MUTEX_BACKING_BYTES: usize = 0;
 const GLOBAL_CONTROL: Live = Live {
     bytes: MUTEX_BACKING_BYTES * 2 + std::mem::size_of::<Notify>(),
     kerberos_bytes: 0,
