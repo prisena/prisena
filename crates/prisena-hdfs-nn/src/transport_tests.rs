@@ -344,3 +344,37 @@ fn located_file_info_refuses_missing_or_foreign_scope_before_rpc_admission() {
     }
     assert_eq!(funding.connections.load(Ordering::SeqCst), 0);
 }
+
+/// A received record outside the existing envelope is a frame limit. It must
+/// not claim that the server identity changed; real GSS failures stay protected.
+#[test]
+fn application_record_bounds_are_frame_limits_without_weakening_protection() {
+    let config = config("reader@PRISENA.TEST", "nn/fixture.test@PRISENA.TEST");
+    let control = TestControl;
+    let funding = TestFunding::default();
+    for (length, expected) in [
+        (70_113, Failure::Limit(LimitReason::Frame)),
+        (16_457, Failure::Limit(LimitReason::Frame)),
+        (
+            crate::mechanism::SEALED_OVERHEAD_BYTES - 1,
+            Failure::Limit(LimitReason::Frame),
+        ),
+        (crate::mechanism::SEALED_OVERHEAD_BYTES, Failure::Protection),
+    ] {
+        let mut receiver = client(
+            &config,
+            &control,
+            &funding,
+            fixture::at_phase(Phase::AuthConf),
+        );
+        let token = vec![0; length];
+        assert_eq!(
+            receiver.open_application_record(&token, fixture::NOW).err(),
+            Some(expected)
+        );
+        assert_eq!(receiver.mechanism.phase(), Phase::Terminal);
+        receiver.close();
+        assert_eq!(funding.live.load(Ordering::SeqCst), 0);
+    }
+    assert_eq!(funding.connections.load(Ordering::SeqCst), 0);
+}

@@ -586,6 +586,18 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         }
         Ok(())
     }
+    fn open_application_record(
+        &mut self,
+        token: &[u8],
+        now: i64,
+    ) -> Result<crate::mechanism::Plaintext> {
+        self.mechanism
+            .open_application(token, now)
+            .map_err(|failure| match failure {
+                crate::mechanism::Failure::ApplicationBounds => Failure::Limit(LimitReason::Frame),
+                _ => Failure::Protection,
+            })
+    }
     async fn read_plain(&mut self, output: &mut [u8], logical: bool) -> Result<()> {
         let mut used = 0;
         while used < output.len() {
@@ -609,10 +621,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
                     .funding
                     .reserve(Claim::bytes(ResourceKind::DecodedRecord, 64 * 1024))?;
                 let now = self.check()?.seconds();
-                let plain = self
-                    .mechanism
-                    .open_application(fields.need_bytes(3)?, now)
-                    .map_err(|_| Failure::Protection)?;
+                let plain = self.open_application_record(fields.need_bytes(3)?, now)?;
                 if plain.as_bytes().is_empty() {
                     return Err(Failure::Protocol);
                 }
