@@ -25,7 +25,7 @@ impl ReaderStartupDebit {
     pub fn correlation(&self) -> &Correlation {
         &self.0.correlation
     }
-    pub(super) fn matches(&self, account: &OperationAccount, correlation: &Correlation) -> bool {
+    pub(crate) fn matches(&self, account: &OperationAccount, correlation: &Correlation) -> bool {
         self.0.correlation == *correlation
             && Arc::ptr_eq(
                 self.0

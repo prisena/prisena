@@ -1380,6 +1380,12 @@ impl Permit {
     pub fn claim(&self) -> Live {
         self.claim
     }
+    pub(crate) fn belongs_to(&self, original: &OperationAccount) -> bool {
+        Arc::ptr_eq(
+            self.operation.0.0.as_ref().expect("live permit account"),
+            original.0.0.as_ref().expect("live original account"),
+        )
+    }
 }
 impl Drop for Permit {
     fn drop(&mut self) {

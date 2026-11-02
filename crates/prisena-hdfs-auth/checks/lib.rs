@@ -42,6 +42,18 @@ pub fn release_preparation_compile_only<'config, 'key, P, Q>(
     output
 }
 
+// The owning handoff erases no lifetime: its concrete fields own the original
+// provider outputs/payment and contain no config reference. This compiles only
+// if the actual result can outlive the borrowed config and remain Send.
+pub fn own_service_output_compile_only<P: Send + 'static>(
+    output: AuthServiceSet<'_, P>,
+) -> prisena_hdfs_auth::OwnedAuthServices<P> {
+    fn require_owned<T: Send + 'static>(value: T) -> T {
+        value
+    }
+    require_owned(output.into_owned())
+}
+
 // Native import confirms the complete borrowed keytab before vault staging.
 pub fn confirm_keytab_compile_only(
     client: &prisena_hdfs_contract::Principal,
