@@ -524,6 +524,25 @@ impl reader_supply::ReaderFunding for Partition {
         self.crypto(requested_bytes)
             .map_err(|_| reader_supply::Failure::Funding)
     }
+    fn reserve_kerberos_ipc_frame(
+        &self,
+        correlation: &Correlation,
+        nonce: &[u8; 32],
+        requested_bytes: usize,
+        frame_bytes: usize,
+    ) -> std::result::Result<Payment, reader_supply::Failure> {
+        reader_supply::ReaderFunding::checkpoint(self, correlation, nonce)?;
+        if frame_bytes == 0 || frame_bytes > requested_bytes {
+            return Err(reader_supply::Failure::Funding);
+        }
+        self.reserve(Live {
+            bytes: requested_bytes,
+            kerberos: requested_bytes,
+            ipc: frame_bytes,
+            ..Live::default()
+        })
+        .map_err(|_| reader_supply::Failure::Funding)
+    }
 }
 impl observation::Funding for Partition {
     type Permit = Payment;

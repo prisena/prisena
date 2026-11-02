@@ -152,6 +152,10 @@ pub struct Grant {
     pub source_bytes: u32,
     pub capsule_bytes: u32,
     pub range_requests: u32,
+    /// Original remaining range-lane plus terminal-Host-report stream share.
+    /// It is not the startup/private-supply stream allowance. Those bounded
+    /// transfers keep their original Host startup/delivery accounting; every
+    /// retained source/capsule backing ALSO consumes predebited.ipc_live_bytes.
     pub ipc_stream_bytes: u64,
     pub legacy_namenode: LegacyNnShares,
     /// Exact post-Start source-cohort measurements, checked on both native ends.

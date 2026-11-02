@@ -879,7 +879,7 @@ fn run_imported(
         tokio::net::UnixStream::from_std(range).map_err(|_| Failure::Unavailable)?
     };
     let terminal = (|| -> Result<Terminal> {
-        let mut source_bytes = buffer(partition, grant.source_bytes as usize, false)?;
+        let mut source_bytes = buffer(partition, grant.source_bytes as usize, true)?;
         read_private(
             &mut private,
             host,

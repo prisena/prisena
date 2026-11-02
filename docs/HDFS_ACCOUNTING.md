@@ -275,6 +275,16 @@ The imported Reader controller performs no Host refund and proves no original
 `HdfsAggregate` zero; the actual exporter, original escrow/reap/alias-release
 receipts and combined ledger tests remain HD-13.
 
+The Reader's IPC-live dimension also pays the full page-rounded private source
+mapping and the actual secret-frame backing. The auth leaf's mandatory
+`reserve_kerberos_ipc_frame` reserves live/Kerberos/IPC together before its Vec
+allocation; the same SecretFrame payment survives actual wipe/free. Native
+credential import retains its separate original crypto payment. No frame live
+bytes are paid twice, and source/capsule/source-range overlaps cannot bypass the
+IPC cap. The cumulative Grant stream field remains range+terminal only; Host
+startup/delivery remains separately owned under the original operation, not a
+second copy of that range allowance.
+
 The fixed post-Start LayoutProfile comes only from the selected Reader's actual
 Layouts, authenticated by its inherited private FD, bootstrap/Start nonce and
 source-bound BUILD_ID. Host recomputes the checked NN quote plus the leaf's

@@ -61,7 +61,7 @@ Its exact 88-input source manifest is retained locally as
 `/private/tmp/hd12-first-source.json`; it predates complete legacy/profile/report
 fields and is not evidence for their later implementation.
 
-The current complete source passed:
+The pre-IPC-correction complete source at `cccd2025` passed:
 
 - `cargo check -p prisena-format-worker-runtime -p prisena-format-plugin-contract --lib --locked`.
 - `cargo test -p prisena-format-plugin-contract -p prisena-format-worker-runtime --lib --locked hd12_`: 3 contract and 16 Reader tests; zero failed/ignored. Test execution took 0.06 s after compilation.
@@ -101,9 +101,46 @@ final independent review remains required.
 
 ## Remaining validation and integration
 
-Final full affected-package unit/doc/strict checks, Host/default-Worker graph
-checks and the final source/range diff review are still pending at this checkpoint.
+The full affected-package unit/doc/strict checks subsequently passed on
+`cccd2025`: 394 library tests, two existing helper tests and six doctests, with
+six existing ignored tests unexecuted; all-targets strict had zero warnings.
+They predate the IPC correction below. Host/default-Worker graph gates and
+source-bound checks after that correction remain pending at this checkpoint.
 No UI, external host, real credential, HDFS acceptance fixture or application
 Reader execution was performed by this task. Real NN/DN/cipher/confinement,
 original Host export/aggregate/reap/Worker-alias receipts, mutation/native
 Parquet Open and performance qualification remain their separately owned gates.
+
+
+## Independent funding correction: original IPC-live ownership
+
+Independent specification review found no confirmed P1/P2 at `cccd2025`.
+Independent funding/standards review found one P2: source mapping and secret
+capsule backing were paid for total live/crypto ownership but omitted the
+original IPC-live dimension. A one-byte IPC budget could therefore admit larger
+private bodies. This was a real missing debit, not a documentation exemption.
+
+Two genuine red→green tests bind the correction. The source-ingress test queues
+a valid source but no capsule on actual owned Unix streams. Old code reads the
+body and waits; fixed code refuses with Limit before body receiving, leaves the
+source bytes unread and returns confirmed owners to baseline. The capsule test
+uses the real public `SecretFrame::allocate`: old code allocates 4,096 bytes with
+IPC capacity one; fixed code returns Funding before backing allocation and leaves
+the original ledger unchanged. An initial test setup omitted the required
+nonblocking range-socket flag; that setup failure is not the target red evidence.
+Actual logs are `hd12-ipc-source-{red,green}.log` and
+`hd12-ipc-capsule-{red,green}.log` in `/private/tmp`.
+
+The source mapping now uses the original IPC payment. Capsule allocation uses
+mandatory `ReaderFunding::reserve_kerberos_ipc_frame`, returning one real Permit
+which owns all three dimensions under the existing SecretFrame field/drop
+order. The complete original requested live/crypto quote is unchanged and frame
+live is not charged twice. Preflight and native imported-credential ownership
+retain their separate crypto payments. No caller-local guard estimates lifetime.
+A normal ownership test moves/borrows the frame, proves its IPC debit survives
+handoff, and verifies source+capsule/source+range overlap, oversubscription
+refusal and actual final-owner retirement. The 19 current Reader tests pass;
+full post-correction checks and same-reviewer confirmation remain pending here.
+The auth Reader-supply source joins BUILD_ID inputs and its exact additive source
+patch/inventory is refreshed; no dependency identity, ceiling or native gate
+changes.

@@ -82,6 +82,7 @@ fn emit_build_identity() -> Result<(), Box<dyn std::error::Error>> {
     for file in [
         "../prisena-hdfs-contract/Cargo.toml",
         "../prisena-hdfs-nn/Cargo.toml",
+        "../prisena-hdfs-auth/src/reader_supply.rs",
         "../prisena-hdfs-file-observation/Cargo.toml",
         "../prisena-hdfs-mapped-storage/Cargo.toml",
         "../prisena-format-worker-runtime/Cargo.toml",

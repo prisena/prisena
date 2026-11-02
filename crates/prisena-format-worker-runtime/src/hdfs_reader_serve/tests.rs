@@ -17,6 +17,9 @@ use prisena_hdfs_auth::reader_supply;
 use std::sync::atomic::AtomicUsize;
 
 fn grant_and_bootstrap() -> (Bootstrap, Grant, Vec<u8>) {
+    grant_and_bootstrap_with_ipc(16 * 1024 * 1024)
+}
+fn grant_and_bootstrap_with_ipc(ipc_live_bytes: u64) -> (Bootstrap, Grant, Vec<u8>) {
     let until = monotonic_ns().unwrap() + 60_000_000_000;
     let blocks = [Block {
         pool: peer::POOL,
@@ -47,7 +50,7 @@ fn grant_and_bootstrap() -> (Bootstrap, Grant, Vec<u8>) {
         decoded_dn_bytes: 4 * 1024 * 1024,
         socket_stream_bytes: 120 * 1024 * 1024,
         final_control_stream_bytes: 12 * 1024 * 1024,
-        ipc_live_bytes: 16 * 1024 * 1024,
+        ipc_live_bytes,
         logical_calls_and_segments: 12,
         physical_attempts: 36,
         namenode_channels: 1,
@@ -1103,4 +1106,105 @@ fn hd12_legacy_nn_exhaustion_does_not_borrow_dn_or_final_and_unused_stays_burned
     assert_eq!(partition.snapshot().1.legacy_nn_connections_assigned, 2);
     assert_eq!(partition.snapshot().1.matching_dn_attempts_assigned, 1);
     assert_eq!(partition.snapshot().0, partition.idle_baseline());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn hd12_private_source_refuses_small_ipc_before_body_read() {
+    use std::io::{Read, Write};
+    let (bootstrap, grant, source) = grant_and_bootstrap_with_ipc(1);
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let (host, reader_host) = UnixStream::pair().unwrap();
+    let (mut sender, private) = UnixStream::pair().unwrap();
+    let mut unread = private.try_clone().unwrap();
+    unread.set_nonblocking(true).unwrap();
+    let (_range_peer, range) = UnixStream::pair().unwrap();
+    range.set_nonblocking(true).unwrap();
+    sender.write_all(&source).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (timely, result) = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            tx.send(run_imported(
+                &bootstrap,
+                &reader_host,
+                private,
+                range,
+                grant,
+                &partition,
+            ))
+            .unwrap();
+        });
+        let result = rx.recv_timeout(Duration::from_millis(500));
+        let timely = result.is_ok();
+        drop(host); // also retires the old blind receiver before a red assertion
+        let result = result.unwrap_or_else(|_| rx.recv_timeout(Duration::from_secs(2)).unwrap());
+        (timely, result)
+    });
+    assert!(timely, "IPC refusal must precede private-body receiving");
+    assert!(matches!(result, Err(Failure::Limit)));
+    let mut first = [0];
+    unread.read_exact(&mut first).unwrap();
+    assert_eq!(first[0], source[0], "the source body must remain unread");
+    assert_eq!(partition.snapshot().0, partition.idle_baseline());
+}
+
+#[test]
+fn hd12_private_capsule_refuses_ipc_before_backing_allocation() {
+    let (bootstrap, grant, _) = grant_and_bootstrap_with_ipc(1);
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let before = partition.snapshot();
+    let expected = Expected {
+        bootstrap: &bootstrap,
+        supply_nonce: grant.supply_nonce,
+        local_deadline_ns: grant.local_deadline_ns,
+        minimum_issuer_endtime: peer::END,
+    };
+    let result = SecretFrame::allocate(&partition, expected, 4096);
+    assert!(
+        matches!(result, Err(reader_supply::Failure::Funding)),
+        "complete IPC frame backing must be prepaid before allocation"
+    );
+    assert_eq!(partition.snapshot(), before);
+}
+
+#[test]
+fn hd12_private_frame_ipc_follows_actual_owner_and_overlapping_source_range() {
+    let (bootstrap, grant, _) = grant_and_bootstrap();
+    let partition = Partition::from_private_grant(grant, &bootstrap).unwrap();
+    let baseline = partition.snapshot().0;
+    let source = buffer(&partition, grant.source_bytes as usize, true).unwrap();
+    let source_bytes = source.charged_bytes();
+    assert_eq!(partition.snapshot().0.ipc, source_bytes);
+    let source_live = partition.snapshot().0;
+    let expected = Expected {
+        bootstrap: &bootstrap,
+        supply_nonce: grant.supply_nonce,
+        local_deadline_ns: grant.local_deadline_ns,
+        minimum_issuer_endtime: peer::END,
+    };
+    let mut retained = Some(SecretFrame::allocate(&partition, expected, 4096).unwrap());
+    assert_eq!(partition.snapshot().0.ipc, source_bytes + 4096);
+    assert_eq!(retained.as_ref().unwrap().as_bytes().len(), 4096);
+    let handed_off = retained.take().unwrap();
+    assert_eq!(partition.snapshot().0.ipc, source_bytes + 4096);
+    drop(handed_off);
+    assert_eq!(partition.snapshot().0, source_live);
+    let range = buffer(&partition, 1025, true).unwrap();
+    assert_eq!(
+        partition.snapshot().0.ipc,
+        source_bytes + range.charged_bytes()
+    );
+    let remaining = grant.predebited.ipc_live_bytes as usize - partition.snapshot().0.ipc;
+    let pressure = partition.ipc(remaining).unwrap();
+    let full = partition.snapshot().0;
+    assert!(matches!(
+        SecretFrame::allocate(&partition, expected, 4096),
+        Err(reader_supply::Failure::Funding)
+    ));
+    assert_eq!(partition.snapshot().0, full);
+    drop(pressure);
+    drop(source);
+    assert_eq!(partition.snapshot().0.ipc, range.charged_bytes());
+    drop(range);
+    assert_eq!(partition.snapshot().0, baseline);
 }

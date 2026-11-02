@@ -836,7 +836,8 @@ WebView DTO or secret field: its private protobuf descriptor is regenerated
 through that same pinned procedure, and both processes require rebuilding.
 The Reader quote closure is enumerated in the build script: non-secret HDFS
 configuration, NN, file-observation and mapped-storage sources/manifests, and the
-Reader startup/serve/funding sources (including source tests). It binds the
+Reader startup/serve/funding sources (including source tests), and the auth
+leaf's private Reader-supply payment contract. It binds the
 actual measured payment/NN-controller/result/partition layouts to the same
 selected source/pin interpretation on Host and Reader, without adding a Host
 Cargo dependency on the Worker runtime, mapped-storage or DN. It does not attest

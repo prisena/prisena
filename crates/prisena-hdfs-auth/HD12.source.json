@@ -51,8 +51,8 @@
       "sha256": "c17c4808a50893f2f18ac7e4cfbdcc3ceeb6bff6be35278b3ff5a923d20105e9"
     },
     "src/reader_supply.rs": {
-      "bytes": 14318,
-      "sha256": "acefca79d51e633b0f195e6424505a259d0e197728208f07bdc73a35ad8c0c4d"
+      "bytes": 15044,
+      "sha256": "c143cacc0304bcc9f2fe0f125b440c25e780eeaddcda604b07110fb1c2b093dc"
     }
   },
   "manifest": {
@@ -61,7 +61,7 @@
   },
   "patch": {
     "path": "hd12-reader-service-config.patch",
-    "sha256": "69336fb0bcd72b2c7bc19b17729e71a55fc7595690c5a017bb0177afb5c9f73f",
+    "sha256": "0971834ea1e1f86520fed42ae4c6705687f9f5fff6304b729069484f9d29c824",
     "baseCommit": "b4a2371d1fac7fbe61afb0fbcb6d0db18575d8a5"
   }
 }

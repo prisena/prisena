@@ -53,6 +53,16 @@ frozen numeric NN/DN connect tuples. The Host configuration still requires its
 original nonempty KDC set. This does not authorize a fresh Reader-local global
 budget or any Host refund before actual reap.
 
+Private source mappings pay their complete mapped backing in both live and
+IPC-live dimensions and remain paid across ranges. `SecretFrame::allocate`
+reserves one combined original live/Kerberos/IPC payment before backing
+allocation, then retains it through actual wipe/free. The frame's live backing
+is charged once; its IPC dimension is not a separate balance or local estimate.
+Source+capsule and source+range overlap therefore compete within the same
+original `Budget.ipc_live_bytes`. The cumulative `Grant.ipc_stream_bytes` is
+explicitly the range-lane plus terminal-Host-report share; it does not replace
+original Host startup/private-delivery accounting or fund their live frames.
+
 The producer compares `getLocatedFileInfo(true)` to the complete original
 witness before any DN body. It captures access only once, splits each requested
 range into block segments and uses the actual DN checksum/protected transport.
