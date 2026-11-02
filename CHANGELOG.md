@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Implement the confined HDFS Reader's internal producer, private source and
+  service supply, original funding and final observation checks (HD-12,
+  ADR-0249). The source-only increment passed the complete Worker selection
+  matrix in #972; Host delivery and application source admission remain staged.
+
 - Present native passive remote layout hints on expanded directory rows and
   Root headers (WP14-3). All hinted formats and their native callability are
   included in the description; ambiguity uses a neutral mark. Hints never
