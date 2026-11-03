@@ -44029,7 +44029,7 @@ validate835.errors = vErrors;
 return errors === 0;
 }
 
-const schema355 = {"enum":["job","open","metadataPreview","dataPreview","query","generate"],"type":"string"};
+const schema355 = {"enum":["storageBrowse","job","open","metadataPreview","dataPreview","query","generate"],"type":"string"};
 
 function validate837(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -44038,7 +44038,7 @@ if(typeof data !== "string"){
 validate837.errors = [wireIssue(instancePath,"type",{type: "string"})];
 return false;
 }
-if(!((((((data === "job") || (data === "open")) || (data === "metadataPreview")) || (data === "dataPreview")) || (data === "query")) || (data === "generate"))){
+if(!(((((((data === "storageBrowse") || (data === "job")) || (data === "open")) || (data === "metadataPreview")) || (data === "dataPreview")) || (data === "query")) || (data === "generate"))){
 validate837.errors = [wireIssue(instancePath,"enum",{allowedValues: schema355.enum})];
 return false;
 }

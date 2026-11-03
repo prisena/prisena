@@ -49,7 +49,7 @@ const realms: ReadonlySet<string> = new Set(everyMember<PluginPerformanceRealm>(
   "webview", "nativeHost", "worker",
 ]));
 const operations: ReadonlySet<string> = new Set(everyMember<PluginPerformanceOperation>()([
-  "job", "open", "metadataPreview", "dataPreview", "query", "generate",
+  "storageBrowse", "job", "open", "metadataPreview", "dataPreview", "query", "generate",
 ]));
 const stages: ReadonlySet<string> = new Set(everyMember<PluginPerformanceStage>()([
   "dispatch", "jobEvents", "firstJobReading", "terminalObserved",

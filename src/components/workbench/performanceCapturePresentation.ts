@@ -9,6 +9,7 @@ export const PERFORMANCE_REALM_LABELS: Record<PluginPerformanceRealm, MessageKey
 };
 
 export const PERFORMANCE_OPERATION_LABELS: Record<PluginPerformanceOperation, MessageKey> = {
+  storageBrowse: "performance.operation.storageBrowse",
   job: "performance.operation.job",
   open: "performance.operation.open",
   metadataPreview: "performance.operation.metadataPreview",

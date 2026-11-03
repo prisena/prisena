@@ -40,6 +40,7 @@
  * echoed back to the lease that issued them, and none reaches ordinary UI.
  */
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { storageBrowserFirstWindowPerformance, type StorageBrowserFirstWindowDiagnostics, type StorageBrowserFirstWindowToken } from "../performance/storageBrowserPerformance";
 import type {
   BrowserActivationIntent,
   BrowserCommandRefusal,
@@ -251,6 +252,8 @@ export interface StorageBrowserControllerOptions {
   readonly rootId: BrowserRootId;
   /** UI window demand per observation, 1–500. */
   readonly windowRows: number;
+  /** Optional diagnostics only: never consulted for a command or projection decision. */
+  readonly firstWindowPerformance?: StorageBrowserFirstWindowDiagnostics;
 }
 
 interface DirectoryRecord {
@@ -339,6 +342,21 @@ export function createStorageBrowserController(options: StorageBrowserController
   let snapshot: StorageBrowserSnapshot | null = null;
   let rebindingProjection: BrowserProjection | null = null;
   let notifyScheduled = false;
+  let firstWindowStarted = false;
+  let firstWindowObserved = false;
+  let firstWindowAccepted = false;
+  let firstWindowToken: StorageBrowserFirstWindowToken | undefined;
+  const cancelFirstWindow = (code: "requestCanceled" | "requestFailed" | "publicationRejected" = "requestCanceled", outcome: "failed" | "canceled" = "canceled") => {
+    const token = firstWindowToken;
+    firstWindowToken = undefined;
+    try { if (token) options.firstWindowPerformance?.cancel(token, code, outcome); } catch { /* Diagnostic only. */ }
+  };
+  const beginFirstWindow = (record: DirectoryRecord, activation: BrowserActivationIntent) => {
+    if (firstWindowStarted || firstWindowObserved || record.key !== STORAGE_BROWSER_ROOT || activation !== "activateForBrowsing"
+      || (record.projection?.view?.entries.size ?? 0) > 0 || record.retainedProjection !== null || rebindingProjection !== null) return;
+    firstWindowStarted = true;
+    try { firstWindowToken = options.firstWindowPerformance?.begin(); } catch { /* Diagnostic only. */ }
+  };
 
   const changed = () => {
     snapshot = null;
@@ -589,6 +607,7 @@ export function createStorageBrowserController(options: StorageBrowserController
             directoryBindingEpoch: want.bindingEpoch,
           };
         }
+        beginFirstWindow(record, activation);
         return {
           kind: "observe",
           request: {
@@ -679,11 +698,13 @@ export function createStorageBrowserController(options: StorageBrowserController
   };
 
   const fail = (record: DirectoryRecord, failure: StorageBrowserFailure) => {
+    if (record.key === STORAGE_BROWSER_ROOT) cancelFirstWindow("requestFailed", "failed");
     record.phase = "failed";
     record.failure = failure;
   };
 
   const releaseRecord = (record: DirectoryRecord) => {
+    if (record.key === STORAGE_BROWSER_ROOT) cancelFirstWindow();
     records.delete(record.key);
     if (record.lease === null) return;
     leases.delete(record.lease);
@@ -726,6 +747,7 @@ export function createStorageBrowserController(options: StorageBrowserController
   /** Native retired this lease; observe its directory again, unasked, within bounds. */
   const loseLease = (record: DirectoryRecord) => {
     if (!current(record)) return;
+    if (record.key === STORAGE_BROWSER_ROOT) cancelFirstWindow();
     records.delete(record.key);
     if (record.lease !== null) {
       leases.delete(record.lease);
@@ -745,6 +767,7 @@ export function createStorageBrowserController(options: StorageBrowserController
   const halt = (reason: StorageBrowserHalt) => {
     if (halted) return;
     halted = reason;
+    cancelFirstWindow();
     records.clear();
     rebindingProjection = null;
     leases.clear();
@@ -822,6 +845,7 @@ export function createStorageBrowserController(options: StorageBrowserController
         record.staleUpdateEpoch = null;
         const epoch = viewEpoch(now);
         sentEpoch = epoch;
+        if (gesture) beginFirstWindow(record, gesture.activation);
         return {
           kind: "observe",
           request: {
@@ -842,8 +866,11 @@ export function createStorageBrowserController(options: StorageBrowserController
         record.updateQueued = false;
         if (!current(record)) return;
         if (result.kind === "exhausted") return halt("sequenceExhausted");
-        if (result.kind === "failed") record.updateFailure = { kind: "transport" };
-        else if (result.outcome.kind === "refused") {
+        if (result.kind === "failed") {
+          if (record.key === STORAGE_BROWSER_ROOT) cancelFirstWindow("requestFailed", "failed");
+          record.updateFailure = { kind: "transport" };
+        } else if (result.outcome.kind === "refused") {
+          if (record.key === STORAGE_BROWSER_ROOT) cancelFirstWindow("requestFailed", "failed");
           const refusal = result.outcome.refusal;
           if (refusal.kind === "ownerEpochGone") return halt("ownerEpochGone");
           if (leaseGone(refusal)) loseLease(record);
@@ -1008,8 +1035,23 @@ export function createStorageBrowserController(options: StorageBrowserController
   const applyTo = (record: DirectoryRecord, decoded: DecodedBrowserEvent) => {
     const before = record.projection;
     if (!before) return;
-    const after = applyBrowserEvent(before, decoded.event, decoded.encodedBytes).state;
+    const result = applyBrowserEvent(before, decoded.event, decoded.encodedBytes);
+    const after = result.state;
     record.projection = after;
+    // Even a successful empty listing is already observed: a later ordinary
+    // Refresh cannot become a first-activation sample merely by gaining rows.
+    if (record.key === STORAGE_BROWSER_ROOT && result.outcome.kind === "applied"
+      && after.status?.root.kind === "active" && after.status.freshness.state.kind === "observed") firstWindowObserved = true;
+    // A complete committed data window, not the initial empty activation shell.
+    // Patch and segmented End are equally valid reducer commit boundaries.
+    if (firstWindowToken && record.key === STORAGE_BROWSER_ROOT && result.outcome.kind === "applied") {
+      if (after.view !== null && after.view.entries.size > 0
+        && after.status?.root.kind === "active" && after.status.freshness.state.kind === "observed"
+        && record.retainedProjection === null && rebindingProjection === null) {
+        firstWindowAccepted = true;
+        try { options.firstWindowPerformance?.accepted(firstWindowToken, after.view); } catch { /* Diagnostic only. */ }
+      } else if (firstWindowAccepted) cancelFirstWindow("publicationRejected");
+    }
     if (after.view !== null && (after.view.entries.size > 0 || after.status?.freshness.state.kind === "observed") && record.retainedProjection !== null) {
       record.retainedProjection = null;
       if (record.key === STORAGE_BROWSER_ROOT) rebindingProjection = null;
@@ -1312,6 +1354,7 @@ export function createStorageBrowserController(options: StorageBrowserController
     dispose: () => {
       if (!running) return;
       running = false;
+      cancelFirstWindow();
       unsubscribe?.();
       unsubscribe = null;
       for (const record of [...records.values()]) {
@@ -1373,7 +1416,7 @@ export function useStorageBrowser(
 ): StorageBrowserHandle | null {
   const controller = useMemo(() => (
     port !== null && rootId !== null && BROWSER_REFERENCE.test(rootId)
-      ? createStorageBrowserController({ port, rootId, windowRows: evidenceWindowRows() })
+      ? createStorageBrowserController({ port, rootId, windowRows: evidenceWindowRows(), firstWindowPerformance: storageBrowserFirstWindowPerformance })
       : null
   ), [port, rootId]);
   useEffect(() => {

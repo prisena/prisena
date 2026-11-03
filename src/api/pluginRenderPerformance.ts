@@ -57,10 +57,10 @@ export class PluginRenderPerformance {
     return pending !== undefined;
   }
 
-  arm(context: PluginPerformanceContext | undefined, correlation: RenderCorrelation, startedAt: number): void {
+  arm(context: PluginPerformanceContext | undefined, correlation: RenderCorrelation, startedAt: number): boolean {
     const { key, jobId } = correlation;
     if (!context || context.lifetimeSignal?.aborted || (correlation.kind === "grid" ? context.samplerLive?.() : (context.presentationLive?.() ?? context.samplerLive?.())) === false || !safePluginPerformanceId(key)
-      || (jobId !== undefined && !safePluginPerformanceId(jobId))) return;
+      || (jobId !== undefined && !safePluginPerformanceId(jobId))) return false;
     const pendingKey = this.pendingKey(key, correlation.kind);
     this.expirePending(pendingKey, "replaced", "canceled");
     if (this.#pending.size === MAX_PENDING_SURFACES) {
@@ -78,7 +78,7 @@ export class PluginRenderPerformance {
     this.#pending.set(pendingKey, pending);
     pending.unsubscribeLifetime = subscribePluginPerformanceInvalidation(context,
       () => this.finish(pendingKey, pending, false));
-    if (this.#pending.get(pendingKey) !== pending) return;
+    if (this.#pending.get(pendingKey) !== pending) return false;
     try {
       const timer = this.#ports.setTimer(() => {
         // A canceled callback already queued by the browser cannot expire a replacement.
@@ -92,6 +92,7 @@ export class PluginRenderPerformance {
       this.finish(pendingKey, pending, false);
       // A broken diagnostic scheduler must not affect File or Run publication.
     }
+    return this.#pending.get(pendingKey) === pending;
   }
 
   /** Called from the actual File, Run or visible nonempty grid after React commits it. */
