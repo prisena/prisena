@@ -128,7 +128,6 @@ fn native_hdfs_explicit_refresh_restarts_limited_root_after_advancing_window() {
         assert_eq!(feed.entries.first().unwrap().name.display, "entry-00000.parquet");
         assert_eq!(feed.status.as_ref().unwrap().freshness.calibration_mode, BrowserCalibrationMode::ExplicitAndManualOnly);
         assert_eq!(feed.status.as_ref().unwrap().freshness.lease_acquisition, BrowserLeaseAcquisition::FreshPerOperation);
-        if std::env::var_os("PRISENA_REFRESH_SKIP_MORE").is_none() {
         scene.sequence += 1;
         let more = scene.browser.command(&scene.browser.document(), BrowserCommandKind::Advance,
             &serde_json::json!({"requestSequence":scene.sequence,"view":feed.view,
@@ -140,27 +139,43 @@ fn native_hdfs_explicit_refresh_restarts_limited_root_after_advancing_window() {
         }
         assert_eq!(feed.entries.first().unwrap().name.display, "entry-00050.parquet");
         assert_eq!(scene.reads().await, 1, "retained More must not reacquire");
-        }
+        scene.sequence += 1;
+        let passive = scene.browser.command(&scene.browser.document(), BrowserCommandKind::Observe,
+            &serde_json::json!({"requestSequence":scene.sequence,"existing":feed.view,"root":scene.root,
+                "directory":{"kind":"existingObservation"},"interest":"visibleDirectory","activation":"preserveActivation",
+                "query":{"sort":"sourceOrder"},"freshness":"cachedAllowed","windowRows":50,
+                "pins":{"selected":[],"expanded":[]}}), None, Ok(()));
+        assert!(matches!(passive, BrowserCommandReceipt::Sequenced { outcome: BrowserReceiptOutcome::Observed { .. }, .. }));
+        for _ in 0..20 { receive(&mut scene, &events, &mut feed).await; }
+        assert_eq!(scene.reads().await, 1, "ordinary/manual-only observation must not restart the limited source");
         let refresh = gesture(&mut scene, feed.view.clone(), None).await;
         let until = Instant::now() + Duration::from_secs(2);
         loop {
             receive(&mut scene, &events, &mut feed).await;
             if scene.reads().await == 2 && limited(&feed)
-                && feed.entries.first().is_some_and(|entry| entry.name.display == "entry-00000.parquet") { break; }
+                && scene.registry.backend.listing.as_ref().unwrap().list_calls.load(Ordering::SeqCst) == 10
+                && feed.status.as_ref().is_some_and(|s| matches!(s.freshness.state, BrowserFreshnessState::Observed)) { break; }
             if Instant::now() >= until { break; }
         }
         let reads = scene.reads().await;
+        let used = scene.registry.fixture.lock().await.authority
+            .hdfs_kdc_budget("alice", &scene.request.connection_revision, HdfsAcquisitionKind::ForegroundDirect)
+            .unwrap().used;
         let script = scene.registry.backend.listing.as_ref().unwrap();
         let opens = script.open_calls.load(Ordering::SeqCst);
         let listings = script.list_calls.load(Ordering::SeqCst);
+        let first_pages = script.first_pages.lock().unwrap().clone();
         let first = feed.entries.first().map(|entry| entry.name.display.clone());
         let refusal = match refresh { BrowserCommandReceipt::Sequenced { outcome: BrowserReceiptOutcome::Refused { refusal }, .. } => Some(refusal), _ => None };
         println!("HDFS_REFRESH reads={reads} opens={opens} listings={listings} first={first:?} refusal={refusal:?} progress={:?} freshness={:?}",
             feed.status.as_ref().map(|s| &s.coverage.progress), feed.status.as_ref().map(|s| &s.freshness.state));
         scene.close().await;
         assert_eq!(reads, 2, "native explicit refresh must acquire a new original-Binding slice");
+        assert_eq!(used, 2, "one original Host acquisition debit per actual Slice");
         assert_eq!((opens, listings), (2, 10));
-        assert_eq!(first.as_deref(), Some("entry-00000.parquet"));
+        assert_eq!(first_pages, vec![Some("entry-00000.parquet".into()), Some("entry-00000.parquet".into())],
+            "both Slice traversals use typed First with an empty startAfter, never an old ServerCursor");
+        assert_eq!(first.as_deref(), Some("entry-00050.parquet"), "refresh preserves the retained viewport");
         assert!(limited(&feed));
     }).unwrap();
 }
