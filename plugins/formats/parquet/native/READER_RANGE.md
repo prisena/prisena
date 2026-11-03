@@ -14,6 +14,11 @@ prefetch, complete-file staging, background task or runtime. The implementation
 uses the existing `ParquetRandomAccess` interface, but both creation and polling
 of its one named future are restricted to the same original blocking producer
 thread. A `Send` future moved to another thread refuses before payload I/O.
+After acquiring the pending slot, admission rechecks the sticky failure before
+allocating the named Future. A foreign destructor can release its slot before
+its old Box backing is freed; that release cannot admit a second backing. The
+deterministic regression holds the old Drop open across the new CAS and verifies
+that the new refusal remains zero-sized, with the original loan still held.
 
 A borrowed Mutex serializes the caller's channel and 468-byte control workspace.
 One pending future is admitted before its Box is constructed. Refusal uses a

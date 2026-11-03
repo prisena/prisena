@@ -218,6 +218,21 @@ impl<'a, C: RangeChannel, P: Send + Sync> BlockingParquetRanges<'a, C, P> {
     fn failure(&self) -> Option<Failure> {
         Failure::decode(self.failure.load(Ordering::Acquire))
     }
+    fn claim_future_slot(&self) -> std::result::Result<(), Failure> {
+        #[cfg(test)]
+        tests::before_pending_cas(std::ptr::from_ref(self).addr());
+        self.pending
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Failure::Concurrent)?;
+        // Acquire can observe a foreign destructor's slot release while that
+        // destructor still owns the old Box backing. Recheck its earlier
+        // sticky stop before allocating a new Box from this slot.
+        if let Some(failure) = self.failure() {
+            self.pending.store(false, Ordering::Release);
+            return Err(failure);
+        }
+        Ok(())
+    }
     fn stop(&self, failure: Failure) {
         let _ =
             self.failure
@@ -298,14 +313,8 @@ impl<C: RangeChannel, P: Send + Sync> ParquetRandomAccess for BlockingParquetRan
             Some(Failure::InvalidRange)
         } else if self.failure().is_some() {
             self.failure()
-        } else if self
-            .pending
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            Some(Failure::Concurrent)
         } else {
-            None
+            self.claim_future_slot().err()
         };
         if let Some(failure) = refusal {
             self.stop(failure);
@@ -370,6 +379,10 @@ impl<C: RangeChannel, P: Send + Sync> Drop for ReadFuture<'_, '_, C, P> {
         // creating thread can allocate the next named Future, after this Box's
         // actual destruction returns; other threads take the ZST refusal.
         self.reader.pending.store(false, Ordering::Release);
+        #[cfg(test)]
+        if current().id() != self.reader.thread {
+            tests::after_foreign_pending_release(std::ptr::from_ref(self.reader).addr());
+        }
     }
 }
 struct Refused;

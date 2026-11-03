@@ -467,3 +467,122 @@ fn local_retirement_cannot_move_to_another_thread() {
     assert_eq!(calls.reads.load(Ordering::SeqCst), 0);
     assert_eq!(calls.closes.load(Ordering::SeqCst), 1);
 }
+
+// These hooks change no production state or Layout. The first stops the
+// original producer after its old failure check but before its pending CAS.
+// The second holds the foreign destructor AFTER pending release and BEFORE
+// Drop returns, so the original Box backing still physically exists.
+struct DropInterleaving {
+    begin_drop: Barrier,
+    foreign_released_slot: Barrier,
+    allow_drop_return: Barrier,
+}
+static DROP_INTERLEAVING: Mutex<Option<(usize, Arc<DropInterleaving>)>> = Mutex::new(None);
+struct DropInterleavingRegistration;
+impl Drop for DropInterleavingRegistration {
+    fn drop(&mut self) {
+        DROP_INTERLEAVING.lock().unwrap().take();
+    }
+}
+fn interleaving_for(reader: usize) -> Option<Arc<DropInterleaving>> {
+    DROP_INTERLEAVING
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|(target, _)| *target == reader)
+        .map(|(_, hook)| Arc::clone(hook))
+}
+pub(super) fn before_pending_cas(reader: usize) {
+    if let Some(hook) = interleaving_for(reader) {
+        hook.begin_drop.wait();
+        hook.foreign_released_slot.wait();
+    }
+}
+pub(super) fn after_foreign_pending_release(reader: usize) {
+    if let Some(hook) = interleaving_for(reader) {
+        hook.foreign_released_slot.wait();
+        hook.allow_drop_return.wait();
+    }
+}
+
+#[test]
+fn foreign_drop_between_failure_check_and_slot_cas_cannot_allocate_a_second_box() {
+    let mut channel = FakeChannel::new(Reply::Oracle);
+    let calls = Arc::clone(&channel.calls);
+    let mut control = [0; HEADER_BYTES];
+    let hold = hold();
+    let used = Arc::clone(&hold.payment.as_ref().unwrap().0);
+    let reader = BlockingParquetRanges::new(&mut channel, &mut control, &hold).unwrap();
+    let mut old = reader.read_range(0..4);
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(matches!(
+        old.as_mut().poll(&mut context),
+        Poll::Ready(Ok(_))
+    ));
+    assert!(std::mem::size_of_val(old.as_ref().get_ref()) > 0);
+    let old_drop_returned = AtomicBool::new(false);
+    let hook = Arc::new(DropInterleaving {
+        begin_drop: Barrier::new(2),
+        foreign_released_slot: Barrier::new(2),
+        allow_drop_return: Barrier::new(2),
+    });
+    {
+        let mut registration = DROP_INTERLEAVING.lock().unwrap();
+        assert!(registration.is_none());
+        *registration = Some((std::ptr::from_ref(&reader).addr(), Arc::clone(&hook)));
+    }
+    let registration = DropInterleavingRegistration;
+    let (
+        new_backing,
+        old_returned_at_allocation,
+        pending_after_allocation,
+        failure_at_allocation,
+        used_at_allocation,
+        result,
+    ) = std::thread::scope(|scope| {
+        let dropping = scope.spawn(|| {
+            hook.begin_drop.wait();
+            drop(old);
+            old_drop_returned.store(true, Ordering::SeqCst);
+        });
+        // The hook pauses this call immediately after failure==0. The foreign
+        // Drop then sets WrongThread and pending=false, and remains suspended.
+        let next = reader.read_range(4..8);
+        let backing = std::mem::size_of_val(next.as_ref().get_ref());
+        let returned = old_drop_returned.load(Ordering::SeqCst);
+        let pending = reader.pending.load(Ordering::SeqCst);
+        let failure = reader.failure();
+        let live = used.load(Ordering::SeqCst);
+        eprintln!(
+            "HD14_DROP_INTERLEAVING old_drop_returned={returned} new_future_requested_bytes={backing} pending={pending} failure={failure:?} original_fixture_loan={live}"
+        );
+        // Release and join BEFORE assertions, including on the red candidate:
+        // a failed overlap assertion must not strand the scoped Drop thread.
+        hook.allow_drop_return.wait();
+        dropping.join().unwrap();
+        drop(registration);
+        let result = poll(next);
+        (backing, returned, pending, failure, live, result)
+    });
+    assert!(
+        !old_returned_at_allocation,
+        "the old Box must still be inside Drop"
+    );
+    assert_eq!(failure_at_allocation, Some(Failure::WrongThread));
+    assert_eq!(used_at_allocation, 1);
+    assert_eq!(
+        new_backing, 0,
+        "a second nonzero Future backing overlapped the old Box under one original loan"
+    );
+    assert!(
+        !pending_after_allocation,
+        "the unallocated rejected slot must be released"
+    );
+    assert_eq!(result, Err(String::new()));
+    assert_eq!(calls.reads.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.closes.load(Ordering::SeqCst), 1);
+    assert_eq!(reader.retire(), Err(Failure::WrongThread));
+    assert_eq!(used.load(Ordering::SeqCst), 1);
+    drop(hold);
+    assert_eq!(used.load(Ordering::SeqCst), 0);
+}
