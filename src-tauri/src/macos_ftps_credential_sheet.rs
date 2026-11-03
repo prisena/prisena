@@ -79,7 +79,7 @@ pub(crate) fn mode_text(mode: FtpsModeV1) -> &'static str {
 /// reorder the text (the WP10b review rule).
 fn sheet_message(prompt: &FtpsCredentialPrompt) -> String {
     format!(
-        "Server: {}\nTLS: {}\nUser (from this Connection's settings): {}\n\nEnter this account's password. It is saved in Prisena's credential vault using its selected protection mode and never enters the Prisena web view. Prisena sends it only over this server's TLS connection, after its certificate is trusted and data protection (PBSZ 0, PROT P) is accepted; never in plaintext.",
+        "Server: {}\nTLS: {}\nUser (from this Connection's settings): {}\n\nEnter the FTPS account password for the server and user shown above. The Prisena master password only unlocks the credential vault.\n\nThe FTPS account password is saved in Prisena's credential vault using its selected protection mode and never enters the Prisena web view. Prisena sends it only over this server's TLS connection, after its certificate is trusted and data protection (PBSZ 0, PROT P) is accepted; never in plaintext.",
         endpoint(&prompt.host, prompt.port),
         mode_text(prompt.mode),
         prisena_core::sftp_settings::escape_for_native_display(&prompt.username)
@@ -103,7 +103,7 @@ async fn password_sheet<R: Runtime>(
                 }
             };
             let alert = NSAlert::new(main_thread);
-            alert.setMessageText(&NSString::from_str("Store FTPS password"));
+            alert.setMessageText(&NSString::from_str("Store FTPS account password"));
             alert.setInformativeText(&NSString::from_str(&message));
             alert.addButtonWithTitle(&NSString::from_str("Save"));
             alert.addButtonWithTitle(&NSString::from_str("Cancel"));
@@ -111,7 +111,8 @@ async fn password_sheet<R: Runtime>(
                 NSView::alloc(main_thread),
                 rectangle(0.0, 0.0, FORM_WIDTH, FORM_HEIGHT),
             );
-            let label = NSTextField::labelWithString(&NSString::from_str("Password"), main_thread);
+            let label =
+                NSTextField::labelWithString(&NSString::from_str("FTPS password"), main_thread);
             label.setFrame(rectangle(0.0, 6.0, LABEL_WIDTH, ROW_HEIGHT));
             let field = NSSecureTextField::initWithFrame(
                 NSSecureTextField::alloc(main_thread),
@@ -178,6 +179,11 @@ mod tests {
         assert_eq!(lines[0], "Server: [fd00::1]:990");
         assert_eq!(lines[1], "TLS: Implicit FTPS (TLS from the first byte)");
         assert!(lines[2].starts_with("User (from this Connection's settings): browse\\u{2028}"));
+        assert!(
+            message
+                .contains("Enter the FTPS account password for the server and user shown above.")
+        );
+        assert!(message.contains("The Prisena master password only unlocks the credential vault."));
         assert!(!message.contains('\u{2028}') && !message.contains('\u{202E}'));
         assert!(
             !lines.iter().skip(1).any(|line| line.starts_with("Server:")),
