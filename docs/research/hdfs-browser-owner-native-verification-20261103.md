@@ -111,8 +111,10 @@ unlocked the existing vault, the Alice Root showed its ten entries. Expanding
 `large` showed `entry-00001` onward, a 50-row window, an item-limit/restart
 notice and Show more. Show more reached the next retained window through
 `entry-00100`; scrolling to its top showed `entry-00051` and Show earlier.
-The attempted Earlier action was interrupted by a Mac lock before it ran, so
-it is not counted as a successful action here.
+The first Earlier attempt was interrupted by a Mac lock. After the owner
+unlocked the Mac, Earlier returned to `entry-00001`/`entry-00002`. From the
+focused first entry, End reached the tree's final retained sibling; this is
+keyboard navigation of the retained tree, not source-seek or a 5,000-row jump.
 
 The entire isolated native expansion/paging window recorded **one AS/TGS
 acquisition, one `getFileInfo` and five `getListing` calls**, all under Alice
@@ -121,9 +123,29 @@ Paging the retained window added no further NN calls. This supports the
 bounded native workflow and its disclosed limit; it does not claim that the
 UI simultaneously rendered all 5,000 rows or reached all 5,005 source entries.
 
+On 2026-11-03 the same pair was visually checked in Dark and Light at its
+current full-size native window; filenames and the selected row remained
+legible. System mode was restored and its radio selection verified. One stale
+automation-control session required reconnecting and reading the actual state
+before the final selection. This does not qualify minimum-window behavior or
+VoiceOver audio.
+
+## Explicit refresh failure still under diagnosis
+
+The Mount was then explicitly changed to `/acceptance/alice/large`, making the
+large directory the Workspace Root itself. Its initial activation/listing and
+Show more to the second window succeeded. Clicking that Root's Refresh then
+showed **Paused: a limit was reached**, rather than returning to the first
+window. The isolated trace contains only the initial one AS/TGS acquisition,
+one `getFileInfo` and five `getListing` calls: the subsequent Refresh did not
+reach credential acquisition or NN dispatch. This is a failed owner case,
+separate from the corrected record-size refusal. A dedicated reproduction is
+being added at the Application/Core explicit-retry boundary. It remains open
+and must not be counted as a successful refresh/restart-of-listing check.
+
 ## Remaining owner evidence
 
-- Final composition with the current UI, native refresh/restart-of-listing,
+- Final composition with the current UI, the failed native refresh/restart-of-listing,
   and the remaining paging/recovery cases.
 - Full system/light/dark, minimum-window, keyboard and VoiceOver checklist.
 - The complete mixed Check/browse acquisition-budget and failure/recovery
