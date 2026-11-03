@@ -1168,6 +1168,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let queued_at = lease.queue_age.unwrap_or_else(|| self.clock.now());
         self.scheduler
             .enqueue(id, account, scheduling_class, resources, queued_at)?;
+        #[cfg(test)]
+        if lease.traits.endpoint == EndpointKind::Hdfs {
+            eprintln!("[DEBUG-hdfs-refresh] core_enqueue purpose={:?} class={:?} explicit_retry={} requalify={}", request.purpose, request.scheduling_class, explicit_retry, requalify);
+        }
         if let Some(pass) = staged_pass {
             lease
                 .reconcile
