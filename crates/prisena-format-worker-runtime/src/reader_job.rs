@@ -48,10 +48,23 @@ struct GateState {
 }
 impl ReaderGate {
     pub(crate) fn new() -> Self {
-        Self {
+        let gate = Self {
             state: Mutex::new(GateState::default()),
             changed: Condvar::new(),
-        }
+        };
+        // The original Open control invoice includes both platform backends.
+        // A zero-duration wait initializes the actual Condvar/Mutex pair before
+        // any strong gate alias is published, without a producer or new clock.
+        let state = gate
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        drop(
+            gate.changed
+                .wait_timeout(state, Duration::ZERO)
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        gate
     }
     pub(crate) fn control_layout() -> Result<Layout, HdfsExecutionError> {
         // The selected Darwin Mutex and Condvar each own platform backing;

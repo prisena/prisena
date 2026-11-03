@@ -42,6 +42,16 @@ pub struct AdapterSourceAuthority {
 struct SourceOwner(Option<Arc<SourceGrant>>);
 impl SourceOwner {
     fn new(source: SourceGrant) -> Self {
+        if matches!(source.scope, AdapterSourceScope::Reader(_)) {
+            // Reader construction already holds the exact original witness
+            // control loan. Warm its selected native mutex before any alias.
+            drop(
+                source
+                    .resources
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+        }
         Self(Some(Arc::new(source)))
     }
 }

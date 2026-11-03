@@ -147,6 +147,21 @@ struct Account {
 struct AccountRef(Option<Arc<Account>>);
 impl AccountRef {
     fn new(account: Account) -> Self {
+        // Both selected native mutex backends are already included in the
+        // original SourceRoot invoice. Initialize each before strong aliases
+        // can race their lazy platform allocation.
+        drop(
+            account
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        drop(
+            account
+                .retirement
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         Self(Some(Arc::new(account)))
     }
     fn ptr_eq(a: &Self, b: &Self) -> bool {

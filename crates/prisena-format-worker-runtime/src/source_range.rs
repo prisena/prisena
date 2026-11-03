@@ -153,8 +153,16 @@ impl HdfsReaderInput {
         let bytes = std::mem::size_of::<Client<HdfsRangeAuthority>>()
             .checked_add(HEADER_BYTES)
             .ok_or(Error::Funding)?;
+        // Borrow the whole SAME original selected WORK subdivision. Its
+        // source-qualified fixed quote includes the complete driver/header/IO
+        // overlap; the actual inline owner is a minimum, never an alternative
+        // payment or a serialized-length estimate. Metadata P/W remain dynamic.
+        let control = execution.profile().control_bytes;
+        if control < bytes {
+            return Err(Error::Funding);
+        }
         let layout = std::alloc::Layout::from_size_align(
-            bytes,
+            control,
             std::mem::align_of::<Client<HdfsRangeAuthority>>(),
         )
         .map_err(|_| Error::Funding)?;

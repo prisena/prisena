@@ -76,3 +76,12 @@ HD14 must still close actual Parquet allocation and raw
 metadata/schema alias ownership; HD15 must register the explicit source and
 intent. Host startup/custody/census and the paired native C2 gates remain
 independent requirements, not facts established by these Worker unit fixtures.
+
+Subsequent static control correction (not yet recompiled): the sealed range
+driver borrows the complete selected fixed WORK subdivision, with its actual
+Client/header inline Layout as a refusal floor. It does not reserve the semantic
+metadata policy maximum. Original Host WORK still waits for the real producer
+join. Both account mutexes, the Reader source-resource mutex and the gate's
+Mutex/Condvar pair initialize their already-paid selected native backing before
+publishing aliases, avoiding a concurrent lazy-initialization overlap. The
+sender/encoded-body gap above remains open and prevents native enablement.
