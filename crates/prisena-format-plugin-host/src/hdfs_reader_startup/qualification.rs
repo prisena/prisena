@@ -2,16 +2,17 @@
 //!
 //! These measured Rust owners are not a complete startup quote or payment.
 //! In particular they do not invent a bound for kernel socket queues, loader,
-//! posix_spawn internals or the actual owning runner. ADR-0252 evaluation is
-//! separate; no public amount, boolean or Budget can construct qualification.
+//! posix_spawn internals or the actual owning runner. ADR-0252's accepted
+//! criteria still require the complete selected profile; no public amount,
+//! boolean or Budget can construct qualification.
 
 use super::{ReaderExecutionAuthority, ReaderStartupError, Result};
-use prisena_format_plugin_contract::hdfs_reader::{
-    Bootstrap, MAX_BOOTSTRAP_FRAME_BYTES, MAX_PROFILE_BYTES, STARTUP_STOP_FRAME_BYTES,
-};
+use prisena_format_plugin_contract::hdfs_reader::Bootstrap;
 use prisena_format_plugin_contract::hdfs_reader_source::{
-    GRANT_BYTES, Grant, LAYOUT_PROFILE_BYTES, READER_REPORT_BYTES, ReaderLayoutProfile,
-    ReaderReport,
+    Grant, LAYOUT_PROFILE_BYTES, ReaderLayoutProfile, ReaderReport,
+};
+use prisena_format_plugin_contract::hdfs_reader_startup_shape::{
+    HostStartupFrames, ReaderPreGrantFrames, ReaderProfileVerificationScratch,
 };
 use std::alloc::Layout;
 
@@ -29,18 +30,8 @@ impl SelectedReaderStartupCensus {
         if !cfg!(all(target_arch = "aarch64", target_pointer_width = "64")) {
             return Err(ReaderStartupError::UnsupportedPlatform);
         }
-        let host_frames = MAX_BOOTSTRAP_FRAME_BYTES
-            .checked_add(STARTUP_STOP_FRAME_BYTES)
-            .and_then(|v| v.checked_add(LAYOUT_PROFILE_BYTES))
-            .and_then(|v| v.checked_add(GRANT_BYTES))
-            .and_then(|v| v.checked_add(READER_REPORT_BYTES))
-            .ok_or(ReaderStartupError::Funding)?;
-        let child_frames = MAX_BOOTSTRAP_FRAME_BYTES
-            .checked_add(MAX_PROFILE_BYTES + 1)
-            .and_then(|v| v.checked_add(STARTUP_STOP_FRAME_BYTES))
-            .and_then(|v| v.checked_add(LAYOUT_PROFILE_BYTES))
-            .and_then(|v| v.checked_add(GRANT_BYTES))
-            .ok_or(ReaderStartupError::Funding)?;
+        let host_frames = std::mem::size_of::<HostStartupFrames>();
+        let child_frames = std::mem::size_of::<ReaderPreGrantFrames>();
         // This is a source census of the concrete Host's actual generic types.
         // No instance, process, Runtime, private material or IO is constructed.
         let host = [
@@ -57,8 +48,8 @@ impl SelectedReaderStartupCensus {
             Layout::new::<[std::os::fd::OwnedFd; 3]>(),
             Layout::new::<super::SpawnActions>(),
             Layout::new::<super::SpawnAttributes>(),
-            Layout::new::<[std::path::PathBuf; 2]>(),
-            Layout::new::<std::ffi::CString>(),
+            Layout::new::<super::executable::ReaderExecutable>(),
+            Layout::new::<libc::stat>(),
             Layout::new::<[usize; 4]>(),
             Layout::new::<libc::pollfd>(),
             Layout::new::<libc::timespec>(),
@@ -67,14 +58,24 @@ impl SelectedReaderStartupCensus {
         .try_fold(host_frames, |sum, layout| sum.checked_add(layout.size()))
         .ok_or(ReaderStartupError::Funding)?;
         let child = child_frames
-            .checked_add(std::mem::size_of::<Bootstrap>())
+            .checked_add(std::mem::size_of::<ReaderProfileVerificationScratch>())
+            .and_then(|v| v.checked_add(std::mem::size_of::<ReaderLayoutProfile>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<Grant>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<Bootstrap>()))
             .and_then(|v| v.checked_add(std::mem::size_of::<[std::os::unix::net::UnixStream; 3]>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<std::fs::File>()))
+            .and_then(|v| v.checked_add(2 * std::mem::size_of::<libc::stat>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<libc::sockaddr_storage>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<libc::pollfd>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<libc::timespec>()))
+            .and_then(|v| v.checked_add(2)) // the actual bounded getcwd output
             .ok_or(ReaderStartupError::Funding)?;
         Ok(Self {
             host_rust_bytes: host,
             child_pregrant_bytes: child,
             frame_bytes: host_frames
                 .checked_add(child_frames)
+                .and_then(|v| v.checked_add(LAYOUT_PROFILE_BYTES))
                 .ok_or(ReaderStartupError::Funding)?,
             process_payment_layout: Layout::new::<A::Permit>(),
         })
@@ -97,6 +98,12 @@ impl SelectedReaderStartupCensus {
     }
     pub fn child_inherited_fd_slots(&self) -> usize {
         3
+    }
+    pub fn child_stdio_fd_slots(&self) -> usize {
+        3
+    }
+    pub fn child_temporary_check_fd_slots(&self) -> usize {
+        1
     }
     pub fn process_payment_layout(&self) -> Layout {
         self.process_payment_layout

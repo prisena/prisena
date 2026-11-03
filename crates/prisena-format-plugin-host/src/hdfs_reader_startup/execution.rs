@@ -110,12 +110,9 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
     use super::{
         ReaderProcess, checkpoint, monotonic_ns, read_exact_until, spawn_reader, write_all_until,
     };
-    use prisena_format_plugin_contract::hdfs_reader::{
-        HELLO_FRAME_BYTES, MAX_BOOTSTRAP_FRAME_BYTES, STARTUP_STOP_FRAME_BYTES,
-    };
-    use prisena_format_plugin_contract::hdfs_reader_source::{
-        GRANT_BYTES, READER_REPORT_BYTES, ReaderOutcome, Source,
-    };
+    use prisena_format_plugin_contract::hdfs_reader::HELLO_FRAME_BYTES;
+    use prisena_format_plugin_contract::hdfs_reader_source::{ReaderOutcome, Source};
+    use prisena_format_plugin_contract::hdfs_reader_startup_shape::HostStartupFrames;
     use std::os::unix::net::UnixStream;
 
     authority.checkpoint(&spec.correlation)?;
@@ -124,18 +121,16 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         permit: Some(authority.reserve_startup(&spec.correlation)?),
         authority,
     };
-    let host = std::env::current_exe().map_err(|_| ReaderStartupError::Executable)?;
-    let executable =
-        crate::worker_executable_beside(&host).ok_or(ReaderStartupError::Executable)?;
+    let executable = super::executable::ReaderExecutable::current()?;
     let correlation = spec.correlation;
     let until = spec.operation_deadline_ns.min(spec.generation_deadline_ns);
     let startup_until = monotonic_ns()?
         .checked_add(5_000_000_000)
         .ok_or(ReaderStartupError::Deadline)?
         .min(until);
-    let mut encoded = [0; MAX_BOOTSTRAP_FRAME_BYTES];
+    let mut frames = HostStartupFrames::new();
     let bytes = spec
-        .encode(&mut encoded)
+        .encode(&mut frames.bootstrap)
         .map_err(|_| ReaderStartupError::Protocol)?;
     let bootstrap =
         Bootstrap::decode(bytes, monotonic_ns()?).map_err(|_| ReaderStartupError::Protocol)?;
@@ -149,7 +144,10 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         .set_nonblocking(true)
         .map_err(|_| ReaderStartupError::Transport)?;
     authority.checkpoint(&correlation)?;
-    let pid = spawn_reader(&executable, [&child_control, &child_private, &child_range])?;
+    let pid = spawn_reader(
+        executable.path(),
+        [&child_control, &child_private, &child_range],
+    )?;
     let mut process = ReaderProcess {
         correlation,
         pid: Some(pid),
@@ -160,7 +158,7 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         permit: unspawned.permit.take(),
         authority,
     };
-    drop((child_control, child_private, child_range, executable, host));
+    drop((child_control, child_private, child_range));
     write_all_until(
         process.control_mut()?,
         bytes,
@@ -168,7 +166,7 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         authority,
         &correlation,
     )?;
-    let mut hello = [0; STARTUP_STOP_FRAME_BYTES];
+    let hello = &mut frames.exchange;
     read_exact_until(
         process.control_mut()?,
         &mut hello[..HELLO_FRAME_BYTES],
@@ -186,7 +184,7 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
     let mut supply_nonce = [0; 32];
     getrandom::fill(&mut supply_nonce).map_err(|_| ReaderStartupError::Spawn)?;
     let start = bootstrap
-        .encode_start(&supply_nonce, &mut hello)
+        .encode_start(&supply_nonce, hello)
         .map_err(|_| ReaderStartupError::Protocol)?;
     write_all_until(
         process.control_mut()?,
@@ -195,21 +193,21 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         authority,
         &correlation,
     )?;
-    let mut profile_frame = [0; LAYOUT_PROFILE_BYTES];
+    let profile_frame = &mut frames.profile;
     read_exact_until(
         process.control_mut()?,
-        &mut profile_frame,
+        profile_frame,
         until,
         authority,
         &correlation,
     )?;
     let profile =
-        ReaderLayoutProfile::decode(&profile_frame, &bootstrap, supply_nonce, monotonic_ns()?)
+        ReaderLayoutProfile::decode(profile_frame, &bootstrap, supply_nonce, monotonic_ns()?)
             .map_err(|_| ReaderStartupError::Protocol)?;
     let confined = ConfinedReader {
         bootstrap: &bootstrap,
         supply_nonce,
-        profile_frame: &profile_frame,
+        profile_frame,
         profile,
     };
     // No credential callback or secret body is reachable before this point.
@@ -230,9 +228,9 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         .ok()
         .and_then(|v| i64::try_from(v.as_secs()).ok())
         .ok_or(ReaderStartupError::Deadline)?;
-    let mut grant_frame = [0; GRANT_BYTES];
+    let grant_frame = &mut frames.grant;
     grant
-        .encode(&mut grant_frame, &bootstrap, monotonic_ns()?, now_seconds)
+        .encode(grant_frame, &bootstrap, monotonic_ns()?, now_seconds)
         .map_err(|_| ReaderStartupError::Protocol)?;
     let length = Source::decode(supply.source(), &bootstrap)
         .map_err(|_| ReaderStartupError::Protocol)?
@@ -261,15 +259,15 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         descriptor: range.into(),
         source,
     })?;
-    let mut report_frame = [0; READER_REPORT_BYTES];
+    let report_frame = &mut frames.report;
     read_exact_until(
         process.control_mut()?,
-        &mut report_frame,
+        report_frame,
         until,
         authority,
         &correlation,
     )?;
-    let report = ReaderReport::decode(&report_frame, grant, monotonic_ns()?)
+    let report = ReaderReport::decode(report_frame, grant, monotonic_ns()?)
         .map_err(|_| ReaderStartupError::Protocol)?;
     let status = process.wait_until(until, &correlation)?;
     // Reader's final Host-open check follows its report write. Keep this lane

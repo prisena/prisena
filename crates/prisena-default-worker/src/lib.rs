@@ -9,8 +9,8 @@
 //! the Host passes. Plugins build on `prisena-plugin-sdk`; their private
 //! schemas and leaf-crate composition stay behind the common Worker runtime.
 //! The separate `--hdfs-reader` startup role assembles no plugin or Query runtime;
-//! its current bounded non-secret Hello/Stop lifecycle accepts no credentials or
-//! source reads and is not an application HDFS activation.
+//! its private producer remains behind the original Host/source and native
+//! qualification gates, and is not an application HDFS activation.
 
 mod adapter;
 mod catalog;
@@ -209,21 +209,28 @@ fn compiled_plugins() -> Vec<ServedPlugin> {
     plugins
 }
 
-/// The process entry point. Returns the exit status.
+/// The actual binary calls this before collecting arguments. The selected
+/// Reader role retains no args_os Vec/OsString copy throughout its lifetime.
+/// Ordinary Format Worker argument handling is unchanged.
+pub fn run_reader_entry_if_selected() -> Option<i32> {
+    prisena_format_worker_runtime::is_hdfs_reader_entry().then(run_reader_entry)
+}
+
+fn run_reader_entry() -> i32 {
+    match prisena_format_worker_runtime::run_hdfs_reader_startup_process() {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("prisena default worker: {error}");
+            1
+        }
+    }
+}
+
+/// Ordinary Format Worker argument dispatch. Reader startup has only the
+/// bounded native entry above; an owned argument Vec cannot select that role.
 pub fn run(arguments: Vec<OsString>) -> i32 {
     let first = arguments.first().and_then(|argument| argument.to_str());
     match (first, arguments.len()) {
-        // The Reader is an explicit same-binary role. Branch before plugin
-        // lookup, adapter construction, Query assembly or runtime preparation.
-        (Some("--hdfs-reader"), 1) => {
-            match prisena_format_worker_runtime::run_hdfs_reader_startup_process() {
-                Ok(()) => 0,
-                Err(error) => {
-                    eprintln!("prisena default worker: {error}");
-                    1
-                }
-            }
-        }
         (Some("--describe"), 1) => match describe_json() {
             Ok(json) => {
                 println!("{json}");
@@ -439,6 +446,9 @@ mod tests {
         assert_eq!(run(arguments(&[])), 2);
         assert_eq!(run(arguments(&["--describe", "extra"])), 2);
         assert_eq!(run(arguments(&["--print-package-declaration"])), 2);
+        // Only the bounded actual CRT entry may select Reader startup; an
+        // owned argument Vec is refused before descriptor/environment access.
+        assert_eq!(run(arguments(&["--hdfs-reader"])), 2);
         assert_eq!(run(arguments(&["--plugin"])), 2);
         // An unknown plugin fails before any inherited descriptor is touched.
         assert_eq!(run(arguments(&["--plugin", "telepathy"])), 1);

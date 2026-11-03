@@ -41,7 +41,9 @@ pub use generation::{
     PublicationFenceOutcome, execute_generation_job,
 };
 pub use grpc::{GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
-pub use hdfs_reader_startup::{HdfsReaderStartupError, run_hdfs_reader_startup_process};
+pub use hdfs_reader_startup::{
+    HdfsReaderStartupError, is_hdfs_reader_entry, run_hdfs_reader_startup_process,
+};
 pub use job::{
     AdapterCredential, AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult,
     AdapterResultPolicy, FormatWorkerAdapter, JobExecutionContext, JobRuntimePolicy,

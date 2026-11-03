@@ -1,8 +1,9 @@
 //! Enforcement of the explicit original Host predebit, never a fresh allowance.
 use super::{Failure, Result, monotonic_ns};
 use prisena_format_plugin_contract::hdfs_reader_source::{
-    LAYOUT_PROFILE_BYTES, MeasuredLayout, ReaderLayoutProfile, ReaderLayouts,
+    MeasuredLayout, ReaderLayoutProfile, ReaderLayouts,
 };
+use prisena_format_plugin_contract::hdfs_reader_startup_shape::ReaderProfileVerificationScratch;
 use prisena_format_plugin_contract::{
     hdfs_reader::{Bootstrap, Correlation},
     hdfs_reader_source::{DnShare, Grant, LegacyNnShare, RpcShare},
@@ -210,17 +211,18 @@ impl Partition {
             bytes: size_of::<Inner>() + ARC_HEADER_BYTES + MUTEX_BACKING_BYTES,
             ..Live::default()
         };
-        let profile = selected_layout_profile()?;
-        let mut profile_bytes = [0; LAYOUT_PROFILE_BYTES];
-        profile
-            .encode(&mut profile_bytes, bootstrap, grant.supply_nonce)
+        let mut scratch = ReaderProfileVerificationScratch::new(selected_layout_profile()?);
+        scratch
+            .profile
+            .encode(&mut scratch.frame, bootstrap, grant.supply_nonce)
             .map_err(|_| Failure::Limit)?;
-        if ReaderLayoutProfile::digest(&profile_bytes) != grant.layout_profile_digest {
+        if ReaderLayoutProfile::digest(&scratch.frame) != grant.layout_profile_digest {
             return Err(Failure::Protocol);
         }
         let final_headroom = Live {
-            bytes: usize::try_from(profile.final_reservation.bytes).map_err(|_| Failure::Limit)?,
-            kerberos: usize::try_from(profile.final_reservation.kerberos_bytes)
+            bytes: usize::try_from(scratch.profile.final_reservation.bytes)
+                .map_err(|_| Failure::Limit)?,
+            kerberos: usize::try_from(scratch.profile.final_reservation.kerberos_bytes)
                 .map_err(|_| Failure::Limit)?,
             ..Live::default()
         };

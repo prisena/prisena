@@ -14,14 +14,15 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::net::UnixStream,
     },
-    path::Path,
 };
 
 #[cfg(target_os = "macos")]
 use prisena_format_plugin_contract::hdfs_reader::{
     Bootstrap, MAX_BOOTSTRAP_FRAME_BYTES, MAX_PROFILE_BYTES, READER_BOOTSTRAP_FD,
-    READER_PRIVATE_FD, READER_RANGE_FD, STARTUP_STOP_FRAME_BYTES,
+    READER_PRIVATE_FD, READER_RANGE_FD,
 };
+#[cfg(target_os = "macos")]
+use prisena_format_plugin_contract::hdfs_reader_startup_shape::ReaderPreGrantFrames;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HdfsReaderStartupError {
@@ -51,6 +52,43 @@ impl std::fmt::Display for HdfsReaderStartupError {
 impl std::error::Error for HdfsReaderStartupError {}
 type Result<T> = std::result::Result<T, HdfsReaderStartupError>;
 
+/// The real same-binary entry checks its one fixed role before args_os/Vec
+/// collection. It borrows only the native argv pointers and reads at most the
+/// fixed role length plus NUL. This selects no source or credential authority.
+#[cfg(target_os = "macos")]
+pub fn is_hdfs_reader_entry() -> bool {
+    // SAFETY: selected Darwin CRT pointers describe the live process argv.
+    // argc is checked before indexing; each argument is a NUL-terminated native
+    // string and the comparison stops on its first mismatch/NUL.
+    unsafe {
+        let argc = libc::_NSGetArgc();
+        let argv = libc::_NSGetArgv();
+        if argc.is_null() || argv.is_null() || *argc != 2 || (*argv).is_null() {
+            return false;
+        }
+        fixed_reader_role(*(*argv).add(1))
+    }
+}
+#[cfg(not(target_os = "macos"))]
+pub fn is_hdfs_reader_entry() -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn fixed_reader_role(argument: *const libc::c_char) -> bool {
+    if argument.is_null() {
+        return false;
+    }
+    for (index, expected) in b"--hdfs-reader\0".iter().enumerate() {
+        // SAFETY: caller supplies one valid CRT C string. A shorter string's
+        // NUL mismatches the role and returns before reading any later byte.
+        if unsafe { *argument.add(index) as u8 } != *expected {
+            return false;
+        }
+    }
+    true
+}
+
 /// Called before any plugin is selected or assembled. This entry point has no
 /// source credential input and does not alter ordinary Format Worker startup.
 #[cfg(target_os = "macos")]
@@ -72,7 +110,8 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
     control
         .set_nonblocking(true)
         .map_err(|_| HdfsReaderStartupError::Descriptor)?;
-    let mut bootstrap_bytes = [0; MAX_BOOTSTRAP_FRAME_BYTES];
+    let mut frames = ReaderPreGrantFrames::new();
+    let bootstrap_bytes = &mut frames.bootstrap;
     read_exact_until(&mut control, &mut bootstrap_bytes[..4], initial_deadline)?;
     let body_length = u32::from_be_bytes(
         bootstrap_bytes[..4]
@@ -96,7 +135,7 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
     checkpoint(original_deadline)?;
     // Fixed initialized storage includes the C NUL. Profile text is generated
     // exclusively by the strict contract renderer, never supplied by a caller.
-    let mut profile_bytes = [0; MAX_PROFILE_BYTES + 1];
+    let profile_bytes = &mut frames.seatbelt;
     let profile_length = bootstrap
         .write_seatbelt_profile(&mut profile_bytes[..MAX_PROFILE_BYTES])
         .map_err(|_| HdfsReaderStartupError::Confinement)?
@@ -104,20 +143,27 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
     profile_bytes[profile_length] = 0;
     enter_profile(&profile_bytes[..=profile_length])?;
     checkpoint(original_deadline)?;
-    let mut control_bytes = [0; STARTUP_STOP_FRAME_BYTES];
+    let control_bytes = &mut frames.exchange;
     let hello = bootstrap
-        .encode_confined_hello(&mut control_bytes)
+        .encode_confined_hello(control_bytes)
         .map_err(|_| HdfsReaderStartupError::Protocol)?;
     write_all_until(&mut control, hello, original_deadline.min(initial_deadline))?;
-    read_exact_until(&mut control, &mut control_bytes, original_deadline)?;
-    if let Ok(supply_nonce) = bootstrap.verify_start(&control_bytes) {
-        return super::hdfs_reader_serve::run(&bootstrap, &control, private, range, supply_nonce);
+    read_exact_until(&mut control, control_bytes, original_deadline)?;
+    if let Ok(supply_nonce) = bootstrap.verify_start(control_bytes) {
+        return super::hdfs_reader_serve::run(
+            &bootstrap,
+            &control,
+            private,
+            range,
+            supply_nonce,
+            &mut frames,
+        );
     }
     let shutdown_nonce = bootstrap
-        .verify_startup_stop(&control_bytes)
+        .verify_startup_stop(control_bytes)
         .map_err(|_| HdfsReaderStartupError::Protocol)?;
     let stopped = bootstrap
-        .encode_startup_stopped(&shutdown_nonce, &mut control_bytes)
+        .encode_startup_stopped(&shutdown_nonce, control_bytes)
         .map_err(|_| HdfsReaderStartupError::Protocol)?;
     write_all_until(&mut control, stopped, original_deadline)?;
     control
@@ -135,8 +181,8 @@ pub fn run_hdfs_reader_startup_process() -> Result<()> {
 
 #[cfg(target_os = "macos")]
 fn validate_envelope() -> Result<()> {
-    if std::env::vars_os().next().is_some()
-        || std::env::current_dir().ok().as_deref() != Some(Path::new("/"))
+    if !environment_is_empty()
+        || !cwd_is_root()
         || unsafe { libc::getpgrp() } != unsafe { libc::getpid() }
     {
         return Err(HdfsReaderStartupError::Environment);
@@ -159,6 +205,24 @@ fn validate_envelope() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn environment_is_empty() -> bool {
+    // The entry removes the same one known CF display hint before any thread.
+    // Borrow the remaining CRT vector; do not copy an unbounded environment
+    // into Rust ownership merely to discover that it is forbidden.
+    unsafe {
+        let slot = libc::_NSGetEnviron();
+        !slot.is_null() && ((*slot).is_null() || (**slot).is_null())
+    }
+}
+#[cfg(target_os = "macos")]
+fn cwd_is_root() -> bool {
+    // Exactly the admitted spelling plus NUL. Longer directories fail ERANGE;
+    // neither a dynamic current_dir PathBuf nor a growth fallback is permitted.
+    let mut bytes = [0u8; 2];
+    !unsafe { libc::getcwd(bytes.as_mut_ptr().cast(), bytes.len()) }.is_null() && bytes == *b"/\0"
 }
 
 #[cfg(target_os = "macos")]
@@ -350,4 +414,22 @@ fn write_all_until(stream: &mut UnixStream, mut bytes: &[u8], deadline: u64) -> 
         }
     }
     checkpoint(deadline)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod entry_tests {
+    use super::*;
+    #[test]
+    fn reader_role_is_exact_and_bounded_before_any_argument_collection() {
+        for (value, expected) in [
+            (c"--hdfs-reader", true),
+            (c"--hdfs-reader-extra", false),
+            (c"--hdfs", false),
+            (c"", false),
+            (c"--plugin", false),
+        ] {
+            assert_eq!(unsafe { fixed_reader_role(value.as_ptr()) }, expected);
+        }
+        assert!(!unsafe { fixed_reader_role(std::ptr::null()) });
+    }
 }

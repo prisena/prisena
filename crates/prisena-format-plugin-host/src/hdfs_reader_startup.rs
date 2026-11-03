@@ -6,6 +6,8 @@
 
 use prisena_format_plugin_contract::hdfs_reader::{BootstrapSpec, Correlation};
 
+#[cfg(target_os = "macos")]
+mod executable;
 mod execution;
 mod qualification;
 mod retirement;
@@ -24,15 +26,15 @@ pub use execution::{
 #[cfg(target_os = "macos")]
 use {
     prisena_format_plugin_contract::hdfs_reader::{
-        Bootstrap, HELLO_FRAME_BYTES, MAX_BOOTSTRAP_FRAME_BYTES, READER_BOOTSTRAP_FD,
-        READER_PRIVATE_FD, READER_RANGE_FD, STARTUP_STOP_FRAME_BYTES,
+        Bootstrap, HELLO_FRAME_BYTES, READER_BOOTSTRAP_FD, READER_PRIVATE_FD, READER_RANGE_FD,
     },
+    prisena_format_plugin_contract::hdfs_reader_startup_shape::HostStartupFrames,
     std::{
-        ffi::CString,
+        ffi::CStr,
         io::{self, Read, Write},
         os::{
             fd::{AsRawFd, FromRawFd, OwnedFd},
-            unix::{ffi::OsStrExt, net::UnixStream},
+            unix::net::UnixStream,
         },
         ptr,
         time::Duration,
@@ -159,9 +161,7 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
         permit: Some(authority.reserve_startup(&spec.correlation)?),
         authority,
     };
-    let host = std::env::current_exe().map_err(|_| ReaderStartupError::Executable)?;
-    let executable =
-        crate::worker_executable_beside(&host).ok_or(ReaderStartupError::Executable)?;
+    let executable = executable::ReaderExecutable::current()?;
     // Native admission has already generated, registered and paid the unique
     // immutable launch/Reader correlation. Never change it after checkpoint or
     // reserve: the original owner validates the same complete tuple throughout.
@@ -179,9 +179,9 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
         .checked_add(5_000_000_000)
         .ok_or(ReaderStartupError::Deadline)?
         .min(original_deadline);
-    let mut frame = [0; MAX_BOOTSTRAP_FRAME_BYTES];
+    let mut frames = HostStartupFrames::new();
     let encoded = spec
-        .encode(&mut frame)
+        .encode(&mut frames.bootstrap)
         .map_err(|_| ReaderStartupError::Protocol)?;
     let bootstrap =
         Bootstrap::decode(encoded, monotonic_ns()?).map_err(|_| ReaderStartupError::Protocol)?;
@@ -192,7 +192,10 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
         .set_nonblocking(true)
         .map_err(|_| ReaderStartupError::Transport)?;
     authority.checkpoint(&correlation)?;
-    let pid = spawn_reader(&executable, [&child_control, &child_private, &child_range])?;
+    let pid = spawn_reader(
+        executable.path(),
+        [&child_control, &child_private, &child_range],
+    )?;
     // The guard takes the original permit immediately after successful spawn.
     // Every later early return closes channels and kills/reaps before payment.
     let mut process = ReaderProcess {
@@ -206,7 +209,6 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
         authority,
     };
     drop((child_control, child_private, child_range));
-    drop((executable, host));
     write_all_until(
         process.control_mut()?,
         encoded,
@@ -214,7 +216,7 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
         authority,
         &correlation,
     )?;
-    let mut handshake = [0; STARTUP_STOP_FRAME_BYTES];
+    let handshake = &mut frames.exchange;
     read_exact_until(
         process.control_mut()?,
         &mut handshake[..HELLO_FRAME_BYTES],
@@ -232,7 +234,7 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
     let mut shutdown_nonce = [0; 32];
     getrandom::fill(&mut shutdown_nonce).map_err(|_| ReaderStartupError::Spawn)?;
     let stop = bootstrap
-        .encode_startup_stop(&shutdown_nonce, &mut handshake)
+        .encode_startup_stop(&shutdown_nonce, handshake)
         .map_err(|_| ReaderStartupError::Protocol)?;
     write_all_until(
         process.control_mut()?,
@@ -243,13 +245,13 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
     )?;
     read_exact_until(
         process.control_mut()?,
-        &mut handshake,
+        handshake,
         original_deadline,
         authority,
         &correlation,
     )?;
     bootstrap
-        .verify_startup_stopped(&shutdown_nonce, &handshake)
+        .verify_startup_stopped(&shutdown_nonce, handshake)
         .map_err(|_| ReaderStartupError::Protocol)?;
     process.close_parent_ends();
     let status = process.wait_until(original_deadline, &correlation)?;
@@ -449,7 +451,7 @@ impl<A: ReaderStartupAuthority> Drop for ReaderProcess<'_, A> {
 }
 
 #[cfg(target_os = "macos")]
-fn spawn_reader(path: &std::path::Path, streams: [&UnixStream; 3]) -> Result<libc::pid_t> {
+fn spawn_reader(executable: &CStr, streams: [&UnixStream; 3]) -> Result<libc::pid_t> {
     // Sources live above all fixed targets before any dup2 can overwrite one.
     let sources = streams.map(|stream| {
         let fd = unsafe {
@@ -467,8 +469,6 @@ fn spawn_reader(path: &std::path::Path, streams: [&UnixStream; 3]) -> Result<lib
     });
     let [first, second, third] = sources;
     let sources = [first?, second?, third?];
-    let executable =
-        CString::new(path.as_os_str().as_bytes()).map_err(|_| ReaderStartupError::Executable)?;
     let role = c"--hdfs-reader";
     let mut actions = SpawnActions::new()?;
     for (fd, flags) in [

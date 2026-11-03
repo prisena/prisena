@@ -12,8 +12,8 @@ use krb5::checked::CheckedTime;
 use prisena_format_plugin_contract::{
     hdfs_reader::{Bootstrap, MAX_ENDPOINTS},
     hdfs_reader_source::{
-        GRANT_BYTES, Grant, LAYOUT_PROFILE_BYTES, READER_REPORT_BYTES, ReaderCounters,
-        ReaderOutcome, ReaderReport, Source,
+        GRANT_BYTES, Grant, READER_REPORT_BYTES, ReaderCounters, ReaderOutcome, ReaderReport,
+        Source,
     },
     hdfs_reader_supply::Expected,
     reader_range::{self, HEADER_BYTES, Header, Kind, Sequence},
@@ -804,6 +804,7 @@ pub(super) fn run(
     mut private: UnixStream,
     range: UnixStream,
     start_nonce: [u8; 32],
+    frames: &mut prisena_format_plugin_contract::hdfs_reader_startup_shape::ReaderPreGrantFrames,
 ) -> std::result::Result<(), super::hdfs_reader_startup::HdfsReaderStartupError> {
     use super::hdfs_reader_startup::HdfsReaderStartupError as E;
     let until = bootstrap
@@ -813,16 +814,16 @@ pub(super) fn run(
     range.set_nonblocking(true).map_err(|_| E::Descriptor)?;
     // Original Host startup-control payment covers this fixed, non-secret
     // frame. These are measurements, never a request to create extra funding.
-    let mut profile = [0; LAYOUT_PROFILE_BYTES];
+    let profile = &mut frames.profile;
     funding::selected_layout_profile()
         .map_err(|_| E::Protocol)?
-        .encode(&mut profile, bootstrap, start_nonce)
+        .encode(profile, bootstrap, start_nonce)
         .map_err(|_| E::Protocol)?;
-    write_control(host, &profile, until, || Ok(()), |_| {}).map_err(|_| E::Transport)?;
-    let mut fixed = [0; GRANT_BYTES];
-    read_private(&mut private, host, &mut fixed, until, || Ok(())).map_err(|_| E::Transport)?;
+    write_control(host, profile, until, || Ok(()), |_| {}).map_err(|_| E::Transport)?;
+    let fixed = &mut frames.grant;
+    read_private(&mut private, host, fixed, until, || Ok(())).map_err(|_| E::Transport)?;
     let grant = Grant::decode(
-        &fixed,
+        fixed,
         bootstrap,
         monotonic_ns().map_err(|_| E::Deadline)?,
         wall().map_err(|_| E::Deadline)?.seconds(),

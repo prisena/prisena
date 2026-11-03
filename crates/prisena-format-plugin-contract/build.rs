@@ -75,6 +75,7 @@ fn emit_build_identity() -> Result<(), Box<dyn std::error::Error>> {
         "../prisena-hdfs-file-observation/src",
         "../prisena-hdfs-mapped-storage/src",
         "../prisena-format-worker-runtime/src/hdfs_reader_serve",
+        "../prisena-format-plugin-host/src/hdfs_reader_startup",
     ] {
         println!("cargo:rerun-if-changed={directory}");
         collect_files(&root, Path::new(directory), &mut inputs)?;
@@ -88,6 +89,10 @@ fn emit_build_identity() -> Result<(), Box<dyn std::error::Error>> {
         "../prisena-format-worker-runtime/Cargo.toml",
         "../prisena-format-worker-runtime/src/hdfs_reader_serve.rs",
         "../prisena-format-worker-runtime/src/hdfs_reader_startup.rs",
+        "../prisena-format-worker-runtime/src/lib.rs",
+        "../prisena-format-plugin-host/src/hdfs_reader_startup.rs",
+        "../prisena-default-worker/src/main.rs",
+        "../prisena-default-worker/src/lib.rs",
     ] {
         inputs.push(PathBuf::from(file));
     }
