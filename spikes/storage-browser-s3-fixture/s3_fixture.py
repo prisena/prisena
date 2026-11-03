@@ -2,7 +2,8 @@
 """Programmable S3-compatible loopback endpoint for Storage Browser owner smokes.
 
 Standard library only. `serve` answers path-style ListObjectsV2, HeadBucket,
-GetBucketLocation and ListBuckets on 127.0.0.1, holds connections unanswered
+GetBucketLocation, ListBuckets and one fixed Parquet read oracle on 127.0.0.1,
+holds connections unanswered
 on a stall port, and serves a JSON control API on a third 127.0.0.1 port;
 `ctl` drives that API while the endpoint runs (rules, held responses,
 outage, object edits, request log). See
@@ -19,6 +20,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import signal
 import socket
 import sys
@@ -35,6 +37,10 @@ HOST = "127.0.0.1"
 HERE = pathlib.Path(__file__).resolve().parent
 NS = "http://s3.amazonaws.com/doc/2006-03-01/"
 BASE_TIME = datetime.datetime(2026, 10, 31, 12, 0, 0, tzinfo=datetime.timezone.utc)
+ORACLE_KEY = b"oracle/prisena-demo.parquet"
+ORACLE_SIZE = 346_300
+ORACLE_SHA256 = "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588"
+ORACLE_SOURCE = HERE.parent.parent / "test-data" / "prisena-demo.parquet"
 HOLD_CAP_SECONDS = 900
 LOG_MEMORY = 200_000
 ERROR_CODES = {
@@ -42,6 +48,8 @@ ERROR_CODES = {
     401: "Unauthorized",
     403: "AccessDenied",
     404: "NoSuchKey",
+    412: "PreconditionFailed",
+    416: "InvalidRange",
     429: "TooManyRequests",
     500: "InternalError",
     503: "SlowDown",
@@ -60,12 +68,61 @@ def now_iso():
 
 
 class Obj:
-    __slots__ = ("size", "etag", "modified")
+    __slots__ = ("size", "etag", "modified", "body")
 
-    def __init__(self, key, size, modified, version=0):
-        self.size = size
-        self.etag = hashlib.md5(key + str(size).encode() + str(version).encode()).hexdigest()
+    def __init__(self, key, size, modified, version=0, *, body=None):
+        self.body = body
+        self.size = len(body) if body is not None else size
+        self.etag = (hashlib.sha256(body).hexdigest() if body is not None else
+                     hashlib.md5(key + str(size).encode() + str(version).encode()).hexdigest())
         self.modified = modified
+
+
+def parquet_oracle():
+    """Load only this tracked, bounded source before any listener is started."""
+    with ORACLE_SOURCE.open("rb") as source:
+        body = source.read(ORACLE_SIZE + 1)
+    if len(body) != ORACLE_SIZE or hashlib.sha256(body).hexdigest() != ORACLE_SHA256:
+        raise ValueError("tracked Parquet oracle size/SHA256 mismatch")
+    return Obj(ORACLE_KEY, ORACLE_SIZE, BASE_TIME, body=body)
+
+
+def single_range(value, size):
+    """One inclusive bytes range; reject malformed/multiple/unsatisfiable input."""
+    match = re.fullmatch(r"bytes=([0-9]*)-([0-9]*)", value.strip())
+    if not match or not any(match.groups()):
+        raise ValueError("invalid range")
+    first, last = match.groups()
+    if not first:
+        suffix = int(last)
+        if suffix == 0 or size == 0:
+            raise ValueError("unsatisfiable range")
+        return max(0, size - suffix), size - 1
+    start = int(first)
+    end = int(last) if last else size - 1
+    if start >= size or end < start:
+        raise ValueError("unsatisfiable range")
+    return start, min(end, size - 1)
+
+
+def object_precondition_failed(headers, item):
+    """S3 If-Match takes precedence over If-Unmodified-Since; no header logging."""
+    etags = headers.get_all("If-Match")
+    if etags is not None:
+        expected = '"' + item.etag + '"'
+        return not any(tag.strip() in ("*", expected)
+                       for value in etags for tag in value.split(","))
+    value = headers.get("If-Unmodified-Since")
+    if value is None:
+        return False
+    try:
+        timestamp = email.utils.parsedate_to_datetime(value)
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=datetime.timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        # HTTP ignores an invalid date; it is not proof of a matching witness.
+        return False
+    return item.modified > timestamp
 
 
 def dataset():
@@ -113,6 +170,7 @@ def dataset():
     put(b"names/raw-\xff.bin", 1)
     put(b"names/latin1-caf\xe9.parquet", 1)
     put(b"names/ctl-\x01.bin", 1)
+    owner[ORACLE_KEY] = parquet_oracle()
     wp3 = {b"slow/late.parquet": Obj(b"slow/late.parquet", 1, BASE_TIME)}
     return {"owner": owner, "wp3": wp3}
 
@@ -324,6 +382,9 @@ class State:
                 raise ValueError(f"unknown bucket {bucket!r}")
             if not key or len(key) > 1024:
                 raise ValueError("key must be 1-1024 bytes")
+            target = request.get("to", "").encode() if op == "rename" else None
+            if bucket == "owner" and (key == ORACLE_KEY or target == ORACLE_KEY):
+                raise ValueError("the built-in Parquet oracle is immutable")
             if op == "put":
                 version = self.versions.get((bucket, key), 0) + 1
                 self.versions[(bucket, key)] = version
@@ -430,6 +491,9 @@ class S3Handler(BaseHTTPRequestHandler):
         segments = [s for s in path.split("/") if s]
         bucket = urllib.parse.unquote(segments[0]) if segments else ""
         object_path = len(segments) > 1
+        # Preserve all key separators and decode percent escapes once. A key
+        # is never a filesystem path, and '+' in the URL path stays literal.
+        object_key = urllib.parse.unquote_to_bytes(path.removeprefix("/").partition("/")[2])
         if head:
             op = "head" if bucket and not object_path else "head-object"
         elif not bucket:
@@ -453,6 +517,9 @@ class S3Handler(BaseHTTPRequestHandler):
             "encodingType": params.get("encoding-type", b"").decode("ascii", "replace") or None,
             "signed": is_signed(self, params),
             "token": any(k.lower() == "x-amz-security-token" for k in self.headers.keys()),
+            **({"objectKey": object_key.decode("utf-8", "backslashreplace"),
+                "range": "Range" in self.headers, "ifMatch": "If-Match" in self.headers,
+                "ifUnmodifiedSince": "If-Unmodified-Since" in self.headers} if object_path else {}),
         })
         self.seq = entry["seq"]
         plan, rules = self.state.plan("list" if op == "list" else "head" if op == "head" else "other", bucket, prefix)
@@ -489,7 +556,7 @@ class S3Handler(BaseHTTPRequestHandler):
                             f'<LocationConstraint xmlns="{NS}"></LocationConstraint>').encode()
                     status, sent = self.send_body(200, body, plan, head)
             elif op in ("get-object", "head-object"):
-                status, sent = self.send_error_xml({"code": 404}, bucket, head)
+                status, sent = self.object_response(bucket, object_key, params, head)
             else:
                 status, sent, outcome = self.list_objects(bucket, params, plan, entry, outcome)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout):
@@ -499,6 +566,46 @@ class S3Handler(BaseHTTPRequestHandler):
         elapsed = int((time.monotonic() - started) * 1000)
         self.state.finish(entry, status=status, bytes=sent, ms=elapsed, outcome=outcome)
         log_line(f"#{entry['seq']} -> {status or '-'} {sent} B {elapsed} ms {outcome}")
+
+    def object_response(self, bucket, key, params, head):
+        with self.state.lock:
+            item = self.state.buckets.get(bucket, {}).get(key)
+        if bucket != "owner" or key != ORACLE_KEY or item is None or item.body is None:
+            return self.send_error_xml({"code": 404}, bucket, head)
+        if "versionId" in params or "partNumber" in params:
+            return self.send_error_xml({"code": 400, "s3code": "InvalidArgument",
+                                       "message": "the oracle is unversioned and not multipart"}, bucket, head)
+        if object_precondition_failed(self.headers, item):
+            return self.send_error_xml({"code": 412}, bucket, head)
+        ranges = self.headers.get_all("Range")
+        start, end = 0, item.size - 1
+        if ranges is not None:
+            try:
+                if len(ranges) != 1:
+                    raise ValueError("multiple range fields")
+                start, end = single_range(ranges[0], item.size)
+            except ValueError:
+                return self.send_error_xml({"code": 416}, bucket, head,
+                                           extra={"Content-Range": f"bytes */{item.size}",
+                                                  "Accept-Ranges": "bytes"})
+        # HeadObject with a satisfiable Range changes Content-Length only.
+        # GetObject returns the selected bytes with 206 and Content-Range.
+        status = 206 if ranges is not None and not head else 200
+        self.send_response(status)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("ETag", '"' + item.etag + '"')
+        self.send_header("Last-Modified", email.utils.format_datetime(item.modified, usegmt=True))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("x-amz-request-id", f"fixture-{self.seq}")
+        self.send_header("Connection", "close")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{item.size}")
+        self.end_headers()
+        if not head:
+            self.wfile.write(memoryview(item.body)[start:end + 1])
+        self.wfile.flush()
+        return status, 0 if head else end - start + 1
 
     def list_buckets(self):
         buckets = "".join(
@@ -675,14 +782,14 @@ class S3Handler(BaseHTTPRequestHandler):
             self.finish_chunked(chunked)
         return status, sent
 
-    def send_error_xml(self, spec, bucket, head):
+    def send_error_xml(self, spec, bucket, head, extra=None):
         code = spec["code"]
         s3code = spec.get("s3code") or ERROR_CODES.get(code, "FixtureError")
         message = spec.get("message", f"fixture rule returned {code}")
         body = (f'<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>{s3code}</Code>'
                 f"<Message>{escape(message)}</Message><Resource>/{escape(bucket)}</Resource>"
                 f"<RequestId>fixture-{self.seq}</RequestId></Error>").encode()
-        extra = {}
+        extra = dict(extra or {})
         retry_after = spec.get("retryAfter")
         if retry_after is not None:
             if retry_after.isdigit():
@@ -968,8 +1075,11 @@ def call(args, method, path, payload=None):
     data = None if payload is None else json.dumps(payload).encode()
     request = urllib.request.Request(f"http://{HOST}:{args.control_port}{path}", data=data, method=method,
                                      headers={"Content-Type": "application/json"})
+    # The control address is fixed loopback; never send it through ambient
+    # environment/system proxies, even when NO_PROXY has not been configured.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with opener.open(request, timeout=30) as response:
             return json.loads(response.read())
     except urllib.error.HTTPError as error:
         raise SystemExit(f"control error {error.code}: {error.read().decode(errors='replace')}")
