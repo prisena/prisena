@@ -328,6 +328,18 @@ impl AdapterSourceAuthority {
         matches!(self.inner.scope, AdapterSourceScope::Reader(_))
     }
 
+    /// Borrow only the original native display provenance. These strings are
+    /// not URLs/paths to open, source grants, credentials or new allocations.
+    pub fn reader_display(&self) -> Result<(&str, &str), AdapterSourceAccessError> {
+        self.authorize_live()?;
+        match &self.inner.scope {
+            AdapterSourceScope::Reader(reader) => {
+                Ok((&reader.info.display_name, &reader.info.display_path))
+            }
+            _ => Err(AdapterSourceAccessError::OutsideScope),
+        }
+    }
+
     /// Borrow the actual complete immutable token-free baseline. No raw owning
     /// buffer, source replacement, credential, endpoint or path opener escapes.
     pub fn reader_content_witness(
