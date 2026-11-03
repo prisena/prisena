@@ -230,15 +230,13 @@ impl FormatPluginRuntime {
     /// Object-store recognition from every admitted plugin whose Open accepts
     /// remote sources: its declared extensions, by format.
     pub(crate) fn remote_recognition(&self) -> RemoteRecognition {
-        RemoteRecognition::new(
-            self.supervisor()
-                .map(|supervisor| {
-                    supervisor
-                        .recognition_catalog()
-                        .extensions_for_source_mode(SourceMode::RemoteProxy)
-                })
-                .unwrap_or_default(),
-        )
+        self.supervisor()
+            .map(|supervisor| {
+                let catalog = supervisor.recognition_catalog();
+                RemoteRecognition::new(catalog.extensions_for_source_mode(SourceMode::RemoteProxy))
+                    .with_directory_layout_rules(&catalog)
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn install_directory_events<R: Runtime>(&self, app: AppHandle<R>) {

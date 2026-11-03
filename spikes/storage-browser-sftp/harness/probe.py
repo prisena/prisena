@@ -7,6 +7,7 @@ process count. `--readdir PATH`: readdir(3)-only entry count (no lstat).
 
 import json
 import os
+import re
 import sys
 
 
@@ -44,7 +45,38 @@ def descriptors(pid):
     return res
 
 
+def layout_counts(lines):
+    # OpenSSH emits both a dispatch and a reply with "request <id>:".
+    # Count request identities within their server process/session, not lines.
+    generations = {}
+    requests = set()
+    opened = closed = 0
+    for line in lines:
+        request = re.search(r"request ([0-9]+):", line)
+        process = re.search(r"sftp-server\[([0-9]+)\]", line)
+        if process is None:
+            if request is not None:
+                raise ValueError("request log has no server identity")
+            continue
+        pid = process.group(1)
+        if "session opened for local user" in line:
+            opened += 1
+            generations[pid] = generations.get(pid, 0) + 1
+        if "session closed for local user" in line:
+            closed += 1
+        if request is not None:
+            requests.add((pid, generations.get(pid, 0), request.group(1)))
+    return {"requests": len(requests), "sessions": opened, "closedSessions": closed}
+
+
 def main(argv):
+    if "--layout-requests" in argv:
+        # DEBUG3 is opt-in for this small cohort. Export counts only, never
+        # raw logs, user names, paths, host keys or authentication material.
+        with open("/var/log/messages", encoding="utf-8", errors="replace") as stream:
+            lines = list(stream)
+        print(json.dumps(layout_counts(lines)))
+        return
     if "--readdir" in argv:
         path = argv[argv.index("--readdir") + 1]
         print(json.dumps({"path": path, "readdirEntries": len(os.listdir(path.encode()))}))
@@ -61,4 +93,5 @@ def main(argv):
     print(json.dumps({"sftpServers": servers, "evilServers": evil, "sshdSessionProcesses": sessions}))
 
 
-main(sys.argv[1:])
+if __name__ == "__main__":
+    main(sys.argv[1:])

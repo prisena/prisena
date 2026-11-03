@@ -194,6 +194,61 @@ async fn fixture() -> Fixture {
     }
 }
 
+#[tokio::test]
+async fn passive_layout_does_not_authorize_sftp_directory_open_or_new_acquisition() {
+    use prisena_format_plugin_contract::{
+        RecognitionMarkerKindV1, RecognitionMarkerV1, SourceMode,
+    };
+    use prisena_format_plugin_host::DirectoryLayoutRule;
+    let f = fixture().await;
+    let (_, events) = f.gesture().await;
+    f.pump_until(&events, paused_with(BrowserErrorCode::TrustChanged))
+        .await;
+    f.confirm();
+    f.registry_changed().await;
+    let (view, events) = f.gesture().await;
+    f.pump_until(&events, listed).await;
+    f.settle().await;
+    let document = f.browser.document();
+    let markers = [RecognitionMarkerV1 {
+        path: "sub".into(),
+        kind: RecognitionMarkerKindV1::Directory,
+    }];
+    let display_id = {
+        let mut state = f.browser.state.lock().unwrap();
+        with_engine!(state.engine.as_mut().unwrap(), core, {
+            core.test_set_layout_rules(
+                [9; 32],
+                &[DirectoryLayoutRule {
+                    format_id: "delta",
+                    source_modes: &[SourceMode::LocalFd],
+                    markers: &markers,
+                }],
+            );
+            let projection = core.view(&document.0, &view).unwrap().0;
+            assert!(projection.layout.hint().is_some());
+            projection
+                .rows
+                .iter()
+                .find(|row| row.native.kind == BrowserEntryKind::Directory)
+                .unwrap()
+                .wire
+                .display_id
+                .clone()
+        })
+    };
+    let connects = f.server.connects.load(Ordering::SeqCst);
+    let result = f.browser.prepare_open(
+        &document,
+        &BrowserOpenSelection::CurrentNameBinding { view, display_id },
+    );
+    assert!(
+        matches!(result, Err(BrowserCommandRefusal::Unavailable { issue }) if issue.code == BrowserErrorCode::UnsupportedPath)
+    );
+    assert_eq!(f.server.connects.load(Ordering::SeqCst), connects);
+    f.browser.close();
+}
+
 fn paused(event: &BrowserEvent) -> Option<BrowserErrorCode> {
     let status = match &event.body {
         BrowserEventBody::Status { status } => &status.state,

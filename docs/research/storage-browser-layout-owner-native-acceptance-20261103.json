@@ -1,0 +1,346 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-11-03",
+  "evidenceClass": "finite native functional observations and prior native UI-module observations",
+  "scope": "WP14-4 original owner checklist, with explicit source cohorts; no table Open/Catalog or other workstream promotion",
+  "cohorts": {
+    "cleanFunctional": {
+      "source": "de9e3fb4a165028139a6b91e82c443b461a68722",
+      "hostSha256": "101cf90a43f45800e15449597e3ccdcfcb2c98cca857782b83e657a3aadd0a4e",
+      "workerSha256": "25d313f323d1319afb70dca903eabd7f591ebb3768390f684c4758018ec7017a",
+      "originalManifest": "artifacts-combined-clean-purpose.json",
+      "sourceClean": true,
+      "temporaryDiagnosticStringsAbsent": true,
+      "buildLogSha256": "eeaa35ccef044470b667772a74e66f196de82d6ffc4d8947cca2058157db375e",
+      "nativePurposeCopySha256": "e552a35a70e1580f08737a6915cbc4d0df3fff7b6f165141f9a9c9b77170f11a",
+      "scope": "new functional native observations; no release-profile or performance qualification",
+      "buildSelection": "build-configs/all-formats-development.json",
+      "selectionEvidence": "original combined selection and clean-only-native-copy rebuild; four admitted table declarations observed natively"
+    },
+    "priorPresentation": {
+      "source": "d78db649fb2fb37cbf5b07b18e07cca35c9868b0",
+      "hostSha256": "b1f73d014d600e682be2cac5bf03d079a428a66309882f4bbbbc39f74f4adeb4",
+      "workerSha256": "7cff5ccd461668108aabf07cafd2aeb6a4b13530b9d19656f0451bf3d8a12c9e",
+      "originalManifest": "artifacts-combined.json",
+      "observedModes": [
+        "System",
+        "Light",
+        "Dark"
+      ],
+      "minimumWindowPoints": [
+        400,
+        270
+      ],
+      "observedScreenshotPixels": [
+        800,
+        540
+      ],
+      "scope": "actual d78 native UI-module observations; not a new de9 appearance run",
+      "buildSelection": "build-configs/all-formats-development.json"
+    }
+  },
+  "uiModuleEquivalence": {
+    "fromSource": "d78db649fb2fb37cbf5b07b18e07cca35c9868b0",
+    "toSource": "de9e3fb4a165028139a6b91e82c443b461a68722",
+    "onlyChangedPath": "src-tauri/src/macos_ftps_credential_sheet.rs",
+    "identicalGitTreeObjects": {
+      "src": "ab190b0ec4822d07d0fd972aed44cfe04679c9b5",
+      "tests": "bea48d9eb7e45bc795f61eb5316550ca423ba1b2",
+      "design": "94827190e4b32b0237100e7783d8faa42f066131"
+    },
+    "interpretation": "retains original d78 UI evidence on unchanged UI source; does not relabel it as a new de9 whole-app appearance run"
+  },
+  "observations": {
+    "utc": "2026-11-03T11:45:25.112970+00:00",
+    "source": "de9e3fb4a165028139a6b91e82c443b461a68722",
+    "artifactManifest": "artifacts-combined-clean-purpose.json",
+    "onlyChangeFromOriginalD78Native": [
+      "src-tauri/src/macos_ftps_credential_sheet.rs"
+    ],
+    "nativeUiCodeAndDataContractsUnchangedFromD78": true,
+    "originalD78AppearanceEvidence": "actual400x270/system/light/dark; retained at original source/artifact, not relabeled as a new de9 appearance run",
+    "S3": {
+      "ownRoot": "owner/t with four unavailable table hints and unknown consistency notice",
+      "markerWithdrawalRestore": "only Iceberg removed after metadata prefix marker move; original key restored; four hints returned",
+      "rebind": "t->long saving immediately cleared old hints; visible old rows stale and explicit Reconnect required",
+      "longReconnected": "owner/long;50shown;Delta only;More+Home exposes Earlier and entry00049+, Delta hint retained with first prefix marker outside displayed50",
+      "restored": "t; all hints cleared at config fence then explicitReconnect rebuilt four",
+      "closed": true,
+      "contentRequestsDuringWindow": "32LIST/200, no HEAD/contentGET; signature presence not acquisition count"
+    },
+    "SFTP": {
+      "ownRoot": "/data/owner-layout/t four unavailable hints",
+      "markerWithdrawalRestore": "Docker marker dir rename withdrew onlyIceberg; restoredDir/fourHints",
+      "rebind": "t->long clears hints/stale rows/explicitReconnect;Delta only",
+      "long": "More50 thenHome showsEarlier;Delta retained; actual unordered marker index not asserted",
+      "restored": "/data/owner-layout/t;old long hint cleared at config fence then four rebuilt",
+      "RootClosed": true,
+      "priorRealCopySQL": "346300B/sha78c201.../6000rows12RG/Preview0–49/SQLCOUNT6000; File+Run retained",
+      "childCollapseAndNoOpen": {
+        "source": "de9e3fb4a165028139a6b91e82c443b461a68722",
+        "window": "newW4 ordinary /data/owner-layout Root",
+        "expandedT": "four unavailable table hints",
+        "ShiftF10Menu": [
+          "Open Folder",
+          "Open from Connection",
+          "Refresh",
+          "Collapse All",
+          "Copy Path",
+          "Copy Name",
+          "Close Folder"
+        ],
+        "tableFormatOpenInMenu": false,
+        "Enter": "collapses t and removes hints; secondEnter expands and restores four",
+        "NoNewSession": "No active tab before and after menu/gesture; no File/Run created"
+      }
+    },
+    "FTPS": {
+      "ownRoot": "/t four unavailable hints",
+      "markerWithdrawalRestore": "host fixture marker dir restored;onlyIceberg withdrawn then restored",
+      "negatives": "uppercase dir,symlink,ordinaryfile nohint",
+      "long": "childlong More50/HomeEarlier,Delta retained;collapse removeshint;notnative resident-cap eviction",
+      "RootClosed": true,
+      "priorRealCopySQL": "346300B/sha78c201.../6000rows12RG/Preview0–49/SQLCOUNT6000;File+Run retained"
+    },
+    "Local": {
+      "root": "/private/tmp/prisena-storage-completion/local-fixture",
+      "rowOpen": "double click prisena-demo.parquet through actualLocalRoot row",
+      "path": "/private/tmp/prisena-storage-completion/local-fixture/prisena-demo.parquet",
+      "rows": 6000,
+      "rowGroups": 12,
+      "Preview": "0–49of6000",
+      "claim": "ordinary local row-level recognition/Open preserved; no passive remote hint promotion"
+    },
+    "allFixtureMarkersRestored": true,
+    "currentWindows": {
+      "W1": "FTPS capturedFile+CompletedCOUNT6000Run/noRoot",
+      "W2": "SFTP capturedFile+CompletedCOUNT6000Run/noRoot",
+      "W3": "LocalRoot+localParquetFile/Preview, no remote Root",
+      "W4": "SFTP /data/owner-layout Root,t expanded,four hints,No active tab"
+    },
+    "scope": "functional native observations; no native throughput, resource account-zero, hard memory or broader source qualification claim"
+  },
+  "supportingCleanFileFlows": {
+    "ftps": {
+      "uri": "ftps://127.0.0.1:2129/t/prisena-demo.parquet",
+      "bytes": 346300,
+      "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+      "rows": 6000,
+      "rowGroups": 12,
+      "provenance": "captured copy (observational), local descriptor witness; server continuity not proved",
+      "preview": "0–49 of6,000",
+      "SQL": "SELECT COUNT(*) AS n FROM data",
+      "SQLStatus": "Succeeded",
+      "SQLResult": 6000,
+      "displayedQueryMs": 218,
+      "notLatencyQualification": true
+    },
+    "sftp": {
+      "bytes": 346300,
+      "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+      "rows": 6000,
+      "rowGroups": 12,
+      "Preview": "0–49of6000",
+      "SQL": "COUNT(*)6000",
+      "Run": "Succeeded29ms displayed only; not performance",
+      "planSource": "prisena-captured-copy-sftp.parquet"
+    },
+    "local": {
+      "root": "/private/tmp/prisena-storage-completion/local-fixture",
+      "rowOpen": "double click prisena-demo.parquet through actualLocalRoot row",
+      "path": "/private/tmp/prisena-storage-completion/local-fixture/prisena-demo.parquet",
+      "rows": 6000,
+      "rowGroups": 12,
+      "Preview": "0–49of6000",
+      "claim": "ordinary local row-level recognition/Open preserved; no passive remote hint promotion"
+    },
+    "rootClose": "FTPS/SFTP File and completed COUNT Run retained after Root close; Local and SFTP observations used separate Windows"
+  },
+  "numericEvidence": {
+    "wp14-ftps-clean-mark.json": {
+      "utc": "2026-11-03T09:47:25.591862+00:00",
+      "source": "de9e3fb4a165028139a6b91e82c443b461a68722",
+      "scope": "before first clean App FTPS remote CheckPath; purpose sheet canceled without mutation",
+      "container": "prisena-ftps-owner",
+      "counts": {
+        "requests": 170,
+        "user": 21,
+        "pass": 21,
+        "mlst": 12,
+        "mlsd": 10,
+        "quit": 14
+      },
+      "rawLogStored": false
+    },
+    "wp14-ftps-clean-before-file.json": {
+      "utc": "2026-11-03T09:53:39.848017+00:00",
+      "source": "de9e3fb4a165028139a6b91e82c443b461a68722",
+      "scope": "clean CheckPath directory6 + Root listing6 + t expansion/four passive hints, before file OpenCopy",
+      "counts": {
+        "requests": 252,
+        "auth": 39,
+        "pbsz": 30,
+        "prot": 30,
+        "user": 30,
+        "pass": 30,
+        "mlst": 13,
+        "mlsd": 19,
+        "retr": 0,
+        "size": 0,
+        "type": 0,
+        "epsv": 19,
+        "quit": 23
+      },
+      "deltaFromCleanMark": {
+        "requests": 82,
+        "user": 9,
+        "pass": 9,
+        "mlst": 1,
+        "mlsd": 9,
+        "quit": 9
+      },
+      "rawLogStored": false,
+      "fileContentEvidence": "total RETR count before first clean file open, not inferred from MLSD count"
+    },
+    "wp14-ftps-clean-after-file-close.json": {
+      "utc": "2026-11-03T10:04:51.168278+00:00",
+      "source": "de9e3fb4a165028139a6b91e82c443b461a68722",
+      "scope": "after one clean FTPS OpenCopy, Preview0-49 and SQL COUNT6000; Root closed with File/Run retained",
+      "counts": {
+        "requests": 338,
+        "user": 39,
+        "pass": 39,
+        "mlst": 15,
+        "mlsd": 27,
+        "retr": 1,
+        "size": 2,
+        "type": 1,
+        "quit": 32
+      },
+      "rawLogStored": false,
+      "functionalNotLatencyQualification": true
+    },
+    "wp14-s3-clean-root-mark.json": {
+      "seq": 276
+    },
+    "wp14-s3-clean-root-stats.json": {
+      "since": 276,
+      "requests": 32,
+      "lists": 32,
+      "signed": 32,
+      "stallConnections": 0,
+      "byStatus": {
+        "200": 32
+      },
+      "listsByPrefix": {
+        "owner/t/": 23,
+        "owner/t/metadata/": 1,
+        "owner/long/": 8
+      },
+      "rules": {}
+    }
+  },
+  "fixtureMutationRestoration": {
+    "ftps": {
+      "record": "ftps-marker-mutation.json",
+      "restoreRequired": false,
+      "restoredUtc": "2026-11-03T10:33:44.198440+00:00",
+      "nativeWithdrawal": "explicit Root Refresh removed only Iceberg hint; Delta/Hudi/Paimon retained"
+    },
+    "sftp": {
+      "record": "sftp-marker-mutation.json",
+      "restoreRequired": false,
+      "restoredUtc": "2026-11-03T11:14:20.799851+00:00",
+      "nativeWithdrawal": "Root Refresh withdrew only Iceberg; Delta/Hudi/Paimon remained"
+    },
+    "s3": {
+      "record": "s3-marker-mutation.json",
+      "restoreRequired": false,
+      "restoredUtc": "2026-11-03T11:00:59.014179+00:00",
+      "nativeWithdrawal": "Root Refresh removed only Iceberg; retained Delta/Hudi/Paimon under reported-view membership"
+    }
+  },
+  "priorS3DirectoryInteraction": {
+    "source": "d78db649fb2fb37cbf5b07b18e07cca35c9868b0",
+    "observed": [
+      "parent no inherited hint",
+      "t four matching unavailable Delta/Hudi/Iceberg/Paimon layouts",
+      "collapse removes hint and keyboard Enter expansion restores",
+      "f/s ordinary marker files and u uppercase marker do not hint",
+      "hint directory context has only generic Explorer actions, no table Open"
+    ]
+  },
+  "rawEvidenceInventory": [
+    {
+      "filename": "artifacts-combined-clean-purpose.json",
+      "sha256": "cae2425a88bb95e9f1eabddb1369a78f14e1cdd682b6741a49c7ac9510ba6b67"
+    },
+    {
+      "filename": "artifacts-combined.json",
+      "sha256": "3172278a9ae16c2583c14cc3d88e9fa398c2665afa4ae5fa41306d06643da41c"
+    },
+    {
+      "filename": "combined-clean-layout-owner-observations.json",
+      "sha256": "88af24076b577f8f7a4f2edffff6e2739fbc1b6990cae12fd64b6961099fe34b"
+    },
+    {
+      "filename": "combined-clean-purpose-observations.json",
+      "sha256": "6bd21ea585ae95a333a3bf2bfeece318e220f560c1253fad3162c66ee91d96b3"
+    },
+    {
+      "filename": "combined-clean-lifecycle-observations.json",
+      "sha256": "a6c4124a4670614c43c5ada46a6a38e0ef0b247d1f24088746ffab1a19193462"
+    },
+    {
+      "filename": "combined-native-observations.json",
+      "sha256": "fddbf0bfbb82680efbfa8388103b4a03e196c4700f273d412f6a3d89c7eabd0a"
+    },
+    {
+      "filename": "ftps-purpose-copy-verification.json",
+      "sha256": "5cc6a2943e474cd6fa67d769fe465f04530cf1edb689605e125cbedbe58a017a"
+    },
+    {
+      "filename": "wp14-ftps-clean-mark.json",
+      "sha256": "35add448e21ecf5f0af3e1600442fe1553309a272628022054798f171395d665"
+    },
+    {
+      "filename": "wp14-ftps-clean-before-file.json",
+      "sha256": "88a2e7ff15e6a782b7e6c4181d342dfd3c5f148b7f0b29805863d4ab2c2820f4"
+    },
+    {
+      "filename": "wp14-ftps-clean-after-file-close.json",
+      "sha256": "f874da1ae728249b3f278ca0869098c44bb571910fcd348e8b2f327ea3a4bd9b"
+    },
+    {
+      "filename": "wp14-s3-clean-root-mark.json",
+      "sha256": "b1d9f847150605a34e37bac539bda735f02edaf9f604849a1eb1dd2993804ab6"
+    },
+    {
+      "filename": "wp14-s3-clean-root-stats.json",
+      "sha256": "e295930eb5e4667b34e0affc30b14771f6a5fdb13ca1d632fd4c5718d207dcd3"
+    },
+    {
+      "filename": "ftps-marker-mutation.json",
+      "sha256": "fbf234c2a592f908942de07fa0c037718045df328f7afd243b75182856e46f8c"
+    },
+    {
+      "filename": "sftp-marker-mutation.json",
+      "sha256": "453764c753a8504006bd1d98822b13b21d3e63cd864934846ef363f01562ada6"
+    },
+    {
+      "filename": "s3-marker-mutation.json",
+      "sha256": "ed0901acdb874729c05e928cd90b43c0ce76c3bc724e0401fab7ec90d220888a"
+    }
+  ],
+  "rawEvidenceLocation": "original verification host: /private/tmp/prisena-storage-completion/native; numeric contents and scoped observations are retained above; no credential values or raw auth logs",
+  "limits": [
+    "source clean / temporary diagnostic strings absent does not mean release profile",
+    "native displayed Query times and UI automation roundtrips are not performance measurements",
+    "signed S3 requests do not establish credential acquisition counts; no native acquisition count is inferred",
+    "32 S3 requests in the recorded window were LIST only; this is not a paired zero-additional-request experiment",
+    "FTPS RETR0 before file Open and RETR1 afterward bound content activity only, not zero additional metadata requests",
+    "long cases exercise displayed 50-row windows; no native resident-cap eviction is claimed; SFTP unordered marker index was not asserted",
+    "capture copies retain observational provenance and local descriptor witness, not server continuity or remote table authority",
+    "trust-transition, full Reader, budget/account-zero, 100k/default-switch and broader source qualification remain in their own workstreams, outside this original WP14-4 owner closure"
+  ]
+}

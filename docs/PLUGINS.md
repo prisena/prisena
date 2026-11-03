@@ -3739,6 +3739,22 @@ Root/watch/recognition/Open/Pass fit 1 + 8 + 7 + 8 + 8 = 32 without raising a ca
 This is a resource quote, not source or row authority; rule changes alter the
 quote and still undergo normal admission and witness fences.
 
+For Storage Browser S3 (general/compatible), SFTP and FTPS observations,
+`RecognitionCatalog::directory_layout_rules()` exposes borrowed directory
+declarations under the same admitted catalog version. WP14-2 evaluates only
+single-component marker rules from rows the directory's own lease already
+observed. A format eligible for directory recognition on that source is excluded
+from hints; multiple matching hint-only formats remain explicit. Prefix matching
+accounts for the S3 Driver's retained terminal `/` without changing its raw key,
+case or Unicode spelling. Hints issue no probe/read/acquisition and do not enter
+`next_recognition`, candidate selection, Open or a Session. Current directory
+formats are `Unsupported` on those remote sources; a captured copy grants only
+a file source and does not change that fact. The bounded evidence, withdrawal
+and original-reservation payment are described in
+[Storage Browser architecture](ARCHITECTURE.md#remote-layout-hints-wp14-adr-0244).
+Local and HDFS scope, table-provider source policies and legacy behavior remain
+unchanged; presentation and source-bound native acceptance are separate.
+
 `tableWithMetadata` opens one qualified directory-format implementation. Native
 code chooses a root and then a contained regular metadata file, revalidating
 the held root identity; it performs no latest-file search. An Explorer directory

@@ -41,6 +41,14 @@ pub(super) enum Recognizer {
     Ftps(RemoteRecognition),
 }
 impl Recognizer {
+    fn layout_catalog(&self) -> Option<&prisena_format_plugin_host::RecognitionCatalog> {
+        match self {
+            Self::Local(_) => None,
+            Self::S3(recognizer) | Self::Sftp(recognizer) | Self::Ftps(recognizer) => {
+                recognizer.directory_layout_catalog()
+            }
+        }
+    }
     fn marker_fds(&self) -> u32 {
         match self {
             Self::Local(recognizer) => recognizer.max_marker_fds(),
@@ -180,6 +188,11 @@ impl ApplicationBrowser {
             let Some(engine) = &mut state.engine else {
                 return false;
             };
+            let layout_progressed = with_engine!(
+                engine,
+                browser,
+                browser.set_layout_catalog(recognizer.layout_catalog())
+            );
             if with_engine!(
                 engine,
                 browser,
@@ -194,7 +207,7 @@ impl ApplicationBrowser {
                 browser,
                 browser.set_recognition_rules(recognizer.version())
             );
-            let mut progressed = false;
+            let mut progressed = layout_progressed;
             let next = views.into_iter().find_map(|view| {
                 let step =
                     with_engine!(engine, browser, browser.recognition_step(&owner, &view)).ok()?;
