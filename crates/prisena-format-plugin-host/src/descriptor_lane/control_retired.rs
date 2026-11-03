@@ -1,0 +1,139 @@
+//! Proposed reverse use of the same connected descriptor socket. Syntax and
+//! physical right rejection only: no message here becomes a retirement proof.
+//! Native subscription/census and the reverse-lane CR remain separate gates.
+use prisena_format_plugin_contract::reader_control_retired::{
+    CONTROL_RETIRED_BYTES, ControlRetired,
+};
+use rustix::io::Errno;
+use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, recvmsg};
+use std::io::{self, IoSliceMut};
+use std::mem::MaybeUninit;
+use std::os::unix::net::UnixDatagram;
+
+/// No duplicate descriptor, registration, heap, timer, thread or blocking read.
+/// Caller must separately bind the actual channel/native original subscription.
+#[allow(
+    dead_code,
+    reason = "reverse native lane remains a closed proposal until original subscription and native CR are complete"
+)]
+pub(crate) fn receive(lane: &UnixDatagram) -> io::Result<Option<[u8; CONTROL_RETIRED_BYTES]>> {
+    let mut payload = [0; CONTROL_RETIRED_BYTES + 1];
+    let mut ancillary = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(4))];
+    let mut control = RecvAncillaryBuffer::new(&mut ancillary);
+    let received = match recvmsg(
+        lane,
+        &mut [IoSliceMut::new(&mut payload)],
+        &mut control,
+        RecvFlags::DONTWAIT,
+    ) {
+        Ok(received) => received,
+        Err(Errno::AGAIN) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut unexpected = false;
+    // A retirement notice has no rights. Drain and physically close ALL
+    // delivered rights before any rejection, without growing a Vec for them.
+    for message in control.drain() {
+        unexpected = true;
+        if let RecvAncillaryMessage::ScmRights(rights) = message {
+            for right in rights {
+                drop(right);
+            }
+        }
+    }
+    if unexpected
+        || received.bytes != CONTROL_RETIRED_BYTES
+        || received
+            .flags
+            .intersects(ReturnFlags::TRUNC | ReturnFlags::CTRUNC)
+        || ControlRetired::decode(&payload[..CONTROL_RETIRED_BYTES]).is_err()
+    {
+        // ErrorKind's simple representation avoids allocating an owned error
+        // while rejecting an untrusted packet under the original control quote.
+        return Err(io::Error::from(io::ErrorKind::InvalidData));
+    }
+    let mut frame = [0; CONTROL_RETIRED_BYTES];
+    frame.copy_from_slice(&payload[..CONTROL_RETIRED_BYTES]);
+    Ok(Some(frame))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+    use std::io::{IoSlice, Read};
+    use std::os::fd::AsFd;
+    use std::os::unix::net::UnixStream;
+
+    fn frame() -> [u8; CONTROL_RETIRED_BYTES] {
+        let mut bytes = [0; CONTROL_RETIRED_BYTES];
+        ControlRetired {
+            job: "job-test",
+            worker_epoch: "worker-test",
+            source_reference: "source-test",
+            pregrant_nonce: [1; 32],
+            source_readiness: [2; 32],
+            release_nonce: [3; 32],
+        }
+        .encode(&mut bytes)
+        .unwrap();
+        bytes
+    }
+    #[test]
+    fn exact_reverse_frame_is_borrowed_from_the_original_socket_without_a_right() {
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        assert!(receive(&host).unwrap().is_none());
+        let expected = frame();
+        worker.send(&expected).unwrap();
+        assert_eq!(receive(&host).unwrap(), Some(expected));
+        assert!(receive(&host).unwrap().is_none());
+    }
+    #[test]
+    fn reverse_receiver_rejects_short_long_and_malformed_frames() {
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        for length in [
+            0,
+            CONTROL_RETIRED_BYTES - 1,
+            CONTROL_RETIRED_BYTES + 1,
+            CONTROL_RETIRED_BYTES + 128,
+        ] {
+            worker.send(&vec![0; length]).unwrap();
+            assert_eq!(
+                receive(&host).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        let mut invalid = frame();
+        invalid[4] ^= 1;
+        worker.send(&invalid).unwrap();
+        assert_eq!(
+            receive(&host).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+    #[test]
+    fn unexpected_rights_are_physically_closed_before_refusal() {
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        let (mut observer, delivered) = UnixStream::pair().unwrap();
+        observer.set_nonblocking(true).unwrap();
+        let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
+        {
+            let mut control = SendAncillaryBuffer::new(&mut space);
+            let rights = [delivered.as_fd()];
+            assert!(control.push(SendAncillaryMessage::ScmRights(&rights)));
+            sendmsg(
+                &worker,
+                &[IoSlice::new(&frame())],
+                &mut control,
+                SendFlags::empty(),
+            )
+            .unwrap();
+        }
+        drop(delivered);
+        assert_eq!(
+            receive(&host).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(observer.read(&mut [0]).unwrap(), 0);
+    }
+}

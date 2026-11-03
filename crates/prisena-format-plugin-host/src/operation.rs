@@ -67,9 +67,11 @@ use tonic::{
 use tower::service_fn;
 
 mod job_channel;
+mod reader_description;
 
 pub use job_channel::HostChannelJob;
 use job_channel::JobChannel;
+pub use reader_description::HdfsOpenDescription;
 
 const NONCE_BYTES: usize = 32;
 const STAGED_INPUT_TTL: Duration = Duration::from_secs(30);
@@ -446,6 +448,9 @@ struct ConnectionInner {
     control_connector: Arc<ConnectorCounts>,
     bulk_connector: Arc<ConnectorCounts>,
     call_context: CallContext,
+    // Moved from the reply only after matching the original local lane binding.
+    description_contract: ContractIdentity,
+    description_catalog_sha256: String,
     control_abort: Mutex<Option<StdUnixStream>>,
     bulk_abort: Mutex<Option<StdUnixStream>>,
     monitor_stop: CancellationToken,
@@ -785,7 +790,7 @@ impl WorkerConnection {
             })
             .map_err(|_| WorkerConnectionError::HandshakeTimeout)?
             .map_err(map_handshake_status)?;
-        let control_reply = control_reply.into_inner();
+        let mut control_reply = control_reply.into_inner();
         let bulk_reply = bulk_reply.into_inner();
         if control_reply.binding != Some(control_binding)
             || bulk_reply.binding != Some(bulk_binding)
@@ -796,6 +801,18 @@ impl WorkerConnection {
         {
             return Err(WorkerConnectionError::HandshakeMismatch);
         }
+        let mut described_binding = control_reply
+            .binding
+            .take()
+            .ok_or(WorkerConnectionError::HandshakeMismatch)?;
+        let description_contract = described_binding
+            .contract
+            .take()
+            .ok_or(WorkerConnectionError::HandshakeMismatch)?;
+        let description_catalog_sha256 = described_binding
+            .catalog_sha256
+            .take()
+            .ok_or(WorkerConnectionError::HandshakeMismatch)?;
         let watch_budget = remaining(deadline)?;
         let (mut control_watch, mut bulk_watch) = runtime
             .block_on(async {
@@ -851,6 +868,8 @@ impl WorkerConnection {
             control_connector,
             bulk_connector,
             call_context,
+            description_contract,
+            description_catalog_sha256,
             control_abort: Mutex::new(Some(control_abort)),
             bulk_abort: Mutex::new(Some(bulk_abort)),
             monitor_stop: monitor_stop.clone(),
@@ -973,6 +992,20 @@ impl WorkerConnection {
             .ok_or(WorkerConnectionError::InvalidRequest)?;
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);
+        }
+        if matches!(
+            request
+                .source_authority
+                .as_ref()
+                .and_then(|source| source.scope.as_ref()),
+            Some(
+                prisena_format_plugin_contract::grpc_wire::source_authority::Scope::ReaderRange(_)
+            )
+        ) {
+            // The ordinary descriptor path cannot turn a wire predebit into a
+            // native Source. The concrete original HDFS source/metadata and
+            // independently paid retirement importer is a separate entrance.
+            return Err(WorkerConnectionError::FailedPrecondition);
         }
         // Ticket size is included in every preflight bound, but minting one
         // creates no Worker right. Raw pre-delivered tickets are not accepted.
@@ -2360,6 +2393,9 @@ fn valid_job_snapshot(snapshot: &JobSnapshot, context: &CallContext) -> bool {
     };
     if state.is_none_or(|state| state == JobState::Unspecified)
         || disposition.is_none()
+        // Ordinary preparation still refuses Reader sources. A readiness
+        // cannot create the missing native source/payment subscription.
+        || snapshot.reader_readiness.is_some()
         || GenerationOutputDisposition::try_from(snapshot.generation_output_disposition).is_err()
         || snapshot
             .result
@@ -2534,7 +2570,7 @@ fn source_descriptor_ticket(source: &SourceAuthority) -> Option<&str> {
     match source.scope.as_ref()? {
         Scope::Local(local) => local.descriptor_ticket.as_deref(),
         Scope::CapturedCopy(copy) => copy.descriptor_ticket.as_deref(),
-        Scope::Remote(_) => None,
+        Scope::Remote(_) | Scope::ReaderRange(_) => None,
     }
 }
 
@@ -2544,7 +2580,7 @@ fn source_descriptor_ticket_mut(source: &mut SourceAuthority) -> Option<&mut Opt
     match source.scope.as_mut()? {
         Scope::Local(local) => Some(&mut local.descriptor_ticket),
         Scope::CapturedCopy(copy) => Some(&mut copy.descriptor_ticket),
-        Scope::Remote(_) => None,
+        Scope::Remote(_) | Scope::ReaderRange(_) => None,
     }
 }
 
@@ -2831,6 +2867,7 @@ mod tests {
     }
 
     fake_control_lane! {
+        describe_hdfs_open(prisena_format_plugin_contract::grpc_wire::DescribeHdfsOpenRequest) -> prisena_format_plugin_contract::grpc_wire::DescribeHdfsOpenReply,
         hello(LaneHelloRequest) -> LaneHelloReply,
         release_session(ReleaseSessionRequest) -> ControlAck,
         release_owner(ReleaseOwnerRequest) -> ControlAck,
@@ -2940,6 +2977,8 @@ mod tests {
                 control_connector: counts,
                 bulk_connector: Arc::new(ConnectorCounts::default()),
                 call_context: CallContext::default(),
+                description_contract: ContractIdentity::default(),
+                description_catalog_sha256: String::new(),
                 control_abort: Mutex::new(Some(host_abort)),
                 bulk_abort: Mutex::new(None),
                 monitor_stop: CancellationToken::new(),

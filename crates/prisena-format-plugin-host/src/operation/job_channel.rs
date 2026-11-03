@@ -300,6 +300,13 @@ impl JobChannel {
                 }
                 Ok(true)
             }
+            // No ordinary Job entry/ACK owns an HDFS original retirement
+            // subscription. Until that actual native registry is installed,
+            // unsolicited new facts are protocol failures, never refunds.
+            job_event::Event::SourceReleased(_)
+            | job_event::Event::ReaderAliasesReleased(_)
+            | job_event::Event::ReaderWorkRetired(_)
+            | job_event::Event::OpenImportWorkRetired(_) => Err(failure),
         }
     }
 

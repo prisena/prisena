@@ -42,6 +42,23 @@ use sha2::{Digest, Sha256};
 const WAIT: Duration = Duration::from_secs(10);
 
 #[test]
+fn unavailable_hdfs_description_does_not_create_a_job_or_fence_ordinary_connection() {
+    let hosted = Hosted::start("description-native-epoch");
+    assert!(hosted.adapter.returned.lock().unwrap().is_none());
+    assert_eq!(
+        hosted.connection.describe_hdfs_open("lifecycle.open").err(),
+        Some(WorkerConnectionError::FailedPrecondition)
+    );
+    assert_eq!(
+        hosted.connection.describe_hdfs_open("unknown.open").err(),
+        Some(WorkerConnectionError::InvalidRequest)
+    );
+    assert!(hosted.connection.is_live());
+    assert!(hosted.adapter.returned.lock().unwrap().is_none());
+    assert_eq!(hosted.adapter.canceled.load(Ordering::Acquire), 0);
+}
+
+#[test]
 fn native_job_identity_binds_the_actual_connection_and_preparation() {
     // General channel identity only. These ordinary lifecycle Open fixtures
     // are not an HDFS source, payer or readiness witness.

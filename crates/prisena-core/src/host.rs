@@ -6144,6 +6144,7 @@ fn generation_worker_loss_snapshot(
             failure: None,
             result: None,
             credential_request: None,
+            reader_readiness: None,
             job_policy_revision: None,
             admission_policy_revision: None,
             generation_output_disposition: WireGenerationOutputDisposition::Unknown as i32,
@@ -6155,6 +6156,7 @@ fn generation_worker_loss_snapshot(
     snapshot.result_disposition = ResultDisposition::Unspecified as i32;
     snapshot.result = None;
     snapshot.credential_request = None;
+    snapshot.reader_readiness = None;
     if prior_terminal.is_none() {
         snapshot.state = JobState::Failed as i32;
         snapshot.failure = Some(JobFailure {
@@ -6849,6 +6851,7 @@ pub(crate) mod tests {
             failure: None,
             result: None,
             credential_request: None,
+            reader_readiness: None,
             job_policy_revision: Some("policy-1".into()),
             admission_policy_revision: Some("admission-1".into()),
             generation_output_disposition: GenerationOutputDisposition::NotPublished as i32,

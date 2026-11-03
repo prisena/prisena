@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 
+pub(crate) mod control_retired;
+
 /// How long a send waits for the Worker to drain a full lane.
 const SEND_DEADLINE: Duration = Duration::from_secs(2);
 
