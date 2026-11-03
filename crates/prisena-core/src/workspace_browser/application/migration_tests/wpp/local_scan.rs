@@ -209,11 +209,11 @@ pub(super) async fn child() -> Value {
         "progress": reconcile.coverage.progress, "resident_rows": rows, "resident_accounted_bytes": bytes,
         "peak_resident_rows": max_rows, "peak_resident_accounted_bytes": max_accounted,
         "accounted_bytes_per_resident_row": bytes as f64 / rows.max(1) as f64,
-        "core_peak_reserved_bytes": scheduler.peak_reserved_bytes(),
         "driver_peak_paid_bytes": budget.snapshot().1.bytes,
     });
     #[cfg(feature = "storage-browser-measurements")]
     {
+        record["core_peak_reserved_bytes"] = json!(scheduler.peak_reserved_bytes());
         let io = prisena_format_plugin_host::storage_browser_measurements::finish();
         record["local_io"] = json!({ "directory_opens": io.directory_opens, "read_calls": io.read_calls,
             "entries": io.entries, "stat_calls": io.stat_calls, "volume_queries": io.volume_queries,
