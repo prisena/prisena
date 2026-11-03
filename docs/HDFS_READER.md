@@ -1,5 +1,16 @@
 # HDFS Reader role and private handoff
 
+[ADR-0254](decisions/0254-bind-reader-correlation-epochs-to-original-hdfs-sources.md)
+defines the existing private `Correlation.connection_revision` integer as the
+original retained HDFS Source's process-local correlation epoch. It is bound
+before Submit to the full actual Connection ID, opaque Connection Revision,
+credential Binding ID and Source reference. The Worker retains that independent
+input; received partition fields cannot define their own expected identity.
+The original opaque revision continues to govern current/revoke/ABA checks.
+Zero/exhaustion refuses, and a new Source receives a new checked monotonic epoch;
+the same Source's later Jobs do not mint a replacement identity or account.
+This accepted rule does not enable the still-pending production Source import.
+
 NN application responses use [ADR-0250](decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB receive profile, advertised before use and prepaid from the original account. DN and handshake/send bounds and all total budgets remain unchanged; the [NN source record](research/hdfs-nn-application-receive-profile-20261102.md) separates component evidence from paired native qualification.
 
 The Parquet leaf now preserves its reader-owned Bytes for one complete range of

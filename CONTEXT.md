@@ -614,6 +614,10 @@ _Avoid_: immutable file, content digest, HDFS writer lease
 The retained content-relevant identity from an HDFS File Observation against which later source observations are compared. Replica locations and bearer tokens are separate access material; a match is not proof that every intermediate change was detected.
 _Avoid_: Object Revision, ETag, cryptographic content version, immutable bytes
 
+**HDFS Source correlation epoch**:
+The identity of one retained HDFS Source within its original native process, shared by that Source's reading Jobs. It distinguishes a new Source from the retained one without replacing the actual Connection Revision or granting access.
+_Avoid_: numeric Connection Revision, refreshed Generation, Browser activation
+
 **File-or-Query Route**:
 One File Tab's current presentation path through either its Session's format-native File structure or its SQL Query editor. The Route changes inside the File Tab and is not evidence identity or browser history.
 _Avoid_: structure Tab, Global destination, Node Reference, visit history

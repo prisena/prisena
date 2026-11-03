@@ -24,6 +24,11 @@ The Host orchestration, final receipt and application activation remain HD-13–
 
 NN application receive uses [ADR-0250](docs/decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB plaintext profile and original payments. DN, handshake/send profiles, algorithms and total budgets remain unchanged.
 
+[ADR-0254](docs/decisions/0254-bind-reader-correlation-epochs-to-original-hdfs-sources.md)
+defines the Reader's historically named integer revision as a checked native
+Source correlation epoch bound to the full actual opaque registry tuple. It
+does not replace current/revoke/ABA fences or enable Source/Reader admission.
+
 ## Current contract entry points
 
 | Area | Current contract | Governing decisions |

@@ -7,6 +7,13 @@ operation. HD-3 uses it for the opt-in Connection Check and its pre-operation
 native unlock wait; it grants neither source authorization nor successful
 cleanup/native qualification.
 
+[ADR-0254](decisions/0254-bind-reader-correlation-epochs-to-original-hdfs-sources.md)
+binds the private Reader's historically named numeric revision to one original
+Source correlation epoch, alongside the full actual opaque registry revision.
+The tuple's copies and controller are paid by the original Source/Open owner
+before construction. Neither that epoch, a matching wire amount, nor a received
+partition digest creates payment or refreshes the original account/deadline.
+
 ## Owning API
 
 The native registry may create one `RootAccount` for an original Root generation
