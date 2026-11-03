@@ -38,6 +38,16 @@ impl<D: NamespaceDriver> Lease<D> {
     pub(super) fn operation_class(&self, purpose: OperationPurpose) -> BrowserInterest {
         if self.is_s3() && purpose == OperationPurpose::Advance {
             BrowserInterest::ForegroundDirect
+        } else if self.traits.endpoint == EndpointKind::Hdfs
+            && self.interest == BrowserInterest::ForegroundDirect
+            && matches!(
+                purpose,
+                OperationPurpose::Reconcile | OperationPurpose::RequalifyLimitedScope
+            )
+        {
+            // Retained foreground interest is not another native gesture.
+            // Automatic HDFS calibration spends the Host automatic budget.
+            BrowserInterest::VisibleDirectory
         } else if (self.s3_refresh.is_some()
             || (self.is_s3() && purpose == OperationPurpose::RequalifyLimitedScope))
             && self.interest == BrowserInterest::ForegroundDirect
@@ -54,6 +64,8 @@ impl<D: NamespaceDriver> Lease<D> {
             policy.sftp_calibration_interval(self.interest)
         } else if self.traits.endpoint == EndpointKind::Ftps {
             policy.ftps_calibration_interval(self.interest)
+        } else if self.traits.endpoint == EndpointKind::Hdfs {
+            policy.hdfs_calibration_interval(self.interest)
         } else {
             policy.calibration_interval(self.interest)
         }
@@ -70,6 +82,8 @@ impl<D: NamespaceDriver> Lease<D> {
             policy.sftp_recovery_interval(self.interest, self.recovery_failures)
         } else if self.traits.endpoint == EndpointKind::Ftps {
             policy.ftps_recovery_interval(self.interest, self.recovery_failures)
+        } else if self.traits.endpoint == EndpointKind::Hdfs {
+            policy.hdfs_recovery_interval(self.interest, error, self.recovery_failures)
         } else {
             policy.recovery_interval(error, self.recovery_failures, self.interest)
         }
@@ -255,7 +269,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         for lease in &mut self.leases {
             if matches!(
                 lease.traits.endpoint,
-                EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible
+                EndpointKind::S3GeneralBucket | EndpointKind::S3Compatible | EndpointKind::Hdfs
             ) && lease.calibration == BrowserCalibrationMode::BudgetedWhileActivated
                 && !lease.released
                 && !lease.rebound
@@ -265,7 +279,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     .is_none_or(|e| e.code == BrowserErrorCode::CredentialUnavailable)
             {
                 // No StopHandle or completion fence changes: a running
-                // operation may still publish under its original S3 rule.
+                // operation may still finish under its original source rule.
                 lease.pause = Some(failure(BrowserErrorCode::CredentialUnavailable));
             }
         }

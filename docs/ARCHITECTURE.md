@@ -2898,14 +2898,20 @@ covers stop/expiry discovered immediately after acquisition. Raw Drop remains
 only the native stop/table fallback and publishes no Scheduler settlement;
 ordinary Core paths must explicitly reject or drive begin/finish.
 
-HDFS remains `ExplicitAndManualOnly`; HD-5 refuses automatic browsing. HD-7 owns
-the provisional `driver/hdfs/policy.rs` automatic interval correction and native
-calibration. The old constant-space automatic count/cadence and jittered
-backoff remain synthetic WP-H1 policy, not the production acquisition budget.
+The separate HD-6 candidate remains explicit/manual until WP-H2 native acceptance. The isolated
+[HD-7 candidate](research/storage-browser-hdfs-calibration-candidate-20261103.md)
+sets `BudgetedWhileActivated` with HDFS-only 300/900 s scope floors, a 900 s
+permission recheck and 30 min recovery cap. Only Visible/Expanded automatic
+classes reach NativeRuntime; background classes and automatic explicit-retry
+origins are refused. The Core cannot turn retained foreground interest into a
+new gesture. The old constant-space count/cadence and jittered fallback remain
+synthetic WP-H1 policy, not the production acquisition budget; its automatic
+spacing now uses 60 s rather than the generic request interval.
 Native NN TrustChanged/WrongCredential/Revoked and reachability failures stop
 that Slice with their exact category; they do not mutate the KDC Binding pause
 or the old synthetic backoff. D-H5's authentication pause is driven only by the
-private KDC outcome, and D3 admits no automatic retry. Native operation paths
+private KDC outcome. The candidate admits only new budgeted calibration, never
+an automatic transport retry or implicit credential refresh. Native operation paths
 therefore skip synthetic failed/succeeded state and entropy sampling. NN
 permission refusal still retains its separate directory pause.
 CR-1 still requires **explicit = ForegroundDirect** to come only from an
@@ -2914,8 +2920,8 @@ refusal retains the existing per-directory pause and explicit retry behavior.
 A successful complete traversal clears that permission pause only if no newer
 refusal occurred since its source request. In the synthetic policy only, Binding
 recovery freezes its failure epoch; a native NN success never clears the Host's
-KDC failure state. No automatic timer is enabled; native acceptance and HD-7 calibration remain
-separate.
+KDC failure state. HD-7's candidate timer and native acceptance remain separate; it must not be
+merged or activated in main before the original WP-H2 gate.
 
 The mock tests cover B25/B26/B27/B28/B30, including charged retained remainders,
 foreground contention, expiry/no new dispatch and no successful End on late

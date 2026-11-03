@@ -404,7 +404,7 @@ impl ApplicationBrowser {
                 locator: path.as_bytes().to_vec(),
                 binding: Some(binding.clone()),
                 acquisition: BrowserLeaseAcquisition::FreshPerOperation,
-                calibration: BrowserCalibrationMode::ExplicitAndManualOnly,
+                calibration: BrowserCalibrationMode::BudgetedWhileActivated,
                 activated: open_activation || continued,
             })
             .map_err(refusal)?;

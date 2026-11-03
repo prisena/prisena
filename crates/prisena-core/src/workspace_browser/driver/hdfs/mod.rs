@@ -470,6 +470,9 @@ impl<R: Runtime> HdfsDriver<R> {
         request: &PreparationRequest,
         stop: &HdfsStop,
     ) -> Result<(), BrowserFailure> {
+        if !policy::supported_class(request.scheduling_class) {
+            return Err(limited(BrowserLimitReason::Authorization));
+        }
         validate_hdfs_begin::<()>(
             &request.scope,
             &NamespaceWork::Enumerate(EnumerationStart::Beginning),

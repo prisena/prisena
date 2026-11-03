@@ -46,6 +46,10 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     | BrowserErrorCode::Limit
             )
         });
+        // A previously unactivated HDFS placeholder has no first observation
+        // to calibrate. Another lease's native Root activation cannot turn it
+        // into an immediate acquisition. Actual first observes use queue();
+        // failed admitted work retains its own pause/recovery cadence below.
         if !active
             || !lease.receipt_delivered
             || lease.released
@@ -55,6 +59,17 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             || lease.acquisition_wait.is_some()
             || !recovery
             || lease.calibration != BrowserCalibrationMode::BudgetedWhileActivated
+            || (lease.traits.endpoint == EndpointKind::Hdfs
+                && !matches!(
+                    lease.interest,
+                    BrowserInterest::ForegroundDirect
+                        | BrowserInterest::VisibleDirectory
+                        | BrowserInterest::ExpandedDirectory
+                ))
+            || (lease.traits.endpoint == EndpointKind::Hdfs
+                && lease.reconcile.applied.is_none()
+                && lease.reconcile.pass.is_none()
+                && lease.pause.is_none())
         {
             return None;
         }

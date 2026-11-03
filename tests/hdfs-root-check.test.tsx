@@ -274,7 +274,7 @@ test("HDFS root opening is enabled only for the opt-in path", async () => {
   } finally { await dom.dispose(); }
 });
 
-test("the HDFS presentation mock keeps native manual/server-reported facts and no file actions", async () => {
+test("the HDFS presentation mock keeps candidate calibration/server-reported facts and no file actions", async () => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   const previousRegistry = cloneBrowserConnectionRegistry();
   Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { search: "?storageBrowser=mock" } } });
@@ -296,7 +296,7 @@ test("the HDFS presentation mock keeps native manual/server-reported facts and n
     const state = directoryState?.projection;
     if (!state) throw new Error("missing HDFS mock projection");
     expect(state?.status?.freshness.leaseAcquisition).toBe("freshPerOperation");
-    expect(state?.status?.freshness.calibrationMode).toBe("explicitAndManualOnly");
+    expect(state?.status?.freshness.calibrationMode).toBe("budgetedWhileActivated");
     expect(state?.status?.navigation.comparator).toBe("javaSignedBytes");
     expect(state?.status?.navigation.relocation).toBe("restartTraversal");
     expect(state?.status?.coverage.traversal).toEqual({ kind: "completedTraversal", basis: { kind: "serverReported" } });
@@ -308,7 +308,7 @@ test("the HDFS presentation mock keeps native manual/server-reported facts and n
     expect(summary).toContain("storageBrowser.hdfs.perOperation");
     expect(summary).toContain("storageBrowser.hdfs.serverReported");
     expect(summary).toContain("storageBrowser.hdfs.noOpen");
-    expect(summary).toContain("storageBrowser.summary.manualRefresh");
+    expect(summary).not.toContain("storageBrowser.summary.manualRefresh");
   } finally {
     controller?.dispose(); replaceBrowserConnectionRegistry(previousRegistry);
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);

@@ -9,6 +9,7 @@ use prisena_hdfs_nn::{EntryKind, Failure as NnFailure, LimitReason as NnLimit, L
 
 use super::*;
 
+mod hd7;
 mod leaf_fixture;
 mod review_tests;
 mod second_review_tests;
@@ -182,6 +183,7 @@ struct Fixture {
     retire_wait_ms: AtomicU64,
     retire_waits: Mutex<Vec<CleanupAllowance>>,
     accounts: Mutex<Vec<Arc<Account>>>,
+    requests: Mutex<Vec<PreparationRequest>>,
 }
 struct MockRuntime {
     clock: Arc<Clock>,
@@ -197,10 +199,8 @@ impl Runtime for MockRuntime {
         request: &PreparationRequest,
         stop: &HdfsStop,
     ) -> PreparationResult<Reservation<Account>> {
-        let background = matches!(
-            request.scheduling_class,
-            BrowserInterest::BackgroundCalibration | BrowserInterest::BackgroundRecognition
-        );
+        self.fixture.requests.lock().unwrap().push(request.clone());
+        let background = automatic(request.scheduling_class);
         loop {
             let changed = self.pool.changed.notified();
             let clock_changed = self.clock.changed.notified();
@@ -1153,7 +1153,7 @@ async fn b27_reservation_precedes_slice_and_background_never_takes_last_channel(
     ));
     h.runtime.pool.state.lock().unwrap().channels = 3; // Reader/Activation/preparation
     let mut req = request(1);
-    req.scheduling_class = BrowserInterest::BackgroundCalibration;
+    req.scheduling_class = BrowserInterest::VisibleDirectory;
     let stop = h.driver.new_stop_handle(req.id);
     let future = h.driver.prepare(req, stop.clone());
     tokio::pin!(future);
@@ -1173,7 +1173,7 @@ async fn b27_reservation_precedes_slice_and_background_never_takes_last_channel(
     assert_eq!(h.runtime.pool.state.lock().unwrap().background, 1);
     h.runtime.clock.advance(1);
     let mut second = request(2);
-    second.scheduling_class = BrowserInterest::BackgroundCalibration;
+    second.scheduling_class = BrowserInterest::VisibleDirectory;
     let stop2 = h.driver.new_stop_handle(second.id);
     let second = h.driver.prepare(second, stop2.clone());
     tokio::pin!(second);
@@ -1208,7 +1208,7 @@ async fn b28_timeout_backoff_and_per_binding_acquisition_budget() {
         .extend((0..5).map(|_| Login::Fail(AcquisitionError::Timeout)));
     let automatic = |id| PreparationRequest {
         native_retry_origin: PreparationRetryOrigin::None,
-        scheduling_class: BrowserInterest::BackgroundCalibration,
+        scheduling_class: BrowserInterest::VisibleDirectory,
         ..request(id)
     };
     for id in 1..=3 {
@@ -1289,7 +1289,7 @@ async fn b28_authentication_pauses_across_new_slices_and_permission_pauses_scope
         .await;
     let automatic = PreparationRequest {
         native_retry_origin: PreparationRetryOrigin::None,
-        scheduling_class: BrowserInterest::BackgroundCalibration,
+        scheduling_class: BrowserInterest::VisibleDirectory,
         ..request(2)
     };
     assert_eq!(
@@ -1452,7 +1452,7 @@ fn d3_pending_values_are_not_defaults_or_unlimited_acquisition() {
     let budget = BindingBudget::from_browser(binding(), &policy);
     assert_eq!(
         budget
-            .admit(Tick(0), BrowserInterest::BackgroundCalibration)
+            .admit(Tick(0), BrowserInterest::VisibleDirectory)
             .unwrap_err()
             .limiting_axis,
         Some(BrowserLimitReason::Authorization)
@@ -1524,7 +1524,7 @@ async fn b27_pending_foreground_has_priority_across_windows() {
     let h = harness(vec![]);
     h.runtime.pool.state.lock().unwrap().priority_waiters = 1;
     let mut background = request(1);
-    background.scheduling_class = BrowserInterest::BackgroundCalibration;
+    background.scheduling_class = BrowserInterest::VisibleDirectory;
     let stop = h.driver.new_stop_handle(background.id);
     let waiting = h.driver.prepare(background, stop);
     tokio::pin!(waiting);
