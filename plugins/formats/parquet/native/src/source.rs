@@ -4,6 +4,11 @@
 //! module keeps descriptors, object-store clients, credentials and
 //! conditional range requests below the adapter's private evidence schema.
 
+// HD-14 kernel only. Registration waits for the actual original Open/Host
+// funding and source import; no production constructor is installed.
+#[allow(dead_code)]
+mod reader_range;
+
 use std::fmt;
 use std::ops::Range;
 use std::path::Path;
