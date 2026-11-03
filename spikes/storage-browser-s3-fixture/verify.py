@@ -214,11 +214,11 @@ def checks(args, fx, log_path):
         status, _, body, _ = fx.get(query("owner", delimiter="/", **{"encoding-type": "url"}))
         root, keys, prefixes = parse(body)
         assert status == 200 and text(root, "EncodingType") == "url", body[:200]
-        assert prefixes == ["big/", "dirs/", "meta/", "names/", "page500/"], prefixes
+        assert prefixes == ["big/", "dirs/", "meta/", "names/", "oracle/", "page500/"], prefixes
         assert keys == ["README.txt"], keys
         status, _, body, _ = fx.get(query("owner", delimiter="/"))
         assert text(ET.fromstring(body), "EncodingType") is None
-        return "echoes <EncodingType>url</EncodingType> only when requested; 5 prefixes + README.txt"
+        return "echoes <EncodingType>url</EncodingType> only when requested; 6 prefixes + README.txt"
 
     def pagination():
         pages = listing_pages("big/")
