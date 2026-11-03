@@ -1141,6 +1141,48 @@ async fn pump(browser: &mut StorageBrowser<Arc<Fake>>, n: usize) {
     }
 }
 #[tokio::test]
+async fn index_projection_stays_refused_until_d9_triggers() {
+    let fake = fake(false);
+    let mut browser =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut indexed) = observe(1) else {
+        unreachable!()
+    };
+    indexed.query.sort = BrowserSort::NameWithinQualifiedIndex;
+    assert!(matches!(
+        browser.command(&owner(1), Command::Observe(indexed)),
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Refused {
+                refusal: BrowserCommandRefusal::UnsupportedProjection
+            },
+            ..
+        }
+    ));
+    pump(&mut browser, 8).await;
+    assert_eq!(browser.stats().leases, 0);
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 0);
+
+    let view = observed(browser.command(&owner(1), observe(2)));
+    pump(&mut browser, 40).await;
+    let mut sequence = 3;
+    let status = next_page(
+        &mut browser,
+        &view,
+        &mut sequence,
+        &["name-0", "name-1", "name-2"],
+    );
+    assert_eq!(
+        status.navigation.mode,
+        BrowserProjectionMode::ResidentWindow
+    );
+    assert!(matches!(
+        status.navigation.relocation,
+        BrowserRelocation::RetainedOnly | BrowserRelocation::Unavailable
+    ));
+}
+#[tokio::test]
 async fn b13_independent_leases_owners_replay_and_document_retirement() {
     let fake = fake(false);
     let mut b =
@@ -7329,6 +7371,7 @@ async fn settlement_finding_rejects_a_different_binding() {
 fn cr2_prepared_limits_only_narrow_and_refusals_keep_their_causes() {
     let policy = Policy::resolve(&fixture_policy()).unwrap();
     let original = PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(1),
         owner: owner(1),
         pass: PassId(1),
@@ -7346,6 +7389,29 @@ fn cr2_prepared_limits_only_narrow_and_refusals_keep_their_causes() {
         scheduling_class: BrowserInterest::ForegroundDirect,
         reservation_deadline: Tick(100),
     };
+    // A Driver may narrow limits, but cannot add or erase native provenance.
+    for (from, to) in [
+        (
+            PreparationRetryOrigin::None,
+            PreparationRetryOrigin::NativeExplicitRetry,
+        ),
+        (
+            PreparationRetryOrigin::NativeExplicitRetry,
+            PreparationRetryOrigin::None,
+        ),
+    ] {
+        let mut submitted = original.clone();
+        submitted.native_retry_origin = from;
+        let mut returned = submitted.clone();
+        super::settle::admit_preparation(&submitted, &returned).unwrap();
+        returned.native_retry_origin = to;
+        assert_eq!(
+            super::settle::admit_preparation(&submitted, &returned)
+                .unwrap_err()
+                .code,
+            BrowserErrorCode::Protocol
+        );
+    }
     let mut narrowed = original.clone();
     narrowed.limits.entries /= 2;
     narrowed.limits.connect /= 2;

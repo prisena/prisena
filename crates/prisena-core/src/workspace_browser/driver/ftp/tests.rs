@@ -18,6 +18,7 @@ use super::test_pki::unrelated_ca;
 use super::tls::sha256;
 use super::transfer::ControlPhase;
 use super::*;
+use crate::workspace_browser::contract::PreparationRetryOrigin;
 use crate::workspace_browser::contract::{
     AccessAction, AuthorityId, BatchDemand, CleanupAction, CleanupAllowance, CleanupDispatchId,
     CleanupLimits, CleanupTicket, CompletenessBasis, CompletionDecision, CountAndBytes,
@@ -81,6 +82,7 @@ pub(super) fn preparation(
 ) -> PreparationRequest {
     let directory = directory_binding(locator);
     PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(id),
         owner: directory.owner.clone(),
         pass: PassId(id),

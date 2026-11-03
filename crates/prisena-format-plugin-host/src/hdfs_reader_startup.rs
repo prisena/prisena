@@ -60,11 +60,18 @@ type Result<T> = std::result::Result<T, ReaderStartupError>;
 /// The concrete core implementation must reserve from its singleton original
 /// local/aggregate account before this module creates any socket or process:
 /// one Reader, all six socket ends plus three temporary spawn-source duplicates,
-/// original-control/task ownership and complete native startup/buffer/storage
-/// quote. Payment includes the child's fixed startup/profile state, Host copies,
-/// actual socket/control backing and hidden allocator costs, never just the
-/// visible Rust struct size. `Budget` is only a wire descriptor. This trait does
-/// not turn its declaration into allocator or cross-process qualification.
+/// original-control/task ownership and the complete selected startup census.
+/// Include measurable Host and child pre-Grant frames, storage, actual capacities,
+/// controls/futures, path/CString copies, spawn controls and their true overlap.
+/// AF_UNIX requires an independent source-bound platform allowance and finite FD
+/// lifecycle, covering admitted initial/configured capacities; socket high-water
+/// readback is not actual kernel-memory measurement or original payment.
+/// ADR-0252 makes opaque system costs explicit residuals while
+/// preserving measurable ownership, the original payer and actual retirement.
+/// The decision is not qualification: no positive native constructor is opened
+/// here, and a missing source/platform/child quote still refuses dispatch. Neither
+/// a visible-storage subtotal, the NN TCP price, caller bytes nor wire `Budget`
+/// qualifies startup. This trait declares no complete OS-backing or RSS proof.
 ///
 /// The native caller must create and register fresh launch_nonce/reader_epoch
 /// under its original paid control owner before this call, and pass that final

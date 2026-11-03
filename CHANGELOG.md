@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add CR-6's native preparation retry-origin contract and reject any Ready
+  response that changes its original provenance. Current producers retain
+  `None`; Core/HDFS behavior adoption remains separate. Wire, budgets and
+  original rejected-owner retirement are unchanged.
+
 - Present native passive remote layout hints on expanded directory rows and
   Root headers (WP14-3). All hinted formats and their native callability are
   included in the description; ambiguity uses a neutral mark. Hints never
@@ -33,6 +38,12 @@ interfaces are still experimental.
   Original observation funding covers rules, evidence and retained status copies,
   including old ACK/snapshot hints after withdrawal. Hints do not grant Open;
   presentation, container qualification and native acceptance remain separate.
+
+- Document the Storage Browser's current per-source large-directory bounds
+  and add the WP13-0 regression that rejects index sorting before source work.
+  Ordinary observations remain resident windows; this adds no index, whole-
+  directory search, source seek or new limit. WP13-M measurements and the
+  ADR-0243 trigger decisions remain separate.
 
 - Add the contract-only optional Storage Browser layout hint (WP14-1, CR-5,
   ADR-0247). Native construction and generated/receiver checks bound its

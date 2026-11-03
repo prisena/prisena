@@ -566,6 +566,20 @@ pub(crate) struct CleanupLimits {
     pub grace: Duration,
 }
 
+/// Native provenance for this one preparation request, not a scheduling class,
+/// a source grant, or permission to renew any budget or deadline. Only the
+/// Core's validated native ExplicitRetry branch may select NativeExplicitRetry,
+/// after all fallible queue/admission steps succeed. Ordinary, restored,
+/// automatic and source-created requests select None, even when foreground.
+/// Never derive this from a WebView field, operation purpose or class alone.
+/// The Driver must preserve it in Ready; it is not persisted or serialized.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum PreparationRetryOrigin {
+    #[default]
+    None,
+    NativeExplicitRetry,
+}
+
 /// Original non-secret preparation intent; no Generation exists yet. A
 /// reservation wait has its own finite deadline. HDFS reserves an NN channel
 /// before starting its 15 s Slice wall, then charges KDC/NN setup and subsequent
@@ -580,6 +594,7 @@ pub(crate) struct PreparationRequest {
     pub scope: NativeScope,
     pub query: BrowserQuery,
     pub purpose: OperationPurpose,
+    pub native_retry_origin: PreparationRetryOrigin,
     pub limits: SliceLimits,
     pub cleanup: CleanupLimits,
     pub capability_epoch: CapabilityEpoch,
@@ -2831,6 +2846,7 @@ mod tests {
 
     pub(super) fn fixture_preparation_request(id: u64) -> PreparationRequest {
         PreparationRequest {
+            native_retry_origin: PreparationRetryOrigin::None,
             id: OperationId(id),
             owner: fixture_directory().owner,
             pass: PassId(1),
@@ -2867,6 +2883,24 @@ mod tests {
             scheduling_class: BrowserInterest::VisibleDirectory,
             reservation_deadline: Tick(1_000),
         }
+    }
+
+    #[test]
+    fn cr6_retry_origin_defaults_to_none_and_clone_preserves_native_provenance() {
+        assert_eq!(
+            PreparationRetryOrigin::default(),
+            PreparationRetryOrigin::None
+        );
+        let mut request = fixture_preparation_request(1);
+        assert_eq!(request.native_retry_origin, PreparationRetryOrigin::None);
+        request.purpose = OperationPurpose::InitialEnumeration;
+        request.scheduling_class = BrowserInterest::ForegroundDirect;
+        assert_eq!(request.native_retry_origin, PreparationRetryOrigin::None);
+        request.native_retry_origin = PreparationRetryOrigin::NativeExplicitRetry;
+        assert_eq!(request.clone(), request);
+        let mut automatic = request.clone();
+        automatic.native_retry_origin = PreparationRetryOrigin::None;
+        assert_ne!(automatic, request);
     }
 
     #[test]

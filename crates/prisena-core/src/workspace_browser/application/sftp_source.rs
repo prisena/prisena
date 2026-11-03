@@ -586,6 +586,7 @@ pub(super) async fn run_root_check<T: SftpTransport>(
     let (limits, cleanup) = policy.sftp_root_check_limits();
     let pass = PassId(next_id().map_err(refusal)?);
     let request = PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(next_id().map_err(refusal)?),
         owner,
         pass,
