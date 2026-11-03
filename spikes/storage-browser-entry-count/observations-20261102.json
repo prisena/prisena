@@ -1,0 +1,47 @@
+{
+  "macOS": "27.0.1",
+  "architecture": "arm64",
+  "sourceSha256": "cac22c83ba2721986ecde4bf777ac7f68e45b79bfa7181dd49321eb7c0eb6a40",
+  "binarySha256": "2979bbe98aaf12e3ac0e1e2e2ee9cfc6dfa9f8dfa7adafe113bca58a5f3e0c74",
+  "method": "getattrlist ATTR_DIR_ENTRYCOUNT, FSOPT_NOFOLLOW; compare os.listdir on stable synthetic fixtures; count accuracy only",
+  "records": [
+    {
+      "status": 0,
+      "errno": 0,
+      "returnedBytes": 8,
+      "entries": 100000,
+      "enumeratedEntries": 100000,
+      "equal": true,
+      "filesystemType": "apfs",
+      "filesystemName": "APFS",
+      "volumeInfoAvailable": true,
+      "fixture": "ordinary-apfs-100k"
+    },
+    {
+      "status": 0,
+      "errno": 0,
+      "returnedBytes": 8,
+      "entries": 9,
+      "enumeratedEntries": 9,
+      "equal": true,
+      "filesystemType": "apfs",
+      "filesystemName": "Case-sensitive APFS",
+      "volumeInfoAvailable": true,
+      "fixture": "case-sensitive-apfs-small"
+    },
+    {
+      "status": 0,
+      "errno": 0,
+      "returnedBytes": 8,
+      "entries": 10001,
+      "enumeratedEntries": 10001,
+      "equal": true,
+      "filesystemType": "apfs",
+      "filesystemName": "Case-sensitive APFS",
+      "volumeInfoAvailable": true,
+      "fixture": "case-sensitive-apfs-10001"
+    }
+  ],
+  "recordedBy": "coordinator; existing 2026-11-02 finite SDK probe, not run by this preparation branch",
+  "evidenceScope": "count accuracy on stable synthetic directories only; no Browser reach, latency, publication or native UI acceptance"
+}
