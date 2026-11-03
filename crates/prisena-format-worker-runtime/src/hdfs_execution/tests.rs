@@ -566,3 +566,56 @@ fn consumed_host_completion_retains_generation_expiry_until_final_publication() 
         Err(HdfsExecutionError::Deadline)
     );
 }
+
+#[test]
+fn hdfs_readonly_import_quote_covers_actual_components_and_refuses_oversized_backing() {
+    use prisena_format_plugin_contract::reader_open_requirements::{
+        SOURCE_STRING_CAPACITY_BOUNDS, import_quote,
+    };
+    let mut info = info();
+    let layouts = crate::reader_description::import_layouts().unwrap();
+    let quote = import_quote(&layouts, info.metadata_bytes).unwrap();
+    let account = HdfsExecutionOwner::control_quote(&info).unwrap();
+    let source = crate::AdapterSourceAuthority::reader_control_quote(&info).unwrap();
+    assert!(quote.witness_bytes >= info.metadata_bytes + account + source.size());
+    assert!(
+        quote.open_control_bytes
+            >= crate::reader_job::ReaderGate::control_layout()
+                .unwrap()
+                .size()
+                + crate::reader_retirement::ReaderRetirement::layout()
+                    .unwrap()
+                    .size()
+                + crate::reader_job::readiness_layout("job-original", &info)
+                    .unwrap()
+                    .size()
+    );
+    info.witness_predebited_bytes = quote.witness_bytes;
+    info.open_control_predebited_bytes = quote.open_control_bytes;
+    drop(original(&info));
+    info.open_control_predebited_bytes -= 1;
+    assert!(matches!(
+        HdfsExecutionOwner::import_original_open(
+            profile(),
+            &info,
+            "job-original",
+            CancellationToken::new(),
+            CancellationToken::new()
+        ),
+        Err(HdfsExecutionError::Capacity)
+    ));
+    info.open_control_predebited_bytes += 1;
+    let mut revision = String::with_capacity(SOURCE_STRING_CAPACITY_BOUNDS[1] + 1);
+    revision.push_str("short-final-revision");
+    info.connection_revision = revision;
+    assert!(matches!(
+        HdfsExecutionOwner::import_original_open(
+            profile(),
+            &info,
+            "job-original",
+            CancellationToken::new(),
+            CancellationToken::new()
+        ),
+        Err(HdfsExecutionError::Capacity)
+    ));
+}

@@ -18,11 +18,12 @@ use prisena_format_plugin_contract::{
         valid_sha256_hex, valid_wire_id,
     },
     grpc_wire::{
-        ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext, ControlAck,
-        FetchResultRequest, JobEvent, JobRequest, Lane, LaneBinding, LaneHelloReply,
-        LaneHelloRequest, LaneWatchEvent, ProjectRetainedRequest, ProjectionChunk,
-        ReleaseOwnerRequest, ReleaseSessionRequest, RevokeConnectionRevisionRequest, ShutdownReply,
-        ShutdownRequest, TransferChunk, TransferReceipt, WatchLaneRequest,
+        ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext, ContractIdentity,
+        ControlAck, DescribeHdfsOpenReply, DescribeHdfsOpenRequest, FetchResultRequest, JobEvent,
+        JobRequest, Lane, LaneBinding, LaneHelloReply, LaneHelloRequest, LaneWatchEvent,
+        ProjectRetainedRequest, ProjectionChunk, ReleaseOwnerRequest, ReleaseSessionRequest,
+        RevokeConnectionRevisionRequest, ShutdownReply, ShutdownRequest, TransferChunk,
+        TransferReceipt, WatchLaneRequest,
         bulk_lane_server::{BulkLane, BulkLaneServer},
         control_lane_server::{ControlLane, ControlLaneServer},
     },
@@ -642,6 +643,36 @@ impl ControlLane for ControlService {
         self.0.jobs.apply_policy(request).map(Response::new)
     }
 
+    async fn describe_hdfs_open(
+        &self,
+        request: Request<DescribeHdfsOpenRequest>,
+    ) -> Result<Response<DescribeHdfsOpenReply>, Status> {
+        let request = request.into_inner();
+        self.0.require_call(request.context.as_ref()).await?;
+        let operation_key = required(&request.operation_key, "operation key")?;
+        let (profile, layouts) = self.0.jobs.describe_hdfs_open(operation_key)?;
+        let expected = &self.0.expected;
+        let contract = &expected.operation_contract;
+        Ok(Response::new(DescribeHdfsOpenReply {
+            context: Some(self.0.call_context()),
+            operation_key: Some(operation_key.to_owned()),
+            build_id: Some(prisena_format_plugin_contract::BUILD_ID.into()),
+            contract: Some(ContractIdentity {
+                version: Some(contract.operation_contract_version.clone()),
+                descriptor_sha256: Some(contract.protobuf_descriptor_sha256.0.clone()),
+                semantic_sha256: Some(contract.semantic_revisions_sha256.0.clone()),
+                contract_sha256: Some(contract.operation_contract_digest_sha256.0.clone()),
+            }),
+            catalog_sha256: Some(operation_catalog_sha256(&expected.operation_catalog).0),
+            target_operating_system: Some(std::env::consts::OS.into()),
+            target_architecture: Some(std::env::consts::ARCH.into()),
+            target_pointer_width: usize::BITS,
+            metadata_profile_digest: profile.metadata_profile_digest.to_vec(),
+            requirements: Some(profile.requirements()),
+            import_layouts: Some(layouts),
+        }))
+    }
+
     async fn shutdown(
         &self,
         request: Request<ShutdownRequest>,
@@ -1021,7 +1052,6 @@ fn projection_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prisena_format_plugin_contract::grpc_wire::ContractIdentity;
     use prisena_format_plugin_contract::{PlatformIdentity, lifecycle_test_operation_catalog_v1};
     use std::time::Duration;
 
@@ -1286,12 +1316,16 @@ mod tests {
     }
 
     fn new_state() -> Arc<SharedState> {
+        new_state_with_adapter(rejecting_adapter())
+    }
+
+    fn new_state_with_adapter(adapter: Arc<dyn FormatWorkerAdapter>) -> Arc<SharedState> {
         let expected = config();
         let shutdown = CancellationToken::new();
         let jobs = JobRuntime::new(
             &expected.operation_catalog,
             JobRuntimePolicy::default(),
-            rejecting_adapter(),
+            adapter,
             CallContext {
                 worker_epoch: Some(expected.process_epoch.clone()),
                 connection_epoch: expected.connection_epoch,
@@ -1331,6 +1365,104 @@ mod tests {
             )
             .await
             .unwrap();
+    }
+
+    struct DescriptionAdapter;
+    impl FormatWorkerAdapter for DescriptionAdapter {
+        fn hdfs_open_resource_profile(&self, key: &str) -> Option<crate::HdfsOpenResourceProfile> {
+            (key == "lifecycle.open").then_some(crate::HdfsOpenResourceProfile {
+                metadata_profile_digest: [5; 32],
+                execution_profile_digest: [6; 32],
+                planning_bytes: 512,
+                working_bytes: 512,
+                quarantine_bytes: 512,
+                control_bytes: 2048,
+                control_ipc_bytes: 512,
+            })
+        }
+        fn execute(
+            &self,
+            _: crate::AdapterJob,
+            _: crate::JobExecutionContext,
+        ) -> Result<crate::AdapterResult, crate::AdapterFailure> {
+            panic!("read-only description must never execute a Job")
+        }
+    }
+
+    #[tokio::test]
+    async fn hdfs_readonly_description_requires_bound_actual_context_and_returns_actual_identity() {
+        let state = new_state_with_adapter(Arc::new(DescriptionAdapter));
+        let service = ControlService(Arc::clone(&state));
+        let request = || DescribeHdfsOpenRequest {
+            context: Some(state.call_context()),
+            operation_key: Some("lifecycle.open".into()),
+        };
+        assert_eq!(
+            service
+                .describe_hdfs_open(Request::new(request()))
+                .await
+                .unwrap_err()
+                .code(),
+            tonic::Code::FailedPrecondition
+        );
+        bind_both(&state).await;
+        let reply = service
+            .describe_hdfs_open(Request::new(request()))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(reply.context, Some(state.call_context()));
+        assert_eq!(reply.operation_key.as_deref(), Some("lifecycle.open"));
+        assert_eq!(
+            reply.build_id.as_deref(),
+            Some(prisena_format_plugin_contract::BUILD_ID)
+        );
+        assert_eq!(
+            reply.catalog_sha256,
+            Some(operation_catalog_sha256(&state.expected.operation_catalog).0)
+        );
+        assert_eq!(
+            reply.contract.unwrap().contract_sha256.as_deref(),
+            Some(
+                state
+                    .expected
+                    .operation_contract
+                    .operation_contract_digest_sha256
+                    .0
+                    .as_str()
+            )
+        );
+        assert_eq!(
+            reply.target_operating_system.as_deref(),
+            Some(std::env::consts::OS)
+        );
+        assert_eq!(
+            reply.target_architecture.as_deref(),
+            Some(std::env::consts::ARCH)
+        );
+        assert_eq!(reply.target_pointer_width, usize::BITS);
+        assert_eq!(reply.metadata_profile_digest, [5; 32]);
+        assert_eq!(
+            reply.requirements.unwrap().execution_profile_digest,
+            [6; 32]
+        );
+        prisena_format_plugin_contract::reader_open_requirements::import_quote(
+            &reply.import_layouts.unwrap(),
+            256,
+        )
+        .unwrap();
+        assert!(!state.shutdown.is_cancelled());
+        let mut stale = request();
+        stale.context.as_mut().unwrap().connection_epoch += 1;
+        assert_eq!(
+            service
+                .describe_hdfs_open(Request::new(stale))
+                .await
+                .unwrap_err()
+                .code(),
+            tonic::Code::FailedPrecondition
+        );
+        assert!(state.shutdown.is_cancelled());
     }
 
     #[tokio::test]

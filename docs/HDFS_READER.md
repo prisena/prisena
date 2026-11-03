@@ -167,6 +167,25 @@ alias qualification and paired native acceptance remain gates; this mechanism
 activates no renderer action. The [Worker checkpoint](research/hdfs-worker-original-open-static-checkpoint-20261104.md)
 records its exact scoped automated verification and remaining boundaries.
 
+The private `ControlLane.DescribeHdfsOpen(context, operation_key)` reads the
+same startup-frozen selected Open profile used by Submit and Readiness. It is
+available after both native lanes bind and the actual call epoch matches; an
+unknown operation, another operation class or an absent compiled HDFS profile
+is refused. It creates no Job, Source, FD, task or original payment. The reply
+independently reports BUILD_ID, contract/catalog identity, actual target cohort,
+metadata/execution profile digests, Format requirements and named Runtime
+account/source/import-gate/readiness/retirement-observer Layouts. Host checks
+those against its independently qualified selected source/profile and actual
+connection before its original predebit and before sending metadata FD/Submit.
+The shared `reader_open_requirements::import_quote` adds the exact metadata
+extent and accepted String backing-capacity bounds, keeping SourceRoot witness
+and original Open import-control requirements separate from Format WORK/P/Q.
+Runtime rejects decoded backing capacities above those bounds, including
+residual capacity from repeated protobuf fields. A reported Layout component
+or budget number is descriptive; it neither qualifies the complete caller nor
+closes the explicit outbound sender/encoded-writer gap. This new query remains
+static pending its next exclusive compile/unit window.
+
 These are concrete internal implementations with mandatory caller ownership
 adapters. HD-12 supplies the Reader producer and private import consumption;
 genuine native source preparation/admission, the original Host cross-role

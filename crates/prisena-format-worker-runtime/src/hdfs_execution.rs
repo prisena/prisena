@@ -310,6 +310,13 @@ impl HdfsExecutionOwner {
         shutdown: CancellationToken,
     ) -> Result<Self, HdfsExecutionError> {
         profile.validate()?;
+        info.validate_capacities()
+            .map_err(|_| HdfsExecutionError::Capacity)?;
+        let import_quote = prisena_format_plugin_contract::reader_open_requirements::import_quote(
+            &crate::reader_description::import_layouts()?,
+            info.metadata_bytes,
+        )
+        .map_err(|_| HdfsExecutionError::Capacity)?;
         if info.source_correlation_epoch == 0 {
             return Err(HdfsExecutionError::Authority);
         }
@@ -327,8 +334,7 @@ impl HdfsExecutionOwner {
         if profile.metadata_profile_digest != info.metadata_profile_digest
             || info.witness_predebited_bytes > MAX_WITNESS_BYTES
             || info.witness_predebited_bytes < complete_witness_minimum
-            || info.open_control_predebited_bytes
-                < crate::reader_job::ReaderGate::control_layout()?.size()
+            || info.open_control_predebited_bytes < import_quote.open_control_bytes
             || info.open_control_predebited_bytes > MAX_OPERATION_BYTES
         {
             return Err(HdfsExecutionError::Capacity);
@@ -414,12 +420,19 @@ impl HdfsExecutionOwner {
             .checked_add(info.worker_epoch.len())
             .and_then(|value| value.checked_add(128))
             .ok_or(HdfsExecutionError::Capacity)?;
-        Layout::new::<Account>()
+        Self::fixed_control_layout()?
+            .size()
+            .checked_add(strings)
+            .ok_or(HdfsExecutionError::Capacity)
+    }
+    pub(crate) fn fixed_control_layout() -> Result<Layout, HdfsExecutionError> {
+        let bytes = Layout::new::<Account>()
             .size()
             .checked_add(2 * size_of::<usize>())
             .and_then(|value| value.checked_add(3 * 71))
-            .and_then(|value| value.checked_add(strings))
-            .ok_or(HdfsExecutionError::Capacity)
+            .ok_or(HdfsExecutionError::Capacity)?;
+        Layout::from_size_align(bytes, align_of::<Account>())
+            .map_err(|_| HdfsExecutionError::Capacity)
     }
     pub(crate) fn detach_settlement_control(
         &self,

@@ -380,13 +380,25 @@ impl AdapterSourceAuthority {
             &info.display_name,
             &info.display_path,
         ];
+        prisena_format_plugin_contract::reader_open_requirements::validate_source_capacities(
+            strings.map(String::capacity),
+        )
+        .map_err(|_| crate::hdfs_execution::HdfsExecutionError::Capacity)?;
         let bytes = strings
             .into_iter()
             .try_fold(0usize, |bytes, string| bytes.checked_add(string.capacity()))
             .and_then(|bytes| bytes.checked_add(info.source_reference.len()))
-            .and_then(|bytes| bytes.checked_add(size_of::<SourceGrant>()))
-            .and_then(|bytes| bytes.checked_add(size_of::<crate::reader_job::ReaderWitness>()))
-            .and_then(|bytes| bytes.checked_add(2 * size_of::<usize>() + 71))
+            .and_then(|bytes| bytes.checked_add(Self::reader_fixed_control_layout().ok()?.size()))
+            .ok_or(crate::hdfs_execution::HdfsExecutionError::Capacity)?;
+        std::alloc::Layout::from_size_align(bytes, align_of::<SourceGrant>())
+            .map_err(|_| crate::hdfs_execution::HdfsExecutionError::Capacity)
+    }
+
+    pub(crate) fn reader_fixed_control_layout()
+    -> Result<std::alloc::Layout, crate::hdfs_execution::HdfsExecutionError> {
+        let bytes = size_of::<SourceGrant>()
+            .checked_add(size_of::<crate::reader_job::ReaderWitness>())
+            .and_then(|v| v.checked_add(2 * size_of::<usize>() + 71))
             .ok_or(crate::hdfs_execution::HdfsExecutionError::Capacity)?;
         std::alloc::Layout::from_size_align(bytes, align_of::<SourceGrant>())
             .map_err(|_| crate::hdfs_execution::HdfsExecutionError::Capacity)

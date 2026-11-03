@@ -19,6 +19,7 @@ mod payload;
 mod projection_memory;
 mod query_policy;
 mod query_resources;
+mod reader_description;
 mod reader_job;
 mod reader_retirement;
 mod reservation_book;

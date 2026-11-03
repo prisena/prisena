@@ -187,19 +187,8 @@ impl JobRuntime {
         // Pay this exact retained native readiness owner BEFORE cloning any
         // original IDs/nonces into its protobuf storage. Snapshot/channel
         // framework copies retain their separately bounded transport cohort.
-        let readiness_bytes =
-            std::mem::size_of::<prisena_format_plugin_contract::grpc_wire::ReaderReadiness>()
-                .checked_add(job_id.len())
-                .and_then(|n| n.checked_add(info.source_reference.len()))
-                .and_then(|n| n.checked_add(info.connection_revision.len()))
-                .and_then(|n| n.checked_add(info.worker_epoch.len()))
-                .and_then(|n| n.checked_add(5 * 32))
-                .ok_or_else(|| AdapterFailure::new("readerResourceLimit", "reader"))?;
-        let readiness_layout = std::alloc::Layout::from_size_align(
-            readiness_bytes,
-            std::mem::align_of::<prisena_format_plugin_contract::grpc_wire::ReaderReadiness>(),
-        )
-        .map_err(|_| AdapterFailure::new("readerResourceLimit", "reader"))?;
+        let readiness_layout =
+            crate::reader_job::readiness_layout(job_id, &info).map_err(hdfs_execution_failure)?;
         let readiness_payment = execution
             .reserve_open_control(readiness_layout)
             .map_err(hdfs_execution_failure)?;
@@ -571,4 +560,39 @@ pub(super) fn retire_unlaunched_reader(
         .execution
         .finish_unlaunched_retirement()
         .map_err(hdfs_execution_status)
+}
+
+impl JobRuntime {
+    /// Uses exactly the same immutable startup resolution as Submit and later
+    /// Readiness. No call back into the adapter or mutable admission is made.
+    pub(crate) fn describe_hdfs_open(
+        &self,
+        operation_key: &str,
+    ) -> Result<
+        (
+            crate::HdfsOpenResourceProfile,
+            prisena_format_plugin_contract::grpc_wire::ReaderImportLayouts,
+        ),
+        Status,
+    > {
+        if !prisena_format_plugin_contract::grpc::valid_wire_id(
+            operation_key,
+            prisena_format_plugin_contract::MAX_OPERATION_KEY_BYTES,
+        ) {
+            return Err(Status::invalid_argument("operation key is invalid"));
+        }
+        let operation = self
+            .declarations
+            .get(operation_key)
+            .ok_or_else(|| Status::not_found("unknown selected operation"))?;
+        if operation.declaration.class != OperationClassV1::Open {
+            return Err(Status::failed_precondition("operation is not an HDFS Open"));
+        }
+        let profile = operation.hdfs_profile.ok_or_else(|| {
+            Status::failed_precondition("selected HDFS Open profile is unavailable")
+        })?;
+        let layouts = crate::reader_description::import_layouts()
+            .map_err(|_| Status::resource_exhausted("Reader import Layouts are unavailable"))?;
+        Ok((profile, layouts))
+    }
 }

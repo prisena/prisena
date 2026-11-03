@@ -9,6 +9,9 @@ service ControlLane {
   rpc ReleaseOwner(ReleaseOwnerRequest) returns (ControlAck);
   rpc RevokeConnectionRevision(RevokeConnectionRevisionRequest) returns (ControlAck);
   rpc ApplyAdmissionPolicy(ApplyAdmissionPolicyRequest) returns (ApplyAdmissionPolicyReply);
+  // Read only: the selected, startup-frozen Open profile and actual named
+  // import Layouts. No Job, Source, task, FD, reservation or qualification.
+  rpc DescribeHdfsOpen(DescribeHdfsOpenRequest) returns (DescribeHdfsOpenReply);
   rpc Shutdown(ShutdownRequest) returns (ShutdownReply);
   // The connection's ordered Job channel: the Host submits and steers Jobs
   // through it, and the Worker answers each request in order and pushes the
@@ -61,6 +64,38 @@ message LaneHelloReply {
 message CallContext {
   optional string worker_epoch = 1;
   uint64 connection_epoch = 2;
+}
+
+message DescribeHdfsOpenRequest {
+  optional CallContext context = 1;
+  optional string operation_key = 2;
+}
+
+// Actual requested Layout components of the selected Runtime types. Sizes
+// cover the named component only; no serialized-length or RSS inference.
+message ReaderRequestedLayout {
+  uint64 size_bytes = 1;
+  uint64 alignment = 2;
+}
+message ReaderImportLayouts {
+  optional ReaderRequestedLayout account_fixed = 1;
+  optional ReaderRequestedLayout source_fixed = 2;
+  optional ReaderRequestedLayout import_gate = 3;
+  optional ReaderRequestedLayout readiness_fixed = 4;
+  optional ReaderRequestedLayout retirement_observer = 5;
+}
+message DescribeHdfsOpenReply {
+  optional CallContext context = 1;
+  optional string operation_key = 2;
+  optional string build_id = 3;
+  optional ContractIdentity contract = 4;
+  optional string catalog_sha256 = 5;
+  optional string target_operating_system = 6;
+  optional string target_architecture = 7;
+  uint32 target_pointer_width = 8;
+  bytes metadata_profile_digest = 9;
+  optional ReaderFormatRequirements requirements = 10;
+  optional ReaderImportLayouts import_layouts = 11;
 }
 
 message WatchLaneRequest {

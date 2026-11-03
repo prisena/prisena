@@ -314,3 +314,62 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
     assert_eq!(adapter.executions.load(Ordering::Acquire), 1);
     assert!(!shutdown.is_cancelled());
 }
+
+#[test]
+fn hdfs_readonly_description_is_startup_frozen_and_creates_no_original_job_or_source() {
+    let adapter = TestAdapter::new();
+    adapter.fund_hdfs.store(true, Ordering::Release);
+    let (runtime, shutdown, _) = runtime(JobRuntimePolicy::default(), adapter.clone());
+    let (profile, layouts) = runtime.describe_hdfs_open("lifecycle.open").unwrap();
+    assert_eq!(profile.metadata_profile_digest, [5; 32]);
+    let quote =
+        prisena_format_plugin_contract::reader_open_requirements::import_quote(&layouts, 256)
+            .unwrap();
+    assert!(quote.witness_bytes > 256);
+    assert!(quote.open_control_bytes > 0);
+    // A mutable adapter answer after startup cannot change the selected source
+    // requirements and the description does not re-enter any adapter callback.
+    adapter.fund_hdfs.store(false, Ordering::Release);
+    assert_eq!(
+        runtime.describe_hdfs_open("lifecycle.open").unwrap(),
+        (profile, layouts)
+    );
+    assert_eq!(
+        runtime
+            .describe_hdfs_open("missing.open")
+            .unwrap_err()
+            .code(),
+        tonic::Code::NotFound
+    );
+    assert_eq!(
+        runtime
+            .describe_hdfs_open("lifecycle.query")
+            .unwrap_err()
+            .code(),
+        tonic::Code::FailedPrecondition
+    );
+    assert_eq!(
+        runtime.describe_hdfs_open("").unwrap_err().code(),
+        tonic::Code::InvalidArgument
+    );
+    let state = runtime.lock().unwrap();
+    assert_eq!(state.next_job, 1);
+    assert_eq!(state.next_readiness, 1);
+    assert!(state.jobs.is_empty());
+    assert!(state.queue.is_empty());
+    assert!(state.reader_retirements.iter().all(Option::is_none));
+    assert!(state.staged_inputs.is_empty());
+    assert_eq!(adapter.executions.load(Ordering::Acquire), 0);
+    assert!(!shutdown.is_cancelled());
+    drop(state);
+
+    let (ordinary, _, _) =
+        runtime_with_catalog(JobRuntimePolicy::default(), TestAdapter::new(), catalog());
+    assert_eq!(
+        ordinary
+            .describe_hdfs_open("lifecycle.open")
+            .unwrap_err()
+            .code(),
+        tonic::Code::FailedPrecondition
+    );
+}

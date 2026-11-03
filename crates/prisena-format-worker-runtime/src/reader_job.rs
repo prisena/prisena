@@ -26,6 +26,26 @@ pub(crate) struct ReaderJob {
     pub(crate) control: Option<HdfsAllocationLoan>,
 }
 
+/// Shared with the pre-Submit read-only description. Actual readiness payload
+/// cloning still pays its exact requested string/buffer extents before cloning.
+pub(crate) fn readiness_layout(job: &str, info: &SourceInfo) -> Result<Layout, HdfsExecutionError> {
+    use prisena_format_plugin_contract::reader_open_requirements::JOB_ID_CAPACITY_BOUND;
+    if job.len() > JOB_ID_CAPACITY_BOUND {
+        return Err(HdfsExecutionError::Capacity);
+    }
+    info.validate_capacities()
+        .map_err(|_| HdfsExecutionError::Capacity)?;
+    let bytes = size_of::<ReaderReadiness>()
+        .checked_add(job.len())
+        .and_then(|n| n.checked_add(info.source_reference.len()))
+        .and_then(|n| n.checked_add(info.connection_revision.len()))
+        .and_then(|n| n.checked_add(info.worker_epoch.len()))
+        .and_then(|n| n.checked_add(5 * 32))
+        .ok_or(HdfsExecutionError::Capacity)?;
+    Layout::from_size_align(bytes, align_of::<ReaderReadiness>())
+        .map_err(|_| HdfsExecutionError::Capacity)
+}
+
 /// Moved only into the originally registered blocking callback.
 pub(crate) struct ReaderLaunch {
     pub(crate) plan: Plan,

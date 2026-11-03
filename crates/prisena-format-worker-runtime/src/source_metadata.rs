@@ -37,6 +37,24 @@ pub(crate) struct SourceInfo {
     pub(crate) display_path: String,
 }
 
+impl SourceInfo {
+    pub(crate) fn validate_capacities(
+        &self,
+    ) -> Result<(), prisena_format_plugin_contract::reader_open_requirements::DescriptionError>
+    {
+        prisena_format_plugin_contract::reader_open_requirements::validate_source_capacities([
+            self.source_reference.capacity(),
+            self.connection_revision.capacity(),
+            self.connection_id.capacity(),
+            self.credential_binding_id.capacity(),
+            self.window.capacity(),
+            self.worker_epoch.capacity(),
+            self.display_name.capacity(),
+            self.display_path.capacity(),
+        ])
+    }
+}
+
 /// One claimed metadata descriptor and its bounded value plan. A rejected or
 /// replaced plan closes the actual right; it cannot create a retry ticket.
 pub(crate) struct Plan {
@@ -136,6 +154,7 @@ impl Plan {
         if info.operation_deadline_ns == 0 {
             return Err(invalid());
         }
+        info.validate_capacities().map_err(|_| invalid())?;
         Ok(Self { info, descriptor })
     }
 

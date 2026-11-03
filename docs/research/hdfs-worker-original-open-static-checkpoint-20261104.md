@@ -173,3 +173,35 @@ transport boundary. Arrival alone proves no Host-local Slot retirement. The
 Host must consume its matched original paid Slot, destroy local receiver and
 callback backing, then create its native opaque local-control proof. Codec tests
 are static and the actual sender/body/Host integration remains unfinished.
+
+
+Pre-Submit read-only description (new static delta, not compiled):
+
+- Private `ControlLane.DescribeHdfsOpen` accepts only bound actual CallContext
+  and operation key. It reads the immutable startup resolution; it never
+  re-enters the adapter or creates a Job/Source/FD/task/account/qualification.
+  Unknown, unselected, non-Open and profile-absent operations fail closed.
+- The response independently binds actual BUILD_ID, operation contract/catalog,
+  target OS/architecture/pointer width and metadata/execution digests. Named
+  account, source, import gate, readiness and retirement-observer Layouts come
+  from the actual selected Runtime types. Host must check its native peer and
+  independently selected qualified profile; arbitrary peer numbers are not
+  qualification, payment or a source grant.
+- Contract `reader_open_requirements::import_quote` adds exact metadata bytes,
+  schema-bounded accepted String capacities and exact readiness payload bounds
+  using checked arithmetic. SourceRoot witness and original Open control remain
+  separate; Format WORK/P/Q and control IPC remain in the frozen requirements.
+  The observer Layout does not claim to cover unfinished tonic/body ownership.
+- Runtime checks actual SourceInfo capacities before constructing the original
+  account. Repeated protobuf strings can retain larger backing than their final
+  lengths; such backing is refused above the accepted schema bounds. The same
+  actual readiness Layout helper feeds both its preflight and the description,
+  and the initial Open control floor includes gate, readiness and observer.
+- Added static units cover source-free/frozen descriptions, original context,
+  unknown/profile-absent refusal, backing capacity, domain arithmetic, overflow
+  and the unchanged control-message bound. Only pinned protoc 33.4 descriptor
+  generation, direct formatting and diff checks ran; no Cargo/native/fixtures.
+- Host owns the selected source-identity closure update and the fake server's
+  explicit unsupported RPC stub. The new method alone activates no profile or
+  product source. Reverse-control Native CR, complete sender funding and HD14/
+  HD15/native acceptance remain separate open gates.
