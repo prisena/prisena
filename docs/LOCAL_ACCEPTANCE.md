@@ -44,6 +44,13 @@ sheets. Record source commit, artifact hashes, appearance/window sizes and
 separate `observe mark/diff` windows. The scoped HD-3 records above do not
 qualify this new source composition.
 
+The [2026-11-03 coordinator execution decision](research/storage-browser-native-cohort-decision-20261103.md)
+also admits this session's pinned `read` fixture for browser-only footprint
+cases when every listed observer/source condition is met. Record it explicitly
+as `read`, including its reachable controlled DN; do not call it an exact
+browse run or substitute it for Reader isolation, other C1 gates or HD-8's own
+browse-fixture verification. This decision performs no native acceptance.
+
 1. Check committed Mounts for `/acceptance/alice`, its ordinary file, a missing
    path, the symlink and a path through it, and `locked/`. Expect typed
    directory/not-directory/missing/symlink/permission refusals, not a generic
