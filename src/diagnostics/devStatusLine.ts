@@ -8,6 +8,7 @@ type Translate = (key: MessageKey, params?: Record<string, string | number>) => 
 type DurationField = "bridgeMs" | "parseMs" | "decodeMs" | "publishMs" | "commitMs" | "frameMs";
 
 const OPERATIONS: Record<PluginPerformanceOperation, MessageKey> = {
+  storageBrowse: "devStatus.operation.storageBrowse",
   job: "devStatus.operation.job",
   open: "devStatus.operation.open",
   metadataPreview: "devStatus.operation.metadataPreview",

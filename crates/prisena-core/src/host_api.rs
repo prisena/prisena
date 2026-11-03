@@ -2978,6 +2978,7 @@ pub enum PluginPerformanceRealm {
 )]
 #[serde(rename_all = "camelCase")]
 pub enum PluginPerformanceOperation {
+    StorageBrowse,
     Job,
     Open,
     MetadataPreview,
