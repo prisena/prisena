@@ -45,6 +45,14 @@ debit, sender, complete startup quote and receipt/reap caller remain HD-13; no a
 producer yet. [ADR-0249](decisions/0249-bind-reader-service-only-source-and-predebited-private-supply.md)
 owns the private protocol and distinct service-only configuration boundary.
 
+The closed native qualification belongs to Core, with the actual original
+account and future concrete Authority, rather than accepting Core byte counts
+or callbacks in Host. Its compile-time-capable known/missing report has no
+successful qualification branch and no Source/Job constructor. The
+[CP1 ownership record](research/hdfs-native-startup-qualification-ownership-20261103.md)
+also describes the expanded source-driven build identity; it opens no Reader
+entry and supplies no new native C1/C2 evidence.
+
 The Reader partition supplies the actual `ReaderFunding` used by `SupplySlot`.
 The independent source frame preserves each service's allowed name type as
 well as its canonical identity; capsule text cannot replace that expectation.

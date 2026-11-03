@@ -91,7 +91,7 @@ fn plan() -> ReadEscrowPlan {
     }
 }
 fn hold(reading: &ReadingOperationAccount) -> NativeReaderStartupHold {
-    // Private pure-ledger seam, not SelectedReaderStartupQualification.
+    // Private pure-ledger seam, not SelectedNativeStartupQualification.
     reading
         .reserve_native_domains(correlation(), fixture_claims())
         .unwrap()

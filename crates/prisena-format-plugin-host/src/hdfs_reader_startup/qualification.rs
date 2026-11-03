@@ -4,7 +4,8 @@
 //! In particular they do not invent a bound for kernel socket queues, loader,
 //! posix_spawn internals or the actual owning runner. ADR-0252's accepted
 //! criteria still require the complete selected profile; no public amount,
-//! boolean or Budget can construct qualification.
+//! boolean or Budget can construct qualification. The sole native qualification
+//! owner is in Core beside the actual original payer; Host returns census only.
 
 use super::{ReaderExecutionAuthority, ReaderStartupError, Result};
 use prisena_format_plugin_contract::hdfs_reader::Bootstrap;
@@ -107,43 +108,5 @@ impl SelectedReaderStartupCensus {
     }
     pub fn process_payment_layout(&self) -> Layout {
         self.process_payment_layout
-    }
-}
-
-/// Deliberately unconstructible pending the selected native startup profile.
-/// A source census, asserted byte count, decoded Budget or test fixture cannot
-/// create this owner. The eventual native constructor must bind measured
-/// selected layouts and pins, all fixed child/Host owners and the explicit
-/// platform residual; it cannot be an external numeric admission callback.
-pub struct SelectedReaderStartupQualification {
-    process_payment_layout: Layout,
-    process_bytes: usize,
-    process_ipc_bytes: usize,
-    runner_bytes: usize,
-    runner_ipc_bytes: usize,
-    settlement_bytes: usize,
-    settlement_ipc_bytes: usize,
-}
-impl SelectedReaderStartupQualification {
-    pub fn process_payment_layout(&self) -> Layout {
-        self.process_payment_layout
-    }
-    pub fn process_bytes(&self) -> usize {
-        self.process_bytes
-    }
-    pub fn process_ipc_bytes(&self) -> usize {
-        self.process_ipc_bytes
-    }
-    pub fn runner_bytes(&self) -> usize {
-        self.runner_bytes
-    }
-    pub fn runner_ipc_bytes(&self) -> usize {
-        self.runner_ipc_bytes
-    }
-    pub fn settlement_bytes(&self) -> usize {
-        self.settlement_bytes
-    }
-    pub fn settlement_ipc_bytes(&self) -> usize {
-        self.settlement_ipc_bytes
     }
 }

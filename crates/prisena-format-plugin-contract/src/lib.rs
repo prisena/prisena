@@ -23,6 +23,10 @@ pub mod reader_partition;
 pub mod reader_range;
 pub mod worker_diagnostics;
 
+#[cfg(test)]
+#[path = "../build_support/source_identity.rs"]
+mod source_identity;
+
 pub use failure::*;
 pub use generation::*;
 pub use grpc::wire as grpc_wire;

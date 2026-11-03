@@ -18,6 +18,13 @@ pub mod hdfs_account;
 /// Native-only HDFS keytab envelope; no WebView or credential acquisition.
 pub mod hdfs_credential;
 pub mod hdfs_reader_export;
+// No production Source/Job caller exists yet. Keep the qualification interface
+// internal, rather than exporting constructors merely to silence dead-code lint.
+#[allow(
+    dead_code,
+    reason = "native Reader qualification remains closed pending the concrete authority"
+)]
+pub(crate) mod hdfs_reader_startup;
 /// Validated, non-secret HDFS settings adapters.
 pub mod hdfs_settings;
 mod host;

@@ -40,6 +40,16 @@ alias/caller future disappearing cannot prove retirement. Reader startup's full
 quote and actual singleton adapter are subsequent work; its wire budget is not
 a payment. No per-process instantiation can claim a shared Host/Reader account.
 
+The native startup qualification owner is now internal to Core beside that
+original payer. Its bounded `inspect_selected` / `require_complete` interface
+reports actual known inline Layouts and explicit missing implementations; it
+cannot produce a successful qualification. Host retains readonly actual generic
+census and physical lifecycle facts. Missing native Authority, Auth preparation,
+Supply, Delivery, real execution bridge, full phase composition or platform
+capacity policy remains a refusal; no subtotal or test Adapter fills it. The
+[CP1 source record](research/hdfs-native-startup-qualification-ownership-20261103.md)
+records its scoped unit/strict verification separately from pending role gates.
+
 `reserve_owned` and `reserve_task` are generic original Job/account admissions;
 they do not increment the Kerberos dimension. The additive
 `reserve_kerberos_owned` and `reserve_kerberos_task` charge the same original

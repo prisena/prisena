@@ -11,7 +11,7 @@ mod executable;
 mod execution;
 mod qualification;
 mod retirement;
-pub use qualification::{SelectedReaderStartupCensus, SelectedReaderStartupQualification};
+pub use qualification::SelectedReaderStartupCensus;
 pub use retirement::{AuthenticatedReaderValuesReleased, ReaderStartupLocalRetired};
 
 #[cfg(all(test, target_os = "macos"))]

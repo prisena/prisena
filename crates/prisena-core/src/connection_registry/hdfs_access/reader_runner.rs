@@ -29,6 +29,21 @@ use tokio::{
 
 pub(crate) const RUNNER_SLOTS: usize = 4;
 
+/// Exact existing infrastructure types, not the missing Reader execution body
+/// or a complete runner/backing quote. Only the Core census consumes these.
+pub(crate) struct RunnerControlLayouts {
+    pub(crate) control: Layout,
+    pub(crate) registry: Layout,
+    pub(crate) context: Layout,
+}
+pub(crate) const fn selected_runner_control_layouts() -> RunnerControlLayouts {
+    RunnerControlLayouts {
+        control: Layout::new::<RunnerControl>(),
+        registry: Layout::new::<Registry>(),
+        context: Layout::new::<ReaderRunnerContext<'static>>(),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReaderRunnerFailure {
     Unavailable,

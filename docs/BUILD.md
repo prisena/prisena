@@ -822,7 +822,7 @@ Worker. The PATH, a plugin directory and renderer input are never searched.
 
 `crates/prisena-format-plugin-contract/build.rs` computes `PRISENA_BUILD_ID`:
 the first 16 hex digits of a SHA-256 over the relative paths and contents of
-that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/`, plus ADR-0249's
+that crate's `Cargo.toml`, `build.rs`, `src/`, `proto/` and `build_support/`, plus ADR-0249's
 explicit Reader quote source closure, in sorted order,
 never times or absolute paths. Host and Worker both compile it as `BUILD_ID`,
 beside `WORKER_PROTOCOL_VERSION`.
@@ -834,7 +834,8 @@ the reference protoc 33.4, review its updated `EXPECTED_DESCRIPTOR_SHA256`, then
 run `bun run wire:write`. The native-only Reader range grant/supply adds no
 WebView DTO or secret field: its private protobuf descriptor is regenerated
 through that same pinned procedure, and both processes require rebuilding.
-The Reader quote closure is enumerated in the build script: non-secret HDFS
+The Reader quote closure is enumerated in the shared build-time
+`build_support/source_identity.rs` helper: non-secret HDFS
 configuration, NN, file-observation and mapped-storage sources/manifests, and the
 Reader startup/serve/funding sources (including source tests), and the auth
 leaf's private Reader-supply payment contract. It binds the
@@ -844,6 +845,16 @@ Cargo dependency on the Worker runtime, mapped-storage or DN. It does not attest
 an executable or an executing compiler override. Runtime internals/allocator
 residual and native source/artifact qualification remain separate. The Proto
 file and its expected descriptor hash are unchanged by HD-12.
+
+HD-13 CP1 adds the actual Core connection wrapper, ControlArc/runner/closed
+runtime, original reading/native startup accounting, source/capsule owners and
+closed native qualification module to that source closure. Required selected
+files must exist; directory watches include newly added implementation files.
+The same helper is used by build.rs and in-crate source-mirror unit tests for
+missing files and content changes. It reads source without adding a Contract or
+Host Cargo dependency on Core, Worker runtime, DN or mapped storage. The native
+qualification remains closed; this identity change requires fresh paired
+artifacts and does not supply new platform, source, payment or C1/C2 evidence.
 
 Contract-source changes update `BUILD_ID`; rebuild the Host and Worker together. The additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))

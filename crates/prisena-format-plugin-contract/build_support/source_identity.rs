@@ -1,0 +1,156 @@
+//! Shared build-time source identity selection. Unit tests compile this same
+//! implementation; no filesystem or identity constructor enters the production
+//! contract library. These hashes identify source, not payment or qualification.
+
+use sha2::{Digest, Sha256};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+/// Build.rs watches these directories as well as the collected files, so adding
+/// a real source/Authority file changes the next selected identity. This is a
+/// source-file closure only, not a Host -> Core/WorkerRuntime/DN dependency.
+pub(crate) const WATCHED_DIRECTORIES: &[&str] = &[
+    "src",
+    "proto",
+    "build_support",
+    "../prisena-hdfs-contract/src",
+    "../prisena-hdfs-nn/src",
+    "../prisena-hdfs-file-observation/src",
+    "../prisena-hdfs-mapped-storage/src",
+    "../prisena-format-worker-runtime/src/hdfs_reader_serve",
+    "../prisena-format-plugin-host/src/hdfs_reader_startup",
+    "../prisena-core/src/connection_registry/hdfs_access/reader_runner",
+    "../prisena-core/src/hdfs_account/reading",
+    "../prisena-core/src/hdfs_reader_export",
+    "../prisena-core/src/hdfs_reader_startup",
+];
+
+// These files are outside the recursively watched directories. Keep the exact
+// pre-existing Reader closure, then bind the actual Core wrapper, ControlArc,
+// concrete runner/runtime and original native payer/source-profile facades.
+const REQUIRED_FILES: &[&str] = &[
+    "Cargo.toml",
+    "build.rs",
+    "../prisena-hdfs-contract/Cargo.toml",
+    "../prisena-hdfs-nn/Cargo.toml",
+    "../prisena-hdfs-auth/src/lib.rs",
+    "../prisena-hdfs-auth/src/reader_supply.rs",
+    "../prisena-hdfs-file-observation/Cargo.toml",
+    "../prisena-hdfs-mapped-storage/Cargo.toml",
+    "../prisena-format-worker-runtime/Cargo.toml",
+    "../prisena-format-worker-runtime/src/hdfs_reader_serve.rs",
+    "../prisena-format-worker-runtime/src/hdfs_reader_startup.rs",
+    "../prisena-format-worker-runtime/src/lib.rs",
+    "../prisena-format-plugin-host/Cargo.toml",
+    "../prisena-format-plugin-host/src/lib.rs",
+    "../prisena-format-plugin-host/src/hdfs_reader_startup.rs",
+    "../prisena-default-worker/src/main.rs",
+    "../prisena-default-worker/src/lib.rs",
+    "../prisena-core/Cargo.toml",
+    "../prisena-core/src/lib.rs",
+    "../prisena-core/src/connection_registry.rs",
+    "../prisena-core/src/connection_registry/hdfs_access.rs",
+    "../prisena-core/src/connection_registry/hdfs_access/reader_runner.rs",
+    "../prisena-core/src/connection_registry/hdfs_access/supervisor/runtime.rs",
+    "../prisena-core/src/hdfs_account.rs",
+    "../prisena-core/src/hdfs_account/reading.rs",
+    "../prisena-core/src/hdfs_reader_export.rs",
+    "../prisena-core/src/hdfs_reader_startup.rs",
+];
+
+// Required selected implementations inside watched directories must not silently
+// disappear from the census. They are validated here, but hashed only once by
+// directory collection; this list is not a second set of hash inputs.
+const REQUIRED_DIRECTORY_FILES: &[&str] = &[
+    "build_support/source_identity.rs",
+    "../prisena-core/src/hdfs_account/reading/startup.rs",
+    "../prisena-core/src/hdfs_account/reading/startup/native.rs",
+    "../prisena-core/src/hdfs_account/reading/transport.rs",
+    "../prisena-core/src/hdfs_reader_export/endpoints.rs",
+    "../prisena-core/src/hdfs_reader_export/profile.rs",
+    "../prisena-core/src/hdfs_reader_export/reservation.rs",
+    "../prisena-core/src/hdfs_reader_export/retained_source.rs",
+    "../prisena-core/src/hdfs_reader_export/source.rs",
+    "../prisena-core/src/hdfs_reader_startup/qualification.rs",
+];
+
+#[derive(Debug)]
+pub(crate) struct SourceIdentity {
+    pub(crate) relative_files: Vec<PathBuf>,
+    pub(crate) sha256: String,
+}
+
+pub(crate) fn collect_build_identity(root: &Path) -> io::Result<SourceIdentity> {
+    let mut inputs: Vec<_> = REQUIRED_FILES.iter().map(PathBuf::from).collect();
+    for directory in WATCHED_DIRECTORIES {
+        collect_files(root, Path::new(directory), &mut inputs)?;
+    }
+    for required in REQUIRED_DIRECTORY_FILES {
+        // A missing selected profile is an error even if its directory exists.
+        // file_type also excludes a symlink the recursive walker would skip.
+        let file_type = fs::symlink_metadata(root.join(required))
+            .map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("required build-identity source {required}: {error}"),
+                )
+            })?
+            .file_type();
+        if !file_type.is_file() || !inputs.iter().any(|path| path == Path::new(required)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "required build-identity source is not a selected regular file: {required}"
+                ),
+            ));
+        }
+    }
+    inputs.sort();
+    // Preserve the existing domain tag, sorted relative path framing and exact
+    // contents. No timestamps, absolute root, TypeId or type-name echo is used.
+    let mut digest = Sha256::new();
+    digest.update(b"prisena-build-identity-v1\0");
+    for relative in &inputs {
+        let name = relative
+            .to_str()
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "contract source path is not UTF-8",
+                )
+            })?
+            .replace('\\', "/");
+        let bytes = fs::read(root.join(relative))?;
+        digest.update((name.len() as u64).to_be_bytes());
+        digest.update(name.as_bytes());
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(&bytes);
+    }
+    Ok(SourceIdentity {
+        relative_files: inputs,
+        sha256: format!("{:x}", digest.finalize()),
+    })
+}
+
+fn collect_files(root: &Path, relative: &Path, output: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(root.join(relative))? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = relative.join(entry.file_name());
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            collect_files(root, &path, output)?;
+        } else if file_type.is_file() {
+            output.push(path);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "source_identity/tests.rs"]
+mod tests;

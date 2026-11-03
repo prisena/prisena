@@ -9,10 +9,10 @@ use crate::hdfs_account::{
     AGGREGATE_LIMITS, ARC_HEADER_BYTES, AccountArc, BudgetFailure, BudgetResult, Live,
     MUTEX_BACKING_BYTES, OPERATION_LIMITS, Permit, lock,
 };
+use crate::hdfs_reader_startup::SelectedNativeStartupQualification;
 use prisena_format_plugin_contract::hdfs_reader::Correlation;
 use prisena_format_plugin_host::hdfs_reader_startup::{
     AuthenticatedReaderValuesReleased, ReaderProcessReaped, ReaderStartupLocalRetired,
-    SelectedReaderStartupQualification,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -148,10 +148,14 @@ pub struct NativeReaderStartupHold {
     debit: ReaderStartupDebit,
 }
 impl ReadingOperationAccount {
-    pub fn reserve_native_reader_startup(
+    #[allow(
+        dead_code,
+        reason = "the complete native qualification has no positive constructor yet"
+    )]
+    pub(crate) fn reserve_native_reader_startup(
         &self,
         correlation: Correlation,
-        selected: &SelectedReaderStartupQualification,
+        selected: &SelectedNativeStartupQualification,
     ) -> BudgetResult<NativeReaderStartupHold> {
         if selected.process_payment_layout()
             != std::alloc::Layout::new::<NativeReaderProcessPayment>()

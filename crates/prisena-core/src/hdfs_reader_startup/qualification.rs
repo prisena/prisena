@@ -1,0 +1,193 @@
+//! The only native qualification owner lives beside the original Core payer.
+//! Host exposes physical lifecycle facts and readonly measurements, not a
+//! constructor accepting Core amounts, a type-name echo or an arbitrary closure.
+use crate::connection_registry::hdfs_access::reader_runner::selected_runner_control_layouts;
+use crate::hdfs_account::reading::{
+    NativeReaderProcessPayment, NativeReaderRunnerPayment, NativeReaderValueSettlement,
+};
+use prisena_format_plugin_contract::BUILD_ID;
+use prisena_format_plugin_contract::hdfs_reader_startup_shape::{
+    HostStartupFrames, ReaderPreGrantFrames, ReaderProfileVerificationScratch,
+};
+use std::alloc::Layout;
+
+/// One actual inline Layout only. It is never a subsystem's complete backing
+/// requirement, a price, or a successful qualification component.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum KnownStorage {
+    HostStartupFrames,
+    ReaderPreGrantFrames,
+    ReaderProfileVerificationScratch,
+    NativeProcessPaymentInline,
+    NativeRunnerPaymentInline,
+    NativeValueSettlementInline,
+    RunnerControlInline,
+    RunnerRegistryInline,
+    RunnerContextInline,
+}
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct KnownLayout {
+    storage: KnownStorage,
+    layout: Layout,
+}
+impl KnownLayout {
+    pub(crate) fn storage(&self) -> KnownStorage {
+        self.storage
+    }
+    pub(crate) fn layout(&self) -> Layout {
+        self.layout
+    }
+}
+
+/// Source-selected implementations that do not exist yet. No public setter,
+/// numeric descriptor, test Adapter or current Unavailable body can fill one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Missing {
+    NativeAuthority,
+    OriginalSourceJobComposition,
+    AuthPreparation,
+    PrivateSupply,
+    RangeDelivery,
+    ReaderExecutionBridge,
+    CompleteHostChildPhases,
+    PlatformCapacityPolicy,
+}
+const MISSING: [Missing; 8] = [
+    Missing::NativeAuthority,
+    Missing::OriginalSourceJobComposition,
+    Missing::AuthPreparation,
+    Missing::PrivateSupply,
+    Missing::RangeDelivery,
+    Missing::ReaderExecutionBridge,
+    Missing::CompleteHostChildPhases,
+    Missing::PlatformCapacityPolicy,
+];
+
+/// Bounded, allocation-free inspection of this selected source. There is no
+/// total/subtotal, accepted flag, component mutation or conversion from wire.
+pub(crate) struct CensusReport {
+    build_id: &'static str,
+    known: [KnownLayout; 9],
+    missing: [Missing; 8],
+}
+const _: () = {
+    // A fixed local report, not a heap-backed manifest or imported wire frame.
+    assert!(!std::mem::needs_drop::<CensusReport>());
+    assert!(std::mem::size_of::<CensusReport>() <= 512);
+};
+impl CensusReport {
+    pub(crate) fn build_id(&self) -> &'static str {
+        self.build_id
+    }
+    pub(crate) fn known_layouts(&self) -> &[KnownLayout] {
+        &self.known
+    }
+    pub(crate) fn missing(&self) -> &[Missing] {
+        &self.missing
+    }
+    /// The same interface the eventual original native admission must cross.
+    /// There is deliberately no positive branch or test-only success factory.
+    pub(crate) const fn require_complete(
+        &self,
+    ) -> Result<SelectedNativeStartupQualification, Unavailable> {
+        Err(Unavailable {
+            build_id: self.build_id,
+            missing: self.missing,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Unavailable {
+    build_id: &'static str,
+    missing: [Missing; 8],
+}
+impl Unavailable {
+    pub(crate) fn build_id(&self) -> &'static str {
+        self.build_id
+    }
+    pub(crate) fn missing(&self) -> &[Missing] {
+        &self.missing
+    }
+}
+
+const fn measured(storage: KnownStorage, layout: Layout) -> KnownLayout {
+    KnownLayout { storage, layout }
+}
+
+pub(crate) const fn inspect_selected() -> CensusReport {
+    let runner = selected_runner_control_layouts();
+    CensusReport {
+        build_id: BUILD_ID,
+        known: [
+            measured(
+                KnownStorage::HostStartupFrames,
+                Layout::new::<HostStartupFrames>(),
+            ),
+            measured(
+                KnownStorage::ReaderPreGrantFrames,
+                Layout::new::<ReaderPreGrantFrames>(),
+            ),
+            measured(
+                KnownStorage::ReaderProfileVerificationScratch,
+                Layout::new::<ReaderProfileVerificationScratch>(),
+            ),
+            measured(
+                KnownStorage::NativeProcessPaymentInline,
+                Layout::new::<NativeReaderProcessPayment>(),
+            ),
+            measured(
+                KnownStorage::NativeRunnerPaymentInline,
+                Layout::new::<NativeReaderRunnerPayment>(),
+            ),
+            measured(
+                KnownStorage::NativeValueSettlementInline,
+                Layout::new::<NativeReaderValueSettlement>(),
+            ),
+            measured(KnownStorage::RunnerControlInline, runner.control),
+            measured(KnownStorage::RunnerRegistryInline, runner.registry),
+            measured(KnownStorage::RunnerContextInline, runner.context),
+        ],
+        missing: MISSING,
+    }
+}
+
+/// Moved from Host. Only this Core module may ever create a complete native
+/// qualification, after all concrete source/cohort/phase/platform facts close.
+/// No constructor currently exists. An actual original account must separately
+/// pay this selection before creation; qualification itself never owns credit.
+pub(crate) struct SelectedNativeStartupQualification {
+    process_payment_layout: Layout,
+    process_bytes: usize,
+    process_ipc_bytes: usize,
+    runner_bytes: usize,
+    runner_ipc_bytes: usize,
+    settlement_bytes: usize,
+    settlement_ipc_bytes: usize,
+}
+impl SelectedNativeStartupQualification {
+    pub(crate) fn process_payment_layout(&self) -> Layout {
+        self.process_payment_layout
+    }
+    pub(crate) fn process_bytes(&self) -> usize {
+        self.process_bytes
+    }
+    pub(crate) fn process_ipc_bytes(&self) -> usize {
+        self.process_ipc_bytes
+    }
+    pub(crate) fn runner_bytes(&self) -> usize {
+        self.runner_bytes
+    }
+    pub(crate) fn runner_ipc_bytes(&self) -> usize {
+        self.runner_ipc_bytes
+    }
+    pub(crate) fn settlement_bytes(&self) -> usize {
+        self.settlement_bytes
+    }
+    pub(crate) fn settlement_ipc_bytes(&self) -> usize {
+        self.settlement_ipc_bytes
+    }
+}
+
+#[cfg(test)]
+mod tests;
