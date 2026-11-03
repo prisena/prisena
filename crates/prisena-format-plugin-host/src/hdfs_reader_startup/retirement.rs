@@ -19,6 +19,41 @@ impl ReaderStartupLocalRetired {
 pub struct AuthenticatedReaderValuesReleased {
     correlation: Correlation,
 }
+
+/// Independent original Format execution retirement. Only the authenticated
+/// original channel may establish actual blocking join and driver/control
+/// backing retirement. Neither terminal nor last values implies this fact.
+pub struct AuthenticatedReaderWorkRetired {
+    pub(crate) correlation: Correlation,
+}
+impl AuthenticatedReaderWorkRetired {
+    pub fn correlation(&self) -> &Correlation {
+        &self.correlation
+    }
+}
+
+/// The native sole Format process waiter plus original subscription binding,
+/// not channel EOF, supplied PID/epoch text, or a Reader process receipt.
+pub struct AuthenticatedReaderFormatEpochReaped {
+    pub(crate) correlation: Correlation,
+}
+impl AuthenticatedReaderFormatEpochReaped {
+    pub fn correlation(&self) -> &Correlation {
+        &self.correlation
+    }
+}
+
+/// Local subscription/callback storage has physically retired after it stopped
+/// producing notifications. A remote release cannot prove its own receiver's
+/// backing destruction or return the receiver's original queue slot.
+pub struct ReaderSettlementControlRetired {
+    pub(crate) correlation: Correlation,
+}
+impl ReaderSettlementControlRetired {
+    pub fn correlation(&self) -> &Correlation {
+        &self.correlation
+    }
+}
 impl AuthenticatedReaderValuesReleased {
     pub fn correlation(&self) -> &Correlation {
         &self.correlation

@@ -12,13 +12,18 @@ use crate::hdfs_account::{
 use crate::hdfs_reader_startup::SelectedNativeStartupQualification;
 use prisena_format_plugin_contract::hdfs_reader::Correlation;
 use prisena_format_plugin_host::hdfs_reader_startup::{
-    AuthenticatedReaderValuesReleased, ReaderProcessReaped, ReaderStartupLocalRetired,
+    AuthenticatedReaderFormatEpochReaped, AuthenticatedReaderValuesReleased,
+    AuthenticatedReaderWorkRetired, ReaderProcessReaped, ReaderSettlementControlRetired,
+    ReaderStartupLocalRetired,
 };
 use std::sync::{Mutex, MutexGuard};
 
 const PROCESS: usize = 0;
 const RUNNER: usize = 1;
-const VALUES: usize = 2;
+const WORK: usize = 2;
+const VALUES: usize = 3;
+const SETTLEMENT_CONTROL: usize = 4;
+const STARTUP_SETTLEMENT: usize = 2;
 struct Domain {
     attempted: bool,
     retired: bool,
@@ -27,7 +32,7 @@ struct Domain {
 }
 impl Domain {
     fn begin(&mut self) -> BudgetResult<()> {
-        if self.attempted || self.retired || self.payments[0].is_none() {
+        if self.attempted || self.retired || self.payments.iter().all(Option::is_none) {
             return Err(BudgetFailure::Closed);
         }
         self.attempted = true;
@@ -51,7 +56,7 @@ impl Domain {
     }
 }
 struct State {
-    domains: [Domain; 3],
+    domains: [Domain; 5],
     fault: bool,
     escrow_control: Option<Permit>,
 }
@@ -89,6 +94,7 @@ impl NativeState {
         &self,
         original: &crate::hdfs_account::OperationAccount,
         debits: [Permit; 5],
+        format_work: Live,
     ) -> BudgetResult<()> {
         if debits.iter().any(|payment| !payment.belongs_to(original)) {
             return Err(BudgetFailure::InvalidClaim);
@@ -100,15 +106,34 @@ impl NativeState {
         if !state.domains[PROCESS].unresolved()
             || !state.domains[RUNNER].unresolved()
             || state.domains[VALUES].attempted
+            || state.domains[WORK].attempted
             || state.escrow_control.is_some()
         {
             return Err(BudgetFailure::Closed);
         }
         let [crypto, reader, format, quarantine, control] = debits;
+        let format_claim = format.claim();
+        if format_work.tasks != format_claim.tasks
+            || format_work.queued_operations != format_claim.queued_operations
+            || format_work.readers != 0
+            || format_work.nn_channels != 0
+            || format_work.dn_attempts != 0
+            || format_work.kerberos_bytes != 0
+            || format_work.retained_bytes != 0
+            || format_work.directories != 0
+            || format_work.entries != 0
+            || format_work.cursors != 0
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let (work, values) = format
+            .split_native_format(format_work)
+            .map_err(|(error, _original)| error)?;
         state.domains[PROCESS].payments[1] = Some(crypto);
         state.domains[PROCESS].payments[2] = Some(reader);
-        state.domains[VALUES].payments[1] = Some(format);
-        state.domains[VALUES].payments[2] = Some(quarantine);
+        state.domains[WORK].payments[0] = Some(work);
+        state.domains[VALUES].payments[0] = Some(values);
+        state.domains[VALUES].payments[1] = Some(quarantine);
         state.escrow_control = Some(control);
         Ok(())
     }
@@ -228,9 +253,9 @@ impl ReadingOperationAccount {
             || domains[RUNNER].tasks != 1
             || domains[RUNNER].readers != 0
             || domains[RUNNER].queued_operations != 1
-            || domains[VALUES].queued_operations != 1
-            || domains[VALUES].readers != 0
-            || domains[VALUES].tasks != 0
+            || domains[STARTUP_SETTLEMENT].queued_operations != 1
+            || domains[STARTUP_SETTLEMENT].readers != 0
+            || domains[STARTUP_SETTLEMENT].tasks != 0
         {
             return Err(BudgetFailure::InvalidClaim);
         }
@@ -245,7 +270,7 @@ impl ReadingOperationAccount {
         let mut claims = [
             domains[PROCESS],
             domains[RUNNER],
-            domains[VALUES],
+            domains[STARTUP_SETTLEMENT],
             Live {
                 bytes: control,
                 ..Live::default()
@@ -295,12 +320,14 @@ impl ReadingOperationAccount {
             claim,
             nn_unreserved: 0,
         });
-        let [process, runner, values, control] = payments;
+        let [process, runner, settlement, control] = payments;
         let native = NativeState(Mutex::new(State {
-            domains: [process, runner, values].map(|payment| Domain {
-                attempted: false,
-                retired: false,
-                payments: [Some(payment), None, None],
+            domains: [Some(process), Some(runner), None, None, Some(settlement)].map(|payment| {
+                Domain {
+                    attempted: false,
+                    retired: false,
+                    payments: [payment, None, None],
+                }
             }),
             fault: false,
             escrow_control: None,
@@ -399,7 +426,17 @@ impl NativeReaderStartupHold {
         {
             return Err(BudgetFailure::Closed);
         }
-        state.domains[VALUES].begin()?;
+        // One attempted export creates independent work, late-value and local
+        // receiver obligations. Validate all three before burning any of them.
+        if [WORK, VALUES, SETTLEMENT_CONTROL].into_iter().any(|index| {
+            let domain = &state.domains[index];
+            domain.attempted || domain.retired || domain.payments.iter().all(Option::is_none)
+        }) {
+            return Err(BudgetFailure::Closed);
+        }
+        for index in [WORK, VALUES, SETTLEMENT_CONTROL] {
+            state.domains[index].attempted = true;
+        }
         Ok(NativeReaderValueSettlement {
             debit: self.debit.retain(),
         })
@@ -484,7 +521,7 @@ fn retire(
     // read, credential, budget assignment or publication follows this proof.
     state.domains[domain].retire()?;
     if domain == RUNNER {
-        for index in [PROCESS, VALUES] {
+        for index in [PROCESS, WORK, VALUES, SETTLEMENT_CONTROL] {
             if !state.domains[index].attempted {
                 state.domains[index].retired = true;
                 state.domains[index].drop_payments();
@@ -526,14 +563,76 @@ impl NativeReaderRunnerPayment {
     }
 }
 /// Only immutable correlation and original payment; no Source/Job/TaskContext.
-/// Keeping this after real process/runner retirement retains zero Reader/task
-/// slots. Its one original queued-operation slot bounds outstanding settlements.
+/// WORK retires only from its authenticated execution join; VALUES can outlive
+/// it with zero Reader/task/queue slots. The separate local settlement-control
+/// domain keeps its original queue until the actual receiver storage retires.
 pub struct NativeReaderValueSettlement {
     debit: ReaderStartupDebit,
 }
 impl NativeReaderValueSettlement {
-    pub fn released(self, proof: AuthenticatedReaderValuesReleased) -> BudgetResult<()> {
+    pub fn released(&self, proof: AuthenticatedReaderValuesReleased) -> BudgetResult<()> {
         retire(&self.debit, VALUES, proof.correlation())
+    }
+    pub fn work_retired(&self, proof: AuthenticatedReaderWorkRetired) -> BudgetResult<()> {
+        retire(&self.debit, WORK, proof.correlation())
+    }
+    pub fn format_epoch_reaped(
+        &self,
+        proof: AuthenticatedReaderFormatEpochReaped,
+    ) -> BudgetResult<()> {
+        self.record_format_epoch_reaped(proof.correlation())
+    }
+    fn record_format_epoch_reaped(&self, correlation: &Correlation) -> BudgetResult<()> {
+        if self.debit.correlation() != correlation {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let mut state = self
+            .debit
+            .0
+            .native
+            .as_ref()
+            .expect("native startup")
+            .state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if [WORK, VALUES]
+            .into_iter()
+            .any(|index| !state.domains[index].attempted)
+            || [WORK, VALUES]
+                .into_iter()
+                .all(|index| state.domains[index].retired)
+        {
+            return Err(BudgetFailure::Closed);
+        }
+        for index in [WORK, VALUES] {
+            if !state.domains[index].retired {
+                state.domains[index].retire()?;
+            }
+        }
+        Ok(())
+    }
+    pub fn local_control_retired(&self, proof: ReaderSettlementControlRetired) -> BudgetResult<()> {
+        self.retire_control(proof.correlation())
+    }
+    fn retire_control(&self, correlation: &Correlation) -> BudgetResult<()> {
+        if self.debit.correlation() != correlation {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let mut state = self
+            .debit
+            .0
+            .native
+            .as_ref()
+            .expect("native startup")
+            .state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if !state.domains[WORK].retired || !state.domains[VALUES].retired {
+            return Err(BudgetFailure::Closed);
+        }
+        state.domains[SETTLEMENT_CONTROL].retire()
     }
 }
 

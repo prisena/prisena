@@ -12,6 +12,9 @@ use crate::hdfs_account::{
 use prisena_format_plugin_contract::hdfs_reader::Operation;
 use std::alloc::Layout;
 
+mod identity;
+pub use identity::HdfsSourceCorrelation;
+
 const ID_BYTES: usize = 96;
 const WORKER_ID_BYTES: usize = 128;
 
@@ -19,7 +22,10 @@ struct Identity {
     window: String,
     open: String,
     source: String,
+    connection: String,
     revision: String,
+    binding: String,
+    source_epoch: identity::SourceEpoch,
 }
 enum Phase {
     Accepted,
@@ -130,7 +136,13 @@ impl HdfsOpenFundingOwner {
         if ![window, open, source]
             .into_iter()
             .all(|id| valid_wire_id(id, ID_BYTES))
-            || !valid_wire_id(&observation.identity().connection_revision, WORKER_ID_BYTES)
+            || ![
+                &observation.identity().connection_id,
+                &observation.identity().connection_revision,
+                &observation.identity().credential_binding_id,
+            ]
+            .into_iter()
+            .all(|id| valid_wire_id(id, WORKER_ID_BYTES))
             || frozen.requested_reader_budget().operation != Operation::Open
             || observation
                 .content()
@@ -152,7 +164,9 @@ impl HdfsOpenFundingOwner {
             window.len(),
             open.len(),
             source.len(),
+            observation.identity().connection_id.len(),
             observation.identity().connection_revision.len(),
+            observation.identity().credential_binding_id.len(),
             2 * WORKER_ID_BYTES,
         ];
         let base = arc
@@ -175,10 +189,13 @@ impl HdfsOpenFundingOwner {
         // Both original accounts and the complete actual control invoice exist
         // before any copied identity/Arc/mutex. The frozen request is NOT money.
         let identity = Identity {
+            source_epoch: identity::next_source_epoch()?,
             window: copy_id(window)?,
             open: copy_id(open)?,
             source: copy_id(source)?,
+            connection: copy_id(&observation.identity().connection_id)?,
             revision: copy_id(&observation.identity().connection_revision)?,
+            binding: copy_id(&observation.identity().credential_binding_id)?,
         };
         let original_job = reading.preparation_account().clone();
         let inner = ControlArc::new(Inner {
@@ -453,6 +470,11 @@ pub struct HdfsOpenMetadataFrame {
     _payment: RootReservation,
 }
 impl HdfsOpenMetadataFrame {
+    /// This borrowed complete tuple is the original Source's independent
+    /// expected correlation, not source authority or a numeric registry version.
+    pub fn source_correlation(&self) -> HdfsSourceCorrelation<'_> {
+        identity::correlation(self._funding.identity())
+    }
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }

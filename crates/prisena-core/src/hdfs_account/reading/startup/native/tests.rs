@@ -77,6 +77,8 @@ fn plan() -> ReadEscrowPlan {
         reader_crypto_bytes: 1024 * 1024,
         reader_noncrypto_bytes: 7 * 1024 * 1024,
         format_bytes: 64 * 1024,
+        format_work_bytes: 1024,
+        format_work_ipc_bytes: 512,
         quarantine_bytes: 64 * 1024,
         control_bytes: 8192,
         reader_ipc_bytes: 1024 * 1024,
@@ -109,7 +111,7 @@ fn native_startup_is_atomic_and_never_uses_wire_budget_as_payment() {
     let original = reading.preparation_account().clone();
     let baseline = original.snapshot().live;
     let mut invalid = fixture_claims();
-    invalid[VALUES].readers = 1;
+    invalid[STARTUP_SETTLEMENT].readers = 1;
     assert!(matches!(
         reading.reserve_native_domains(correlation(), invalid),
         Err(BudgetFailure::InvalidClaim)
@@ -144,6 +146,35 @@ fn native_startup_is_atomic_and_never_uses_wire_budget_as_payment() {
         ),
         "successful native reservation burns this original Job attempt even without dispatch"
     );
+}
+
+#[test]
+fn work_subdivision_is_inside_the_same_original_format_claim() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let reading = reading();
+    let original = reading.preparation_account().clone();
+    let baseline = original.snapshot();
+    let budget = reading.frozen().requested_reader_budget();
+    let complete = plan();
+    let claims = complete.claims(budget).unwrap();
+    assert_eq!(claims[2].bytes, complete.format_bytes);
+    assert_eq!(claims[2].ipc_bytes, complete.format_ipc_bytes);
+    for case in 0..4 {
+        let mut invalid = complete;
+        match case {
+            0 => invalid.format_work_bytes = 0,
+            1 => invalid.format_work_bytes = invalid.format_bytes,
+            2 => invalid.format_work_ipc_bytes = invalid.format_work_bytes + 1,
+            _ => invalid.format_work_ipc_bytes = invalid.format_ipc_bytes + 1,
+        }
+        assert!(matches!(
+            invalid.claims(budget),
+            Err(BudgetFailure::InvalidClaim)
+        ));
+        assert_eq!(original.snapshot().live, baseline.live);
+        assert_eq!(original.snapshot().spent, baseline.spent);
+        assert_eq!(original.snapshot().assigned, baseline.assigned);
+    }
 }
 
 #[test]
@@ -191,6 +222,7 @@ fn actual_reader_retirement_returns_reader_nn_dn_and_crypto_while_late_values_re
         Err(BudgetFailure::Closed)
     ));
     retire(&runner.debit, RUNNER, &correlation()).unwrap();
+    retire(&values.debit, WORK, &correlation()).unwrap();
     drop(runner);
     drop(process);
     drop(escrow);
@@ -203,7 +235,131 @@ fn actual_reader_retirement_returns_reader_nn_dn_and_crypto_while_late_values_re
     assert_eq!(late.queued_operations, baseline.queued_operations + 1);
     assert!(late.bytes > baseline.bytes);
     retire(&values.debit, VALUES, &correlation()).unwrap();
+    values.retire_control(&correlation()).unwrap();
     drop(values);
+    assert_baseline(&original, baseline);
+}
+
+#[test]
+fn work_values_and_local_settlement_retire_from_separate_original_facts() {
+    let _serial = TEST_LOCK.blocking_lock();
+    for values_first in [false, true] {
+        let reading = reading();
+        let original = reading.preparation_account().clone();
+        let baseline = original.snapshot().live;
+        let hold = hold(&reading);
+        let runner = hold.begin_runner().unwrap();
+        let process = hold.begin_process().unwrap();
+        let mut plan = plan();
+        plan.format_tasks = 1;
+        plan.format_queues = 1;
+        let escrow = reading
+            .into_escrow_after_startup(correlation(), plan, hold.debit())
+            .unwrap();
+        let values = hold.begin_values_delivery().unwrap();
+        let paid = original.snapshot();
+        assert_eq!(
+            values.retire_control(&correlation()),
+            Err(BudgetFailure::Closed)
+        );
+        assert_eq!(original.snapshot().live, paid.live);
+        hold.retire(PROCESS, &correlation()).unwrap();
+        retire(&runner.debit, RUNNER, &correlation()).unwrap();
+        let before = original.snapshot().live;
+        assert_eq!(before.tasks, baseline.tasks + 1);
+        assert_eq!(before.queued_operations, baseline.queued_operations + 2);
+        original.close_admission();
+        if values_first {
+            retire(&values.debit, VALUES, &correlation()).unwrap();
+            assert_eq!(original.snapshot().live.tasks, baseline.tasks + 1);
+            assert_eq!(
+                values.retire_control(&correlation()),
+                Err(BudgetFailure::Closed)
+            );
+        }
+        retire(&values.debit, WORK, &correlation()).unwrap();
+        assert_eq!(original.snapshot().live.tasks, baseline.tasks);
+        assert_eq!(
+            original.snapshot().live.queued_operations,
+            baseline.queued_operations + 1
+        );
+        assert_eq!(
+            retire(&values.debit, WORK, &correlation()),
+            Err(BudgetFailure::Closed)
+        );
+        if !values_first {
+            assert!(original.snapshot().live.bytes > baseline.bytes);
+            assert_eq!(
+                values.retire_control(&correlation()),
+                Err(BudgetFailure::Closed)
+            );
+            retire(&values.debit, VALUES, &correlation()).unwrap();
+        }
+        // Neither remote fact can return the receiver's queue/control. Only
+        // its own physical-retirement seam discharges that separate owner.
+        assert_eq!(
+            original.snapshot().live.queued_operations,
+            baseline.queued_operations + 1
+        );
+        values.retire_control(&correlation()).unwrap();
+        assert_eq!(
+            original.snapshot().live.queued_operations,
+            baseline.queued_operations
+        );
+        assert_eq!(original.snapshot().assigned, paid.assigned);
+        assert_eq!(original.snapshot().spent, paid.spent);
+        drop((values, escrow, process, runner, hold));
+        assert_baseline(&original, baseline);
+    }
+}
+
+#[test]
+fn actual_format_epoch_reap_retires_only_remote_work_and_values() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let reading = reading();
+    let original = reading.preparation_account().clone();
+    let baseline = original.snapshot().live;
+    let hold = hold(&reading);
+    let runner = hold.begin_runner().unwrap();
+    let process = hold.begin_process().unwrap();
+    let mut plan = plan();
+    plan.format_tasks = 1;
+    plan.format_queues = 1;
+    let escrow = reading
+        .into_escrow_after_startup(correlation(), plan, hold.debit())
+        .unwrap();
+    let values = hold.begin_values_delivery().unwrap();
+    let before = original.snapshot().live;
+    let mut wrong = correlation();
+    wrong.format_worker_epoch = [90; 32];
+    assert_eq!(
+        values.record_format_epoch_reaped(&wrong),
+        Err(BudgetFailure::InvalidClaim)
+    );
+    assert_eq!(original.snapshot().live, before);
+    // Private accounting stand-in for an already authenticated actual native
+    // process fact. It does not fabricate the public opaque Host proof.
+    values.record_format_epoch_reaped(&correlation()).unwrap();
+    let reaped = original.snapshot().live;
+    assert_eq!(reaped.readers, before.readers);
+    assert_eq!(reaped.nn_channels, before.nn_channels);
+    assert_eq!(reaped.dn_attempts, before.dn_attempts);
+    assert_eq!(reaped.tasks, before.tasks - 1);
+    assert_eq!(reaped.queued_operations, before.queued_operations - 1);
+    assert_eq!(
+        values.record_format_epoch_reaped(&correlation()),
+        Err(BudgetFailure::Closed)
+    );
+    assert_eq!(
+        retire(&values.debit, VALUES, &correlation()),
+        Err(BudgetFailure::Closed)
+    );
+    values.retire_control(&correlation()).unwrap();
+    // Reader process and runner still need their separate physical facts.
+    assert_eq!(original.snapshot().live.readers, baseline.readers + 1);
+    hold.retire(PROCESS, &correlation()).unwrap();
+    retire(&runner.debit, RUNNER, &correlation()).unwrap();
+    drop((values, escrow, process, runner, hold));
     assert_baseline(&original, baseline);
 }
 
@@ -242,6 +398,8 @@ fn retirement_facts_accept_either_order_and_wrong_or_replayed_facts_retire_nothi
             retire(&values.debit, VALUES, &correlation()).unwrap();
         }
         retire(&runner.debit, RUNNER, &correlation()).unwrap();
+        retire(&values.debit, WORK, &correlation()).unwrap();
+        values.retire_control(&correlation()).unwrap();
         drop((values, process, runner, escrow, hold));
         assert_baseline(&original, baseline);
     }

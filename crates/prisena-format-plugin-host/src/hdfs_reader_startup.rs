@@ -14,7 +14,10 @@ mod lanes;
 mod qualification;
 mod retirement;
 pub use qualification::SelectedReaderStartupCensus;
-pub use retirement::{AuthenticatedReaderValuesReleased, ReaderStartupLocalRetired};
+pub use retirement::{
+    AuthenticatedReaderFormatEpochReaped, AuthenticatedReaderValuesReleased,
+    AuthenticatedReaderWorkRetired, ReaderSettlementControlRetired, ReaderStartupLocalRetired,
+};
 
 #[cfg(all(test, target_os = "macos"))]
 mod ownership_tests;

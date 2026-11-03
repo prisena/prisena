@@ -40,6 +40,9 @@ impl Drop for StartupInner {
 /// retain this exact paid account only through the constrained methods here.
 pub struct ReaderStartupDebit(AccountArc<StartupInner>);
 impl ReaderStartupDebit {
+    pub(super) fn is_native(&self) -> bool {
+        self.0.native.is_some()
+    }
     pub fn claim(&self) -> Live {
         let control = self
             .0
@@ -77,9 +80,13 @@ impl ReaderStartupDebit {
     pub(super) fn retain(&self) -> Self {
         Self(self.0.clone())
     }
-    pub(super) fn bind_escrow(&self, debits: [Permit; 5]) -> BudgetResult<Option<[Permit; 5]>> {
+    pub(super) fn bind_escrow(
+        &self,
+        debits: [Permit; 5],
+        format_work: Live,
+    ) -> BudgetResult<Option<[Permit; 5]>> {
         if let Some(native) = &self.0.native {
-            native.attach_escrow(&self.0.original, debits)?;
+            native.attach_escrow(&self.0.original, debits, format_work)?;
             Ok(None)
         } else {
             Ok(Some(debits))

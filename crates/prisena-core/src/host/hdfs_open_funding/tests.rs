@@ -137,6 +137,21 @@ fn complete_metadata_encoding_is_paid_once_and_never_becomes_a_source_grant() {
     let before = funding.0.source_account().retained();
     let frame = workbench.encode_pending_hdfs_metadata("open-1").unwrap();
     let view = MetadataView::decode(frame.bytes(), &frame.fingerprint()).unwrap();
+    let state = funding.0.state().unwrap();
+    let original = state.observation.as_ref().unwrap().identity();
+    let correlation = frame.source_correlation();
+    assert_eq!(correlation.connection_id(), original.connection_id);
+    assert_eq!(
+        correlation.connection_revision(),
+        original.connection_revision
+    );
+    assert_eq!(
+        correlation.credential_binding_id(),
+        original.credential_binding_id
+    );
+    assert_eq!(correlation.source_reference(), funding.identity().source);
+    assert_ne!(correlation.source_epoch(), 0);
+    drop(state);
     assert_eq!(view.fingerprint(), frame.fingerprint());
     assert_eq!(view.block_count(), 2);
     let held = funding.0.source_account().retained();
@@ -160,6 +175,30 @@ fn complete_metadata_encoding_is_paid_once_and_never_becomes_a_source_grant() {
     assert_eq!(funding.0.source_account().retained(), before);
     workbench.close_opening("open-1").unwrap();
     drop((funding, observation_account));
+}
+
+#[test]
+fn each_new_source_has_its_own_epoch_while_original_aliases_keep_the_full_tuple() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let workbench = workbench();
+    let (_, observation1) = accept(&workbench, "open-epoch-1", Duration::from_secs(60));
+    let first = workbench
+        .encode_pending_hdfs_metadata("open-epoch-1")
+        .unwrap();
+    let epoch = first.source_correlation().source_epoch();
+    let (_, observation2) = accept(&workbench, "open-epoch-2", Duration::from_secs(60));
+    let second = workbench
+        .encode_pending_hdfs_metadata("open-epoch-2")
+        .unwrap();
+    assert!(second.source_correlation().source_epoch() > epoch);
+    workbench.close_opening("open-epoch-1").unwrap();
+    assert_eq!(first.source_correlation().source_epoch(), epoch);
+    assert_ne!(
+        first.source_correlation().source_reference(),
+        second.source_correlation().source_reference()
+    );
+    workbench.close_opening("open-epoch-2").unwrap();
+    drop((first, second, observation1, observation2));
 }
 
 #[test]

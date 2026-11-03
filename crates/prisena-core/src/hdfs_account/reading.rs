@@ -180,13 +180,17 @@ impl ReadingOperationAccount {
         if startup.is_some() {
             claims[1].readers = 0;
         }
-        // These five physical Permits are Host controller bookkeeping, not
+        // These physical Permits are Host controller bookkeeping, not
         // part of the Reader's importable byte cap. Charge them together to the
-        // original Control domain without creating another allowance.
+        // original Control domain without creating another allowance. Native
+        // composition moves Format into two actual local owners before storing
+        // them, so its sixth temporary Permit is prepaid in this same commit.
+        let permit_slots =
+            DOMAINS + usize::from(startup.is_some_and(ReaderStartupDebit::is_native));
         claims[CONTROL_DOMAIN].bytes = claims[CONTROL_DOMAIN]
             .bytes
             .checked_add(
-                DOMAINS
+                permit_slots
                     .checked_mul(std::mem::size_of::<Permit>())
                     .ok_or(BudgetFailure::Limit)?,
             )
@@ -250,7 +254,7 @@ impl ReadingOperationAccount {
         // independent retirement slots. Late Format aliases do not retain
         // Reader/NN/DN resources after the real Reader process was reaped.
         let debits = match startup {
-            Some(startup) => startup.bind_escrow(debits)?,
+            Some(startup) => startup.bind_escrow(debits, plan.format_work_claim())?,
             None => Some(debits),
         };
         Ok(HostReadEscrow {
@@ -275,6 +279,11 @@ pub struct ReadEscrowPlan {
     pub reader_crypto_bytes: usize,
     pub reader_noncrypto_bytes: usize,
     pub format_bytes: usize,
+    /// Subset of format_bytes, paid by the same original Format debit. Actual
+    /// source-selected driver/control storage, not a second allowance or proof.
+    pub format_work_bytes: usize,
+    /// Simultaneous IPC subset of format_ipc_bytes for that work storage.
+    pub format_work_ipc_bytes: usize,
     pub quarantine_bytes: usize,
     pub control_bytes: usize,
     pub reader_ipc_bytes: usize,
@@ -288,6 +297,15 @@ pub struct ReadEscrowPlan {
     pub datanode_attempts: u8,
 }
 impl ReadEscrowPlan {
+    fn format_work_claim(self) -> Live {
+        Live {
+            bytes: self.format_work_bytes,
+            ipc_bytes: self.format_work_ipc_bytes,
+            tasks: usize::from(self.format_tasks),
+            queued_operations: usize::from(self.format_queues),
+            ..Live::default()
+        }
+    }
     fn claims(self, requested_reader_budget: Budget) -> BudgetResult<[Live; DOMAINS]> {
         let reader_bytes = self
             .reader_crypto_bytes
@@ -300,6 +318,10 @@ impl ReadEscrowPlan {
         if self.reader_crypto_bytes == 0
             || self.reader_noncrypto_bytes == 0
             || self.format_bytes == 0
+            || self.format_work_bytes == 0
+            || self.format_work_bytes >= self.format_bytes
+            || self.format_work_ipc_bytes > self.format_work_bytes
+            || self.format_work_ipc_bytes > self.format_ipc_bytes
             || self.quarantine_bytes == 0
             || self.control_bytes < std::mem::size_of::<HostReadEscrow>()
             || self.reader_ipc_bytes == 0
@@ -522,6 +544,8 @@ mod tests {
             reader_crypto_bytes: 32 * 1024,
             reader_noncrypto_bytes: 64 * 1024,
             format_bytes: 64 * 1024,
+            format_work_bytes: 1024,
+            format_work_ipc_bytes: 512,
             quarantine_bytes: 128 * 1024,
             control_bytes: 64 * 1024,
             reader_ipc_bytes: 32 * 1024,

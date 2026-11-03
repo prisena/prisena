@@ -1381,6 +1381,7 @@ pub struct Permit {
     claim: Live,
     nn_unreserved: usize,
 }
+mod permit_split;
 impl Permit {
     /// Requested live ownership only; never a join or resource-release receipt.
     pub fn claim(&self) -> Live {
