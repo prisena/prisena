@@ -58,7 +58,8 @@ queue with a reset instead of leaving it waiting.
 | `owner/page500/` | exactly 500 | one 500-entry native page |
 | `owner/meta/` | `a.csv`, `b.csv`, `c.csv` | names and metadata changed by `ctl` |
 | `owner/names/` | 21 | spaces, `+`, `%`, XML specials, tab, CJK, emoji, NFC/NFD pair, 261-, 713-, 1024- and 1025-byte keys, raw `0xFF`, `0xE9` and `0x01` bytes |
-| `owner/README.txt` | 1 | a top-level file |
+| `owner/README.txt` | 1 | a top-level metadata-only file |
+| `owner/oracle/prisena-demo.parquet` | 1 real object, 346,300 bytes | guarded native Parquet Open; fixed source below |
 | `wp3/slow/late.parquet` | 1 | every listing under `slow/` waits `--wp3-delay`, as the WP3 server did |
 
 Keys are listed in byte order. With `encoding-type=url` (what the opt-in
@@ -66,6 +67,37 @@ S3 Driver sends) keys, prefixes and `StartAfter` are form-encoded (`+` for a
 space, `%2B` for a plus) and `<EncodingType>url</EncodingType>` is echoed;
 without it (the legacy listing) keys are XML text and the three keys XML 1.0
 cannot carry are left out (the log counts them as `skippedUnrepresentable`).
+
+## Fixed Parquet read oracle
+
+Only `owner/oracle/prisena-demo.parquet` has a body. Before starting any
+listener, dataset construction reads at most 346,301 bytes from the fixed
+repository file `test-data/prisena-demo.parquet` and refuses any size or SHA-256
+mismatch. Its pinned SHA-256 is
+`78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588`.
+The validated bytes remain in memory for that server instance; the strong,
+quoted ETag is their SHA-256, and Last-Modified is the fixed dataset base time.
+LIST, HEAD and GET share that size, ETag and time. This fixture's digest-based
+ETag does not make arbitrary S3 ETags content hashes.
+
+GET returns the exact file or one `bytes` range (closed, open-ended or suffix),
+with 206, exact Content-Length and Content-Range for a range. Invalid,
+unsatisfiable or multiple ranges return 416 with `Content-Range: bytes */346300`.
+HEAD returns no body; a satisfiable Range changes Content-Length only, while
+an unsatisfiable one returns 416. If-Match uses a strong ETag comparison (or
+`*`) and takes precedence over If-Unmodified-Since; a failed condition returns
+412 before range admission. An invalid date is ignored. These rules follow the
+[S3 GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html)
+and [HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html)
+contracts. The oracle is unversioned and not multipart; explicit versionId or
+partNumber requests return 400. Other conditional/caching features are absent.
+
+Control refuses put/delete/rename of the oracle or rename onto its key. No
+control request supplies a source path or body. Every other object, including
+all synthetic `.parquet` names, stays metadata-only and GET/HEAD returns 404.
+For WP14 layout hints, ordinary metadata-only `ctl put` objects beneath
+`t/_delta_log/`, `t/metadata/`, `t/schema/` and `t/.hoodie/` remain sufficient;
+these names do not gain read or table-Open authority.
 
 ## Control
 
@@ -90,7 +122,8 @@ The same operations are JSON over HTTP on the control port (`GET /state`,
 ## Rules
 
 A rule applies to matching LIST requests (`--op head` or `--op any` widens
-it) until `--count` runs out or `clear`. `--bucket` and `--prefix` (the
+it) until `--count` runs out or `clear`. `head` selects HeadBucket; object
+reads match only `--op any`. `--bucket` and `--prefix` (the
 request's prefix starts with it) narrow it. Every response kind forms one
 family and each modifier its own; for a request, the newest matching rule of
 each family applies, and only an applied rule spends its count. Adding a rule
@@ -131,22 +164,36 @@ record to the JSON-lines log: sequence number, UTC time, operation, bucket,
 prefix, delimiter, `max-keys`, whether a continuation token or `start-after`
 was sent, `encoding-type`, `signed`, `token`, the rules applied, the keys,
 common prefixes and truncation it answered, then status, bytes, milliseconds
-and outcome (`ok`, `held-released`, `held-elapsed`, `client-closed`). Stall
+and outcome (`ok`, `held-released`, `held-elapsed`, `client-closed`). Object
+requests additionally record the key and only the presence of Range, If-Match
+and If-Unmodified-Since, never any header value. Stall
 connections are recorded as `stall-connect` with the bytes received and how
 they ended. `ctl mark` before a step and `ctl stats --since` after it give the
 LIST count of that step. The file keeps appending across runs, and each run
 starts with a `serve on …` mark and sequence number 1; the in-memory log that
 `ctl log` reads holds the current run's last 200,000 records.
 
-The control port answers only `127.0.0.1`. It refuses a POST that does not
+The control port answers only `127.0.0.1`, and `ctl` explicitly bypasses
+ambient environment/system proxies for this fixed loopback address. It refuses a POST that does not
 send `Content-Type: application/json` (415) or that names an `Origin` (403),
 so a web page cannot change rules through a cross-site request, and answers
 400 with a reason to a non-integer `since` or `limit`.
 
 ## Verification
 
+`python3 -I -B test_object_reads.py` runs eight standard-library unit checks
+against one owned `127.0.0.1:0` HTTP server. It never invokes `serve`, control,
+stall or the existing acceptance ports, and joins all test handlers/server
+threads before deleting its scratch log. It covers the pinned source and
+mismatch refusal, LIST/HEAD/GET witness agreement, exact range bytes and HEAD
+range semantics, 416, precondition precedence, immutable/bodyless control
+objects, path separation, absence of secret header values in logs and a
+control call succeeding despite a controlled unusable loopback proxy. This is
+fixture behavior evidence; application/native Open remains separate.
+
+
 `python3 -I verify.py [--out FILE]` starts its own fixture on ports
-19184–19186 and checks every behavior above with a plain HTTP client: loopback
+19184–19186 and checks the listing/control/failure behaviors with a plain HTTP client: loopback
 binding of all three ports, ListBuckets, HeadBucket, the encoding echo,
 5,000-key paging in byte order, the 500-key page, `start-after`, directories,
 the exact bytes of every special name after the Driver's form-style decoding,
@@ -160,7 +207,7 @@ newest rule winning, a shadowed rule keeping its count), the control API's
 400/415/403 answers, the `ctl` command line and shutdown. It always stops its
 fixture and removes its scratch directory, even when a check fails.
 
-The recorded run is
+The recorded pre-oracle run is
 [`results/20261101-verify-macos-arm64.json`](results/20261101-verify-macos-arm64.json):
 31 of 31 checks passed on macOS 27.0.1 arm64 with Python 3.12.10, in 12 s,
 run outside the sandbox; no fixture process, listener on 19184–19186 or scratch
@@ -170,7 +217,7 @@ handling of it; that is what the owner smokes record.
 
 ## Limits
 
-This is not S3: no SigV4 verification, no object bodies (object GET and HEAD
-answer 404), path style only, ListObjectsV2 only and no TLS on the S3 port.
+This is not S3: no SigV4 verification, only the fixed oracle has an object
+body, path style only, ListObjectsV2 only and no TLS on the S3 port.
 Rules are global to the endpoint, not per Connection. Responses always close
 the connection, so every request opens a new one.

@@ -99,6 +99,33 @@ permit Drop only retires live resource obligations. Shared physical admissions
 cover KDC and NN here; a later real DN controller needs its own complete attempt
 and spending integration, rather than inferring it from `reserve_dn_attempt`.
 
+### Selected startup criterion
+
+[ADR-0252](decisions/0252-qualify-reader-startup-with-finite-original-accounting.md)
+records the accepted finite startup qualification criteria. It opens no
+native adapter: the current generic reservation methods still accept a claim,
+not proof of a complete source-qualified startup quote or real retirement.
+
+Its census must close every measurable Host and child pre-Grant owner, actual
+capacity/copy/control/future/runner layout, and bounded FD/spawn lifecycle,
+with original Source/Job ownership and prepayment before construction. AF_UNIX
+platform capacity/count obligations remain separately paid from the original
+Job; both initial and configured capacities need an admitted bound and actual
+readback. The NN's TCP selection and a caller amount are not an AF_UNIX price.
+High-water values do not measure actual kernel memory, and later child Profile
+reporting cannot retroactively pay startup storage.
+
+The explicit residual covers named opaque kernel/spawn/loader and OS stack/
+image costs alongside existing Tokio/allocator overhead. These costs are not
+zero and no complete OS backing or RSS bound follows; measurable Rust/child
+storage, descriptors and the selected platform allowance remain required.
+Process, runner, FD and late alias domains retain their real original payments
+until their respective actual retirement facts. A retired Reader count must
+not remain hostage to a late value alias; unresolved obligations cannot refund
+on timeout or lost proof. The existing numerical limits and burned assignments
+stay unchanged. Full source/platform/lifecycle qualification and native C2 are
+still pending; this decision alone enables no dispatch.
+
 ## HD-5 discovery reservation and reporting
 
 `reserve_nn_channel(NnChannelClass, deadline)` shares the original four-channel

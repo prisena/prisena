@@ -252,3 +252,39 @@ ADR-0245 D-H2 replaces the open-ended qualification wording of gates that have n
 A cross-process partition is built only from a Host-authenticated private control message that binds the original Job, Binding, Generation, both process epochs and the readiness nonce and carries the Host's pre-debited amount. It is released on the actual Reader reap and the Format Worker's alias-release receipts, and tests prove that the ledger returns to baseline after the Job. HD-12 implements the Reader-side capsule import and partition enforcement; HD-13 must build the actual Host debit/export/orchestration and Worker-side partition that replaces the refusal. Reader enforcement cannot substitute for those unconnected callers or prove the original Host aggregate returned to baseline. The ceilings stay: 16 MiB Kerberos and 128 MiB per Job, 256 MiB aggregate, 4 NN channels, 8 DN attempts and 64 tasks, as the in-process Host account already encodes them.
 
 Residual risk on the Reader path: Tokio internals (scheduler queues, timers, I/O driver registration) and allocator overhead in the Reader and the Format Worker are not paid item by item; the 256 MiB aggregate is an accounting bound, not the RSS of any process; process task debits last until the process ends. The Host side of the same criteria, `DriverTaskQualification`, belongs to HD-1 and [HDFS accounting](HDFS_ACCOUNTING.md).
+
+
+### Finite startup accounting — qualification remains closed
+
+[ADR-0252](decisions/0252-qualify-reader-startup-with-finite-original-accounting.md)
+clarifies the startup scope not yet closed by a source-qualified native adapter.
+It is accepted for its finite criteria and supplies no constructor, platform price
+or C2/native acceptance. The current post-Hello LayoutProfile and wire Budget do
+not pay earlier child startup ownership.
+
+The gate requires a pinned Host/child source and supported platform
+census of all measurable startup ownership: overlapping fixed frames and
+bootstrap/profile/Start/Profile/Grant state, source-visible child runtime/FD
+owners, actual control/future/runner/join layouts, collection/string capacities,
+PathBuf/CString copies, Arc/Box/mutex/permit bookkeeping, and spawn controls/actions. Original Source/Job payments
+precede pair/dup/thread/process creation. AF_UNIX needs its own source-bound
+platform allowance and finite counts, covering admitted initial and configured
+capacities with actual readback. Socket high-water values are capacities, not
+measurements of kernel backing; neither a sysctl/socket probe nor the NN's TCP
+quote qualifies this path.
+
+The decision names kernel socket bookkeeping, opaque spawn/loader costs and
+OS-managed stack/image backing as residual system costs in addition to D-H2's
+Tokio/allocator residual. It assigns none of them a fictitious zero and excuses
+no measurable Rust/child owner, descriptor or original platform payment. The
+limits remain 16 MiB Kerberos, 128 MiB per Job, 256 MiB aggregate, four Readers,
+four NN channels, eight DN attempts, 32 queued operations and 64 tasks; they are
+accounting caps,
+not complete process/kernel/virtual-memory or RSS bounds.
+
+Actual FD close, process reap/group absence, runner join and late Worker alias
+release remain distinct retirement facts. Unknown outcomes retain original
+debt; late aliases do not retain an already retired Reader-count slot. These
+criteria still require source/layout, refusal and all-outcome lifecycle
+tests, and preserve the separate native confinement, private supply, source and
+final-publication gates. Missing source/platform/child shapes remain unavailable.
