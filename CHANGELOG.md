@@ -6,6 +6,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Describe mounted storage paths in the shared Explorer and Open Folder help,
+  so the labels also cover the implemented SFTP, FTPS and HDFS connections.
+
 - Implement the confined HDFS Reader's internal producer, private source and
   service supply, original funding and final observation checks (HD-12,
   ADR-0249). The source-only increment passed the complete Worker selection
