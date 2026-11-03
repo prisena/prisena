@@ -14,6 +14,7 @@ use std::time::Duration;
 
 mod layout;
 mod ready_rejection;
+mod resident_ring;
 mod scheduling;
 
 #[derive(Default)]
