@@ -2,6 +2,8 @@
 //! `&mut StorageBrowser`; asynchronous Drivers only send owned messages.
 mod deadlines;
 mod recognition;
+#[cfg(test)]
+mod retry_contract_tests;
 mod s3_refresh;
 pub(crate) use recognition::{EntryWitness, RecognitionWork};
 use s3_refresh::S3Refresh;
@@ -1129,6 +1131,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             lease.operation_class(purpose)
         };
         let mut request = PreparationRequest {
+            native_retry_origin: PreparationRetryOrigin::None,
             id,
             owner: lease.owner.clone(),
             pass: pass_id,
@@ -1198,6 +1201,15 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 _ => EnumerationStart::Beginning,
             })
         };
+        // Only the validated native retry may carry this origin, and only
+        // after every fallible original-account/queue/work admission succeeded.
+        // Foreground class or an InitialEnumeration purpose alone is no grant.
+        if explicit_retry
+            && request.purpose == OperationPurpose::InitialEnumeration
+            && request.scheduling_class == BrowserInterest::ForegroundDirect
+        {
+            request.native_retry_origin = PreparationRetryOrigin::NativeExplicitRetry;
+        }
         lease.pending = Some(Pending {
             queued_at,
             request,
@@ -1409,6 +1421,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             .publish_navigation(page.entries, status, navigation, |id| {
                 lease.projection.removal(id, &lease.query)
             })
+    }
+
+    #[cfg(test)]
+    pub fn test_fail_next_lease_funding(&self) {
+        self.test_fail_lease_funding.set(true);
     }
 
     #[cfg(test)]

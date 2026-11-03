@@ -1445,6 +1445,32 @@ before a successful ExplicitRetry clears coverageLimited; a failed enqueue
 cannot silently enable early automatic work. Automatic limited-scope calibration
 still waits the existing 600 s requalification interval.
 
+[CR-6 / ADR-0251](decisions/0251-preserve-native-explicit-retry-origin-in-preparation.md)
+adds native-only `PreparationRequest.native_retry_origin`, default `None`,
+with `NativeExplicitRetry` reserved for that one validated native branch after
+all fallible admission/queue steps succeed. Purpose and scheduling class alone
+never establish this origin. Pending and Ready preserve it; original/effective
+admission refuses either direction of replacement through the existing CR-4
+owner-retention path. It adds no source grant, budget or deadline and never
+crosses the WebView boundary. The contract-only migration set all constructors
+to `None`. Behavior adoption now has one producer: the already validated native
+ExplicitRetry path after successful original funding/queue/work admission, and
+only when the final request remains InitialEnumeration with ForegroundDirect.
+A work item converted to Probe keeps `None`. HDFS accepts this exact triple
+through its existing limited-directory preflight and rejects mismatched use;
+ordinary foreground, restored, cached and automatic requests cannot infer it.
+The separate RequalifyLimitedScope path and time gate remain unchanged.
+
+No limited Driver state, previous aliases, original payments, rate/cost counters
+or limits are cleared by this marker. Deferred/cached interests retain the
+validated origin, while prepay/enqueue failures publish no positive origin and
+keep the limited fence. A fresh HDFS Slice starts its NN listing from the
+beginning; the retained UI viewport stays at the user's current position.
+Existing actual-layout quotes and control limits stay in force. The
+[behavior verification](research/hdfs-explicit-refresh-origin-verification-20261103.md)
+records the real application/Driver regression separately from pending paired
+native acceptance.
+
 Requests is a common wire axis, not proof of shared-rate pressure. The native
 authority records whether the actual dispatch refusal came from a Slice budget,
 a shared request window or authentication. Only a LocalVolume shared-rate
@@ -1489,6 +1515,38 @@ and shares the adopted four-per-minute binding acquisition budget. ManualOnly
 sources require a ForegroundDirect command for discovery/requalification;
 automatic interests read cached projections or stay NotActivated. WP7 supplies
 the native gesture provenance; retaining an interest does not permit polling.
+
+### Large directories without an index
+
+[ADR-0243](decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)
+keeps the current projection at `ResidentWindow`. An Observe requesting
+`NameWithinQualifiedIndex` returns `UnsupportedProjection` before creating a
+lease or preparing source work. Ordinary navigation reports `RetainedOnly` or
+`Unavailable` relocation, never an index or source-seek promise. The named
+`index_projection_stays_refused_until_d9_triggers` regression exercises both
+paths through the core command and delivered-status interfaces.
+
+The following are **code-derived bounds**, not new WP13-M measurements or
+guarantees that every listed item is reachable. Source response sizes, time,
+permissions and the reader's paging cadence can stop a traversal earlier.
+
+| Source | Current bounded reach and ordering |
+| --- | --- |
+| Local | Scan at most 10,000 native entries; the current Browser projection can retain that scanned set within its count/byte bounds. The legacy 5,000-visible-entry baseline is not an additional new-path cap. Filesystem enumeration has no global name-order promise. |
+| S3 general bucket | Qualified raw-key ordering; the 20,000-row resident bound can stop forward collection if unread rows fill it. Paging while collection runs can release browsed rows, but reclaimed ranges are not source-seekable. |
+| S3 compatible endpoint | Same resident bound; ordering within one returned page does not establish global ordering across pages. |
+| SFTP / FTPS | Server-reported order and at most 20,000 resident rows; the generic Slice also limits 2,000 batches, 4,096 requests, 64 MiB source bytes and 45 seconds. A batch is protocol-specific, so those numbers do not promise one million reachable entries. Server truncation remains possible. |
+| HDFS | Its separate discovery contract caps visible entries at 5,000 and does not continue a listing across Slices; an index cannot widen that source authority. |
+
+The window and retained evidence are process-local; no listing or index is
+persisted. Coverage, stopped-listing reasons and unavailable earlier windows
+remain visible. A shown count describes retained/observed items, not an exact
+whole-directory count. Resident filtering or ordering cannot establish complete
+search or global ordering. [WP13-M](research/storage-browser-execution-plan-20261029.md#wp13-m-触发数据波次-4-c-线现在s)
+owns fresh reach/cadence, traversal, memory and owner-workflow measurements;
+historical [WP-P observations](research/storage-browser-performance-20261031.md)
+retain their original source and limits. Index remedies still require their
+recorded ADR-0243 trigger decision on map #912.
 
 ### Remote layout hints (WP14, ADR-0244)
 

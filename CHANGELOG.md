@@ -14,6 +14,14 @@ interfaces are still experimental.
   ADR-0249). The source-only increment passed the complete Worker selection
   matrix in #972; Host delivery and application source admission remain staged.
 
+- Fix explicit HDFS refresh after a coverage-limited directory. CR-6's native
+  preparation origin is assigned only by the validated Core retry path and
+  checked with the final purpose/class by HDFS. A new Slice acquires fresh
+  credentials and starts listing from the beginning while preserving the UI
+  viewport. Ordinary/automatic work, original payments, budgets and Ready
+  provenance rejection retain their existing rules; paired native acceptance
+  remains separate.
+
 - Present native passive remote layout hints on expanded directory rows and
   Root headers (WP14-3). All hinted formats and their native callability are
   included in the description; ambiguity uses a neutral mark. Hints never
@@ -40,6 +48,12 @@ interfaces are still experimental.
   cryptographic checks and total budgets remain unchanged. Component traversal
   reaches 5,000 visible entries with an Entries limit; paired native acceptance
   remains separately recorded.
+
+- Document the Storage Browser's current per-source large-directory bounds
+  and add the WP13-0 regression that rejects index sorting before source work.
+  Ordinary observations remain resident windows; this adds no index, whole-
+  directory search, source seek or new limit. WP13-M measurements and the
+  ADR-0243 trigger decisions remain separate.
 
 - Add the contract-only optional Storage Browser layout hint (WP14-1, CR-5,
   ADR-0247). Native construction and generated/receiver checks bound its

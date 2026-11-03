@@ -205,6 +205,7 @@ async fn automatic_requalification_can_recheck_permission_when_both_states_are_p
     };
     denied_op.finish(FinishReason::Failed(denied)).await;
     let requalify = PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         purpose: OperationPurpose::RequalifyLimitedScope,
         scheduling_class: BrowserInterest::BackgroundCalibration,
         ..request(3)
@@ -222,6 +223,7 @@ async fn automatic_requalification_can_recheck_permission_when_both_states_are_p
     recovered.finish(FinishReason::End).await;
     h.runtime.clock.advance(20_000);
     let ordinary = PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         purpose: OperationPurpose::Reconcile,
         scheduling_class: BrowserInterest::BackgroundCalibration,
         ..request(4)

@@ -167,6 +167,7 @@ fn script(
         batches,
         open_calls: AtomicUsize::new(0),
         list_calls: AtomicUsize::new(0),
+        first_pages: Mutex::new(Vec::new()),
     }
 }
 

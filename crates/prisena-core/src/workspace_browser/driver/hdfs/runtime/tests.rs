@@ -14,6 +14,7 @@ pub(crate) fn request(binding: BindingRevision) -> PreparationRequest {
         locator: b"/warehouse".to_vec(),
     };
     PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(1),
         owner: directory.owner.clone(),
         pass: PassId(1),

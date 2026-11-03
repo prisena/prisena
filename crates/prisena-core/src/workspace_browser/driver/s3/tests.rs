@@ -60,6 +60,7 @@ fn binding() -> BindingRevision {
 
 fn request(id: u64, acquisition: BrowserLeaseAcquisition) -> PreparationRequest {
     PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(id),
         owner: directory().owner,
         pass: PassId(1),
