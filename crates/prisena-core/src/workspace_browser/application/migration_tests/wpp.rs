@@ -18,6 +18,7 @@ mod client;
 mod compare;
 mod fsevents;
 mod idle;
+mod local_scan;
 mod reach;
 mod s3_fake;
 mod usage;
@@ -332,6 +333,7 @@ async fn wpp_child() {
         "load" => fsevents::load_child().await,
         "reach" => reach::reach_child().await,
         "traverse" => reach::traverse_child().await,
+        "local-extended-scan" => local_scan::child().await,
         other => panic!("unknown child {other}"),
     };
     emit(record);

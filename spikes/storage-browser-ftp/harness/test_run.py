@@ -115,6 +115,94 @@ class HarnessTests(unittest.TestCase):
         build.assert_not_called()
         layout.assert_not_called()
 
+    def test_slice_netem_requires_readback_inside_only_the_owned_namespace(self):
+        calls = []
+        def external(args, **kwargs):
+            calls.append(args)
+            self.assertEqual(kwargs["timeout"], 30)
+            return subprocess.CompletedProcess(args, 0, "qdisc netem 1: root delay 25ms", "")
+        server = HARNESS.SERVERS[2]
+        with mock.patch.object(HARNESS, "run", side_effect=external):
+            self.assertIn("delay 25ms", HARNESS.slice_netem(server, 25))
+        self.assertEqual(len(calls), 2)
+        for args in calls:
+            self.assertIn("--pull=never", args)
+            self.assertEqual(args[args.index("--network") + 1], f"container:{HARNESS.container(server)}")
+            self.assertEqual(args[args.index("--cap-add") + 1], "NET_ADMIN")
+            self.assertNotIn("host", args)
+        for qdisc in ("", "qdisc noqueue", "qdisc netem root delay 50ms"):
+            with self.subTest(qdisc=qdisc), mock.patch.object(HARNESS, "run",
+                    return_value=subprocess.CompletedProcess([], 0, qdisc, "")):
+                with self.assertRaises(RuntimeError):
+                    HARNESS.slice_netem(server, 25)
+        with mock.patch.object(HARNESS, "run") as external:
+            with self.assertRaises(ValueError):
+                HARNESS.slice_netem({"name": "not-owned"}, 25)
+            external.assert_not_called()
+
+    def test_slice_measurement_failure_still_clears_every_netem_and_retains_records(self):
+        HARNESS.WORK.mkdir()
+        def external(args, **kwargs):
+            if args[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(args, 0, "sha256:synthetic-image", "")
+            return subprocess.CompletedProcess(args, 1, "", "synthetic measured process failure")
+        with mock.patch.object(HARNESS, "run", side_effect=external), \
+                mock.patch.object(HARNESS, "slice_netem", return_value="synthetic-qdisc") as netem, \
+                mock.patch.object(HARNESS, "all_server_connections", return_value={"pure-ftpd-raised": 0, "proftpd": 0}):
+            self.assertFalse(HARNESS.driver_slice("synthetic-test"))
+        report = json.loads((HARNESS.WORK / "driver-slice.json").read_text())
+        self.assertEqual(len(report["rows"]), 6)
+        self.assertTrue(all(row["exit"] == 1 and not row["pass"] for row in report["rows"]))
+        self.assertEqual([call.args[1] for call in netem.call_args_list], [25, 0, 50, 0, 100, 0] * 2)
+
+    def test_slice_netem_command_error_is_recorded_before_cleanup(self):
+        HARNESS.WORK.mkdir()
+        def netem(_server, delay):
+            if delay:
+                raise SystemExit("synthetic tc command failed")
+            return "qdisc noqueue"
+        with mock.patch.object(HARNESS, "run", return_value=subprocess.CompletedProcess([], 0, "synthetic-image", "")), \
+                mock.patch.object(HARNESS, "slice_netem", side_effect=netem) as probe, \
+                mock.patch.object(HARNESS, "all_server_connections", return_value={"pure-ftpd-raised": 0, "proftpd": 0}):
+            self.assertFalse(HARNESS.driver_slice("synthetic-test"))
+        report = json.loads((HARNESS.WORK / "driver-slice.json").read_text())
+        self.assertEqual(len(report["rows"]), 6)
+        self.assertTrue(all(row["run_failure"]["kind"] == "SystemExit" and not row["pass"] for row in report["rows"]))
+        self.assertEqual([call.args[1] for call in probe.call_args_list], [25, 0, 50, 0, 100, 0] * 2)
+
+    def test_slice_netem_cleanup_failure_cannot_report_success(self):
+        HARNESS.WORK.mkdir()
+        def external(args, **kwargs):
+            if args[:3] == ["docker", "image", "inspect"]:
+                return subprocess.CompletedProcess(args, 0, "sha256:synthetic-image", "")
+            pathlib.Path(kwargs["env"]["PRISENA_FTP_HARNESS_OUT"]).write_text(json.dumps({
+                "client_sockets_before": 2, "client_sockets_after": 2}))
+            return subprocess.CompletedProcess(args, 0, "", "")
+        def netem(_server, delay):
+            if delay == 0:
+                raise OSError("synthetic qdisc probe failure")
+            return "synthetic-qdisc"
+        with mock.patch.object(HARNESS, "run", side_effect=external), \
+                mock.patch.object(HARNESS, "slice_netem", side_effect=netem), \
+                mock.patch.object(HARNESS, "all_server_connections", return_value={"pure-ftpd-raised": 0, "proftpd": 0}):
+            self.assertFalse(HARNESS.driver_slice("synthetic-test"))
+        report = json.loads((HARNESS.WORK / "driver-slice.json").read_text())
+        self.assertTrue(all(not row["pass"] and "netem_cleanup_failure" in row for row in report["rows"]))
+
+    def test_slice_all_preserves_setup_failure_and_unconditional_original_cleanup(self):
+        original = subprocess.TimeoutExpired(["synthetic-setup"], 1)
+        with mock.patch.object(sys, "argv", ["run.py", "slice-all"]), \
+                mock.patch.object(HARNESS, "build_driver_harness", return_value="fake"), \
+                mock.patch.object(HARNESS, "up", side_effect=original), \
+                mock.patch.object(HARNESS, "down", return_value={"released": False}) as cleanup, \
+                mock.patch.object(HARNESS, "save_results") as save:
+            with self.assertRaises(subprocess.TimeoutExpired) as raised:
+                HARNESS.main()
+        self.assertIs(raised.exception, original)
+        cleanup.assert_called_once()
+        self.assertFalse(save.call_args.args[0]["cleanup"]["released"])
+        self.assertEqual(save.call_args.kwargs["names"], ("driver-slice",))
+
     def _local_secrets(self):
         for name in ("secrets", "tls"):
             path = HARNESS.WORK / name

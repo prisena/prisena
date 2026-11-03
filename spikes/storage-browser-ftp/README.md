@@ -356,3 +356,24 @@ forwarding. Pinned APK versions may disappear from the Alpine mirror after
 updates; the Pure-FTPd tarball is checked by hash. Nothing here verifies the
 macOS application, vault/native credential entry, the Browser core or a
 production Slice/BrowserPolicy.
+
+
+## WP13-M production-Slice measurement mode
+
+`python3 -I -B harness/run.py slice-all --record /absolute/result.json` builds
+the release formal Driver harness, starts the ordinary cohort, and runs only
+raised Pure-FTPd/ProFTPD `/n1m` production-Slice passes at server-egress delay
+25/50/100 ms. It then uses the same unconditional `down` and fails if cleanup
+or a required observation is unknown. The already-cached SFTP harness image
+provides `tc` through `--pull=never` sidecars attached only to each owned fixture
+network namespace; it never changes the host network. Every requested delay
+and its removal require actual qdisc read-back.
+
+The child selection is `PRISENA_FTP_HARNESS_PERF_MODE=production-slice` on
+`container_perf_pass`; default `complete` retains the older widened mode.
+Production mode derives Slice/protocol/cleanup from `proposed_v1` and uses a
+500-row batch demand. Limits and deadline stops remain measured results.
+TestAuthority supplies the existing harness authority, so these are Driver
+production-limit bounds without application scheduler/class rates or resident
+projection. They are neither native acceptance nor full-directory authority.
+Allocate the coordinator's exclusive Cargo/fixture slot before running.

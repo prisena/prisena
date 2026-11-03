@@ -70,6 +70,13 @@ if [ "$DEBUG_HARNESS" = 1 ]; then
     DRIVER_PROFILE=debug
     DRIVER_PROFILE_ARGS=()
 fi
+# WP13-M mode is explicit and can only drive the listing measurement group.
+LIST_MODE="${SB_LIST_MODE:-complete}"
+case "$LIST_MODE" in complete|production-slice) ;; *) echo "invalid SB_LIST_MODE" >&2; exit 2 ;; esac
+if [ "$LIST_MODE" = production-slice ] && { [ "$DRIVER" != 1 ] || [ "$ONLY" != list ]; }; then
+    echo "SB_LIST_MODE=production-slice requires --driver --only list" >&2
+    exit 2
+fi
 has_engine() { case " $ENGINES " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/prisena-sftp-spike.XXXXXX")"
@@ -227,23 +234,24 @@ for line in sys.stdin:
     if want behaviors; then driver_run behaviors harness_behaviors; fi
     if [ "$ONLY" = layout ]; then driver_run layout harness_layout; fi
     if want list; then
-        # WP-P: SB_LIST_NETEM_MS adds netem delay (ms, server egress) per pass
-        # set; SB_LIST_DIRS / SB_LIST_READAHEADS narrow the matrix.
+        # Server-egress delay only. Read-back is mandatory; missing/foreign
+        # qdisc state is a failed run, never evidence of the requested RTT.
+        list_dirs="d100k d1m"; list_read_aheads="1 4 8"
+        if [ "$LIST_MODE" = production-slice ]; then list_dirs=d1m; list_read_aheads=4; fi
         for netem in ${SB_LIST_NETEM_MS:-0}; do
             suffix=""
-            if [ "$netem" != 0 ]; then
-                "$DOCKER" exec "$CONTAINER" tc qdisc add dev eth0 root netem delay "${netem}ms"
-                "$DOCKER" exec "$CONTAINER" tc qdisc show dev eth0 > "$RESULTS/netem${netem}.qdisc.txt"
-                suffix="-netem${netem}"
+            if [ "$netem" != 0 ]; then suffix="-netem${netem}"; fi
+            if [ "$LIST_MODE" = production-slice ]; then suffix="-production-slice$suffix"; fi
+            if ! netem_apply "$netem" > "$RESULTS/netem${netem}.qdisc.txt"; then
+                unavailable "list$suffix" "netem could not be applied and read back"
+                continue
             fi
-            for d in ${SB_LIST_DIRS:-d100k d1m}; do
-                for ra in ${SB_LIST_READAHEADS:-1 4 8}; do
-                    driver_run "list-$d-ra$ra$suffix" harness_list SB_DIR="/data/$d" SB_READAHEAD="$ra"
+            for d in ${SB_LIST_DIRS:-$list_dirs}; do
+                for ra in ${SB_LIST_READAHEADS:-$list_read_aheads}; do
+                    driver_run "list-$d-ra$ra$suffix" harness_list SB_DIR="/data/$d" SB_READAHEAD="$ra" SB_LIST_MODE="$LIST_MODE"
                 done
             done
-            if [ "$netem" != 0 ]; then
-                "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root
-            fi
+            netem_clear || unavailable "list-netem-clear$suffix" "netem could not be removed and read back"
         done
     fi
     if want evil; then
