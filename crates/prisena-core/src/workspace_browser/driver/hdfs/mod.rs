@@ -522,6 +522,8 @@ impl<R: Runtime> HdfsDriver<R> {
         if request.purpose != OperationPurpose::RequalifyLimitedScope
             && let Some(error) = &state.limited
         {
+            #[cfg(test)]
+            eprintln!("[DEBUG-hdfs-refresh] driver_preflight_limited purpose={:?} class={:?} code={:?} axis={:?}", request.purpose, request.scheduling_class, error.code, error.limiting_axis);
             return Err(error.clone());
         }
         Ok(())

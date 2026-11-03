@@ -23,14 +23,22 @@ struct Scene {
 }
 impl Scene {
     async fn new(host: &supervisor::process::HdfsHostRuntime, explicit_open: bool) -> Self {
-        let (registry, owner, request) = setup(
+        Self::with_script(
             host,
+            explicit_open,
             script(
                 Ok(bytes(1, &status("", true))),
                 vec![Ok(listing(&["a.parquet", "b.parquet"], 0))],
             ),
-            usize::MAX,
-        );
+        )
+        .await
+    }
+    async fn with_script(
+        host: &supervisor::process::HdfsHostRuntime,
+        explicit_open: bool,
+        input: TestListingScript,
+    ) -> Self {
+        let (registry, owner, request) = setup(host, input, usize::MAX);
         let (mount, connection) = registry.configuration(&request.mount_id).await.unwrap();
         let seed = if explicit_open {
             let account = ledger::HdfsAggregate::global().begin_root().unwrap();
@@ -300,3 +308,5 @@ fn edit_revoke_or_root_removal_cannot_reuse_a_document_continuation() {
     })
     .unwrap();
 }
+
+mod refresh;
