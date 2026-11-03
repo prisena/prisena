@@ -130,28 +130,73 @@ automation-control session required reconnecting and reading the actual state
 before the final selection. This does not qualify minimum-window behavior or
 VoiceOver audio.
 
-## Explicit refresh failure still under diagnosis
+## Historical explicit refresh failure on `34975d6`
 
 The Mount was then explicitly changed to `/acceptance/alice/large`, making the
 large directory the Workspace Root itself. Its initial activation/listing and
 Show more to the second window succeeded. Clicking that Root's Refresh then
-showed **Paused: a limit was reached**, rather than returning to the first
-window. The isolated trace contains only the initial one AS/TGS acquisition,
+showed **Paused: a limit was reached**, rather than beginning a new traversal. The isolated trace contains only the initial one AS/TGS acquisition,
 one `getFileInfo` and five `getListing` calls: the subsequent Refresh did not
 reach credential acquisition or NN dispatch. This is a failed owner case,
-separate from the corrected record-size refusal. A dedicated reproduction is
-being added at the Application/Core explicit-retry boundary. It remains open
-and must not be counted as a successful refresh/restart-of-listing check.
+separate from the corrected record-size refusal. The later Application/Core reproduction and repair are recorded below. This
+original failed case is preserved and is never counted as a passing check.
+
+## Combined native refresh repair on `d78db649`
+
+The repaired source `d78db649fb2fb37cbf5b07b18e07cca35c9868b0` combines
+HD-6/ADR-0250, the Reader phase-accounting repair, the current WP14 UI and passive
+hints, and [CR-6's producer/consumer repair](hdfs-explicit-refresh-origin-verification-20261103.md).
+It passed 4,535 workspace tests (90 existing ignored cases remain unrun), full
+workspace/all-targets strict Clippy, wire 124/3 zero drift, formatting, the pinned
+Kerberos archive/exact patch and both macOS Host dependency graphs. Frontend
+source scopes are unchanged from the passing 2,806-test suite. These are
+separate automated checks, not substitutions for the following native actions.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Host | `b1f73d014d600e682be2cac5bf03d079a428a66309882f4bbbbc39f74f4adeb4` |
+| Worker | `7cff5ccd461668108aabf07cafd2aeb6a4b13530b9d19656f0451bf3d8a12c9e` |
+
+Both executables came from the same clean all-formats development build. An
+APFS-cloned bundle was verified before launch so later bundle builds cannot
+remove its running files. The same isolated identifier and protected vault
+were used; the owner unlocked the existing master password without reimporting
+Alice/Bob keytabs. The actual fixture remains the explicitly labelled **read**
+cohort under the [coordinator's conditional execution decision](storage-browser-native-cohort-decision-20261103.md).
+
+Alice's direct large Root first showed entries 1–50 and the item-limit
+explanation. End reached the current window's Show more control, whose Help
+explains that it moves through already observed items. Space reached 51–100.
+Refreshing then succeeded, kept that browsing position, and retained the
+truthful coverage limit without the previous Paused/Limit refusal. Home and
+Earlier returned to entries 1–50. The new keyboard controls were reached with
+visible focus; this does not describe a seek over 5,000 source entries.
+
+The isolated initial-listing/More/Refresh window recorded two external Alice
+AS ISSUE and two NN TGS ISSUE events, two `getFileInfo` and ten `getListing`
+calls, and two authenticated auth-conf connections. Audit contains only the
+two getfileinfo and ten listStatus calls for `/acceptance/alice/large`; there
+was no file Open, DN activity or atime change. The later retained Earlier and
+Root-close window is separately preserved through the same mark. Window time
+includes automation delays and is not a latency result. Together with the
+unit trace of two typed First calls from an empty server cursor, this verifies
+fresh traversal while preserving the UI window, rather than introducing a
+new jump-to-first-page rule.
+
+The current combined minimum-window/appearance, broader lifecycle, budget and
+performance cases remain below. This scoped pass closes the reproduced native
+refresh failure; it does not qualify the Reader role, Open or live data paths.
 
 ## Remaining owner evidence
 
-- Final composition with the current UI, the failed native refresh/restart-of-listing,
-  and the remaining paging/recovery cases.
+- The remaining current-composition paging/recovery and lifecycle cases.
 - Full system/light/dark, minimum-window, keyboard and VoiceOver checklist.
 - The complete mixed Check/browse acquisition-budget and failure/recovery
   matrix, and its separate performance evidence.
-- Exact browse-profile CP-H2 topology, calibration after HD-7, and all
-  Reader/Host receipt, Open and later row-reading gates.
+- The other C1/CP-H2 gates; the current record is a conditional read-profile
+  variant, not an exact browse-topology claim. HD-8's own browse verification,
+  HD-7 calibration and all Reader/Host receipt, Open and later row-reading
+  gates retain their separate scope.
 
 Non-secret raw records, exact artifact descriptions and the UI journal were
 retained locally under `prisena-storage-completion/native/`; their facts and
