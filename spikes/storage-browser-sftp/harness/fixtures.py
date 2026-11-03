@@ -43,6 +43,16 @@ os.symlink("sub", f"{small}/link-to-sub")
 os.symlink("nope", f"{small}/dangling")
 summary["small"] = len(os.listdir(small))
 
+# WP14 passive-layout fixtures: real directories, symlink and raw spelling.
+for name in ("_delta_log", "metadata", "schema", ".hoodie"):
+    os.makedirs(f"{D}/t/{name}")
+os.makedirs(f"{D}/s")
+os.symlink("../t/_delta_log", f"{D}/s/_delta_log")
+os.makedirs(f"{D}/u/_DELTA_LOG")
+os.makedirs(f"{D}/f")
+touch(f"{D}/f/_delta_log", b"not a directory")
+summary["layout"] = {"t": 4, "s": "symlink", "u": "uppercase", "f": "file"}
+
 # Raw, non-UTF-8 names; \xff and \xfe collide under lossy UTF-8 decoding.
 nu = f"{D}/nonutf8".encode()
 os.makedirs(nu)

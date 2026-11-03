@@ -30,6 +30,15 @@ interfaces are still experimental.
   paging through already observed items from resuming a paused listing when a
   partial traversal requires a restart. Paging actions and limits are unchanged.
 
+- Produce passive remote layout hints from admitted directory rules on S3,
+  SFTP and FTPS (WP14-2, ADR-0244), with no extra request, credential acquisition
+  or recognition work. Matching retains exact component spelling and the S3
+  Prefix delimiter; ambiguity is preserved. Per-lease evidence survives window
+  eviction/filtering but withdraws on admitted absence and lifecycle fences.
+  Original observation funding covers rules, evidence and retained status copies,
+  including old ACK/snapshot hints after withdrawal. Hints do not grant Open;
+  presentation, container qualification and native acceptance remain separate.
+
 - Document the Storage Browser's current per-source large-directory bounds
   and add the WP13-0 regression that rejects index sorting before source work.
   Ordinary observations remain resident windows; this adds no index, whole-

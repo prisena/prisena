@@ -1,6 +1,7 @@
 //! Unwired native coordinator. All directory commits and commands require
 //! `&mut StorageBrowser`; asynchronous Drivers only send owned messages.
 mod deadlines;
+pub(crate) mod layout;
 mod recognition;
 #[cfg(test)]
 mod retry_contract_tests;
@@ -168,6 +169,8 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     retired: Vec<Running<D>>,
     pub total_cost: WorkCost,
     recognition_rules: [u8; 32],
+    layout_version: Option<[u8; 32]>,
+    layout_dirty: bool,
     recognition_marker_fds: u32,
     #[cfg(test)]
     test_bad_locator: Option<BrowserDisplayId>,
@@ -209,6 +212,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             retired: Vec::new(),
             total_cost: WorkCost::default(),
             recognition_rules: [0; 32],
+            layout_version: None,
+            layout_dirty: false,
             recognition_marker_fds: (prisena_format_plugin_contract::MAX_RECOGNITION_MARKERS
                 * prisena_format_plugin_contract::MAX_RECOGNITION_MARKER_DEPTH)
                 as u32,
@@ -840,6 +845,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 pause: None,
                 _payment: payment,
             });
+            self.layout_dirty = true;
             self.leases.len() - 1
         };
         if explicit
@@ -1264,19 +1270,43 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         lease._payment.grow_bytes(bytes)
     }
     fn publish(&mut self, i: usize) -> Result<(), BrowserFailure> {
+        if self.leases[i].released
+            || self.leases[i].rebound
+            || self.leases[i].pause.as_ref().is_some_and(|failure| {
+                matches!(
+                    failure.code,
+                    BrowserErrorCode::Revoked | BrowserErrorCode::TrustChanged
+                )
+            })
+        {
+            self.leases[i].projection.layout.clear(None);
+        }
+        // Layouts are optional. Failure to fund their result and all retained /
+        // serialized aliases withdraws the positive fact, not the listing.
         // Invalidate before any fallible funding. A failed publication must
         // not continue admitting from the old window or its old pins.
         self.leases[i].recognition_slots_valid = false;
         self.leases[i].recognition_pending = false;
         // Four retained view roles, event/patch copies, and JSON escaping.
         // Recognition's resident scan/hash preparation is deliberately absent.
-        self.fund_lease(
-            i,
-            self.leases[i]
-                .projection
-                .window_quote(self.leases[i].rows)
-                .saturating_mul(16),
-        )?;
+        let row_quote = self.leases[i]
+            .projection
+            .window_quote(self.leases[i].rows)
+            .saturating_mul(16);
+        let layout_quote = self.leases[i].projection.layout.publication_quote();
+        let layout_hint = if layout_quote > 0
+            && self
+                .fund_lease(i, row_quote.saturating_add(layout_quote))
+                .is_ok()
+        {
+            self.leases[i].projection.layout.hint()
+        } else {
+            if layout_quote > 0 {
+                self.leases[i].projection.layout.clear(None);
+            }
+            self.fund_lease(i, row_quote)?;
+            None
+        };
         let source_available = self.source_available(i);
         let lease = &mut self.leases[i];
         if let Some(boundary) = &lease.window_after {
@@ -1356,7 +1386,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             BrowserFreshnessState::Unobserved
         };
         let status = BrowserViewStatus {
-            layout_hint: None,
+            layout_hint,
             root: if lease.calibration == BrowserCalibrationMode::ExplicitAndManualOnly
                 && lease.interest != BrowserInterest::ForegroundDirect
                 && lease.reconcile.applied.is_none()
@@ -1522,6 +1552,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             parent.projection.release_child(&display);
         }
         self.stop_work(i, reason);
+        self.leases[i].projection.layout.clear(None);
         self.leases[i].released = true;
         if let Some(wake) = &self.wake {
             wake.notify_one();

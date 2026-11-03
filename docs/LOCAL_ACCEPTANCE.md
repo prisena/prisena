@@ -3829,3 +3829,66 @@ prevented a reliable visual pass. Do not count this attempt as a new Light/Dark
 or minimum-window acceptance. The candidate-directory keyboard menu and
 confirmation-failure Retry flows have DOM/real-Tauri-JS-Channel unit coverage;
 repeat visual/native checks in the owner's environment.
+
+
+<a id="storage-browser-wp14--remote-layout-hints--owner-smoke-pending"></a>
+
+## Storage Browser WP14 — remote layout hints — owner smoke
+
+Status: the original finite WP14-4 owner checklist is complete in the
+[source-bound native record](research/storage-browser-layout-owner-native-acceptance-20261103.md)
+and its [artifact/numeric inventory](research/storage-browser-layout-owner-native-acceptance-20261103.json).
+New functional observations use clean `de9e3fb4`; actual d78 System/Light/Dark
+and 400 × 270 minimum-window observations remain bound to their original pair
+as unchanged UI-module evidence, not a fresh de9 appearance run. The former
+“owner smoke pending” link is retained as a historical entry point.
+
+The source-bound **debug** OpenSSH/Pure-FTPd/ProFTPD protocol and request-count
+checks retain their own [verification record](research/storage-browser-layout-protocol-verification-20261103.md).
+Separate [release loopback timings](research/storage-browser-layout-performance-20261103.md)
+retain all 60 pairs and their measured limits; neither record substitutes for
+native owner observations. The run-sheet below remains a repeatable broader
+workflow. Its additional trust/lifetime/source checks retain their own scope;
+they do not expand the original WP14-4 owner closeout or establish full Reader,
+100k/default-switch, general performance or remote table Open qualification.
+
+Use the all-formats development selection so admitted Delta, Iceberg, Paimon
+and Hudi declarations are present. The default Parquet-only product is not
+expected to emit table layout hints. Work only with the isolated test vault and
+explicit S3/SFTP/FTPS Connections. The owner enters credentials and accepts
+verified host keys/certificates in native sheets; do not copy secrets into chat,
+WebView fields or verification files.
+
+1. On each source, mount the fixture parent. Expand `t`, whose own listing
+   contains `_delta_log`, `metadata`, `schema` and `.hoodie` directories (S3
+   returns corresponding Prefix names with `/`). Confirm all matching format
+   names are available in the layout description and that remote table reading
+   is unavailable. A layout hint is not a recognized table or source grant.
+2. Collapse `t`: its hint disappears with its observation lease. Re-expand and
+   wait for actual listed rows before it returns. Mount `t` itself as a Root
+   and check the Root's own hint. The parent must not inherit a child's hint.
+3. Expand `s`, `u` and `f`: their `_delta_log` symlink, `_DELTA_LOG` spelling and
+   `_delta_log` ordinary file respectively produce no directory layout hint.
+   Do not interpret absence of a hint as proof that the directory is not a table.
+4. Confirm double-click and Enter on the hinted directory only expand/collapse
+   it. Its context menu and hint details offer no table Open. A Parquet file in
+   that directory keeps its existing file action (S3 Open or SFTP/FTPS Open
+   Copy); this never applies a table log. Confirm Local directory recognition
+   and Local Open still work, and HDFS/legacy Roots gain no layout hint.
+5. Use the long fixture to observe a marker, then scroll until its row is
+   evicted: the positive hint remains. After an authorized, complete refresh
+   actually reports its removal, the hint withdraws. Partial listings, filters
+   and ordinary pauses do not invent a negative table statement. Rebind/revoke
+   and trust-change retirement remove the old lease's fact.
+6. Check system/light/dark and the minimum native window. Hint details must
+   remain legible, keyboard focus visible, and Tab/Shift-Tab reachable without
+   a closed popover retaining focus. Confirm the complete ambiguity description
+   and no extra spinner, Open action or geometry change.
+
+Record screenshots, raw request-count reports and paired timing results under
+WP14-4's verification record. OpenSSH/Pure-FTPd/ProFTPD are positive protocol
+cohorts; vsftpd has no MLSD and is only a NotQualified/no-listing/no-hint case.
+Run the protocol scripts only during the coordinator's exclusive fixture slot:
+the FTP cohort uses fixed ports and must not replace a live acceptance cohort.
+The command recipe and pending gates are in
+[WP14-4 preparation](research/storage-browser-layout-acceptance-preparation-20261102.md).

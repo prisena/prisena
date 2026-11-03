@@ -7,6 +7,11 @@ set -eu
 umask 022
 root=/srv/ftp
 mkdir -p "$root/small/subdir" "$root/skips/subdir" "$root/n100k" "$root/n1m" "$root/locked"
+# WP14: listing-only table-layout observations; no table data or copy source.
+mkdir -p "$root/t/_delta_log" "$root/t/metadata" "$root/t/schema" "$root/t/.hoodie" \
+  "$root/s" "$root/u/_DELTA_LOG" "$root/f"
+ln -s ../t/_delta_log "$root/s/_delta_log"
+: > "$root/f/_delta_log"
 # WP12c finite capture fixtures: bytes are never parsed as a format. The
 # servers keep the volume read-only; the isolated change helper changes
 # only change.bin's mtime between the capture's two observations.

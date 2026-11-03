@@ -8,6 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
+mod layout;
 /// WP-P production-Slice reach and scaling measurements (ignored).
 mod wpp_core;
 
