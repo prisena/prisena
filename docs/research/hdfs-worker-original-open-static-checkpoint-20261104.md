@@ -1,7 +1,8 @@
 # HDFS original Worker Open implementation checkpoint
 
-This branch checkpoint is implemented static source, not compiled, Reader-role
-qualification, a captured-metadata allocation census, or native acceptance.
+This branch checkpoint is implemented source with the scoped compile/unit
+checks below. It is not Reader-role qualification, a captured-metadata
+allocation census, or native acceptance.
 The existing application has no compiled HDFS Open profile or ReaderRange
 plugin declaration. This checkpoint alone enables no product source.
 
@@ -45,10 +46,33 @@ contains immutable identity and that detached original control only, with no
 Source/Job/Task/runtime/account-loan back-reference. The observed account holds
 only a Weak subscriber. Faulted/unknown accounting cannot fabricate Source zero.
 
-Verification at this checkpoint: direct rustfmt and git diff --check only.
-Contract Reader codec tests, Runtime original-account/import/retirement tests,
-SDK check/strict gates and native qualification are queued with the shared
-Cargo-target owner. HD14 must still close actual Parquet allocation and raw
+Scoped verification (2026-11-04, shared target/jobs2/incremental0):
+
+- Contract `cargo test -p prisena-format-plugin-contract --locked reader_`:
+  14 passed, including the unchanged 1024-byte widest pending-descriptor bound.
+- Runtime `cargo test -p prisena-format-worker-runtime --locked hdfs_`:
+  40 passed, including nine original-account/late-retirement cases and two
+  actual registered Open callback cases. First compilation found only the
+  old widest-result snapshot's missing exhaustive readiness field; the fix
+  explicitly asserts absent readiness after actual join, preserving its bound.
+- `cargo check -p prisena-plugin-sdk --locked`: passed.
+- Direct rustfmt and git diff --check: passed. Strict gates remain pending.
+
+The private proto's descriptor pin was regenerated with protoc 33.4 and its
+actual include-source-info descriptor; no descriptor bound or validation was
+relaxed. The above unit fixtures provide no native Host payer qualification.
+
+A subsequent source review identified an additional concrete sender gap:
+`ReaderRetirement::take_event` currently copies frames/IDs into Vec/String DTOs,
+then tonic 0.14.6 copies the consumed message into its own encoded BytesMut and
+HTTP body Frames. The observer's Self/Arc/Mutex quote alone is not complete
+payment/custody for those live copies or the actual writer's final aliases.
+Their original control ownership must be carried through the real codec/body
+writer, with exact overlap and retirement gates, before a native positive source
+can be enabled. Replacing DTO bytes with Bytes alone would not cover tonic's
+second copy. This checkpoint does not claim that sender path or account-zero.
+
+HD14 must still close actual Parquet allocation and raw
 metadata/schema alias ownership; HD15 must register the explicit source and
 intent. Host startup/custody/census and the paired native C2 gates remain
 independent requirements, not facts established by these Worker unit fixtures.

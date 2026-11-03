@@ -7,7 +7,7 @@ mod source_identity;
 // The descriptor is part of the Host/Worker operation contract. This is the
 // descriptor produced by the reference protoc 33.4 for format_worker.proto.
 const EXPECTED_DESCRIPTOR_SHA256: &str =
-    "7a640dfe7cde51d83cec8d6f556f9bc65a3d0d4a5058a97bd99a6459495f6f68";
+    "83139c3bd9e385a1aaf22145ceef14ad020f7f1f981de1fadc4a4f745108549f";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=PROTOC");

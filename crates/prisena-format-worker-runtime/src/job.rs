@@ -8998,7 +8998,11 @@ mod tests {
                 admission_policy_revision,
                 generation_output_disposition,
                 worker_timing,
+                reader_readiness,
             } = &snapshot;
+            // Result publication follows actual join, which clears readiness;
+            // preserve this widest-result cohort rather than weakening its bound.
+            assert!(reader_readiness.is_none());
             assert_eq!(
                 job.as_ref()
                     .and_then(|job| job.job_id.as_deref())
