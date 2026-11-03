@@ -1485,10 +1485,14 @@ fn remote_listing_error(error: RemoteDiscoveryError) -> SelectedHostError {
 pub struct RemoteRecognition {
     /// Lowercase extensions, with their dot, by format.
     extensions: BTreeMap<String, BTreeSet<String>>,
+    layout_catalog: Option<prisena_format_plugin_host::RecognitionCatalog>,
 }
 
 impl RemoteRecognition {
     pub(crate) fn rule_version(&self) -> [u8; 32] {
+        // Preserve file recognition's existing extension-only cohort. Layout
+        // rules use their admitted catalog's own version independently, so a
+        // marker-only change cannot reset or schedule file recognition.
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
         for (format, extensions) in &self.extensions {
@@ -1517,7 +1521,25 @@ impl RemoteRecognition {
                     )
                 })
                 .collect(),
+            layout_catalog: None,
         }
+    }
+
+    /// Retain only the admitted catalog's offline directory declarations. This
+    /// does not make any directory recognizable or openable on this source.
+    pub fn with_directory_layout_rules(
+        mut self,
+        catalog: &prisena_format_plugin_host::RecognitionCatalog,
+    ) -> Self {
+        // Clone only the shared admitted catalog owner, not its declarations.
+        self.layout_catalog = Some(catalog.clone());
+        self
+    }
+
+    pub(crate) fn directory_layout_catalog(
+        &self,
+    ) -> Option<&prisena_format_plugin_host::RecognitionCatalog> {
+        self.layout_catalog.as_ref()
     }
 
     pub(crate) fn recognize(
@@ -2316,6 +2338,31 @@ mod tests {
             rivals.recognize("data.bin", WorkspaceStructuralKind::File),
             WorkspaceFormatRecognition::Unavailable { .. }
         ));
+    }
+
+    #[test]
+    fn passive_layout_catalog_does_not_change_the_file_recognition_version() {
+        use prisena_format_plugin_host::{FormatCapabilitySupervisor, WorkerDescription};
+        let catalog =
+            FormatCapabilitySupervisor::new(WorkerDescription::unlocated()).recognition_catalog();
+        let files = RemoteRecognition::new(BTreeMap::from([(
+            "parquet".into(),
+            BTreeSet::from([".parquet".into()]),
+        )]));
+        let version = files.rule_version();
+        let with_layout = files.clone().with_directory_layout_rules(&catalog);
+        assert_eq!(with_layout.rule_version(), version);
+        assert_eq!(
+            with_layout
+                .directory_layout_catalog()
+                .unwrap()
+                .rule_version(),
+            catalog.rule_version()
+        );
+        assert_eq!(
+            with_layout.recognize("a.parquet", WorkspaceStructuralKind::File),
+            files.recognize("a.parquet", WorkspaceStructuralKind::File)
+        );
     }
 
     struct Recognizer;

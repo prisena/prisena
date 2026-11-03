@@ -411,6 +411,7 @@ async fn run_check(
     limits.batches = 1;
     let pass = PassId(next_id().map_err(refusal)?);
     let request = PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(next_id().map_err(refusal)?),
         owner: directory.owner.clone(),
         pass,

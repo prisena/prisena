@@ -615,6 +615,8 @@ struct ListOptions {
     /// Request a stop this long after `prepare` began, whatever is running.
     stop_at: Option<Duration>,
     collect: bool,
+    /// WP14 protocol-only observation sink; no driver access.
+    layout: Option<crate::workspace_browser::projection::Projection>,
     /// Runs after the first delivered batch (e.g. a mid-pass probe).
     after_first_batch: Option<Box<dyn FnOnce() -> Value + Send>>,
 }
@@ -681,6 +683,16 @@ async fn list(
                 first_batch_ms.get_or_insert_with(|| ms(started));
                 for entry in &batch.entries {
                     tally.add(entry);
+                    if let Some(projection) = &mut options.layout {
+                        projection
+                            .apply(
+                                entry.clone(),
+                                batch.evidence.clone(),
+                                None,
+                                batch.evidence.interval.end,
+                            )
+                            .expect("layout projection");
+                    }
                     if options.collect {
                         names.push(json!({
                             "name": escape(entry.key.name.bytes()),
@@ -753,6 +765,7 @@ async fn list(
         "end": end.as_ref().map(end_json),
         "tally": tally.json(),
         "names": if options.collect { Value::Array(names) } else { Value::Null },
+        "layoutHint": options.layout.as_ref().and_then(|projection| projection.layout.hint()),
         "firstBatchMs": first_batch_ms,
         "stopRequestedMs": stop_requested_ms,
         "terminalMs": terminal_ms,
@@ -2852,4 +2865,226 @@ fn a_failed_server_probe_never_reads_as_idle() {
     }));
     assert_eq!(busy["probeOk"], true);
     assert!(!server_idle(&busy));
+}
+
+// The same finite rules are used only in protocol tests; production rules still
+// come exclusively from the admitted catalog. Projection consumes actual Driver
+// rows, never a reconstructed name/type mirror.
+fn layout_projection(
+    path: &[u8],
+    enabled: bool,
+) -> crate::workspace_browser::projection::Projection {
+    use crate::workspace_browser::{
+        browser::layout::LayoutEvidence, core_tests::fixture_policy, policy::Policy,
+        projection::Projection,
+    };
+    use prisena_format_plugin_contract::{
+        RecognitionMarkerKindV1, RecognitionMarkerV1, SourceMode,
+    };
+    use prisena_format_plugin_host::DirectoryLayoutRule;
+    let mut projection =
+        Projection::new(directory(path), Policy::resolve(&fixture_policy()).unwrap());
+    if enabled {
+        let markers = ["_delta_log", "metadata", "schema", ".hoodie"].map(|path| {
+            [RecognitionMarkerV1 {
+                path: path.into(),
+                kind: RecognitionMarkerKindV1::Directory,
+            }]
+        });
+        let rules = ["delta", "iceberg", "paimon", "hudi"]
+            .iter()
+            .zip(&markers)
+            .map(|(format_id, markers)| DirectoryLayoutRule {
+                format_id,
+                source_modes: &[SourceMode::LocalFd],
+                markers,
+            })
+            .collect::<Vec<_>>();
+        projection.layout =
+            LayoutEvidence::test_rules(&rules, EndpointKind::Sftp, CapabilityEpoch(1));
+    }
+    projection
+}
+
+fn layout_counts(h: &Harness) -> Value {
+    // Bound this newly added counter subprocess as well as the polling loop.
+    let output = Command::new("perl")
+        .args(["-e", "alarm shift; exec @ARGV or die \"exec failed\"", "10"])
+        .arg(&h.docker)
+        .arg("exec")
+        .arg(&h.container)
+        .args(["python3", "/opt/harness/probe.py", "--layout-requests"])
+        .output()
+        .expect("bounded layout counter process");
+    assert!(
+        output.status.success(),
+        "layout server counter must be readable"
+    );
+    serde_json::from_slice(&output.stdout).expect("layout counter JSON")
+}
+
+// Driver completion/settlement happened before this call. Observe its terminal
+// server event and then three equal numeric snapshots; timeout is a failure,
+// not permission to assume that logs flushed. Real cohort execution must still
+// qualify this ordered-log fence and its exclusive-traffic precondition.
+async fn layout_settled_counts(h: &Harness, before: &Value) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut previous = Value::Null;
+    let mut stable = 0;
+    loop {
+        let current = layout_counts(h);
+        let complete = current["closedSessions"].as_u64().unwrap()
+            > before["closedSessions"].as_u64().unwrap()
+            && current["requests"].as_u64().unwrap() > before["requests"].as_u64().unwrap();
+        stable = if complete && current == previous {
+            stable + 1
+        } else {
+            0
+        };
+        if stable >= 2 {
+            return current;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "server completion/quiet counter fence unavailable"
+        );
+        previous = current;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "WP14: run.sh --driver --only layout; exclusive container slot"]
+async fn harness_layout() {
+    let h = Harness::from_env();
+    let (pin, _) = confirmed_pin(&h, &h.addr, &h.user).await;
+    let run = setup(
+        &h.addr,
+        &h.user,
+        h.password(),
+        Some(pin),
+        ProtocolLimits::PROTOTYPE,
+        |_| {},
+    );
+    let mut checks = Checks::default();
+    let mut cases = Vec::new();
+    for (index, path) in ["/data/t", "/data/s", "/data/u", "/data/f"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut modes = Vec::new();
+        for enabled in [false, true] {
+            let before = layout_counts(&h);
+            let connects_before = run.connects();
+            let result = list(
+                &run,
+                800 + 2 * index as u64 + u64::from(enabled),
+                path.as_bytes(),
+                slice(100, Duration::from_secs(30)),
+                ListOptions {
+                    collect: true,
+                    layout: Some(layout_projection(path.as_bytes(), enabled)),
+                    ..ListOptions::default()
+                },
+            )
+            .await;
+            let after = layout_settled_counts(&h, &before).await;
+            let counters = before
+                .as_object()
+                .expect("server counts")
+                .iter()
+                .map(|(key, value)| {
+                    let delta = after[key]
+                        .as_u64()
+                        .expect("counter")
+                        .checked_sub(value.as_u64().expect("counter"))
+                        .expect("monotonic counter");
+                    (key.clone(), json!(delta))
+                })
+                .collect::<serde_json::Map<_, _>>();
+            let actual = result["layoutHint"]["formats"]
+                .as_array()
+                .map(|formats| {
+                    formats
+                        .iter()
+                        .map(|format| format["formatId"].as_str().unwrap())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let expected = if enabled && path.ends_with("/t") {
+                vec!["delta", "hudi", "iceberg", "paimon"]
+            } else {
+                vec![]
+            };
+            checks.check(
+                format!("{path} hints={enabled}: exact positive formats"),
+                actual == expected,
+            );
+            checks.check(
+                format!("{path}: server-reported completion"),
+                result["terminal"] == "end",
+            );
+            let expected_kind = if path.ends_with("/s") {
+                "symlink"
+            } else if path.ends_with("/f") {
+                "file"
+            } else {
+                "directory"
+            };
+            let expected_names = if path.ends_with("/t") {
+                vec!["_delta_log", "metadata", "schema", ".hoodie"]
+            } else if path.ends_with("/u") {
+                vec!["_DELTA_LOG"]
+            } else {
+                vec!["_delta_log"]
+            };
+            let names = result["names"].as_array().expect("collected raw names");
+            checks.check(
+                format!("{path}: actual raw names and kinds"),
+                names.len() == expected_names.len()
+                    && expected_names.iter().all(|name| {
+                        names
+                            .iter()
+                            .any(|entry| entry["name"] == *name && entry["kind"] == expected_kind)
+                    }),
+            );
+            settled_checks(&mut checks, path, &result);
+            checks.check(
+                format!("{path}: server request identities equal Driver sends"),
+                counters["requests"] == result["stats"]["engine"]["requests"],
+            );
+            modes.push(json!({"enabled": enabled, "serverRequests": counters,
+                "connects": run.connects() - connects_before, "result": result}));
+        }
+        checks.check(
+            format!("{path}: zero extra server requests"),
+            modes[0]["serverRequests"] == modes[1]["serverRequests"]
+                && modes[0]["serverRequests"]["requests"]
+                    .as_u64()
+                    .is_some_and(|n| n > 0),
+        );
+        checks.check(
+            format!("{path}: zero extra transport/auth/Driver requests"),
+            modes[0]["connects"] == modes[1]["connects"]
+                && [
+                    "authentications",
+                    "logicalRequests",
+                    "physicalAttempts",
+                    "readAhead",
+                ]
+                .iter()
+                .all(|axis| {
+                    modes[0]["result"]["authorityRequestCost"][*axis]
+                        == modes[1]["result"]["authorityRequestCost"][*axis]
+                })
+                && modes[0]["result"]["stats"]["probeRequests"] == 0
+                && modes[1]["result"]["stats"]["probeRequests"] == 0,
+        );
+        cases.push(json!({"path": path, "modes": modes}));
+    }
+    emit(
+        "layout",
+        json!({"evidenceClass":"protocol-library", "cases":cases}),
+        &checks,
+    );
 }

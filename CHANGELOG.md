@@ -52,6 +52,15 @@ interfaces are still experimental.
   directory search, source seek or new limit. WP13-M measurements and the
   ADR-0243 trigger decisions remain separate.
 
+- Produce passive remote layout hints from admitted directory rules on S3,
+  SFTP and FTPS (WP14-2, ADR-0244), with no extra request, credential acquisition
+  or recognition work. Matching retains exact component spelling and the S3
+  Prefix delimiter; ambiguity is preserved. Per-lease evidence survives window
+  eviction/filtering but withdraws on admitted absence and lifecycle fences.
+  Original observation funding covers rules, evidence and retained status copies,
+  including old ACK/snapshot hints after withdrawal. Hints do not grant Open;
+  presentation, container qualification and native acceptance remain separate.
+
 - Add the contract-only optional Storage Browser layout hint (WP14-1, CR-5,
   ADR-0247). Native construction and generated/receiver checks bound its
   positive format list, preserve native callability, and reject duplicate or

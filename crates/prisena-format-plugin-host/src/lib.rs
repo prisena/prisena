@@ -52,8 +52,8 @@ pub use operation::{
     WorkerConnectionError, WorkerWireCounts, set_wire_counting,
 };
 pub use recognition::{
-    RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,
-    RecognitionRoot,
+    DirectoryLayoutRule, RecognitionCatalog, RecognitionOutcome, RecognitionRejection,
+    RecognitionRejectionCode, RecognitionRoot,
 };
 pub use sandbox_extension::{issue_read_only_extension, issue_read_write_extension};
 

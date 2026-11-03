@@ -91,10 +91,20 @@ pub enum RecognitionOutcome {
     Rejected(RecognitionRejection),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecognitionCatalog {
     recognitions: Arc<[CompiledFormatRecognition]>,
     rule_version: [u8; 32],
+}
+
+/// One admitted directory declaration, without discovery or Open authority.
+/// Consumers must partition recognition eligibility from passive hints for
+/// their endpoint and reject multi-component markers before passive matching.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectoryLayoutRule<'a> {
+    pub format_id: &'a str,
+    pub source_modes: &'a [SourceMode],
+    pub markers: &'a [RecognitionMarkerV1],
 }
 
 impl RecognitionCatalog {
@@ -114,6 +124,22 @@ impl RecognitionCatalog {
 
     pub fn rule_version(&self) -> [u8; 32] {
         self.rule_version
+    }
+
+    /// Offline metadata from the same admitted rules and version as ordinary
+    /// recognition. Keep every directory rule here: even a multi-component
+    /// rule can make its format recognition-eligible on a given source, which
+    /// must exclude that format from hint-only evaluation there.
+    pub fn directory_layout_rules(&self) -> impl Iterator<Item = DirectoryLayoutRule<'_>> + Clone {
+        self.recognitions.iter().filter_map(|rule| {
+            rule.directory_markers
+                .as_ref()
+                .map(|markers| DirectoryLayoutRule {
+                    format_id: &rule.format_id,
+                    source_modes: &rule.source_modes,
+                    markers,
+                })
+        })
     }
 
     /// Peak additional marker descriptors across the compiled, locally
@@ -185,7 +211,7 @@ impl RecognitionCatalog {
 /// bounds. A file candidate matches when its name ends with one declared
 /// extension (ASCII case-insensitive) and every declared magic matches; with
 /// `magic_extensionless`, a name without any `.` needs only the magic.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CompiledFormatRecognition {
     pub format_id: String,
     pub source_modes: Vec<SourceMode>,
@@ -472,6 +498,46 @@ fn rejection_code(kind: FsErrorKind) -> RecognitionRejectionCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passive_layout_rules_borrow_the_admitted_directory_catalog_and_its_version() {
+        use prisena_format_plugin_contract::RecognitionMarkerKindV1::Directory;
+        let declaration = directory_declaration(&[("metadata", Directory)]);
+        let nested = directory_declaration(&[("nested/schema", Directory)]);
+        let compiled = |id, modes, declaration: &PluginRecognitionV1| {
+            compile_plugin_recognition(id, modes, declaration, InspectionTargetShapeV1::Directory)
+                .unwrap()
+        };
+        let catalog = RecognitionCatalog::new(vec![
+            compiled("one", vec![SourceMode::LocalFd], &declaration),
+            compiled("one", vec![SourceMode::RemoteProxy], &nested),
+        ]);
+        let version = catalog.rule_version();
+        let mut rules = catalog.directory_layout_rules();
+        let first = rules.next().unwrap();
+        assert_eq!(first.format_id, "one");
+        assert!(std::ptr::eq(
+            first.format_id.as_ptr(),
+            catalog.recognitions[0].format_id.as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            first.markers.as_ptr(),
+            catalog.recognitions[0]
+                .directory_markers
+                .as_ref()
+                .unwrap()
+                .as_ptr()
+        ));
+        let second = rules.next().unwrap();
+        assert_eq!(
+            second.markers[0].path, "nested/schema",
+            "keep deeper eligible rules for per-format partitioning"
+        );
+        assert_eq!(second.source_modes, [SourceMode::RemoteProxy]);
+        assert!(rules.next().is_none());
+        assert_eq!(catalog.rule_version(), version);
+        assert_eq!(catalog.clone().rule_version(), version);
+    }
 
     #[test]
     fn ps_c_marker_quote_is_maximum_of_compiled_local_rule_component_sums() {

@@ -879,6 +879,17 @@ impl BrowserLayoutHint {
         &self.formats
     }
 
+    /// Native accounting accessor (CR-5 supplement): retained allocation,
+    /// including spare capacity, never just the encoded length.
+    pub fn retained_bytes(&self) -> usize {
+        self.formats
+            .capacity()
+            .saturating_mul(std::mem::size_of::<BrowserFormatCandidate>())
+            .saturating_add(self.formats.iter().fold(0usize, |sum, format| {
+                sum.saturating_add(format.format_id.capacity())
+            }))
+    }
+
     /// Shape only; deserialization does not establish observation provenance.
     pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
         if !(1..=MAX_BROWSER_CANDIDATES).contains(&self.formats.len())
@@ -1300,6 +1311,19 @@ mod tests {
         );
         assert!(BrowserLayoutHint::try_new(vec![layout_candidate("中".repeat(42))]).is_ok());
         assert!(BrowserLayoutHint::try_new(vec![layout_candidate("中".repeat(43))]).is_err());
+    }
+
+    #[test]
+    fn layout_hint_retained_bytes_include_vector_and_string_spare_capacity() {
+        let mut formats = Vec::with_capacity(16);
+        let mut id = String::with_capacity(512);
+        id.push_str("delta");
+        let expected =
+            formats.capacity() * std::mem::size_of::<BrowserFormatCandidate>() + id.capacity();
+        formats.push(layout_candidate(id));
+        let hint = BrowserLayoutHint::try_new(formats).unwrap();
+        assert_eq!(hint.retained_bytes(), expected);
+        assert!(hint.retained_bytes() > std::mem::size_of_val(hint.formats()) + "delta".len());
     }
 
     fn view() -> BrowserViewRef {

@@ -291,6 +291,9 @@ impl Reconcile {
         let Some(pass) = &self.pass else {
             return Ok(());
         };
+        projection
+            .layout
+            .withdraw_scope(pass, scope, evidence.interval, evidence.capability_epoch);
         for old in &self.baseline {
             let Some(row) = projection.find(&old.key) else {
                 continue;
@@ -395,6 +398,9 @@ impl Reconcile {
             CompletenessBasis::ServerReported => BrowserRemovalReason::ServerReportedWithdrawal,
             _ => BrowserRemovalReason::NotObservedInQualifiedRange,
         };
+        projection
+            .layout
+            .withdraw_scope(pass, &end.scope, end.interval, end.capability_epoch);
         for old in &self.baseline {
             let Some(row) = projection.find(&old.key) else {
                 continue;

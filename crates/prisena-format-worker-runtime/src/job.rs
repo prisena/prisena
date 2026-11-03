@@ -5705,6 +5705,7 @@ mod tests {
     mod captured_copy_tests;
     #[cfg(target_os = "macos")]
     mod descriptor_rejection_tests;
+    mod layout_authority_tests;
     mod live_read_result_tests;
     mod local_live_read_tests;
 

@@ -60,6 +60,7 @@ pub(crate) struct WindowPage {
     pub recognition_pending: bool,
 }
 pub(crate) struct Projection {
+    pub(crate) layout: super::browser::layout::LayoutEvidence,
     raw_ordered: bool,
     #[cfg(test)]
     sort_runs: std::sync::atomic::AtomicUsize,
@@ -131,6 +132,7 @@ pub(crate) fn row_bytes(row: &Resident) -> usize {
 impl Projection {
     pub fn new(directory: DirectoryBinding, policy: Policy) -> Self {
         Self {
+            layout: Default::default(),
             raw_ordered: true,
             #[cfg(test)]
             sort_runs: std::sync::atomic::AtomicUsize::new(0),
@@ -154,6 +156,7 @@ impl Projection {
     /// Keep old evidence as stale evidence. Only an explicitly adopted epoch
     /// may replace it; never relabel an old row as observed in the new epoch.
     pub fn change_capability(&mut self, epoch: CapabilityEpoch) {
+        self.layout.clear(Some(epoch));
         self.capability = Some(epoch);
         self.negatives.clear();
         self.positive_floor = None;
@@ -163,7 +166,9 @@ impl Projection {
         }
     }
     pub fn retained_bytes(&self) -> usize {
-        self.bytes().saturating_add(self.negative_bytes())
+        self.bytes()
+            .saturating_add(self.negative_bytes())
+            .saturating_add(self.layout.retained_bytes())
     }
     pub fn container_growth_quote(&self) -> usize {
         self.rows
@@ -302,6 +307,7 @@ impl Projection {
             return Err(failure(BrowserErrorCode::Protocol));
         }
         let key = ResidentKey::of(self.directory.directory_epoch, &entry);
+        self.layout.seen(&entry.key, pass);
         let index = self
             .rows
             .iter()
@@ -341,6 +347,7 @@ impl Projection {
                 }
                 EvidenceOrder::Concurrent | EvidenceOrder::WrongBinding => {
                     row.uncertain = true;
+                    self.layout.observe(row);
                     return Ok(Applied::Uncertain);
                 }
                 EvidenceOrder::Newer => {}
@@ -503,6 +510,7 @@ impl Projection {
             {
                 return Err(limited(BrowserLimitReason::ResidentCapacity));
             }
+            self.layout.observe(&row);
             self.rows[index] = row;
         } else {
             while self.rows.len() >= self.policy.projection.resident.count
@@ -520,6 +528,7 @@ impl Projection {
             self.rows
                 .try_reserve_exact(1)
                 .map_err(|_| limited(BrowserLimitReason::Bytes))?;
+            self.layout.observe(&row);
             if self.raw_ordered
                 && row.native.key.comparator == BrowserComparator::Utf8UnsignedBytes
                 && matches!(
@@ -607,6 +616,7 @@ impl Projection {
             self.negatives.push(negative);
         }
         let row = &mut self.rows[index];
+        self.layout.withdraw(key, &evidence, reason);
         row.visible = false;
         row.removal = Some(reason);
         row.evidence = evidence;
