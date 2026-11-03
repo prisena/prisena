@@ -5849,6 +5849,7 @@ mod tests {
     mod captured_copy_tests;
     #[cfg(target_os = "macos")]
     mod descriptor_rejection_tests;
+    mod hdfs_reader_tests;
     mod layout_authority_tests;
     mod live_read_result_tests;
     mod local_live_read_tests;
@@ -5996,6 +5997,7 @@ mod tests {
         owned_payload: Mutex<Option<AdapterPayload>>,
         fund_projection: AtomicBool,
         fund_open: AtomicBool,
+        fund_hdfs: AtomicBool,
         pending_open_hold: Mutex<Option<TestSessionHold>>,
         session_holds: Mutex<BTreeMap<String, TestSessionHold>>,
         session_release_entered: Mutex<Option<std::sync::mpsc::SyncSender<()>>>,
@@ -6017,6 +6019,7 @@ mod tests {
                 owned_payload: Mutex::new(None),
                 fund_projection: AtomicBool::new(false),
                 fund_open: AtomicBool::new(false),
+                fund_hdfs: AtomicBool::new(false),
                 pending_open_hold: Mutex::new(None),
                 session_holds: Mutex::new(BTreeMap::new()),
                 session_release_entered: Mutex::new(None),
@@ -6125,6 +6128,21 @@ mod tests {
     }
 
     impl FormatWorkerAdapter for TestAdapter {
+        fn hdfs_open_resource_profile(
+            &self,
+            operation: &str,
+        ) -> Option<crate::HdfsOpenResourceProfile> {
+            (operation == "lifecycle.open" && self.fund_hdfs.load(Ordering::Acquire)).then_some(
+                crate::HdfsOpenResourceProfile {
+                    metadata_profile_digest: [5; 32],
+                    execution_profile_digest: [6; 32],
+                    planning_bytes: 512,
+                    working_bytes: 512,
+                    quarantine_bytes: 512,
+                    control_bytes: 2048,
+                },
+            )
+        }
         fn query_execution_weight(
             &self,
             _operation: &str,

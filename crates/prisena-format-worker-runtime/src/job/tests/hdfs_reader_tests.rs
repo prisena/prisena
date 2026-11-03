@@ -1,0 +1,218 @@
+//! Synthetic native caller fixtures for the actual Runtime Open callback.
+//! These finite original fixture shares are not a production profile, platform
+//! census, Host qualification or native HDFS acceptance.
+use super::*;
+use prisena_format_plugin_contract::grpc_wire::{
+    ReaderRangeSourceAuthority, SupplyReaderPartitionRequest, job_event,
+};
+use prisena_format_plugin_contract::hdfs_reader_source::Block;
+use prisena_format_plugin_contract::hdfs_source_metadata::MetadataSpec;
+use std::os::fd::AsFd;
+
+fn metadata() -> (File, usize, [u8; 32]) {
+    let blocks = [Block {
+        pool: "BP-fixture",
+        id: 1,
+        generation: 2,
+        offset: 0,
+        length: 8,
+    }];
+    let spec = MetadataSpec {
+        file_id: 7,
+        length: 8,
+        modified: 11,
+        blocks: blocks.iter().copied(),
+    };
+    let mut bytes = vec![0; spec.encoded_len().unwrap()];
+    spec.encode(&mut bytes).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("metadata");
+    std::fs::write(&path, &bytes).unwrap();
+    let file = File::open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    (file, bytes.len(), spec.fingerprint().unwrap())
+}
+fn reader_open(
+    runtime: &JobRuntime,
+    catalog: &OperationCatalogV1,
+    sequence: u64,
+    file: &File,
+    bytes: usize,
+    fingerprint: [u8; 32],
+) -> SubmitJobRequest {
+    let mut request = request(
+        catalog,
+        sequence,
+        "lifecycle.open",
+        owner(OwnerKind::Open, "window-1", &format!("open-{sequence}")),
+        None,
+        b"open",
+    );
+    let Some(source_authority::Scope::Local(local)) = request
+        .source_authority
+        .as_ref()
+        .and_then(|source| source.scope.as_ref())
+    else {
+        panic!("local fixture grant");
+    };
+    drop(
+        runtime
+            .descriptors
+            .claim(local.descriptor_ticket.as_deref().unwrap())
+            .unwrap(),
+    );
+    let ticket = format!("{:032x}", (0xe7_u128 << 64) | u128::from(sequence));
+    HOST_LANE.with(|lane| {
+        crate::descriptor_lane::tests::send(
+            lane.borrow().as_ref().unwrap(),
+            ticket.as_bytes(),
+            &[file.as_fd()],
+        )
+    });
+    request.source_authority = Some(SourceAuthority {
+        source_reference: Some(format!("reader-source-{sequence}")),
+        scope: Some(source_authority::Scope::ReaderRange(Box::new(
+            ReaderRangeSourceAuthority {
+                metadata_descriptor_ticket: Some(ticket),
+                metadata_bytes: bytes as u64,
+                witness_fingerprint: fingerprint.to_vec(),
+                connection_revision: Some("original-opaque-revision".into()),
+                owner_window_id: Some("window-1".into()),
+                worker_epoch: Some("test-epoch".into()),
+                source_readiness: vec![2; 32],
+                release_nonce: vec![3; 32],
+                metadata_profile_digest: vec![5; 32],
+                witness_predebited_bytes: 64 * 1024,
+                open_control_predebited_bytes: 64 * 1024,
+                display_name: Some("fixture.parquet".into()),
+                display_path: Some("/fixture/fixture.parquet".into()),
+                pregrant_nonce: vec![4; 32],
+                operation_deadline_ns: crate::source_range::monotonic_ns().unwrap()
+                    + 10_000_000_000,
+                connection_id: Some("original-connection".into()),
+                credential_binding_id: Some("original-binding".into()),
+                source_correlation_epoch: 29,
+            },
+        ))),
+    });
+    request
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_open_callback_imports_full_original_witness_before_distinct_readiness_and_burns_wrong_supply()
+ {
+    let adapter = TestAdapter::new();
+    adapter.fund_hdfs.store(true, Ordering::Release);
+    let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter.clone());
+    let (file, bytes, fingerprint) = metadata();
+    let job = submit(
+        &runtime,
+        reader_open(&runtime, &catalog, 55, &file, bytes, fingerprint),
+    )
+    .unwrap();
+    let readiness = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(readiness) = snapshot(&runtime, &job).reader_readiness {
+                break readiness;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        readiness.source_reference.as_deref(),
+        Some("reader-source-55")
+    );
+    assert_eq!(readiness.witness_fingerprint, fingerprint);
+    assert_eq!(adapter.executions.load(Ordering::Acquire), 0);
+    {
+        let state = runtime.lock().unwrap();
+        let record = &state.jobs[&job];
+        assert!(record.query_memory.is_none());
+        assert!(record.local_execution.is_none());
+        let source = record.source.as_ref().unwrap();
+        let witness = source.reader_content_witness().unwrap();
+        assert_eq!(witness.file_id(), 7);
+        assert_eq!(witness.length(), 8);
+        assert_eq!(witness.block_count(), 1);
+        assert_eq!(
+            source.connection_revision(),
+            Some("original-opaque-revision")
+        );
+        let usage = record.reader.as_ref().unwrap().execution.handle().usage();
+        assert!(usage.witness_bytes >= bytes);
+        assert!(usage.open_control_bytes > 0);
+        assert_eq!(usage.values_bytes, 0);
+    }
+    let refused = runtime
+        .supply_reader_partition(SupplyReaderPartitionRequest {
+            context: None,
+            job: Some(JobReference {
+                job_id: Some(job.clone()),
+            }),
+            readiness_nonce: vec![99; 32],
+            partition_grant: Vec::new(),
+        })
+        .unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
+    wait_for_state(&runtime, &job, JobState::Failed).await;
+    assert_eq!(adapter.executions.load(Ordering::Acquire), 0);
+    assert!(matches!(
+        runtime
+            .channel_retirement_event(TEST_CHANNEL)
+            .unwrap()
+            .unwrap()
+            .event,
+        Some(job_event::Event::OpenImportWorkRetired(_))
+    ));
+    assert!(
+        runtime
+            .channel_retirement_event(TEST_CHANNEL)
+            .unwrap()
+            .is_none()
+    );
+    runtime.close_channel_job(&job);
+    assert!(matches!(
+        runtime
+            .channel_retirement_event(TEST_CHANNEL)
+            .unwrap()
+            .unwrap()
+            .event,
+        Some(job_event::Event::SourceReleased(_))
+    ));
+    assert!(
+        runtime
+            .channel_retirement_event(TEST_CHANNEL)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        runtime
+            .lock()
+            .unwrap()
+            .reader_retirements
+            .iter()
+            .all(Option::is_none)
+    );
+    assert!(!shutdown.is_cancelled());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ordinary_profile_cannot_convert_a_metadata_fd_and_numeric_predebits_into_a_reader_source()
+{
+    let adapter = TestAdapter::new();
+    let (runtime, shutdown, catalog) = runtime(JobRuntimePolicy::default(), adapter.clone());
+    let (file, bytes, fingerprint) = metadata();
+    let refused = submit(
+        &runtime,
+        reader_open(&runtime, &catalog, 56, &file, bytes, fingerprint),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
+    let state = runtime.lock().unwrap();
+    assert!(state.jobs.is_empty());
+    assert!(state.reader_retirements.iter().all(Option::is_none));
+    assert_eq!(adapter.executions.load(Ordering::Acquire), 0);
+    assert!(!shutdown.is_cancelled());
+}
