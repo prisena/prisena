@@ -97,3 +97,27 @@ counter, separate from the range lane's actual sent/received stream counters.
 Two added units exercise exact/one-over refusal, late IPC ownership and failed
 partial-import conservation. No resource ceiling, native qualification or
 application registration is added by this correction.
+
+Further static actual-caller corrections (not yet recompiled):
+
+- Source descriptions move from the decoded Submit into their import plan;
+  re-decoding no longer deep-clones their native String/Vec payloads.
+- A typed producer state distinguishes Registered/Joined from an actual
+  never-launched original owner. Queued cancellation consumes the latter only
+  while its real plan/private request remain and no slot was ever reserved;
+  it removes the queue entry and destroys its FD/gate/control before reporting
+  prepartition work retired. It never sets `producer_joined`. This necessary
+  native event-6 semantic extension is Joined-or-proved-NeverLaunched, not
+  terminal/ACK inference; Host coordination/review remains required.
+- The actual Client and native kernel divide one original fixed WORK loan in
+  a private shared control scope. Its own Arc/Mutex construction is prepaid,
+  subloan sums are bounded by that same share, and forgotten holders retain
+  real WORK. The account holds only Weak scope identity. Scope backing dies
+  before its original loan; no VALUES or unrelated Query/Local account pays it.
+- The native adapter can consume ReaderDone's sealed `complete()` token before
+  inserting a subject into its Session store. It waits for the real Host receipt.
+  Source I/O is then closed; same-original bounded CPU/value projection may
+  continue until real join. Generation expiry remains enforced through Runtime
+  result preparation and final publication, not merely receipt arrival. A failed
+  Host fence cleans the provisional unambiguous Session on the same original
+  registered callback before join; an ambiguous owner fences the epoch.

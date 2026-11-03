@@ -1,8 +1,9 @@
 //! Concrete range storage on the actual SDK execution W and its original P.
 //!
-//! The imported Host partition is opaque and currently has NO constructor.
-//! Therefore this module activates no source, receiver, transport or native
-//! authority. It opens no pool/account/global and sends no retirement receipt.
+//! The imported Host partition is opaque and only the actual native runtime
+//! callback can mint it after its original Source/readiness/partition gate.
+//! This module alone activates no source or qualification, opens no new
+//! pool/account/global and sends no retirement receipt.
 //! Arrow's later control allocations require their own original owners.
 //! Raw backing/slot allocation failures are recoverable. Arc/Bytes Shared and
 //! selected native Mutex construction retain the existing infallible allocator
@@ -354,8 +355,8 @@ pub struct RangeBufferRegistry {
 impl RangeBufferRegistry {
     /// Only an existing actual SDK source execution W is accepted. Resource
     /// validation is NOT original Job/source authentication. Native import must
-    /// independently bind the actual Job/account/source before minting `grant`;
-    /// no production constructor currently exists for that opaque type.
+    /// independently bind the actual Job/account/source before minting `grant`.
+    /// An HDFS Open import uses its distinct original-loan entry below.
     ///
     /// Slots are a frozen caller plan; their exact allocation is charged before
     /// construction, bounded by BOTH actual W and imported Format control cap.

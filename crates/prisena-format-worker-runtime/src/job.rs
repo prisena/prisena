@@ -1474,7 +1474,7 @@ impl JobRuntime {
     pub(crate) fn submit_claimed_on_channel(
         self: &Arc<Self>,
         channel: u64,
-        request: SubmitJobRequest,
+        mut request: SubmitJobRequest,
         mut descriptors: SubmissionDescriptors,
     ) -> Result<String, Status> {
         let received_at = Instant::now();
@@ -1484,7 +1484,13 @@ impl JobRuntime {
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
             }
-            self.admit_locked(&mut state, &request, &mut descriptors, channel, received_at)?
+            self.admit_locked(
+                &mut state,
+                &mut request,
+                &mut descriptors,
+                channel,
+                received_at,
+            )?
         };
         self.spawn_launches(launches);
         self.state_changed.notify_waiters();
@@ -1578,7 +1584,7 @@ impl JobRuntime {
     fn admit_locked(
         self: &Arc<Self>,
         state: &mut RuntimeState,
-        request: &SubmitJobRequest,
+        request: &mut SubmitJobRequest,
         descriptors: &mut SubmissionDescriptors,
         channel: u64,
         received_at: Instant,
@@ -1670,18 +1676,34 @@ impl JobRuntime {
             .and_then(|session| session.session_id.clone());
         let mut session_target_kind = None;
         let mut reader_plan = None;
-        if class == ScheduleClass::Open
-            && let Some(authority) = request.source_authority.as_ref()
-            && let Some(source_authority::Scope::ReaderRange(reader)) = authority.scope.as_ref()
-        {
+        let carries_reader = request
+            .source_authority
+            .as_ref()
+            .and_then(|authority| authority.scope.as_ref())
+            .is_some_and(|scope| matches!(scope, source_authority::Scope::ReaderRange(_)));
+        if class == ScheduleClass::Open && carries_reader {
             if hdfs_profile.is_none() {
                 return Err(Status::failed_precondition(
                     "Reader Open compiled resource profile is absent",
                 ));
             }
+            // Move the already-decoded bounded native description into its
+            // plan. Do not allocate duplicate String/Vec payloads merely to
+            // re-decode an authority while constructing the original account.
+            let authority = request
+                .source_authority
+                .take()
+                .ok_or_else(|| Status::invalid_argument("Reader source is required"))?;
+            let reference = authority
+                .source_reference
+                .filter(|value| valid_wire_id(value, 96))
+                .ok_or_else(|| Status::invalid_argument("source reference is invalid"))?;
+            let Some(source_authority::Scope::ReaderRange(reader)) = authority.scope else {
+                return Err(Status::invalid_argument("Reader source is required"));
+            };
             reader_plan = Some(crate::source_metadata::Plan::decode(
-                required_id(&authority.source_reference, "source reference")?.to_owned(),
-                *reader.clone(),
+                reference,
+                *reader,
                 descriptors.source.take().ok_or_else(|| {
                     Status::failed_precondition("Reader metadata descriptor is unavailable")
                 })?,
@@ -3612,6 +3634,7 @@ impl JobRuntime {
         let reported_duration = Arc::clone(&execution_duration);
         tokio::spawn(async move {
             let runtime_for_reader = Arc::clone(&runtime);
+            let job_id_for_reader = job_id.clone();
             let mut task = tokio::task::spawn_blocking(move || {
                 let started = Instant::now();
                 let scope = context.diagnostic_scope(
@@ -3687,8 +3710,18 @@ impl JobRuntime {
                     if result.is_ok()
                         && let (Some(execution), Some(gate)) = (reader_fence, reader_gate)
                     {
-                        gate.require_completion(&execution)
-                            .map_err(hdfs_execution_failure)?;
+                        if let Err(error) = gate.require_completion(&execution) {
+                            if let Ok(candidate) = &result
+                                && let Some(session) = &candidate.published_session_id
+                            {
+                                runtime_for_reader.release_unpublished_reader_session(
+                                    &job_id_for_reader,
+                                    session,
+                                    adapter.as_ref(),
+                                )?;
+                            }
+                            return Err(hdfs_execution_failure(error));
+                        }
                     }
                     result
                 });
@@ -3961,6 +3994,17 @@ impl JobRuntime {
                             .err()
                             .map(source_failure)
                             .unwrap_or_else(|| AdapterFailure::new("sourceFenced", "source"))
+                    })
+                    .or_else(|| {
+                        if outcome.is_err() {
+                            return None;
+                        }
+                        state
+                            .jobs
+                            .get(job_id)
+                            .and_then(|job| job.reader.as_ref())
+                            .and_then(|reader| reader.execution.verify_publication().err())
+                            .map(hdfs_execution_failure)
                     });
                 let (outcome, evidence) = if let Some(failure) = source_failure {
                     if let Ok(result) = &outcome
@@ -5552,6 +5596,7 @@ fn release_running_resources(
         ledger.poison();
         Status::unavailable("queryResourceAccountingFault")
     };
+    reader::retire_unlaunched_reader(state, job_id)?;
     let job = state.jobs.get(job_id).ok_or_else(failure)?;
     // Validate every decrement before closing the account or releasing any
     // capacity. An invariant fault preserves all outstanding reservations.

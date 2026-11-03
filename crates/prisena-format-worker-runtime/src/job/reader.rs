@@ -285,6 +285,45 @@ impl JobRuntime {
         Ok(source)
     }
 
+    /// A failed Host fence must not orphan the adapter's provisional Session.
+    /// Run this on that SAME original registered blocking producer, outside all
+    /// runtime/source locks, before its actual join/work retirement.
+    pub(super) fn release_unpublished_reader_session(
+        &self,
+        job_id: &str,
+        session_id: &str,
+        adapter: &dyn FormatWorkerAdapter,
+    ) -> Result<(), AdapterFailure> {
+        let allowed = {
+            let state = self
+                .lock()
+                .map_err(|_| AdapterFailure::new("readerAccountingFault", "reader"))?;
+            valid_wire_id(session_id, 96)
+                && state
+                    .jobs
+                    .get(job_id)
+                    .is_some_and(|job| job.class == ScheduleClass::Open && job.reader.is_some())
+                && !state.session_owners.contains_key(session_id)
+                && !state.jobs.iter().any(|(other, job)| {
+                    other != job_id
+                        && job
+                            .result
+                            .as_ref()
+                            .and_then(|result| result.published_session_id.as_deref())
+                            == Some(session_id)
+                })
+        };
+        if !allowed {
+            self.worker_shutdown.cancel();
+            return Err(AdapterFailure::new(
+                "readerSessionOwnershipAmbiguous",
+                "reader",
+            ));
+        }
+        adapter.release_session(session_id);
+        Ok(())
+    }
+
     pub(super) fn reader_producer_joined(&self, job_id: &str) -> Result<(), Status> {
         let controls = {
             let mut state = self.lock()?;
@@ -297,7 +336,10 @@ impl JobRuntime {
             // Close/burn before unlocking. Late partition cannot reopen and
             // late FD is still claimed and physically closed by its caller.
             job.reader_range_attempted = true;
-            reader.execution.burn();
+            reader
+                .execution
+                .close_after_actual_join()
+                .map_err(hdfs_execution_status)?;
             reader.readiness = None;
             if let Some(gate) = &reader.gate {
                 gate.burn();
@@ -477,4 +519,56 @@ impl JobRuntime {
             .map_err(hdfs_execution_status)?;
         Ok(ack(AckDisposition::Installed, "reader-completion"))
     }
+}
+
+/// Physical retirement of an accepted but never dispatched original Open.
+/// The scheduler owns this proof under its lock; no caller-supplied flag or
+/// terminal/ACK can manufacture it. Registered executions keep the real join.
+pub(super) fn retire_unlaunched_reader(
+    state: &mut RuntimeState,
+    job_id: &str,
+) -> Result<(), Status> {
+    let controls = {
+        let job = state
+            .jobs
+            .get_mut(job_id)
+            .ok_or_else(|| Status::not_found("unknown Job"))?;
+        let Some(reader) = &mut job.reader else {
+            return Ok(());
+        };
+        if reader.plan.is_none() {
+            return Ok(());
+        }
+        if job.slot_reserved || job.private_request.is_none() || reader.readiness.is_some() {
+            return Err(Status::unavailable("Reader unlaunched ownership invariant"));
+        }
+        reader
+            .execution
+            .begin_unlaunched_retirement()
+            .map_err(hdfs_execution_status)?;
+        job.reader_range_attempted = true;
+        if let Some(gate) = &reader.gate {
+            gate.burn();
+        }
+        (
+            reader.plan.take(),
+            reader.gate.take(),
+            reader.control.take(),
+            reader.readiness_payment.take(),
+        )
+    };
+    state.queue.retain(|id| id != job_id);
+    drop(controls.0);
+    drop(controls.1);
+    drop(controls.2);
+    drop(controls.3);
+    let reader = state
+        .jobs
+        .get(job_id)
+        .and_then(|job| job.reader.as_ref())
+        .ok_or_else(|| Status::unavailable("Reader original owner vanished"))?;
+    reader
+        .execution
+        .finish_unlaunched_retirement()
+        .map_err(hdfs_execution_status)
 }

@@ -89,6 +89,15 @@ enum Phase {
     Burned,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ProducerPhase {
+    Unlaunched,
+    Registered,
+    Joined,
+    RetiringUnlaunched,
+    RetiredUnlaunched,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Domain {
     Witness,
     OpenControl,
@@ -115,6 +124,7 @@ pub struct HdfsExecutionUsage {
     pub ipc_sent: u64,
     pub ipc_received: u64,
     pub producer_joined: bool,
+    pub never_started_retired: bool,
     pub fault: bool,
 }
 struct State {
@@ -132,7 +142,7 @@ struct State {
     ipc_assigned: u64,
     range_admissions: u32,
     partition: Option<FormatPartitionGrant>,
-    producer_joined: bool,
+    producer: ProducerPhase,
     detached_control: usize,
     fault: bool,
 }
@@ -152,13 +162,14 @@ struct Account {
     cancellation: CancellationToken,
     shutdown: CancellationToken,
     retirement: Mutex<Weak<crate::reader_retirement::ReaderRetirement>>,
+    control_scope: Mutex<Weak<crate::hdfs_control::ScopeState>>,
 }
 /// Only private strong wrappers exist. Last-drop first frees ArcInner, then
 /// all actual account/mutex/identity backing, then emits the Source fact.
 struct AccountRef(Option<Arc<Account>>);
 impl AccountRef {
     fn new(account: Account) -> Self {
-        // Both selected native mutex backends are already included in the
+        // All selected native mutex backends are already included in the
         // original SourceRoot invoice. Initialize each before strong aliases
         // can race their lazy platform allocation.
         drop(
@@ -170,6 +181,12 @@ impl AccountRef {
         drop(
             account
                 .retirement
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        drop(
+            account
+                .control_scope
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
@@ -255,8 +272,20 @@ impl Account {
         {
             return Err(HdfsExecutionError::Deadline);
         }
+        let now = crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?;
         self.update(|state| {
-            if matches!(state.phase, Phase::Burned | Phase::Completed) || state.producer_joined {
+            if state
+                .partition
+                .is_some_and(|partition| now >= partition.source.deadline_ns())
+            {
+                return Err(HdfsExecutionError::Deadline);
+            }
+            if state.phase == Phase::Burned
+                || matches!(
+                    state.producer,
+                    ProducerPhase::Joined | ProducerPhase::RetiredUnlaunched
+                )
+            {
                 Err(HdfsExecutionError::Authority)
             } else {
                 Ok(())
@@ -345,7 +374,7 @@ impl HdfsExecutionOwner {
                     ipc_assigned: 0,
                     range_admissions: 0,
                     partition: None,
-                    producer_joined: false,
+                    producer: ProducerPhase::Unlaunched,
                     detached_control: 0,
                     fault: false,
                 }),
@@ -371,6 +400,7 @@ impl HdfsExecutionOwner {
                 cancellation,
                 shutdown,
                 retirement: Mutex::new(Weak::new()),
+                control_scope: Mutex::new(Weak::new()),
             }),
         })
     }
@@ -387,7 +417,7 @@ impl HdfsExecutionOwner {
         Layout::new::<Account>()
             .size()
             .checked_add(2 * size_of::<usize>())
-            .and_then(|value| value.checked_add(2 * 71))
+            .and_then(|value| value.checked_add(3 * 71))
             .and_then(|value| value.checked_add(strings))
             .ok_or(HdfsExecutionError::Capacity)
     }
@@ -437,10 +467,11 @@ impl HdfsExecutionOwner {
     pub(crate) fn begin_import(&self) -> Result<HdfsExecutionHandle, HdfsExecutionError> {
         self.account.current()?;
         self.account.update(|state| {
-            if state.phase != Phase::Admitted {
+            if state.phase != Phase::Admitted || state.producer != ProducerPhase::Unlaunched {
                 return Err(HdfsExecutionError::Invariant);
             }
             state.phase = Phase::Importing;
+            state.producer = ProducerPhase::Registered;
             Ok(())
         })?;
         Ok(self.handle())
@@ -563,23 +594,83 @@ impl HdfsExecutionOwner {
             Ok(())
         })
     }
+    pub(crate) fn close_after_actual_join(&self) -> Result<(), HdfsExecutionError> {
+        self.account.update(|state| {
+            if state.producer != ProducerPhase::Registered {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            if state.phase != Phase::Completed {
+                state.phase = Phase::Burned;
+            }
+            Ok(())
+        })
+    }
+    pub(crate) fn verify_publication(&self) -> Result<(), HdfsExecutionError> {
+        self.handle().check_completed_current()
+    }
     pub(crate) fn burn(&self) {
         let _ = self.account.update(|state| {
             state.phase = Phase::Burned;
             Ok(())
         });
     }
+    /// Consume the real scheduler's still-unlaunched state. This never sets
+    /// Joined or manufactures a task witness; registered work cannot use it.
+    pub(crate) fn begin_unlaunched_retirement(&self) -> Result<(), HdfsExecutionError> {
+        self.account.update(|state| {
+            if state.phase != Phase::Admitted
+                || state.producer != ProducerPhase::Unlaunched
+                || state.partition.is_some()
+            {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            state.phase = Phase::Burned;
+            state.producer = ProducerPhase::RetiringUnlaunched;
+            Ok(())
+        })
+    }
+    /// Only after the original plan FD, queue entry, gate and all their control
+    /// backing are destroyed. No producer was registered, so no join is claimed.
+    pub(crate) fn finish_unlaunched_retirement(&self) -> Result<(), HdfsExecutionError> {
+        self.account.update(|state| {
+            if state.phase != Phase::Burned
+                || state.producer != ProducerPhase::RetiringUnlaunched
+                || state.partition.is_some()
+                || state.used[Domain::OpenControl.index()] != 0
+                || state.used[Domain::Work.index()] != 0
+                || state.used[Domain::Values.index()] != 0
+                || state.used[Domain::Quarantine.index()] != 0
+                || state.work_ipc_used != 0
+                || state.values_ipc_used != 0
+            {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            state.producer = ProducerPhase::RetiredUnlaunched;
+            Ok(())
+        })?;
+        if let Some(retirement) = self
+            .account
+            .retirement
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?
+            .upgrade()
+        {
+            retirement.work_retired()?;
+        }
+        Ok(())
+    }
+
     /// Actual spawn_blocking JoinHandle completion only; terminal/ACK cannot
     /// call this. A surviving work loan refuses a false retirement signal.
     pub(crate) fn producer_joined(&self) -> Result<(), HdfsExecutionError> {
         self.account.update(|state| {
-            if state.producer_joined
+            if state.producer != ProducerPhase::Registered
                 || state.used[Domain::Work.index()] != 0
                 || state.used[Domain::OpenControl.index()] != 0
             {
                 return Err(HdfsExecutionError::Invariant);
             }
-            state.producer_joined = true;
+            state.producer = ProducerPhase::Joined;
             Ok(())
         })?;
         if let Some(retirement) = self
@@ -609,8 +700,87 @@ impl HdfsExecutionHandle {
     pub(crate) fn profile(&self) -> HdfsOpenResourceProfile {
         self.account.profile
     }
+    pub fn check_completed_current(&self) -> Result<(), HdfsExecutionError> {
+        if self.account.cancellation.is_cancelled() || self.account.shutdown.is_cancelled() {
+            return Err(HdfsExecutionError::Authority);
+        }
+        let now = crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?;
+        self.account.update(|state| {
+            if state.phase != Phase::Completed
+                || !matches!(
+                    state.producer,
+                    ProducerPhase::Registered | ProducerPhase::Joined
+                )
+            {
+                return Err(HdfsExecutionError::Authority);
+            }
+            let original = state.partition.ok_or(HdfsExecutionError::Invariant)?;
+            original
+                .source
+                .validate(now)
+                .map_err(|_| HdfsExecutionError::Deadline)
+        })
+    }
     pub fn check_current(&self) -> Result<(), HdfsExecutionError> {
         self.account.current()
+    }
+    pub(crate) fn check_source_current(&self) -> Result<(), HdfsExecutionError> {
+        self.account.current()?;
+        self.account.update(|state| {
+            if state.phase == Phase::Executing {
+                Ok(())
+            } else {
+                Err(HdfsExecutionError::Authority)
+            }
+        })
+    }
+    /// Real fixed-WORK subdivision on the original registered execution.
+    /// The runtime initializes its one scope before handing out Reader input;
+    /// callers cannot construct another account, scope, task or total loan.
+    pub fn reserve_control(
+        &self,
+        layout: Layout,
+    ) -> Result<crate::HdfsControlLoan, HdfsExecutionError> {
+        self.account.current()?;
+        let scope = self
+            .account
+            .control_scope
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?;
+        let owner = crate::hdfs_control::ScopeOwner::upgrade(&scope)
+            .ok_or(HdfsExecutionError::Authority)?;
+        drop(scope);
+        owner.reserve(layout)
+    }
+    pub(crate) fn start_driver_control(
+        &self,
+        layout: Layout,
+    ) -> Result<crate::HdfsControlLoan, HdfsExecutionError> {
+        self.account.current()?;
+        let mut target = self
+            .account
+            .control_scope
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?;
+        if target.upgrade().is_some() {
+            return Err(HdfsExecutionError::Invariant);
+        }
+        let capacity = self.account.profile.control_bytes;
+        let minimum = crate::hdfs_control::ScopeOwner::layout()?
+            .size()
+            .checked_add(layout.size())
+            .ok_or(HdfsExecutionError::Capacity)?;
+        if capacity < minimum {
+            return Err(HdfsExecutionError::Capacity);
+        }
+        let total = self.reserve_driver(
+            Layout::from_size_align(capacity, layout.align())
+                .map_err(|_| HdfsExecutionError::Capacity)?,
+        )?;
+        let owner = crate::hdfs_control::ScopeOwner::new(total, capacity)?;
+        let loan = owner.reserve(layout)?;
+        *target = owner.downgrade();
+        Ok(loan)
     }
     pub fn reserve_working(
         &self,
@@ -664,6 +834,10 @@ impl HdfsExecutionHandle {
                         | Phase::Ready
                         | Phase::AwaitDescriptor
                         | Phase::Executing
+                ),
+                Domain::Values => matches!(
+                    state.phase,
+                    Phase::Executing | Phase::AwaitHostCompletion | Phase::Completed
                 ),
                 _ => state.phase == Phase::Executing,
             };
@@ -785,7 +959,23 @@ impl HdfsExecutionHandle {
             Ok(())
         })
     }
+    pub(crate) fn check_host_wait(&self) -> Result<(), HdfsExecutionError> {
+        if self
+            .account
+            .update(|state| Ok(state.phase == Phase::Completed))?
+        {
+            self.check_completed_current()
+        } else {
+            self.account.current()
+        }
+    }
     pub(crate) fn accept_host_completion(&self) -> Result<(), HdfsExecutionError> {
+        if self
+            .account
+            .update(|state| Ok(state.phase == Phase::Completed))?
+        {
+            return self.check_completed_current();
+        }
         self.account.current()?;
         self.account.update(|state| {
             if state.phase != Phase::AwaitHostCompletion {
@@ -797,8 +987,10 @@ impl HdfsExecutionHandle {
     }
     fn emit_alias_retirement(&self) -> Result<(), HdfsExecutionError> {
         let ready = self.account.update(|state| {
-            Ok(state.producer_joined
-                && state.used[Domain::Values.index()] == 0
+            Ok(matches!(
+                state.producer,
+                ProducerPhase::Joined | ProducerPhase::RetiredUnlaunched
+            ) && state.used[Domain::Values.index()] == 0
                 && state.used[Domain::Quarantine.index()] == 0)
         })?;
         if ready
@@ -830,7 +1022,8 @@ impl HdfsExecutionHandle {
             metadata_received_bytes: state.metadata_received,
             ipc_sent: state.ipc_sent,
             ipc_received: state.ipc_received,
-            producer_joined: state.producer_joined,
+            producer_joined: state.producer == ProducerPhase::Joined,
+            never_started_retired: state.producer == ProducerPhase::RetiredUnlaunched,
             fault: state.fault,
         }
     }
@@ -853,6 +1046,13 @@ pub struct HdfsAllocationLoan {
     domain: Domain,
     bytes: usize,
     ipc_bytes: usize,
+}
+impl HdfsAllocationLoan {
+    pub(crate) fn poison_account(&self) {
+        let _ = self
+            .account
+            .update::<()>(|_| Err(HdfsExecutionError::Invariant));
+    }
 }
 impl Drop for HdfsAllocationLoan {
     fn drop(&mut self) {

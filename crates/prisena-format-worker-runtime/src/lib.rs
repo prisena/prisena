@@ -7,6 +7,7 @@ mod descriptor_lane;
 mod evidence;
 mod generation;
 mod grpc;
+mod hdfs_control;
 mod hdfs_execution;
 mod hdfs_reader_serve;
 mod hdfs_reader_startup;
@@ -30,6 +31,7 @@ mod source_metadata;
 pub mod source_range;
 mod timing;
 
+pub use hdfs_control::HdfsControlLoan;
 pub use hdfs_execution::{
     HdfsAllocationLoan, HdfsExecutionError, HdfsExecutionHandle, HdfsExecutionUsage,
     HdfsOpenResourceProfile,

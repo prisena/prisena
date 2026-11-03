@@ -1,6 +1,7 @@
-//! Fixed native prepartition Open work retirement. This describes actual join
-//! of the original registered producer; decoding creates no payment/refund or
-//! proof of source/value retirement. After partition admission use the complete
+//! Fixed native prepartition Open work retirement. The original registered
+//! producer actually joined, or the owning scheduler proved no producer was
+//! ever registered and destroyed its original unlaunched queue/control owner.
+//! Decoding creates no payment/refund or proof of source/value retirement. After partition admission use the complete
 //! ReaderWorkRetired correlation instead. Never send either from terminal/ACK.
 
 use crate::grpc::valid_wire_id;

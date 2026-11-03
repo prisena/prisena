@@ -180,7 +180,7 @@ impl ReaderGate {
         execution: &HdfsExecutionHandle,
     ) -> Result<(), HdfsExecutionError> {
         loop {
-            execution.check_current()?;
+            execution.check_host_wait()?;
             let state = self
                 .state
                 .lock()

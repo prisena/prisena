@@ -461,3 +461,104 @@ fn inadequate_ipc_control_or_values_subshare_refuses_without_partial_import() {
     assert_eq!(handle.usage().values_bytes, 0);
     assert_eq!(handle.usage().ipc_live_bytes, 0);
 }
+
+#[test]
+fn genuinely_unlaunched_owner_retires_without_claiming_a_producer_join() {
+    use prisena_format_plugin_contract::grpc_wire::job_event;
+    let info = info();
+    let original = original(&info);
+    let control = original
+        .detach_settlement_control(crate::reader_retirement::ReaderRetirement::layout().unwrap())
+        .unwrap();
+    let observer = Arc::new(
+        crate::reader_retirement::ReaderRetirement::new(
+            11,
+            "job-original",
+            &info,
+            Arc::new(tokio::sync::Notify::new()),
+            control,
+        )
+        .unwrap(),
+    );
+    original.attach_retirement(&observer).unwrap();
+    let handle = original.handle();
+    let gate = handle
+        .reserve_open_control(Layout::from_size_align(32, 8).unwrap())
+        .unwrap();
+    original.begin_unlaunched_retirement().unwrap();
+    assert!(observer.take_event(11).unwrap().is_none());
+    drop(gate);
+    original.finish_unlaunched_retirement().unwrap();
+    assert!(!handle.usage().producer_joined);
+    assert!(handle.usage().never_started_retired);
+    assert!(matches!(
+        observer.take_event(11).unwrap().unwrap().event,
+        Some(job_event::Event::OpenImportWorkRetired(_))
+    ));
+    drop(original);
+    drop(handle);
+    assert!(matches!(
+        observer.take_event(11).unwrap().unwrap().event,
+        Some(job_event::Event::SourceReleased(_))
+    ));
+    assert!(observer.settled());
+}
+
+#[test]
+fn same_original_work_scope_pays_client_and_kernel_without_a_second_total() {
+    let info = info();
+    let (original, handle) = executing(&info);
+    let client = handle
+        .start_driver_control(Layout::from_size_align(64, 8).unwrap())
+        .unwrap();
+    let remaining =
+        profile().control_bytes - crate::hdfs_control::ScopeOwner::layout().unwrap().size() - 64;
+    let kernel = handle
+        .reserve_control(Layout::from_size_align(remaining, 1).unwrap())
+        .unwrap();
+    assert_eq!(handle.usage().work_bytes, profile().control_bytes);
+    assert_eq!(handle.usage().ipc_live_bytes, profile().control_ipc_bytes);
+    assert!(matches!(
+        handle.reserve_control(Layout::new::<u8>()),
+        Err(HdfsExecutionError::Capacity)
+    ));
+    assert_eq!(handle.usage().values_bytes, 0);
+    drop(client);
+    assert_eq!(handle.usage().work_bytes, profile().control_bytes);
+    drop(kernel);
+    assert_eq!(handle.usage().work_bytes, 0);
+    assert_eq!(handle.usage().ipc_live_bytes, 0);
+    original.close_after_actual_join().unwrap();
+    original.producer_joined().unwrap();
+}
+
+#[test]
+fn consumed_host_completion_retains_generation_expiry_until_final_publication() {
+    let info = info();
+    let (original, handle) = executing(&info);
+    handle.await_host_completion().unwrap();
+    handle.accept_host_completion().unwrap();
+    assert!(handle.check_completed_current().is_ok());
+    assert!(handle.check_source_current().is_err());
+    let projection = handle.reserve_retained(Layout::new::<u64>()).unwrap();
+    drop(projection);
+    original.close_after_actual_join().unwrap();
+    original.producer_joined().unwrap();
+    assert!(original.verify_publication().is_ok());
+    original
+        .account
+        .update(|state| {
+            state
+                .partition
+                .as_mut()
+                .unwrap()
+                .source
+                .generation_deadline_ns = 1;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        original.verify_publication(),
+        Err(HdfsExecutionError::Deadline)
+    );
+}

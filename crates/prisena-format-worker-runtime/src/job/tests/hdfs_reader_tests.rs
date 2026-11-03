@@ -216,3 +216,101 @@ async fn ordinary_profile_cannot_convert_a_metadata_fd_and_numeric_predebits_int
     assert_eq!(adapter.executions.load(Ordering::Acquire), 0);
     assert!(!shutdown.is_cancelled());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating_a_join() {
+    let adapter = TestAdapter::new();
+    adapter.fund_hdfs.store(true, Ordering::Release);
+    let policy = JobRuntimePolicy {
+        open_concurrency: 1,
+        ..JobRuntimePolicy::default()
+    };
+    let (runtime, shutdown, catalog) = runtime(policy, adapter.clone());
+    let running = submit(
+        &runtime,
+        request(
+            &catalog,
+            57,
+            "lifecycle.open",
+            owner(OwnerKind::Open, "window-1", "open-running"),
+            None,
+            b"block",
+        ),
+    )
+    .unwrap();
+    wait_for_adapter_entry(&adapter).await;
+    let (file, bytes, fingerprint) = metadata();
+    let queued = submit(
+        &runtime,
+        reader_open(&runtime, &catalog, 58, &file, bytes, fingerprint),
+    )
+    .unwrap();
+    wait_for_state(&runtime, &queued, JobState::Queued).await;
+    runtime
+        .cancel(CancelJobRequest {
+            context: Some(runtime.context.clone()),
+            job: Some(JobReference {
+                job_id: Some(queued.clone()),
+            }),
+            cancellation_nonce: Some("cancel-unlaunched-reader".into()),
+        })
+        .unwrap();
+    wait_for_state(&runtime, &queued, JobState::Canceled).await;
+    {
+        let state = runtime.lock().unwrap();
+        let record = &state.jobs[&queued];
+        let reader = record.reader.as_ref().unwrap();
+        assert!(reader.plan.is_none());
+        assert!(reader.gate.is_none());
+        assert!(reader.control.is_none());
+        assert!(reader.readiness.is_none());
+        let usage = reader.execution.handle().usage();
+        assert!(!usage.producer_joined);
+        assert!(usage.never_started_retired);
+        assert_eq!(usage.metadata_received_bytes, 0);
+        assert_eq!(usage.open_control_bytes, 0);
+        assert!(!state.queue.iter().any(|id| id == &queued));
+        assert!(!record.slot_reserved);
+    }
+    assert!(matches!(
+        runtime
+            .channel_retirement_event(TEST_CHANNEL)
+            .unwrap()
+            .unwrap()
+            .event,
+        Some(job_event::Event::OpenImportWorkRetired(_))
+    ));
+    assert!(
+        runtime
+            .supply_reader_partition(SupplyReaderPartitionRequest {
+                context: None,
+                job: Some(JobReference {
+                    job_id: Some(queued.clone())
+                }),
+                readiness_nonce: vec![2; 32],
+                partition_grant: Vec::new()
+            })
+            .is_err()
+    );
+    runtime.close_channel_job(&queued);
+    assert!(matches!(
+        runtime
+            .channel_retirement_event(TEST_CHANNEL)
+            .unwrap()
+            .unwrap()
+            .event,
+        Some(job_event::Event::SourceReleased(_))
+    ));
+    assert!(
+        runtime
+            .lock()
+            .unwrap()
+            .reader_retirements
+            .iter()
+            .all(Option::is_none)
+    );
+    adapter.release();
+    wait_for_state(&runtime, &running, JobState::Succeeded).await;
+    assert_eq!(adapter.executions.load(Ordering::Acquire), 1);
+    assert!(!shutdown.is_cancelled());
+}
