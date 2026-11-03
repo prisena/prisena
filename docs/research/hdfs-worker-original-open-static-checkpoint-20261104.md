@@ -161,3 +161,15 @@ Source/log hashes and exact command results are retained in the private
 second-window manifest. These broader automated checks do not close the
 explicit outbound sender/writer ownership, Host native qualification, HD14 raw
 capture ownership, HD15 registration or paired native C2 acceptance gates.
+
+Reverse-lane control-retirement proposal (static, Native CR not frozen):
+`reader_control_retired::ControlRetired` is one fixed 523-byte datagram, no
+SCM_RIGHTS, amount, deadline, source permission or new FD. It binds actual
+Job/Worker epoch/source/pregrant/source-readiness/original release nonce and
+strict build/version/extent/zero-padding. The intended producer is after the
+actual final encoded-frame anchors and application-owned controller backing
+have retired; it uses only fixed stack storage and the existing descriptor
+transport boundary. Arrival alone proves no Host-local Slot retirement. The
+Host must consume its matched original paid Slot, destroy local receiver and
+callback backing, then create its native opaque local-control proof. Codec tests
+are static and the actual sender/body/Host integration remains unfinished.
