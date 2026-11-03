@@ -623,8 +623,9 @@ contracts described above. **ADR-0250** governs the fixed NN application receive
 profile retained in draft PR #975.
 [ADR-0251](docs/decisions/0251-preserve-native-explicit-retry-origin-in-preparation.md)
 records coordinator CR-6: native explicit-retry provenance stays in the original
-preparation request, with every current producer remaining `None` until the
-separate behavior adoption. The next provisional unreserved record is
+preparation request. Its contract-only migration used neutral constructors;
+current Core/HDFS behavior adoption is recorded in Architecture and retains
+separate native acceptance. The next provisional unreserved record is
 **ADR-0252**; coordinate against current main and active work before allocation.
 Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)

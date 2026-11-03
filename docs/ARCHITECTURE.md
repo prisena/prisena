@@ -1452,9 +1452,24 @@ all fallible admission/queue steps succeed. Purpose and scheduling class alone
 never establish this origin. Pending and Ready preserve it; original/effective
 admission refuses either direction of replacement through the existing CR-4
 owner-retention path. It adds no source grant, budget or deadline and never
-crosses the WebView boundary. This contract migration leaves every current
-producer at `None`; enabling the Core producer and HDFS consumer is a separate
-behavior change. Existing actual-layout quotes and control limits stay in force.
+crosses the WebView boundary. The contract-only migration set all constructors
+to `None`. Behavior adoption now has one producer: the already validated native
+ExplicitRetry path after successful original funding/queue/work admission, and
+only when the final request remains InitialEnumeration with ForegroundDirect.
+A work item converted to Probe keeps `None`. HDFS accepts this exact triple
+through its existing limited-directory preflight and rejects mismatched use;
+ordinary foreground, restored, cached and automatic requests cannot infer it.
+The separate RequalifyLimitedScope path and time gate remain unchanged.
+
+No limited Driver state, previous aliases, original payments, rate/cost counters
+or limits are cleared by this marker. Deferred/cached interests retain the
+validated origin, while prepay/enqueue failures publish no positive origin and
+keep the limited fence. A fresh HDFS Slice starts its NN listing from the
+beginning; the retained UI viewport stays at the user's current position.
+Existing actual-layout quotes and control limits stay in force. The
+[behavior verification](research/hdfs-explicit-refresh-origin-verification-20261103.md)
+records the real application/Driver regression separately from pending paired
+native acceptance.
 
 Requests is a common wire axis, not proof of shared-rate pressure. The native
 authority records whether the actual dispatch refusal came from a Slice budget,

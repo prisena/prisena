@@ -1177,10 +1177,6 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         let queued_at = lease.queue_age.unwrap_or_else(|| self.clock.now());
         self.scheduler
             .enqueue(id, account, scheduling_class, resources, queued_at)?;
-        #[cfg(test)]
-        if lease.traits.endpoint == EndpointKind::Hdfs {
-            eprintln!("[DEBUG-hdfs-refresh] core_enqueue purpose={:?} class={:?} explicit_retry={} requalify={}", request.purpose, request.scheduling_class, explicit_retry, requalify);
-        }
         if let Some(pass) = staged_pass {
             lease
                 .reconcile
@@ -1211,6 +1207,15 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 _ => EnumerationStart::Beginning,
             })
         };
+        // Only the validated native retry may carry this origin, and only
+        // after every fallible original-account/queue/work admission succeeded.
+        // Foreground class or an InitialEnumeration purpose alone is no grant.
+        if explicit_retry
+            && request.purpose == OperationPurpose::InitialEnumeration
+            && request.scheduling_class == BrowserInterest::ForegroundDirect
+        {
+            request.native_retry_origin = PreparationRetryOrigin::NativeExplicitRetry;
+        }
         lease.pending = Some(Pending {
             queued_at,
             request,
@@ -1446,6 +1451,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             .publish_navigation(page.entries, status, navigation, |id| {
                 lease.projection.removal(id, &lease.query)
             })
+    }
+
+    #[cfg(test)]
+    pub fn test_fail_next_lease_funding(&self) {
+        self.test_fail_lease_funding.set(true);
     }
 
     #[cfg(test)]

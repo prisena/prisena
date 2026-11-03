@@ -431,6 +431,9 @@ pub(super) struct TestListingScript {
     pub batches: Vec<std::result::Result<Vec<u8>, NnFailure>>,
     pub open_calls: AtomicUsize,
     pub list_calls: AtomicUsize,
+    // Actual typed First calls carry no ServerCursor/startAfter marker. Record
+    // the first name decoded by the leaf for the application retry regression.
+    pub first_pages: Mutex<Vec<Option<String>>>,
 }
 #[cfg(test)]
 struct TestSession<'a> {
@@ -523,10 +526,16 @@ impl Session<NativeProtocol> for TestSession<'_> {
                 .ok_or(NnFailure::WrongOperation)?
                 .as_ref()
                 .map_err(|error| *error)?;
-            LeafListing::from_batch(
+            let listing = LeafListing::from_batch(
                 prisena_hdfs_nn::test_support::listing(raw, directory, self.funding)?,
                 self.funding,
-            )
+            )?;
+            script.first_pages.lock().unwrap().push(
+                crate::workspace_browser::driver::hdfs::leaf_pages::Listing::entries(&listing)
+                    .first()
+                    .map(|entry| entry.name.clone()),
+            );
+            Ok(listing)
         } else {
             Err(self.backend.failure)
         }
