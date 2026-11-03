@@ -121,3 +121,19 @@ Further static actual-caller corrections (not yet recompiled):
   result preparation and final publication, not merely receipt arrival. A failed
   Host fence cleans the provisional unambiguous Session on the same original
   registered callback before join; an ambiguous owner fences the epoch.
+
+Independent read-only review found one concrete WORK Arc-shell defect in the
+static control-scope change: the account's Weak identity kept Arc backing alive
+after `Arc::into_inner` moved the value. The correction consumes the sole
+matching Weak and physically drops that shell before the moved Scope/mutex and
+original WORK loan; refusal finalizers run outside the identity mutex. The
+existing scope test also asserts the weak identity was consumed before zero.
+The reviewer found no second definite issue in the scoped funding/identity/
+readiness/partition/late-IPC/producer/publication paths; no compilation or native
+checks were part of that review.
+
+WORK retirement additionally waits for both sequential actual producers: the
+adapter's registered blocking callback and the existing result-preparation
+blocking task. The same original task/WORK reservation spans them continuously;
+there is no refund/new reservation between their joins. These latest corrections
+remain static and await the next exclusive compiler window.

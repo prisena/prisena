@@ -526,6 +526,10 @@ fn same_original_work_scope_pays_client_and_kernel_without_a_second_total() {
     drop(client);
     assert_eq!(handle.usage().work_bytes, profile().control_bytes);
     drop(kernel);
+    assert_eq!(
+        handle.account.control_scope.lock().unwrap().as_ptr(),
+        Weak::<crate::hdfs_control::ScopeState>::new().as_ptr()
+    );
     assert_eq!(handle.usage().work_bytes, 0);
     assert_eq!(handle.usage().ipc_live_bytes, 0);
     original.close_after_actual_join().unwrap();

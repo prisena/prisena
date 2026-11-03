@@ -3801,12 +3801,6 @@ impl JobRuntime {
                     }
                 },
             };
-            // This point is reached only after the actual blocking JoinHandle
-            // completed, including timeout cancellation-drain outcomes.
-            if runtime.reader_producer_joined(&job_id).is_err() {
-                runtime.worker_shutdown.cancel();
-                return;
-            }
             // The adapter's outcome is final: take what it staged and refuse
             // any later stage. A panicked adapter's evidence is dropped.
             let evidence = run_evidence
@@ -3840,6 +3834,13 @@ impl JobRuntime {
                 Ok(result) => runtime.prepare_result(result).await,
                 Err(failure) => Err(failure),
             };
+            // Both the original adapter callback and the existing blocking
+            // result-preparation producer have actually joined now. Keep the
+            // SAME original WORK/task reservation through both sequential phases.
+            if runtime.reader_producer_joined(&job_id).is_err() {
+                runtime.worker_shutdown.cancel();
+                return;
+            }
             let evidence = evidence.map(PreparedRunEvidence::prepare);
             runtime.finish_execution(
                 &job_id,

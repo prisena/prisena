@@ -92,13 +92,20 @@ impl Clone for ScopeOwner {
 }
 impl Drop for ScopeOwner {
     fn drop(&mut self) {
-        if let Some(owner) = self.0.take()
-            && let Some(mut state) = Arc::into_inner(owner)
-        {
-            let valid = state
-                .counter
-                .lock()
-                .is_ok_and(|counter| !counter.fault && counter.used == state.construction);
+        if let Some(owner) = self.0.take() {
+            let identity = Arc::as_ptr(&owner);
+            let Some(mut state) = Arc::into_inner(owner) else {
+                return;
+            };
+            let shell_retired = state
+                .original
+                .as_ref()
+                .is_some_and(|original| original.clear_control_identity(identity).is_ok());
+            let valid = shell_retired
+                && state
+                    .counter
+                    .lock()
+                    .is_ok_and(|counter| !counter.fault && counter.used == state.construction);
             let original = state.original.take();
             // Destroy the complete selected mutex/control backing before its
             // original loan. On an invariant fault retain the real debt.

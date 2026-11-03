@@ -778,9 +778,11 @@ impl HdfsExecutionHandle {
                 .map_err(|_| HdfsExecutionError::Capacity)?,
         )?;
         let owner = crate::hdfs_control::ScopeOwner::new(total, capacity)?;
-        let loan = owner.reserve(layout)?;
         *target = owner.downgrade();
-        Ok(loan)
+        // A fallible subloan refusal can destroy this scope and consume its
+        // Weak identity; never retain the identity mutex across that finalizer.
+        drop(target);
+        owner.reserve(layout)
     }
     pub fn reserve_working(
         &self,
@@ -1048,6 +1050,26 @@ pub struct HdfsAllocationLoan {
     ipc_bytes: usize,
 }
 impl HdfsAllocationLoan {
+    pub(crate) fn clear_control_identity(
+        &self,
+        identity: *const crate::hdfs_control::ScopeState,
+    ) -> Result<(), HdfsExecutionError> {
+        let weak = {
+            let mut scope = self
+                .account
+                .control_scope
+                .lock()
+                .map_err(|_| HdfsExecutionError::Invariant)?;
+            if scope.as_ptr() != identity {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            std::mem::take(&mut *scope)
+        };
+        // The one private Weak is itself a physical Arc allocation owner.
+        // Free its shell before returning any original WORK construction debt.
+        drop(weak);
+        Ok(())
+    }
     pub(crate) fn poison_account(&self) {
         let _ = self
             .account
