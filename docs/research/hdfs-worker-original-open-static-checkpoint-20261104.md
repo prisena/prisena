@@ -137,3 +137,27 @@ adapter's registered blocking callback and the existing result-preparation
 blocking task. The same original task/WORK reservation spans them continuously;
 there is no refund/new reservation between their joins. These latest corrections
 remain static and await the next exclusive compiler window.
+
+
+Second exclusive verification window (2026-11-04):
+
+- Contract Reader tests: 14 passed.
+- Full Runtime `--lib`: 266 passed, 5 existing ignored; metadata FD kernels and
+  original Local/S3/captured-source behavior were included.
+- First full run preserved a real non-HDFS finalization-lock regression:
+  the new HDFS join observer locked ordinary Jobs before the existing
+  finalization hook. The fix conditions this observer on actual HDFS execution,
+  preserving the original non-HDFS ordering, timeout and assertions. The same
+  full suite passed twice afterward; this is a behavior correction, not merely
+  a compile-fixture update.
+- SDK check and all-target warnings-denied Clippy for Contract/Runtime/SDK passed.
+  Strict's first run found three conditional-style lints and the deliberate
+  Box-consuming physical-deallocation barrier; conditions were simplified and
+  only that necessary barrier carries a local explained `boxed_local` allowance.
+- Affected-package formatting and `git diff --check` passed. No external
+  fixture, feature matrix, native application or credential action ran.
+
+Source/log hashes and exact command results are retained in the private
+second-window manifest. These broader automated checks do not close the
+explicit outbound sender/writer ownership, Host native qualification, HD14 raw
+capture ownership, HD15 registration or paired native C2 acceptance gates.

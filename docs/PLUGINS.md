@@ -3046,17 +3046,25 @@ range codec/client/SDK bridge has a distinct 492-byte native Reader descriptor
 grant and authenticated ordered Job-control claim/refusal path. Its one-use
 per-Job lease never enters retained `SourceAuthority`; actual runtime Job IDs
 are independently bound and physical sockets are checked/closed on rejection.
-The runtime refuses every supply until a genuine retained-source/readiness/
-witness and original cross-role payment gate exists. The internal Reader producer does not create the still-missing Host final
-receipt or Worker source admission; these transport checks grant no plugin
-source authority.
-The internal SDK `range_storage` now supplies exact Vec-backed storage and a
-private Bytes-anchor registry using the actual original Task W/P. Its named
-channel keeps body-read/validation/seal/post-fence together; concrete mutable
-quarantines do not escape. It requires an opaque authenticated Host Format
-partition whose constructor remains absent, so no cross-process Host loan or
-application source is installed. Source drain, value/Arrow lifetime and actual
-Job zero stay separate; [the source record](research/hdfs-funded-range-storage-verification-20261029.md) owns limits and checks.
+The runtime's compiled-profile mechanism now imports the complete original
+metadata witness before readiness, then consumes one separate partition/FD
+attempt and the independent Host completion receipt. It uses the actual original
+HDFS Open account and registered callback. Product profile/source-declaration
+registration, complete Host/sender/writer payment and native acceptance remain
+absent; ordinary product supplies still refuse installation. Internal producer
+or codec checks alone grant no plugin source authority.
+The internal SDK `range_storage` supplies exact backing and private Bytes
+anchors. The HDFS entry consumes only a sealed actual runtime input and that
+same original Job's loans; it creates no Query Task, anonymous pool or runtime.
+One original WORK scope pays the actual Client/kernel control subloans; late
+VALUES/Q and their simultaneous IPC ownership remain independent of WORK join.
+Native code may consume ReaderDone's `complete()` token before Session-store
+insertion; Runtime repeats operation/generation validity before publication.
+Source drain, value last-Drop, complete sender/control retirement and actual
+account-zero remain separate. The [original storage record](research/hdfs-funded-range-storage-verification-20261029.md)
+and [Worker checkpoint](research/hdfs-worker-original-open-static-checkpoint-20261104.md)
+record different scopes; neither establishes product source registration or
+native qualification.
 
 Both Host and Worker must be rebuilt because these Rust contract modules enter
 BUILD_ID. See the [source verification](research/hdfs-reader-foundation-verification-20261029.md).
@@ -3316,8 +3324,10 @@ bulk lane's `FetchResult`. Neither side keeps a submission ledger.
   release. A request other than submit may name only a Job this channel
   submitted. Reader range supply has its own typed fixed grant and physical
   SCM_RIGHTS claim before rejection; it uses no AWS credential material or local
-  file source field. It currently always refuses source installation; genuine
-  native source/current-readiness/original-payment admission remains required.
+  file source field. Separate Reader partition and completion requests share
+  the same actual original Job. Compiled profile/source registration and complete
+  native payer/sender qualification remain required; current product profiles
+  refuse Reader installation.
 - **Answers.** The Worker answers each request with one `JobAck`, in request
   order: the accepted `ControlAck`, or a rejection with its gRPC status code
   and message. A submit's answer names its new Job.

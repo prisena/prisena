@@ -76,6 +76,9 @@ impl Drop for SourceOwner {
             drop(reference);
             match scope {
                 AdapterSourceScope::Reader(reader) => {
+                    // Consuming this Box is an allocation-release barrier:
+                    // its backing must die before the moved final loan drops.
+                    #[allow(clippy::boxed_local)]
                     fn unbox<T>(value: Box<T>) -> T {
                         *value
                     }

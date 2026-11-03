@@ -156,9 +156,16 @@ independent complete original `FrozenSource` match and the actual native
 FD or local-file source grant. Attachment failures close the physical FD before
 retiring the lease's real authority/payment owner. No Reader FD is installed in
 a retained Session/source grant or replaces its immutable original witness.
-The current Job runtime deliberately rejects every Reader supply: the genuine
-HDFS retained-source/readiness/witness and cross-role payment gate does not yet
-exist. This transport implementation activates no source or renderer action.
+The original Worker Open mechanism now imports a complete paid metadata
+witness on its real registered callback, repeats the current Source/Job fence,
+then emits distinct readiness and consumes one separate partition/FD attempt.
+Its sealed HDFS account supplies actual WORK subloans and late VALUES/Q/IPC
+ownership without a Query Task or anonymous pool. Application profile and
+ReaderRange declaration registration remain absent: ordinary product supplies
+are refused. Complete Host/sender/encoded-writer funding, Parquet capture/raw
+alias qualification and paired native acceptance remain gates; this mechanism
+activates no renderer action. The [Worker checkpoint](research/hdfs-worker-original-open-static-checkpoint-20261104.md)
+records its exact scoped automated verification and remaining boundaries.
 
 These are concrete internal implementations with mandatory caller ownership
 adapters. HD-12 supplies the Reader producer and private import consumption;
@@ -179,13 +186,17 @@ Remote commitment retains actual debits without a refund entry. That live-escrow
 transport shares and constructs no imported partition/source authority; runtime
 source installation remains refused.
 
-The internal SDK `range_storage` now supplies exact Vec-backed storage and a
-private Bytes-anchor registry using the actual original Task W/P. Its named
-channel keeps body-read/validation/seal/post-fence together; concrete mutable
-quarantines do not escape. It requires an opaque authenticated Host Format
-partition whose constructor remains absent, so no cross-process Host loan or
-application source is installed. Source drain, value/Arrow lifetime and actual
-Job zero stay separate; [the source record](research/hdfs-funded-range-storage-verification-20261029.md) owns limits and checks.
+The internal SDK `range_storage` supplies exact Vec-backed storage and private
+Bytes anchors. Its HDFS entry consumes only the actual runtime's move-only
+Source/partition input and original HDFS execution handle; it creates no Task,
+new account, pool or runtime. Client/kernel WORK holds remain distinct from
+late value/quarantine ownership, including simultaneous IPC subshares. Concrete
+mutable quarantines do not escape. Source drain, value/Arrow lifetime, complete
+sender/control retirement and actual account-zero remain separate; the
+[original storage record](research/hdfs-funded-range-storage-verification-20261029.md)
+and [Worker checkpoint](research/hdfs-worker-original-open-static-checkpoint-20261104.md)
+state their separate scopes. No application source or native qualification is
+installed by these internal constructors.
 
 The [matching transport increment](research/hdfs-reading-matching-transport-verification-20261029.md) now burns disjoint
 NN-RPC/DN-segment/final-control assignments inside the same original operation.
