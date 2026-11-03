@@ -510,8 +510,8 @@ python3 -I harness/run.py down
 
 ## 14. D9 trigger data：准备台账（2026-11-02）
 
-本节是 WP13-M 的**补测准备**，不把第 1–13 节的 2026-10-31/11-01
-结果改标为当前测量。准备基线为 `37c02a68494effba7a1f0c058ca4c102e5a41cf5`
+本节保留 WP13-M 的**补测准备**；§14.6 单列 2026-11-03 已执行的两个有限
+S3 轮次。不把第 1–13 节的 2026-10-31/11-01 结果改标为当前测量。准备基线为 `37c02a68494effba7a1f0c058ca4c102e5a41cf5`
 （WP13-0；其父为 `3ed9f77c`）。该基线已包含 PS-A `facb3b69`、PS-B
 `95d4f866`、PS-C `07d611ff` 与 PS-E `1204e6f7`。这些源码修复不构成新的
 release 性能证据；本准备分支没有运行 Cargo、容器、fixture 或原生 UI。
@@ -672,3 +672,59 @@ manifest、实际 Core／spike 二进制 SHA 与 release/feature，再开始 qui
 出现代码修复后，对受影响的入口重新编译并重新绑定 source；不得把旧二进制结果
 改标为新 SHA。T1 owner 对 ≥100k Local 和远程目录的实际反馈仍未知，当前没有
 WP13-A–D 的 go；后续判定仍由协调者在 #912 留下有数据链接的记录。
+
+
+### 14.6 首批有限 S3 release 结果（2026-11-03）
+
+这两轮在 `ce45479d02be111443dc89c75da2059d6da23e8e`（生产组合基线
+`d78db649`）上实际执行，各一次，使用同一个 `storage-browser-measurements`
+release Core test binary：SHA-256
+`7f932b7ca9cc225bc7cc983eb22a088b97c64125adcd02140920f1d0247a5a8a`，
+53,720,176 B，opt-level 3、debug assertions 关闭。原命令、完整原始 JSONL 内容、
+原文件／stdout SHA、负载、参数与终态保存在
+[有限 S3 记录](storage-browser-wp13m-s3-reach-20261103.json)。
+这是 Core 应用适配器＋测试 Channel-shaped consumer 的 loopback S3-compatible
+组件观测，不是 Tauri/WebView、AWS 或 owner native 验收。
+
+协调者逐段授予独占 agent／编译时段；每轮 compiler 前检、运行采样和后检均为 0。
+Native App 与既有 owner HDFS/S3/SFTP/FTPS fixture 继续存在，因此不宣称全 OS
+空闲。未运行 Cargo、Local fixture、Docker、新外部端点或 1M；WPP 自建临时
+loopback，不触碰 Native S3 的 19084 端口。生产 SourcePolicy 与数值没有变化。
+
+| 单次轮次／路径 | 可达唯一项／窗口 | LIST 数／生成 XML body B | reach 内层 elapsed | child 总 wall／CPU |
+| --- | --- | --- | --- | --- |
+| 100k keys＋1 Prefix，旧 | 20,000／40，truncated，未到尾 | 40／4,268,141 | 32.977 ms | 171.998 ms／115.432 ms |
+| 同一 100k，初始停留 5 s 后快推进，新 | 100,001／201，ServerReported 到尾 | 201／21,348,223 | 73,912.899 ms | 73,921.870 ms／66,157.420 ms |
+| 10k keys＋1 Prefix，旧 | 10,001／21，到尾 | 21／2,134,350 | 16.662 ms | 152.194 ms／98.473 ms |
+| 同一 10k，初始停留 0、新 | 10,001／21，ServerReported 到尾 | 21／2,135,022 | 3,940.987 ms | 3,943.579 ms／942.324 ms |
+
+两轮新路径的 page delay 都为 0、Advance 上限 4,000；实际分别推进 200／20 次，
+均未命中 consumer 上限。100k 首个 Advance 前的 5 s 样本为 11 次 LIST、
+5,500 observed／resident、4,563,821 计费 B、running 0；当时仍是
+`Partial(Entries, restartRequired=false)`、`Available`。最终驻留 20,000 行，
+projection 计费 16,622,004 B，即 **831.1002 计费 B/row**；child max RSS
+53,510,144 B、Rust requested heap peak 22,000,840 B。堆包含测试判重集合与复制，
+不能把其总量除以 20k 叫作物理行大小。
+
+10k 的零停留样本为 3 次 LIST、observed 1,000、Core resident 1,500、running 1；
+这些采样来自分开的时间戳／feed／Core 锁，**不是同一原子快照**。最终驻留 10,001、
+projection 计费 8,299,834 B；child max RSS 38,502,400 B。生成 XML body 计数
+不是 HTTP headers/TCP wire 字节或独立 client-admitted source-byte 账本。
+
+100k 的旧／新工作量不同，不能由该 pair 直接得出性能回退或 Native UI 问题。
+10k 虽然两边都消费 10,001 项、各 21 次 LIST，仍只有一次组件观测；其新路径
+`stalled_waits=1`，既有 harness 在 Next 为空后先等最多 3 s，再检查 idle
+（`wpp/reach.rs:199–210`）。该 consumer 等待计入 elapsed，不能全叫作生产延迟，
+也不减去它生成另一组“修正成绩”。CPU 值独立保留；**尚无 CPU 栈／计数归因**。
+
+首次非空窗口延迟未单独输出。新路径 raw 的 `directory_positions=[]` 来自测量
+consumer 只把 `Directory` 计入，而 S3 `Prefix` 是另一个 kind；它不能解释为
+Prefix 丢失。两轮已消费名称的窗口内／跨窗口比较均报告有序，这也不升级 compatible
+端点的来源资格或成为整目录快照保证。
+
+进程清理证据仅为 test parent 已实际 wait／退出、采样到的家族 PID 随后均消失。
+**Browser account-zero、FakeBucket 显式 task join／计数归零均未观测**，不以进程
+退出补造这些结论。更大的目录、慢 consumer、Local／远程容器／RTT、owner T1
+反馈，以及后续 CPU 栈采样仍另待协调者安排；本记录不关闭 WP13-M／WP-P，不发出
+索引 go，也不改默认路径。先对现有 100k new 路径采样，再判断 resident 线性处理、
+publish/delivery、测量 consumer 或计数 allocator 的相对份额，不凭源码复杂度改生产逻辑。
