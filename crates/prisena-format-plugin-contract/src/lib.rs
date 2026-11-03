@@ -14,6 +14,7 @@ pub mod hdfs_reader;
 pub mod hdfs_reader_source;
 pub mod hdfs_reader_startup_shape;
 pub mod hdfs_reader_supply;
+pub mod hdfs_source_metadata;
 mod job_policy;
 mod operation;
 pub mod performance_baseline;

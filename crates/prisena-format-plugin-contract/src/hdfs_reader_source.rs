@@ -594,10 +594,9 @@ impl<'a> Source<'a> {
         if offset != length || !r.finished() {
             return Err(Error::Source);
         }
-        let mut hash = Sha256::new();
-        hash.update(b"prisena-hdfs-reader-content-v1\0");
-        hash.update(&bytes[witness_start..]);
-        if <[u8; 32]>::from(hash.finalize()) != bootstrap.correlation().witness_fingerprint {
+        if encoded_content_fingerprint(&bytes[witness_start..])
+            != bootstrap.correlation().witness_fingerprint
+        {
             return Err(Error::Source);
         }
         Ok(Self {
@@ -629,6 +628,15 @@ impl<'a> Source<'a> {
     }
 }
 
+/// Shared canonical byte fingerprint; callers must independently validate the
+/// complete content shape and retain all values, never substitute this digest.
+pub(crate) fn encoded_content_fingerprint(bytes: &[u8]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"prisena-hdfs-reader-content-v1\0");
+    hash.update(bytes);
+    hash.finalize().into()
+}
+
 /// Canonical complete-content fingerprint used in startup correlation. The
 /// original full witness must still accompany the grant and be compared.
 pub fn content_fingerprint(
@@ -637,17 +645,31 @@ pub fn content_fingerprint(
     modified: u64,
     blocks: &[Block<'_>],
 ) -> Result<[u8; 32], Error> {
+    content_fingerprint_iter(file_id, length, modified, blocks.iter().copied())
+}
+
+/// The same canonical fingerprint over a borrowed exact-size iterator, avoiding
+/// a Host copy of descriptors solely to serialize an already-held witness.
+pub fn content_fingerprint_iter<'a>(
+    file_id: u64,
+    length: u64,
+    modified: u64,
+    blocks: impl ExactSizeIterator<Item = Block<'a>>,
+) -> Result<[u8; 32], Error> {
+    let count = blocks.len();
     let mut hash = Sha256::new();
     hash.update(b"prisena-hdfs-reader-content-v1\0");
     for value in [file_id, length, modified] {
         hash.update(value.to_be_bytes());
     }
     hash.update(
-        u16::try_from(blocks.len())
+        u16::try_from(count)
             .map_err(|_| Error::Capacity)?
             .to_be_bytes(),
     );
-    for block in blocks {
+    let mut actual = 0;
+    for block in blocks.take(count.saturating_add(1)) {
+        actual += 1;
         hash.update(
             u16::try_from(block.pool.len())
                 .map_err(|_| Error::Capacity)?
@@ -657,6 +679,9 @@ pub fn content_fingerprint(
         for value in [block.id, block.generation, block.offset, block.length] {
             hash.update(value.to_be_bytes());
         }
+    }
+    if actual != count {
+        return Err(Error::Source);
     }
     Ok(hash.finalize().into())
 }
