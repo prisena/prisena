@@ -3,6 +3,7 @@ use super::contract::*;
 use super::evidence::{EvidenceOrder, order, wire_name};
 use super::policy::{Policy, after, directory_epoch, failure, limited, next_id};
 use super::wire::*;
+use std::collections::VecDeque;
 use std::mem::size_of;
 
 #[derive(Clone)]
@@ -65,7 +66,7 @@ pub(crate) struct Projection {
     #[cfg(test)]
     sort_runs: std::sync::atomic::AtomicUsize,
     pub directory: DirectoryBinding,
-    pub rows: Vec<Resident>,
+    pub rows: VecDeque<Resident>,
     negatives: Vec<Negative>,
     /// Retiring a negative witness never reopens the door to old positives.
     /// This conservative interval floor is constant-space, not a history map.
@@ -137,7 +138,7 @@ impl Projection {
             #[cfg(test)]
             sort_runs: std::sync::atomic::AtomicUsize::new(0),
             directory,
-            rows: Vec::new(),
+            rows: VecDeque::new(),
             negatives: Vec::new(),
             positive_floor: None,
             capability: None,
@@ -543,9 +544,9 @@ impl Projection {
             } else {
                 self.raw_ordered &= self
                     .rows
-                    .last()
+                    .back()
                     .is_none_or(|r| r.native.key.name.bytes() <= row.native.key.name.bytes());
-                self.rows.push(row);
+                self.rows.push_back(row);
             }
         }
         self.negatives.retain(|negative| negative.key != key);

@@ -5,6 +5,9 @@ use std::time::Duration;
 use super::contract::*;
 use super::wire::*;
 
+/// Original fixed lease/control header share; bounded copies and floor are separate.
+pub(super) const LEASE_CONTROL_HEADER_BYTES: usize = 16 * 1024;
+
 pub(crate) fn failure(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
         qualification_reason: None,
@@ -349,7 +352,9 @@ impl Policy {
             .locator_bytes
             .checked_mul(4)
             .and_then(|n| n.checked_add(self.locators.metadata_bytes.checked_mul(4)?))
-            .and_then(|n| n.checked_add(16 * 1024 + 8 * MAX_BROWSER_REFERENCE_BYTES))
+            .and_then(|n| {
+                n.checked_add(LEASE_CONTROL_HEADER_BYTES + 8 * MAX_BROWSER_REFERENCE_BYTES)
+            })
             .map(|n| n.max(64 * 1024) as u64)
             .ok_or_else(|| limited(BrowserLimitReason::Bytes))
     }
