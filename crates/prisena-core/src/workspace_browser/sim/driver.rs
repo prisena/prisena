@@ -21,6 +21,7 @@
 //! is still running. Where a real adapter's mapping is still open (special
 //! HDFS returns, stream ticket granularity) the comments name the choice made.
 
+use crate::workspace_browser::contract::PreparationRetryOrigin;
 use crate::workspace_browser::contract::{BoundedLocator, LocatorLimits, Settlement};
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
