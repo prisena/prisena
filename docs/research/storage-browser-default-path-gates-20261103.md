@@ -77,6 +77,10 @@ this run; if the current machine now has one, use the existing checklist.
    record: Local reload with a listing in flight; S3 locked document reload,
    restored-configuration explicit activation and Connection access-edit quiet
    interval. Use a real WebView reload, not process restart in its place.
+   Also retain a positive record for WP3 step 4's ordinary cleanup of the
+   disposable slow-server Connection after closing its Root; the separate
+   in-flight Window-close/revocation repeats remain Extended. If cleanup has
+   already been performed, reuse its actual record instead of repeating it.
 2. Complete Local sleep/wake and any still-unrecorded source-specific appearance
    or focus recovery required by the Local/S3 Must blocks. Reuse prior native
    observations where the exact UI module/source relationship is established;
