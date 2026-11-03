@@ -7,11 +7,11 @@ use super::{
 use super::{
     arena_pages::capture_pages, arena_summaries::capture_summaries,
     covered_subject::finish_capture, inspection_limits::inspection_limits, materializer,
-    overview::overview,
+    overview::overview, read::CaptureReader,
 };
 use crate::{
-    CountingRandomAccess, FileStamp, ParquetOpenBudget, ParquetRandomAccess, ParquetStructureArena,
-    ParquetSubject, measure_subject_retained_bytes,
+    FileStamp, ParquetOpenBudget, ParquetRandomAccess, ParquetStructureArena, ParquetSubject,
+    measure_subject_retained_bytes,
 };
 use std::alloc::Layout;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ struct WorkingFooter<L> {
     _loan: L,
 }
 async fn footer<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
-    reader: &R,
+    reader: &CaptureReader<'_, R>,
     policy: &ParquetOpenBudget,
     funding: &C,
 ) -> Result<(u64, WorkingFooter<C::Loan>), C> {
@@ -106,7 +106,7 @@ pub async fn capture_from_random_access<
     if !source.valid() {
         return Err(CaptureFundingError::Invalid("provenance"));
     }
-    let counted = CountingRandomAccess::new(reader);
+    let counted = CaptureReader::new(reader);
     // Journal declared before every constructed value: failure/unwind drops
     // those actual values before their original payload/control loans.
     let mut journal = CaptureAllocations::new(funding);

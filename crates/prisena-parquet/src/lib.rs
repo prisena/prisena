@@ -12,6 +12,8 @@ mod capture;
 pub mod capture_funding;
 mod column_storage;
 mod contained;
+#[cfg(all(test, feature = "funded-capture"))]
+mod funded_allocation_probe;
 mod inspection;
 #[cfg(test)]
 mod metadata_probes;

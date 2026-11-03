@@ -404,7 +404,7 @@ fn physical_page_capture_reserves_named_storage_and_matches_existing_evidence() 
     let inventories = futures::executor::block_on(super::arena_pages::capture_pages(
         &subject.metadata,
         subject.stamp.bytes,
-        &FixtureReader,
+        &super::read::CaptureReader::new(&FixtureReader),
         &policy,
         &funding,
         &mut journal,
@@ -480,4 +480,138 @@ fn full_capture_refuses_original_resource_limit_without_creating_another_account
     ));
     assert_eq!(funding.used(), 0);
     assert_eq!(funding.0.reservations.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn first_tail_read_does_not_allocate_a_second_counting_future() {
+    struct Tail;
+    struct ReadyTail;
+    impl std::future::Future for ReadyTail {
+        type Output = crate::CommandResult<bytes::Bytes>;
+        fn poll(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Self::Output> {
+            std::task::Poll::Ready(Ok(bytes::Bytes::from_static(&[
+                1, 0, 0, 0, b'P', b'A', b'R', b'1',
+            ])))
+        }
+    }
+    impl crate::ParquetRandomAccess for Tail {
+        fn len(&self) -> u64 {
+            9
+        }
+        fn read_range(&self, range: std::ops::Range<u64>) -> crate::ParquetRangeFuture<'_> {
+            assert_eq!(range, 1..9);
+            Box::pin(ReadyTail) // ZST: source itself requests no Box backing.
+        }
+    }
+    let funding = Funding::new(0);
+    let policy = crate::ParquetOpenBudget::default();
+    let source = CaptureProvenance {
+        source_name: "fixture.parquet",
+        source_path: "fixture:tail",
+        source_revision: "fixture-only",
+        modified_at: "2026-11-04T00:00:00Z",
+    };
+    let mut future = std::pin::pin!(super::capture_from_random_access(
+        &Tail, source, 0, &policy, &funding
+    ));
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    let (result, allocations) = crate::funded_allocation_probe::measure(|| {
+        std::future::Future::poll(future.as_mut(), &mut context)
+    });
+    assert!(matches!(
+        result,
+        std::task::Poll::Ready(Err(CaptureFundingError::Owner("original account limit")))
+    ));
+    assert_eq!(
+        allocations, 0,
+        "the paid outer capture Future must contain counting inline; there is no second Box loan"
+    );
+    assert_eq!(funding.used(), 0);
+}
+
+#[test]
+fn page_cache_keeps_the_original_range_owner_through_replacement_and_last_drop() {
+    use super::read::PageHeaderBlocks;
+    use crate::ParquetRandomAccess;
+    const BLOCK: usize = crate::inspection::RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES as usize;
+    struct Owner {
+        bytes: Vec<u8>,
+        dropped: Arc<AtomicUsize>,
+    }
+    impl AsRef<[u8]> for Owner {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+    impl Drop for Owner {
+        fn drop(&mut self) {
+            self.dropped.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    struct Source {
+        bodies: Mutex<std::collections::VecDeque<bytes::Bytes>>,
+        dropped: Arc<AtomicUsize>,
+        calls: AtomicUsize,
+    }
+    impl ParquetRandomAccess for Source {
+        fn len(&self) -> u64 {
+            (2 * BLOCK) as u64
+        }
+        fn read_range(&self, range: std::ops::Range<u64>) -> crate::ParquetRangeFuture<'_> {
+            Box::pin(async move {
+                let call = self.calls.fetch_add(1, Ordering::SeqCst);
+                assert_eq!(range, (call * BLOCK) as u64..((call + 1) * BLOCK) as u64);
+                assert_eq!(
+                    self.dropped.load(Ordering::SeqCst),
+                    0,
+                    "old original body must still be retained when the replacement arrives"
+                );
+                Ok(self.bodies.lock().unwrap().pop_front().unwrap())
+            })
+        }
+    }
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let mut bodies = std::collections::VecDeque::new();
+    for _ in 0..2 {
+        let mut bytes = vec![0; BLOCK];
+        // Compact PageHeader: DATA_PAGE, uncompressed=0, compressed=0, STOP.
+        bytes[..7].copy_from_slice(&[0x15, 0, 0x15, 0, 0x15, 0, 0]);
+        bodies.push_back(bytes::Bytes::from_owner(Owner {
+            bytes,
+            dropped: Arc::clone(&dropped),
+        }));
+    }
+    let source = Source {
+        bodies: Mutex::new(bodies),
+        dropped: Arc::clone(&dropped),
+        calls: AtomicUsize::new(0),
+    };
+    let counted = super::read::CaptureReader::new(&source);
+    let mut cache = PageHeaderBlocks::new(&counted, source.len());
+    futures::executor::block_on(cache.read_header(0, 64 * 1024)).unwrap();
+    assert_eq!(
+        dropped.load(Ordering::SeqCst),
+        0,
+        "cache must own the original paid Bytes, not an unpriced copy"
+    );
+    futures::executor::block_on(cache.read_header(0, 64 * 1024)).unwrap();
+    assert_eq!(
+        source.calls.load(Ordering::SeqCst),
+        1,
+        "cache hit must not read or count another source range"
+    );
+    assert_eq!(counted.source_bytes().unwrap(), BLOCK as u64);
+    futures::executor::block_on(cache.read_header(BLOCK as u64, 64 * 1024)).unwrap();
+    assert_eq!(
+        dropped.load(Ordering::SeqCst),
+        1,
+        "only replaced original backing retires"
+    );
+    drop(cache);
+    assert_eq!(dropped.load(Ordering::SeqCst), 2);
+    assert_eq!(source.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(counted.source_bytes().unwrap(), (2 * BLOCK) as u64);
 }

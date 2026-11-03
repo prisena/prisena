@@ -367,4 +367,5 @@ mod materializer;
 mod overview;
 pub use overview::CaptureProvenance;
 mod capture;
+mod read;
 pub use capture::capture_from_random_access;

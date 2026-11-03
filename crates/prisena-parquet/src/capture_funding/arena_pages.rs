@@ -1,11 +1,12 @@
 //! Prior-funded Page arena capture over the same bounded range/header reader.
 //! No data payload decode, Reader final receipt or source admission occurs here.
+use super::read::{CaptureReader, PageHeaderBlocks};
 use super::{
     CaptureAllocations, CaptureFundingError, ParquetCaptureFunding, Result, VectorAllocation,
 };
 use crate::inspection::{
-    MAX_PAGE_WARNINGS, ParquetPageInventory, RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES,
-    RandomAccessPageHeaderBlocks, encoding_name, page_kind,
+    MAX_PAGE_WARNINGS, ParquetPageInventory, RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES, encoding_name,
+    page_kind,
 };
 use crate::{ParquetOpenBudget, ParquetPage, ParquetPageKind, ParquetRandomAccess, RowRangeSource};
 use std::alloc::Layout;
@@ -14,7 +15,7 @@ use std::fmt::{self, Write};
 pub(super) async fn capture_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
     metadata: &datafusion::parquet::file::metadata::ParquetMetaData,
     file_size: u64,
-    reader: &R,
+    reader: &CaptureReader<'_, R>,
     policy: &ParquetOpenBudget,
     funding: &C,
     journal: &mut CaptureAllocations<'_, C>,
@@ -64,7 +65,7 @@ struct ChunkCapture {
 async fn chunk_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
     metadata: &datafusion::parquet::file::metadata::ParquetMetaData,
     file_size: u64,
-    reader: &R,
+    reader: &CaptureReader<'_, R>,
     scope: ChunkCapture,
     funding: &C,
     journal: &mut CaptureAllocations<'_, C>,
@@ -101,9 +102,9 @@ async fn chunk_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
     let row_count =
         u64::try_from(group.num_rows()).map_err(|_| CaptureFundingError::Invalid("row-count"))?;
     // The SAME published bounded header parser's source/allocation formula.
-    // Exact range bodies are already privately quarantined/paid by the Reader
-    // backend. The policy cap64KiB is below the existing1MiB scan block, so its
-    // growth/BytesMut continuation is not entered in this selected path.
+    // Exact range bodies are privately quarantined/paid by the Reader backend.
+    // The funded cache moves those immutable Bytes owners without copying.
+    // Its one-block prefix covers the complete admitted64KiB header limit.
     let header_bytes = prisena_parquet_admission::page_header_allocation_bytes(max_header)
         .map_err(|_| CaptureFundingError::Layout)?;
     let header_layout = Layout::from_size_align(header_bytes, std::mem::align_of::<usize>())
@@ -111,7 +112,7 @@ async fn chunk_pages<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
     let _header_working = funding
         .reserve_working(header_layout)
         .map_err(CaptureFundingError::Owner)?;
-    let mut headers = RandomAccessPageHeaderBlocks::new(reader, end);
+    let mut headers = PageHeaderBlocks::new(reader, end);
     let mut warnings = Warnings::default();
     let declared = chunk.offset_index_offset().is_some();
     let locations = if declared {

@@ -65,9 +65,12 @@ and binding before native adoption. No successful unit test alone qualifies it.
 
 Every named arena Vec/String is admitted before allocation. Dynamic Vec growth
 keeps the old backing paid until successful reallocation returns, then releases
-that same old loan. The Page path reuses the existing1MiB range/header reader,
-with a guarded64KiB header policy so its BytesMut growth path is not entered;
-header parser scratch is separately prior-paid. Its warning set uses allocation-
+that same old loan. The funded Page path moves the exact original immutable range `Bytes` into
+its1MiB cache. Old and new original owners overlap only until replacement; no
+`BytesMut` cache copy or continuation allocation occurs under its guarded64KiB
+header policy. Header parser scratch is separately prior-paid. Source-read
+counting runs inline in the already quoted capture future and creates no second
+boxed future. The ordinary Local/S3 range and counting implementations are unchanged. Its warning set uses allocation-
 free comparison and the unchanged16-warning bound. Optional Offset Index contents
 are explicitly not captured by this candidate profile; declared locations and
 Page row-range shortfalls remain visible evidence. Existing Local/S3 behavior

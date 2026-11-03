@@ -3110,7 +3110,7 @@ where
     }
 }
 
-fn decode_page_header_prefix(
+pub(super) fn decode_page_header_prefix(
     bytes: &[u8],
     offset: u64,
     max_page_header_bytes: u64,
