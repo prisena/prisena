@@ -1,0 +1,521 @@
+{
+  "recordKind": "WP13-M finite S3 reach observations",
+  "date": "2026-11-03",
+  "sourceHead": "ce45479d02be111443dc89c75da2059d6da23e8e",
+  "productionBaseline": "d78db649fb2fb37cbf5b07b18e07cca35c9868b0",
+  "sourceScope": "measurement-only Rust/fixture tooling additions; production policy, contract and index authority unchanged",
+  "environmentScope": "macOS owner workstation; exclusive agent/compiler window, not a globally idle OS. Existing NativeApp and owner HDFS/S3/SFTP/FTPS fixtures stayed active and were not replaced.",
+  "backgroundDockerInspected": false,
+  "evidenceClass": "single-run release Core component performance/semantics; application adapter and synthetic sink with loopback S3-compatible fixture; not Tauri/WebView/AWS/native acceptance",
+  "cases": [
+    {
+      "name": "100k-initial5s",
+      "repetitions": 1,
+      "sourceHead": "ce45479d02be111443dc89c75da2059d6da23e8e",
+      "executable": {
+        "relativeToSharedTarget": "release/deps/prisena_core-7739ee0acd467577",
+        "sha256": "7f932b7ca9cc225bc7cc983eb22a088b97c64125adcd02140920f1d0247a5a8a",
+        "bytes": 53720176,
+        "features": [
+          "storage-browser-measurements"
+        ],
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "commandArguments": [
+        "--exact",
+        "workspace_browser::application::migration_tests::wpp::reach::wpp_reach",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "PRISENA_WPP_SIZES": "100000",
+        "PRISENA_WPP_REACH_SOURCE": "s3",
+        "PRISENA_WPP_REACH_MODE": "all",
+        "PRISENA_WPP_INITIAL_PAUSE_MS": "5000",
+        "PRISENA_WPP_PAGE_DELAY_MS": "0",
+        "PRISENA_WPP_ADVANCE_LIMIT": "4000"
+      },
+      "commandExit": 0,
+      "wrapperWallSeconds": 76.38270787522197,
+      "startUnixNs": 1793689629313503000,
+      "endUnixNs": 1793689705696720000,
+      "stdoutLocalFile": "prisena-wp13m-s3-100k-fast.log",
+      "stdoutSha256": "c5df1f3f65557d8b2798ccd91e5ce68fe40148672fce00adfe00cedef2b220bf",
+      "raw": [
+        {
+          "localPathRelativeToWorktree": "target/wpp-checks/raw/reach-release-20261103T070824Z.jsonl",
+          "sha256": "dd49be7381aa4488906250d257283013dff572031862f178d435977e47dc7a5a",
+          "bytes": 2883,
+          "completeJsonlRecords": [
+            {
+              "meta": {
+                "heap_feature": true,
+                "load_after": {
+                  "cargo_processes": 0,
+                  "rustc_processes": 0,
+                  "uptime": "15:08  up 16 days, 22:18, 1 user, load averages: 3.58 3.74 3.71"
+                },
+                "load_before": {
+                  "cargo_processes": 0,
+                  "rustc_processes": 0,
+                  "uptime": "15:07  up 16 days, 22:17, 1 user, load averages: 3.12 3.75 3.72"
+                },
+                "profile": "release",
+                "selected_mode": "all",
+                "selected_source": "s3",
+                "source_kind": "Local or anonymous loopback S3-compatible; not AWS qualification",
+                "test": "wpp_reach",
+                "window": 500
+              }
+            },
+            {
+              "elapsed_ms": 32.976708,
+              "end_reached": false,
+              "entries": 100000,
+              "heap": {
+                "baseline_bytes": 56284,
+                "peak_bytes": 9716282
+              },
+              "kind": "reach",
+              "mode": "legacy",
+              "order": {
+                "directory_positions": [
+                  0
+                ],
+                "first_unsorted_pair": null,
+                "reached": 20000,
+                "sorted_across_windows": true,
+                "sorted_within_windows": true,
+                "windows": 40
+              },
+              "peaks": {
+                "footprint_bytes": 21447304,
+                "lifetime_max_footprint_bytes": 21447304,
+                "max_rss_bytes": 33308672,
+                "resident_bytes": 33308672
+              },
+              "process": {
+                "cpu_ms": 115.432,
+                "cpu_percent": 67.11242467192547,
+                "interrupt_wakeups_per_s": 325.5852607273396,
+                "involuntary_switches_per_s": 3034.919751779844,
+                "pkg_idle_wakeups_per_s": 0.0,
+                "seconds": 0.171997958,
+                "voluntary_switches_per_s": 0.0
+              },
+              "requests": {
+                "before_first_advance_sample": null,
+                "max_keys": [
+                  500
+                ],
+                "response_body_bytes": 4268141,
+                "returned_entries": 20000,
+                "total": 40
+              },
+              "requests_or_pages": 40,
+              "source": "s3",
+              "truncated": true
+            },
+            {
+              "accounted_bytes_per_resident_row": 831.1002,
+              "advances": 200,
+              "before_advance": {
+                "at_unix_us": 1793689635790232,
+                "mode": "residentWindow",
+                "next_offered": true,
+                "observed_entries": 5500,
+                "progress": {
+                  "kind": "available"
+                },
+                "relocation": "retainedOnly",
+                "resident_accounted_bytes": 4563821,
+                "resident_rows": 5500,
+                "running": 0,
+                "traversal": {
+                  "kind": "partial",
+                  "reason": "entries",
+                  "restartRequired": false
+                }
+              },
+              "consumer": {
+                "advance_limit": 4000,
+                "initial_pause_ms": 5000,
+                "page_delay_ms": 0,
+                "stopped_at_advance_limit": false
+              },
+              "elapsed_ms": 73912.898625,
+              "end_reached": true,
+              "entries": 100000,
+              "heap": {
+                "baseline_bytes": 56281,
+                "peak_bytes": 22000840
+              },
+              "kind": "reach",
+              "mode": "new",
+              "next_offered": false,
+              "observed_entries": 100001,
+              "order": {
+                "directory_positions": [],
+                "first_unsorted_pair": null,
+                "reached": 100001,
+                "sorted_across_windows": true,
+                "sorted_within_windows": true,
+                "windows": 201
+              },
+              "peaks": {
+                "footprint_bytes": 34390616,
+                "lifetime_max_footprint_bytes": 34390616,
+                "max_rss_bytes": 53510144,
+                "resident_bytes": 53510144
+              },
+              "process": {
+                "cpu_ms": 66157.42,
+                "cpu_percent": 89.49641060070316,
+                "interrupt_wakeups_per_s": 270.5965107535731,
+                "involuntary_switches_per_s": 1599.7025039315242,
+                "pkg_idle_wakeups_per_s": 0.17586135278690448,
+                "seconds": 73.921869666,
+                "voluntary_switches_per_s": 0.0
+              },
+              "progress": {
+                "kind": "available"
+              },
+              "relocation": "retainedOnly",
+              "requests": {
+                "before_first_advance_sample": 11,
+                "max_keys": [
+                  500
+                ],
+                "response_body_bytes": 21348223,
+                "returned_entries": 100001,
+                "total": 201
+              },
+              "resident_accounted_bytes": 16622004,
+              "resident_rows": 20000,
+              "source": "s3",
+              "stalled_waits": 1,
+              "traversal": {
+                "basis": {
+                  "kind": "serverReported"
+                },
+                "kind": "completedTraversal"
+              }
+            }
+          ]
+        }
+      ],
+      "loadBefore": {
+        "loadavg": [
+          3.7294921875,
+          3.9091796875,
+          3.74755859375
+        ],
+        "uptime": "15:04  up 16 days, 22:15, 1 user, load averages: 3.73 3.91 3.75"
+      },
+      "loadAfter": {
+        "loadavg": [
+          3.58251953125,
+          3.73681640625,
+          3.7099609375
+        ],
+        "uptime": "15:08  up 16 days, 22:18, 1 user, load averages: 3.58 3.74 3.71"
+      },
+      "compilerSamplesDuringRun": [],
+      "disk": {
+        "availableBeforeBytes": 20259864576,
+        "availableAfterBytes": 20252549120,
+        "scope": "whole-volume snapshots; not process-attributed"
+      },
+      "processDrain": {
+        "parentExitedAndWaited": true,
+        "sampledFamilyPidsStillPresent": [],
+        "browserAccountZero": "unobserved",
+        "fakeBucketExplicitTaskJoin": "unobserved"
+      },
+      "classification": {
+        "component": "release prisena-core application adapter + synthetic Channel-shaped sink and loopback fixture; no Tauri/WebView execution",
+        "cpu": "whole measured child native process Usage; server fixture CPU lives in parent and is excluded",
+        "elapsedScopes": "record.elapsed_ms is inner reach loop; process.seconds includes child source/client setup; wrapper wall also includes launcher/monitor wait",
+        "firstWindowLatency": "not separately output by existing reach.rs; the wait for first nonempty precedes configurable pause, cannot derive a first-screen latency",
+        "responseBodyBytes": "sum of fake server generated XML lengths; excludes headers/TCP and does not independently prove actual socket bytes",
+        "beforeAdvanceSample": "timestamp/feed status/Core projection sampled separately while pump runs; not an atomic snapshot; 10k observed1000/resident1500 is not a cross-field assertion",
+        "processDrain": "test parent wait/exited and sampled family PIDs absent",
+        "browserAccountZero": "unmeasured; not inferred from process exit",
+        "fakeBucketTaskJoin": "unmeasured explicit join/counter; source Drop abort and test-process exit are distinct evidence",
+        "directoryPositionsField": "new tally checks only BrowserEntryKind::Directory at reach.rs138; S3 Prefix is separate enum kind, so [] does not prove absent Prefix; preserve raw unchanged",
+        "policyAndIndexGo": "unchanged; no Native acceptance or index go established"
+      },
+      "localFixtureDirectoryBeforeAfter": [
+        false,
+        false
+      ]
+    },
+    {
+      "name": "10k-matched",
+      "repetitions": 1,
+      "sourceHead": "ce45479d02be111443dc89c75da2059d6da23e8e",
+      "executable": {
+        "relativeToSharedTarget": "release/deps/prisena_core-7739ee0acd467577",
+        "sha256": "7f932b7ca9cc225bc7cc983eb22a088b97c64125adcd02140920f1d0247a5a8a",
+        "bytes": 53720176,
+        "features": [
+          "storage-browser-measurements"
+        ],
+        "profile": {
+          "opt_level": "3",
+          "debuginfo": 0,
+          "debug_assertions": false,
+          "overflow_checks": false,
+          "test": true
+        }
+      },
+      "commandArguments": [
+        "--exact",
+        "workspace_browser::application::migration_tests::wpp::reach::wpp_reach",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "PRISENA_WPP_SIZES": "10000",
+        "PRISENA_WPP_REACH_SOURCE": "s3",
+        "PRISENA_WPP_REACH_MODE": "all",
+        "PRISENA_WPP_INITIAL_PAUSE_MS": "0",
+        "PRISENA_WPP_PAGE_DELAY_MS": "0",
+        "PRISENA_WPP_ADVANCE_LIMIT": "4000"
+      },
+      "commandExit": 0,
+      "wrapperWallSeconds": 5.399037708994001,
+      "startUnixNs": 1793690109010380000,
+      "endUnixNs": 1793690114409455000,
+      "stdoutLocalFile": "prisena-wp13m-s3-10k-matched.log",
+      "stdoutSha256": "35bd8e63d3d5e5f8e588a391b61ea6e502bcd6227db0599ce0b37a5cfa66d528",
+      "raw": [
+        {
+          "localPathRelativeToWorktree": "target/wpp-checks/raw/reach-release-20261103T071513Z.jsonl",
+          "sha256": "72102f8c113c30426b84536ad817524bb2a4f046e9cf44ace21ce56871ae9f0f",
+          "bytes": 2840,
+          "completeJsonlRecords": [
+            {
+              "meta": {
+                "heap_feature": true,
+                "load_after": {
+                  "cargo_processes": 0,
+                  "rustc_processes": 0,
+                  "uptime": "15:15  up 16 days, 22:25, 1 user, load averages: 3.49 3.47 3.56"
+                },
+                "load_before": {
+                  "cargo_processes": 0,
+                  "rustc_processes": 0,
+                  "uptime": "15:15  up 16 days, 22:25, 1 user, load averages: 3.54 3.48 3.57"
+                },
+                "profile": "release",
+                "selected_mode": "all",
+                "selected_source": "s3",
+                "source_kind": "Local or anonymous loopback S3-compatible; not AWS qualification",
+                "test": "wpp_reach",
+                "window": 500
+              }
+            },
+            {
+              "elapsed_ms": 16.661749999999998,
+              "end_reached": true,
+              "entries": 10000,
+              "heap": {
+                "baseline_bytes": 56284,
+                "peak_bytes": 5055135
+              },
+              "kind": "reach",
+              "mode": "legacy",
+              "order": {
+                "directory_positions": [
+                  0
+                ],
+                "first_unsorted_pair": null,
+                "reached": 10001,
+                "sorted_across_windows": true,
+                "sorted_within_windows": true,
+                "windows": 21
+              },
+              "peaks": {
+                "footprint_bytes": 15565448,
+                "lifetime_max_footprint_bytes": 15565448,
+                "max_rss_bytes": 27426816,
+                "resident_bytes": 27426816
+              },
+              "process": {
+                "cpu_ms": 98.473,
+                "cpu_percent": 64.70250043530112,
+                "interrupt_wakeups_per_s": 177.40573677588068,
+                "involuntary_switches_per_s": 2345.698075147756,
+                "pkg_idle_wakeups_per_s": 0.0,
+                "seconds": 0.1521935,
+                "voluntary_switches_per_s": 0.0
+              },
+              "requests": {
+                "before_first_advance_sample": null,
+                "max_keys": [
+                  500
+                ],
+                "response_body_bytes": 2134350,
+                "returned_entries": 10001,
+                "total": 21
+              },
+              "requests_or_pages": 21,
+              "source": "s3",
+              "truncated": false
+            },
+            {
+              "accounted_bytes_per_resident_row": 829.9004099590042,
+              "advances": 20,
+              "before_advance": {
+                "at_unix_us": 1793690109494033,
+                "mode": "residentWindow",
+                "next_offered": true,
+                "observed_entries": 1000,
+                "progress": {
+                  "kind": "available"
+                },
+                "relocation": "retainedOnly",
+                "resident_accounted_bytes": 1243821,
+                "resident_rows": 1500,
+                "running": 1,
+                "traversal": {
+                  "kind": "inProgress"
+                }
+              },
+              "consumer": {
+                "advance_limit": 4000,
+                "initial_pause_ms": 0,
+                "page_delay_ms": 0,
+                "stopped_at_advance_limit": false
+              },
+              "elapsed_ms": 3940.986792,
+              "end_reached": true,
+              "entries": 10000,
+              "heap": {
+                "baseline_bytes": 56281,
+                "peak_bytes": 9473343
+              },
+              "kind": "reach",
+              "mode": "new",
+              "next_offered": false,
+              "observed_entries": 10001,
+              "order": {
+                "directory_positions": [],
+                "first_unsorted_pair": null,
+                "reached": 10001,
+                "sorted_across_windows": true,
+                "sorted_within_windows": true,
+                "windows": 21
+              },
+              "peaks": {
+                "footprint_bytes": 24363656,
+                "lifetime_max_footprint_bytes": 24363656,
+                "max_rss_bytes": 38502400,
+                "resident_bytes": 38502400
+              },
+              "process": {
+                "cpu_ms": 942.324,
+                "cpu_percent": 23.895148785782737,
+                "interrupt_wakeups_per_s": 376.0543682355092,
+                "involuntary_switches_per_s": 1499.399514077253,
+                "pkg_idle_wakeups_per_s": 1.2678839117852636,
+                "seconds": 3.943578709,
+                "voluntary_switches_per_s": 0.0
+              },
+              "progress": {
+                "kind": "available"
+              },
+              "relocation": "retainedOnly",
+              "requests": {
+                "before_first_advance_sample": 3,
+                "max_keys": [
+                  500
+                ],
+                "response_body_bytes": 2135022,
+                "returned_entries": 10001,
+                "total": 21
+              },
+              "resident_accounted_bytes": 8299834,
+              "resident_rows": 10001,
+              "source": "s3",
+              "stalled_waits": 1,
+              "traversal": {
+                "basis": {
+                  "kind": "serverReported"
+                },
+                "kind": "completedTraversal"
+              }
+            }
+          ]
+        }
+      ],
+      "loadBefore": {
+        "loadavg": [
+          3.5361328125,
+          3.47509765625,
+          3.56640625
+        ],
+        "uptime": "15:15  up 16 days, 22:25, 1 user, load averages: 3.54 3.48 3.57"
+      },
+      "loadAfter": {
+        "loadavg": [
+          3.4931640625,
+          3.466796875,
+          3.56298828125
+        ],
+        "uptime": "15:15  up 16 days, 22:25, 1 user, load averages: 3.49 3.47 3.56"
+      },
+      "compilerSamplesDuringRun": [],
+      "disk": {
+        "availableBeforeBytes": 20201164800,
+        "availableAfterBytes": 20200583168,
+        "scope": "whole-volume snapshots; not process-attributed"
+      },
+      "processDrain": {
+        "parentExitedAndWaited": true,
+        "sampledFamilyPidsStillPresent": [],
+        "browserAccountZero": "unobserved",
+        "fakeBucketExplicitTaskJoin": "unobserved"
+      },
+      "classification": {
+        "component": "release prisena-core application adapter + synthetic Channel-shaped sink and loopback fixture; no Tauri/WebView execution",
+        "cpu": "whole measured child native process Usage; server fixture CPU lives in parent and is excluded",
+        "elapsedScopes": "record.elapsed_ms is inner reach loop; process.seconds includes child source/client setup; wrapper wall also includes launcher/monitor wait",
+        "firstWindowLatency": "not separately output by existing reach.rs; the wait for first nonempty precedes configurable pause, cannot derive a first-screen latency",
+        "responseBodyBytes": "sum of fake server generated XML lengths; excludes headers/TCP and does not independently prove actual socket bytes",
+        "beforeAdvanceSample": "timestamp/feed status/Core projection sampled separately while pump runs; not an atomic snapshot; 10k observed1000/resident1500 is not a cross-field assertion",
+        "processDrain": "test parent wait/exited and sampled family PIDs absent",
+        "browserAccountZero": "unmeasured; not inferred from process exit",
+        "fakeBucketTaskJoin": "unmeasured explicit join/counter; source Drop abort and test-process exit are distinct evidence",
+        "directoryPositionsField": "new tally checks only BrowserEntryKind::Directory at reach.rs138; S3 Prefix is separate enum kind, so [] does not prove absent Prefix; preserve raw unchanged",
+        "policyAndIndexGo": "unchanged; no Native acceptance or index go established"
+      },
+      "localFixtureDirectoryBeforeAfter": [
+        false,
+        false
+      ]
+    }
+  ],
+  "limitations": [
+    "100k legacy reaches20k while new reaches100001, so timing/CPU are not equal-work regression evidence",
+    "10k reaches10001/21LIST in both; response-body byte counts still differ and elapsed scopes are not interchangeable",
+    "new reach includes explicit no-Next3s consumer wait (stalled_waits1); no corrected elapsed is synthesized",
+    "first nonempty-window latency is not separately recorded",
+    "new directory_positions only counts Directory kind and omits Prefix; [] is not evidence that the Prefix disappeared",
+    "beforeAdvance timestamp, feed status and Core projection are separate non-atomic samples",
+    "whole-child CPU excludes parent fake-server CPU, Tauri/WebView and whole-native resource qualification",
+    "requested Rust heap includes harness HashSet/copies; projection accounting B/row is not physical memory per row",
+    "process exit/wait and sampled PID absence do not prove Browser account-zero or explicit FakeBucket task join",
+    "SourcePolicy, D8 numerical limits and index-go decision unchanged; no full WP13-M or WP-P closure"
+  ],
+  "nextWork": "separately authorized CPU stack sampling of existing100k new case before any production change; all further cases/probes remain unrun by this record"
+}
