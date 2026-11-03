@@ -1222,10 +1222,10 @@ impl JobRuntime {
         let mut declarations = BTreeMap::new();
         for declaration in &catalog.operations {
             let hdfs_profile = adapter.hdfs_open_resource_profile(&declaration.operation_key);
-            if let Some(profile) = hdfs_profile {
-                if declaration.class != OperationClassV1::Open || profile.validate().is_err() {
-                    return Err("job-runtime-hdfs-profile");
-                }
+            if let Some(profile) = hdfs_profile
+                && (declaration.class != OperationClassV1::Open || profile.validate().is_err())
+            {
+                return Err("job-runtime-hdfs-profile");
             }
             let local_profile = adapter.local_live_read_profile(&declaration.operation_key);
             if let Some(profile) = local_profile {
@@ -1714,18 +1714,17 @@ impl JobRuntime {
                     .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
             )?);
         }
-        if let Some(plan) = &reader_plan {
-            if state
+        if let Some(plan) = &reader_plan
+            && (state
                 .jobs
                 .values()
                 .any(|job| job.source_reference.as_deref() == Some(&plan.info.source_reference))
                 || state
                     .session_owners
                     .values()
-                    .any(|session| session.source.source_reference() == plan.info.source_reference)
-            {
-                return Err(Status::already_exists("source reference is already owned"));
-            }
+                    .any(|session| session.source.source_reference() == plan.info.source_reference))
+        {
+            return Err(Status::already_exists("source reference is already owned"));
         }
         let source =
             if let Some(session_id) = &session_id {
@@ -3630,6 +3629,7 @@ impl JobRuntime {
         let publication = launch.publication.clone();
         let query_memory = launch.job.query_memory.clone();
         let has_local_execution = launch.job.local_execution.is_some();
+        let has_hdfs_execution = launch.job.hdfs_execution.is_some();
         let execution_duration = Arc::new(AtomicU64::new(0));
         let reported_duration = Arc::clone(&execution_duration);
         tokio::spawn(async move {
@@ -3709,19 +3709,18 @@ impl JobRuntime {
                     drop(receiver_owner);
                     if result.is_ok()
                         && let (Some(execution), Some(gate)) = (reader_fence, reader_gate)
+                        && let Err(error) = gate.require_completion(&execution)
                     {
-                        if let Err(error) = gate.require_completion(&execution) {
-                            if let Ok(candidate) = &result
-                                && let Some(session) = &candidate.published_session_id
-                            {
-                                runtime_for_reader.release_unpublished_reader_session(
-                                    &job_id_for_reader,
-                                    session,
-                                    adapter.as_ref(),
-                                )?;
-                            }
-                            return Err(hdfs_execution_failure(error));
+                        if let Ok(candidate) = &result
+                            && let Some(session) = &candidate.published_session_id
+                        {
+                            runtime_for_reader.release_unpublished_reader_session(
+                                &job_id_for_reader,
+                                session,
+                                adapter.as_ref(),
+                            )?;
                         }
+                        return Err(hdfs_execution_failure(error));
                     }
                     result
                 });
@@ -3837,7 +3836,7 @@ impl JobRuntime {
             // Both the original adapter callback and the existing blocking
             // result-preparation producer have actually joined now. Keep the
             // SAME original WORK/task reservation through both sequential phases.
-            if runtime.reader_producer_joined(&job_id).is_err() {
+            if has_hdfs_execution && runtime.reader_producer_joined(&job_id).is_err() {
                 runtime.worker_shutdown.cancel();
                 return;
             }
