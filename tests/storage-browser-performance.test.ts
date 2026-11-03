@@ -53,13 +53,68 @@ function inactive() {
 }
 async function controller(f = fixture()) {
   const native = scriptedPort();
+  // The explicit-activation cases start Capture after the inactive Root is
+  // presented. Dedicated tests below retain the initial candidate's outcome.
+  f.log.setEnabled(false);
   const browser = createStorageBrowserController({ port: native.port, rootId: "root-1", windowRows: 50, firstWindowPerformance: f.performance });
   browser.start(); await settle();
   native.emit(event("lease-1", 1, 1, complete([], inactive()))); await settle();
+  f.log.setEnabled(true);
   return { f, native, browser };
 }
 
 describe("Storage Browser first-window diagnostics", () => {
+  test("native mounted Open close/reopen keeps preserveActivation while each fresh Root yields one first window", async () => {
+    const f = fixture(), native = scriptedPort();
+    // Native proof (integrated 5854d0a5): ApplicationBrowser::command_inner,
+    // application.rs:1172-1180, promotes only original Open/continued scopes to
+    // ForegroundDirect. browser.rs:1415-1418 excludes those from NotActivated.
+    // The frontend must retain preserveActivation; these are controlled native
+    // replies to that path, not a claim of native protocol/acquisition sampling.
+    for (let index = 1; index <= 2; index += 1) {
+      const start = index * 100;
+      f.at(start);
+      const browser = createStorageBrowserController({ port: native.port, rootId: `root-${index}`, windowRows: 50, firstWindowPerformance: f.performance });
+      browser.start(); await settle();
+      expect(native.of("observe").at(-1)!.request.activation).toBe("preserveActivation");
+      f.at(start + 20);
+      native.emit(event(`lease-${index}`, 1, 1, complete([entry(`file-${index}`)])));
+      await settle();
+      const view = browser.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)!.projection!.view!;
+      f.at(start + 30); f.performance.committed(view, true);
+      f.at(start + 40); f.frame(); f.at(start + 60); f.frame();
+      expect(f.records().filter(record => record.stage === "firstFrameOpportunity")).toHaveLength(index);
+      browser.dispose(); await settle();
+    }
+    expect(native.of("observe")).toHaveLength(2);
+    expect(f.records().filter(record => record.stage === "statePublish")).toHaveLength(2);
+    expect(f.records().filter(record => record.stage === "renderProbeExpired")).toHaveLength(0);
+    expect(f.timers.size).toBe(0);
+  });
+
+  test("an initial notActivated reply cancels its candidate; an explicit Connect starts a distinct bounded attempt", async () => {
+    const f = fixture(), native = scriptedPort();
+    const browser = createStorageBrowserController({ port: native.port, rootId: "root-1", windowRows: 50, firstWindowPerformance: f.performance });
+    browser.start(); await settle();
+    const initialTimeout = f.timers.values().next().value!;
+    expect(native.of("observe")[0].request.activation).toBe("preserveActivation");
+    f.at(110); native.emit(event("lease-1", 1, 1, complete([], inactive()))); await settle();
+    expect(f.records()).toMatchObject([{ stage: "renderProbeExpired", safeCode: "admissionRejected", outcome: "canceled", durationMs: 10 }]);
+    expect(f.timers.size).toBe(0);
+    f.at(200); browser.reconnect(); await settle();
+    expect(native.of("observe").at(-1)!.request.activation).toBe("activateForBrowsing");
+    initialTimeout(); // A queued timeout cannot shorten or renew the new attempt.
+    expect(f.timers.size).toBe(1);
+    f.at(230); native.emit(event("lease-1", 1, 2, patch(1, { upserts: [entry("a")], order: ["a"] }))); await settle();
+    const view = browser.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)!.projection!.view!;
+    f.at(240); f.performance.committed(view, true); f.at(250); f.frame(); f.at(270); f.frame();
+    expect(f.records().map(record => [record.stage, record.durationMs])).toEqual([
+      ["renderProbeExpired", 10], ["statePublish", 30], ["renderCommit", 40], ["firstFrameOpportunity", 70],
+    ]);
+    expect(f.records()[0].attemptId).not.toBe(f.records()[1].attemptId);
+    expect(f.timers.size).toBe(0); browser.dispose();
+  });
+
   test("an accepted first activation measures one same-view commit and two frame opportunities", async () => {
     const { f, native, browser } = await controller();
     expect(f.stages()).toEqual([]);
@@ -99,7 +154,8 @@ describe("Storage Browser first-window diagnostics", () => {
     expect(native.of("observe")).toHaveLength(2);
     expect(browser.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)!.projection!.view!.order).toEqual(["a"]);
     expect(native.of("acknowledge").at(-1)!.request.sequence).toBe(2);
-    expect(f.stages()).toEqual([]); expect(f.timers.size).toBe(0);
+    expect(f.records()).toMatchObject([{ stage: "renderProbeExpired", safeCode: "publicationRejected", outcome: "canceled" }]);
+    expect(f.stages()).not.toContain("statePublish"); expect(f.timers.size).toBe(0);
     browser.dispose();
   });
 

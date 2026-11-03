@@ -343,18 +343,26 @@ export function createStorageBrowserController(options: StorageBrowserController
   let rebindingProjection: BrowserProjection | null = null;
   let notifyScheduled = false;
   let firstWindowStarted = false;
+  let firstWindowInitialSent = false;
+  let firstWindowTentative = false;
   let firstWindowObserved = false;
   let firstWindowAccepted = false;
   let firstWindowToken: StorageBrowserFirstWindowToken | undefined;
-  const cancelFirstWindow = (code: "requestCanceled" | "requestFailed" | "publicationRejected" = "requestCanceled", outcome: "failed" | "canceled" = "canceled") => {
+  const cancelFirstWindow = (code: "requestCanceled" | "requestFailed" | "publicationRejected" | "admissionRejected" = "requestCanceled", outcome: "failed" | "canceled" = "canceled") => {
     const token = firstWindowToken;
     firstWindowToken = undefined;
     try { if (token) options.firstWindowPerformance?.cancel(token, code, outcome); } catch { /* Diagnostic only. */ }
   };
-  const beginFirstWindow = (record: DirectoryRecord, activation: BrowserActivationIntent) => {
-    if (firstWindowStarted || firstWindowObserved || record.key !== STORAGE_BROWSER_ROOT || activation !== "activateForBrowsing"
+  const beginFirstWindow = (record: DirectoryRecord, activation: BrowserActivationIntent, initialObserve = false) => {
+    if (record.key !== STORAGE_BROWSER_ROOT) return;
+    const firstObserve = initialObserve && !firstWindowInitialSent;
+    if (initialObserve) firstWindowInitialSent = true;
+    if (firstWindowStarted || firstWindowObserved || (!firstObserve && activation !== "activateForBrowsing")
       || (record.projection?.view?.entries.size ?? 0) > 0 || record.retainedProjection !== null || rebindingProjection !== null) return;
+    // Native Open/continuation may already activate a fresh Root while its
+    // frontend Observe correctly preserves activation. This grants no access.
     firstWindowStarted = true;
+    firstWindowTentative = activation === "preserveActivation";
     try { firstWindowToken = options.firstWindowPerformance?.begin(); } catch { /* Diagnostic only. */ }
   };
 
@@ -607,7 +615,7 @@ export function createStorageBrowserController(options: StorageBrowserController
             directoryBindingEpoch: want.bindingEpoch,
           };
         }
-        beginFirstWindow(record, activation);
+        beginFirstWindow(record, activation, true);
         return {
           kind: "observe",
           request: {
@@ -1038,8 +1046,16 @@ export function createStorageBrowserController(options: StorageBrowserController
     const result = applyBrowserEvent(before, decoded.event, decoded.encodedBytes);
     const after = result.state;
     record.projection = after;
+    if (record.key === STORAGE_BROWSER_ROOT && result.outcome.kind === "applied"
+      && after.status?.root.kind === "notActivated" && firstWindowTentative && !firstWindowObserved) {
+      cancelFirstWindow("admissionRejected");
+      firstWindowStarted = false;
+      firstWindowTentative = false;
+      // Only a later explicit activation can start another bounded attempt.
+      // Passive lease replacement cannot re-arm the initial Observe candidate.
+    }
     // Even a successful empty listing is already observed: a later ordinary
-    // Refresh cannot become a first-activation sample merely by gaining rows.
+    // Refresh cannot become a first-window sample merely by gaining rows.
     if (record.key === STORAGE_BROWSER_ROOT && result.outcome.kind === "applied"
       && after.status?.root.kind === "active" && after.status.freshness.state.kind === "observed") firstWindowObserved = true;
     // A complete committed data window, not the initial empty activation shell.
@@ -1050,7 +1066,7 @@ export function createStorageBrowserController(options: StorageBrowserController
         && record.retainedProjection === null && rebindingProjection === null) {
         firstWindowAccepted = true;
         try { options.firstWindowPerformance?.accepted(firstWindowToken, after.view); } catch { /* Diagnostic only. */ }
-      } else if (firstWindowAccepted) cancelFirstWindow("publicationRejected");
+      } else if (firstWindowAccepted || firstWindowObserved) cancelFirstWindow("publicationRejected");
     }
     if (after.view !== null && (after.view.entries.size > 0 || after.status?.freshness.state.kind === "observed") && record.retainedProjection !== null) {
       record.retainedProjection = null;

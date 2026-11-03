@@ -4858,10 +4858,15 @@ Watching snapshots do not use that marker.
 Native GUI acceptance is pending; Browser Mock proves presentation only.
 
 Storage Browser first-window timing uses the separate closed `storageBrowse`
-operation. A fresh Root's first explicit activation starts at its Observe command;
-only an accepted, observed, active, nonempty committed view can publish its
-`statePublish` duration. The same view must commit actual visible entry rows in a
-positive Explorer viewport before `renderCommit`; `firstFrameOpportunity` follows
+operation. A fresh Root's initial Observe tentatively starts timing, including
+`preserveActivation` when an original native Open or continuation already grants
+activation. Only an accepted, observed, active, nonempty committed view can publish
+its `statePublish` duration. A first explicit `notActivated` reply cancels the
+candidate; a later explicit Connect starts a distinct bounded attempt, without
+renewing the canceled attempt's ten seconds. Native authority and requests are
+unchanged. An already observed empty or populated Root cannot time ordinary
+Refresh. The same view must commit actual visible entry rows in a positive Explorer
+viewport before `renderCommit`; `firstFrameOpportunity` follows
 two rAF callbacks and is an opportunity, not a physical paint. Retained rows,
 empty activation shells and ordinary Refresh of an already populated Root do not
 qualify. Correlations retain no source identity or payload (view keys are weak),
@@ -4872,8 +4877,8 @@ after that commit cancels the unfinished frame proof instead of renewing its
 deadline or joining two views. Probes also cancel when hidden, unfocused, released
 or refused. Diagnostic errors cannot change
 Browser commands, acknowledgements or React publication. Cross-capture cohort
-quantiles require matching artifacts and fixture/actions. The planned acceptance procedure (not yet sampled) uses
-three fixed batches of seven attempts, with sixty seconds of silence between
+quantiles require matching artifacts and fixture/actions. The planned acceptance
+procedure (not yet sampled) uses three fixed batches of seven attempts, with sixty seconds of silence between
 batches; twenty-one attempts do not guarantee twenty-one successes. Preserve
 expired/canceled counts and reasons, including superseded views, and do not
 automatically add samples. The UI and combined report keep p95 unavailable below
