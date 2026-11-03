@@ -32,6 +32,7 @@ fn profile() -> HdfsOpenResourceProfile {
         working_bytes: 512,
         quarantine_bytes: 512,
         control_bytes: 512,
+        control_ipc_bytes: 512,
     }
 }
 fn original(info: &SourceInfo) -> HdfsExecutionOwner {
@@ -87,7 +88,7 @@ fn partition(info: &SourceInfo, readiness: [u8; 32]) -> FormatPartitionGrant {
         partition_nonce: [11; 32],
         format_bytes: 4096,
         quarantine_bytes: 2048,
-        ipc_live_bytes: 2048,
+        ipc_live_bytes: 2048 + 512,
         owned_tasks: 1,
         queued_operations: 1,
     }
@@ -141,7 +142,7 @@ fn actual_join_does_not_retire_late_original_values_or_allow_new_allocations() {
         .reserve_retained(Layout::from_size_align(1024, 8).unwrap())
         .unwrap();
     let work = handle
-        .reserve_driver(Layout::from_size_align(64, 8).unwrap())
+        .reserve_driver(Layout::from_size_align(512, 8).unwrap())
         .unwrap();
     // A live driver cannot be called joined merely because its wrapper ended.
     assert_eq!(
@@ -402,4 +403,61 @@ fn held_or_forgotten_original_value_keeps_unknown_debt_until_actual_destruction(
     assert!(observer.take_event(10).unwrap().is_some());
     assert!(observer.take_event(10).unwrap().is_some());
     assert!(observer.settled());
+}
+
+#[test]
+fn ipc_subshares_are_disjoint_and_late_quarantine_cannot_borrow_the_work_floor() {
+    let info = info();
+    let original = original(&info);
+    let handle = original.begin_import().unwrap();
+    original.witness_ready().unwrap();
+    let mut grant = partition(&info, [12; 32]);
+    grant.ipc_live_bytes = 512 + 512;
+    original.import_partition(grant, &[12; 32], 8).unwrap();
+    original.descriptor_ready().unwrap();
+    let work = handle
+        .reserve_driver(Layout::from_size_align(512, 8).unwrap())
+        .unwrap();
+    let retained = handle
+        .reserve_retained(Layout::from_size_align(3000, 8).unwrap())
+        .unwrap();
+    assert_eq!(handle.usage().ipc_live_bytes, 512);
+    assert!(matches!(
+        handle.reserve_range_quarantine(Layout::from_size_align(513, 1).unwrap()),
+        Err(HdfsExecutionError::Capacity)
+    ));
+    let late = handle
+        .reserve_range_quarantine(Layout::from_size_align(512, 1).unwrap())
+        .unwrap();
+    assert_eq!(handle.usage().ipc_live_bytes, 1024);
+    drop(work);
+    original.burn();
+    original.producer_joined().unwrap();
+    assert_eq!(handle.usage().ipc_live_bytes, 512);
+    assert_eq!(handle.usage().values_bytes, 3000);
+    drop(late);
+    assert_eq!(handle.usage().ipc_live_bytes, 0);
+    drop(retained);
+}
+
+#[test]
+fn inadequate_ipc_control_or_values_subshare_refuses_without_partial_import() {
+    let info = info();
+    let original = original(&info);
+    original.begin_import().unwrap();
+    original.witness_ready().unwrap();
+    let mut grant = partition(&info, [12; 32]);
+    grant.ipc_live_bytes = 511;
+    assert_eq!(
+        original.import_partition(grant, &[12; 32], 8),
+        Err(HdfsExecutionError::Capacity)
+    );
+    grant.ipc_live_bytes = 512 + 511;
+    assert_eq!(
+        original.import_partition(grant, &[12; 32], 8),
+        Err(HdfsExecutionError::Capacity)
+    );
+    let handle = original.handle();
+    assert_eq!(handle.usage().values_bytes, 0);
+    assert_eq!(handle.usage().ipc_live_bytes, 0);
 }

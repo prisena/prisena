@@ -85,3 +85,15 @@ join. Both account mutexes, the Reader source-resource mutex and the gate's
 Mutex/Condvar pair initialize their already-paid selected native backing before
 publishing aliases, avoiding a concurrent lazy-initialization overlap. The
 sender/encoded-body gap above remains open and prevents native enablement.
+
+Subsequent static IPC correction (not yet recompiled): fixed WORK and late
+quarantine/Bytes reserve disjoint simultaneous IPC subshares of the same
+original grant. The private readiness requirement adds `control_ipc_bytes`;
+the existing 528-byte partition and 1024-byte pending-descriptor bounds do not
+change. Too little WORK IPC or value/quarantine IPC refuses the import before
+mutating any domain. A quarantine loan retains both its byte and IPC debit
+through the actual last alias. Metadata-FD delivered bytes now have their own
+counter, separate from the range lane's actual sent/received stream counters.
+Two added units exercise exact/one-over refusal, late IPC ownership and failed
+partial-import conservation. No resource ceiling, native qualification or
+application registration is added by this correction.

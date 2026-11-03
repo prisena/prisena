@@ -41,6 +41,7 @@ pub struct HdfsOpenResourceProfile {
     pub quarantine_bytes: usize,
     /// Complete actual task/queue/driver/controller quote, distinct from values.
     pub control_bytes: usize,
+    pub control_ipc_bytes: usize,
 }
 impl HdfsOpenResourceProfile {
     pub(crate) fn validate(self) -> Result<(), HdfsExecutionError> {
@@ -56,6 +57,8 @@ impl HdfsOpenResourceProfile {
             || self.working_bytes == 0
             || self.quarantine_bytes == 0
             || self.control_bytes == 0
+            || self.control_ipc_bytes < prisena_format_plugin_contract::reader_range::HEADER_BYTES
+            || self.control_ipc_bytes > self.control_bytes
             || values > MAX_OPERATION_BYTES
         {
             return Err(HdfsExecutionError::Capacity);
@@ -69,6 +72,7 @@ impl HdfsOpenResourceProfile {
             working_bytes: self.working_bytes as u64,
             quarantine_bytes: self.quarantine_bytes as u64,
             control_bytes: self.control_bytes as u64,
+            control_ipc_bytes: self.control_ipc_bytes as u64,
         }
     }
 }
@@ -106,6 +110,8 @@ pub struct HdfsExecutionUsage {
     pub values_bytes: usize,
     pub quarantine_bytes: usize,
     pub peak_bytes: usize,
+    pub ipc_live_bytes: usize,
+    pub metadata_received_bytes: u64,
     pub ipc_sent: u64,
     pub ipc_received: u64,
     pub producer_joined: bool,
@@ -118,6 +124,11 @@ struct State {
     peak: usize,
     ipc_sent: u64,
     ipc_received: u64,
+    metadata_received: u64,
+    work_ipc_capacity: usize,
+    work_ipc_used: usize,
+    values_ipc_capacity: usize,
+    values_ipc_used: usize,
     ipc_assigned: u64,
     range_admissions: u32,
     partition: Option<FormatPartitionGrant>,
@@ -326,6 +337,11 @@ impl HdfsExecutionOwner {
                     peak: account_control,
                     ipc_sent: 0,
                     ipc_received: 0,
+                    metadata_received: 0,
+                    work_ipc_capacity: 0,
+                    work_ipc_used: 0,
+                    values_ipc_capacity: 0,
+                    values_ipc_used: 0,
                     ipc_assigned: 0,
                     range_admissions: 0,
                     partition: None,
@@ -482,16 +498,21 @@ impl HdfsExecutionOwner {
         let quarantine =
             usize::try_from(grant.quarantine_bytes).map_err(|_| HdfsExecutionError::Capacity)?;
         let control = self.account.profile.control_bytes;
-        if format
-            .checked_add(quarantine)
-            .and_then(|bytes| {
-                bytes.checked_add(
-                    self.account
-                        .update(|state| Ok(state.capacity[Domain::OpenControl.index()]))
-                        .ok()?,
-                )
-            })
-            .is_none_or(|bytes| bytes > MAX_OPERATION_BYTES)
+        let work_ipc = self.account.profile.control_ipc_bytes;
+        let values_ipc = usize::try_from(grant.ipc_live_bytes)
+            .map_err(|_| HdfsExecutionError::Capacity)?
+            .checked_sub(work_ipc)
+            .ok_or(HdfsExecutionError::Capacity)?;
+        let original_control = self.account.update(|state| {
+            state.capacity[Domain::OpenControl.index()]
+                .checked_add(state.detached_control)
+                .ok_or(HdfsExecutionError::Invariant)
+        })?;
+        if values_ipc < self.account.profile.quarantine_bytes
+            || format
+                .checked_add(quarantine)
+                .and_then(|bytes| bytes.checked_add(original_control))
+                .is_none_or(|bytes| bytes > MAX_OPERATION_BYTES)
             || format.checked_sub(control).is_none_or(|values| {
                 values
                     < self
@@ -515,6 +536,8 @@ impl HdfsExecutionOwner {
             state.capacity[Domain::Work.index()] = control;
             state.capacity[Domain::Values.index()] = format - control;
             state.capacity[Domain::Quarantine.index()] = quarantine;
+            state.work_ipc_capacity = work_ipc;
+            state.values_ipc_capacity = values_ipc;
             state.partition = Some(grant);
             state.phase = Phase::AwaitDescriptor;
             Ok(())
@@ -648,6 +671,28 @@ impl HdfsExecutionHandle {
                 return Err(HdfsExecutionError::Authority);
             }
             let index = domain.index();
+            let ipc = match domain {
+                Domain::Work => {
+                    if bytes != self.account.profile.control_bytes {
+                        return Err(HdfsExecutionError::Capacity);
+                    }
+                    self.account.profile.control_ipc_bytes
+                }
+                Domain::Quarantine => bytes,
+                _ => 0,
+            };
+            let ipc_next = match domain {
+                Domain::Work => state
+                    .work_ipc_used
+                    .checked_add(ipc)
+                    .filter(|next| *next <= state.work_ipc_capacity),
+                Domain::Quarantine => state
+                    .values_ipc_used
+                    .checked_add(ipc)
+                    .filter(|next| *next <= state.values_ipc_capacity),
+                _ => Some(0),
+            }
+            .ok_or(HdfsExecutionError::Capacity)?;
             let next = state.used[index]
                 .checked_add(bytes)
                 .filter(|value| *value <= state.capacity[index])
@@ -658,6 +703,11 @@ impl HdfsExecutionHandle {
                 .try_fold(bytes, |sum, used| sum.checked_add(*used))
                 .ok_or(HdfsExecutionError::Capacity)?;
             state.used[index] = next;
+            match domain {
+                Domain::Work => state.work_ipc_used = ipc_next,
+                Domain::Quarantine => state.values_ipc_used = ipc_next,
+                _ => {}
+            }
             state.peak = state.peak.max(total);
             Ok(())
         })?;
@@ -665,6 +715,11 @@ impl HdfsExecutionHandle {
             account: self.account.clone(),
             domain,
             bytes,
+            ipc_bytes: match domain {
+                Domain::Work => self.account.profile.control_ipc_bytes,
+                Domain::Quarantine => bytes,
+                _ => 0,
+            },
         })
     }
     pub(crate) fn admit_range(
@@ -771,6 +826,8 @@ impl HdfsExecutionHandle {
             values_bytes: state.used[3],
             quarantine_bytes: state.used[4],
             peak_bytes: state.peak,
+            ipc_live_bytes: state.work_ipc_used + state.values_ipc_used,
+            metadata_received_bytes: state.metadata_received,
             ipc_sent: state.ipc_sent,
             ipc_received: state.ipc_received,
             producer_joined: state.producer_joined,
@@ -779,8 +836,8 @@ impl HdfsExecutionHandle {
     }
     pub(crate) fn record_metadata(&self, bytes: usize) -> Result<(), HdfsExecutionError> {
         self.account.update(|state| {
-            state.ipc_received = state
-                .ipc_received
+            state.metadata_received = state
+                .metadata_received
                 .checked_add(bytes as u64)
                 .ok_or(HdfsExecutionError::Invariant)?;
             Ok(())
@@ -795,14 +852,26 @@ pub struct HdfsAllocationLoan {
     account: AccountRef,
     domain: Domain,
     bytes: usize,
+    ipc_bytes: usize,
 }
 impl Drop for HdfsAllocationLoan {
     fn drop(&mut self) {
         let _ = self.account.update(|state| {
-            let used = &mut state.used[self.domain.index()];
-            *used = used
+            let next = state.used[self.domain.index()]
                 .checked_sub(self.bytes)
                 .ok_or(HdfsExecutionError::Invariant)?;
+            let ipc_next = match self.domain {
+                Domain::Work => state.work_ipc_used.checked_sub(self.ipc_bytes),
+                Domain::Quarantine => state.values_ipc_used.checked_sub(self.ipc_bytes),
+                _ => Some(0),
+            }
+            .ok_or(HdfsExecutionError::Invariant)?;
+            state.used[self.domain.index()] = next;
+            match self.domain {
+                Domain::Work => state.work_ipc_used = ipc_next,
+                Domain::Quarantine => state.values_ipc_used = ipc_next,
+                _ => {}
+            }
             Ok(())
         });
         let handle = HdfsExecutionHandle {

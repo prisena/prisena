@@ -463,6 +463,8 @@ message ReaderFormatRequirements {
   uint64 working_bytes = 3;
   uint64 quarantine_bytes = 4;
   uint64 control_bytes = 5;
+  // Disjoint simultaneous IPC subshare of that same fixed WORK reservation.
+  uint64 control_ipc_bytes = 6;
 }
 
 // Distinct from AWS CredentialRequest. Minted once by the actual original

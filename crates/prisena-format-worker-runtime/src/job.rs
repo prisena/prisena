@@ -6140,6 +6140,7 @@ mod tests {
                     working_bytes: 512,
                     quarantine_bytes: 512,
                     control_bytes: 2048,
+                    control_ipc_bytes: 512,
                 },
             )
         }
