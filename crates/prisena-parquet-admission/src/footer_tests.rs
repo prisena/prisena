@@ -69,12 +69,16 @@ fn parse_shape(schema: NodeKind, body: &[u8]) -> Result<FooterStats, FooterError
         strict: false,
         #[cfg(feature = "physical")]
         capture: None,
-        #[cfg(feature = "physical")]
+        #[cfg(any(feature = "physical", feature = "metadata-admission"))]
         field_owner: NodeKind::Unknown,
-        #[cfg(feature = "physical")]
+        #[cfg(any(feature = "physical", feature = "metadata-admission"))]
         field_id: 0,
         #[cfg(feature = "physical")]
         field_boolean: false,
+        #[cfg(feature = "metadata-admission")]
+        schema: None,
+        #[cfg(feature = "metadata-admission")]
+        metadata: None,
         stats: FooterStats::default(),
     };
     p.structure(schema, 0)?;

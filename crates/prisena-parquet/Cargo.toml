@@ -6,6 +6,11 @@ authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.95"
 
+[features]
+default = []
+# Original-account capture hooks; selected native source integration is separate.
+funded-capture = ["prisena-parquet-admission/metadata-admission"]
+
 [dependencies]
 prisena-parquet-admission = { path = "../prisena-parquet-admission" }
 prisena-model = { path = "../prisena-model", features = ["arrow"] }

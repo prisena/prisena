@@ -5,6 +5,11 @@
 //! kernel composes this with its siblings.
 
 mod capture;
+// Construction helpers await the separately qualified funded capture entry;
+// they expose no source authority or materializer callback in this increment.
+#[cfg(feature = "funded-capture")]
+#[cfg_attr(not(test), allow(dead_code))]
+pub mod capture_funding;
 mod column_storage;
 mod contained;
 mod inspection;

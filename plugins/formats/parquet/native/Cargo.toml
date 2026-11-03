@@ -8,6 +8,8 @@ rust-version = "1.95"
 publish = false
 
 [features]
+# Actual HDFS Open account mapping; source/backend admission remains explicit.
+hdfs-funded-capture = ["prisena-parquet/funded-capture"]
 # Generate writes TPC-H tables as Parquet (`parquet.generate`); only a build
 # that selects Generate compiles the writer.
 generate = ["dep:prisena-generator", "prisena-generator/parquet-writer"]
