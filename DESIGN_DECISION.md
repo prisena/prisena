@@ -621,9 +621,13 @@ contracts described above. **ADR-0250** is reserved by draft PR #975.
 [ADR-0251](docs/decisions/0251-preserve-native-explicit-retry-origin-in-preparation.md)
 records coordinator CR-6: native explicit-retry provenance stays in the original
 preparation request, with every current producer remaining `None` until the
-separate behavior adoption. The next provisional unreserved record is
-**ADR-0252**; coordinate against current main and active work before allocation.
-Archived numbers remain reserved.
+separate behavior adoption.
+[ADR-0252](docs/decisions/0252-qualify-reader-startup-with-finite-original-accounting.md)
+records finite selected Reader-startup accounting criteria and explicit system
+residuals accepted by the coordinator under the standing delegation. It changes no authority or role-activation
+boundary and opens no startup qualification constructor. The next provisional
+unreserved record is **ADR-0253**; coordinate against current main and active
+work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
 (owner-accepted D1 of the storage browser execution plan). It enables no
