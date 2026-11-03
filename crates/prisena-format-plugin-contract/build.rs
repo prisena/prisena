@@ -7,7 +7,7 @@ mod source_identity;
 // The descriptor is part of the Host/Worker operation contract. This is the
 // descriptor produced by the reference protoc 33.4 for format_worker.proto.
 const EXPECTED_DESCRIPTOR_SHA256: &str =
-    "3c2a5c7b83d2ee4e1e45935585538c0d93a6d4b66c9bc6022bd854419e2689a9";
+    "7a640dfe7cde51d83cec8d6f556f9bc65a3d0d4a5058a97bd99a6459495f6f68";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=PROTOC");
@@ -29,9 +29,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ".prisena.format_worker.v2.LocalSourceAuthority",
             ".prisena.format_worker.v2.CapturedCopySourceAuthority",
             ".prisena.format_worker.v2.SupplyReaderRangeRequest",
+            ".prisena.format_worker.v2.ReaderRangeSourceAuthority",
+            ".prisena.format_worker.v2.ReaderReadiness",
+            ".prisena.format_worker.v2.SourceReleased",
+            ".prisena.format_worker.v2.SupplyReaderPartitionRequest",
+            ".prisena.format_worker.v2.SupplyReaderCompletionRequest",
+            ".prisena.format_worker.v2.ReaderAliasesReleasedEvent",
         ])
         .boxed(".prisena.format_worker.v2.SourceAuthority.scope.remote")
         .boxed(".prisena.format_worker.v2.SourceAuthority.scope.captured_copy")
+        .boxed(".prisena.format_worker.v2.SourceAuthority.scope.reader_range")
         .boxed(".prisena.format_worker.v2.JobRequest.body.submit")
         .boxed(".prisena.format_worker.v2.JobEvent.event.snapshot")
         .file_descriptor_set_path(&descriptor_path)

@@ -20,6 +20,10 @@ mod query_resources;
 mod reservation_book;
 mod sandbox;
 mod source;
+// Metadata-only import kernel; actual Source/Job account installation follows
+// in the same HD-13b branch, before enabling any Reader source.
+#[allow(dead_code)]
+mod source_metadata;
 pub mod source_range;
 mod timing;
 

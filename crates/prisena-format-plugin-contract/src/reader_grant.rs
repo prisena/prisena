@@ -277,6 +277,7 @@ mod tests {
                 }),
                 descriptor_ticket: Some("a".repeat(DESCRIPTOR_TICKET_BYTES)),
                 grant_frame: vec![0; GRANT_BYTES],
+                readiness_nonce: vec![1; 32],
             })),
         };
         assert!(crate::grpc::encoded_message_bytes(&request) <= MAX_PENDING_DESCRIPTOR_BYTES);

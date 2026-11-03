@@ -1038,6 +1038,7 @@ impl JobRecord {
             failure: self.failure.clone(),
             result,
             credential_request: self.credential_request.clone(),
+            reader_readiness: None,
             job_policy_revision: Some(self.policy.revision.clone()),
             admission_policy_revision: Some(self.admission_policy_revision.clone()),
             generation_output_disposition: self.publication.as_ref().map_or(
@@ -1417,6 +1418,11 @@ impl JobRuntime {
             Some(source_authority::Scope::CapturedCopy(copy)) => {
                 claim(copy.descriptor_ticket.as_deref(), "captured copy").map(Some)
             }
+            Some(source_authority::Scope::ReaderRange(reader)) => claim(
+                reader.metadata_descriptor_ticket.as_deref(),
+                "Reader metadata",
+            )
+            .map(Some),
             _ => Ok(None),
         };
         // Attempt both claims before returning either failure: an invalid

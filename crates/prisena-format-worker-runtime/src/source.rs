@@ -176,6 +176,10 @@ impl AdapterSourceAuthority {
             Some(source_authority::Scope::CapturedCopy(copy)) => {
                 Some((copy.descriptor_ticket.as_deref(), "captured copy"))
             }
+            Some(source_authority::Scope::ReaderRange(reader)) => Some((
+                reader.metadata_descriptor_ticket.as_deref(),
+                "Reader metadata",
+            )),
             _ => None,
         };
         let descriptor = match ticket {
@@ -223,6 +227,13 @@ impl AdapterSourceAuthority {
                     AdapterSourceScope::CapturedCopy(Box::new(provenance)),
                     resources,
                 )
+            }
+            Some(source_authority::Scope::ReaderRange(_)) => {
+                // Ordinary Local/S3/copy decoding must not turn metadata or a
+                // descriptive predebit into an authorized Reader source.
+                return Err(Status::failed_precondition(
+                    "Reader source requires its original Open admission",
+                ));
             }
             None => return Err(Status::invalid_argument("source scope is required")),
         };

@@ -280,12 +280,37 @@ message CapturedCopySourceAuthority {
   CapturedCopyLengthBasis length_basis = 13;
 }
 
+// A retained, token-free Reader source. This carries only a one-use metadata
+// FD ticket and bounded native correlation/provenance. The complete content
+// witness stays in that separately paid metadata frame, never in gRPC.
+// Predebit descriptors create no money: only the actual authenticated original
+// Source/Open sender and runtime admission can install their closed owners.
+message ReaderRangeSourceAuthority {
+  optional string metadata_descriptor_ticket = 1;
+  uint64 metadata_bytes = 2;
+  bytes witness_fingerprint = 3;
+  optional string connection_revision = 4;
+  optional string owner_window_id = 5;
+  optional string worker_epoch = 6;
+  bytes source_readiness = 7;
+  bytes release_nonce = 8;
+  bytes metadata_profile_digest = 9;
+  uint64 witness_predebited_bytes = 10;
+  uint64 open_control_predebited_bytes = 11;
+  optional string display_name = 12;
+  optional string display_path = 13;
+  bytes pregrant_nonce = 14;
+  // Original absolute monotonic Open deadline; readiness never renews it.
+  uint64 operation_deadline_ns = 15;
+}
+
 message SourceAuthority {
   optional string source_reference = 1;
   oneof scope {
     LocalSourceAuthority local = 2;
     RemoteSourceAuthority remote = 3;
     CapturedCopySourceAuthority captured_copy = 4;
+    ReaderRangeSourceAuthority reader_range = 5;
   }
 }
 
@@ -425,6 +450,30 @@ message CredentialRequest {
   optional string connection_revision = 4;
 }
 
+// Descriptive requirements of the frozen actual Open execution. They are
+// not a Host loan, resource reservation or successful qualification.
+message ReaderFormatRequirements {
+  bytes execution_profile_digest = 1;
+  uint64 planning_bytes = 2;
+  uint64 working_bytes = 3;
+  uint64 quarantine_bytes = 4;
+  uint64 control_bytes = 5;
+}
+
+// Distinct from AWS CredentialRequest. Minted once by the actual original
+// Reader source/Job after complete metadata import and the current-source fence.
+message ReaderReadiness {
+  optional JobReference job = 1;
+  bytes readiness_nonce = 2;
+  optional string source_reference = 3;
+  optional string connection_revision = 4;
+  optional string worker_epoch = 5;
+  bytes source_readiness = 6;
+  bytes witness_fingerprint = 7;
+  bytes metadata_profile_digest = 8;
+  optional ReaderFormatRequirements requirements = 9;
+}
+
 message JobSnapshot {
   reserved 1;
   reserved "submission";
@@ -441,6 +490,7 @@ message JobSnapshot {
   // Timing is transport-only diagnostic evidence. It never changes Job state,
   // publication, admission or cancellation and is not a frontend status field.
   optional WorkerJobTiming worker_timing = 12;
+  optional ReaderReadiness reader_readiness = 13;
 }
 
 message WorkerJobTiming {
@@ -505,6 +555,25 @@ message SupplyReaderRangeRequest {
   // Exact fixed reader_grant::GRANT_BYTES frame, including its own prefix,
   // version/build, complete startup correlation, source length and limits.
   bytes grant_frame = 4;
+  bytes readiness_nonce = 5;
+}
+
+// Separate from the descriptor grant to preserve its 1024-byte pending-right
+// bound. The original Job has one combined partition/FD supply attempt.
+message SupplyReaderPartitionRequest {
+  optional CallContext context = 1;
+  optional JobReference job = 2;
+  bytes readiness_nonce = 3;
+  // Exact reader_partition::PARTITION_GRANT_BYTES (528-byte) fixed frame.
+  bytes partition_grant = 4;
+}
+
+message SupplyReaderCompletionRequest {
+  optional CallContext context = 1;
+  optional JobReference job = 2;
+  // Exact reader_partition::COMPLETION_RECEIPT_BYTES fixed frame. Only the
+  // original Host endpoint can issue it after actual reap/current fences.
+  bytes completion_receipt = 3;
 }
 
 message CancelJobRequest {
@@ -550,6 +619,8 @@ message JobRequest {
     // discard a result it has or produces.
     JobReference release = 7;
     SupplyReaderRangeRequest reader_range = 8;
+    SupplyReaderPartitionRequest reader_partition = 9;
+    SupplyReaderCompletionRequest reader_completion = 10;
   }
 }
 
@@ -570,6 +641,23 @@ message JobAck {
   }
 }
 
+// Source retirement is independent of Job completion/ACK. This event may
+// be sent only after the actual complete Source grant/witness storage and
+// every retained alias have physically retired. Channel EOF is not this event
+// and never claims that a Format Worker process was reaped.
+message SourceReleased {
+  optional string source_reference = 1;
+  optional string worker_epoch = 2;
+  bytes source_readiness = 3;
+  bytes release_nonce = 4;
+}
+
+message ReaderAliasesReleasedEvent {
+  // Existing exact reader_partition::ALIAS_RELEASE_BYTES fixed frame. Its
+  // actual final-value producer can outlive Job ACK, terminal and source expiry.
+  bytes release_frame = 1;
+}
+
 message JobEvent {
   oneof event {
     JobAck ack = 1;
@@ -578,6 +666,9 @@ message JobEvent {
     // canceled or failed Query that kept evidence finishes with an available
     // result, so its last snapshot follows that result's claim or discard.
     JobSnapshot snapshot = 2;
+    // Independent Source subscription; not removed by a settled Job snapshot.
+    SourceReleased source_released = 3;
+    ReaderAliasesReleasedEvent reader_aliases_released = 4;
   }
 }
 
