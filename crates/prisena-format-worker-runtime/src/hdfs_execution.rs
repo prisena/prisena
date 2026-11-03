@@ -1,0 +1,801 @@
+//! Original HDFS Open execution and imported Format subdivisions.
+//!
+//! The owner is private to the real runtime Job. Public profiles describe a
+//! compiled caller's requirements; they cannot construct an account or a loan.
+//! Source controls are imported on the authenticated native Submit path. The
+//! distinct Format partition is consumed once after complete witness import.
+//! Returns below only retire a subdivision of that same outstanding Host debit;
+//! no Drop sends a Host refund or manufactures another operation/global pool.
+
+use std::alloc::Layout;
+use std::sync::{Arc, Mutex, Weak};
+use tokio_util::sync::CancellationToken;
+
+use prisena_format_plugin_contract::grpc_wire::ReaderFormatRequirements;
+use prisena_format_plugin_contract::reader_grant::{NativeIdentity, native_identity_fingerprint};
+use prisena_format_plugin_contract::reader_partition::FormatPartitionGrant;
+
+use crate::source_metadata::SourceInfo;
+
+const MAX_OPERATION_BYTES: usize = 128 * 1024 * 1024;
+const MAX_WITNESS_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HdfsExecutionError {
+    Capacity,
+    Authority,
+    Deadline,
+    Invariant,
+}
+
+/// Frozen compiled minimum/control requirement, not a retained-metadata policy
+/// maximum, account, source or native qualification. Actual metadata allocations
+/// borrow their qualified requested Layouts dynamically from the original share;
+/// a 192 MiB semantic policy does not prepay or enlarge a 128 MiB operation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HdfsOpenResourceProfile {
+    pub metadata_profile_digest: [u8; 32],
+    pub execution_profile_digest: [u8; 32],
+    pub planning_bytes: usize,
+    pub working_bytes: usize,
+    pub quarantine_bytes: usize,
+    /// Complete actual task/queue/driver/controller quote, distinct from values.
+    pub control_bytes: usize,
+}
+impl HdfsOpenResourceProfile {
+    pub(crate) fn validate(self) -> Result<(), HdfsExecutionError> {
+        let values = self
+            .planning_bytes
+            .checked_add(self.working_bytes)
+            .and_then(|value| value.checked_add(self.quarantine_bytes))
+            .and_then(|value| value.checked_add(self.control_bytes))
+            .ok_or(HdfsExecutionError::Capacity)?;
+        if self.metadata_profile_digest == [0; 32]
+            || self.execution_profile_digest == [0; 32]
+            || self.planning_bytes == 0
+            || self.working_bytes == 0
+            || self.quarantine_bytes == 0
+            || self.control_bytes == 0
+            || values > MAX_OPERATION_BYTES
+        {
+            return Err(HdfsExecutionError::Capacity);
+        }
+        Ok(())
+    }
+    pub(crate) fn requirements(self) -> ReaderFormatRequirements {
+        ReaderFormatRequirements {
+            execution_profile_digest: self.execution_profile_digest.to_vec(),
+            planning_bytes: self.planning_bytes as u64,
+            working_bytes: self.working_bytes as u64,
+            quarantine_bytes: self.quarantine_bytes as u64,
+            control_bytes: self.control_bytes as u64,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Phase {
+    Admitted,
+    Importing,
+    Ready,
+    AwaitDescriptor,
+    Executing,
+    AwaitHostCompletion,
+    Completed,
+    Burned,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Domain {
+    Witness,
+    OpenControl,
+    Work,
+    Values,
+    Quarantine,
+}
+impl Domain {
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct HdfsExecutionUsage {
+    pub witness_bytes: usize,
+    pub open_control_bytes: usize,
+    pub work_bytes: usize,
+    pub values_bytes: usize,
+    pub quarantine_bytes: usize,
+    pub peak_bytes: usize,
+    pub ipc_sent: u64,
+    pub ipc_received: u64,
+    pub producer_joined: bool,
+    pub fault: bool,
+}
+struct State {
+    phase: Phase,
+    capacity: [usize; 5],
+    used: [usize; 5],
+    peak: usize,
+    ipc_sent: u64,
+    ipc_received: u64,
+    ipc_assigned: u64,
+    range_admissions: u32,
+    partition: Option<FormatPartitionGrant>,
+    producer_joined: bool,
+    detached_control: usize,
+    fault: bool,
+}
+struct Account {
+    state: Mutex<State>,
+    profile: HdfsOpenResourceProfile,
+    job: String,
+    worker_epoch: String,
+    source: String,
+    connection: [u8; 32],
+    binding: [u8; 32],
+    source_correlation_epoch: u64,
+    source_readiness: [u8; 32],
+    witness_fingerprint: [u8; 32],
+    pregrant_nonce: [u8; 32],
+    deadline_ns: u64,
+    cancellation: CancellationToken,
+    shutdown: CancellationToken,
+    retirement: Mutex<Weak<crate::reader_retirement::ReaderRetirement>>,
+}
+/// Only private strong wrappers exist. Last-drop first frees ArcInner, then
+/// all actual account/mutex/identity backing, then emits the Source fact.
+struct AccountRef(Option<Arc<Account>>);
+impl AccountRef {
+    fn new(account: Account) -> Self {
+        Self(Some(Arc::new(account)))
+    }
+    fn ptr_eq(a: &Self, b: &Self) -> bool {
+        Arc::ptr_eq(
+            a.0.as_ref().expect("account"),
+            b.0.as_ref().expect("account"),
+        )
+    }
+}
+impl std::ops::Deref for AccountRef {
+    type Target = Account;
+    fn deref(&self) -> &Account {
+        self.0.as_deref().expect("live original account")
+    }
+}
+impl Clone for AccountRef {
+    fn clone(&self) -> Self {
+        Self(Some(Arc::clone(self.0.as_ref().expect("account"))))
+    }
+}
+impl Drop for AccountRef {
+    fn drop(&mut self) {
+        if let Some(arc) = self.0.take()
+            && let Some(account) = Arc::into_inner(arc)
+        {
+            let retirement = account
+                .retirement
+                .lock()
+                .map(|weak| weak.clone())
+                .unwrap_or_default();
+            let trustworthy = account.state.lock().is_ok_and(|state| !state.fault);
+            drop(account);
+            if trustworthy && let Some(retirement) = retirement.upgrade() {
+                retirement.source_retired();
+            }
+        }
+    }
+}
+
+/// One consumed subshare of the authenticated original Open pregrant. This is
+/// move-only, has no decoder/public constructor and contains no reference to
+/// the source/account it observes. Drop never refunds the original Host debit.
+pub(crate) struct ImportedSettlementControl {
+    _bytes: usize,
+    _pregrant: [u8; 32],
+}
+
+impl Account {
+    fn update<T>(
+        &self,
+        f: impl FnOnce(&mut State) -> Result<T, HdfsExecutionError>,
+    ) -> Result<T, HdfsExecutionError> {
+        let (result, fault) = {
+            let mut state = self.state.lock().unwrap_or_else(|poison| {
+                let mut state = poison.into_inner();
+                state.fault = true;
+                state
+            });
+            let result = if state.fault {
+                Err(HdfsExecutionError::Invariant)
+            } else {
+                f(&mut state)
+            };
+            if matches!(result, Err(HdfsExecutionError::Invariant)) {
+                state.fault = true;
+            }
+            (result, state.fault)
+        };
+        if fault {
+            self.shutdown.cancel();
+        }
+        result
+    }
+    fn current(&self) -> Result<(), HdfsExecutionError> {
+        if self.cancellation.is_cancelled() || self.shutdown.is_cancelled() {
+            return Err(HdfsExecutionError::Authority);
+        }
+        if crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?
+            >= self.deadline_ns
+        {
+            return Err(HdfsExecutionError::Deadline);
+        }
+        self.update(|state| {
+            if matches!(state.phase, Phase::Burned | Phase::Completed) || state.producer_joined {
+                Err(HdfsExecutionError::Authority)
+            } else {
+                Ok(())
+            }
+        })
+    }
+}
+
+/// Sole original Job owner. No SDK/caller/public constructor can create it.
+pub(crate) struct HdfsExecutionOwner {
+    account: AccountRef,
+}
+impl HdfsExecutionOwner {
+    /// Authenticated native admission only, after checking the compiled profile
+    /// and real Job/Window/epoch. Both predebits remain separate original shares.
+    /// The Host must retain their actual original Permits before sending Submit.
+    pub(crate) fn import_original_open(
+        profile: HdfsOpenResourceProfile,
+        info: &SourceInfo,
+        actual_job: &str,
+        cancellation: CancellationToken,
+        shutdown: CancellationToken,
+    ) -> Result<Self, HdfsExecutionError> {
+        profile.validate()?;
+        if info.source_correlation_epoch == 0 {
+            return Err(HdfsExecutionError::Authority);
+        }
+        let account_control = Self::control_quote(info)?;
+        let complete_witness_minimum = account_control
+            .checked_add(info.metadata_bytes)
+            .and_then(|bytes| {
+                bytes.checked_add(
+                    crate::AdapterSourceAuthority::reader_control_quote(info)
+                        .ok()?
+                        .size(),
+                )
+            })
+            .ok_or(HdfsExecutionError::Capacity)?;
+        if profile.metadata_profile_digest != info.metadata_profile_digest
+            || info.witness_predebited_bytes > MAX_WITNESS_BYTES
+            || info.witness_predebited_bytes < complete_witness_minimum
+            || info.open_control_predebited_bytes
+                < crate::reader_job::ReaderGate::control_layout()?.size()
+            || info.open_control_predebited_bytes > MAX_OPERATION_BYTES
+        {
+            return Err(HdfsExecutionError::Capacity);
+        }
+        // Validate actual identity before any account Arc allocation. These
+        // fingerprints never come from the received partition/descriptor frame.
+        native_identity_fingerprint(NativeIdentity::Job, actual_job)
+            .map_err(|_| HdfsExecutionError::Authority)?;
+        native_identity_fingerprint(NativeIdentity::FormatWorkerEpoch, &info.worker_epoch)
+            .map_err(|_| HdfsExecutionError::Authority)?;
+        native_identity_fingerprint(NativeIdentity::RetainedSource, &info.source_reference)
+            .map_err(|_| HdfsExecutionError::Authority)?;
+        if cancellation.is_cancelled()
+            || shutdown.is_cancelled()
+            || crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?
+                >= info.operation_deadline_ns
+        {
+            return Err(HdfsExecutionError::Authority);
+        }
+        Ok(Self {
+            account: AccountRef::new(Account {
+                state: Mutex::new(State {
+                    phase: Phase::Admitted,
+                    capacity: [
+                        info.witness_predebited_bytes,
+                        info.open_control_predebited_bytes,
+                        0,
+                        0,
+                        0,
+                    ],
+                    // Complete account/control is part of the ORIGINAL
+                    // SourceRoot witness invoice, before its Arc allocation.
+                    // It survives every alias that still needs this account.
+                    used: [account_control, 0, 0, 0, 0],
+                    peak: account_control,
+                    ipc_sent: 0,
+                    ipc_received: 0,
+                    ipc_assigned: 0,
+                    range_admissions: 0,
+                    partition: None,
+                    producer_joined: false,
+                    detached_control: 0,
+                    fault: false,
+                }),
+                profile,
+                job: actual_job.into(),
+                worker_epoch: info.worker_epoch.clone(),
+                source: info.source_reference.clone(),
+                connection: native_identity_fingerprint(
+                    NativeIdentity::Connection,
+                    &info.connection_id,
+                )
+                .map_err(|_| HdfsExecutionError::Authority)?,
+                binding: native_identity_fingerprint(
+                    NativeIdentity::CredentialBinding,
+                    &info.credential_binding_id,
+                )
+                .map_err(|_| HdfsExecutionError::Authority)?,
+                source_correlation_epoch: info.source_correlation_epoch,
+                source_readiness: info.source_readiness,
+                witness_fingerprint: info.witness_fingerprint,
+                pregrant_nonce: info.pregrant_nonce,
+                deadline_ns: info.operation_deadline_ns,
+                cancellation,
+                shutdown,
+                retirement: Mutex::new(Weak::new()),
+            }),
+        })
+    }
+    pub(crate) fn control_quote(info: &SourceInfo) -> Result<usize, HdfsExecutionError> {
+        // Account Arc + selected Darwin Mutex backend + exact original identity
+        // string capacities. Remaining complete caller/frame/task quotes are
+        // independently included by the actual native source profile.
+        let strings = info
+            .source_reference
+            .len()
+            .checked_add(info.worker_epoch.len())
+            .and_then(|value| value.checked_add(128))
+            .ok_or(HdfsExecutionError::Capacity)?;
+        Layout::new::<Account>()
+            .size()
+            .checked_add(2 * size_of::<usize>())
+            .and_then(|value| value.checked_add(2 * 71))
+            .and_then(|value| value.checked_add(strings))
+            .ok_or(HdfsExecutionError::Capacity)
+    }
+    pub(crate) fn detach_settlement_control(
+        &self,
+        layout: Layout,
+    ) -> Result<ImportedSettlementControl, HdfsExecutionError> {
+        self.account.current()?;
+        self.account.update(|state| {
+            if state.phase != Phase::Admitted || state.detached_control != 0 {
+                return Err(HdfsExecutionError::Authority);
+            }
+            let index = Domain::OpenControl.index();
+            let remaining = state.capacity[index]
+                .checked_sub(layout.size())
+                .filter(|remaining| *remaining >= state.used[index])
+                .ok_or(HdfsExecutionError::Capacity)?;
+            state.capacity[index] = remaining;
+            state.detached_control = layout.size();
+            Ok(())
+        })?;
+        Ok(ImportedSettlementControl {
+            _bytes: layout.size(),
+            _pregrant: self.account.pregrant_nonce,
+        })
+    }
+    pub(crate) fn attach_retirement(
+        &self,
+        retirement: &Arc<crate::reader_retirement::ReaderRetirement>,
+    ) -> Result<(), HdfsExecutionError> {
+        let mut target = self
+            .account
+            .retirement
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?;
+        if target.upgrade().is_some() {
+            return Err(HdfsExecutionError::Invariant);
+        }
+        *target = Arc::downgrade(retirement);
+        Ok(())
+    }
+    pub(crate) fn handle(&self) -> HdfsExecutionHandle {
+        HdfsExecutionHandle {
+            account: self.account.clone(),
+        }
+    }
+    pub(crate) fn begin_import(&self) -> Result<HdfsExecutionHandle, HdfsExecutionError> {
+        self.account.current()?;
+        self.account.update(|state| {
+            if state.phase != Phase::Admitted {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            state.phase = Phase::Importing;
+            Ok(())
+        })?;
+        Ok(self.handle())
+    }
+    pub(crate) fn witness_ready(&self) -> Result<(), HdfsExecutionError> {
+        self.account.current()?;
+        self.account.update(|state| {
+            if state.phase != Phase::Importing {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            state.phase = Phase::Ready;
+            Ok(())
+        })
+    }
+    /// Called under the runtime's current Job/source/epoch/revocation fence,
+    /// after one combined attempt was consumed and exact readiness matched.
+    pub(crate) fn import_partition(
+        &self,
+        grant: FormatPartitionGrant,
+        readiness: &[u8; 32],
+        witness_length: u64,
+    ) -> Result<(), HdfsExecutionError> {
+        self.account.current()?;
+        let c = &grant.source.correlation;
+        if c.job
+            != native_identity_fingerprint(NativeIdentity::Job, &self.account.job)
+                .map_err(|_| HdfsExecutionError::Authority)?
+            || c.format_worker_epoch
+                != native_identity_fingerprint(
+                    NativeIdentity::FormatWorkerEpoch,
+                    &self.account.worker_epoch,
+                )
+                .map_err(|_| HdfsExecutionError::Authority)?
+            || c.source
+                != native_identity_fingerprint(NativeIdentity::RetainedSource, &self.account.source)
+                    .map_err(|_| HdfsExecutionError::Authority)?
+            || c.connection != self.account.connection
+            || c.binding != self.account.binding
+            || c.connection_revision != self.account.source_correlation_epoch
+            || c.source_readiness != self.account.source_readiness
+            || c.witness_fingerprint != self.account.witness_fingerprint
+            || &c.format_worker_readiness != readiness
+            || grant.source.length != witness_length
+            || grant.source.operation_deadline_ns != self.account.deadline_ns
+        {
+            return Err(HdfsExecutionError::Authority);
+        }
+        grant
+            .validate(
+                crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?,
+            )
+            .map_err(|_| HdfsExecutionError::Authority)?;
+        let format =
+            usize::try_from(grant.format_bytes).map_err(|_| HdfsExecutionError::Capacity)?;
+        let quarantine =
+            usize::try_from(grant.quarantine_bytes).map_err(|_| HdfsExecutionError::Capacity)?;
+        let control = self.account.profile.control_bytes;
+        if format
+            .checked_add(quarantine)
+            .and_then(|bytes| {
+                bytes.checked_add(
+                    self.account
+                        .update(|state| Ok(state.capacity[Domain::OpenControl.index()]))
+                        .ok()?,
+                )
+            })
+            .is_none_or(|bytes| bytes > MAX_OPERATION_BYTES)
+            || format.checked_sub(control).is_none_or(|values| {
+                values
+                    < self
+                        .account
+                        .profile
+                        .planning_bytes
+                        .saturating_add(self.account.profile.working_bytes)
+            })
+            || quarantine < self.account.profile.quarantine_bytes
+            || grant.owned_tasks == 0
+            || grant.queued_operations == 0
+        {
+            return Err(HdfsExecutionError::Capacity);
+        }
+        self.account.update(|state| {
+            if state.phase != Phase::Ready || state.partition.is_some() {
+                return Err(HdfsExecutionError::Authority);
+            }
+            // Move the one authenticated original share into disjoint counters;
+            // no second Job account, refund/re-reservation or local pool exists.
+            state.capacity[Domain::Work.index()] = control;
+            state.capacity[Domain::Values.index()] = format - control;
+            state.capacity[Domain::Quarantine.index()] = quarantine;
+            state.partition = Some(grant);
+            state.phase = Phase::AwaitDescriptor;
+            Ok(())
+        })?;
+        if let Some(retirement) = self
+            .account
+            .retirement
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?
+            .upgrade()
+        {
+            retirement.partition(grant)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn descriptor_ready(&self) -> Result<(), HdfsExecutionError> {
+        self.account.current()?;
+        self.account.update(|state| {
+            if state.phase != Phase::AwaitDescriptor {
+                return Err(HdfsExecutionError::Authority);
+            }
+            state.phase = Phase::Executing;
+            Ok(())
+        })
+    }
+    pub(crate) fn burn(&self) {
+        let _ = self.account.update(|state| {
+            state.phase = Phase::Burned;
+            Ok(())
+        });
+    }
+    /// Actual spawn_blocking JoinHandle completion only; terminal/ACK cannot
+    /// call this. A surviving work loan refuses a false retirement signal.
+    pub(crate) fn producer_joined(&self) -> Result<(), HdfsExecutionError> {
+        self.account.update(|state| {
+            if state.producer_joined
+                || state.used[Domain::Work.index()] != 0
+                || state.used[Domain::OpenControl.index()] != 0
+            {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            state.producer_joined = true;
+            Ok(())
+        })?;
+        if let Some(retirement) = self
+            .account
+            .retirement
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?
+            .upgrade()
+        {
+            retirement.work_retired()?;
+        }
+        self.handle().emit_alias_retirement()?;
+        Ok(())
+    }
+}
+
+/// Sealed capability to borrow the genuine original HDFS Format share. Cloning
+/// retains that actual account; it creates no new capacity or retirement right.
+#[derive(Clone)]
+pub struct HdfsExecutionHandle {
+    account: AccountRef,
+}
+impl HdfsExecutionHandle {
+    pub fn is_same_original(&self, other: &Self) -> bool {
+        AccountRef::ptr_eq(&self.account, &other.account)
+    }
+    pub(crate) fn profile(&self) -> HdfsOpenResourceProfile {
+        self.account.profile
+    }
+    pub fn check_current(&self) -> Result<(), HdfsExecutionError> {
+        self.account.current()
+    }
+    pub fn reserve_working(
+        &self,
+        layout: Layout,
+    ) -> Result<HdfsAllocationLoan, HdfsExecutionError> {
+        self.reserve(Domain::Values, layout)
+    }
+    pub fn reserve_retained(
+        &self,
+        layout: Layout,
+    ) -> Result<HdfsAllocationLoan, HdfsExecutionError> {
+        self.reserve(Domain::Values, layout)
+    }
+    pub(crate) fn reserve_witness(
+        &self,
+        layout: Layout,
+    ) -> Result<HdfsAllocationLoan, HdfsExecutionError> {
+        self.reserve(Domain::Witness, layout)
+    }
+    pub(crate) fn reserve_open_control(
+        &self,
+        layout: Layout,
+    ) -> Result<HdfsAllocationLoan, HdfsExecutionError> {
+        self.reserve(Domain::OpenControl, layout)
+    }
+    pub(crate) fn reserve_driver(
+        &self,
+        layout: Layout,
+    ) -> Result<HdfsAllocationLoan, HdfsExecutionError> {
+        self.reserve(Domain::Work, layout)
+    }
+    pub fn reserve_range_quarantine(
+        &self,
+        layout: Layout,
+    ) -> Result<HdfsAllocationLoan, HdfsExecutionError> {
+        self.reserve(Domain::Quarantine, layout)
+    }
+    fn reserve(
+        &self,
+        domain: Domain,
+        layout: Layout,
+    ) -> Result<HdfsAllocationLoan, HdfsExecutionError> {
+        self.account.current()?;
+        let bytes = layout.size();
+        self.account.update(|state| {
+            let accepted = match domain {
+                Domain::Witness | Domain::OpenControl => matches!(
+                    state.phase,
+                    Phase::Admitted
+                        | Phase::Importing
+                        | Phase::Ready
+                        | Phase::AwaitDescriptor
+                        | Phase::Executing
+                ),
+                _ => state.phase == Phase::Executing,
+            };
+            if !accepted {
+                return Err(HdfsExecutionError::Authority);
+            }
+            let index = domain.index();
+            let next = state.used[index]
+                .checked_add(bytes)
+                .filter(|value| *value <= state.capacity[index])
+                .ok_or(HdfsExecutionError::Capacity)?;
+            let total = state
+                .used
+                .iter()
+                .try_fold(bytes, |sum, used| sum.checked_add(*used))
+                .ok_or(HdfsExecutionError::Capacity)?;
+            state.used[index] = next;
+            state.peak = state.peak.max(total);
+            Ok(())
+        })?;
+        Ok(HdfsAllocationLoan {
+            account: self.account.clone(),
+            domain,
+            bytes,
+        })
+    }
+    pub(crate) fn admit_range(
+        &self,
+        request: &prisena_format_plugin_contract::reader_range::Header,
+        maximum_ipc_bytes: u64,
+    ) -> Result<(), HdfsExecutionError> {
+        self.account.current()?;
+        self.account.update(|state| {
+            let grant = state.partition.ok_or(HdfsExecutionError::Authority)?;
+            if state.phase != Phase::Executing || request.correlation != grant.source.correlation {
+                return Err(HdfsExecutionError::Authority);
+            }
+            let next = state
+                .ipc_assigned
+                .checked_add(maximum_ipc_bytes)
+                .filter(|value| *value <= grant.source.remaining_ipc_stream_bytes)
+                .ok_or(HdfsExecutionError::Capacity)?;
+            let admissions = state
+                .range_admissions
+                .checked_add(1)
+                .ok_or(HdfsExecutionError::Capacity)?;
+            // One separately paid Finish exchange follows the frozen reads.
+            if admissions > grant.source.remaining_range_requests.saturating_add(1) {
+                return Err(HdfsExecutionError::Capacity);
+            }
+            state.ipc_assigned = next;
+            state.range_admissions = admissions;
+            Ok(())
+        })
+    }
+    pub(crate) fn record_range_ipc(
+        &self,
+        sent: u64,
+        received: u64,
+    ) -> Result<(), HdfsExecutionError> {
+        self.account.update(|state| {
+            let next_sent = state
+                .ipc_sent
+                .checked_add(sent)
+                .ok_or(HdfsExecutionError::Invariant)?;
+            let next_received = state
+                .ipc_received
+                .checked_add(received)
+                .ok_or(HdfsExecutionError::Invariant)?;
+            // Metadata copies were counted before range assignment. Their
+            // separate pregrant does not consume/reset the range stream share.
+            let _ = next_sent
+                .checked_add(next_received)
+                .ok_or(HdfsExecutionError::Invariant)?;
+            state.ipc_sent = next_sent;
+            state.ipc_received = next_received;
+            Ok(())
+        })
+    }
+    pub(crate) fn await_host_completion(&self) -> Result<(), HdfsExecutionError> {
+        self.account.current()?;
+        self.account.update(|state| {
+            if state.phase != Phase::Executing {
+                return Err(HdfsExecutionError::Authority);
+            }
+            state.phase = Phase::AwaitHostCompletion;
+            Ok(())
+        })
+    }
+    pub(crate) fn accept_host_completion(&self) -> Result<(), HdfsExecutionError> {
+        self.account.current()?;
+        self.account.update(|state| {
+            if state.phase != Phase::AwaitHostCompletion {
+                return Err(HdfsExecutionError::Authority);
+            }
+            state.phase = Phase::Completed;
+            Ok(())
+        })
+    }
+    fn emit_alias_retirement(&self) -> Result<(), HdfsExecutionError> {
+        let ready = self.account.update(|state| {
+            Ok(state.producer_joined
+                && state.used[Domain::Values.index()] == 0
+                && state.used[Domain::Quarantine.index()] == 0)
+        })?;
+        if ready
+            && let Some(retirement) = self
+                .account
+                .retirement
+                .lock()
+                .map_err(|_| HdfsExecutionError::Invariant)?
+                .upgrade()
+        {
+            retirement.aliases_retired()?;
+        }
+        Ok(())
+    }
+    pub fn usage(&self) -> HdfsExecutionUsage {
+        let state = self
+            .account
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        HdfsExecutionUsage {
+            witness_bytes: state.used[0],
+            open_control_bytes: state.used[1],
+            work_bytes: state.used[2],
+            values_bytes: state.used[3],
+            quarantine_bytes: state.used[4],
+            peak_bytes: state.peak,
+            ipc_sent: state.ipc_sent,
+            ipc_received: state.ipc_received,
+            producer_joined: state.producer_joined,
+            fault: state.fault,
+        }
+    }
+    pub(crate) fn record_metadata(&self, bytes: usize) -> Result<(), HdfsExecutionError> {
+        self.account.update(|state| {
+            state.ipc_received = state
+                .ipc_received
+                .checked_add(bytes as u64)
+                .ok_or(HdfsExecutionError::Invariant)?;
+            Ok(())
+        })
+    }
+}
+
+/// Move-only original debit, retained through actual allocation destruction.
+/// Allocation owners must place this after their backing and must retain/leak
+/// it if physical retirement cannot be proved. Expiry never suppresses Drop.
+pub struct HdfsAllocationLoan {
+    account: AccountRef,
+    domain: Domain,
+    bytes: usize,
+}
+impl Drop for HdfsAllocationLoan {
+    fn drop(&mut self) {
+        let _ = self.account.update(|state| {
+            let used = &mut state.used[self.domain.index()];
+            *used = used
+                .checked_sub(self.bytes)
+                .ok_or(HdfsExecutionError::Invariant)?;
+            Ok(())
+        });
+        let handle = HdfsExecutionHandle {
+            account: self.account.clone(),
+        };
+        let _ = handle.emit_alias_retirement();
+    }
+}
+
+#[cfg(test)]
+mod tests;

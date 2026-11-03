@@ -155,6 +155,14 @@ impl Channel {
     /// reporting each that settled. Returns when an available result may
     /// expire next.
     async fn report(&mut self) -> Result<Option<Instant>, End> {
+        while let Some(event) = self
+            .shared
+            .jobs
+            .channel_retirement_event(self.channel)
+            .map_err(End::Failed)?
+        {
+            self.send(event).await?;
+        }
         let job_ids = self.reported.keys().cloned().collect::<Vec<_>>();
         let (snapshots, recheck_at) = self
             .shared
@@ -233,6 +241,22 @@ impl Channel {
                 let outcome = self
                     .owned(request.job.as_ref())
                     .and_then(|_| jobs.supply_reader_range(request, descriptor));
+                (named, outcome)
+            }
+            job_request::Body::ReaderPartition(request) => {
+                self.authorize(request.context.as_ref()).await?;
+                let named = named(request.job.as_ref());
+                let outcome = self
+                    .owned(request.job.as_ref())
+                    .and_then(|_| jobs.supply_reader_partition(request));
+                (named, outcome)
+            }
+            job_request::Body::ReaderCompletion(request) => {
+                self.authorize(request.context.as_ref()).await?;
+                let named = named(request.job.as_ref());
+                let outcome = self
+                    .owned(request.job.as_ref())
+                    .and_then(|_| jobs.supply_reader_completion(request));
                 (named, outcome)
             }
             job_request::Body::Credentials(request) => {

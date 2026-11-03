@@ -302,6 +302,11 @@ message ReaderRangeSourceAuthority {
   bytes pregrant_nonce = 14;
   // Original absolute monotonic Open deadline; readiness never renews it.
   uint64 operation_deadline_ns = 15;
+  optional string connection_id = 16;
+  optional string credential_binding_id = 17;
+  // Nonzero checked source-bound native correlation epoch. This never parses,
+  // hashes or replaces the complete opaque registry revision above.
+  uint64 source_correlation_epoch = 18;
 }
 
 message SourceAuthority {
@@ -664,6 +669,12 @@ message ReaderWorkRetiredEvent {
   bytes retirement_frame = 1;
 }
 
+// Actual original prepartition registered producer join. Its fixed frame
+// carries actual Job/Worker/source/pregrant identity, no amount or credential.
+message OpenImportWorkRetiredEvent {
+  bytes retirement_frame = 1;
+}
+
 message JobEvent {
   oneof event {
     JobAck ack = 1;
@@ -676,6 +687,7 @@ message JobEvent {
     SourceReleased source_released = 3;
     ReaderAliasesReleasedEvent reader_aliases_released = 4;
     ReaderWorkRetiredEvent reader_work_retired = 5;
+    OpenImportWorkRetiredEvent open_import_work_retired = 6;
   }
 }
 

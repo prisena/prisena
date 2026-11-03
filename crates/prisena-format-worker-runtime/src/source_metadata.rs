@@ -19,6 +19,9 @@ const READ_BYTES: usize = 64 * 1024;
 pub(crate) struct SourceInfo {
     pub(crate) source_reference: String,
     pub(crate) connection_revision: String,
+    pub(crate) connection_id: String,
+    pub(crate) credential_binding_id: String,
+    pub(crate) source_correlation_epoch: u64,
     pub(crate) window: String,
     pub(crate) worker_epoch: String,
     pub(crate) metadata_bytes: usize,
@@ -60,6 +63,11 @@ impl Plan {
             return Err(invalid());
         }
         let connection_revision = id(wire.connection_revision)?;
+        let connection_id = id(wire.connection_id)?;
+        let credential_binding_id = id(wire.credential_binding_id)?;
+        if wire.source_correlation_epoch == 0 {
+            return Err(invalid());
+        }
         let window = id(wire.owner_window_id)?;
         let worker_epoch = id(wire.worker_epoch)?;
         if window != actual_window || worker_epoch != actual_worker_epoch {
@@ -102,6 +110,9 @@ impl Plan {
         let info = SourceInfo {
             source_reference,
             connection_revision,
+            connection_id,
+            credential_binding_id,
+            source_correlation_epoch: wire.source_correlation_epoch,
             window,
             worker_epoch,
             metadata_bytes,
@@ -398,6 +409,9 @@ mod tests {
             metadata_bytes: bytes as u64,
             witness_fingerprint: digest.to_vec(),
             connection_revision: Some("revision-1".into()),
+            connection_id: Some("connection-1".into()),
+            credential_binding_id: Some("binding-1".into()),
+            source_correlation_epoch: 7,
             owner_window_id: Some("window-1".into()),
             worker_epoch: Some("worker-epoch-1".into()),
             source_readiness: vec![1; 32],

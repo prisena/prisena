@@ -22,8 +22,8 @@ use prisena_format_plugin_contract::grpc_wire::{
     JobPolicySnapshot, JobProgress, JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference,
     ProjectRetainedRequest, QueryResourceStatus, ResourceReport, ResourceUsage, ResultDisposition,
     ResultReference, RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest,
-    SupplyCredentialsRequest, SupplyReaderRangeRequest, TransferReference, WorkerJobTiming,
-    source_authority,
+    SupplyCredentialsRequest, SupplyReaderCompletionRequest, SupplyReaderPartitionRequest,
+    SupplyReaderRangeRequest, TransferReference, WorkerJobTiming, source_authority,
 };
 use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
@@ -56,6 +56,9 @@ use crate::{
     source::{AdapterLocalSourceForm, AdapterSourceAccessError, AdapterSourceAuthority},
     timing::{WorkerStageTiming, WorkerTimingStage, saturating_micros},
 };
+
+#[path = "job/reader.rs"]
+mod reader;
 
 #[path = "job/adapter_execution.rs"]
 mod adapter_execution;
@@ -236,6 +239,8 @@ pub struct AdapterJob {
     pub query_memory: Option<QueryMemoryAccount>,
     /// Optional compiled LiveRead resource core; minted only by this real Job.
     pub local_execution: Option<LocalExecutionHandle>,
+    pub hdfs_execution: Option<crate::HdfsExecutionHandle>,
+    pub reader_input: Option<crate::source_range::HdfsReaderInput>,
     pub policy_revision: String,
     pub job_policy: WorkerJobPolicyV1,
     pub admission_policy_revision: String,
@@ -407,6 +412,16 @@ pub struct RetainedProjectionRequest {
 }
 
 pub trait FormatWorkerAdapter: Send + Sync + 'static {
+    /// Native compiled opt-in, frozen at Worker startup. Requirements alone
+    /// create no account/source/qualification; current declarations do not yet
+    /// register ReaderRange sources and every existing adapter returns None.
+    fn hdfs_open_resource_profile(
+        &self,
+        _operation_key: &str,
+    ) -> Option<crate::HdfsOpenResourceProfile> {
+        None
+    }
+
     /// Resolved once for declared operations at startup, outside runtime locks.
     /// Only LiveRead without a Query permit may opt in. Default is unchanged.
     fn local_live_read_profile(
@@ -922,6 +937,7 @@ struct JobRecord {
     query_memory: Option<QueryMemoryAccount>,
     local_profile: Option<LocalExecutionResourceProfile>,
     local_execution: Option<LocalExecutionOwner>,
+    reader: Option<crate::reader_job::ReaderJob>,
     units_reserved: bool,
     parameter_bytes: u64,
     result_reservation: u64,
@@ -1038,7 +1054,10 @@ impl JobRecord {
             failure: self.failure.clone(),
             result,
             credential_request: self.credential_request.clone(),
-            reader_readiness: None,
+            reader_readiness: self
+                .reader
+                .as_ref()
+                .and_then(|reader| reader.readiness.clone()),
             job_policy_revision: Some(self.policy.revision.clone()),
             admission_policy_revision: Some(self.admission_policy_revision.clone()),
             generation_output_disposition: self.publication.as_ref().map_or(
@@ -1127,6 +1146,7 @@ struct RuntimeState {
     result_reserved_bytes: u64,
     active: ActiveCounts,
     session_owners: BTreeMap<String, SessionOwner>,
+    reader_retirements: [Option<Arc<crate::reader_retirement::ReaderRetirement>>; 64],
     revoked_connection_revisions: BTreeSet<String>,
     retained_projection_active: u32,
     shutting_down: bool,
@@ -1135,6 +1155,7 @@ struct RuntimeState {
 struct ResolvedOperation {
     declaration: OperationDeclarationV1,
     local_profile: Option<LocalExecutionResourceProfile>,
+    hdfs_profile: Option<crate::HdfsOpenResourceProfile>,
 }
 
 /// Rights claimed by one authenticated submission before any admission check.
@@ -1172,6 +1193,7 @@ pub(crate) struct JobRuntime {
 
 struct ExecutionLaunch {
     job: AdapterJob,
+    reader: Option<crate::reader_job::ReaderLaunch>,
     cancellation: CancellationToken,
     publication: Option<Arc<GenerationPublicationControl>>,
     execution_timeout: Option<Duration>,
@@ -1199,6 +1221,12 @@ impl JobRuntime {
         let mut local_core = None;
         let mut declarations = BTreeMap::new();
         for declaration in &catalog.operations {
+            let hdfs_profile = adapter.hdfs_open_resource_profile(&declaration.operation_key);
+            if let Some(profile) = hdfs_profile {
+                if declaration.class != OperationClassV1::Open || profile.validate().is_err() {
+                    return Err("job-runtime-hdfs-profile");
+                }
+            }
             let local_profile = adapter.local_live_read_profile(&declaration.operation_key);
             if let Some(profile) = local_profile {
                 if declaration.class != OperationClassV1::LiveRead
@@ -1214,6 +1242,7 @@ impl JobRuntime {
                 ResolvedOperation {
                     declaration: declaration.clone(),
                     local_profile,
+                    hdfs_profile,
                 },
             );
         }
@@ -1249,6 +1278,7 @@ impl JobRuntime {
                 result_reserved_bytes: 0,
                 active: ActiveCounts::default(),
                 session_owners: BTreeMap::new(),
+                reader_retirements: std::array::from_fn(|_| None),
                 revoked_connection_revisions: BTreeSet::new(),
                 retained_projection_active: 0,
                 shutting_down: false,
@@ -1437,96 +1467,6 @@ impl JobRuntime {
         Ok(SubmissionDescriptors { source, output })
     }
 
-    /// Called only after Job-channel context authentication, before ordering,
-    /// ownership or admission rejection. A supplied right never waits for a
-    /// later successful request merely because this request is stale/invalid.
-    pub(crate) fn claim_reader_range_descriptor(
-        &self,
-        request: &SupplyReaderRangeRequest,
-    ) -> Result<crate::source_range::PendingDescriptorLease, Status> {
-        let ticket = request.descriptor_ticket.as_deref().unwrap_or_default();
-        let descriptor = self.descriptors.claim(ticket);
-        if descriptor
-            .as_ref()
-            .is_err_and(|error| *error == DescriptorClaimError::LaneFailed)
-        {
-            self.worker_shutdown.cancel();
-        }
-        // Claim first even for malformed ticket text, draining malformed rights.
-        if !valid_descriptor_ticket(ticket) {
-            return Err(Status::invalid_argument(
-                "Reader range descriptor ticket is required",
-            ));
-        }
-        let descriptor = descriptor
-            .map_err(|_| Status::failed_precondition("Reader range descriptor is unavailable"))?;
-        crate::source_range::PendingDescriptorLease::decode_claimed(descriptor, request)
-            .map_err(|_| Status::failed_precondition("Reader range native grant refused"))
-    }
-
-    pub(crate) fn supply_reader_range(
-        &self,
-        request: SupplyReaderRangeRequest,
-        descriptor: Result<crate::source_range::PendingDescriptorLease, Status>,
-    ) -> Result<ControlAck, Status> {
-        let mut state = self.lock()?;
-        let job_id = request
-            .job
-            .as_ref()
-            .and_then(|job| job.job_id.as_deref())
-            .ok_or_else(|| Status::invalid_argument("Job id is required"))?;
-        let job = state
-            .jobs
-            .get_mut(job_id)
-            .ok_or_else(|| Status::not_found("unknown Job"))?;
-        if job.reader_range_attempted {
-            return Err(Status::failed_precondition(
-                "Reader range supply was already consumed",
-            ));
-        }
-        job.reader_range_attempted = true;
-        // Burn the known original Job's attempt even if descriptor/frame
-        // admission failed. Fresh rights cannot restart a failed Reader Job.
-        let descriptor = descriptor?;
-        let job = state
-            .jobs
-            .get(job_id)
-            .ok_or_else(|| Status::not_found("unknown Job"))?;
-        let source_reference = job
-            .source_reference
-            .as_deref()
-            .ok_or_else(|| Status::failed_precondition("Reader Job source is unavailable"))?;
-        // These are actual runtime identities. The declared frame cannot
-        // authorize itself by echoing only its own Job/source/Worker fields.
-        descriptor
-            .verify_actual_job(&job.id, &job.process_epoch, source_reference)
-            .map_err(|_| Status::failed_precondition("Reader range original Job mismatch"))?;
-        if job.terminal()
-            || job.owner_released
-            || job.cancellation.is_cancelled()
-            || job
-                .connection_revision
-                .as_ref()
-                .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
-        {
-            return Err(Status::failed_precondition(
-                "Reader range original Job ended",
-            ));
-        }
-        if let Some(source) = &job.source {
-            source
-                .authorize_live()
-                .map_err(|_| Status::failed_precondition("Reader range original source ended"))?;
-        }
-        // No HDFS retained-source/readiness/witness or shared original cross-role
-        // payment adapter is installed in this runtime. In particular an S3
-        // credential request is not a Reader grant. Refuse and close this right;
-        // do not install it in AdapterSourceAuthority or fabricate a controller.
-        Err(Status::failed_precondition(
-            "Reader range source admission is not installed",
-        ))
-    }
-
     pub(crate) fn close_descriptor_lane(&self) {
         self.descriptors.close();
     }
@@ -1655,6 +1595,7 @@ impl JobRuntime {
             .ok_or_else(|| Status::not_found("unknown operation"))?;
         let declaration = resolved.declaration.clone();
         let local_profile = resolved.local_profile;
+        let hdfs_profile = resolved.hdfs_profile;
         if request.function_id.as_deref() != Some(declaration.function_id.as_str()) {
             return Err(Status::failed_precondition(
                 "operation declaration identity mismatch",
@@ -1728,73 +1669,112 @@ impl JobRuntime {
             .as_ref()
             .and_then(|session| session.session_id.clone());
         let mut session_target_kind = None;
-        let source = if let Some(session_id) = &session_id {
-            if request.source_authority.is_some() {
-                return Err(Status::invalid_argument(
-                    "Session Job carries a new source authority",
-                ));
-            }
-            let source = match state.session_owners.get(session_id) {
-                Some(session) if session.window_id != owner_key.window_id => {
-                    return Err(Status::permission_denied(
-                        "Session belongs to another Window",
-                    ));
-                }
-                Some(session) if !session.claimed => {
-                    return Err(Status::failed_precondition(
-                        "Session result has not been claimed",
-                    ));
-                }
-                Some(session) => {
-                    session_target_kind = Some(session.target_kind.clone());
-                    session.source.clone()
-                }
-                None => return Err(Status::not_found("unknown Session")),
-            };
-            if request.source_reference.as_deref() != Some(source.source_reference())
-                || request.connection_revision.as_deref() != source.connection_revision()
-            {
+        let mut reader_plan = None;
+        if class == ScheduleClass::Open
+            && let Some(authority) = request.source_authority.as_ref()
+            && let Some(source_authority::Scope::ReaderRange(reader)) = authority.scope.as_ref()
+        {
+            if hdfs_profile.is_none() {
                 return Err(Status::failed_precondition(
-                    "Session source correlation mismatch",
+                    "Reader Open compiled resource profile is absent",
                 ));
             }
-            Some(source)
-        } else if class == ScheduleClass::Open {
-            if request.source_reference.is_some() || request.connection_revision.is_some() {
-                return Err(Status::invalid_argument(
-                    "Open source correlation must be carried by its authority",
-                ));
-            }
-            let source = AdapterSourceAuthority::decode_claimed(
-                request
-                    .source_authority
-                    .clone()
-                    .ok_or_else(|| Status::invalid_argument("Open source is required"))?,
-                descriptors.source.take(),
-            )?;
-            if state.jobs.values().any(|job| {
-                job.source.as_ref().is_some_and(|existing| {
-                    existing.source_reference() == source.source_reference()
-                })
-            }) || state
-                .session_owners
+            reader_plan = Some(crate::source_metadata::Plan::decode(
+                required_id(&authority.source_reference, "source reference")?.to_owned(),
+                *reader.clone(),
+                descriptors.source.take().ok_or_else(|| {
+                    Status::failed_precondition("Reader metadata descriptor is unavailable")
+                })?,
+                &owner_key.window_id,
+                self.context
+                    .worker_epoch
+                    .as_deref()
+                    .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
+            )?);
+        }
+        if let Some(plan) = &reader_plan {
+            if state
+                .jobs
                 .values()
-                .any(|session| session.source.source_reference() == source.source_reference())
+                .any(|job| job.source_reference.as_deref() == Some(&plan.info.source_reference))
+                || state
+                    .session_owners
+                    .values()
+                    .any(|session| session.source.source_reference() == plan.info.source_reference)
             {
                 return Err(Status::already_exists("source reference is already owned"));
             }
-            Some(source)
-        } else {
-            if request.source_authority.is_some()
-                || request.source_reference.is_some()
-                || request.connection_revision.is_some()
-            {
-                return Err(Status::invalid_argument(
-                    "source-free Job carries source authority",
-                ));
-            }
-            None
-        };
+        }
+        let source =
+            if let Some(session_id) = &session_id {
+                if request.source_authority.is_some() {
+                    return Err(Status::invalid_argument(
+                        "Session Job carries a new source authority",
+                    ));
+                }
+                let source = match state.session_owners.get(session_id) {
+                    Some(session) if session.window_id != owner_key.window_id => {
+                        return Err(Status::permission_denied(
+                            "Session belongs to another Window",
+                        ));
+                    }
+                    Some(session) if !session.claimed => {
+                        return Err(Status::failed_precondition(
+                            "Session result has not been claimed",
+                        ));
+                    }
+                    Some(session) => {
+                        session_target_kind = Some(session.target_kind.clone());
+                        session.source.clone()
+                    }
+                    None => return Err(Status::not_found("unknown Session")),
+                };
+                if request.source_reference.as_deref() != Some(source.source_reference())
+                    || request.connection_revision.as_deref() != source.connection_revision()
+                {
+                    return Err(Status::failed_precondition(
+                        "Session source correlation mismatch",
+                    ));
+                }
+                Some(source)
+            } else if class == ScheduleClass::Open {
+                if request.source_reference.is_some() || request.connection_revision.is_some() {
+                    return Err(Status::invalid_argument(
+                        "Open source correlation must be carried by its authority",
+                    ));
+                }
+                if reader_plan.is_some() {
+                    None
+                } else {
+                    let source = AdapterSourceAuthority::decode_claimed(
+                        request
+                            .source_authority
+                            .clone()
+                            .ok_or_else(|| Status::invalid_argument("Open source is required"))?,
+                        descriptors.source.take(),
+                    )?;
+                    if state.jobs.values().any(|job| {
+                        job.source.as_ref().is_some_and(|existing| {
+                            existing.source_reference() == source.source_reference()
+                        })
+                    }) || state.session_owners.values().any(|session| {
+                        session.source.source_reference() == source.source_reference()
+                    }) {
+                        return Err(Status::already_exists("source reference is already owned"));
+                    }
+                    Some(source)
+                }
+            } else {
+                if request.source_authority.is_some()
+                    || request.source_reference.is_some()
+                    || request.connection_revision.is_some()
+                {
+                    return Err(Status::invalid_argument(
+                        "source-free Job carries source authority",
+                    ));
+                }
+                None
+            };
         if class == ScheduleClass::Query {
             let query = declaration
                 .query
@@ -1818,6 +1798,7 @@ impl JobRuntime {
             .as_ref()
             .is_some_and(|source| !source_allowed_for_declaration(source, &declaration))
             || source.is_none()
+                && reader_plan.is_none()
                 && declaration.required_authority.iter().any(|authority| {
                     matches!(
                         authority,
@@ -1898,11 +1879,21 @@ impl JobRuntime {
         };
         let source_reference = source
             .as_ref()
-            .map(|source| source.source_reference().to_owned());
+            .map(|source| source.source_reference().to_owned())
+            .or_else(|| {
+                reader_plan
+                    .as_ref()
+                    .map(|plan| plan.info.source_reference.clone())
+            });
         let connection_revision = source
             .as_ref()
             .and_then(AdapterSourceAuthority::connection_revision)
-            .map(str::to_owned);
+            .map(str::to_owned)
+            .or_else(|| {
+                reader_plan
+                    .as_ref()
+                    .map(|plan| plan.info.connection_revision.clone())
+            });
         if connection_revision
             .as_ref()
             .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
@@ -2004,6 +1995,66 @@ impl JobRuntime {
             (class == ScheduleClass::Query).then(|| state.query_resources.snapshot(query_weight));
         state.next_job = next_job;
         let cancellation = CancellationToken::new();
+        let reader = reader_plan
+            .map(|plan| -> Result<_, Status> {
+                let execution = crate::hdfs_execution::HdfsExecutionOwner::import_original_open(
+                    hdfs_profile
+                        .ok_or_else(|| Status::failed_precondition("Reader profile is absent"))?,
+                    &plan.info,
+                    &job_id,
+                    cancellation.clone(),
+                    self.worker_shutdown.clone(),
+                )
+                .map_err(hdfs_execution_status)?;
+                if state.reader_retirements.iter().all(Option::is_some) {
+                    return Err(Status::resource_exhausted(
+                        "Reader settlement subscriptions are full",
+                    ));
+                }
+                let settlement = execution
+                    .detach_settlement_control(
+                        crate::reader_retirement::ReaderRetirement::layout()
+                            .map_err(hdfs_execution_status)?,
+                    )
+                    .map_err(hdfs_execution_status)?;
+                let retirement = Arc::new(
+                    crate::reader_retirement::ReaderRetirement::new(
+                        channel,
+                        &job_id,
+                        &plan.info,
+                        Arc::clone(&self.state_changed),
+                        settlement,
+                    )
+                    .map_err(hdfs_execution_status)?,
+                );
+                execution
+                    .attach_retirement(&retirement)
+                    .map_err(hdfs_execution_status)?;
+                let control = execution
+                    .handle()
+                    .reserve_open_control(
+                        crate::reader_job::ReaderGate::control_layout()
+                            .map_err(hdfs_execution_status)?,
+                    )
+                    .map_err(hdfs_execution_status)?;
+                let slot = state
+                    .reader_retirements
+                    .iter_mut()
+                    .find(|slot| slot.is_none())
+                    .ok_or_else(|| {
+                        Status::resource_exhausted("Reader settlement subscriptions are full")
+                    })?;
+                *slot = Some(retirement);
+                Ok(crate::reader_job::ReaderJob {
+                    plan: Some(plan),
+                    execution,
+                    gate: Some(Arc::new(crate::reader_job::ReaderGate::new())),
+                    readiness: None,
+                    readiness_payment: None,
+                    control: Some(control),
+                })
+            })
+            .transpose()?;
         state.terminal_reservations += 1;
         state.result_reserved_bytes += result_allowance;
         state.queued_parameter_bytes += if was_staged {
@@ -2042,6 +2093,7 @@ impl JobRuntime {
                 query_memory,
                 local_profile,
                 local_execution: None,
+                reader,
                 units_reserved: false,
                 parameter_bytes,
                 result_reservation: result_allowance,
@@ -3559,6 +3611,7 @@ impl JobRuntime {
         let execution_duration = Arc::new(AtomicU64::new(0));
         let reported_duration = Arc::clone(&execution_duration);
         tokio::spawn(async move {
+            let runtime_for_reader = Arc::clone(&runtime);
             let mut task = tokio::task::spawn_blocking(move || {
                 let started = Instant::now();
                 let scope = context.diagnostic_scope(
@@ -3566,6 +3619,31 @@ impl JobRuntime {
                 );
                 let outcome = AdapterExecutionOutcome::capture(unwind_escrow, || {
                     let mut context = context;
+                    if let Some(reader) = launch.reader.take() {
+                        let source = runtime_for_reader.import_reader_source(
+                            &launch.job.job_id,
+                            reader.plan,
+                            &reader.execution,
+                        )?;
+                        launch.job.source = Some(source.clone());
+                        context.source = Some(source.clone());
+                        let (descriptor, partition) = reader
+                            .gate
+                            .take_descriptor(&reader.execution)
+                            .map_err(hdfs_execution_failure)?;
+                        launch.job.reader_input = Some(
+                            crate::source_range::HdfsReaderInput::bind(
+                                descriptor,
+                                partition,
+                                reader.execution,
+                                source,
+                                reader.gate,
+                            )
+                            .map_err(|_| AdapterFailure::new("readerSourceRefused", "reader"))?,
+                        );
+                    }
+                    let reader_fence = launch.job.hdfs_execution.clone();
+                    let reader_gate = runtime_for_reader.reader_gate(&launch.job.job_id)?;
                     let receiver_owner = if is_open {
                         let (owner, receiver) = receiver_ledger
                             .open_result_receiver(
@@ -3606,6 +3684,12 @@ impl JobRuntime {
                     // Close growth immediately on this actual callback outcome;
                     // original returned/panic values retain their own permits.
                     drop(receiver_owner);
+                    if result.is_ok()
+                        && let (Some(execution), Some(gate)) = (reader_fence, reader_gate)
+                    {
+                        gate.require_completion(&execution)
+                            .map_err(hdfs_execution_failure)?;
+                    }
                     result
                 });
                 // Keep prior panic diagnostic/timing behavior. The original
@@ -3684,6 +3768,12 @@ impl JobRuntime {
                     }
                 },
             };
+            // This point is reached only after the actual blocking JoinHandle
+            // completed, including timeout cancellation-drain outcomes.
+            if runtime.reader_producer_joined(&job_id).is_err() {
+                runtime.worker_shutdown.cancel();
+                return;
+            }
             // The adapter's outcome is final: take what it staged and refuse
             // any later stage. A panicked adapter's evidence is dropped.
             let evidence = run_evidence
@@ -5317,7 +5407,27 @@ fn take_execution_locked(
         .queued_parameter_bytes
         .saturating_sub(job.parameter_bytes);
     job.parameter_bytes = 0;
+    let reader = job
+        .reader
+        .as_mut()
+        .map(|reader| -> Result<_, Status> {
+            let plan = reader.plan.take().ok_or_else(|| {
+                Status::failed_precondition("Reader metadata import was already launched")
+            })?;
+            Ok(crate::reader_job::ReaderLaunch {
+                plan,
+                execution: reader
+                    .execution
+                    .begin_import()
+                    .map_err(hdfs_execution_status)?,
+                gate: reader.gate.clone().ok_or_else(|| {
+                    Status::failed_precondition("Reader supply attempt is closed")
+                })?,
+            })
+        })
+        .transpose()?;
     Ok(ExecutionLaunch {
+        reader,
         job: AdapterJob {
             job_id: job.id.clone(),
             operation_key: job.declaration.operation_key.clone(),
@@ -5336,6 +5446,8 @@ fn take_execution_locked(
                 .map(LocalExecutionOwner::launch)
                 .transpose()
                 .map_err(|_| Status::unavailable("localExecutionAccountingFault"))?,
+            hdfs_execution: job.reader.as_ref().map(|reader| reader.execution.handle()),
+            reader_input: None,
             policy_revision: job.policy.revision.clone(),
             job_policy: job.policy.values,
             admission_policy_revision: job.admission_policy_revision.clone(),
@@ -5374,6 +5486,32 @@ fn take_execution_locked(
             .then_some(job.policy.values.run_metrics_mib.saturating_mul(MIB)),
         capture: job.capture.clone(),
     })
+}
+
+fn hdfs_execution_status(error: crate::HdfsExecutionError) -> Status {
+    match error {
+        crate::HdfsExecutionError::Capacity => {
+            Status::resource_exhausted("Reader original resource share exhausted")
+        }
+        crate::HdfsExecutionError::Deadline => {
+            Status::deadline_exceeded("Reader original operation expired")
+        }
+        crate::HdfsExecutionError::Authority => {
+            Status::failed_precondition("Reader original authority ended")
+        }
+        crate::HdfsExecutionError::Invariant => {
+            Status::unavailable("Reader original accounting fault")
+        }
+    }
+}
+fn hdfs_execution_failure(error: crate::HdfsExecutionError) -> AdapterFailure {
+    let code = match error {
+        crate::HdfsExecutionError::Capacity => "readerResourceLimit",
+        crate::HdfsExecutionError::Deadline => "readerDeadline",
+        crate::HdfsExecutionError::Authority => "readerAuthorityEnded",
+        crate::HdfsExecutionError::Invariant => "readerAccountingFault",
+    };
+    AdapterFailure::new(code, "reader")
 }
 
 fn source_allowed_for_declaration(
@@ -8694,6 +8832,7 @@ mod tests {
             query_memory: None,
             local_profile: None,
             local_execution: None,
+            reader: None,
             units_reserved: false,
             parameter_bytes: 0,
             result_reservation: 0,

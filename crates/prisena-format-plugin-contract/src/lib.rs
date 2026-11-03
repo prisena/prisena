@@ -20,6 +20,7 @@ mod operation;
 pub mod performance_baseline;
 mod query;
 pub mod reader_grant;
+pub mod reader_import_retired;
 pub mod reader_partition;
 pub mod reader_range;
 pub mod worker_diagnostics;

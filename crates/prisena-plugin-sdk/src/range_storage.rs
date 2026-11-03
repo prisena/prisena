@@ -180,11 +180,46 @@ impl Drop for Owner {
     }
 }
 
+enum ExecutionFunding {
+    Query(QueryWorkingOwner),
+    Hdfs(prisena_format_worker_runtime::HdfsExecutionHandle),
+}
+enum ExecutionPayment {
+    Query {
+        _payment: WorkingLease,
+    },
+    Hdfs {
+        _payment: prisena_format_worker_runtime::HdfsAllocationLoan,
+    },
+}
+impl ExecutionFunding {
+    fn reserve(&self, bytes: usize) -> Result<ExecutionPayment> {
+        self.reserve_domain(Domain::Format, bytes)
+    }
+    fn reserve_domain(&self, domain: Domain, bytes: usize) -> Result<ExecutionPayment> {
+        match self {
+            Self::Query(working) => working
+                .reserve(bytes)
+                .map(|payment| ExecutionPayment::Query { _payment: payment })
+                .map_err(|_| Error::Funding),
+            Self::Hdfs(original) => {
+                let layout = Layout::from_size_align(bytes, 1).map_err(|_| Error::Funding)?;
+                let payment = match domain {
+                    Domain::Format => original.reserve_working(layout),
+                    Domain::Quarantine => original.reserve_range_quarantine(layout),
+                }
+                .map_err(|_| Error::Funding)?;
+                Ok(ExecutionPayment::Hdfs { _payment: payment })
+            }
+        }
+    }
+}
+
 struct State {
     grant: ImportedHostFormatPartition,
-    working: QueryWorkingOwner,
+    working: ExecutionFunding,
     data: OwnedMutex<Data>,
-    construction: Option<WorkingLease>,
+    construction: Option<ExecutionPayment>,
     construction_format_bytes: usize,
 }
 impl Drop for State {
@@ -279,7 +314,7 @@ impl Drop for HostFormatLease {
 struct Payments {
     // W retains original P; the actual Task pool already enforces its original
     // Query local+aggregate or actual local-execution account as selected.
-    _working: WorkingLease,
+    _working: ExecutionPayment,
     _host: HostFormatLease,
 }
 struct SlotReservation {
@@ -331,9 +366,49 @@ impl RangeBufferRegistry {
         slots: NonZeroUsize,
     ) -> Result<Self> {
         grant.check_storage_bounds()?;
+        if grant.hdfs_execution().is_some() {
+            return Err(Error::Funding);
+        }
         working
             .validate_resource_context(task)
             .map_err(|_| Error::Funding)?;
+        // An original HDFS Open token cannot borrow another Query/Local Task's
+        // W merely because resource sizes match. Its distinct entry below uses
+        // that exact original Job without constructing a TaskContext.
+        let working = ExecutionFunding::Query(working);
+        Self::admit_original(working, grant, slots)
+    }
+
+    /// Consume the actual runtime-admitted HDFS source/Job input. The runtime
+    /// already authenticated full witness/readiness/partition and the one-use
+    /// FD; neither an anonymous Task nor a Query/Local pool is constructed.
+    pub fn admit_hdfs(
+        input: prisena_format_worker_runtime::source_range::HdfsReaderInput,
+        slots: NonZeroUsize,
+    ) -> Result<(
+        Self,
+        FundedRangeChannel<prisena_format_worker_runtime::source_range::HdfsRangeAuthority>,
+    )> {
+        let (descriptor, grant, original) = input.into_parts();
+        if !grant
+            .hdfs_execution()
+            .is_some_and(|account| account.is_same_original(&original))
+        {
+            return Err(Error::Funding);
+        }
+        original.check_current().map_err(|_| Error::Authority)?;
+        let registry = Self::admit_original(ExecutionFunding::Hdfs(original), grant, slots)?;
+        let client = Client::attach(descriptor)?;
+        let channel = registry.bind(client)?;
+        Ok((registry, channel))
+    }
+
+    fn admit_original(
+        working: ExecutionFunding,
+        grant: ImportedHostFormatPartition,
+        slots: NonZeroUsize,
+    ) -> Result<Self> {
+        grant.check_storage_bounds()?;
         let slot_layout = Layout::array::<Slot>(slots.get()).map_err(|_| Error::Funding)?;
         let construction_bytes = arc_layout::<State>()
             .map_err(|_| Error::Funding)?
@@ -488,7 +563,7 @@ impl RangeBuffers for FundedRangeBuffers {
             .owner
             .get()
             .working
-            .reserve(quote)
+            .reserve_domain(Domain::Quarantine, quote)
             .map_err(|_| Error::Funding)?;
         let host = self.owner.reserve_host(Domain::Quarantine, quote)?;
         let mut quarantine = FundedRangeQuarantine {

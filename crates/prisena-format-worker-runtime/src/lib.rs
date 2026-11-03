@@ -7,6 +7,7 @@ mod descriptor_lane;
 mod evidence;
 mod generation;
 mod grpc;
+mod hdfs_execution;
 mod hdfs_reader_serve;
 mod hdfs_reader_startup;
 mod job;
@@ -17,6 +18,8 @@ mod payload;
 mod projection_memory;
 mod query_policy;
 mod query_resources;
+mod reader_job;
+mod reader_retirement;
 mod reservation_book;
 mod sandbox;
 mod source;
@@ -26,6 +29,11 @@ mod source;
 mod source_metadata;
 pub mod source_range;
 mod timing;
+
+pub use hdfs_execution::{
+    HdfsAllocationLoan, HdfsExecutionError, HdfsExecutionHandle, HdfsExecutionUsage,
+    HdfsOpenResourceProfile,
+};
 
 pub use local_execution::{
     LocalExecutionError, LocalExecutionHandle, LocalExecutionResourceProfile, LocalExecutionUsage,
