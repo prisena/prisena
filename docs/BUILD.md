@@ -856,6 +856,12 @@ Host Cargo dependency on Core, Worker runtime, DN or mapped storage. The native
 qualification remains closed; this identity change requires fresh paired
 artifacts and does not supply new platform, source, payment or C1/C2 evidence.
 
+The subsequent paid-lanes checkpoint requires the actual lanes/platform source
+files and also hashes the repository-root `Cargo.lock`, `Cargo.toml` and
+`rust-toolchain.toml`. Thus changing the locked Tokio graph or its declared pins
+changes this source identity. This is not proof of the executing compiler,
+features, SDK or installed kernel, and it grants no platform qualification.
+
 Contract-source changes update `BUILD_ID`; rebuild the Host and Worker together. The additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))
 changed what a local grant means, so it is `prisena-worker-protocol-v3`; the
@@ -922,10 +928,11 @@ source yet. Rebuild paired Host/Worker; protocol v3 remains unchanged.
 
 There is still no separate plugin version negotiation.
 
-This is the identity of the contract sources, not of the whole application or
-the Worker executable. Adapter/model/runtime-only changes, dependency lockfile
-changes and feature flags such as `query-test-controls` do not by themselves
-change it. Development commands build the Worker for the selected configuration
+This is the identity of the enumerated contract/Reader sources, not of the whole
+application or Worker executable. Root lockfile/manifest/toolchain declarations
+and the selected Reader implementations are included; other implementation files
+and feature flags such as `query-test-controls` do not by themselves change it.
+Development commands build the Worker for the selected configuration
 before launching the Host; Cargo freshness and paired bundle construction own
 implementation freshness. Directly running old artifacts does not gain that
 guarantee merely because their contract identities match.

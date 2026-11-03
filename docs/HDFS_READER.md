@@ -53,6 +53,15 @@ successful qualification branch and no Source/Job constructor. The
 also describes the expanded source-driven build identity; it opens no Reader
 entry and supplies no new native C1/C2 evidence.
 
+The [private paid-lanes checkpoint](research/hdfs-paid-startup-lanes-20261103.md)
+unifies both Host startup paths under the earlier original process payment. Its
+fixed stable-configuration model validates every socket endpoint before spawn;
+it is not complete pricing or platform qualification. Unknown process identity
+has a distinct no-pid uncertainty report, never a fabricated pid 0. The complete
+native Authority/Supply/Delivery/bridge and Source constructor remain Missing.
+Its scoped A/B/C/D checks passed without a Reader process or production payer;
+they do not complete Reader C2 or application read activation.
+
 The Reader partition supplies the actual `ReaderFunding` used by `SupplySlot`.
 The independent source frame preserves each service's allowed name type as
 well as its canonical identity; capsule text cannot replace that expectation.

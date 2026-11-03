@@ -29,6 +29,9 @@ impl ReaderStartupAuthority for Probe {
     fn record_unresolved_process(&self, _: i32) {
         panic!("this ownership test creates no process");
     }
+    fn record_unknown_process_identity(&self, _: ReaderProcessIdentityUnknown) {
+        panic!("this ownership test attempts no spawn");
+    }
     fn record_process_reaped(&self, _: ReaderProcessReaped) {
         self.reap_receipts.fetch_add(1, Ordering::SeqCst);
     }

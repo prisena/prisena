@@ -107,13 +107,10 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
     spec: &BootstrapSpec<'_>,
     authority: &A,
 ) -> Result<ReaderExecutionReap<A::Delivery>> {
-    use super::{
-        ReaderProcess, checkpoint, monotonic_ns, read_exact_until, spawn_reader, write_all_until,
-    };
+    use super::{checkpoint, monotonic_ns, read_exact_until, write_all_until};
     use prisena_format_plugin_contract::hdfs_reader::HELLO_FRAME_BYTES;
     use prisena_format_plugin_contract::hdfs_reader_source::{ReaderOutcome, Source};
     use prisena_format_plugin_contract::hdfs_reader_startup_shape::HostStartupFrames;
-    use std::os::unix::net::UnixStream;
 
     authority.checkpoint(&spec.correlation)?;
     let mut unspawned = super::UnspawnedReader {
@@ -134,31 +131,12 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         .map_err(|_| ReaderStartupError::Protocol)?;
     let bootstrap =
         Bootstrap::decode(bytes, monotonic_ns()?).map_err(|_| ReaderStartupError::Protocol)?;
-    let (control, child_control) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
-    let (private, child_private) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
-    let (range, child_range) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
-    control
-        .set_nonblocking(true)
-        .map_err(|_| ReaderStartupError::Transport)?;
-    private
-        .set_nonblocking(true)
-        .map_err(|_| ReaderStartupError::Transport)?;
-    authority.checkpoint(&correlation)?;
-    let pid = spawn_reader(
-        executable.path(),
-        [&child_control, &child_private, &child_range],
+    let lanes = super::lanes::ConfiguredStartupLanes::create(
+        &mut unspawned,
+        startup_until,
+        super::lanes::LaneUse::Read,
     )?;
-    let mut process = ReaderProcess {
-        correlation,
-        pid: Some(pid),
-        group: Some(pid),
-        wait_ownership_lost: false,
-        parent_ends: Some([control, private, range]),
-        transferred_ends: None,
-        permit: unspawned.permit.take(),
-        authority,
-    };
-    drop((child_control, child_private, child_range));
+    let mut process = lanes.spawn(executable.path())?;
     write_all_until(
         process.control_mut()?,
         bytes,

@@ -33,6 +33,11 @@ pub(crate) const WATCHED_DIRECTORIES: &[&str] = &[
 const REQUIRED_FILES: &[&str] = &[
     "Cargo.toml",
     "build.rs",
+    // Bind the selected graph/pin declarations; actual runtime/platform cohort
+    // qualification remains separate from this source-content identity.
+    "../../Cargo.lock",
+    "../../Cargo.toml",
+    "../../rust-toolchain.toml",
     "../prisena-hdfs-contract/Cargo.toml",
     "../prisena-hdfs-nn/Cargo.toml",
     "../prisena-hdfs-auth/src/lib.rs",
@@ -65,6 +70,8 @@ const REQUIRED_FILES: &[&str] = &[
 // directory collection; this list is not a second set of hash inputs.
 const REQUIRED_DIRECTORY_FILES: &[&str] = &[
     "build_support/source_identity.rs",
+    "../prisena-format-plugin-host/src/hdfs_reader_startup/lanes.rs",
+    "../prisena-format-plugin-host/src/hdfs_reader_startup/lanes/platform.rs",
     "../prisena-core/src/hdfs_account/reading/startup.rs",
     "../prisena-core/src/hdfs_account/reading/startup/native.rs",
     "../prisena-core/src/hdfs_account/reading/transport.rs",

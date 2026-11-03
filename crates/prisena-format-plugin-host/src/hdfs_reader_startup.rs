@@ -9,6 +9,8 @@ use prisena_format_plugin_contract::hdfs_reader::{BootstrapSpec, Correlation};
 #[cfg(target_os = "macos")]
 mod executable;
 mod execution;
+#[cfg(target_os = "macos")]
+mod lanes;
 mod qualification;
 mod retirement;
 pub use qualification::SelectedReaderStartupCensus;
@@ -101,9 +103,12 @@ pub trait ReaderStartupAuthority {
     /// Checks original deadline, revocation, Binding, Generation, source, Job,
     /// Worker epoch/readiness and native source liveness; never refreshes them.
     fn checkpoint(&self, correlation: &Correlation) -> Result<()>;
-    /// Report an actual unresolved owned pid/group. The supervisor retains the
-    /// original permit if kill/reap cannot be established; it never asserts zero.
+    /// Report only an actual observed, positive owned pid/group. The supervisor
+    /// retains the original permit if kill/reap cannot be established.
     fn record_unresolved_process(&self, process_id: i32);
+    /// No pid/group identity was observed. The original permit is retained;
+    /// this cannot authorize signal, wait, process lookup or a no-child refund.
+    fn record_unknown_process_identity(&self, uncertainty: ReaderProcessIdentityUnknown);
     /// Resource retirement only, including failed startup/preparation/delivery.
     /// Only the sole native waiter constructs this proof, after all local ends
     /// close and actual waitpid plus group absence. It grants no publication or
@@ -118,6 +123,18 @@ pub trait ReaderStartupAuthority {
 /// Separate from a successful source report and the final Host receipt.
 pub struct ReaderProcessReaped {
     correlation: Correlation,
+}
+
+/// A native uncertainty report with NO process target. It states neither that
+/// a child exists nor that none exists. Only the retaining physical owner can
+/// produce it; no decoder, Clone or caller-supplied pid can fill the gap.
+pub struct ReaderProcessIdentityUnknown {
+    correlation: Correlation,
+}
+impl ReaderProcessIdentityUnknown {
+    pub fn correlation(&self) -> &Correlation {
+        &self.correlation
+    }
 }
 impl ReaderProcessReaped {
     pub fn correlation(&self) -> &Correlation {
@@ -183,30 +200,12 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
         .map_err(|_| ReaderStartupError::Protocol)?;
     let bootstrap =
         Bootstrap::decode(encoded, monotonic_ns()?).map_err(|_| ReaderStartupError::Protocol)?;
-    let (control, child_control) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
-    let (private, child_private) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
-    let (range, child_range) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
-    control
-        .set_nonblocking(true)
-        .map_err(|_| ReaderStartupError::Transport)?;
-    authority.checkpoint(&correlation)?;
-    let pid = spawn_reader(
-        executable.path(),
-        [&child_control, &child_private, &child_range],
+    let lanes = lanes::ConfiguredStartupLanes::create(
+        &mut unspawned,
+        startup_deadline,
+        lanes::LaneUse::StartupProbe,
     )?;
-    // The guard takes the original permit immediately after successful spawn.
-    // Every later early return closes channels and kills/reaps before payment.
-    let mut process = ReaderProcess {
-        correlation,
-        pid: Some(pid),
-        group: Some(pid),
-        wait_ownership_lost: false,
-        parent_ends: Some([control, private, range]),
-        transferred_ends: None,
-        permit: unspawned.permit.take(),
-        authority,
-    };
-    drop((child_control, child_private, child_range));
+    let mut process = lanes.spawn(executable.path())?;
     write_all_until(
         process.control_mut()?,
         encoded,
@@ -442,16 +441,31 @@ impl<A: ReaderStartupAuthority> Drop for ReaderProcess<'_, A> {
             if let Some(permit) = self.permit.take() {
                 std::mem::forget(permit);
             }
-            self.authority
-                .record_unresolved_process(self.pid.or(self.group).unwrap_or(0));
+            if let Some(identity) = self.pid.or(self.group).filter(|value| *value > 0) {
+                self.authority.record_unresolved_process(identity);
+            } else {
+                self.authority
+                    .record_unknown_process_identity(ReaderProcessIdentityUnknown {
+                        correlation: self.correlation,
+                    });
+            }
         }
     }
 }
 
 #[cfg(target_os = "macos")]
-fn spawn_reader(executable: &CStr, streams: [&UnixStream; 3]) -> Result<libc::pid_t> {
+fn spawn_reader<A: ReaderStartupAuthority>(
+    executable: &CStr,
+    streams: [&UnixStream; 3],
+    attempt: &mut lanes::SpawnAttempt<'_, '_, A>,
+    #[cfg(test)] fault: SpawnFault,
+) -> Result<libc::pid_t> {
     // Sources live above all fixed targets before any dup2 can overwrite one.
-    let sources = streams.map(|stream| {
+    let mut sources: [Option<OwnedFd>; 3] = [None, None, None];
+    for (index, stream) in streams.into_iter().enumerate() {
+        attempt.checkpoint()?;
+        #[cfg(test)]
+        spawn_test_step(fault, SpawnFault::Dup(index))?;
         let fd = unsafe {
             libc::fcntl(
                 stream.as_raw_fd(),
@@ -460,20 +474,26 @@ fn spawn_reader(executable: &CStr, streams: [&UnixStream; 3]) -> Result<libc::pi
             )
         };
         if fd < 0 {
-            Err(ReaderStartupError::Spawn)
-        } else {
-            Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+            return Err(ReaderStartupError::Spawn);
         }
-    });
-    let [first, second, third] = sources;
-    let sources = [first?, second?, third?];
+        sources[index] = Some(unsafe { OwnedFd::from_raw_fd(fd) });
+        #[cfg(test)]
+        record_test_duplicate(index, fd);
+    }
+    let sources = sources.map(|source| source.expect("three pre-spawn duplicates owned"));
     let role = c"--hdfs-reader";
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::ActionsInit)?;
     let mut actions = SpawnActions::new()?;
     for (fd, flags) in [
         (0, libc::O_RDONLY),
         (1, libc::O_WRONLY),
         (2, libc::O_WRONLY),
     ] {
+        attempt.checkpoint()?;
+        #[cfg(test)]
+        spawn_test_step(fault, SpawnFault::Action(fd as usize))?;
         spawn_result(unsafe {
             libc::posix_spawn_file_actions_addopen(
                 &mut actions.value,
@@ -489,9 +509,22 @@ fn spawn_reader(executable: &CStr, streams: [&UnixStream; 3]) -> Result<libc::pi
             .iter()
             .zip([READER_BOOTSTRAP_FD, READER_PRIVATE_FD, READER_RANGE_FD])
     {
+        attempt.checkpoint()?;
+        #[cfg(test)]
+        let action = match target {
+            READER_BOOTSTRAP_FD => 3,
+            READER_PRIVATE_FD => 5,
+            READER_RANGE_FD => 7,
+            _ => unreachable!("fixed startup descriptor targets"),
+        };
+        #[cfg(test)]
+        spawn_test_step(fault, SpawnFault::Action(action))?;
         spawn_result(unsafe {
             libc::posix_spawn_file_actions_adddup2(&mut actions.value, source.as_raw_fd(), target)
         })?;
+        attempt.checkpoint()?;
+        #[cfg(test)]
+        spawn_test_step(fault, SpawnFault::Action(action + 1))?;
         spawn_result(unsafe {
             libc::posix_spawn_file_actions_addclose(&mut actions.value, source.as_raw_fd())
         })?;
@@ -502,16 +535,28 @@ fn spawn_reader(executable: &CStr, streams: [&UnixStream; 3]) -> Result<libc::pi
             path: *const libc::c_char,
         ) -> libc::c_int;
     }
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::Action(9))?;
     spawn_result(unsafe {
         posix_spawn_file_actions_addchdir_np(&mut actions.value, c"/".as_ptr())
     })?;
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::AttributesInit)?;
     let mut attributes = SpawnAttributes::new()?;
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::AttributesFlags)?;
     spawn_result(unsafe {
         libc::posix_spawnattr_setflags(
             &mut attributes.value,
             (libc::POSIX_SPAWN_CLOEXEC_DEFAULT | libc::POSIX_SPAWN_SETPGROUP) as libc::c_short,
         )
     })?;
+    attempt.checkpoint()?;
+    #[cfg(test)]
+    spawn_test_step(fault, SpawnFault::AttributesGroup)?;
     spawn_result(unsafe { libc::posix_spawnattr_setpgroup(&mut attributes.value, 0) })?;
     let mut argv = [
         executable.as_ptr().cast_mut(),
@@ -520,7 +565,19 @@ fn spawn_reader(executable: &CStr, streams: [&UnixStream; 3]) -> Result<libc::pi
     ];
     let mut envp = [ptr::null_mut()];
     let mut pid = 0;
-    spawn_result(unsafe {
+    attempt.checkpoint()?;
+    attempt.begin_native_call();
+    #[cfg(test)]
+    match fault {
+        SpawnFault::KnownNoChild => {
+            attempt.returned_no_child();
+            return Err(ReaderStartupError::Spawn);
+        }
+        SpawnFault::Unknown => return Err(ReaderStartupError::Reap),
+        SpawnFault::PanicUnknown => panic!("injected unobservable spawn outcome"),
+        _ => {}
+    }
+    let result = unsafe {
         libc::posix_spawn(
             &mut pid,
             executable.as_ptr(),
@@ -529,8 +586,52 @@ fn spawn_reader(executable: &CStr, streams: [&UnixStream; 3]) -> Result<libc::pi
             argv.as_mut_ptr(),
             envp.as_mut_ptr(),
         )
-    })?;
+    };
+    if result != 0 {
+        // Selected SDK27 contract: a nonzero return creates no child. This
+        // fact cannot be generalized to an unknown result or another platform.
+        attempt.returned_no_child();
+        return Err(ReaderStartupError::Spawn);
+    }
+    if pid <= 0 {
+        return Err(ReaderStartupError::Reap);
+    }
     Ok(pid)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SpawnFault {
+    None,
+    Dup(usize),
+    ActionsInit,
+    Action(usize),
+    AttributesInit,
+    AttributesFlags,
+    AttributesGroup,
+    KnownNoChild,
+    Unknown,
+    PanicUnknown,
+}
+#[cfg(all(test, target_os = "macos"))]
+fn spawn_test_step(selected: SpawnFault, step: SpawnFault) -> Result<()> {
+    if selected == step {
+        Err(ReaderStartupError::Spawn)
+    } else {
+        Ok(())
+    }
+}
+#[cfg(all(test, target_os = "macos"))]
+thread_local! {
+    static TEST_DUPLICATES: std::cell::Cell<[i32; 3]> = const { std::cell::Cell::new([-1; 3]) };
+}
+#[cfg(all(test, target_os = "macos"))]
+fn record_test_duplicate(index: usize, fd: i32) {
+    TEST_DUPLICATES.with(|cell| {
+        let mut fds = cell.get();
+        fds[index] = fd;
+        cell.set(fds);
+    });
 }
 
 #[cfg(target_os = "macos")]

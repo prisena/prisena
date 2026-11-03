@@ -50,6 +50,17 @@ capacity policy remains a refusal; no subtotal or test Adapter fills it. The
 [CP1 source record](research/hdfs-native-startup-qualification-ownership-20261103.md)
 records its scoped unit/strict verification separately from pending role gates.
 
+The subsequent [paid-lanes checkpoint](research/hdfs-paid-startup-lanes-20261103.md)
+borrows the earlier private Unspawned guard while that guard keeps its same
+independently owned original Permit. It reserves no new money and reports no
+partial qualification. Local FD cleanup precedes the earlier guard's retirement;
+unknown spawn identity retains the actual Permit and uses a separate no-pid
+report. Host locals that outlive reap and late range ownership still require
+their original runner/control or settlement backing in the complete future
+census; this checkpoint changes no domain refund rule or ceiling. Its scoped
+A/B/C/D evidence uses a finite private fixture payer and does not substitute for
+production original funding or positive qualification.
+
 `reserve_owned` and `reserve_task` are generic original Job/account admissions;
 they do not increment the Kerberos dimension. The additive
 `reserve_kerberos_owned` and `reserve_kerberos_task` charge the same original

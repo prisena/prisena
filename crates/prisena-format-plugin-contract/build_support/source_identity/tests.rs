@@ -67,6 +67,34 @@ fn missing_required_core_profile_refuses_identity() {
 }
 
 #[test]
+fn missing_required_root_lock_refuses_identity() {
+    const ROOT_LOCK: &str = "../../Cargo.lock";
+    let mirror = Mirror::populated();
+    collect_build_identity(&mirror.contract).unwrap();
+    fs::remove_file(mirror.contract.join(ROOT_LOCK)).unwrap();
+    let error = collect_build_identity(&mirror.contract).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn same_root_lock_manifest_or_toolchain_path_with_changed_contents_changes_identity() {
+    for relative in [
+        "../../Cargo.lock",
+        "../../Cargo.toml",
+        "../../rust-toolchain.toml",
+    ] {
+        let mirror = Mirror::populated();
+        let path = mirror.contract.join(relative);
+        fs::write(&path, "# original selected dependency/toolchain source\n").unwrap();
+        let before = collect_build_identity(&mirror.contract).unwrap();
+        fs::write(path, "# changed selected dependency/toolchain source\n").unwrap();
+        let after = collect_build_identity(&mirror.contract).unwrap();
+        assert_eq!(before.relative_files, after.relative_files, "{relative}");
+        assert_ne!(before.sha256, after.sha256, "{relative}");
+    }
+}
+
+#[test]
 fn same_path_and_type_name_with_changed_implementation_changes_identity() {
     let mirror = Mirror::populated();
     let profile = mirror.contract.join(CORE_PROFILE);
