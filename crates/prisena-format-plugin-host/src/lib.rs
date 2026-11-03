@@ -22,6 +22,8 @@ mod descriptor_lane;
 mod diagnostic;
 mod file_read_lease;
 pub mod hdfs_reader_startup;
+mod source_retirement;
+pub use source_retirement::{ActualFormatWorkerEpochReaped, AuthenticatedSourceReleased};
 mod operation;
 mod recognition;
 mod sandbox_extension;

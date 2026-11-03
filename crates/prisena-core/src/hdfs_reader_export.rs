@@ -22,6 +22,11 @@ mod source;
 pub use source::{HostSourceFrame, encode_source, observed_content_fingerprint};
 mod reservation;
 pub use reservation::{HostCapsuleEnvelope, HostCapsuleReservation};
+mod retained_source;
+pub use retained_source::{
+    HdfsRetainedSourceOwner, HdfsSourceOpenAdmission, HdfsSourceRetirement, HdfsSourceTransfer,
+    SourceRetirementFailure,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Failure {

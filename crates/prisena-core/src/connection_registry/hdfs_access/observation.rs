@@ -295,6 +295,23 @@ impl SharedHdfsFileObservation {
     }
 }
 impl HdfsFileObservation {
+    /// Actual retained requested payments only. This describes the existing
+    /// complete Host metadata owner; it creates no transferable source credit.
+    pub(crate) fn retained_requested_bytes(&self) -> Option<usize> {
+        let mut bytes = self
+            ._owner
+            .claim()
+            .bytes
+            .checked_add(self._configuration_payment.claim().bytes)?
+            .checked_add(self.request._payment.claim().bytes)?;
+        if let Observed::Closed(content) = &self.outcome {
+            bytes = bytes
+                .checked_add(content._owner.claim().bytes)?
+                .checked_add(content.blocks._payment.claim().bytes)?
+                .checked_add(content.pool._payment.claim().bytes)?;
+        }
+        Some(bytes)
+    }
     /// Arc backing was included in result_quote before the observation. The
     /// private ControlArc frees that backing before dropping the original value
     /// and its permits. Neither sharing nor dropping it changes source access.

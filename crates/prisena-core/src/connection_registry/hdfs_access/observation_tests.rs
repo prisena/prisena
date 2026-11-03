@@ -31,6 +31,40 @@ fn decode_case(operation: &HdfsCheckOperation, logical: &[u8]) -> metadata::Resu
     )
 }
 
+/// Pure paid metadata fixture for retained-source ownership tests. No actual
+/// transport, source authorization or native close proof is supplied.
+pub(crate) fn retained_source_metadata_fixture() -> (HdfsFileObservation, ledger::OperationAccount)
+{
+    let mut fixture = Fixture::new();
+    let operation = fixture.operation("alice");
+    let account = operation.account();
+    let Decoded {
+        outcome,
+        datanodes,
+        owner,
+    } = decode_case(&operation, &response(2, 1, TokenShape::Empty, false)).unwrap();
+    let configuration_payment = account.reserve_kerberos_owned(256 * 1024).unwrap();
+    let observation = HdfsFileObservation {
+        identity: operation.identity.clone(),
+        request: request(&account),
+        config: operation.config.clone(),
+        outcome,
+        datanodes,
+        expires_at: 100,
+        observed_at_seconds: 1,
+        close: prisena_hdfs_nn::CloseReport {
+            stream_owner_released: true,
+            shutdown_requested_successfully: true,
+            progress: Default::default(),
+        },
+        answered_kdc_endpoint_ordinal: None,
+        _configuration_payment: configuration_payment,
+        _owner: owner,
+    };
+    drop(operation);
+    (observation, account)
+}
+
 #[test]
 fn hd10_requested_layout_is_admitted_before_allocation_and_retained_through_free() {
     let account = ledger::HdfsAggregate::global()

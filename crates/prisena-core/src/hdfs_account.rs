@@ -877,6 +877,12 @@ impl RootReservation {
     pub(crate) fn claim(&self) -> Live {
         self.claim
     }
+    pub(crate) fn belongs_to(&self, original: &RootAccount) -> bool {
+        Arc::ptr_eq(
+            self.root.0.0.as_ref().expect("live source root account"),
+            original.0.0.as_ref().expect("live original source account"),
+        )
+    }
 }
 impl Drop for RootReservation {
     fn drop(&mut self) {

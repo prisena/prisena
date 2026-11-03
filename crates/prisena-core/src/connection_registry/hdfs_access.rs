@@ -26,6 +26,8 @@ pub use classification::{HdfsFailureClass, HdfsKdcFailure};
 pub(crate) use kdc::MIN_DISCOVERY_STREAM;
 pub(super) use mount::HdfsMountNamespace;
 pub use mount::{HdfsMountScope, HdfsMountedRootCapture};
+#[cfg(test)]
+pub(crate) use observation::tests::retained_source_metadata_fixture;
 pub use observation::{
     HdfsContentWitness, HdfsFileObservation, HdfsFileObservationOperation, HdfsObservationTarget,
     SharedHdfsFileObservation,
@@ -114,6 +116,12 @@ pub(crate) struct ControlArc<T>(Option<Arc<T>>);
 impl<T> ControlArc<T> {
     pub(crate) fn new(value: T) -> Self {
         Self(Some(Arc::new(value)))
+    }
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(
+            self.0.as_ref().expect("live control"),
+            other.0.as_ref().expect("live control"),
+        )
     }
 }
 impl<T> Clone for ControlArc<T> {
