@@ -11,6 +11,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+mod hdfs_open_funding;
+use hdfs_open_funding::HdfsOpenFundingOwner;
+pub use hdfs_open_funding::HdfsOpenMetadataFrame;
+
 use prisena_format_plugin_contract::grpc::{EVIDENCE_CHUNK_BYTES, valid_wire_id};
 use prisena_format_plugin_contract::grpc_wire::{
     AckDisposition, ApplyAdmissionPolicyReply, CredentialAvailability, DelegatedOutputAuthority,
@@ -1213,6 +1217,7 @@ struct PreparedRecord {
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
     generation: Option<FrozenGenerationAuthority>,
     capture: Option<Arc<CapturedSession>>,
+    hdfs_funding: Option<HdfsOpenFundingOwner>,
 }
 
 #[derive(Clone)]
@@ -1251,6 +1256,7 @@ struct JobRecord {
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
     generation: Option<FrozenGenerationAuthority>,
     capture: Option<Arc<CapturedSession>>,
+    hdfs_funding: Option<HdfsOpenFundingOwner>,
 }
 
 /// One bounded, non-secret readiness nonce per Job. Completing an answer
@@ -1493,6 +1499,7 @@ struct SessionRecord {
     source: DelegatedSource,
     presentation: SessionPresentationRecord,
     capture: Option<Arc<CapturedSession>>,
+    hdfs_funding: Option<HdfsOpenFundingOwner>,
 }
 
 #[derive(Clone)]
@@ -1510,6 +1517,7 @@ struct OpeningRecord {
     capture_preparation: Option<crate::workspace_browser::scheduler::Reservation>,
     prepared_sequence: Option<u64>,
     job_id: Option<String>,
+    hdfs_funding: Option<HdfsOpenFundingOwner>,
 }
 
 /// Prepared native consent/authority, committed inside the shell's existing
@@ -1526,6 +1534,9 @@ pub struct PreparedBrowserCopySource {
 impl OpeningRecord {
     fn source(&self) -> Result<&DelegatedSource, SelectedHostError> {
         self.source.as_ref().ok_or_else(|| {
+            if let Some(funding) = &self.hdfs_funding {
+                return funding.pending_source();
+            }
             captured_open::failure(crate::captured_copy::CaptureFailureCode::Protocol)
         })
     }
@@ -2323,6 +2334,7 @@ impl Workbench {
                 capture_preparation: Some(preparation),
                 prepared_sequence: None,
                 job_id: None,
+                hdfs_funding: None,
             },
         );
         Ok(SourceAcceptance::Opening {
@@ -2522,6 +2534,7 @@ impl Workbench {
                     capture_preparation: Some(preparation),
                     prepared_sequence: None,
                     job_id: None,
+                    hdfs_funding: None,
                 },
             );
             Ok(SourceAcceptance::Opening {
@@ -3244,6 +3257,7 @@ impl Workbench {
                 capture_preparation: None,
                 prepared_sequence: None,
                 job_id: None,
+                hdfs_funding: None,
             },
         );
         Ok(())
@@ -3745,12 +3759,33 @@ impl Workbench {
             .as_ref()
             .and_then(|id| state.openings.get(id))
             .and_then(|opening| opening.capture_session.clone());
+        let hdfs_funding = open_request_id
+            .as_ref()
+            .and_then(|id| state.openings.get(id))
+            .and_then(|opening| opening.hdfs_funding.clone());
+        let host_job_id = mint_private_identity("job-handle")?;
+        if let Some(funding) = &hdfs_funding {
+            let open = open_request_id.as_deref().ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "hdfs-open-funding")
+            })?;
+            let reference = source
+                .as_ref()
+                .map(DelegatedSource::source_reference)
+                .unwrap_or_default();
+            if !funding.matches_open(&self.window_id, open, reference) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "hdfs-open-funding",
+                ));
+            }
+            funding.prepared(sequence, &route.connection)?;
+        }
         if state
             .prepared
             .insert(
                 sequence,
                 PreparedRecord {
-                    host_job_id: mint_private_identity("job-handle")?,
+                    host_job_id,
                     route: route.clone(),
                     prepared,
                     worker_session_id,
@@ -3762,6 +3797,7 @@ impl Workbench {
                     job_policy,
                     generation: generation.clone(),
                     capture,
+                    hdfs_funding,
                 },
             )
             .is_some()
@@ -3815,6 +3851,14 @@ impl Workbench {
                 source.captured_copy_delivery_current()?;
             }
         }
+        // Independent original custody is held before a Submit can possibly
+        // leave Host and through every fallible result/record-install path.
+        // Dropping channel_job alone establishes no HDFS Source retirement.
+        let _hdfs_submission = record
+            .hdfs_funding
+            .as_ref()
+            .map(|funding| funding.begin_submission(&record.prepared, &record.route.connection))
+            .transpose()?;
         // The connection's Job channel (ADR-0168) accepts or refuses the
         // submission outright, so no outcome is left to look up.
         let channel_job = match record.route.connection.submit_on_channel(&record.prepared) {
@@ -5220,6 +5264,7 @@ impl Workbench {
                         opening_job_id: job_id.into(),
                         source,
                         capture: record.capture.clone(),
+                        hdfs_funding: record.hdfs_funding.clone(),
                         presentation: SessionPresentationRecord {
                             attachment: attachment.clone(),
                             state: SessionPresentationState::Live,
@@ -5569,6 +5614,9 @@ impl Workbench {
             let Some(opening) = state.openings.remove(open_request_id) else {
                 return Ok(false);
             };
+            if let Some(funding) = &opening.hdfs_funding {
+                funding.cancel();
+            }
             if let Some(copy) = &opening.capture_job {
                 copy.stop(StopReason::OwnerReleased);
             }
@@ -5608,7 +5656,7 @@ impl Workbench {
             let owner = owner_reference(OwnerKind::Open, &self.window_id, open_request_id)?;
             if let Some(capture) = opening.capture_session {
                 capture.request_release(owner, None);
-            } else if opening.capture_intent.is_none() {
+            } else if opening.capture_intent.is_none() && opening.hdfs_funding.is_none() {
                 std::thread::spawn(move || release_owner_until_resolved(worker, owner));
             }
         }
@@ -5634,6 +5682,33 @@ impl Workbench {
                 state
                     .revoked_connection_revisions
                     .insert(connection_revision.into());
+                for funding in state
+                    .openings
+                    .values()
+                    .filter_map(|entry| entry.hdfs_funding.as_ref())
+                    .chain(
+                        state
+                            .prepared
+                            .values()
+                            .filter_map(|entry| entry.hdfs_funding.as_ref()),
+                    )
+                    .chain(
+                        state
+                            .jobs
+                            .values()
+                            .filter_map(|entry| entry.hdfs_funding.as_ref()),
+                    )
+                    .chain(
+                        state
+                            .sessions
+                            .values()
+                            .filter_map(|entry| entry.hdfs_funding.as_ref()),
+                    )
+                {
+                    if funding.revision() == connection_revision {
+                        funding.cancel();
+                    }
+                }
                 for job in state
                     .openings
                     .values()
@@ -5811,6 +5886,31 @@ impl Workbench {
         let state = self.state.lock();
         self.closed.store(true, Ordering::Release);
         if let Ok(state) = &state {
+            for funding in state
+                .openings
+                .values()
+                .filter_map(|entry| entry.hdfs_funding.as_ref())
+                .chain(
+                    state
+                        .prepared
+                        .values()
+                        .filter_map(|entry| entry.hdfs_funding.as_ref()),
+                )
+                .chain(
+                    state
+                        .jobs
+                        .values()
+                        .filter_map(|entry| entry.hdfs_funding.as_ref()),
+                )
+                .chain(
+                    state
+                        .sessions
+                        .values()
+                        .filter_map(|entry| entry.hdfs_funding.as_ref()),
+                )
+            {
+                funding.cancel();
+            }
             for opening in state.openings.values() {
                 if let Some(stop) = &opening.capture_stop {
                     stop.request(StopReason::OwnerReleased);
@@ -5857,6 +5957,9 @@ impl Workbench {
         {
             return Err(worker_identity_failure(&record.route, "worker-job-reused"));
         }
+        if let Some(funding) = &record.hdfs_funding {
+            funding.submitted(&record.prepared, &record.route.connection, &channel_job)?;
+        }
         state.jobs.insert(
             record.host_job_id.clone(),
             JobRecord {
@@ -5884,6 +5987,7 @@ impl Workbench {
                 job_policy: record.job_policy,
                 generation: record.generation.clone(),
                 capture: record.capture.clone(),
+                hdfs_funding: record.hdfs_funding.clone(),
             },
         );
         if let Some(open_request_id) = &record.open_request_id
@@ -8741,6 +8845,7 @@ pub(crate) mod tests {
                 route: old_route.clone(),
                 target_kind: InspectionTargetKindV1::from_static("parquetFile"),
                 worker_session_id: "session-reused".into(),
+                hdfs_funding: None,
                 opening_job_id: "opening-job-old".into(),
                 source: DelegatedSource::local(
                     "source-reused".into(),

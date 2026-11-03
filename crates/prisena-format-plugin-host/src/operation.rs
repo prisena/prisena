@@ -235,6 +235,12 @@ pub struct HostJobResult {
 }
 
 impl PreparedHostJob {
+    /// Native object identity, before any descriptor or Submit can be sent.
+    /// Matching epoch text or a sequence from another connection is insufficient.
+    pub fn belongs_to_connection(&self, connection: &WorkerConnection) -> bool {
+        std::sync::Weak::ptr_eq(&self.connection, &Arc::downgrade(&connection.inner))
+    }
+
     /// Attach the exact locally opened source without sending it to the Worker.
     /// A prepared local Open cannot be submitted without this original owner.
     /// A captured copy (ADR-0242) attaches its read-only twin the same way;
@@ -1301,6 +1307,7 @@ impl WorkerConnection {
             job_id,
             view,
             released: false,
+            prepared_sequence: prepared.sequence(),
         })
     }
 

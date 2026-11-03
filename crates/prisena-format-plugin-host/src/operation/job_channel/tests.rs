@@ -41,6 +41,27 @@ use sha2::{Digest, Sha256};
 
 const WAIT: Duration = Duration::from_secs(10);
 
+#[test]
+fn native_job_identity_binds_the_actual_connection_and_preparation() {
+    // General channel identity only. These ordinary lifecycle Open fixtures
+    // are not an HDFS source, payer or readiness witness.
+    let first = Hosted::start("same-native-epoch-text");
+    let other = Hosted::start("same-native-epoch-text");
+    let original = first.prepare_open(serde_json::json!({"holdMillis": 100}));
+    let different = first.prepare_open(serde_json::json!({}));
+    let foreign = other.prepare_open(serde_json::json!({}));
+    assert!(original.belongs_to_connection(&first.connection));
+    assert!(!original.belongs_to_connection(&other.connection));
+    assert!(!foreign.belongs_to_connection(&first.connection));
+    let job = first.submit(&original);
+    assert!(job.belongs_to_connection(&first.connection));
+    assert!(!job.belongs_to_connection(&other.connection));
+    assert!(job.was_submitted_from(&original));
+    assert!(!job.was_submitted_from(&different));
+    assert!(!job.was_submitted_from(&foreign));
+    job.release().unwrap();
+}
+
 /// Opens follow their private request: `{"holdMillis": n}` holds, checking
 /// cancellation, before succeeding; `{"fail": code}` fails. Each reports
 /// progress (and again every `progressEveryMillis` while it holds),

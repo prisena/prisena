@@ -77,6 +77,33 @@ fn missing_required_root_lock_refuses_identity() {
 }
 
 #[test]
+fn actual_open_payer_and_channel_identity_are_required_content_inputs() {
+    for relative in [
+        "../prisena-core/src/host.rs",
+        "../prisena-core/src/host/hdfs_open_funding.rs",
+        "../prisena-format-plugin-host/src/operation.rs",
+        "../prisena-format-plugin-host/src/operation/job_channel.rs",
+    ] {
+        let mirror = Mirror::populated();
+        let before = collect_build_identity(&mirror.contract).unwrap();
+        let path = mirror.contract.join(relative);
+        fs::write(
+            &path,
+            "// changed actual original owner or delivery identity\n",
+        )
+        .unwrap();
+        let after = collect_build_identity(&mirror.contract).unwrap();
+        assert_eq!(before.relative_files, after.relative_files);
+        assert_ne!(before.sha256, after.sha256, "{relative}");
+        fs::remove_file(path).unwrap();
+        assert_eq!(
+            collect_build_identity(&mirror.contract).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+}
+
+#[test]
 fn same_root_lock_manifest_or_toolchain_path_with_changed_contents_changes_identity() {
     for relative in [
         "../../Cargo.lock",

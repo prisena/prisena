@@ -326,9 +326,25 @@ pub struct HostChannelJob {
     pub(super) job_id: String,
     pub(super) view: watch::Receiver<JobView>,
     pub(super) released: bool,
+    // Native Host preparation identity, never an id echoed by the Worker.
+    pub(super) prepared_sequence: u64,
 }
 
 impl HostChannelJob {
+    /// Native object identity, not a Worker id/epoch echoed in a request.
+    /// This observes no balance and grants no source or Reader readiness.
+    pub fn belongs_to_connection(&self, connection: &WorkerConnection) -> bool {
+        Arc::ptr_eq(&self.connection.inner, &connection.inner)
+    }
+
+    pub fn was_submitted_from(&self, prepared: &super::PreparedHostJob) -> bool {
+        self.prepared_sequence == prepared.sequence()
+            && std::sync::Weak::ptr_eq(
+                &prepared.connection,
+                &Arc::downgrade(&self.connection.inner),
+            )
+    }
+
     pub fn job(&self) -> &JobReference {
         &self.job
     }
