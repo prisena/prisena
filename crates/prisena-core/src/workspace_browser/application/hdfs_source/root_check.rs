@@ -422,6 +422,7 @@ async fn run_check(
             name_filter: None,
         },
         purpose: OperationPurpose::InitialEnumeration,
+        native_retry_origin: PreparationRetryOrigin::None,
         limits,
         cleanup,
         capability_epoch: CapabilityEpoch(0),

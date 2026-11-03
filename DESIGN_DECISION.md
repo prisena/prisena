@@ -619,9 +619,14 @@ pins the SFTP transport (russh 0.65.0) under the owner's D6 choice (WP10a).
 [ADR-0246](docs/decisions/0246-retain-prepared-work-through-storage-browser-rejection.md) records coordinator CR-4 under the existing HD-5 actor task: a required native rejection hook preserves actual unfinished ownership and original payment through Scheduler quarantine, partially amending ADR-0235 without changing wire, limits or authority.
 ADR-0247 is accepted for the CR-5 layout-hint wire contract. **ADR-0248** governs
 HD-10's borrowed Host observation storage; **ADR-0249** governs HD-12's Reader
-source/predebit; **ADR-0250** governs the fixed NN application receive profile.
-The next provisional unreserved record is **ADR-0251**; coordinate against current
-main and active work before allocation. Archived numbers remain reserved.
+source/predebit; **ADR-0250** governs the fixed NN application receive profile
+in draft PR #975.
+[ADR-0251](docs/decisions/0251-preserve-native-explicit-retry-origin-in-preparation.md)
+records coordinator CR-6: native explicit-retry provenance stays in the original
+preparation request, with every current producer remaining `None` until the
+separate behavior adoption. The next provisional unreserved record is
+**ADR-0252**; coordinate against current main and active work before allocation.
+Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
 (owner-accepted D1 of the storage browser execution plan). It enables no

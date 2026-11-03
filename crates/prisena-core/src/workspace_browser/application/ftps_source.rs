@@ -858,6 +858,7 @@ async fn run_ftps_root_check(
     let (limits, cleanup) = policy.ftps_root_check_limits();
     let pass = PassId(next_id().map_err(refusal)?);
     let request = PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(next_id().map_err(refusal)?),
         owner,
         pass,
