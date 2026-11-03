@@ -190,6 +190,8 @@ struct Target {
     reporter: Option<Arc<dyn FtpsCertificateReporter>>,
     /// WP11b: the Mounted Root Check's Driver (MLST before MLSD).
     mlst: bool,
+    /// WP13-M only; existing matrix/layout targets remain None.
+    production_policy: Option<crate::workspace_browser::policy::Policy>,
 }
 
 /// Every leaf decision of one harness operation (WP11b certificate seam).
@@ -244,6 +246,7 @@ impl Target {
             tls: TlsProfile::default(),
             reporter: None,
             mlst: false,
+            production_policy: None,
         }
     }
 
@@ -263,7 +266,9 @@ impl Target {
                 trust: self.trust.clone(),
                 binding: binding(),
                 capability_epoch: CapabilityEpoch(1),
-                limits: if self.mlst {
+                limits: if let Some(policy) = &self.production_policy {
+                    FtpProtocolLimits::from_policy(policy).expect("production protocol")
+                } else if self.mlst {
                     FtpProtocolLimits::prototype().for_mlst_probe()
                 } else {
                     FtpProtocolLimits::prototype()
@@ -313,7 +318,18 @@ async fn listing_with_layout(
     let (driver, clock) = target.driver(context);
     let authority = TestAuthority::new(Arc::clone(&clock));
     let epoch_before = driver.capability_epoch();
-    let request = preparation(1, path, epoch_before, limits(wall));
+    let mut request = preparation(
+        1,
+        path,
+        epoch_before,
+        target
+            .production_policy
+            .as_ref()
+            .map_or_else(|| limits(wall), |p| p.slice),
+    );
+    if let Some(policy) = &target.production_policy {
+        request.cleanup = policy.cleanup;
+    }
     let started = Instant::now();
     let stop = driver.new_stop_handle(request.id);
     let prepared = match driver.prepare(request, stop.clone()).await {
@@ -346,7 +362,14 @@ async fn listing_with_layout(
     let mut batches = 0usize;
     let mut first_batch_ms = None;
     let (terminal, reason) = loop {
-        match operation.next(demand(1_024)).await {
+        match operation
+            .next(demand(if target.production_policy.is_some() {
+                500
+            } else {
+                1_024
+            }))
+            .await
+        {
             DriverStep::Batch(batch) => {
                 batches += 1;
                 entries += batch.entries.len() as u64;
@@ -427,8 +450,24 @@ async fn listing_with_layout(
         .ok();
     let cost = settlement.facts.cost;
     let transfer = facts.transfer;
+    let remaining = match &settlement.remaining {
+        _ if target.production_policy.is_none() => Value::Null,
+        Some(owner) => {
+            let started = Instant::now();
+            while owner.live_resources() != LiveResources::default()
+                && started.elapsed() < Duration::from_secs(15)
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let live = owner.live_resources();
+            json!({ "bytes": live.bytes, "sockets": live.sockets, "tasks": live.tasks, "permits": live.permits,
+                "actual_exit_wait_ms": started.elapsed().as_secs_f64() * 1000.0 })
+        }
+        None => Value::Null,
+    };
     let summary = json!({
         "terminal": terminal,
+        "remaining_after_actual_exit_wait": remaining,
         "layout_hint": layout.as_ref().and_then(|projection| projection.layout.hint()),
         "entries": entries,
         "batches": batches,
@@ -865,7 +904,19 @@ async fn container_perf_pass() {
         .expect("configured server")
         .clone();
     let sockets_before = open_sockets();
-    let target = Target::new(&context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+    let mode = std::env::var("PRISENA_FTP_HARNESS_PERF_MODE").unwrap_or_else(|_| "complete".into());
+    assert!(matches!(mode.as_str(), "complete" | "production-slice"));
+    let mut target = Target::new(&context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+    if mode == "production-slice" {
+        target.production_policy = Some(
+            crate::workspace_browser::policy::Policy::resolve(
+                &crate::workspace_browser::contract::BrowserPolicy::proposed_v1(
+                    crate::workspace_browser::contract::PolicyEpoch(1),
+                ),
+            )
+            .unwrap(),
+        );
+    }
     let (mut run, _) = listing(
         &context,
         &target,
@@ -876,6 +927,18 @@ async fn container_perf_pass() {
     )
     .await;
     tokio::time::sleep(Duration::from_millis(200)).await;
+    run["mode"] = json!(mode);
+    run["evidence_scope"] = json!(if target.production_policy.is_some() {
+        "production Slice/protocol/cleanup bounds; TestAuthority, no application scheduler/class rate or resident projection"
+    } else {
+        "widened complete Driver traversal; no production Slice or application scheduler"
+    });
+    run["production_slice"] = target.production_policy.as_ref().map(|p| json!({
+        "wall_ms": p.slice.wall.as_millis(), "entries": p.slice.entries, "batches": p.slice.batches,
+        "logical_requests": p.slice.logical_requests, "physical_attempts": p.slice.physical_attempts,
+        "source_bytes": p.slice.source_bytes, "retained_bytes": p.slice.retained_bytes,
+        "batch_rows": 500, "cleanup_calls": p.cleanup.calls, "cleanup_bytes": p.cleanup.bytes,
+        "cleanup_grace_ms": p.cleanup.grace.as_millis() })).unwrap_or(Value::Null);
     run["server"] = json!(server_name);
     run["path"] = json!(path);
     run["client_sockets_before"] = json!(sockets_before);
@@ -886,6 +949,36 @@ async fn container_perf_pass() {
         "release"
     });
     std::fs::write(out, serde_json::to_vec_pretty(&run).expect("json")).expect("write result");
+    if let Some(policy) = &target.production_policy {
+        assert!(
+            run["terminal"]["kind"] == "End"
+                || (run["terminal"]["kind"] == "Failed"
+                    && matches!(
+                        run["terminal"]["code"].as_str(),
+                        Some("Limit" | "OperationExpired")
+                    )),
+            "production Slice must report a typed bound or end: {}",
+            run["terminal"]
+        );
+        assert!(
+            run["entries"]
+                .as_u64()
+                .is_some_and(|n| n <= policy.slice.entries)
+        );
+        assert!(
+            run["batches"]
+                .as_u64()
+                .is_some_and(|n| n <= policy.slice.batches)
+        );
+        assert_eq!(run["permits_available_after"], 1);
+        assert!(
+            run["remaining_after_actual_exit_wait"].is_null()
+                || ["bytes", "sockets", "tasks", "permits"]
+                    .iter()
+                    .all(|key| run["remaining_after_actual_exit_wait"][*key] == 0),
+            "actual retained owners must exit"
+        );
+    }
 }
 
 /// WP11b review fixes: the certificate seam against every server and TLS

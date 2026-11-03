@@ -615,6 +615,8 @@ struct ListOptions {
     /// Request a stop this long after `prepare` began, whatever is running.
     stop_at: Option<Duration>,
     collect: bool,
+    /// WP13-M explicit production-Slice experiment only; other scenarios keep their original allowance.
+    cleanup: Option<CleanupLimits>,
     /// WP14 protocol-only observation sink; no driver access.
     layout: Option<crate::workspace_browser::projection::Projection>,
     /// Runs after the first delivered batch (e.g. a mid-pass probe).
@@ -642,14 +644,11 @@ async fn list(
             stop.request_stop(StopReason::Cancelled);
         })
     });
-    let prepared = match setup
-        .driver
-        .prepare(
-            harness_request(id, locator, NativeScope::Directory, limits),
-            stop.clone(),
-        )
-        .await
-    {
+    let mut request = harness_request(id, locator, NativeScope::Directory, limits);
+    if let Some(cleanup) = options.cleanup {
+        request.cleanup = cleanup;
+    }
+    let prepared = match setup.driver.prepare(request, stop.clone()).await {
         Ok(prepared) => prepared,
         Err(failure) => {
             return json!({
@@ -1333,10 +1332,27 @@ async fn harness_list() {
     let h = Harness::from_env();
     let directory_path = var("SB_DIR");
     let readahead: u32 = var("SB_READAHEAD").parse().expect("read-ahead");
+    let mode = std::env::var("SB_LIST_MODE").unwrap_or_else(|_| "complete".into());
+    assert!(matches!(mode.as_str(), "complete" | "production-slice"));
+    let policy = crate::workspace_browser::policy::Policy::resolve(
+        &crate::workspace_browser::contract::BrowserPolicy::proposed_v1(PolicyEpoch(1)),
+    )
+    .unwrap();
+    let production = mode == "production-slice";
     let (pin, _) = confirmed_pin(&h, &h.addr, &h.user).await;
     let protocol = ProtocolLimits {
         readahead,
         ..ProtocolLimits::PROTOTYPE
+    };
+    let protocol = if production {
+        let narrowed = protocol.within(&policy.protocol).unwrap();
+        assert_eq!(
+            narrowed.readahead, readahead,
+            "production mode cannot widen read-ahead"
+        );
+        narrowed
+    } else {
+        protocol
     };
     let run = setup(&h.addr, &h.user, h.password(), Some(pin), protocol, |_| {});
     let before = client_resources();
@@ -1349,8 +1365,15 @@ async fn harness_list() {
         &run,
         2,
         directory_path.as_bytes(),
-        slice(2_000_000, Duration::from_secs(wall)),
-        ListOptions::default(),
+        if production {
+            policy.slice
+        } else {
+            slice(2_000_000, Duration::from_secs(wall))
+        },
+        ListOptions {
+            cleanup: production.then_some(policy.cleanup),
+            ..ListOptions::default()
+        },
     )
     .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -1362,13 +1385,36 @@ async fn harness_list() {
     let server_after = server_counts(&h.probe());
     let client_after = client_resources();
     let mut checks = Checks::default();
-    checks.check(
-        format!("one pass ends with all {expected} entries, ServerReported"),
-        outcome["terminal"] == "end"
-            && outcome["tally"]["entries"] == expected
-            && outcome["end"]["completedBasis"] == "ServerReported"
-            && outcome["end"]["allDispatchedResultsProcessed"] == true,
-    );
+    if production {
+        checks.check(
+            "production Slice ends or reports its actual typed budget/deadline limit",
+            (outcome["terminal"] == "end"
+                && outcome["tally"]["entries"] == expected
+                && outcome["end"]["completedBasis"] == "ServerReported")
+                || (outcome["terminal"] == "failed"
+                    && matches!(
+                        outcome["failure"]["code"].as_str(),
+                        Some("limit" | "operationExpired")
+                    )),
+        );
+        checks.check(
+            "production Slice entry and batch ceilings retained",
+            outcome["tally"]["entries"]
+                .as_u64()
+                .is_some_and(|n| n <= policy.slice.entries)
+                && outcome["stats"]["batches"]
+                    .as_u64()
+                    .is_some_and(|n| n <= policy.slice.batches),
+        );
+    } else {
+        checks.check(
+            format!("one pass ends with all {expected} entries, ServerReported"),
+            outcome["terminal"] == "end"
+                && outcome["tally"]["entries"] == expected
+                && outcome["end"]["completedBasis"] == "ServerReported"
+                && outcome["end"]["allDispatchedResultsProcessed"] == true,
+        );
+    }
     checks.check(
         "the read-ahead window never exceeds its bound",
         outcome["stats"]["maxWindow"].as_u64() <= Some(u64::from(readahead)),
@@ -1383,6 +1429,15 @@ async fn harness_list() {
         "list",
         json!({
             "dir": directory_path,
+            "mode": mode,
+            "evidence_scope": if production { "production Slice/protocol/cleanup bounds; TestAuthority, no application scheduler/class rate or resident projection" }
+                else { "widened complete Driver traversal; no production Slice or application scheduler" },
+            "production_slice": production.then(|| json!({ "wall_ms": policy.slice.wall.as_millis(),
+                "entries": policy.slice.entries, "batches": policy.slice.batches,
+                "logical_requests": policy.slice.logical_requests, "physical_attempts": policy.slice.physical_attempts,
+                "source_bytes": policy.slice.source_bytes, "retained_bytes": policy.slice.retained_bytes,
+                "cleanup_calls": policy.cleanup.calls, "cleanup_bytes": policy.cleanup.bytes,
+                "cleanup_grace_ms": policy.cleanup.grace.as_millis() })),
             "readahead": readahead,
             "outcome": outcome,
             "clientBefore": before,

@@ -241,3 +241,20 @@ package versions) are pinned in `harness/Dockerfile`.
   evidence for its ordering and settling rules.
 - Source-reading claims in the research note name the file and the crate
   version read; they are not re-verified for later versions.
+
+
+## WP13-M production-Slice measurement mode
+
+`SB_LIST_MODE=production-slice ./run.sh --driver --only list --keep-image`
+keeps the actual `BrowserPolicy::proposed_v1` Slice and cleanup allowances,
+narrows protocol input/read-ahead to that policy, and consumes batches of at
+most 500. It defaults to `d1m` and read-ahead 4; `SB_LIST_NETEM_MS="25 50 100"`
+selects server-egress delays with mandatory qdisc read-back and removal.
+Typed limits/deadlines are measured outcomes, not claims of complete traversal.
+The default `complete` mode retains its widened traversal identity.
+
+This ignored Driver harness still uses TestAuthority. It does not implement the
+application scheduler/class rate, resident projection, native credential flow
+or WebView. Record its results as a production-Slice Driver bound, separately
+from application/native acceptance and from the historical complete passes.
+The coordinator must allocate the exclusive shared build/fixture slot first.

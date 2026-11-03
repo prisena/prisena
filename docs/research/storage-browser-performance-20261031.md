@@ -612,3 +612,63 @@ owner 原生检查仍单列：Local 与一个已准入远程来源各 ≥100k �
 可见覆盖文案、推进／回看结果、希望完成的具体操作，以及披露是否妨碍该操作。
 已有 Local 100k 空文件 fixture 尚未被视为此项通过；远程 fixture、工具运行和人类
 反馈均待协调者安排。该反馈才是 T1 输入，测试计数不替人类作决定。
+
+
+### 14.5 补测入口已准备，数据仍待执行（2026-11-03）
+
+五文件准备检查点 `3593726a6ed8a55247e3518720b6e75e2d768338` 已保存；
+无冲突移到 WP14 的 `b7d320af9f80e3c2ea80e19960f410ec3dbef739` 后为
+`3ce70ae6a1ca5d82daeecafa0e44e25e1c6db91d`。WP14 的 marker、协议计数、
+cleanup 失败处理与原始结果均保留。新增入口截至此记录只做源码／离线脚本检查；
+Cargo 编译、真实目录、netem、远程测量与 native 尚未执行，不能用它们刷新上表结论。
+
+- `wpp_local_extended_scan`：真实 Local Driver + Core，只把该实验实例的
+  `LocalLimits.scan_entries` 改为 1,000,000；Browser 的 Slice、resident、
+  IPC、scheduler 与速率值全部保留生产值。直接使用 native Core consumer，
+  不启动 ApplicationBrowser 安装、FSEvents、Channel 或 WebView。记录实际终态、
+  观察项数、500 行推进次数、projection 计费、独立 Driver 付款、实际本地调用与
+  隔离进程堆／物理峰值。如果先触达其他限额，记录该限额；上调 scan 本身不保证
+  遍历到尾。§14.3 的 raw DirectoryStream 完整遍历与实际 bulk 字节另列，
+  不把它与 Core 实验或内存估计合并。
+- SFTP：`SB_LIST_MODE=production-slice` 只允许 `--driver --only list`；
+  Slice 与 cleanup 直接取 `BrowserPolicy::proposed_v1`，protocol 收窄到同一
+  policy，read-ahead 默认 4，批量上限保持 500。既有 `complete` 模式仍是宽限
+  完整遍历。服务端出口 netem 必须应用成功并实际读回；清除失败会使整轮失败。
+- FTPS：`PRISENA_FTP_HARNESS_PERF_MODE=production-slice` 同样使用实际 Slice、
+  protocol、cleanup 与 500 行批量。`slice-all` 在 raised Pure-FTPd 和
+  ProFTPD 的 1M fixture 上分别注入服务端出口 25／50／100 ms，逐次隔离进程；
+  它使用已缓存 SFTP 镜像中的 `tc`，显式 `--pull=never`，只进入自有 fixture
+  的 network namespace。每轮保留 qdisc 读回、typed 终态、请求／字节、RSS、
+  actual-exit 余量与 sockets；未知状态、失败、netem 清除异常均不能算通过。
+  最后复用 WP14 已审查的 `down`，容器／卷／临时凭据清理失败保留非零退出。
+
+两个远程入口均使用原有 TestAuthority，**没有应用 scheduler／类速率和 resident
+projection**，其身份是“生产 Slice／protocol／cleanup 限额下的 Driver 上界”。
+这些结果不能冒充应用端 production scheduler 或 UI；§9.3 的应用层测量缺口仍单列。
+服务端出口 delay 是注入参数，保留实际 qdisc；它不是端到端 RTT 的独立测量。
+旧的宽限完整遍历只在传输或 cohort 已变化、或旧日志无法追溯时复跑。
+
+以下命令继续要求协调者的唯一 Cargo／quiet fixture 租约，尚未执行：
+
+```sh
+# 同一 release Core 二进制，有限 Local Driver/Core 实验。
+cargo test -p prisena-core --locked --release --features storage-browser-measurements \
+  wpp_local_extended_scan -- --ignored --nocapture --test-threads=1
+
+# SFTP：1M、read-ahead 4、三种服务端出口延迟；清理保留 WP14 语义。
+SB_LIST_MODE=production-slice SB_LIST_NETEM_MS="25 50 100" \
+  ./spikes/storage-browser-sftp/run.sh --driver --only list --keep-image \
+  --results /private/tmp/prisena-wp13m-sftp-production-slice
+
+# FTPS：同一有限 production-Slice cohort，自带 up/netem/down。
+python3 -I -B spikes/storage-browser-ftp/harness/run.py slice-all \
+  --record /private/tmp/prisena-wp13m-ftps-production-slice.json
+```
+
+最小代码门：Core 全部普通单元测试；Core all-targets strict Clippy 同时包含
+`storage-browser-measurements`；workspace fmt；shell 语法与全部 mocked Python
+orchestration 测试；两个 Driver 单元测试及新有限容器轮次。先记录最终源码 SHA、
+manifest、实际 Core／spike 二进制 SHA 与 release/feature，再开始 quiet 测量。
+出现代码修复后，对受影响的入口重新编译并重新绑定 source；不得把旧二进制结果
+改标为新 SHA。T1 owner 对 ≥100k Local 和远程目录的实际反馈仍未知，当前没有
+WP13-A–D 的 go；后续判定仍由协调者在 #912 留下有数据链接的记录。
