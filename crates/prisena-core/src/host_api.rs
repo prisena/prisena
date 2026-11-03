@@ -844,6 +844,24 @@ pub struct LocalOpenSourceCancelRequest {
     pub open_request_id: String,
 }
 
+/// The native process path and protocol-opt-in commands both return this
+/// scalar schema. The renderer reads the decision and cannot select a mode.
+#[derive(Debug, Serialize)]
+#[serde(transparent)]
+pub struct StorageBrowserModeResponse(pub bool);
+
+impl JsonSchema for StorageBrowserModeResponse {
+    fn schema_name() -> String {
+        "StorageBrowserModeResponse".into()
+    }
+    fn is_referenceable() -> bool {
+        true
+    }
+    fn json_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+        <bool as JsonSchema>::json_schema(generator)
+    }
+}
+
 /// Native chooser cancellation keeps its existing JSON boolean representation.
 #[derive(Debug, Serialize)]
 #[serde(transparent)]

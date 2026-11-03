@@ -31,7 +31,8 @@ use prisena_core::host_api::{
     RegistryReplacementResponse, RemoteCommandError, RetainedProjectionEnvelope,
     RetainedProjectionRequest, RetryFormatCapabilityEntryRequest, SessionPresentationResponse,
     SessionSourceReopenRequest, SftpHostKeyConfirmationOutcome, SftpMountedRootCheckResponse,
-    WorkspaceSourceRequest, WorkspaceWindowEvent, WorkspaceWindowGeometry,
+    StorageBrowserModeResponse, WorkspaceSourceRequest, WorkspaceWindowEvent,
+    WorkspaceWindowGeometry,
 };
 use prisena_core::workbench_state::{
     PresentationChoiceChanged, RememberPresentationChoiceRequest, RememberWorkbenchLayoutRequest,
@@ -127,6 +128,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<WorkspaceSourceRequest>(),
         Root::input::<BrowserSourceRequest>(),
         Root::output::<BrowserOpenTarget>(),
+        Root::output::<StorageBrowserModeResponse>(),
         Root::input::<LocalOpenSourceRequest>(),
         Root::input::<LocalOpenSourceCancelRequest>(),
         Root::output::<LocalOpenSourceCancelResponse>(),

@@ -210,19 +210,25 @@ credential vault and workbench state (`workbench-state.json`) live in
 `~/Library/Application Support/app.prisena.owner-session/` and the usual
 `app.prisena.desktop` directory is not opened; the defaults saved above are
 the part it does not separate. Each process freezes its mode at start. Legacy
-mode:
+mode (explicit fallback after WP-F):
+
+```sh
+env -u PRISENA_STORAGE_BROWSER_LEGACY PRISENA_STORAGE_BROWSER=0 ./run-dev.sh --config '{"identifier":"app.prisena.owner-session"}'
+```
+
+Default Local/S3 mode (WP-F candidate):
 
 ```sh
 env -u PRISENA_STORAGE_BROWSER -u PRISENA_STORAGE_BROWSER_LEGACY ./run-dev.sh --config '{"identifier":"app.prisena.owner-session"}'
 ```
 
-Opt-in mode:
+Explicit protocol opt-in mode (also used by the existing SFTP/FTPS/HDFS blocks):
 
 ```sh
 env -u PRISENA_STORAGE_BROWSER_LEGACY PRISENA_STORAGE_BROWSER=1 ./run-dev.sh --config '{"identifier":"app.prisena.owner-session"}'
 ```
 
-Copy these two lines whole for every start. Start one of them once
+Copy the selected line whole for every start. Start one of them once
 beforehand and quit: a cold Worker compile can take longer than three
 minutes, and the first start with this `--config` (and the next start without
 it) recompiles the Host.
@@ -850,11 +856,14 @@ Full UI/Open parity is still pending as listed in
 [Architecture](ARCHITECTURE.md#remaining-parity-and-acceptance-gates).
 No native application smoke was performed for this candidate.
 
-The internal switch is native and process-frozen. `bun run dev` uses **legacy by
-default**. Use `PRISENA_STORAGE_BROWSER=1 bun run dev` for the new path. Presence
-of `PRISENA_STORAGE_BROWSER_LEGACY` (even `0`) forces legacy and overrides opt-in.
-A WebView flag cannot change this choice. Keep legacy until parity and owner
-native acceptance; deletion is an independent PR. Record the exact commit,
+The internal switch is native and process-frozen. The WP-F candidate defaults
+to Local/S3 Storage Browser when the variable is unset; use
+`PRISENA_STORAGE_BROWSER=0 bun run dev` for legacy. Presence of
+`PRISENA_STORAGE_BROWSER_LEGACY` (even `0`) forces legacy and overrides `=1`.
+Explicit `=1` is still required by HDFS/SFTP/FTPS. A WebView flag cannot change
+this choice. The [gate inventory and default-mode run-sheet](research/storage-browser-default-path-gates-20261103.md)
+separate prior observations from pending WP-F merge/native acceptance; legacy
+deletion remains an independent PR. Record the exact commit,
 build selection, App/Worker pair and macOS version. BrowserPolicy numbers
 are D8 values adopted under the owner's delegated authorization (2026-10-31), revisable by measurement.
 

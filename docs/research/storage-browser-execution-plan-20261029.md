@@ -600,6 +600,12 @@ flowchart LR
 
 ### WP-F 默认切换到 Storage Browser 路径（波次 4 A 线；M）
 
+**2026-11-03 candidate:** [ADR-0253](../decisions/0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md)
+implements the Local/S3 default, explicit legacy fallback and retained protocol
+opt-in in an isolated candidate. The [gate inventory/run-sheet](storage-browser-default-path-gates-20261103.md)
+records prior evidence and remaining merge/default-native gates. This is not a
+WP-F merge or native-completion claim; WP-L remains later.
+
 - **目标**：让 Storage Browser 路径成为默认。旧路径保留为显式回退开关（例如 `PRISENA_STORAGE_BROWSER=0`；现有的 `PRISENA_STORAGE_BROWSER_LEGACY` 已能强制旧路径），至少保留到 WP-L。
 - **门槛**：
   - WP-P 的 parity 结论没有倒退，或者差距已补齐、已明确接受（第 2 节补充（二））；

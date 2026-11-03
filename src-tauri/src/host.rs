@@ -1579,8 +1579,17 @@ fn get_window_workspace_root<R: Runtime>(
 }
 
 #[tauri::command]
-fn storage_browser_enabled() -> bool {
-    prisena_core::workspace_browser::application::enabled()
+fn storage_browser_enabled() -> prisena_core::host_api::StorageBrowserModeResponse {
+    prisena_core::host_api::StorageBrowserModeResponse(
+        prisena_core::workspace_browser::application::enabled(),
+    )
+}
+
+#[tauri::command]
+fn storage_browser_opt_in_enabled() -> prisena_core::host_api::StorageBrowserModeResponse {
+    prisena_core::host_api::StorageBrowserModeResponse(
+        prisena_core::workspace_browser::application::opt_in_enabled(),
+    )
 }
 
 fn browser_unavailable(code: BrowserErrorCode) -> BrowserCommandRefusal {
@@ -2556,6 +2565,7 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         reveal_published_generation,
         get_window_workspace_root,
         storage_browser_enabled,
+        storage_browser_opt_in_enabled,
         storage_browser_observe,
         storage_browser_gesture,
         storage_browser_advance,

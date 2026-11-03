@@ -334,6 +334,18 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
   /tmp/prisena-demo.parquet
 ```
 
+## Storage Browser selection
+
+Local and S3 use the bounded Storage Browser by default. Start a fresh process
+with `PRISENA_STORAGE_BROWSER=0` to use the legacy fallback; the presence of
+`PRISENA_STORAGE_BROWSER_LEGACY` also forces it, even if set to `0`.
+`PRISENA_STORAGE_BROWSER=1` retains the explicit HDFS/SFTP/FTPS development
+opt-in. Empty or other values use the Local/S3 default. These native choices
+are fixed for the process and cannot be changed by the WebView.
+The [WP-F gate inventory](docs/research/storage-browser-default-path-gates-20261103.md)
+tracks the prepared default-path change and its pending merge/native validation;
+legacy removal is separate.
+
 ## Current limitations
 
 - macOS development builds only; there is no signed/notarized release,
