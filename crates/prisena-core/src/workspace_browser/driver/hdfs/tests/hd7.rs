@@ -376,3 +376,137 @@ async fn hd7_activation_does_not_enumerate_unstarted_placeholder_leases() {
         BrowserInterest::VisibleDirectory
     );
 }
+
+#[tokio::test]
+async fn hd7_late_vault_lock_hint_cannot_arm_an_untouched_placeholder() {
+    let (runtime, mut browser, _) = browser(
+        vec![opened(), batch(&["a"], 0), opened(), batch(&["b"], 0)],
+        false,
+        BrowserInterest::VisibleDirectory,
+    );
+    pump(&mut browser).await;
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 0);
+    let original = directory();
+    let receipt = browser.command(
+        &original.owner,
+        Command::Observe(Box::new(BrowserObserveRequest {
+            request_sequence: 2,
+            existing: None,
+            root: original.root,
+            directory: BrowserDirectoryRef::Root,
+            interest: BrowserInterest::ForegroundDirect,
+            activation: BrowserActivationIntent::ActivateForBrowsing,
+            query: BrowserQuery {
+                sort: BrowserSort::SourceOrder,
+                name_filter: None,
+            },
+            freshness: BrowserFreshnessDemand::Reconcile,
+            window_rows: 10,
+            pins: BrowserPins {
+                focus: None,
+                selected: vec![],
+                expanded: vec![],
+                range: None,
+            },
+        })),
+    );
+    assert!(matches!(
+        receipt,
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Observed { .. },
+            ..
+        }
+    ));
+    pump(&mut browser).await;
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 1);
+    assert_eq!(requests(&runtime).len(), 1);
+    // The authoritative vault is already unlocked. A delayed lock notification
+    // is only a hint and must not qualify a never-admitted placeholder.
+    browser.credentials_locked();
+    pump(&mut browser).await;
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 1);
+    assert_eq!(requests(&runtime).len(), 1);
+    runtime.clock.advance(300_000);
+    pump(&mut browser).await;
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 2);
+    assert_eq!(requests(&runtime).len(), 2);
+    assert_eq!(
+        requests(&runtime)[1].scheduling_class,
+        BrowserInterest::VisibleDirectory
+    );
+}
+
+#[tokio::test]
+async fn hd7_first_credential_refusal_keeps_real_admitted_history_for_unlock_recovery() {
+    let (runtime, mut browser, _) = browser(
+        vec![opened(), batch(&["a"], 0)],
+        true,
+        BrowserInterest::VisibleDirectory,
+    );
+    runtime
+        .fixture
+        .logins
+        .lock()
+        .unwrap()
+        .push_back(Login::Fail(AcquisitionError::CredentialUnavailable));
+    pump(&mut browser).await;
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 1);
+    assert_eq!(requests(&runtime).len(), 1);
+    // Unlike an untouched placeholder, this scope entered the original paid
+    // queue and actually reached credential preparation before it failed.
+    // Advance only the finite peer's existing synthetic acquisition budget;
+    // this is still before the production 300 s calibration floor.
+    runtime.clock.advance(60_000);
+    browser.credentials_available();
+    pump(&mut browser).await;
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 2);
+    assert_eq!(requests(&runtime).len(), 2);
+    assert_eq!(
+        requests(&runtime)[1].scheduling_class,
+        BrowserInterest::VisibleDirectory
+    );
+    assert_eq!(
+        requests(&runtime)[1].native_retry_origin,
+        PreparationRetryOrigin::None
+    );
+}
+
+#[test]
+fn hd7_actual_pass_history_survives_partial_failure_and_clears_on_capability_change() {
+    use crate::workspace_browser::projection::Projection;
+    use crate::workspace_browser::reconcile::Reconcile;
+    let policy = Policy::resolve(&BrowserPolicy::proposed_v1(PolicyEpoch(1))).unwrap();
+    let directory = directory();
+    let projection = Projection::new(directory.clone(), policy);
+    let mut reconcile = Reconcile::new(policy);
+    assert_eq!(reconcile.enumeration, None);
+    reconcile
+        .begin(
+            EnumerationPass {
+                id: PassId(17),
+                view: BrowserViewRef {
+                    lease: BrowserLeaseId("fixture-history".into()),
+                    epoch: 1,
+                },
+                directory,
+                query: BrowserQuery {
+                    sort: BrowserSort::SourceOrder,
+                    name_filter: None,
+                },
+                capability_epoch: CapabilityEpoch(1),
+                baseline_cut: NativeObservationSequence(0),
+                scope: NativeScope::Directory,
+            },
+            &projection,
+        )
+        .unwrap();
+    assert_eq!(reconcile.enumeration, Some(PassId(17)));
+    reconcile.partial(BrowserLimitReason::Authorization, true, Tick(0));
+    assert!(reconcile.pass.is_none());
+    assert!(reconcile.applied.is_none());
+    assert_eq!(reconcile.enumeration, Some(PassId(17)));
+    reconcile.capability_changed();
+    assert_eq!(reconcile.enumeration, None);
+    assert!(reconcile.pass.is_none());
+    assert!(reconcile.applied.is_none());
+}

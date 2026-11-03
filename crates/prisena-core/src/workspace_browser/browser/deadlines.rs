@@ -46,10 +46,12 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     | BrowserErrorCode::Limit
             )
         });
-        // A previously unactivated HDFS placeholder has no first observation
-        // to calibrate. Another lease's native Root activation cannot turn it
-        // into an immediate acquisition. Actual first observes use queue();
-        // failed admitted work retains its own pause/recovery cadence below.
+        // Only the existing original queued Pass history makes HDFS work
+        // eligible for periodic calibration/recovery. A pause (including a
+        // stale vault hint) or retained projection cannot admit a first Pass.
+        // begin() records this identity after paid queue admission; partial
+        // failures preserve it and capability invalidation clears it. Actual
+        // first observes still use queue(), not this automatic deadline.
         if !active
             || !lease.receipt_delivered
             || lease.released
@@ -67,9 +69,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                         | BrowserInterest::ExpandedDirectory
                 ))
             || (lease.traits.endpoint == EndpointKind::Hdfs
-                && lease.reconcile.applied.is_none()
-                && lease.reconcile.pass.is_none()
-                && lease.pause.is_none())
+                && lease.reconcile.enumeration.is_none())
         {
             return None;
         }
