@@ -6,6 +6,17 @@ acceptance record. [ADR-0253](../decisions/0253-default-to-local-and-s3-storage-
 owns the process selection and retained protocol opt-in. WP-F merge and WP-L
 remain gated by the [execution plan](storage-browser-execution-plan-20261029.md).
 
+## Accepted default scope and HDFS activation timing
+
+Under the owner's standing recommendation delegation, the coordinator selected
+Local/S3 as this WP-F default scope. [ADR-0253](../decisions/0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md)
+explicitly refines the timing in [ADR-0245 D-H11](../decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md):
+HDFS remains behind explicit `PRISENA_STORAGE_BROWSER=1` until C1/WP-H2 and its
+own default-path native gates are separately closed and a reviewed activation
+change admits it. Neither the WP-F flip nor Local/S3 acceptance automatically
+qualifies HDFS. Its saved configuration/keytab administration and existing
+opt-in source, credential, protection and role gates remain unchanged.
+
 ## Automated preflight for this isolated candidate
 
 After replacing the initial hand-written boolean check with the Rust

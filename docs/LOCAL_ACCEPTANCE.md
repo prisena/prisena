@@ -1041,9 +1041,13 @@ This is a checklist, **not native acceptance**. Rust/loopback tests exercise the
 real core, NativeHttp and credential adapter with synthetic service/credential
 fixtures (B11/B15/B16/B24); they do not qualify an AWS account, compatible
 provider or the App/Worker pair. Record the exact commit, macOS version, build
-selection and pair identity when the owner performs this workflow. The default
-remains legacy; run a fresh process with `PRISENA_STORAGE_BROWSER=1 bun run dev`
-and no `PRISENA_STORAGE_BROWSER_LEGACY` to select WP9.
+selection and pair identity when the owner performs this workflow. WP-F's
+candidate defaults to the Local/S3 Browser with both variables absent; explicit
+`PRISENA_STORAGE_BROWSER=1` also runs WP9 on the existing protocol opt-in path.
+Use `PRISENA_STORAGE_BROWSER=0` for the legacy fallback; presence of
+`PRISENA_STORAGE_BROWSER_LEGACY` overrides either Browser mode. The candidate's
+[merge/default-native gates](research/storage-browser-default-path-gates-20261103.md)
+remain open.
 
 Use disposable S3 data and a controlled test endpoint whose server log counts
 actual LIST requests/attempts and can delay a response or return 429/503 with

@@ -1342,9 +1342,9 @@ adds coordinator-approved CR-2 integration seams. [ADR-0246](decisions/0246-reta
 adds CR-4's native rejection ownership hook; wire and resource limits are unchanged.
 [ADR-0247](decisions/0247-carry-passive-layout-hints-in-browser-status.md) adds
 CR-5's optional layout-hint status contract, without enabling its producer or UI.
-WP7's Local/S3 application
-path is opt-in pending full UI/Open parity and native acceptance; the old
-RootSource remains the default through the native switch.
+WP-F's candidate defaults WP7's Local/S3 application path while retaining the
+old RootSource as an explicit fallback. Its [merge/default-native gates](research/storage-browser-default-path-gates-20261103.md)
+remain open; HDFS/SFTP/FTPS keep their separate explicit protocol opt-in.
 
 WP1's deterministic `sim::properties` suite now drives the real observation
 core for B01/B02/B04/B05/B07–B13/B21/B22/B25/B30, judging fake-source observations

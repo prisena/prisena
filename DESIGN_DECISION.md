@@ -633,7 +633,8 @@ no authority or role-activation boundary and opens no startup qualification
 constructor.
 [ADR-0253](docs/decisions/0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md)
 records WP-F's Local/S3 default, explicit legacy fallback and retained HDFS/SFTP/FTPS
-opt-in. Its implementation candidate does not close its merge/native gates.
+opt-in, refining ADR-0245 D-H11's HDFS activation timing. Its implementation
+candidate does not close its merge/native gates.
 The next provisional unreserved record is **ADR-0256**; ADR-0254/0255 are reserved
 by active Reader work. Coordinate against current main and active work before
 allocation. Archived numbers remain reserved.
