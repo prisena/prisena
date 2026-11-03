@@ -42,7 +42,7 @@ permission and payment assertions; explicit illegal-background negatives remain.
 
 ## Automated verification and preserved regression
 
-The final candidate passes the exact new placeholder regression (1/0), original
+The initial `49ae17b7` candidate passed the exact new placeholder regression (1/0), original
 native-activation composition (5/0), HD-7 Driver/Core units (10/0), NativeRuntime
 units (12/0), all HDFS Driver units (70/0, one existing ignored), the original
 Host budget units (9/0), complete Core (1,433/0, 54 existing ignored), Core
@@ -56,9 +56,10 @@ unactivated Root immediately enumerated when another lease's native Gesture
 activated that Root. Their original `reads == 1` assertions were preserved.
 The third failure was the obsolete manual-mode expectation, updated to the
 candidate's BudgetedWhileActivated enum. A new deterministic Core regression
-also failed against the old predicate (reads 2 versus 1). The sole behavior
-repair keeps an HDFS lease with no applied observation, no started Pass and no
-pause out of the periodic automatic deadline. Actual first observes still use
+also failed against the old predicate (reads 2 versus 1). That first behavior
+repair kept an HDFS lease with no applied observation, no started Pass and no
+pause out of the periodic automatic deadline. The later Spec refinement below
+replaces these proxies with the original queued enumeration identity. Actual first observes still use
 the original queue, while admitted failures retain their permission/backoff
 recovery. The same new regression and original activation tests then pass.
 
@@ -97,3 +98,45 @@ presentation-only, not evidence of an actual 300/900 s timer. Source-bound
 browser visual evidence, if collected, remains separate from native acceptance.
 If integrated with WP-F, retain its explicit HDFS protocol opt-in; this change
 must not turn the Local/S3 default switch into HDFS activation.
+
+## Spec follow-up — 2026-11-04
+
+Independent review found that a delayed vault-lock hint could place
+CredentialUnavailable on a never-started placeholder. Once another lease had
+activated the Root, the first repair treated this pause as evidence of admitted
+work and allowed an unintended first automatic acquisition. The exact combined
+regression ran against unchanged `49ae17b7` production code and failed
+(reads 2 versus 1); its source/log/executable remain preserved.
+
+The final predicate now requires the existing typed
+`Reconcile.enumeration: Option<PassId>`. Only the original paid queue's
+`Reconcile::begin` records that identity; partial failure retains it and
+capability invalidation clears it. A pause, old projection or vault hint grants
+no first-pass eligibility. Actual first observes still enter the normal queue;
+all current-Root, activation, Binding, budget and vault gates still apply.
+No field, qualifier flag, wire, source grant, budget or credential-hint semantics
+was added or changed.
+
+The same stale-hint negative is green. A real admitted VisibleDirectory
+credential-preparation refusal retains its lawful unlock recovery under its
+original class and `None` retry origin. A separate state test covers
+begin→partial history retention and capability-reset clearing. All original
+activation/read assertions are unchanged. Final results: exact 1/0, HD-7
+13/0, original activation 5/0, HDFS Driver 73/0 (one existing ignored),
+NativeRuntime 12/0, original Host budget 9/0, complete Core **1,436/0 with
+54 existing ignored**, Core all-target strict Clippy, format and diff pass.
+
+The intermediate positive control's ForegroundDirect-versus-VisibleDirectory
+expectation was a new test mistake, not a second product failure: deferred
+original foreground work legitimately kept its original class. It was corrected
+to an admitted VisibleDirectory control. The new pure-state test initially used
+an integer where `NativeObservationSequence(0)` was required; that E0308 setup
+failure is also retained and is not counted as runtime evidence.
+
+All old and new RED/GREEN records and actual executables remain on the
+verification host under `/private/tmp/prisena-hd7-vault-placeholder-20261104/`.
+No frontend source changed in this follow-up. The prior 91-test/build result
+and Root's source-bound browser presentation at `49ae17b7` retain their original
+bindings and unchanged UI-module evidence; neither proves native timers, KDC
+behavior, C1/WP-H2 or default activation. Independent narrow review and the
+original native gates remain required; this candidate is still local only.
