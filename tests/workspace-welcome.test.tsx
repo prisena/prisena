@@ -54,7 +54,7 @@ describe("Workspace Welcome", () => {
       'title="Choose one file through the native picker"',
     );
     expect(start).toContain(
-      'title="Discover candidates from a local folder or mounted S3 path"',
+      'title="Discover candidates from a local folder or mounted storage path"',
     );
     expect(start).toContain('title="Search and open a mounted storage path"');
 
