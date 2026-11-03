@@ -133,6 +133,7 @@ pub struct HdfsConnectionCheckRuntime {
     stop: Option<Arc<HdfsCheckRuntimeStop>>,
     thread: Option<std::thread::JoinHandle<Result<(), hdfs_access::HdfsAccessFailure>>>,
     host: Option<tokio::runtime::Handle>,
+    readers: Option<hdfs_access::HdfsReaderRunners>,
     payment: crate::hdfs_account::PersistentReservation,
 }
 
@@ -146,7 +147,7 @@ impl HdfsConnectionCheckRuntime {
     pub fn start() -> Result<Self, hdfs_access::HdfsAccessFailure> {
         use hdfs_access::HdfsAccessFailure as Failure;
         use hdfs_access::supervisor::process::{
-            DriverJoinOutcome, DriverTaskQualification, HdfsHostRuntime, HdfsProcessDriver,
+            DriverTaskQualification, HdfsHostRuntime, HdfsProcessDriver,
         };
         let (layout, _) = std::alloc::Layout::new::<Self>()
             .extend(std::alloc::Layout::new::<(
@@ -155,8 +156,27 @@ impl HdfsConnectionCheckRuntime {
                 HdfsCheckRuntimeStop,
             )>())
             .map_err(|_| Failure::Funding)?;
+        let closure_layout = connection_thread_layout();
+        let future_layout = connection_loop_layout();
+        let bytes = layout
+            .pad_to_align()
+            .size()
+            .checked_add(closure_layout.size())
+            .and_then(|n| n.checked_add(future_layout.size()))
+            .and_then(|n| n.checked_add(std::mem::size_of::<usize>())) // explicit Box::pin pointer
+            .and_then(|n| n.checked_add(std::mem::size_of::<String>() + "prisena-hdfs-check".len()))
+            .and_then(|n| n.checked_add(crate::hdfs_account::MUTEX_BACKING_BYTES))
+            .ok_or(Failure::Funding)?;
+        let layout = std::alloc::Layout::from_size_align(
+            bytes,
+            layout
+                .align()
+                .max(closure_layout.align())
+                .max(future_layout.align()),
+        )
+        .map_err(|_| Failure::Funding)?;
         let mut payment = crate::hdfs_account::HdfsAggregate::global()
-            .reserve_persistent_owned(layout.pad_to_align())
+            .reserve_persistent_owned(layout)
             .map_err(|_| Failure::Funding)?;
         let prepared = (|| {
             let runtime = HdfsHostRuntime::new()?;
@@ -168,53 +188,26 @@ impl HdfsConnectionCheckRuntime {
                 changed: Notify::new(),
             });
             let host = runtime.handle().clone();
+            let readers = runtime.reader_runners();
             let thread_stop = Arc::clone(&stop);
             let thread = std::thread::Builder::new()
                 .name("prisena-hdfs-check".into())
-                .spawn(move || {
-                    runtime.block_on(async {
-                        loop {
-                            let changed = thread_stop.changed.notified();
-                            tokio::pin!(changed);
-                            changed.as_mut().enable();
-                            if thread_stop.stopped.load(Ordering::Acquire) {
-                                break;
-                            }
-                            changed.await;
-                        }
-                        let discovery = async {
-                            if thread_stop.discovery_started.load(Ordering::Acquire) {
-                                loop {
-                                    let deadline = std::time::Instant::now() + Duration::from_secs(15);
-                                    match crate::workspace_browser::driver::hdfs::runtime::shutdown_discovery_until(deadline).await {
-                                        Ok(()) => break,
-                                        // Keep the runtime and original owners alive while
-                                        // bounded cleanup observes an unfinished native task.
-                                        Err(Failure::Deadline) => continue,
-                                        Err(error) => return Err(error),
-                                    }
-                                }
-                            }
-                            Ok(())
-                        };
-                        let (report, discovery) = tokio::join!(driver.shutdown(), discovery);
-                        discovery?;
-                        let report = report?;
-                        match report.outcome {
-                            DriverJoinOutcome::Completed(result) => result,
-                            DriverJoinOutcome::TaskFailed => Err(Failure::TaskFailed),
-                        }
-                    })?
-                })
+                .spawn(connection_thread((
+                    runtime,
+                    driver,
+                    thread_stop,
+                    readers.clone(),
+                )))
                 .map_err(|_| Failure::TaskFailed)?;
-            Ok((submitter, stop, thread, host))
+            Ok((submitter, stop, thread, host, readers))
         })();
         match prepared {
-            Ok((submitter, stop, thread, host)) => Ok(Self {
+            Ok((submitter, stop, thread, host, readers)) => Ok(Self {
                 submitter: Some(submitter),
                 stop: Some(stop),
                 thread: Some(thread),
                 host: Some(host),
+                readers: Some(readers),
                 payment,
             }),
             Err(error) => {
@@ -229,6 +222,13 @@ impl HdfsConnectionCheckRuntime {
     pub fn submitter(
         &self,
     ) -> Result<HdfsConnectionCheckSubmitter, hdfs_access::HdfsAccessFailure> {
+        if self
+            .stop
+            .as_ref()
+            .is_none_or(|stop| stop.stopped.load(Ordering::Acquire))
+        {
+            return Err(hdfs_access::HdfsAccessFailure::Canceled);
+        }
         self.submitter
             .as_ref()
             .ok_or(hdfs_access::HdfsAccessFailure::Canceled)?
@@ -253,6 +253,23 @@ impl HdfsConnectionCheckRuntime {
         stop.discovery_started.store(true, Ordering::Release);
         Ok(HdfsDiscoveryRuntime { host })
     }
+    /// Native-only access to the same fixed registry; missing real Source/Job
+    /// capture still returns Unavailable before queueing any task.
+    pub fn reader_runners(
+        &self,
+    ) -> Result<hdfs_access::HdfsReaderRunners, hdfs_access::HdfsAccessFailure> {
+        if self
+            .stop
+            .as_ref()
+            .is_none_or(|s| s.stopped.load(Ordering::Acquire))
+        {
+            return Err(hdfs_access::HdfsAccessFailure::Canceled);
+        }
+        self.readers
+            .as_ref()
+            .cloned()
+            .ok_or(hdfs_access::HdfsAccessFailure::Canceled)
+    }
 }
 
 impl Drop for HdfsConnectionCheckRuntime {
@@ -269,9 +286,92 @@ impl Drop for HdfsConnectionCheckRuntime {
         }
         drop(self.submitter.take());
         drop(self.host.take());
+        drop(self.readers.take());
         drop(self.stop.take());
         self.payment.retired_after_owned_drop();
     }
+}
+
+type HdfsConnectionThreadInputs = (
+    hdfs_access::supervisor::process::HdfsHostRuntime,
+    hdfs_access::supervisor::process::HdfsProcessDriver,
+    Arc<HdfsCheckRuntimeStop>,
+    hdfs_access::HdfsReaderRunners,
+);
+fn connection_thread(
+    (runtime, driver, stop, readers): HdfsConnectionThreadInputs,
+) -> impl FnOnce() -> Result<(), hdfs_access::HdfsAccessFailure> + Send + 'static {
+    move || runtime.block_on(Box::pin(connection_loop((driver, stop, readers))))?
+}
+type HdfsConnectionLoopInputs = (
+    hdfs_access::supervisor::process::HdfsProcessDriver,
+    Arc<HdfsCheckRuntimeStop>,
+    hdfs_access::HdfsReaderRunners,
+);
+async fn connection_loop(
+    (driver, stop, readers): HdfsConnectionLoopInputs,
+) -> Result<(), hdfs_access::HdfsAccessFailure> {
+    use hdfs_access::{HdfsAccessFailure as Failure, supervisor::process::DriverJoinOutcome};
+    let mut reader_fault = None;
+    loop {
+        let changed = stop.changed.notified();
+        tokio::pin!(changed);
+        changed.as_mut().enable();
+        if stop.stopped.load(Ordering::Acquire) {
+            break;
+        }
+        tokio::select! {
+            _ = &mut changed => {},
+            joined = readers.drive_one() => if let Err(error) = joined { reader_fault = Some(error); break; },
+        }
+    }
+    stop.stopped.store(true, Ordering::Release);
+    stop.changed.notify_waiters();
+    // Keep Runtime::block_on and its IO/timers driving until every actual
+    // blocking runner and its independently executed vault/prep have joined.
+    if let Err(error) = readers.shutdown().await {
+        reader_fault = Some(error);
+    }
+    let discovery = async {
+        if stop.discovery_started.load(Ordering::Acquire) {
+            loop {
+                let deadline = std::time::Instant::now() + Duration::from_secs(15);
+                match crate::workspace_browser::driver::hdfs::runtime::shutdown_discovery_until(
+                    deadline,
+                )
+                .await
+                {
+                    Ok(()) => break,
+                    Err(Failure::Deadline) => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Ok(())
+    };
+    let (report, discovery) = tokio::join!(driver.shutdown(), discovery);
+    discovery?;
+    let driver_result = match report?.outcome {
+        DriverJoinOutcome::Completed(result) => result,
+        DriverJoinOutcome::TaskFailed => Err(Failure::TaskFailed),
+    };
+    driver_result?;
+    match reader_fault {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+fn connection_thread_layout() -> std::alloc::Layout {
+    fn of<A, F>(_: fn(A) -> F) -> std::alloc::Layout {
+        std::alloc::Layout::new::<F>()
+    }
+    of(connection_thread)
+}
+fn connection_loop_layout() -> std::alloc::Layout {
+    fn of<A, F>(_: fn(A) -> F) -> std::alloc::Layout {
+        std::alloc::Layout::new::<F>()
+    }
+    of(connection_loop)
 }
 
 /// The sole application-wide owner of current Connection configuration.

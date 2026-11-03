@@ -2,14 +2,17 @@
 //! No selected-platform qualification constructor or application caller exists.
 //! Split real payments so late Format values cannot retain the four Reader slots.
 use super::{ReaderStartupDebit, ReadingOperationAccount, StartupInner};
+use crate::connection_registry::hdfs_access::reader_runner::{
+    ReaderRunnerJoined, ReaderRunnerUnsubmitted,
+};
 use crate::hdfs_account::{
     AGGREGATE_LIMITS, ARC_HEADER_BYTES, AccountArc, BudgetFailure, BudgetResult, Live,
     MUTEX_BACKING_BYTES, OPERATION_LIMITS, Permit, lock,
 };
 use prisena_format_plugin_contract::hdfs_reader::Correlation;
 use prisena_format_plugin_host::hdfs_reader_startup::{
-    AuthenticatedReaderValuesReleased, ReaderProcessReaped, ReaderRunnerJoined,
-    ReaderStartupLocalRetired, SelectedReaderStartupQualification,
+    AuthenticatedReaderValuesReleased, ReaderProcessReaped, ReaderStartupLocalRetired,
+    SelectedReaderStartupQualification,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -166,6 +169,7 @@ impl ReadingOperationAccount {
                 bytes: selected.runner_bytes(),
                 ipc_bytes: selected.runner_ipc_bytes(),
                 tasks: 1,
+                queued_operations: 1,
                 ..Live::default()
             },
             Live {
@@ -219,7 +223,7 @@ impl ReadingOperationAccount {
             || domains[PROCESS].queued_operations != 0
             || domains[RUNNER].tasks != 1
             || domains[RUNNER].readers != 0
-            || domains[RUNNER].queued_operations != 0
+            || domains[RUNNER].queued_operations != 1
             || domains[VALUES].queued_operations != 1
             || domains[VALUES].readers != 0
             || domains[VALUES].tasks != 0
@@ -312,6 +316,40 @@ impl NativeReaderStartupHold {
     pub fn debit(&self) -> &ReaderStartupDebit {
         &self.debit
     }
+    /// Native factory only: inspect this exact original runner share BEFORE
+    /// constructing any capture/Box/queue or burning its one submission.
+    pub(crate) fn check_runner_layout(
+        &self,
+        correlation: &Correlation,
+        bytes: usize,
+    ) -> BudgetResult<()> {
+        self.debit.0.original.checkpoint()?;
+        if self.debit.correlation() != correlation {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let state = self.native().state();
+        let runner = &state.domains[RUNNER];
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if runner.attempted || runner.retired {
+            return Err(BudgetFailure::Closed);
+        }
+        let claim = runner.payments[0]
+            .as_ref()
+            .ok_or(BudgetFailure::Closed)?
+            .claim();
+        if claim
+            .bytes
+            .checked_sub(std::mem::size_of::<Permit>())
+            .is_none_or(|available| available < bytes)
+            || claim.tasks != 1
+            || claim.queued_operations != 1
+        {
+            return Err(BudgetFailure::Limit);
+        }
+        Ok(())
+    }
     /// Burn BEFORE the actual blocking runner may start. The returned payment
     /// must accompany its real sole JoinHandle, not a canceled async requester.
     pub fn begin_runner(&self) -> BudgetResult<NativeReaderRunnerPayment> {
@@ -374,6 +412,56 @@ impl NativeReaderStartupHold {
     fn retire(&self, domain: usize, correlation: &Correlation) -> BudgetResult<()> {
         retire(&self.debit, domain, correlation)
     }
+    #[cfg(test)]
+    pub(crate) fn test_alias(&self) -> Self {
+        Self {
+            debit: self.debit.retain(),
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn test_observed_process_retired(&self) {
+        let mut state = self.native().state();
+        state.domains[PROCESS]
+            .begin()
+            .expect("test process attempt");
+        state.domains[PROCESS]
+            .retire()
+            .expect("simulated already-verified process fact");
+    }
+}
+
+#[cfg(test)]
+impl ReadingOperationAccount {
+    /// Pure original-ledger fixture, not a native qualification or source grant.
+    pub(crate) fn test_native_runner_hold(
+        &self,
+        correlation: Correlation,
+        bytes: usize,
+    ) -> BudgetResult<NativeReaderStartupHold> {
+        self.reserve_native_domains(
+            correlation,
+            [
+                Live {
+                    bytes: 8192,
+                    ipc_bytes: 4096,
+                    readers: 1,
+                    ..Live::default()
+                },
+                Live {
+                    bytes,
+                    tasks: 1,
+                    queued_operations: 1,
+                    ..Live::default()
+                },
+                Live {
+                    bytes: 4096,
+                    ipc_bytes: 1024,
+                    queued_operations: 1,
+                    ..Live::default()
+                },
+            ],
+        )
+    }
 }
 
 fn retire(
@@ -416,7 +504,20 @@ pub struct NativeReaderRunnerPayment {
     debit: ReaderStartupDebit,
 }
 impl NativeReaderRunnerPayment {
-    pub fn joined(self, proof: ReaderRunnerJoined) -> BudgetResult<()> {
+    pub(crate) fn correlation(&self) -> &Correlation {
+        self.debit.correlation()
+    }
+    pub(crate) fn checkpoint(&self) -> BudgetResult<()> {
+        self.debit.0.original.checkpoint()
+    }
+    pub(crate) fn deadline(&self) -> std::time::Instant {
+        self.debit.0.original.deadline()
+    }
+    pub(crate) fn joined(self, proof: ReaderRunnerJoined) -> BudgetResult<()> {
+        retire(&self.debit, RUNNER, proof.correlation())
+    }
+    pub(crate) fn unsubmitted(self, proof: ReaderRunnerUnsubmitted) -> BudgetResult<()> {
+        // This is a source-proven no-submit cleanup, explicitly not a join.
         retire(&self.debit, RUNNER, proof.correlation())
     }
 }

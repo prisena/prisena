@@ -61,6 +61,7 @@ fn fixture_claims() -> [Live; 3] {
             bytes: 8192,
             ipc_bytes: 4096,
             tasks: 1,
+            queued_operations: 1,
             ..Live::default()
         },
         Live {

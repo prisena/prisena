@@ -13,6 +13,7 @@ mod mount;
 mod namenode;
 mod observation;
 mod pins;
+pub(crate) mod reader_runner;
 pub mod supervisor;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -31,6 +32,9 @@ pub(crate) use observation::tests::retained_source_metadata_fixture;
 pub use observation::{
     HdfsContentWitness, HdfsFileObservation, HdfsFileObservationOperation, HdfsObservationTarget,
     SharedHdfsFileObservation,
+};
+pub use reader_runner::{
+    HdfsReaderRunners, NativeReaderJobCapture, ReaderRunnerFailure, ReaderRunnerRequest,
 };
 use vault::RetirementWatch;
 pub use vault::{HdfsVaultReadHold, HdfsVaultReadResult};
