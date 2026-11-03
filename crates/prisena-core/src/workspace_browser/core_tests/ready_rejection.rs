@@ -7,6 +7,8 @@ use std::sync::Mutex;
 #[derive(Clone, Copy, Debug)]
 enum RejectAt {
     Admission,
+    RetryOriginAdded,
+    RetryOriginErased,
     Registration,
     MissingWork,
     OwnerReleased,
@@ -108,6 +110,15 @@ impl NamespaceDriver for Driver {
         if matches!(self.at, RejectAt::Admission) {
             request.purpose = OperationPurpose::Recognition;
         }
+        match self.at {
+            RejectAt::RetryOriginAdded => {
+                request.native_retry_origin = PreparationRetryOrigin::NativeExplicitRetry;
+            }
+            RejectAt::RetryOriginErased => {
+                request.native_retry_origin = PreparationRetryOrigin::None;
+            }
+            _ => {}
+        }
         Ok(Prepared {
             request,
             started_at: self.inner.clock.now(),
@@ -142,6 +153,8 @@ impl NamespaceDriver for Driver {
 async fn cr4_core_rejections_quarantine_original_owners_even_if_delivery_is_closed() {
     for at in [
         RejectAt::Admission,
+        RejectAt::RetryOriginAdded,
+        RejectAt::RetryOriginErased,
         RejectAt::Registration,
         RejectAt::MissingWork,
         RejectAt::OwnerReleased,
@@ -162,6 +175,7 @@ async fn cr4_core_rejections_quarantine_original_owners_even_if_delivery_is_clos
                 Arc::new(Authority::new(scheduler.clone(), inner.clock.clone()).unwrap());
             let reaper = Reaper::new(scheduler.clone());
             let request = PreparationRequest {
+                native_retry_origin: PreparationRetryOrigin::None,
                 id: OperationId(1),
                 owner: owner(1),
                 pass: PassId(1),
@@ -183,6 +197,10 @@ async fn cr4_core_rejections_quarantine_original_owners_even_if_delivery_is_clos
                 scheduling_class: BrowserInterest::ForegroundDirect,
                 reservation_deadline: Tick(100),
             };
+            let mut request = request;
+            if matches!(at, RejectAt::RetryOriginErased) {
+                request.native_retry_origin = PreparationRetryOrigin::NativeExplicitRetry;
+            }
             let account = Account::directory(&request.directory, None, request.pass);
             let envelope = LiveResources {
                 tasks: 1,
