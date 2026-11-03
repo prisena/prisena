@@ -8,6 +8,8 @@
 - **代码基线**：main `eca77401`。撰写期间 main 从 `a499f5eb` 前进到这里；浏览器核心代码没有变化，HDFS 的协议化设置、路径编辑和 native keytab 输入已经实现。
 - **HDFS**：HDFS 的凭证、保护、source kernel、读取和 Connection 工作仍按 [HDFS 实现计划](../HDFS_IMPLEMENTATION_PLAN.md)推进，并按 [ADR-0232](../decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) 在独立 worktree 中接入应用。本文只安排浏览器与 HDFS 的接点，不重排 HDFS 自己的 Stage A–I。WP-H 系列须与该 worktree 的负责人协调，不在两处同时修改同一文件。2026-10-31 起，[ADR-0245](../decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) 把 Stage C 拆为 Host 侧的 C1 与 Reader 侧的 C2，WP-H2/WP-H3 拆成 HD-0 至 HD-16，排进波次 4 的 E 线（第 3.1、4 节）；各 Stage 的定义与完成状态仍归 HDFS 实现计划。
 
+- **2026-11-03 执行补充**：[原生 fixture 执行判定](storage-browser-native-cohort-decision-20261103.md)允许本次 HD-6 浏览足迹验收使用满足全部观测条件的既有 `read` cohort，并始终显式标为 `read`；不冒称 exact browse，不替代 HD-8 自身的 browse 验证、其他 C1 门或 Reader 隔离验收，不改变已接受 ADR 或应用权限。
+
 ## 0. 使用方式
 
 - **领取**：每个执行 Agent 领一个工作包（WP），只改该 WP 拥有的路径（第 5 节）。
