@@ -7370,6 +7370,7 @@ async fn settlement_finding_rejects_a_different_binding() {
 fn cr2_prepared_limits_only_narrow_and_refusals_keep_their_causes() {
     let policy = Policy::resolve(&fixture_policy()).unwrap();
     let original = PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(1),
         owner: owner(1),
         pass: PassId(1),
@@ -7387,6 +7388,29 @@ fn cr2_prepared_limits_only_narrow_and_refusals_keep_their_causes() {
         scheduling_class: BrowserInterest::ForegroundDirect,
         reservation_deadline: Tick(100),
     };
+    // A Driver may narrow limits, but cannot add or erase native provenance.
+    for (from, to) in [
+        (
+            PreparationRetryOrigin::None,
+            PreparationRetryOrigin::NativeExplicitRetry,
+        ),
+        (
+            PreparationRetryOrigin::NativeExplicitRetry,
+            PreparationRetryOrigin::None,
+        ),
+    ] {
+        let mut submitted = original.clone();
+        submitted.native_retry_origin = from;
+        let mut returned = submitted.clone();
+        super::settle::admit_preparation(&submitted, &returned).unwrap();
+        returned.native_retry_origin = to;
+        assert_eq!(
+            super::settle::admit_preparation(&submitted, &returned)
+                .unwrap_err()
+                .code,
+            BrowserErrorCode::Protocol
+        );
+    }
     let mut narrowed = original.clone();
     narrowed.limits.entries /= 2;
     narrowed.limits.connect /= 2;

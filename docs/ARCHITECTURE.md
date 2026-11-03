@@ -1445,6 +1445,17 @@ before a successful ExplicitRetry clears coverageLimited; a failed enqueue
 cannot silently enable early automatic work. Automatic limited-scope calibration
 still waits the existing 600 s requalification interval.
 
+[CR-6 / ADR-0251](decisions/0251-preserve-native-explicit-retry-origin-in-preparation.md)
+adds native-only `PreparationRequest.native_retry_origin`, default `None`,
+with `NativeExplicitRetry` reserved for that one validated native branch after
+all fallible admission/queue steps succeed. Purpose and scheduling class alone
+never establish this origin. Pending and Ready preserve it; original/effective
+admission refuses either direction of replacement through the existing CR-4
+owner-retention path. It adds no source grant, budget or deadline and never
+crosses the WebView boundary. This contract migration leaves every current
+producer at `None`; enabling the Core producer and HDFS consumer is a separate
+behavior change. Existing actual-layout quotes and control limits stay in force.
+
 Requests is a common wire axis, not proof of shared-rate pressure. The native
 authority records whether the actual dispatch refusal came from a Slice budget,
 a shared request window or authentication. Only a LocalVolume shared-rate

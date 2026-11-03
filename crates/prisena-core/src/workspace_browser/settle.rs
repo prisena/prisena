@@ -732,6 +732,7 @@ pub(crate) fn admit_preparation(
         || original.scope != effective.scope
         || original.query != effective.query
         || original.purpose != effective.purpose
+        || original.native_retry_origin != effective.native_retry_origin
         || original.policy_epoch != effective.policy_epoch
         || original.completion_rule != effective.completion_rule
         || original.acquisition != effective.acquisition

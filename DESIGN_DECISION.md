@@ -615,10 +615,15 @@ pins the SFTP transport (russh 0.65.0) under the owner's D6 choice (WP10a).
 [ADR-0242](docs/decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md) (D10, SFTP/FTPS reading through Host-captured copies), [ADR-0243](docs/decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md) (D9, window-only directories until measured demand, with the coordinator's parity override) and [ADR-0244](docs/decisions/0244-hint-remote-table-layouts-and-defer-catalogs.md) (D11, passive remote layout hints; no remote table Open, copies or Catalogs) were decided by the coordinator under the owner's 2026-10-31 delegation. ADR-0242 is implemented on the opt-in Storage Browser path (WP12) and awaits owner native acceptance; ADR-0243 remains unimplemented; ADR-0244 has only the CR-5 wire contract, with passive matching, presentation and native acceptance still pending.
 [ADR-0245](docs/decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) records the HDFS track decisions D-H1 to D-H16 and the coordinator's Host dependency boundary (decision 17) under the same delegation; it refines ADR-0225 to ADR-0228 and applies ADR-0224's activation checklist per role without overriding the owner-accepted ADR-0224, ADR-0230, ADR-0231, ADR-0232 or the #752 scope. Status prefaces on ADR-0224 to ADR-0228 and on ADR-0140 (for ADR-0242) were added with these records, when none of them was implemented; the ADR-0140 preface now records WP12's implementation.
 [ADR-0246](docs/decisions/0246-retain-prepared-work-through-storage-browser-rejection.md) records coordinator CR-4 under the existing HD-5 actor task: a required native rejection hook preserves actual unfinished ownership and original payment through Scheduler quarantine, partially amending ADR-0235 without changing wire, limits or authority.
-ADR-0247 is accepted for the CR-5 layout-hint wire contract. **ADR-0248** is
-reserved by the coordinator for the active HD-10 implementation. The next
-provisional unreserved record is **ADR-0249**; coordinate against current main
-and active work before allocation. Archived numbers remain reserved.
+ADR-0247 is accepted for the CR-5 layout-hint wire contract. ADR-0248 and
+ADR-0249 govern the implemented HD-10 Host observation and HD-12 Reader source
+contracts described above. **ADR-0250** is reserved by draft PR #975.
+[ADR-0251](docs/decisions/0251-preserve-native-explicit-retry-origin-in-preparation.md)
+records coordinator CR-6: native explicit-retry provenance stays in the original
+preparation request, with every current producer remaining `None` until the
+separate behavior adoption. The next provisional unreserved record is
+**ADR-0252**; coordinate against current main and active work before allocation.
+Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
 (owner-accepted D1 of the storage browser execution plan). It enables no

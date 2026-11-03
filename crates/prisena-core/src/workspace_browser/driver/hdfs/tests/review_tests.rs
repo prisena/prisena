@@ -442,6 +442,7 @@ async fn invalid_nn_scope_does_not_pause_other_directories_of_the_binding() {
             PolicyEpoch(1),
         );
         let req = PreparationRequest {
+            native_retry_origin: PreparationRetryOrigin::None,
             directory: other_directory,
             ..request(2)
         };
@@ -649,6 +650,7 @@ async fn old_successful_finish_does_not_erase_a_new_scope_permission_pause() {
     later.finish(FinishReason::Failed(error)).await;
     earlier.finish(FinishReason::End).await;
     let automatic = PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         purpose: OperationPurpose::Reconcile,
         scheduling_class: BrowserInterest::BackgroundCalibration,
         ..request(3)
