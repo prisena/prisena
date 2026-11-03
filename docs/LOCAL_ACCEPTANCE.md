@@ -3831,19 +3831,26 @@ confirmation-failure Retry flows have DOM/real-Tauri-JS-Channel unit coverage;
 repeat visual/native checks in the owner's environment.
 
 
-## Storage Browser WP14 — remote layout hints — owner smoke pending
+<a id="storage-browser-wp14--remote-layout-hints--owner-smoke-pending"></a>
 
-Status: owner smoke pending. The source-bound **debug**
-OpenSSH/Pure-FTPd/ProFTPD protocol and request-count checks passed on 2026-11-03;
-[their verification record](research/storage-browser-layout-protocol-verification-20261103.md)
-retains exact sources, artifacts, failures and cleanup. Separate
-[release loopback timings](research/storage-browser-layout-performance-20261103.md)
-now retain all 60 pairs and their small positive median differences; they do not
-establish universal no-regression or GUI performance. The following combined
-native workflow has **not** passed by virtue of protocol/timing results,
-WP14-3 Browser Mock checks or these instructions.
-Bind each result to the combined source commit, build selection, artifact hash
-and exact fixture cohort before changing this status.
+## Storage Browser WP14 — remote layout hints — owner smoke
+
+Status: the original finite WP14-4 owner checklist is complete in the
+[source-bound native record](research/storage-browser-layout-owner-native-acceptance-20261103.md)
+and its [artifact/numeric inventory](research/storage-browser-layout-owner-native-acceptance-20261103.json).
+New functional observations use clean `de9e3fb4`; actual d78 System/Light/Dark
+and 400 × 270 minimum-window observations remain bound to their original pair
+as unchanged UI-module evidence, not a fresh de9 appearance run. The former
+“owner smoke pending” link is retained as a historical entry point.
+
+The source-bound **debug** OpenSSH/Pure-FTPd/ProFTPD protocol and request-count
+checks retain their own [verification record](research/storage-browser-layout-protocol-verification-20261103.md).
+Separate [release loopback timings](research/storage-browser-layout-performance-20261103.md)
+retain all 60 pairs and their measured limits; neither record substitutes for
+native owner observations. The run-sheet below remains a repeatable broader
+workflow. Its additional trust/lifetime/source checks retain their own scope;
+they do not expand the original WP14-4 owner closeout or establish full Reader,
+100k/default-switch, general performance or remote table Open qualification.
 
 Use the all-formats development selection so admitted Delta, Iceberg, Paimon
 and Hudi declarations are present. The default Parquet-only product is not
