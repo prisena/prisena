@@ -135,3 +135,38 @@ fn fixed_extents_reserved_fields_and_checked_amounts_refuse_before_import() {
     changed.queued_operations = 9;
     assert!(changed.encode(&mut bytes).is_err());
 }
+
+#[test]
+fn work_retirement_binds_the_original_partition_without_settling_values() {
+    let grant = grant();
+    let retired = ReaderWorkRetired {
+        correlation: grant.source.correlation,
+        partition_nonce: grant.partition_nonce,
+        partition_digest: grant.digest().unwrap(),
+        work_nonce: [16; 32],
+    };
+    let mut bytes = [0; WORK_RETIRED_BYTES];
+    retired.encode(&mut bytes, &grant).unwrap();
+    assert_eq!(ReaderWorkRetired::decode(&bytes, &grant).unwrap(), retired);
+    assert!(ReaderAliasesReleased::decode(&bytes, &grant).is_err());
+    assert!(HostCompletionReceipt::decode(&bytes, &grant, 1).is_err());
+    for length in 0..WORK_RETIRED_BYTES {
+        assert!(ReaderWorkRetired::decode(&bytes[..length], &grant).is_err());
+    }
+    for position in [0, 4, 12, 14, 16, WORK_RETIRED_BYTES - 1] {
+        let mut changed = bytes;
+        changed[position] ^= 1;
+        assert!(ReaderWorkRetired::decode(&changed, &grant).is_err());
+    }
+    let mut other = grant;
+    other.source.correlation.format_worker_epoch[0] ^= 1;
+    assert!(ReaderWorkRetired::decode(&bytes, &other).is_err());
+    other = grant;
+    other.quarantine_bytes += 1;
+    assert!(ReaderWorkRetired::decode(&bytes, &other).is_err());
+    let mut invalid = retired;
+    invalid.work_nonce = [0; 32];
+    assert!(invalid.encode(&mut bytes, &grant).is_err());
+    invalid.work_nonce = grant.partition_nonce;
+    assert!(invalid.encode(&mut bytes, &grant).is_err());
+}

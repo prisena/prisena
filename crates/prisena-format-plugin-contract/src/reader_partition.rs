@@ -14,14 +14,17 @@ const COMMON_BYTES: usize = 4 + 8 + 2 + 2 + 16 + 12 * 32 + 8;
 pub const PARTITION_GRANT_BYTES: usize = COMMON_BYTES + 36 + 32 + 3 * 8 + 2 * 2 + 8;
 pub const COMPLETION_RECEIPT_BYTES: usize = COMMON_BYTES + 3 * 32 + 8;
 pub const ALIAS_RELEASE_BYTES: usize = COMMON_BYTES + 3 * 32 + 8;
+pub const WORK_RETIRED_BYTES: usize = COMMON_BYTES + 3 * 32 + 8;
 const MAX_ORIGINAL_JOB_BYTES: u64 = 128 * 1024 * 1024;
 const GRANT_MAGIC: &[u8; 8] = b"PRRPAR01";
 const COMPLETION_MAGIC: &[u8; 8] = b"PRRCMP01";
 const RELEASE_MAGIC: &[u8; 8] = b"PRRREL01";
+const WORK_MAGIC: &[u8; 8] = b"PRRWRK01";
 const VERSION: u16 = 1;
 const _: () = assert!(PARTITION_GRANT_BYTES == 528);
 const _: () = assert!(COMPLETION_RECEIPT_BYTES == 528);
 const _: () = assert!(ALIAS_RELEASE_BYTES == 528);
+const _: () = assert!(WORK_RETIRED_BYTES == 528);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
@@ -231,6 +234,60 @@ impl ReaderAliasesReleased {
         input.finish_zero_tail()?;
         released.matches(original)?;
         Ok(released)
+    }
+}
+
+/// Actual Format Worker blocking-producer retirement. Only the registered
+/// producer's join observer may send this after all work, driver and queue
+/// owners have retired. Values and source-witness owners remain independent;
+/// this frame never settles their last-alias obligations. Late failure cleanup
+/// may send it after the original deadline or Job ACK.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReaderWorkRetired {
+    pub correlation: Correlation,
+    pub partition_nonce: [u8; 32],
+    pub partition_digest: [u8; 32],
+    pub work_nonce: [u8; 32],
+}
+impl ReaderWorkRetired {
+    fn matches(&self, original: &FormatPartitionGrant) -> Result<()> {
+        check_original(
+            original,
+            &self.correlation,
+            &self.partition_nonce,
+            &self.partition_digest,
+        )?;
+        nonzero(&self.work_nonce)?;
+        if self.work_nonce == self.partition_nonce {
+            return Err(Error::Correlation);
+        }
+        Ok(())
+    }
+    pub fn encode(
+        &self,
+        bytes: &mut [u8; WORK_RETIRED_BYTES],
+        original: &FormatPartitionGrant,
+    ) -> Result<()> {
+        self.matches(original)?;
+        let mut out = Writer::new(bytes);
+        out.common(WORK_MAGIC, &self.correlation)?;
+        out.put(&self.partition_nonce);
+        out.put(&self.partition_digest);
+        out.put(&self.work_nonce);
+        out.put(&[0; 8]);
+        out.finish()
+    }
+    pub fn decode(bytes: &[u8], original: &FormatPartitionGrant) -> Result<Self> {
+        let mut input = Reader::new(bytes, WORK_RETIRED_BYTES)?;
+        let retired = Self {
+            correlation: input.common(WORK_MAGIC)?,
+            partition_nonce: input.take(),
+            partition_digest: input.take(),
+            work_nonce: input.take(),
+        };
+        input.finish_zero_tail()?;
+        retired.matches(original)?;
+        Ok(retired)
     }
 }
 

@@ -658,6 +658,12 @@ message ReaderAliasesReleasedEvent {
   bytes release_frame = 1;
 }
 
+// Independent actual registered blocking-producer join, never terminal/ACK
+// or last-values retirement. Host keeps these debts in disjoint domains.
+message ReaderWorkRetiredEvent {
+  bytes retirement_frame = 1;
+}
+
 message JobEvent {
   oneof event {
     JobAck ack = 1;
@@ -669,6 +675,7 @@ message JobEvent {
     // Independent Source subscription; not removed by a settled Job snapshot.
     SourceReleased source_released = 3;
     ReaderAliasesReleasedEvent reader_aliases_released = 4;
+    ReaderWorkRetiredEvent reader_work_retired = 5;
   }
 }
 
