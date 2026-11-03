@@ -9,10 +9,31 @@ use crate::hdfs_account::{
 use prisena_format_plugin_contract::hdfs_reader::Correlation;
 use std::sync::Arc;
 
+mod native;
+pub use native::{
+    NativeReaderProcessPayment, NativeReaderRunnerPayment, NativeReaderStartupHold,
+    NativeReaderValueSettlement,
+};
+
 struct StartupInner {
     original: OperationAccount,
     correlation: Correlation,
-    payment: Permit,
+    native: Option<native::NativeState>,
+    // Last: native state/backing dies before this shared control payment.
+    payment: Option<Permit>,
+}
+impl Drop for StartupInner {
+    fn drop(&mut self) {
+        if self
+            .native
+            .take()
+            .is_some_and(native::NativeState::retain_unresolved_on_drop)
+        {
+            // A lost physical owner is no retirement fact. Preserve the actual
+            // original shared control hold alongside any unresolved domains.
+            std::mem::forget(self.payment.take());
+        }
+    }
 }
 
 /// No public Clone or raw Arc. Native process ownership and final escrow may
@@ -20,13 +41,29 @@ struct StartupInner {
 pub struct ReaderStartupDebit(AccountArc<StartupInner>);
 impl ReaderStartupDebit {
     pub fn claim(&self) -> Live {
-        self.0.payment.claim()
+        let control = self
+            .0
+            .payment
+            .as_ref()
+            .expect("live startup payment")
+            .claim();
+        match &self.0.native {
+            Some(native) => control
+                .add(native.claim())
+                .expect("bounded original startup claims"),
+            None => control,
+        }
     }
     pub fn correlation(&self) -> &Correlation {
         &self.0.correlation
     }
     pub(crate) fn matches(&self, account: &OperationAccount, correlation: &Correlation) -> bool {
         self.0.correlation == *correlation
+            && self
+                .0
+                .native
+                .as_ref()
+                .is_none_or(native::NativeState::binding_live)
             && Arc::ptr_eq(
                 self.0
                     .original
@@ -39,6 +76,14 @@ impl ReaderStartupDebit {
     }
     pub(super) fn retain(&self) -> Self {
         Self(self.0.clone())
+    }
+    pub(super) fn bind_escrow(&self, debits: [Permit; 5]) -> BudgetResult<Option<[Permit; 5]>> {
+        if let Some(native) = &self.0.native {
+            native.attach_escrow(&self.0.original, debits)?;
+            Ok(None)
+        } else {
+            Ok(Some(debits))
+        }
     }
 }
 
@@ -78,7 +123,8 @@ impl ReadingOperationAccount {
         Ok(ReaderStartupDebit(AccountArc::new(StartupInner {
             original: self.original.clone(),
             correlation,
-            payment,
+            native: None,
+            payment: Some(payment),
         })))
     }
 }

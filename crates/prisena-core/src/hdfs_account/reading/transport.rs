@@ -126,6 +126,7 @@ pub(in crate::hdfs_account) struct ReadingTransportState {
     class: Operation,
     host_nn: RpcClaims,
     reader: Option<ReaderTransportPlan>,
+    native_startup_reserved: bool,
 }
 impl ReadingTransportState {
     pub(in crate::hdfs_account) fn new(class: Operation) -> Self {
@@ -133,7 +134,18 @@ impl ReadingTransportState {
             class,
             host_nn: RpcClaims::default(),
             reader: None,
+            native_startup_reserved: false,
         }
+    }
+    /// One physical Reader attempt per original Job. This admission remains
+    /// burned when its live startup payments later retire; no retry regenerates
+    /// an identical Reader/correlation from the same original account.
+    pub(in crate::hdfs_account) fn with_native_startup(mut self) -> BudgetResult<Self> {
+        if self.native_startup_reserved {
+            return Err(BudgetFailure::Closed);
+        }
+        self.native_startup_reserved = true;
+        Ok(self)
     }
     pub(in crate::hdfs_account) fn with_host_assignment(
         mut self,

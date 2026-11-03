@@ -1,0 +1,436 @@
+//! Closed native startup composition over the original reading account.
+//! No selected-platform qualification constructor or application caller exists.
+//! Split real payments so late Format values cannot retain the four Reader slots.
+use super::{ReaderStartupDebit, ReadingOperationAccount, StartupInner};
+use crate::hdfs_account::{
+    AGGREGATE_LIMITS, ARC_HEADER_BYTES, AccountArc, BudgetFailure, BudgetResult, Live,
+    MUTEX_BACKING_BYTES, OPERATION_LIMITS, Permit, lock,
+};
+use prisena_format_plugin_contract::hdfs_reader::Correlation;
+use prisena_format_plugin_host::hdfs_reader_startup::{
+    AuthenticatedReaderValuesReleased, ReaderProcessReaped, ReaderRunnerJoined,
+    ReaderStartupLocalRetired, SelectedReaderStartupQualification,
+};
+use std::sync::{Mutex, MutexGuard};
+
+const PROCESS: usize = 0;
+const RUNNER: usize = 1;
+const VALUES: usize = 2;
+struct Domain {
+    attempted: bool,
+    retired: bool,
+    // Startup plus up to two original escrow domains; fixed inline slots.
+    payments: [Option<Permit>; 3],
+}
+impl Domain {
+    fn begin(&mut self) -> BudgetResult<()> {
+        if self.attempted || self.retired || self.payments[0].is_none() {
+            return Err(BudgetFailure::Closed);
+        }
+        self.attempted = true;
+        Ok(())
+    }
+    fn retire(&mut self) -> BudgetResult<()> {
+        if !self.attempted || self.retired {
+            return Err(BudgetFailure::Closed);
+        }
+        self.retired = true;
+        self.drop_payments();
+        Ok(())
+    }
+    fn unresolved(&self) -> bool {
+        self.attempted && !self.retired
+    }
+    fn drop_payments(&mut self) {
+        for payment in &mut self.payments {
+            drop(payment.take());
+        }
+    }
+}
+struct State {
+    domains: [Domain; 3],
+    fault: bool,
+    escrow_control: Option<Permit>,
+}
+pub(super) struct NativeState(Mutex<State>);
+impl NativeState {
+    fn state(&self) -> MutexGuard<'_, State> {
+        match self.0.lock() {
+            Ok(state) => state,
+            Err(poison) => {
+                let mut state = poison.into_inner();
+                state.fault = true;
+                state
+            }
+        }
+    }
+    pub(super) fn binding_live(&self) -> bool {
+        let state = self.state();
+        !state.fault
+            && !state.domains[PROCESS].retired
+            && state.domains[PROCESS].payments[0].is_some()
+    }
+    pub(super) fn claim(&self) -> Live {
+        let state = self.state();
+        state
+            .domains
+            .iter()
+            .flat_map(|v| v.payments.iter())
+            .filter_map(Option::as_ref)
+            .chain(state.escrow_control.iter())
+            .fold(Live::default(), |sum, p| {
+                sum.add(p.claim()).expect("bounded startup domains")
+            })
+    }
+    pub(super) fn attach_escrow(
+        &self,
+        original: &crate::hdfs_account::OperationAccount,
+        debits: [Permit; 5],
+    ) -> BudgetResult<()> {
+        if debits.iter().any(|payment| !payment.belongs_to(original)) {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let mut state = self.state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if !state.domains[PROCESS].unresolved()
+            || !state.domains[RUNNER].unresolved()
+            || state.domains[VALUES].attempted
+            || state.escrow_control.is_some()
+        {
+            return Err(BudgetFailure::Closed);
+        }
+        let [crypto, reader, format, quarantine, control] = debits;
+        state.domains[PROCESS].payments[1] = Some(crypto);
+        state.domains[PROCESS].payments[2] = Some(reader);
+        state.domains[VALUES].payments[1] = Some(format);
+        state.domains[VALUES].payments[2] = Some(quarantine);
+        state.escrow_control = Some(control);
+        Ok(())
+    }
+    /// AccountArc frees its actual Arc backing before dropping StartupInner.
+    /// Destroy this native mutex before shared control payment. Only actual
+    /// unresolved or faulted domains survive as their original held Permits.
+    pub(super) fn retain_unresolved_on_drop(self) -> bool {
+        let mut state = match self.0.into_inner() {
+            Ok(state) => state,
+            Err(poison) => {
+                let mut state = poison.into_inner();
+                state.fault = true;
+                state
+            }
+        };
+        let mut retained = state.fault;
+        for domain in &mut state.domains {
+            if state.fault || domain.unresolved() {
+                retained = true;
+                for payment in &mut domain.payments {
+                    std::mem::forget(payment.take());
+                }
+            }
+        }
+        if retained {
+            std::mem::forget(state.escrow_control.take());
+        }
+        retained
+    }
+}
+
+/// Real original holds only. This owns no Source/Job/TaskContext or native IO.
+/// Its qualification input is still unconstructible in production. No Budget
+/// or external byte values enter this constructor as payment authority.
+#[must_use = "retain the original startup until all real owner transitions complete"]
+pub struct NativeReaderStartupHold {
+    debit: ReaderStartupDebit,
+}
+impl ReadingOperationAccount {
+    pub fn reserve_native_reader_startup(
+        &self,
+        correlation: Correlation,
+        selected: &SelectedReaderStartupQualification,
+    ) -> BudgetResult<NativeReaderStartupHold> {
+        if selected.process_payment_layout()
+            != std::alloc::Layout::new::<NativeReaderProcessPayment>()
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let claims = [
+            Live {
+                bytes: selected.process_bytes(),
+                ipc_bytes: selected.process_ipc_bytes(),
+                readers: 1,
+                ..Live::default()
+            },
+            Live {
+                bytes: selected.runner_bytes(),
+                ipc_bytes: selected.runner_ipc_bytes(),
+                tasks: 1,
+                ..Live::default()
+            },
+            Live {
+                bytes: selected.settlement_bytes(),
+                ipc_bytes: selected.settlement_ipc_bytes(),
+                queued_operations: 1,
+                ..Live::default()
+            },
+        ];
+        self.reserve_native_domains(correlation, claims)
+    }
+
+    // Private accounting seam; no external amount can create selected startup
+    // qualification. Unit tests exercise payment/retirement without dispatch.
+    fn reserve_native_domains(
+        &self,
+        correlation: Correlation,
+        domains: [Live; 3],
+    ) -> BudgetResult<NativeReaderStartupHold> {
+        self.frozen.checkpoint()?;
+        if self.original.0.root.is_some()
+            || correlation.connection_revision == 0
+            || [
+                correlation.launch_nonce,
+                correlation.reader_epoch,
+                correlation.format_worker_epoch,
+                correlation.format_worker_readiness,
+                correlation.job,
+                correlation.connection,
+                correlation.binding,
+                correlation.source,
+                correlation.source_readiness,
+                correlation.witness_fingerprint,
+                correlation.credential_generation,
+                correlation.funding_partition,
+            ]
+            .contains(&[0; 32])
+            || domains.iter().any(|c| {
+                c.bytes == 0
+                    || c.ipc_bytes > c.bytes
+                    || c.kerberos_bytes != 0
+                    || c.retained_bytes != 0
+                    || c.nn_channels != 0
+                    || c.dn_attempts != 0
+                    || c.directories != 0
+                    || c.entries != 0
+                    || c.cursors != 0
+            })
+            || domains[PROCESS].readers != 1
+            || domains[PROCESS].tasks != 0
+            || domains[PROCESS].queued_operations != 0
+            || domains[RUNNER].tasks != 1
+            || domains[RUNNER].readers != 0
+            || domains[RUNNER].queued_operations != 0
+            || domains[VALUES].queued_operations != 1
+            || domains[VALUES].readers != 0
+            || domains[VALUES].tasks != 0
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let control = std::mem::size_of::<StartupInner>()
+            .checked_add(ARC_HEADER_BYTES)
+            .and_then(|v| v.checked_add(MUTEX_BACKING_BYTES))
+            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderStartupHold>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderProcessPayment>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderRunnerPayment>()))
+            .and_then(|v| v.checked_add(std::mem::size_of::<NativeReaderValueSettlement>()))
+            .ok_or(BudgetFailure::Limit)?;
+        let mut claims = [
+            domains[PROCESS],
+            domains[RUNNER],
+            domains[VALUES],
+            Live {
+                bytes: control,
+                ..Live::default()
+            },
+        ];
+        for claim in &mut claims {
+            claim.bytes = claim
+                .bytes
+                .checked_add(std::mem::size_of::<Permit>())
+                .ok_or(BudgetFailure::Limit)?;
+        }
+        let total = claims.iter().try_fold(Live::default(), |sum, claim| {
+            sum.add(*claim).ok_or(BudgetFailure::Limit)
+        })?;
+        let mut aggregate = lock(&self.original.0.aggregate.state);
+        let mut operation = lock(&self.original.0.state);
+        self.original.check_state(&operation)?;
+        if aggregate.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        let transport = operation
+            .reading_transport
+            .ok_or(BudgetFailure::InvalidClaim)?
+            .with_native_startup()?;
+        if operation.live.readers != 0 {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let aggregate_next = aggregate
+            .live
+            .add(total)
+            .filter(|v| v.fits(AGGREGATE_LIMITS))
+            .ok_or(BudgetFailure::Limit)?;
+        let operation_next = operation
+            .live
+            .add(total)
+            .filter(|v| v.fits(OPERATION_LIMITS))
+            .ok_or(BudgetFailure::Limit)?;
+        aggregate.live = aggregate_next;
+        aggregate.peak = aggregate.peak.maximum(aggregate_next);
+        operation.live = operation_next;
+        operation.peak = operation.peak.maximum(operation_next);
+        operation.reading_transport = Some(transport);
+        drop(operation);
+        drop(aggregate);
+        let payments = claims.map(|claim| Permit {
+            operation: self.original.clone(),
+            claim,
+            nn_unreserved: 0,
+        });
+        let [process, runner, values, control] = payments;
+        let native = NativeState(Mutex::new(State {
+            domains: [process, runner, values].map(|payment| Domain {
+                attempted: false,
+                retired: false,
+                payments: [Some(payment), None, None],
+            }),
+            fault: false,
+            escrow_control: None,
+        }));
+        drop(native.state());
+        let debit = ReaderStartupDebit(AccountArc::new(StartupInner {
+            original: self.original.clone(),
+            correlation,
+            native: Some(native),
+            payment: Some(control),
+        }));
+        Ok(NativeReaderStartupHold { debit })
+    }
+}
+
+impl NativeReaderStartupHold {
+    pub fn debit(&self) -> &ReaderStartupDebit {
+        &self.debit
+    }
+    /// Burn BEFORE the actual blocking runner may start. The returned payment
+    /// must accompany its real sole JoinHandle, not a canceled async requester.
+    pub fn begin_runner(&self) -> BudgetResult<NativeReaderRunnerPayment> {
+        self.debit.0.original.checkpoint()?;
+        let native = self.native();
+        let mut state = native.state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        state.domains[RUNNER].begin()?;
+        Ok(NativeReaderRunnerPayment {
+            debit: self.debit.retain(),
+        })
+    }
+    /// Called by the actual startup adapter before any startup FD/process work.
+    /// Native StartupLocalRetired distinguishes failed pre-spawn from real reap.
+    pub fn begin_process(&self) -> BudgetResult<NativeReaderProcessPayment> {
+        self.debit.0.original.checkpoint()?;
+        let mut state = self.native().state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if !state.domains[RUNNER].unresolved() {
+            return Err(BudgetFailure::Closed);
+        }
+        state.domains[PROCESS].begin()?;
+        Ok(NativeReaderProcessPayment {
+            debit: self.debit.retain(),
+        })
+    }
+    /// Burn before any Format grant/range/pending-right delivery can leave a
+    /// remote owner. It pays its
+    /// own original queue slot, and keeps no Reader count or source/task context.
+    pub fn begin_values_delivery(&self) -> BudgetResult<NativeReaderValueSettlement> {
+        self.debit.0.original.checkpoint()?;
+        let mut state = self.native().state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if !state.domains[RUNNER].unresolved()
+            || !state.domains[PROCESS].unresolved()
+            || state.escrow_control.is_none()
+        {
+            return Err(BudgetFailure::Closed);
+        }
+        state.domains[VALUES].begin()?;
+        Ok(NativeReaderValueSettlement {
+            debit: self.debit.retain(),
+        })
+    }
+    pub fn process_reaped(&self, proof: ReaderProcessReaped) -> BudgetResult<()> {
+        self.retire(PROCESS, proof.correlation())
+    }
+    pub fn startup_local_retired(&self, proof: ReaderStartupLocalRetired) -> BudgetResult<()> {
+        self.retire(PROCESS, proof.correlation())
+    }
+    fn native(&self) -> &NativeState {
+        self.debit.0.native.as_ref().expect("native startup")
+    }
+    fn retire(&self, domain: usize, correlation: &Correlation) -> BudgetResult<()> {
+        retire(&self.debit, domain, correlation)
+    }
+}
+
+fn retire(
+    debit: &ReaderStartupDebit,
+    domain: usize,
+    correlation: &Correlation,
+) -> BudgetResult<()> {
+    if debit.correlation() != correlation {
+        return Err(BudgetFailure::InvalidClaim);
+    }
+    let mut state = debit.0.native.as_ref().expect("native startup").state();
+    if state.fault {
+        return Err(BudgetFailure::Accounting);
+    }
+    // Cleanup remains possible after cancellation/deadline. No new admission,
+    // read, credential, budget assignment or publication follows this proof.
+    state.domains[domain].retire()?;
+    if domain == RUNNER {
+        for index in [PROCESS, VALUES] {
+            if !state.domains[index].attempted {
+                state.domains[index].retired = true;
+                state.domains[index].drop_payments();
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Process guard alias to the original state. Drop never claims actual reap.
+pub struct NativeReaderProcessPayment {
+    debit: ReaderStartupDebit,
+}
+impl NativeReaderProcessPayment {
+    pub fn correlation(&self) -> &Correlation {
+        self.debit.correlation()
+    }
+}
+/// The actual sole runner waiter keeps this until join and backing retirement.
+pub struct NativeReaderRunnerPayment {
+    debit: ReaderStartupDebit,
+}
+impl NativeReaderRunnerPayment {
+    pub fn joined(self, proof: ReaderRunnerJoined) -> BudgetResult<()> {
+        retire(&self.debit, RUNNER, proof.correlation())
+    }
+}
+/// Only immutable correlation and original payment; no Source/Job/TaskContext.
+/// Keeping this after real process/runner retirement retains zero Reader/task
+/// slots. Its one original queued-operation slot bounds outstanding settlements.
+pub struct NativeReaderValueSettlement {
+    debit: ReaderStartupDebit,
+}
+impl NativeReaderValueSettlement {
+    pub fn released(self, proof: AuthenticatedReaderValuesReleased) -> BudgetResult<()> {
+        retire(&self.debit, VALUES, proof.correlation())
+    }
+}
+
+#[cfg(test)]
+mod tests;

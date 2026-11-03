@@ -1,0 +1,339 @@
+//! Accounting tests only. Private retirement calls stand in for already verified
+//! physical facts; no platform qualification, process or source caller is faked.
+use super::*;
+use crate::connection_registry::hdfs_access::tests::TEST_LOCK;
+use crate::hdfs_account::reading::{FrozenReadingOperation, ReadEscrowPlan};
+use crate::hdfs_account::{HdfsAggregate, OperationAccount};
+use prisena_format_plugin_contract::hdfs_reader::{Budget, Operation};
+use std::time::{Duration, Instant};
+
+fn correlation() -> Correlation {
+    Correlation {
+        launch_nonce: [1; 32],
+        reader_epoch: [2; 32],
+        format_worker_epoch: [3; 32],
+        format_worker_readiness: [4; 32],
+        job: [5; 32],
+        connection: [6; 32],
+        binding: [7; 32],
+        source: [8; 32],
+        source_readiness: [9; 32],
+        witness_fingerprint: [10; 32],
+        credential_generation: [11; 32],
+        funding_partition: [12; 32],
+        connection_revision: 1,
+    }
+}
+fn reading() -> ReadingOperationAccount {
+    let start = Instant::now();
+    let budget = Budget {
+        operation: Operation::Open,
+        live_bytes: 8 * 1024 * 1024,
+        kerberos_bytes: 1024 * 1024,
+        decoded_dn_bytes: 1024,
+        socket_stream_bytes: 4096,
+        final_control_stream_bytes: 1024,
+        ipc_live_bytes: 1024 * 1024,
+        logical_calls_and_segments: 4,
+        physical_attempts: 4,
+        namenode_channels: 1,
+        datanode_attempts: 1,
+        queued_operations: 2,
+        owned_tasks: 2,
+        final_control_calls: 1,
+        final_control_attempts: 1,
+    };
+    HdfsAggregate::global()
+        .begin_reading_operation(
+            FrozenReadingOperation::freeze(start, start + Duration::from_secs(60), budget).unwrap(),
+        )
+        .unwrap()
+}
+fn fixture_claims() -> [Live; 3] {
+    [
+        Live {
+            bytes: 8192,
+            ipc_bytes: 4096,
+            readers: 1,
+            ..Live::default()
+        },
+        Live {
+            bytes: 8192,
+            ipc_bytes: 4096,
+            tasks: 1,
+            ..Live::default()
+        },
+        Live {
+            bytes: 4096,
+            ipc_bytes: 1024,
+            queued_operations: 1,
+            ..Live::default()
+        },
+    ]
+}
+fn plan() -> ReadEscrowPlan {
+    ReadEscrowPlan {
+        reader_crypto_bytes: 1024 * 1024,
+        reader_noncrypto_bytes: 7 * 1024 * 1024,
+        format_bytes: 64 * 1024,
+        quarantine_bytes: 64 * 1024,
+        control_bytes: 8192,
+        reader_ipc_bytes: 1024 * 1024,
+        format_ipc_bytes: 32 * 1024,
+        reader_tasks: 2,
+        format_tasks: 0,
+        control_tasks: 0,
+        reader_queues: 2,
+        format_queues: 0,
+        control_queues: 0,
+        datanode_attempts: 1,
+    }
+}
+fn hold(reading: &ReadingOperationAccount) -> NativeReaderStartupHold {
+    // Private pure-ledger seam, not SelectedReaderStartupQualification.
+    reading
+        .reserve_native_domains(correlation(), fixture_claims())
+        .unwrap()
+}
+fn assert_baseline(account: &OperationAccount, baseline: Live) {
+    assert_eq!(account.snapshot().live, baseline);
+    assert!(!account.snapshot().accounting_fault);
+    assert!(!HdfsAggregate::global().snapshot().accounting_fault);
+}
+
+#[test]
+fn native_startup_is_atomic_and_never_uses_wire_budget_as_payment() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let reading = reading();
+    let original = reading.preparation_account().clone();
+    let baseline = original.snapshot().live;
+    let mut invalid = fixture_claims();
+    invalid[VALUES].readers = 1;
+    assert!(matches!(
+        reading.reserve_native_domains(correlation(), invalid),
+        Err(BudgetFailure::InvalidClaim)
+    ));
+    assert_baseline(&original, baseline);
+    let mut too_large = fixture_claims();
+    too_large[RUNNER].bytes = 128 * 1024 * 1024;
+    assert!(matches!(
+        reading.reserve_native_domains(correlation(), too_large),
+        Err(BudgetFailure::Limit)
+    ));
+    assert_baseline(&original, baseline);
+    let mut wrong = correlation();
+    wrong.job = [0; 32];
+    assert!(matches!(
+        reading.reserve_native_domains(wrong, fixture_claims()),
+        Err(BudgetFailure::InvalidClaim)
+    ));
+    assert_baseline(&original, baseline);
+    let local = hold(&reading);
+    assert_eq!(original.snapshot().live.readers, baseline.readers + 1);
+    assert!(matches!(
+        reading.reserve_native_domains(correlation(), fixture_claims()),
+        Err(BudgetFailure::Closed)
+    ));
+    drop(local);
+    assert_baseline(&original, baseline);
+    assert!(
+        matches!(
+            reading.reserve_native_domains(correlation(), fixture_claims()),
+            Err(BudgetFailure::Closed)
+        ),
+        "successful native reservation burns this original Job attempt even without dispatch"
+    );
+}
+
+#[test]
+fn actual_reader_retirement_returns_reader_nn_dn_and_crypto_while_late_values_remain() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let reading = reading();
+    let original = reading.preparation_account().clone();
+    let baseline = original.snapshot().live;
+    let hold = hold(&reading);
+    let runner = hold.begin_runner().unwrap();
+    let process = hold.begin_process().unwrap();
+    let escrow = reading
+        .into_escrow_after_startup(correlation(), plan(), hold.debit())
+        .unwrap();
+    assert!(escrow.prepaid_reader_budget().is_ok());
+    let values = hold.begin_values_delivery().unwrap();
+    assert!(matches!(
+        hold.begin_values_delivery(),
+        Err(BudgetFailure::Closed)
+    ));
+    assert_eq!(original.snapshot().live.readers, baseline.readers + 1);
+    hold.retire(PROCESS, &correlation()).unwrap();
+    let reaped = original.snapshot().live;
+    assert_eq!(
+        (
+            reaped.readers,
+            reaped.nn_channels,
+            reaped.dn_attempts,
+            reaped.kerberos_bytes
+        ),
+        (
+            baseline.readers,
+            baseline.nn_channels,
+            baseline.dn_attempts,
+            baseline.kerberos_bytes
+        )
+    );
+    assert_eq!(
+        reaped.tasks,
+        baseline.tasks + 1,
+        "only the still-unjoined runner remains"
+    );
+    assert!(matches!(
+        escrow.prepaid_reader_budget(),
+        Err(BudgetFailure::Closed)
+    ));
+    retire(&runner.debit, RUNNER, &correlation()).unwrap();
+    drop(runner);
+    drop(process);
+    drop(escrow);
+    drop(hold);
+    let late = original.snapshot().live;
+    assert_eq!(
+        (late.readers, late.tasks),
+        (baseline.readers, baseline.tasks)
+    );
+    assert_eq!(late.queued_operations, baseline.queued_operations + 1);
+    assert!(late.bytes > baseline.bytes);
+    retire(&values.debit, VALUES, &correlation()).unwrap();
+    drop(values);
+    assert_baseline(&original, baseline);
+}
+
+#[test]
+fn retirement_facts_accept_either_order_and_wrong_or_replayed_facts_retire_nothing() {
+    let _serial = TEST_LOCK.blocking_lock();
+    for values_first in [false, true] {
+        let reading = reading();
+        let original = reading.preparation_account().clone();
+        let baseline = original.snapshot().live;
+        let hold = hold(&reading);
+        let runner = hold.begin_runner().unwrap();
+        let process = hold.begin_process().unwrap();
+        let escrow = reading
+            .into_escrow_after_startup(correlation(), plan(), hold.debit())
+            .unwrap();
+        let values = hold.begin_values_delivery().unwrap();
+        let paid = original.snapshot().live;
+        let mut wrong = correlation();
+        wrong.reader_epoch = [99; 32];
+        assert_eq!(
+            hold.retire(PROCESS, &wrong),
+            Err(BudgetFailure::InvalidClaim)
+        );
+        assert_eq!(original.snapshot().live, paid);
+        original.close_admission(); // authentic cleanup still works after admission closes
+        if values_first {
+            retire(&values.debit, VALUES, &correlation()).unwrap();
+        }
+        hold.retire(PROCESS, &correlation()).unwrap();
+        assert_eq!(
+            hold.retire(PROCESS, &correlation()),
+            Err(BudgetFailure::Closed)
+        );
+        if !values_first {
+            retire(&values.debit, VALUES, &correlation()).unwrap();
+        }
+        retire(&runner.debit, RUNNER, &correlation()).unwrap();
+        drop((values, process, runner, escrow, hold));
+        assert_baseline(&original, baseline);
+    }
+}
+
+#[test]
+fn runner_join_without_process_or_delivery_returns_only_unattempted_domains() {
+    let _serial = TEST_LOCK.blocking_lock();
+    for process_attempted in [false, true] {
+        let reading = reading();
+        let original = reading.preparation_account().clone();
+        let baseline = original.snapshot().live;
+        let hold = hold(&reading);
+        assert!(matches!(hold.begin_process(), Err(BudgetFailure::Closed)));
+        let runner = hold.begin_runner().unwrap();
+        assert!(matches!(hold.begin_runner(), Err(BudgetFailure::Closed)));
+        let process = if process_attempted {
+            Some(hold.begin_process().unwrap())
+        } else {
+            None
+        };
+        retire(&runner.debit, RUNNER, &correlation()).unwrap();
+        assert!(matches!(hold.begin_process(), Err(BudgetFailure::Closed)));
+        assert_eq!(
+            original.snapshot().live.readers,
+            baseline.readers + usize::from(process_attempted)
+        );
+        if process_attempted {
+            hold.retire(PROCESS, &correlation()).unwrap();
+        }
+        drop((process, runner, hold));
+        assert_baseline(&original, baseline);
+    }
+}
+
+#[test]
+fn four_real_reader_slots_are_not_held_by_completed_startup_aliases() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let readings: Vec<_> = (0..5).map(|_| reading()).collect();
+    let original = readings[0].preparation_account().clone();
+    let baseline = original.snapshot().live;
+    let retained: Vec<_> = readings[..4].iter().map(hold).collect();
+    let paid = HdfsAggregate::global().snapshot().live;
+    assert!(matches!(
+        readings[4].reserve_native_domains(correlation(), fixture_claims()),
+        Err(BudgetFailure::Limit)
+    ));
+    assert_eq!(HdfsAggregate::global().snapshot().live, paid);
+    let runner = retained[0].begin_runner().unwrap();
+    let process = retained[0].begin_process().unwrap();
+    retained[0].retire(PROCESS, &correlation()).unwrap();
+    let next = hold(&readings[4]); // rejected precommit did not burn the new Job attempt
+    assert_eq!(
+        HdfsAggregate::global().snapshot().live.readers,
+        paid.readers
+    );
+    retire(&runner.debit, RUNNER, &correlation()).unwrap();
+    drop((next, process, runner, retained));
+    assert_baseline(&original, baseline);
+}
+
+#[test]
+fn unknown_started_domains_retain_original_debts_in_an_isolated_process() {
+    const MODE: &str = "PRISENA_NATIVE_STARTUP_DEBT_TEST";
+    if std::env::var_os(MODE).is_some() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let reading = reading();
+        let original = reading.preparation_account().clone();
+        let baseline = original.snapshot().live;
+        let hold = hold(&reading);
+        let runner = hold.begin_runner().unwrap();
+        let process = hold.begin_process().unwrap();
+        drop((runner, process, hold));
+        assert_eq!(original.snapshot().live.readers, baseline.readers + 1);
+        assert_eq!(original.snapshot().live.tasks, baseline.tasks + 1);
+        assert!(original.snapshot().live.bytes > baseline.bytes);
+        return;
+    }
+    let mut child=std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact").arg("hdfs_account::reading::startup::native::tests::unknown_started_domains_retain_original_debts_in_an_isolated_process")
+        .arg("--test-threads=1").env(MODE,"lost")
+        .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(status.success());
+            break;
+        }
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("startup debt child timed out");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

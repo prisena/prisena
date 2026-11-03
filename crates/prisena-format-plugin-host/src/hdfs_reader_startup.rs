@@ -7,6 +7,15 @@
 use prisena_format_plugin_contract::hdfs_reader::{BootstrapSpec, Correlation};
 
 mod execution;
+mod qualification;
+mod retirement;
+pub use qualification::{SelectedReaderStartupCensus, SelectedReaderStartupQualification};
+pub use retirement::{
+    AuthenticatedReaderValuesReleased, ReaderRunnerJoined, ReaderStartupLocalRetired,
+};
+
+#[cfg(all(test, target_os = "macos"))]
+mod ownership_tests;
 pub use execution::{
     ConfinedReader, ReaderExecutionAuthority, ReaderExecutionReap, ReaderPrivateSupply,
     ReaderRangeEndpoint, execute_hdfs_reader,
@@ -100,6 +109,9 @@ pub trait ReaderStartupAuthority {
     /// close and actual waitpid plus group absence. It grants no publication or
     /// Format alias release. Source-free callers may rely on Permit Drop alone.
     fn record_process_reaped(&self, _proof: ReaderProcessReaped) {}
+    /// Only the pre-spawn guard reports this after actual local owner Drop.
+    /// It must not be confused with a child that was spawned and later reaped.
+    fn record_startup_local_retired(&self, _proof: ReaderStartupLocalRetired) {}
 }
 
 /// Actual native process retirement; no public constructor, decoder or Clone.
@@ -142,7 +154,11 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
     authority: &A,
 ) -> Result<ReaderStartupReap> {
     authority.checkpoint(&spec.correlation)?;
-    let permit = authority.reserve_startup(&spec.correlation)?;
+    let mut unspawned = UnspawnedReader {
+        correlation: spec.correlation,
+        permit: Some(authority.reserve_startup(&spec.correlation)?),
+        authority,
+    };
     let host = std::env::current_exe().map_err(|_| ReaderStartupError::Executable)?;
     let executable =
         crate::worker_executable_beside(&host).ok_or(ReaderStartupError::Executable)?;
@@ -186,7 +202,7 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
         wait_ownership_lost: false,
         parent_ends: Some([control, private, range]),
         transferred_ends: None,
-        permit: Some(permit),
+        permit: unspawned.permit.take(),
         authority,
     };
     drop((child_control, child_private, child_range));
@@ -257,6 +273,27 @@ pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
     _authority: &A,
 ) -> Result<ReaderStartupReap> {
     Err(ReaderStartupError::UnsupportedPlatform)
+}
+
+#[cfg(target_os = "macos")]
+struct UnspawnedReader<'a, A: ReaderStartupAuthority> {
+    correlation: Correlation,
+    permit: Option<A::Permit>,
+    authority: &'a A,
+}
+#[cfg(target_os = "macos")]
+impl<A: ReaderStartupAuthority> Drop for UnspawnedReader<'_, A> {
+    fn drop(&mut self) {
+        if self.permit.is_some() {
+            // Created before every fallible local startup owner; Rust destroys
+            // those later locals first on every early return. Successful spawn
+            // moves its permit into ReaderProcess without a fallible gap.
+            self.authority
+                .record_startup_local_retired(ReaderStartupLocalRetired {
+                    correlation: self.correlation,
+                });
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]

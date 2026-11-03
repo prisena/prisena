@@ -119,7 +119,11 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
     use std::os::unix::net::UnixStream;
 
     authority.checkpoint(&spec.correlation)?;
-    let permit = authority.reserve_startup(&spec.correlation)?;
+    let mut unspawned = super::UnspawnedReader {
+        correlation: spec.correlation,
+        permit: Some(authority.reserve_startup(&spec.correlation)?),
+        authority,
+    };
     let host = std::env::current_exe().map_err(|_| ReaderStartupError::Executable)?;
     let executable =
         crate::worker_executable_beside(&host).ok_or(ReaderStartupError::Executable)?;
@@ -153,7 +157,7 @@ pub fn execute_hdfs_reader<A: ReaderExecutionAuthority>(
         wait_ownership_lost: false,
         parent_ends: Some([control, private, range]),
         transferred_ends: None,
-        permit: Some(permit),
+        permit: unspawned.permit.take(),
         authority,
     };
     drop((child_control, child_private, child_range, executable, host));

@@ -20,7 +20,10 @@ use std::time::{Duration, Instant};
 
 mod startup;
 pub mod transport;
-pub use startup::ReaderStartupDebit;
+pub use startup::{
+    NativeReaderProcessPayment, NativeReaderRunnerPayment, NativeReaderStartupHold,
+    NativeReaderValueSettlement, ReaderStartupDebit,
+};
 pub(super) use transport::ReadingTransportState;
 
 const DOMAINS: usize = 5;
@@ -243,6 +246,13 @@ impl ReadingOperationAccount {
             nn_unreserved: claim.nn_channels,
             claim,
         });
+        // Native startup moves the actual Reader/Format domain permits into
+        // independent retirement slots. Late Format aliases do not retain
+        // Reader/NN/DN resources after the real Reader process was reaped.
+        let debits = match startup {
+            Some(startup) => startup.bind_escrow(debits)?,
+            None => Some(debits),
+        };
         Ok(HostReadEscrow {
             original: self.original,
             frozen: self.frozen,
@@ -250,7 +260,7 @@ impl ReadingOperationAccount {
             plan,
             reservation_snapshot,
             _debits: debits,
-            _startup: startup.map(ReaderStartupDebit::retain),
+            startup: startup.map(ReaderStartupDebit::retain),
         })
     }
 }
@@ -355,8 +365,8 @@ pub struct HostReadEscrow {
     correlation: Correlation,
     plan: ReadEscrowPlan,
     reservation_snapshot: OperationSnapshot,
-    _debits: [Permit; DOMAINS],
-    _startup: Option<ReaderStartupDebit>,
+    _debits: Option<[Permit; DOMAINS]>,
+    startup: Option<ReaderStartupDebit>,
 }
 impl HostReadEscrow {
     pub fn build_id(&self) -> &'static str {
@@ -384,6 +394,13 @@ impl HostReadEscrow {
     /// A smaller payment cannot be labelled with its larger requested Budget.
     pub fn prepaid_reader_budget(&self) -> BudgetResult<Budget> {
         self.original.checkpoint()?;
+        if self
+            .startup
+            .as_ref()
+            .is_some_and(|startup| !startup.matches(&self.original, &self.correlation))
+        {
+            return Err(BudgetFailure::Closed);
+        }
         let request = self.frozen.requested_reader_budget();
         if u64::try_from(
             self.plan
