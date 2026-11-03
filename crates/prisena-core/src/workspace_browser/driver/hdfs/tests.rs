@@ -721,6 +721,7 @@ fn harness(events: Vec<Event>) -> Harness {
 }
 fn request(id: u64) -> PreparationRequest {
     PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(id),
         owner: directory().owner,
         pass: PassId(id),
@@ -1206,6 +1207,7 @@ async fn b28_timeout_backoff_and_per_binding_acquisition_budget() {
         .unwrap()
         .extend((0..5).map(|_| Login::Fail(AcquisitionError::Timeout)));
     let automatic = |id| PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         scheduling_class: BrowserInterest::BackgroundCalibration,
         ..request(id)
     };
@@ -1286,6 +1288,7 @@ async fn b28_authentication_pauses_across_new_slices_and_permission_pauses_scope
     op.finish(FinishReason::Failed(nn_failure(NnFailure::AccessDenied)))
         .await;
     let automatic = PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         scheduling_class: BrowserInterest::BackgroundCalibration,
         ..request(2)
     };

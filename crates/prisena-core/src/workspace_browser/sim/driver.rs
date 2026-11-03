@@ -374,6 +374,7 @@ impl SimDriver {
     ) -> PreparationRequest {
         let now = self.env.clock().now();
         PreparationRequest {
+            native_retry_origin: PreparationRetryOrigin::None,
             id: self.env.next_operation(),
             owner: binding.owner.clone(),
             pass: self.env.next_pass(),

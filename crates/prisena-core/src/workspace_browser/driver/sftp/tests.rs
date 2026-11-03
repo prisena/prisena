@@ -1404,6 +1404,7 @@ pub(super) fn request(
     limits: SliceLimits,
 ) -> PreparationRequest {
     PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(id),
         owner: directory(locator).owner,
         pass: PassId(1),

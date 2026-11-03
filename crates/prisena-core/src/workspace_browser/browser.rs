@@ -2,6 +2,8 @@
 //! `&mut StorageBrowser`; asynchronous Drivers only send owned messages.
 mod deadlines;
 mod recognition;
+#[cfg(test)]
+mod retry_contract_tests;
 mod s3_refresh;
 pub(crate) use recognition::{EntryWitness, RecognitionWork};
 use s3_refresh::S3Refresh;
@@ -1113,6 +1115,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             lease.operation_class(purpose)
         };
         let mut request = PreparationRequest {
+            native_retry_origin: PreparationRetryOrigin::None,
             id,
             owner: lease.owner.clone(),
             pass: pass_id,

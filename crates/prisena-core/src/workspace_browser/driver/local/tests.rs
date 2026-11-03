@@ -454,6 +454,7 @@ fn request(
     scope: NativeScope,
 ) -> PreparationRequest {
     PreparationRequest {
+        native_retry_origin: PreparationRetryOrigin::None,
         id: OperationId(id),
         owner: directory.binding().owner.clone(),
         pass: PassId(1),
