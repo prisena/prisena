@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use super::*;
 
-/// Provisional D3 number awaiting owner acceptance. This is independently
-/// pending, not an allowance derived from the HDFS operation/retry window.
-const PENDING_D3_BACKOFF_MAX: Duration = Duration::from_secs(15);
+/// Incomplete synthetic policies retain a finite explicit-operation cooldown.
+/// This is not the production Host acquisition budget or automatic authority.
+const PENDING_POLICY_BACKOFF_MAX: Duration = Duration::from_secs(15);
 
 pub(super) fn failure(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
@@ -141,6 +141,17 @@ pub(super) fn automatic(class: BrowserInterest) -> bool {
     class != BrowserInterest::ForegroundDirect
 }
 
+/// HDFS has no background-class discovery. Automatic work is only visible or
+/// expanded scope, under the original native Root activation and Host budget.
+pub(super) fn supported_class(class: BrowserInterest) -> bool {
+    matches!(
+        class,
+        BrowserInterest::ForegroundDirect
+            | BrowserInterest::VisibleDirectory
+            | BrowserInterest::ExpandedDirectory
+    )
+}
+
 pub(super) fn reachability_axis(axis: BrowserLimitReason, server_remaining: bool) -> bool {
     matches!(
         axis,
@@ -155,8 +166,9 @@ pub(super) struct AcquisitionPolicy {
 }
 
 impl AcquisitionPolicy {
-    /// D3 numbers constrain automatic acquisition only. Explicit activation
-    /// remains available while the automatic policy is pending.
+    /// The synthetic Driver fallback uses D-H5's independent automatic
+    /// interval. Production uses the shared Host budget instead of this debit;
+    /// the generic request-rate window is never a credential interval.
     pub fn from_browser(policy: &BrowserPolicy) -> Option<Self> {
         let (PolicyValue::Decided(scheduler), PolicyValue::Decided(calibration)) =
             (&policy.scheduler, &policy.calibration)
@@ -167,8 +179,8 @@ impl AcquisitionPolicy {
             && scheduler.rate_interval.as_millis() > 0
             && calibration.backoff_max.as_millis() > 0)
             .then_some(Self {
-                count: scheduler.credential_acquisitions_per_binding,
-                interval: scheduler.rate_interval,
+                count: crate::workspace_browser::policy::hdfs::AUTOMATIC_ACQUISITIONS,
+                interval: crate::workspace_browser::policy::hdfs::AUTOMATIC_INTERVAL,
             })
     }
 }
@@ -228,15 +240,19 @@ impl BindingBudget {
         Self {
             binding,
             policy: AcquisitionPolicy::from_browser(policy),
-            // A finite failure cooldown, not a D3 polling cadence or automatic
-            // acquisition allowance. The provisional value itself awaits the
-            // owner's D3 numeric decision; no HDFS retry limit selects it.
+            // Synthetic fallback only: a finite failure cooldown, never the
+            // production Host's D-H5 budget/backoff or an acquisition grant.
+            // Incomplete policies admit no automatic acquisition.
             backoff_max: calibration
                 .filter(|value| value.backoff_max.as_millis() > 0)
-                .map_or(PENDING_D3_BACKOFF_MAX, |value| value.backoff_max),
+                .map_or(PENDING_POLICY_BACKOFF_MAX, |value| value.backoff_max),
             permission_recheck: calibration
                 .filter(|value| value.permission_recheck_interval.as_millis() > 0)
-                .map(|value| value.permission_recheck_interval),
+                .map(|value| {
+                    value
+                        .permission_recheck_interval
+                        .max(crate::workspace_browser::policy::hdfs::PERMISSION_RECHECK)
+                }),
             state: Mutex::default(),
         }
     }

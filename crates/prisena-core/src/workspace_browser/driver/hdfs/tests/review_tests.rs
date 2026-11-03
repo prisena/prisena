@@ -15,7 +15,7 @@ async fn pending_d3_permits_explicit_activation_and_only_refuses_automatic_work(
     ));
     drop(prepare_next(&h, 1).await.expect("explicit user activation"));
     let mut automatic = request(2);
-    automatic.scheduling_class = BrowserInterest::BackgroundCalibration;
+    automatic.scheduling_class = BrowserInterest::VisibleDirectory;
     assert!(
         h.driver
             .prepare(automatic, h.driver.new_stop_handle(OperationId(2)))
@@ -156,7 +156,7 @@ async fn permission_pause_allows_foreground_retry_and_success_clears_it() {
     };
     op.finish(FinishReason::Failed(error)).await;
     let mut automatic = request(2);
-    automatic.scheduling_class = BrowserInterest::BackgroundCalibration;
+    automatic.scheduling_class = BrowserInterest::VisibleDirectory;
     assert!(
         h.driver
             .prepare(automatic.clone(), h.driver.new_stop_handle(automatic.id))
@@ -190,7 +190,7 @@ async fn automatic_permission_recheck_is_interval_and_acquisition_budgeted() {
     op.finish(FinishReason::Failed(error)).await;
     let mut retry = request(2);
     retry.purpose = OperationPurpose::Reconcile;
-    retry.scheduling_class = BrowserInterest::BackgroundCalibration;
+    retry.scheduling_class = BrowserInterest::VisibleDirectory;
     assert!(
         h.driver
             .prepare(retry.clone(), h.driver.new_stop_handle(retry.id))
@@ -487,7 +487,7 @@ fn automatic_rate_has_no_double_burst_at_a_window_boundary_and_preflight_is_free
         Duration::from_secs(60),
         Duration::from_secs(1),
     );
-    let class = BrowserInterest::BackgroundCalibration;
+    let class = BrowserInterest::VisibleDirectory;
     for _ in 0..10 {
         budget.preflight(Tick(59_000), class).unwrap();
     }
@@ -652,7 +652,7 @@ async fn old_successful_finish_does_not_erase_a_new_scope_permission_pause() {
     let automatic = PreparationRequest {
         native_retry_origin: PreparationRetryOrigin::None,
         purpose: OperationPurpose::Reconcile,
-        scheduling_class: BrowserInterest::BackgroundCalibration,
+        scheduling_class: BrowserInterest::VisibleDirectory,
         ..request(3)
     };
     assert_eq!(

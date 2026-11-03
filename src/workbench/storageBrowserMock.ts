@@ -330,7 +330,8 @@ export function createStorageBrowserMockPort(options: StorageBrowserMockOptions 
         state: lease.freshness,
         lastCalibration: { scope: { kind: "queriedDirectory" }, startedAtUnixMs: lease.calibratedAt - 140, finishedAtUnixMs: lease.calibratedAt },
         leaseAcquisition: lease.ftps || lease.sftp || lease.hdfs ? "freshPerOperation" : "noCredential",
-        calibrationMode: lease.hdfs ? "explicitAndManualOnly" : "budgetedWhileActivated",
+        // HD-7 candidate presentation only; this schedules no real timer.
+        calibrationMode: "budgetedWhileActivated",
       },
       navigation: {
         mode: "residentWindow",

@@ -126,7 +126,7 @@ fn native_hdfs_explicit_refresh_restarts_limited_root_after_advancing_window() {
         assert!(limited(&feed), "initial real HDFS Driver did not reach 5000/Entries: {:?}", feed.status);
         assert_eq!(scene.reads().await, 1);
         assert_eq!(feed.entries.first().unwrap().name.display, "entry-00000.parquet");
-        assert_eq!(feed.status.as_ref().unwrap().freshness.calibration_mode, BrowserCalibrationMode::ExplicitAndManualOnly);
+        assert_eq!(feed.status.as_ref().unwrap().freshness.calibration_mode, BrowserCalibrationMode::BudgetedWhileActivated);
         assert_eq!(feed.status.as_ref().unwrap().freshness.lease_acquisition, BrowserLeaseAcquisition::FreshPerOperation);
         scene.sequence += 1;
         let more = scene.browser.command(&scene.browser.document(), BrowserCommandKind::Advance,

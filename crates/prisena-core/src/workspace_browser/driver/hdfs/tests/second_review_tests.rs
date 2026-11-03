@@ -173,7 +173,7 @@ fn missing_jitter_entropy_uses_finite_maximum_backoff_without_permanent_pause() 
         .preflight(Tick(1000), BrowserInterest::ForegroundDirect)
         .unwrap();
     budget
-        .preflight(Tick(1000), BrowserInterest::BackgroundCalibration)
+        .preflight(Tick(1000), BrowserInterest::VisibleDirectory)
         .unwrap();
     assert_eq!(budget.recovery_epoch().unwrap(), Some(1));
 }
@@ -207,7 +207,7 @@ async fn automatic_requalification_can_recheck_permission_when_both_states_are_p
     let requalify = PreparationRequest {
         native_retry_origin: PreparationRetryOrigin::None,
         purpose: OperationPurpose::RequalifyLimitedScope,
-        scheduling_class: BrowserInterest::BackgroundCalibration,
+        scheduling_class: BrowserInterest::VisibleDirectory,
         ..request(3)
     };
     assert!(
@@ -225,7 +225,7 @@ async fn automatic_requalification_can_recheck_permission_when_both_states_are_p
     let ordinary = PreparationRequest {
         native_retry_origin: PreparationRetryOrigin::None,
         purpose: OperationPurpose::Reconcile,
-        scheduling_class: BrowserInterest::BackgroundCalibration,
+        scheduling_class: BrowserInterest::VisibleDirectory,
         ..request(4)
     };
     drop(
