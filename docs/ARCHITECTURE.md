@@ -4877,9 +4877,11 @@ after that commit cancels the unfinished frame proof instead of renewing its
 deadline or joining two views. Probes also cancel when hidden, unfocused, released
 or refused. Diagnostic errors cannot change
 Browser commands, acknowledgements or React publication. Cross-capture cohort
-quantiles require matching artifacts and fixture/actions. The planned acceptance
-procedure (not yet sampled) uses three fixed batches of seven attempts, with sixty seconds of silence between
-batches; twenty-one attempts do not guarantee twenty-one successes. Preserve
+quantiles require matching artifacts and fixture/actions. The
+[fixed native run](research/storage-browser-first-window-native-20261104.md)
+used seven predeclared batches of three attempts, with at least sixty seconds
+of silence between batches and no refill; twenty-one attempts do not guarantee
+twenty-one successes. Preserve
 expired/canceled counts and reasons, including superseded views, and do not
 automatically add samples. The UI and combined report keep p95 unavailable below
 twenty successful samples.
