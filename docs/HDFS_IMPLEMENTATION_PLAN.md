@@ -664,10 +664,15 @@ hold the path and evidence plan. The D-H10 issue updates were posted on
 | HD-3 Connection Check | Merged in [#964](https://github.com/prisena/prisena/pull/964). The [Default key record](research/hdfs-connection-check-native-verification-20261102.md) and [Master password record](research/hdfs-connection-check-master-native-verification-20261102.md) retain their exact source/artifact cohorts and limited observed workflows. They do not substitute for Root/browsing, full C1 or Reader acceptance. |
 | HD-10 Host file observations | Merged in [#970](https://github.com/prisena/prisena/pull/970): token-free Host observations and original reading-account handoff. Application file activation and Reader wiring remain later cards. |
 
-HD-6's implementation in this change adds opt-in typed Root Check and manual
-browsing, with original native activation continuation and synchronous Mount
-edit fences. Its native/visual/performance qualification remains pending in the
-[owner checklist](LOCAL_ACCEPTANCE.md#hd-6-hdfs-browsing--owner-smoke-pending).
-It does not close C1/WP-H2, enable HD-7 calibration, or implement Reader/Open,
+HD-6 adds opt-in typed Root Check and manual browsing, with original native
+activation continuation and synchronous Mount edit fences. The
+[owner continuation](research/hdfs-browser-owner-native-verification-20261104.md)
+now records its remaining finite reload/ABA/first-observe, key-version/budget,
+minimum-presentation and legacy cases alongside the earlier source-bound
+kind/mutation/identity/large-directory workflow. The
+[reference checklist](LOCAL_ACCEPTANCE.md#hd-6-hdfs-browsing--scoped-owner-records)
+retains the separate unrun-cohort and qualification gates; first-window
+performance is separately recorded in PR #981. These scoped results do not
+close whole C1/WP-H2, enable HD-7 calibration, or implement Reader/Open,
 Preview or SQL. Earlier checkpoint paragraphs retain their historical scope;
 this ledger and the source-bound records above describe the later increments.
