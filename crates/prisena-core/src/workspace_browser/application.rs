@@ -12,7 +12,10 @@ use super::driver::s3::{
     access::{AccessLeaseSource, LeaseSource},
     transport::NativeHttp,
 };
-use super::policy::{Policy, directory_epoch, encoded_size, failure, issue, next_id, refusal};
+use super::policy::{
+    LEASE_CONTROL_HEADER_BYTES, Policy, directory_epoch, encoded_size, failure, issue, next_id,
+    refusal,
+};
 use super::scheduler::{Account, Reservation, RetirementWait, Scheduler};
 use super::wire::*;
 use crate::connection_registry::AccessLease;
@@ -137,6 +140,31 @@ enum Engine {
         >,
     ),
 }
+
+// Check the five actual production Engine selections in every compilation,
+// including the non-test Host library. The allowance is the original fixed
+// header share, before bounded copies or the 64KiB floor. Lease already owns
+// Projection, so no second Projection term belongs in these assertions.
+const _: () = {
+    assert!(
+        StorageBrowser::<WakeDriver<LocalDriver>>::fixed_control_header_bytes()
+            <= LEASE_CONTROL_HEADER_BYTES
+    );
+    assert!(
+        StorageBrowser::<WakeDriver<S3Driver<MountedS3Source>>>::fixed_control_header_bytes()
+            <= LEASE_CONTROL_HEADER_BYTES
+    );
+    assert!(StorageBrowser::<WakeDriver<super::driver::sftp::SftpDriver<ApplicationSftpSource>>>::fixed_control_header_bytes() <= LEASE_CONTROL_HEADER_BYTES);
+    assert!(StorageBrowser::<WakeDriver<super::driver::ftp::FtpDriver<ApplicationFtpsSource>>>::fixed_control_header_bytes() <= LEASE_CONTROL_HEADER_BYTES);
+    assert!(
+        StorageBrowser::<
+            WakeDriver<
+                super::driver::hdfs::HdfsDriver<super::driver::hdfs::runtime::NativeRuntime>,
+            >,
+        >::fixed_control_header_bytes()
+            <= LEASE_CONTROL_HEADER_BYTES
+    );
+};
 
 macro_rules! with_engine {
     ($engine:expr, $browser:ident, $body:expr) => {

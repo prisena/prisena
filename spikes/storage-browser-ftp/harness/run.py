@@ -550,6 +550,82 @@ def driver_perf(executable):
     (WORK / "driver-perf.json").write_text(json.dumps(report, indent=2))
 
 
+NETEM_IMAGE = "prisena-sftp-spike:openssh-10.3p1"
+
+
+def slice_netem(server, delay_ms):
+    """Use only the owned fixture's network namespace, never the host's.
+
+    The already-qualified SFTP image supplies tc; --pull=never prevents an
+    implicit image change. A successful command and its read-back are required.
+    Down's prefix verification also detects a sidecar whose exit is unknown.
+    """
+    if server not in SERVERS or delay_ms not in (0, 25, 50, 100):
+        raise ValueError("unsupported owned netem target/delay")
+    base = ["docker", "run", "--rm", "--pull=never", "--name",
+            f"{PREFIX}-wp13-netem-{server['name']}", "--network", f"container:{container(server)}",
+            "--memory", "32m", "--cpus", "0.25", "--pids-limit", "16",
+            "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--cap-add", "NET_ADMIN",
+            "--entrypoint", "tc", NETEM_IMAGE]
+    if delay_ms:
+        run(base + ["qdisc", "replace", "dev", "eth0", "root", "netem", "delay", f"{delay_ms}ms"],
+            capture=True, timeout=30)
+    else:
+        # Absence is decided by the subsequent successful read, not this
+        # potentially expected 'no qdisc to delete' status.
+        run(base + ["qdisc", "del", "dev", "eth0", "root"], check=False, capture=True, timeout=30)
+    qdisc = run(base + ["qdisc", "show", "dev", "eth0"], capture=True, timeout=30).stdout.strip()
+    if (delay_ms == 0 and "netem" in qdisc) or (delay_ms and
+            not re.search(rf"netem.*\bdelay {delay_ms}(?:\.0)?ms\b", qdisc)):
+        raise RuntimeError("netem read-back differs from requested fixture delay")
+    return qdisc
+
+
+def driver_slice(executable):
+    """WP13-M finite production limits, separate from widened perf passes."""
+    image_id = run(["docker", "image", "inspect", NETEM_IMAGE, "--format", "{{.Id}}"],
+                   capture=True, timeout=30).stdout.strip()
+    rows, passed = [], True
+    for server in SERVERS:
+        if server["name"] not in ("pure-ftpd-raised", "proftpd"):
+            continue
+        for delay in (25, 50, 100):
+            out = WORK / f"driver-slice-{server['name']}-{delay}ms.json"
+            out.unlink(missing_ok=True)
+            row = {"server": server["name"], "server_egress_delay_ms": delay,
+                   "scope": "Driver production Slice/protocol/cleanup bounds; no application scheduler/class rate"}
+            try:
+                row["netem_qdisc"] = slice_netem(server, delay)
+                env = harness_env(WORK / "config.json", out, PRISENA_FTP_HARNESS_SERVER=server["name"],
+                                  PRISENA_FTP_HARNESS_PATH="/n1m", PRISENA_FTP_HARNESS_PERF_MODE="production-slice")
+                result = run(["/usr/bin/time", "-l", executable, "--ignored", "--exact",
+                              DRIVER_TESTS + "container_perf_pass", "--nocapture", "--test-threads=1"],
+                             check=False, capture=True, timeout=180, env=env)
+                row["result"] = json.loads(out.read_text()) if out.exists() else {"unavailable": True}
+                row["exit"] = result.returncode
+                rss = re.search(r"(\d+)\s+maximum resident set size", result.stderr)
+                row["max_rss_bytes"] = int(rss.group(1)) if rss else None
+                before, after = row["result"].get("client_sockets_before"), row["result"].get("client_sockets_after")
+                row["pass"] = result.returncode == 0 and before is not None and before == after
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, SystemExit) as error:
+                row["run_failure"] = {"kind": type(error).__name__}
+                row["pass"] = False
+            finally:
+                try:
+                    row["netem_cleared_qdisc"] = slice_netem(server, 0)
+                except (OSError, RuntimeError, subprocess.TimeoutExpired, SystemExit) as error:
+                    row["netem_cleanup_failure"] = {"kind": type(error).__name__}
+                    row["pass"] = False
+            passed = passed and row["pass"]
+            rows.append(row)
+    connections = all_server_connections()
+    passed = passed and bool(connections) and all(value == 0 for value in connections.values())
+    report = {"pass": passed, "netem_image": NETEM_IMAGE, "netem_image_id": image_id, "rows": rows,
+              "server_established_connections_after": connections}
+    (WORK / "driver-slice.json").write_text(json.dumps(report, indent=2))
+    return passed
+
+
 def environment():
     def output(args):
         result = run(args, check=False, capture=True)
@@ -674,7 +750,7 @@ def save_results(combined, record, names=("matrix", "perf", "driver-matrix", "dr
 def main():
     global HARNESS_PROFILE, BINARY
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["up", "matrix", "perf", "driver", "capture", "layout", "layout-all", "down", "all"])
+    parser.add_argument("command", choices=["up", "matrix", "perf", "driver", "capture", "layout", "layout-all", "slice-all", "down", "all"])
     parser.add_argument("--remove-images", action="store_true")
     parser.add_argument("--debug-harness", action="store_true",
                         help="layout-all protocol correctness only; Core and certgen share debug profile")
@@ -726,6 +802,24 @@ def main():
             combined["cleanup"] = down(args.remove_images)
             passed = passed and combined["cleanup"]["released"]
             save_results(combined, args.record, names=("driver-layout",))
+        if primary is not None:
+            raise primary
+    elif args.command == "slice-all":
+        combined = {"routes": "production-slice", "profile": "release"}
+        executable = build_driver_harness()
+        primary = None
+        try:
+            up()
+            combined["environment"] = environment()
+            passed = driver_slice(executable)
+        except (Exception, SystemExit) as error:
+            primary = error
+            combined["run_failure"] = {"kind": type(error).__name__}
+            passed = False
+        finally:
+            combined["cleanup"] = down(args.remove_images)
+            passed = passed and combined["cleanup"]["released"]
+            save_results(combined, args.record, names=("driver-slice",))
         if primary is not None:
             raise primary
     elif args.command == "down":

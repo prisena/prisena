@@ -507,3 +507,224 @@ python3 -I harness/run.py down
 上面的 FTPS 循环就是本 worktree 未提交的 `target/wpp-checks/ftp-rtt.sh`。`run.sh` 退出时默认删除 SFTP 镜像，所以 SFTP 一步要带 `--keep-image`（或单独 `docker build`），否则 FTPS 的 sidecar 找不到镜像（评审 F10）。
 
 环境变量：`PRISENA_WPP_SIZES`、`PRISENA_WPP_RUNS`、`PRISENA_WPP_IDLE_SECONDS`、`PRISENA_WPP_S3_KEYS`、`PRISENA_WPP_SCENARIOS`。诊断：`wpp_fsevents_probe_diagnosis`、`wpp_fsevents_sequence_diagnosis`。测完删除 `target/wpp-checks/fixtures.noindex/`（百万项目录）。
+
+## 14. D9 trigger data：准备台账（2026-11-02）
+
+本节保留 WP13-M 的**补测准备**；§14.6 单列 2026-11-03 已执行的两个有限
+S3 轮次。不把第 1–13 节的 2026-10-31/11-01 结果改标为当前测量。准备基线为 `37c02a68494effba7a1f0c058ca4c102e5a41cf5`
+（WP13-0；其父为 `3ed9f77c`）。该基线已包含 PS-A `facb3b69`、PS-B
+`95d4f866`、PS-C `07d611ff` 与 PS-E `1204e6f7`。这些源码修复不构成新的
+release 性能证据；本准备分支没有运行 Cargo、容器、fixture 或原生 UI。
+
+### 14.1 已有证据与真正缺口
+
+| WP13-M 输入 | 可保留的既有证据 | 最小补测或限制 |
+| --- | --- | --- |
+| 生产策略下 S3 1M 前向推进、慢翻页请求数 | §8.1 的 loopback S3-compatible 完整推进：1,000,001 项（含 `dir/`）、2,001 次 LIST；§8.2 无推进预取 5,500 项；§5.2 是另一核心层、合成通用桶声明的窗口缩放 | PS-A/B/C/E 后复跑现有 `wpp_reach`；快推进、每次推进额外等 250 ms、首屏后 5 s 不推进分别记录；不能把兼容端点 fixture 称作 AWS 验收。对通用桶的合成声明继续用 `wpp_s3_core_forward_reach`，保持证据分开。 |
+| Local 1M bulk 全遍历耗时／字节 | §8.2 原始 DirectoryStream 全遍历 5.6 s、物理占用 3.3 MB；生产 Browser 仍只扫描 10k | 复用 `traverse_child`，新增累计 `DirectoryStream::refill()` 实际返回字节。这个测试直接读取固定 32 KiB bulk 流，不经 Browser、不保留全部行；不能当作放宽到 1M 的 Browser 策略或其遍历／内存测量。若需要完整 Driver+核心的测试专用 1M 策略，须另记有限实验，生产 `scan_entries` 不变。 |
+| 两种 APFS 的 `ATTR_DIR_ENTRYCOUNT` 可用性／准确性 | 协调者在 2026-11-02 已执行的三次 SDK 探针，见 14.2 | 此有限 count 检查可以复用；不是 Browser 可达性、时延、并发目录一致性或 UI 验收。 |
+| SFTP/FTPS 1M，RTT 25/50/100 ms | §9.1/9.2 已有真实 Driver 全遍历；SFTP 放宽到 400 s，FTPS 放宽到 300 s，不能称为生产 Slice | 旧完整遍历保留原来源。生产 45 s／4,096 请求／2,000 批／64 MiB 的截断量仍只有 §9 推算，需在既有 harness 上补一个生产 Slice 模式并实际跑；见 14.4。 |
+| 20k 驻留时 B/row | §8.1/8.2 的 `Projection::bytes()/rows`：S3 746–833 B/row；进程堆含解析、预取及测试判重集合 | 复跑 `wpp_reach`，只在 `resident_rows == 20_000` 的记录中计算计费 B/row。它是实际投影计费量，不是每行物理内存；Rust heap/footprint 单列，禁止把百万已见名字的 HashSet 除以 20k 当作行大小。 |
+| owner 在 ≥100k Local＋一个远程来源看覆盖披露 | 已备的 Local 100k 空文件目录只证明 fixture 存在 | 仍待人类在原生应用中观察并反馈来源、规模、所需能力和是否阻碍工作流；工具／Mock 不能代答 T1。 |
+
+§8.2 第 2 项旧文字从内存估算直接推到“有界磁盘索引”，不是当前决策。
+现行 [ADR-0243](../decisions/0243-keep-storage-browser-directories-window-only-until-measured-demand.md)
+先评估按需前向／流式查询，再考虑有配额的内存索引；磁盘另需 T5、已有 WP13-C
+与新 ADR。当前尚无新的 T1 人类需求记录，本台账不为 WP13-A–D 发出 go，亦不因
+“把所有任务做完”而无条件建索引。最终 go/no-go 由协调者在 #912 记录并附实际证据。
+
+### 14.2 已执行的有限 APFS count 记录
+
+独立工具及去除临时路径的记录位于
+[`spikes/storage-browser-entry-count/`](../../spikes/storage-browser-entry-count/README.md)。
+协调者以 SDK `getattrlist(ATTR_DIR_ENTRYCOUNT, FSOPT_NOFOLLOW)` 与稳定合成目录的
+`os.listdir` 对照：macOS 27.0.1 arm64；普通 APFS 100,000 对 100,000；区分大小写
+APFS 9 对 9、10,001 对 10,001；三次 status/errno 均为 0、返回长度均为 8。
+源／二进制 SHA-256 保留在该目录的 JSON；源文件原样复制，没有在本分支重跑。
+它不授权把估算／返回 count 变成 Browser 的完整性或来源权限。
+
+### 14.3 PS-A／PS-C 后的最小 release 复跑
+
+只扩展现有 ignored `wpp/reach.rs`：可筛选 Local/S3、旧/新路径，给新路径 consumer
+设置初始停留、推进间隔和最多 Advance 次数；记录首个 Advance 前的真实 status、
+resident rows/bytes 与截至采样时的 LIST 数，另记录合成响应体字节。ACK 与生产策略
+不变。`PRISENA_WPP_ADVANCE_LIMIT=0` 是故意不推进，结果标为 consumer stop，不能
+宣称遍历穷尽。固定初始停留只是一段观察时间，`before_advance.running` 非零时不能
+称为预取已稳定。默认 4,000 次 Advance 是测量器保护上限，命中后须保留 incomplete。
+
+协调者先分配唯一共享 target 的 Cargo 时段及 fixture 时段；HD12 持有 target 时
+不运行以下命令，不创建第二个 target 来绕过租约。下列均为**待执行命令**，继承协调者
+已经设置的 `CARGO_TARGET_DIR`／jobs 限额；日志与本测试自有 fixture 位于 worktree 的
+`target/wpp-checks/`，不等于另建 Cargo target。先记录准确 commit、脏源码 manifest、
+test binary hash、profile/feature、机器负载与结果文件；失败和未到尾的结果也保留。
+
+```sh
+# 复用 Local/S3 reach、Local raw bulk 和 20k 投影计费；默认快推进。
+PRISENA_WPP_SIZES=100000,1000000 cargo test -p prisena-core --locked --release \
+  --features storage-browser-measurements wpp_reach -- --ignored --nocapture --test-threads=1
+
+# S3-compatible 1M：首屏后等待 5 s，随后每次 Advance 额外停 250 ms。
+PRISENA_WPP_SIZES=1000000 PRISENA_WPP_REACH_SOURCE=s3 PRISENA_WPP_REACH_MODE=new \
+  PRISENA_WPP_INITIAL_PAUSE_MS=5000 PRISENA_WPP_PAGE_DELAY_MS=250 \
+  cargo test -p prisena-core --locked --release --features storage-browser-measurements \
+  wpp_reach -- --ignored --nocapture --test-threads=1
+
+# 同一策略只观察自动预取；不发 Advance。
+PRISENA_WPP_SIZES=1000000 PRISENA_WPP_REACH_SOURCE=s3 PRISENA_WPP_REACH_MODE=new \
+  PRISENA_WPP_INITIAL_PAUSE_MS=5000 PRISENA_WPP_ADVANCE_LIMIT=0 \
+  cargo test -p prisena-core --locked --release --features storage-browser-measurements \
+  wpp_reach -- --ignored --nocapture --test-threads=1
+```
+
+`PRISENA_WPP_REACH_SOURCE` 为 `all`（默认）／`local`／`s3`，
+`PRISENA_WPP_REACH_MODE` 为 `all`（默认）／`legacy`／`new`；三个 cadence 参数只作用于
+新路径 consumer。Local 分支仍带一次 raw bulk 遍历。`before_first_advance_sample`
+按 fake 服务生成响应的时间归属，并非真实 AWS 请求或网络包数。
+
+以下原有入口无需新测量器，按修复的影响范围串行复跑，至少三轮（对照交替顺序）；
+1M reach 一轮先确认计数与结束，再由协调者决定是否需要时延重复：
+
+| 改动影响 | 现成命令／参数 | 必须重新核对 |
+| --- | --- | --- |
+| PS-A C1、PS-C C3 | `PRISENA_WPP_RUNS=3 cargo test -p prisena-core --locked --release --features storage-browser-measurements wpp_compare_local -- --ignored --nocapture --test-threads=1` | 1k/100k/1M 首屏、50 行识别、打开/stat、显式刷新、展开。已有网络卷空白仍不由本地 APFS 结果覆盖。 |
+| PS-A 泵与刷新、PS-B 页内顺序 | 同上把 filter 换成 `wpp_compare_s3`；另运行 `wpp_reach` | 请求数、目录行位置与跨页无全局序声明；不能沿用旧 11 次预取作为新结论。 |
+| PS-A C4、PS-C 识别、PS-E 退役 | `PRISENA_WPP_IDLE_SECONDS=60 cargo test -p prisena-core --locked --release --features storage-browser-measurements wpp_idle -- --ignored --nocapture --test-threads=1` | 新旧 Local 1k/1M、S3、空进程基线的 CPU／wakeups／实际 I/O；单窗口不外推多窗口。 |
+| PS-A C6／F8、PS-E 通知 | `cargo test -p prisena-core --locked --release wpp_fsevents_latency -- --ignored --nocapture --test-threads=1` | 不带计数 allocator；保留 subtree 高频写与 4k 场景的失败数及 p95，不把 20k 超扫描范围当实时保证。 |
+| S3 有序声明的核心补证 | `cargo test -p prisena-core --locked --release wpp_s3_core -- --ignored --nocapture --test-threads=1` | 生产 Slice 计数／窗口缩放；它是合成声明核心证据，另于应用层兼容端点。 |
+
+### 14.4 后续时段与 ownership
+
+SFTP/FTPS 的现有 harness、run 脚本和 fixture 当前归 WP14-4 冻结变更持有；本准备
+分支不修改或复制它们。WP14-4 提交并 rebase 后，串行复用
+`driver/sftp/harness.rs::harness_list` 与 `driver/ftp/harness.rs::container_perf_pass`：
+增加明确选项，取 `BrowserPolicy::proposed_v1` 的真实 Slice 和 500 项 batch 上限，
+保留当前宽限完整遍历模式，输出实际限额、终态轴、达到项数、请求／字节、首批／总耗时
+与真实清理结果。不能把只换 Slice 的宽松 TestAuthority 当作生产 scheduler；若暂时
+未接类速率，记录必须标明“生产 Slice 限额、无应用类限速”的 Driver 上界，需生产
+调度器实跑才能关闭该部分缺口。不得修改生产 D8、扩大凭证／cleanup 许可或重写 harness。
+
+协调者独占容器与 netem：在已有 1M fixture 上跑预读 4、RTT 25/50/100 的生产 Slice
+截断；只有传输源码／cohort 已变化或旧原始日志不可追溯时，才重新跑 §13 的宽限完整
+遍历矩阵（不重复预读 8 比较）。先核镜像／服务版本、netem 实际状态和具体 source，
+结果保留完整遍历与生产限额两个身份。WP14-4 的小目录布局证据不能替代百万目录。
+
+owner 原生检查仍单列：Local 与一个已准入远程来源各 ≥100k 项，记录来源／规模、
+可见覆盖文案、推进／回看结果、希望完成的具体操作，以及披露是否妨碍该操作。
+已有 Local 100k 空文件 fixture 尚未被视为此项通过；远程 fixture、工具运行和人类
+反馈均待协调者安排。该反馈才是 T1 输入，测试计数不替人类作决定。
+
+
+### 14.5 补测入口已准备，数据仍待执行（2026-11-03）
+
+五文件准备检查点 `3593726a6ed8a55247e3518720b6e75e2d768338` 已保存；
+无冲突移到 WP14 的 `b7d320af9f80e3c2ea80e19960f410ec3dbef739` 后为
+`3ce70ae6a1ca5d82daeecafa0e44e25e1c6db91d`。WP14 的 marker、协议计数、
+cleanup 失败处理与原始结果均保留。新增入口截至此记录只做源码／离线脚本检查；
+Cargo 编译、真实目录、netem、远程测量与 native 尚未执行，不能用它们刷新上表结论。
+
+- `wpp_local_extended_scan`：真实 Local Driver + Core，只把该实验实例的
+  `LocalLimits.scan_entries` 改为 1,000,000；Browser 的 Slice、resident、
+  IPC、scheduler 与速率值全部保留生产值。直接使用 native Core consumer，
+  不启动 ApplicationBrowser 安装、FSEvents、Channel 或 WebView。记录实际终态、
+  观察项数、500 行推进次数、projection 计费、独立 Driver 付款、实际本地调用与
+  隔离进程堆／物理峰值。如果先触达其他限额，记录该限额；上调 scan 本身不保证
+  遍历到尾。§14.3 的 raw DirectoryStream 完整遍历与实际 bulk 字节另列，
+  不把它与 Core 实验或内存估计合并。
+- SFTP：`SB_LIST_MODE=production-slice` 只允许 `--driver --only list`；
+  Slice 与 cleanup 直接取 `BrowserPolicy::proposed_v1`，protocol 收窄到同一
+  policy，read-ahead 默认 4，批量上限保持 500。既有 `complete` 模式仍是宽限
+  完整遍历。服务端出口 netem 必须应用成功并实际读回；清除失败会使整轮失败。
+- FTPS：`PRISENA_FTP_HARNESS_PERF_MODE=production-slice` 同样使用实际 Slice、
+  protocol、cleanup 与 500 行批量。`slice-all` 在 raised Pure-FTPd 和
+  ProFTPD 的 1M fixture 上分别注入服务端出口 25／50／100 ms，逐次隔离进程；
+  它使用已缓存 SFTP 镜像中的 `tc`，显式 `--pull=never`，只进入自有 fixture
+  的 network namespace。每轮保留 qdisc 读回、typed 终态、请求／字节、RSS、
+  actual-exit 余量与 sockets；未知状态、失败、netem 清除异常均不能算通过。
+  最后复用 WP14 已审查的 `down`，容器／卷／临时凭据清理失败保留非零退出。
+
+两个远程入口均使用原有 TestAuthority，**没有应用 scheduler／类速率和 resident
+projection**，其身份是“生产 Slice／protocol／cleanup 限额下的 Driver 上界”。
+这些结果不能冒充应用端 production scheduler 或 UI；§9.3 的应用层测量缺口仍单列。
+服务端出口 delay 是注入参数，保留实际 qdisc；它不是端到端 RTT 的独立测量。
+旧的宽限完整遍历只在传输或 cohort 已变化、或旧日志无法追溯时复跑。
+
+以下命令继续要求协调者的唯一 Cargo／quiet fixture 租约，尚未执行：
+
+```sh
+# 同一 release Core 二进制，有限 Local Driver/Core 实验。
+cargo test -p prisena-core --locked --release --features storage-browser-measurements \
+  wpp_local_extended_scan -- --ignored --nocapture --test-threads=1
+
+# SFTP：1M、read-ahead 4、三种服务端出口延迟；清理保留 WP14 语义。
+SB_LIST_MODE=production-slice SB_LIST_NETEM_MS="25 50 100" \
+  ./spikes/storage-browser-sftp/run.sh --driver --only list --keep-image \
+  --results /private/tmp/prisena-wp13m-sftp-production-slice
+
+# FTPS：同一有限 production-Slice cohort，自带 up/netem/down。
+python3 -I -B spikes/storage-browser-ftp/harness/run.py slice-all \
+  --record /private/tmp/prisena-wp13m-ftps-production-slice.json
+```
+
+最小代码门：Core 全部普通单元测试；Core all-targets strict Clippy 同时包含
+`storage-browser-measurements`；workspace fmt；shell 语法与全部 mocked Python
+orchestration 测试；两个 Driver 单元测试及新有限容器轮次。先记录最终源码 SHA、
+manifest、实际 Core／spike 二进制 SHA 与 release/feature，再开始 quiet 测量。
+出现代码修复后，对受影响的入口重新编译并重新绑定 source；不得把旧二进制结果
+改标为新 SHA。T1 owner 对 ≥100k Local 和远程目录的实际反馈仍未知，当前没有
+WP13-A–D 的 go；后续判定仍由协调者在 #912 留下有数据链接的记录。
+
+
+### 14.6 首批有限 S3 release 结果（2026-11-03）
+
+这两轮在 `ce45479d02be111443dc89c75da2059d6da23e8e`（生产组合基线
+`d78db649`）上实际执行，各一次，使用同一个 `storage-browser-measurements`
+release Core test binary：SHA-256
+`7f932b7ca9cc225bc7cc983eb22a088b97c64125adcd02140920f1d0247a5a8a`，
+53,720,176 B，opt-level 3、debug assertions 关闭。原命令、完整原始 JSONL 内容、
+原文件／stdout SHA、负载、参数与终态保存在
+[有限 S3 记录](storage-browser-wp13m-s3-reach-20261103.json)。
+这是 Core 应用适配器＋测试 Channel-shaped consumer 的 loopback S3-compatible
+组件观测，不是 Tauri/WebView、AWS 或 owner native 验收。
+
+协调者逐段授予独占 agent／编译时段；每轮 compiler 前检、运行采样和后检均为 0。
+Native App 与既有 owner HDFS/S3/SFTP/FTPS fixture 继续存在，因此不宣称全 OS
+空闲。未运行 Cargo、Local fixture、Docker、新外部端点或 1M；WPP 自建临时
+loopback，不触碰 Native S3 的 19084 端口。生产 SourcePolicy 与数值没有变化。
+
+| 单次轮次／路径 | 可达唯一项／窗口 | LIST 数／生成 XML body B | reach 内层 elapsed | child 总 wall／CPU |
+| --- | --- | --- | --- | --- |
+| 100k keys＋1 Prefix，旧 | 20,000／40，truncated，未到尾 | 40／4,268,141 | 32.977 ms | 171.998 ms／115.432 ms |
+| 同一 100k，初始停留 5 s 后快推进，新 | 100,001／201，ServerReported 到尾 | 201／21,348,223 | 73,912.899 ms | 73,921.870 ms／66,157.420 ms |
+| 10k keys＋1 Prefix，旧 | 10,001／21，到尾 | 21／2,134,350 | 16.662 ms | 152.194 ms／98.473 ms |
+| 同一 10k，初始停留 0、新 | 10,001／21，ServerReported 到尾 | 21／2,135,022 | 3,940.987 ms | 3,943.579 ms／942.324 ms |
+
+两轮新路径的 page delay 都为 0、Advance 上限 4,000；实际分别推进 200／20 次，
+均未命中 consumer 上限。100k 首个 Advance 前的 5 s 样本为 11 次 LIST、
+5,500 observed／resident、4,563,821 计费 B、running 0；当时仍是
+`Partial(Entries, restartRequired=false)`、`Available`。最终驻留 20,000 行，
+projection 计费 16,622,004 B，即 **831.1002 计费 B/row**；child max RSS
+53,510,144 B、Rust requested heap peak 22,000,840 B。堆包含测试判重集合与复制，
+不能把其总量除以 20k 叫作物理行大小。
+
+10k 的零停留样本为 3 次 LIST、observed 1,000、Core resident 1,500、running 1；
+这些采样来自分开的时间戳／feed／Core 锁，**不是同一原子快照**。最终驻留 10,001、
+projection 计费 8,299,834 B；child max RSS 38,502,400 B。生成 XML body 计数
+不是 HTTP headers/TCP wire 字节或独立 client-admitted source-byte 账本。
+
+100k 的旧／新工作量不同，不能由该 pair 直接得出性能回退或 Native UI 问题。
+10k 虽然两边都消费 10,001 项、各 21 次 LIST，仍只有一次组件观测；其新路径
+`stalled_waits=1`，既有 harness 在 Next 为空后先等最多 3 s，再检查 idle
+（`wpp/reach.rs:199–210`）。该 consumer 等待计入 elapsed，不能全叫作生产延迟，
+也不减去它生成另一组“修正成绩”。CPU 值独立保留；**尚无 CPU 栈／计数归因**。
+
+首次非空窗口延迟未单独输出。新路径 raw 的 `directory_positions=[]` 来自测量
+consumer 只把 `Directory` 计入，而 S3 `Prefix` 是另一个 kind；它不能解释为
+Prefix 丢失。两轮已消费名称的窗口内／跨窗口比较均报告有序，这也不升级 compatible
+端点的来源资格或成为整目录快照保证。
+
+进程清理证据仅为 test parent 已实际 wait／退出、采样到的家族 PID 随后均消失。
+**Browser account-zero、FakeBucket 显式 task join／计数归零均未观测**，不以进程
+退出补造这些结论。更大的目录、慢 consumer、Local／远程容器／RTT、owner T1
+反馈，以及后续 CPU 栈采样仍另待协调者安排；本记录不关闭 WP13-M／WP-P，不发出
+索引 go，也不改默认路径。先对现有 100k new 路径采样，再判断 resident 线性处理、
+publish/delivery、测量 consumer 或计数 allocator 的相对份额，不凭源码复杂度改生产逻辑。

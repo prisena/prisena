@@ -1453,6 +1453,20 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             })
     }
 
+    /// Complete inline Lease shape, including its embedded Projection.
+    pub(super) const fn fixed_control_header_bytes() -> usize {
+        std::mem::size_of::<Lease<D>>()
+    }
+
+    #[cfg(test)]
+    pub fn test_fixed_control_shape() -> (usize, usize) {
+        // Projection is embedded in Lease, so its size must not be added twice.
+        (
+            std::mem::size_of::<Projection>(),
+            Self::fixed_control_header_bytes(),
+        )
+    }
+
     #[cfg(test)]
     pub fn test_fail_next_lease_funding(&self) {
         self.test_fail_lease_funding.set(true);

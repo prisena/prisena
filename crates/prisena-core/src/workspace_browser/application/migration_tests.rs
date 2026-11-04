@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 mod ps_c;
+mod resident_ring;
 
 struct NoFormats;
 impl WorkspaceFormatRecognizer for NoFormats {

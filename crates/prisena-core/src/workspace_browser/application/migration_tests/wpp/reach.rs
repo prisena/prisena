@@ -104,9 +104,24 @@ async fn legacy(registry: Arc<SelectedWorkspaceRegistry>, root: String) -> Value
     .unwrap()
 }
 
+fn resident(client: &Client, view: &BrowserViewRef) -> (usize, usize) {
+    let current = client.current(view);
+    let state = client.browser.state.lock().unwrap();
+    let engine = state.engine.as_ref().unwrap();
+    with_engine!(engine, browser, {
+        let projection = browser.view(&client.document.0, &current).unwrap().0;
+        (projection.rows.len(), projection.bytes())
+    })
+}
+
 /// Storage Browser: Advance until no Next is offered and no work runs.
+/// Optional cadence/advance limits belong only to this ignored consumer. They
+/// never change BrowserPolicy, source limits, ACK timing or request admission.
 async fn browser(client: &Client) -> Value {
     let started = Instant::now();
+    let initial_pause_ms = env_usize("PRISENA_WPP_INITIAL_PAUSE_MS", 200);
+    let page_delay_ms = env_usize("PRISENA_WPP_PAGE_DELAY_MS", 0);
+    let advance_limit = env_usize("PRISENA_WPP_ADVANCE_LIMIT", 4_000);
     let view = client.observe_root(WINDOW as u32);
     client.browser.start();
     client
@@ -126,13 +141,34 @@ async fn browser(client: &Client) -> Value {
                 .collect::<Vec<_>>()
         })
     };
-    // Let the first window fill before recording it.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Sample automatic collection before the first Advance. A fixed pause is
+    // not a claim that the source settled; retain its actual status and work.
+    tokio::time::sleep(Duration::from_millis(initial_pause_ms as u64)).await;
+    let before_advance_unix_us = unix_us();
+    let before_status = client.feed(&view, |f| f.status.clone()).unwrap();
+    let (before_rows, before_bytes) = resident(client, &view);
+    let before_advance = json!({
+        "at_unix_us": before_advance_unix_us,
+        "observed_entries": before_status.coverage.observed_entries,
+        "traversal": before_status.coverage.traversal,
+        "progress": before_status.coverage.progress,
+        "mode": before_status.navigation.mode,
+        "relocation": before_status.navigation.relocation,
+        "next_offered": before_status.navigation.next.is_some(),
+        "running": client.stats().map(|stats| stats.running),
+        "resident_rows": before_rows, "resident_accounted_bytes": before_bytes,
+    });
     let mut order = Order::new();
     order.window(&names(client));
     let mut advances = 0;
     let mut stalled_waits = 0;
     loop {
+        if advances >= advance_limit {
+            break;
+        }
+        if page_delay_ms != 0 {
+            tokio::time::sleep(Duration::from_millis(page_delay_ms as u64)).await;
+        }
         let before = client.feed(&view, |f| f.first_name().map(str::to_owned));
         if client.next(&view) {
             advances += 1;
@@ -175,20 +211,16 @@ async fn browser(client: &Client) -> Value {
     }
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
     let status = client.feed(&view, |f| f.status.clone()).unwrap();
-    let current = client.current(&view);
-    let (rows, bytes) = {
-        let state = client.browser.state.lock().unwrap();
-        let engine = state.engine.as_ref().unwrap();
-        with_engine!(engine, b, {
-            let projection = b.view(&client.document.0, &current).unwrap().0;
-            (projection.rows.len(), projection.bytes())
-        })
-    };
+    let (rows, bytes) = resident(client, &view);
     json!({"order": order.json(), "advances": advances, "stalled_waits": stalled_waits,
+        "consumer": {"initial_pause_ms": initial_pause_ms, "page_delay_ms": page_delay_ms,
+            "advance_limit": advance_limit, "stopped_at_advance_limit": advances >= advance_limit},
+        "before_advance": before_advance,
         "elapsed_ms": elapsed_ms, "traversal": status.coverage.traversal,
         "progress": status.coverage.progress, "observed_entries": status.coverage.observed_entries,
         "relocation": status.navigation.relocation, "next_offered": status.navigation.next.is_some(),
-        "end_reached": matches!(status.coverage.traversal, BrowserTraversal::CompletedTraversal { .. }),
+        "end_reached": advances < advance_limit
+            && matches!(status.coverage.traversal, BrowserTraversal::CompletedTraversal { .. }),
         "resident_rows": rows, "resident_accounted_bytes": bytes,
         "accounted_bytes_per_resident_row": bytes as f64 / rows.max(1) as f64})
 }
@@ -288,17 +320,17 @@ pub(super) async fn traverse_child() -> Value {
     let heap_baseline = crate::wp7_measurement_allocator::start();
     let before = Usage::now();
     let started = Instant::now();
-    let (entries, refills) = tokio::task::spawn_blocking(move || {
+    let (entries, refills, bulk_bytes) = tokio::task::spawn_blocking(move || {
         let root = prisena_format_plugin_host::root_handle::RootHandle::open(&path).unwrap();
         let directory = root.open_directory(Path::new("")).unwrap();
         let mut stream = directory.stream().unwrap();
-        let (mut entries, mut refills) = (0u64, 0u64);
+        let (mut entries, mut refills, mut bulk_bytes) = (0u64, 0u64, 0u64);
         loop {
             if !stream.buffered() {
                 if stream.ended() {
                     break;
                 }
-                stream.refill().unwrap();
+                bulk_bytes += stream.refill().unwrap() as u64;
                 refills += 1;
                 continue;
             }
@@ -306,7 +338,7 @@ pub(super) async fn traverse_child() -> Value {
                 entries += 1;
             }
         }
-        (entries, refills)
+        (entries, refills, bulk_bytes)
     })
     .await
     .unwrap();
@@ -314,6 +346,8 @@ pub(super) async fn traverse_child() -> Value {
     let after = Usage::now();
     #[cfg_attr(not(feature = "storage-browser-measurements"), allow(unused_mut))]
     let mut result = json!({"entries_read": entries, "bulk_calls": refills,
+        "bulk_returned_bytes": bulk_bytes,
+        "scope": "raw DirectoryStream; no Browser projection or raised production scan cap",
         "elapsed_ms": seconds * 1000.0, "process": after.since(&before, seconds), "peaks": after.peaks()});
     #[cfg(feature = "storage-browser-measurements")]
     {
@@ -327,40 +361,53 @@ pub(super) async fn traverse_child() -> Value {
 #[ignore = "WP-P measurement: reach/order of 100k/1M Local and loopback S3; isolated children"]
 async fn wpp_reach() {
     let sizes = env_list("PRISENA_WPP_SIZES", &[100_000, 1_000_000]);
+    let selected_source = std::env::var("PRISENA_WPP_REACH_SOURCE").unwrap_or("all".into());
+    let selected_mode = std::env::var("PRISENA_WPP_REACH_MODE").unwrap_or("all".into());
+    assert!(matches!(selected_source.as_str(), "all" | "local" | "s3"));
+    assert!(matches!(selected_mode.as_str(), "all" | "legacy" | "new"));
+    let modes: Vec<_> = ["legacy", "new"]
+        .into_iter()
+        .filter(|mode| selected_mode == "all" || selected_mode == *mode)
+        .collect();
     let load_before = machine_load();
     let mut records = Vec::new();
     for &entries in &sizes {
-        let parent = local_fixture(entries);
-        for mode in ["legacy", "new"] {
+        if selected_source != "s3" {
+            let parent = local_fixture(entries);
+            for &mode in &modes {
+                let mut record = child(
+                    "reach",
+                    vec![
+                        ("PRISENA_WPP_SOURCE", "local".into()),
+                        ("PRISENA_WPP_MODE", mode.into()),
+                        ("PRISENA_WPP_PATH", parent.display().to_string()),
+                        ("PRISENA_WPP_N", entries.to_string()),
+                    ],
+                )
+                .await;
+                record["kind"] = "reach".into();
+                println!("WPP_RECORD {record}");
+                records.push(record);
+            }
             let mut record = child(
-                "reach",
+                "traverse",
                 vec![
-                    ("PRISENA_WPP_SOURCE", "local".into()),
-                    ("PRISENA_WPP_MODE", mode.into()),
                     ("PRISENA_WPP_PATH", parent.display().to_string()),
                     ("PRISENA_WPP_N", entries.to_string()),
                 ],
             )
             .await;
-            record["kind"] = "reach".into();
+            record["kind"] = "raw-traversal".into();
+            record["source"] = "local".into();
+            record["entries"] = entries.into();
             println!("WPP_RECORD {record}");
             records.push(record);
         }
-        let mut record = child(
-            "traverse",
-            vec![
-                ("PRISENA_WPP_PATH", parent.display().to_string()),
-                ("PRISENA_WPP_N", entries.to_string()),
-            ],
-        )
-        .await;
-        record["kind"] = "raw-traversal".into();
-        record["source"] = "local".into();
-        record["entries"] = entries.into();
-        println!("WPP_RECORD {record}");
-        records.push(record);
+        if selected_source == "local" {
+            continue;
+        }
         let bucket = FakeBucket::new(entries).await;
-        for mode in ["legacy", "new"] {
+        for &mode in &modes {
             let before = bucket.requests().len();
             let mut record = child(
                 "reach",
@@ -373,7 +420,15 @@ async fn wpp_reach() {
             )
             .await;
             let all = &bucket.requests()[before..];
+            let sampled_at = record["before_advance"]["at_unix_us"].as_u64();
+            let before_advance_requests = sampled_at.map(|at| {
+                all.iter()
+                    .filter(|request| request.at_unix_us <= at)
+                    .count()
+            });
             record["requests"] = json!({"total": all.len(),
+                "before_first_advance_sample": before_advance_requests,
+                "response_body_bytes": all.iter().map(|r| r.body_bytes).sum::<usize>(),
                 "returned_entries": all.iter().map(|r| r.returned).sum::<usize>(),
                 "max_keys": all.iter().map(|r| r.max_keys).collect::<std::collections::BTreeSet<_>>()});
             record["kind"] = "reach".into();
@@ -383,7 +438,10 @@ async fn wpp_reach() {
     }
     let load_after = machine_load();
     let mut all = vec![json!({"meta": {"test": "wpp_reach", "profile": profile(),
-        "heap_feature": heap_feature(), "window": WINDOW, "load_before": load_before,
+        "heap_feature": heap_feature(), "window": WINDOW,
+        "selected_source": selected_source, "selected_mode": selected_mode,
+        "source_kind": "Local or anonymous loopback S3-compatible; not AWS qualification",
+        "load_before": load_before,
         "load_after": load_after}})];
     all.extend(records.iter().cloned());
     write_raw("reach", &all);
