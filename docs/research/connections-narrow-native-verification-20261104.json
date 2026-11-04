@@ -260,5 +260,15 @@
       "findings": 0
     }
   },
-  "scope": "CSS minimum-pane native acceptance only, with exact source/artifacts. No full C1, Reader, default-path, release or VoiceOver audio qualification."
+  "scope": "CSS minimum-pane native acceptance only, with exact source/artifacts. No full C1, Reader, default-path, release or VoiceOver audio qualification.",
+  "nativeEnvironment": {
+    "os": "macOS",
+    "osVersion": "27.0.1",
+    "architecture": "arm64",
+    "rustTarget": "aarch64-apple-darwin",
+    "rustc": "1.98.1",
+    "rustcCommit": "48a229ceaefd4985c50990b14116b6d856af0985",
+    "llvm": "22.1.8",
+    "observation": "sw_vers -productVersion; uname -m; rustc -Vv during this native continuation"
+  }
 }

@@ -8,6 +8,9 @@ Existing vertical scrolling was usable and was not rewritten.
 
 ## Source and checks
 
+- Native platform: macOS **27.0.1**, **arm64**, target
+  `aarch64-apple-darwin`; Rust **1.98.1** (`48a229ceaefd4985c50990b14116b6d856af0985`), LLVM 22.1.8. Observed with `sw_vers -productVersion`, `uname -m`
+  and `rustc -Vv` during this continuation.
 - CSS review commit: `c7f68947f1d9e5409a485a32d82cae873f0d5d6b`, on main
   `0831d41deaf96fe73481dae088757eba089094cd`.
 - Clean native composition: `9665c13a46725dc74942fa7665d42afbefa0b753`, with only
