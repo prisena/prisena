@@ -2378,7 +2378,7 @@ export const en = {
   "storageBrowser.summary.completeShown": "shown items complete",
   "storageBrowser.summary.manualRefresh": "updates only when refreshed",
   "storageBrowser.hdfs.rootKind": "HDFS",
-  "storageBrowser.hdfs.perOperation": "each refresh acquires Kerberos credentials again",
+  "storageBrowser.hdfs.perOperation": "each listing operation acquires fresh Kerberos credentials",
   "storageBrowser.hdfs.serverReported": "lists what the NameNode reported",
   "storageBrowser.hdfs.noOpen": "HDFS files cannot be opened yet",
   "storageBrowser.hdfs.authenticationRecovery": "Use Check Connection in Connections to retry authentication, or replace the keytab. Directory refresh does not clear an authentication pause.",

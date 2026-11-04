@@ -201,22 +201,26 @@ struct SnapshotRegistry {
     retry: Mutex<Option<Instant>>,
     begins: AtomicU64,
     queries: AtomicU64,
+    kinds: Mutex<Vec<HdfsAcquisitionKind>>,
+    refusal: Mutex<Option<HdfsKdcRefusal>>,
 }
 impl DiscoveryAuthority for SnapshotRegistry {
     fn budget(
         &self,
         _: &BindingRevision,
-        _: HdfsAcquisitionKind,
+        kind: HdfsAcquisitionKind,
     ) -> Result<HdfsKdcBudgetSnapshot, HdfsAccessFailure> {
         self.queries.fetch_add(1, Ordering::SeqCst);
+        self.kinds.lock().unwrap().push(kind);
+        let refusal = *self.refusal.lock().unwrap();
         let retry = *self.retry.lock().unwrap();
         let waiting = retry.is_some_and(|at| Instant::now() < at);
         Ok(HdfsKdcBudgetSnapshot {
             used: u8::from(waiting),
             automatic_used: 0,
-            auth_paused: false,
-            automatic_paused: false,
-            refusal: waiting.then_some(HdfsKdcRefusal::RateLimited),
+            auth_paused: refusal == Some(HdfsKdcRefusal::AuthPaused),
+            automatic_paused: refusal == Some(HdfsKdcRefusal::AutomaticPaused),
+            refusal: refusal.or(waiting.then_some(HdfsKdcRefusal::RateLimited)),
             retry_at: retry.filter(|_| waiting),
         })
     }
@@ -247,6 +251,8 @@ fn reservation_fixture(
         retry: Mutex::new(retry),
         begins: AtomicU64::new(0),
         queries: AtomicU64::new(0),
+        kinds: Mutex::default(),
+        refusal: Mutex::default(),
     });
     let runtime = NativeRuntime::new(
         clock(),
@@ -342,7 +348,7 @@ fn hdfs_hd5_snapshot_retry_and_channel_wait_are_cancelable_and_precede_slice_tim
 }
 
 #[test]
-fn hdfs_hd5_projection_keeps_original_root_payment_and_automatic_browsing_stays_disabled() {
+fn hdfs_hd7_projection_keeps_original_root_payment_and_background_stays_disabled() {
     let host = HdfsHostRuntime::new().unwrap();
     host.block_on(async {
         let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
@@ -366,7 +372,7 @@ fn hdfs_hd5_projection_keeps_original_root_payment_and_automatic_browsing_stays_
         assert!(runtime.root_account.retained().bytes > baseline.bytes);
         drop(projection);
         assert_eq!(runtime.root_account.retained(), baseline);
-        request.scheduling_class = BrowserInterest::ExpandedDirectory;
+        request.scheduling_class = BrowserInterest::BackgroundCalibration;
         assert_eq!(
             runtime
                 .reserve(&request, &stop())
@@ -592,6 +598,103 @@ fn hdfs_ready_rejection_control_is_paid_without_observing_itself_as_live() {
         assert!(account.reserve_control(usize::MAX).is_err());
         assert_eq!(account.original.snapshot().live, before);
         assert_eq!(registry.begins.load(Ordering::SeqCst), 0);
+    })
+    .unwrap();
+}
+
+#[test]
+fn hdfs_hd7_native_reservation_uses_original_host_budget_kinds_without_acquiring() {
+    let host = HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
+            .lock()
+            .await;
+        let (runtime, registry, mut request) = reservation_fixture(&host, None);
+        let baseline = runtime.root_account.retained();
+        for (class, kind) in [
+            (
+                BrowserInterest::VisibleDirectory,
+                HdfsAcquisitionKind::AutomaticVisible,
+            ),
+            (
+                BrowserInterest::ExpandedDirectory,
+                HdfsAcquisitionKind::AutomaticExpanded,
+            ),
+        ] {
+            request.scheduling_class = class;
+            request.native_retry_origin = PreparationRetryOrigin::None;
+            assert!(
+                runtime
+                    .hdfs_kdc_budget(class)
+                    .unwrap()
+                    .unwrap()
+                    .refusal
+                    .is_none()
+            );
+            let reservation = runtime
+                .reserve(&request, &stop())
+                .await
+                .unwrap_or_else(|_| panic!("original automatic reservation"));
+            assert_eq!(registry.kinds.lock().unwrap().last(), Some(&kind));
+            assert_eq!(reservation.account.cost().authentications, 0);
+            assert_eq!(registry.begins.load(Ordering::SeqCst), 0);
+            drop(reservation);
+            assert_eq!(runtime.root_account.retained(), baseline);
+        }
+        let queries = registry.queries.load(Ordering::SeqCst);
+        request.native_retry_origin = PreparationRetryOrigin::NativeExplicitRetry;
+        assert_eq!(
+            runtime
+                .reserve(&request, &stop())
+                .await
+                .err()
+                .unwrap()
+                .failure
+                .code,
+            BrowserErrorCode::UnsupportedPath
+        );
+        assert_eq!(registry.queries.load(Ordering::SeqCst), queries);
+        assert_eq!(runtime.root_account.retained(), baseline);
+    })
+    .unwrap();
+}
+
+#[test]
+fn hdfs_hd7_native_authentication_and_policy_pauses_refuse_before_original_reservation() {
+    let host = HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK
+            .lock()
+            .await;
+        let (runtime, registry, mut request) = reservation_fixture(&host, None);
+        let baseline = runtime.root_account.retained();
+        request.scheduling_class = BrowserInterest::VisibleDirectory;
+        for (refusal, expected) in [
+            (HdfsKdcRefusal::AuthPaused, BrowserErrorCode::Unauthorized),
+            (HdfsKdcRefusal::AutomaticPaused, BrowserErrorCode::Limit),
+        ] {
+            *registry.refusal.lock().unwrap() = Some(refusal);
+            assert_eq!(
+                runtime
+                    .reserve(&request, &stop())
+                    .await
+                    .err()
+                    .unwrap()
+                    .failure
+                    .code,
+                expected
+            );
+            assert_eq!(registry.begins.load(Ordering::SeqCst), 0);
+            assert_eq!(runtime.root_account.retained(), baseline);
+        }
+        *registry.refusal.lock().unwrap() = None;
+        let reservation = runtime
+            .reserve(&request, &stop())
+            .await
+            .unwrap_or_else(|_| panic!("fresh Host snapshot after recovery"));
+        assert_eq!(registry.begins.load(Ordering::SeqCst), 0);
+        drop(reservation);
+        assert_eq!(runtime.root_account.retained(), baseline);
     })
     .unwrap();
 }

@@ -14,6 +14,11 @@ impl ApplicationBrowser {
         if requires_vault && let Some(Engine::S3(browser)) = &mut state.engine {
             browser.credentials_locked();
         }
+        // HDFS always acquires from its original vault-owned keytab Binding.
+        // Lock pauses future calibration, never an already issued operation.
+        if let Some(Engine::Hdfs(browser)) = &mut state.engine {
+            browser.credentials_locked();
+        }
         self.wake.notify_one();
     }
     pub fn credentials_available(&self) {
@@ -26,6 +31,9 @@ impl ApplicationBrowser {
             Some(Engine::SftpScripted(browser)) => browser.credentials_available(),
             // So does FTPS (WP11b).
             Some(Engine::Ftps(browser)) => browser.credentials_available(),
+            // HD-7: unlock is only a hint; native Binding/budget acquisition
+            // still decides. It cannot clear an authentication/revocation pause.
+            Some(Engine::Hdfs(browser)) => browser.credentials_available(),
             _ => {}
         }
         self.wake.notify_one();

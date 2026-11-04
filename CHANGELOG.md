@@ -13,6 +13,13 @@ interfaces are still experimental.
   [gate inventory](docs/research/storage-browser-default-path-gates-20261103.md);
   the legacy implementation is retained.
 
+- Prepare HD-7's isolated HDFS calibration candidate: original activated
+  visible/expanded scopes, HDFS-specific floors and the same Host acquisition
+  budget, with no background class or automatic explicit-retry provenance.
+  The [candidate record](docs/research/storage-browser-hdfs-calibration-candidate-20261103.md)
+  queues automated/native verification; main remains manual until WP-H2's
+  native prerequisite and this candidate's acceptance pass.
+
 - Stack Connection detail labels above their values in narrow panes, including
   HDFS authentication and Root Check proofs. At the 400×270 minimum Window,
   status text uses the available width instead of a tiny fixed second column.

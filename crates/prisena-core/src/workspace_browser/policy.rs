@@ -297,6 +297,38 @@ impl Policy {
         (slice, cleanup)
     }
 
+    /// ADR-0245 D-H5: only activated visible/expanded HDFS scopes calibrate.
+    /// Background interests have no cadence and are rejected by the launch gate.
+    pub fn hdfs_calibration_interval(&self, interest: BrowserInterest) -> Duration {
+        let floor = match interest {
+            BrowserInterest::ForegroundDirect | BrowserInterest::VisibleDirectory => {
+                hdfs::VISIBLE_CALIBRATION
+            }
+            BrowserInterest::ExpandedDirectory => hdfs::EXPANDED_CALIBRATION,
+            _ => return Duration::MAX,
+        };
+        self.calibration_interval(interest).max(floor)
+    }
+
+    pub fn hdfs_recovery_interval(
+        &self,
+        interest: BrowserInterest,
+        error: &BrowserFailure,
+        failures: u32,
+    ) -> Duration {
+        if error.code == BrowserErrorCode::PermissionDenied {
+            return self
+                .calibration
+                .permission_recheck_interval
+                .max(hdfs::PERMISSION_RECHECK);
+        }
+        let floor = self.hdfs_calibration_interval(interest);
+        let cap = floor.max(hdfs::RECOVERY_CAP);
+        floor
+            .saturating_mul(1u32 << failures.saturating_sub(1).min(31))
+            .min(cap)
+    }
+
     /// FTPS calibration cadence (WP11b). See the FTPS section below.
     pub fn ftps_calibration_interval(&self, interest: BrowserInterest) -> Duration {
         self.calibration_interval(interest).max(match interest {
@@ -408,6 +440,21 @@ pub(crate) mod sftp {
     /// Exponential recovery from the calibration floor stops growing here.
     pub(crate) const RECOVERY_CAP: Duration = Duration::from_secs(30 * 60);
     pub(crate) const ROOT_CHECK_WALL: Duration = Duration::from_secs(20);
+}
+
+/// HDFS HD-7 candidate: ADR-0245 D-H5's accepted cadence. These values
+/// schedule original-Binding work; the Host alone owns the actual 12/60 s
+/// acquisition budget, with one automatic acquisition counted inside it.
+/// No background-class discovery, independent allowance or credential cache.
+pub(crate) mod hdfs {
+    use std::time::Duration;
+
+    pub(crate) const VISIBLE_CALIBRATION: Duration = Duration::from_secs(300);
+    pub(crate) const EXPANDED_CALIBRATION: Duration = Duration::from_secs(900);
+    pub(crate) const PERMISSION_RECHECK: Duration = Duration::from_secs(900);
+    pub(crate) const AUTOMATIC_INTERVAL: Duration = Duration::from_secs(60);
+    pub(crate) const AUTOMATIC_ACQUISITIONS: u32 = 1;
+    pub(crate) const RECOVERY_CAP: Duration = Duration::from_secs(30 * 60);
 }
 
 /// FTPS (WP11b) — D8 values adopted under the owner's delegated

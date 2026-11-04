@@ -46,6 +46,12 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     | BrowserErrorCode::Limit
             )
         });
+        // Only the existing original queued Pass history makes HDFS work
+        // eligible for periodic calibration/recovery. A pause (including a
+        // stale vault hint) or retained projection cannot admit a first Pass.
+        // begin() records this identity after paid queue admission; partial
+        // failures preserve it and capability invalidation clears it. Actual
+        // first observes still use queue(), not this automatic deadline.
         if !active
             || !lease.receipt_delivered
             || lease.released
@@ -55,6 +61,15 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             || lease.acquisition_wait.is_some()
             || !recovery
             || lease.calibration != BrowserCalibrationMode::BudgetedWhileActivated
+            || (lease.traits.endpoint == EndpointKind::Hdfs
+                && !matches!(
+                    lease.interest,
+                    BrowserInterest::ForegroundDirect
+                        | BrowserInterest::VisibleDirectory
+                        | BrowserInterest::ExpandedDirectory
+                ))
+            || (lease.traits.endpoint == EndpointKind::Hdfs
+                && lease.reconcile.enumeration.is_none())
         {
             return None;
         }

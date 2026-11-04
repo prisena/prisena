@@ -1,5 +1,6 @@
-//! HD-5 production Host discovery, deliberately unconnected to application
-//! entry. One actor owns one Slice's configuration, vault hold, AS/TGS and NN.
+//! Production Host discovery, composed by HD-6. The HD-7 candidate admits only
+//! activated visible/expanded calibration under the same original Host budget.
+//! One actor owns one Slice's configuration, vault hold, AS/TGS and NN.
 //! The process table retains the sole join owner even when a caller disappears.
 use super::*;
 use crate::connection_registry::ConnectionAuthority;
@@ -328,6 +329,14 @@ impl NativeRuntime {
         add(base, remaining)
     }
     fn validate(&self, request: &PreparationRequest) -> Result<(), BrowserFailure> {
+        if !policy::supported_class(request.scheduling_class) {
+            return Err(limited(BrowserLimitReason::Authorization));
+        }
+        if automatic(request.scheduling_class)
+            && request.native_retry_origin != PreparationRetryOrigin::None
+        {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
         if request.binding.as_ref() != Some(&self.binding)
             || request.directory.owner != self.directory.owner
             || request.directory.root != self.directory.root
@@ -531,16 +540,14 @@ impl Runtime for NativeRuntime {
         &self,
         class: BrowserInterest,
     ) -> Result<Option<HdfsKdcBudgetSnapshot>, BrowserFailure> {
-        reap_tasks();
-        let snapshot = self
-            .registry
-            .budget(&self.binding, acquisition_kind(class))
-            .map_err(access_failure)?;
-        // D3 remains ExplicitAndManualOnly until HD-7/native calibration.
-        if automatic(class) {
+        if !policy::supported_class(class) {
             return Err(limited(BrowserLimitReason::Authorization));
         }
-        Ok(Some(snapshot))
+        reap_tasks();
+        self.registry
+            .budget(&self.binding, acquisition_kind(class))
+            .map(Some)
+            .map_err(access_failure)
     }
     async fn reserve(
         &self,
@@ -550,9 +557,6 @@ impl Runtime for NativeRuntime {
         let run = async {
             self.validate(request)?;
             reap_tasks();
-            if automatic(request.scheduling_class) {
-                return Err(limited(BrowserLimitReason::Authorization));
-            }
             let reservation_deadline = self.instant(request.reservation_deadline)?;
             let admission = loop {
                 let watch = HdfsKdcBudgetWatch::capture();
