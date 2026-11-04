@@ -161,3 +161,28 @@ opt-in evidence alone does not create it. Once WP-F is merged and this default
 workflow passes with no unresolved parity regression, prepare WP-L separately.
 The explicit HDFS/SFTP/FTPS boundary survives deletion of the legacy fallback
 until its own policy and native gates permit a change.
+
+
+## HD-6 integration guard correction, 2026-11-04
+
+Rebase onto main `d2e4d32d` exposed the audited gap: HDFS Root Open/Check still
+used the general `enabled()` selection, and deferred native adapters had no
+narrow protocol guard. No candidate App was launched. The in-progress build
+was stopped before native acceptance, preserving its failed-build log.
+
+The native Root commands now require explicit opt-in. HDFS-only Mount capture,
+scope, preflight, budget, shared runtime startup and both initial/delayed
+discovery preparation check the same frozen narrower decision. Connection Check
+rechecks carry it rather than hard-coded `true`; the original operation,
+Revision/ABA, activation and budget checks remain. The generic Core test ports
+receive no product-mode boolean or new source authority.
+
+A real fresh-process default/0/1/legacy-wins regression first failed at the
+held-registry preflight (exit101). The repaired matrix verifies actual HDFS
+Mount capture refusal outside opt-in, zero keytab reads, refusal before held
+registry access and a dormant shared runtime. In opt-in, the same calls reach
+the original held lock. The original unlock/ABA tests retain every assertion
+and run in explicit-opt-in child processes. All15 native registry tests and
+Tauri lib/tests strict Clippy pass. Full combined checks and the source-bound
+native mode/quiet-counter workflow remain pending; this correction alone does
+not close WP-F or authorize default HDFS.

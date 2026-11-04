@@ -239,6 +239,16 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
     });
 }
 
+/// Protocol admission is narrower than the Local/S3 browser selection and is
+/// frozen for the process. It supplies no source, credentials or funding.
+fn require_hdfs_browser_opt_in() -> Result<(), HdfsAccessFailure> {
+    if prisena_core::workspace_browser::application::opt_in_enabled() {
+        Ok(())
+    } else {
+        Err(HdfsAccessFailure::Authority)
+    }
+}
+
 impl ApplicationRegistryState {
     /// The original action snapshot and paid scope are indivisible. A later
     /// native unlock may only validate this capture, never mint a replacement.
@@ -270,6 +280,8 @@ impl ApplicationRegistryState {
             &connection.access,
             prisena_core::application_settings::ConnectionAccessV1::Hdfs(_)
         ) {
+            require_hdfs_browser_opt_in()
+                .map_err(|_| "unsupportedConnectionProtocol".to_owned())?;
             Some(
                 authority
                     .capture_hdfs_mounted_root(mount_id, &connection.connection_revision)
@@ -288,6 +300,7 @@ impl ApplicationRegistryState {
         account: &prisena_core::hdfs_account::RootAccount,
     ) -> Result<prisena_core::connection_registry::hdfs_access::HdfsMountScope, HdfsAccessFailure>
     {
+        require_hdfs_browser_opt_in()?;
         let mut runtime = self.runtime.lock().await;
         ready_authority(&mut runtime)
             .map_err(|_| HdfsAccessFailure::Authority)?
@@ -296,6 +309,7 @@ impl ApplicationRegistryState {
     pub(crate) async fn hdfs_browser_runtime(
         &self,
     ) -> Result<prisena_core::connection_registry::HdfsDiscoveryRuntime, HdfsAccessFailure> {
+        require_hdfs_browser_opt_in()?;
         // The same bounded pre-operation queue pays this native startup wait.
         // Startup itself creates only the already-qualified process service.
         prisena_core::connection_registry::HdfsCheckUnlock::reserve(
@@ -320,6 +334,7 @@ impl ApplicationRegistryState {
         prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBudget,
         HdfsAccessFailure,
     > {
+        require_hdfs_browser_opt_in()?;
         let mut runtime = self.runtime.lock().await;
         ready_authority(&mut runtime)
             .map_err(|_| HdfsAccessFailure::Authority)?
@@ -330,8 +345,10 @@ impl ApplicationRegistryState {
         request: prisena_core::connection_registry::hdfs_access::HdfsDiscoveryRequest,
     ) -> Result<prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBegin, HdfsAccessFailure>
     {
+        require_hdfs_browser_opt_in()?;
         let registry = self.clone();
         request.prepare(move |request| async move {
+            require_hdfs_browser_opt_in()?;
             let mut runtime = registry.runtime.lock().await;
             request.begin_native(
                 ready_authority(&mut runtime).map_err(|_| HdfsAccessFailure::Authority)?,
@@ -343,6 +360,7 @@ impl ApplicationRegistryState {
         connection: &str,
         revision: &str,
     ) -> Result<HdfsKdcBudgetSnapshot, HdfsAccessFailure> {
+        require_hdfs_browser_opt_in()?;
         let runtime = self.runtime.lock().await;
         ready_authority_ref(&runtime)
             .map_err(|_| HdfsAccessFailure::Authority)?
@@ -1564,7 +1582,11 @@ pub(crate) async fn check_connection<R: Runtime>(
                 drop(unlock);
                 let operation = authority.begin_hdfs_check(&connection_id, &connection_revision)?;
                 let config = authority
-                    .hdfs_connection_check_target(&connection_id, &connection_revision, true)
+                    .hdfs_connection_check_target(
+                        &connection_id,
+                        &connection_revision,
+                        prisena_core::workspace_browser::application::opt_in_enabled(),
+                    )
                     .map_err(|_| HdfsAccessFailure::Authority)?
                     .ok_or(HdfsAccessFailure::Authority)?
                     .config();
@@ -1605,7 +1627,11 @@ pub(crate) async fn check_connection<R: Runtime>(
         let authority = ready_authority_ref(&runtime)?;
         // Failures also describe only their original committed Revision.
         let config = authority
-            .hdfs_connection_check_target(&connection_id, &connection_revision, true)
+            .hdfs_connection_check_target(
+                &connection_id,
+                &connection_revision,
+                prisena_core::workspace_browser::application::opt_in_enabled(),
+            )
             .map_err(|_| "connectionCheckFailed".to_owned())?
             .ok_or_else(|| "connectionCheckFailed".to_owned())?;
         let result = result.and_then(|completion| {
@@ -2177,6 +2203,24 @@ mod tests {
         assert_eq!(sftp_gate(expected_opt_in, true).is_ok(), expected_opt_in);
         assert_eq!(ftps_gate(expected_opt_in, true).is_ok(), expected_opt_in);
 
+        let (_directory, hdfs_registry, keytab_reads) = super::hdfs_root_unlock_tests::fixture();
+        let mount_id = {
+            let runtime = hdfs_registry.runtime.lock().await;
+            ready_authority_ref(&runtime)
+                .unwrap()
+                .snapshot()
+                .mounted_roots[0]
+                .mount_id
+                .clone()
+        };
+        let captured = hdfs_registry.mounted_root_action(&mount_id).await;
+        if expected_opt_in {
+            assert!(captured.unwrap().2.is_some());
+        } else {
+            assert!(matches!(captured, Err(error) if error == "unsupportedConnectionProtocol"));
+        }
+        assert_eq!(keytab_reads.load(std::sync::atomic::Ordering::SeqCst), 0);
+
         let state = ApplicationRegistryState {
             runtime: Arc::new(Mutex::new(ApplicationRegistryRuntime::Unavailable)),
         };
@@ -2202,11 +2246,48 @@ mod tests {
         };
         let ftps = state.acquire_ftps_material(ftps_request.clone());
         let first_contact = state.admit_ftps_first_contact(ftps_request);
+        let hdfs = state.hdfs_browser_preflight("connection.fixture", "revision.fixture");
+        let account = prisena_core::hdfs_account::HdfsAggregate::global()
+            .begin_root()
+            .unwrap();
+        let scope = state.hdfs_mount_scope("mount.fixture", "revision.fixture", &account);
+        let budget = state.hdfs_browser_budget(
+            "connection.fixture",
+            "revision.fixture",
+            "binding.fixture",
+            &account,
+        );
+        assert_eq!(require_hdfs_browser_opt_in().is_ok(), expected_opt_in);
         if expected_opt_in {
+            assert!(tokio::time::timeout(wait, scope).await.is_err());
+            assert!(tokio::time::timeout(wait, budget).await.is_err());
+            assert!(tokio::time::timeout(wait, hdfs).await.is_err());
             assert!(tokio::time::timeout(wait, sftp).await.is_err());
             assert!(tokio::time::timeout(wait, ftps).await.is_err());
             assert!(tokio::time::timeout(wait, first_contact).await.is_err());
         } else {
+            assert!(matches!(
+                tokio::time::timeout(wait, scope).await.unwrap(),
+                Err(HdfsAccessFailure::Authority)
+            ));
+            assert!(matches!(
+                tokio::time::timeout(wait, budget).await.unwrap(),
+                Err(HdfsAccessFailure::Authority)
+            ));
+            assert!(matches!(
+                tokio::time::timeout(wait, state.hdfs_browser_runtime())
+                    .await
+                    .unwrap(),
+                Err(HdfsAccessFailure::Authority)
+            ));
+            assert!(matches!(
+                *HDFS_CHECK_RUNTIME.lock().unwrap(),
+                HdfsCheckRuntimeState::Dormant
+            ));
+            assert!(matches!(
+                tokio::time::timeout(wait, hdfs).await.unwrap(),
+                Err(HdfsAccessFailure::Authority)
+            ));
             use prisena_core::connection_registry::{
                 ConnectionAvailability, ftps_access::FtpsAcquisitionError,
                 sftp_access::SftpAcquisitionError,
