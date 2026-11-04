@@ -354,8 +354,11 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
   FTP or anonymous access) and each Connection trusts one explicitly
   confirmed certificate, so a renewed certificate must be confirmed again.
   HDFS configuration and native keytab import are implemented. Its opt-in
-  Connection Check verifies NameNode authentication/protection only; native
-  acceptance is pending, and HDFS browsing and file reads remain unavailable.
+  Connection Check verifies NameNode authentication/protection only. HD-6 adds
+  an opt-in Mounted Root Check and explicit/manual directory browsing, with
+  fresh Kerberos acquisition for each finite operation and NameNode-reported
+  coverage. Browsing native qualification is pending; HDFS file reads remain
+  unavailable.
   See [HDFS Connections](docs/HDFS_CONNECTIONS.md).
 - Open Tabs, Sessions, Roots and Run history are held in memory and are not
   restored after quitting. The Tool layout and its sizes, the main window's

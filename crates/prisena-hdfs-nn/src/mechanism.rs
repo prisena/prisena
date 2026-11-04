@@ -33,6 +33,28 @@ const NEGOTIATION_TOKEN_BYTES: usize = 44;
 /// Exact selected-provider sealed-token overhead, shared by preflight callers.
 pub const SEALED_OVERHEAD_BYTES: usize = 16 + 16 + 16 + 24;
 const LOCAL_RECEIVE_TOKEN_BYTES: usize = MAX_PLAINTEXT_BYTES + SEALED_OVERHEAD_BYTES;
+// ADR-0250: the NN advertises this fixed receive-only profile. Public/default
+// SASL construction (including DN), sends and handshake bounds stay unchanged.
+pub(crate) const NAMENODE_RECEIVE_PLAINTEXT_BYTES: usize = 1024 * 1024;
+pub(crate) const NAMENODE_RECEIVE_TOKEN_BYTES: usize =
+    NAMENODE_RECEIVE_PLAINTEXT_BYTES + SEALED_OVERHEAD_BYTES;
+const _: () = assert!(NAMENODE_RECEIVE_TOKEN_BYTES < 1 << 24);
+#[derive(Clone, Copy)]
+enum ReceiveProfile {
+    Standard,
+    NameNode,
+}
+impl ReceiveProfile {
+    const fn plaintext_bytes(self) -> usize {
+        match self {
+            Self::Standard => MAX_PLAINTEXT_BYTES,
+            Self::NameNode => NAMENODE_RECEIVE_PLAINTEXT_BYTES,
+        }
+    }
+    const fn token_bytes(self) -> usize {
+        self.plaintext_bytes() + SEALED_OVERHEAD_BYTES
+    }
+}
 const REQUESTED_FLAGS: u32 = GSS_C_MUTUAL_FLAG
     | GSS_C_REPLAY_FLAG
     | GSS_C_SEQUENCE_FLAG
@@ -168,6 +190,7 @@ pub struct ContextObservation {
 /// The candidate's private key owners use ordinary Drop, not verified erasure.
 pub struct Mechanism {
     phase: Phase,
+    receive_profile: ReceiveProfile,
     context: Option<InitiatorContext>,
     tokens: Option<MessageTokens>,
     send_sequence: Option<u64>,
@@ -187,6 +210,21 @@ impl Mechanism {
         credential: &CheckedServiceCredential,
         admitted_time: CheckedTime,
     ) -> Result<(Self, OutboundToken), Failure> {
+        Self::start_with_receive_profile(credential, admitted_time, ReceiveProfile::Standard)
+    }
+
+    pub(crate) fn start_namenode_pre_authorized(
+        credential: &CheckedServiceCredential,
+        admitted_time: CheckedTime,
+    ) -> Result<(Self, OutboundToken), Failure> {
+        Self::start_with_receive_profile(credential, admitted_time, ReceiveProfile::NameNode)
+    }
+
+    fn start_with_receive_profile(
+        credential: &CheckedServiceCredential,
+        admitted_time: CheckedTime,
+        receive_profile: ReceiveProfile,
+    ) -> Result<(Self, OutboundToken), Failure> {
         let now = admitted_time.seconds();
         credential
             .validate_at(admitted_time)
@@ -200,6 +238,7 @@ impl Mechanism {
         }
         let mechanism = Self {
             phase: Phase::AwaitApRep,
+            receive_profile,
             context: Some(context),
             tokens: None,
             send_sequence: None,
@@ -321,8 +360,8 @@ impl Mechanism {
             .ok_or(Failure::PeerMaximum)?;
         let receive_next = self.next_receive_sequence()?;
         let (send, send_next) = self.next_send_sequence()?;
-        let local_max =
-            u32::try_from(LOCAL_RECEIVE_TOKEN_BYTES).map_err(|_| Failure::InternalState)?;
+        let local_max = u32::try_from(self.receive_profile.token_bytes())
+            .map_err(|_| Failure::InternalState)?;
         let local_bytes = local_max.to_be_bytes();
         let selection = [
             SASL_CONFIDENTIALITY,
@@ -343,7 +382,7 @@ impl Mechanism {
             peer_advertised_token_max: peer_max,
             effective_send_token_max: effective_max,
             effective_send_plaintext_max: plaintext_max.min(MAX_PLAINTEXT_BYTES),
-            local_advertised_receive_token_max: LOCAL_RECEIVE_TOKEN_BYTES,
+            local_advertised_receive_token_max: self.receive_profile.token_bytes(),
         });
         self.phase = Phase::AwaitServerSuccess;
         Ok(OutboundToken { bytes })
@@ -403,10 +442,7 @@ impl Mechanism {
 
     fn open_application_inner(&mut self, token: &[u8], now: i64) -> Result<Plaintext, Failure> {
         self.guard(Phase::AuthConf, now)?;
-        if token.len() < SEALED_OVERHEAD_BYTES
-            || token.len() > LOCAL_RECEIVE_TOKEN_BYTES
-            || token.len() > MAX_PROTECTED_TOKEN_BYTES
-        {
+        if token.len() < SEALED_OVERHEAD_BYTES || token.len() > self.receive_profile.token_bytes() {
             return Err(Failure::ApplicationBounds);
         }
         let receive_next = self.next_receive_sequence()?;
@@ -415,7 +451,7 @@ impl Mechanism {
             .unwrap(token)
             .map_err(|_| Failure::ApplicationProtection)?;
         self.check_verified(&verified, true)?;
-        if verified.message.len() > MAX_PLAINTEXT_BYTES {
+        if verified.message.len() > self.receive_profile.plaintext_bytes() {
             return Err(Failure::ApplicationBounds);
         }
         self.receive_sequence = Some(receive_next);

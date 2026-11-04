@@ -15,6 +15,8 @@ import type {
   BucketRegionResolutionResponse,
   ConnectionCheckResponse,
   HdfsConnectionCheckResponse,
+  HdfsMountedRootCheckRequest,
+  HdfsMountedRootCheckResponse,
   HdfsConnectionSettingsV1,
   ConnectionMutationOutcome,
   ConnectionRegistryRuntimeProjection,
@@ -40,6 +42,7 @@ import {
   validateBucketRegionResolutionResponse,
   validateConnectionCheckResponse,
   validateHdfsConnectionCheckResponse,
+  validateHdfsMountedRootCheckResponse,
   validateConnectionMutationOutcome,
   validateConnectionRegistryRuntimeProjection,
   validateConnectionRevocationResponse,
@@ -472,6 +475,39 @@ export function decodeHdfsConnectionCheckResponse(
           || !validTime(facts.ticketExpiresAtUnixMs)
           || facts.ticketExpiresAtUnixMs <= response.observedAtUnixMs
           || response.nextCheckAtUnixMs !== null) refuse(subject, "returned incoherent protection facts");
+      }
+    },
+  });
+}
+
+/** Required caller identities; native owns the input schema and full admission. */
+export function validateHdfsRootCheckRequest(request: HdfsMountedRootCheckRequest): void {
+  if (!request.mountId || !request.connectionRevision || !request.requestId) {
+    refuse("HDFS Mounted Root Check request", "is missing an identity");
+  }
+}
+
+/** The reply describes only the committed Mount path the caller selected. */
+export function decodeHdfsMountedRootCheckResponse(
+  value: unknown,
+  expected: HdfsMountedRootCheckRequest,
+  absolutePath: string,
+): HdfsMountedRootCheckResponse {
+  const subject = "Native HDFS Mounted Root Check";
+  return validateWire(value, validateHdfsMountedRootCheckResponse, subject, {
+    check: (response) => {
+      if (response.requestId !== expected.requestId || response.mountId !== expected.mountId
+        || response.connectionRevision !== expected.connectionRevision || response.absolutePath !== absolutePath
+        || new TextEncoder().encode(response.absolutePath).length > 4096) {
+        refuse(subject, "does not answer the committed Mount request");
+      }
+      const validTime = (time: number) => Number.isSafeInteger(time) && time >= 0
+        && !Number.isNaN(new Date(time).getTime());
+      if (!validTime(response.observedAtUnixMs) || !Number.isSafeInteger(response.elapsedMs)
+        || response.elapsedMs < 0
+        || (response.nextCheckAtUnixMs !== null && (!validTime(response.nextCheckAtUnixMs)
+          || response.nextCheckAtUnixMs < response.observedAtUnixMs))) {
+        refuse(subject, "returned incoherent times");
       }
     },
   });

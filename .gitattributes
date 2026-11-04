@@ -83,6 +83,7 @@ crates/prisena-hdfs-nn/hd10-located-observation.patch whitespace=-blank-at-eol
 crates/prisena-hdfs-contract/hd12-reader-service-config.patch whitespace=-blank-at-eol
 crates/prisena-hdfs-auth/hd12-reader-service-config.patch whitespace=-blank-at-eol
 crates/prisena-hdfs-nn/hd12-reader-service-config.patch whitespace=-blank-at-eol
+crates/prisena-hdfs-nn/adr0250-application-receive.patch whitespace=-blank-at-eol
 crates/prisena-hdfs-dn/hd12-reader-service-config.patch whitespace=-blank-at-eol
 crates/prisena-hdfs-file-observation/hd12-reader-service-config.patch whitespace=-blank-at-eol
 

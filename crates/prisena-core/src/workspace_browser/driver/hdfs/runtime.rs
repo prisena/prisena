@@ -5,7 +5,7 @@ use super::*;
 use crate::connection_registry::ConnectionAuthority;
 use crate::connection_registry::hdfs_access::{
     ControlArc, HdfsAccessFailure, HdfsAcquisitionKind, HdfsCancelHandle, HdfsCheckOperation,
-    HdfsFailureClass, HdfsKdcBudgetSnapshot, HdfsKdcRefusal,
+    HdfsDiscoveryBegin, HdfsFailureClass, HdfsKdcBudgetSnapshot, HdfsKdcRefusal,
     supervisor::process::{HdfsHostRuntime, boxed_cell_layout},
 };
 use crate::connection_registry::hdfs_access::{
@@ -56,7 +56,7 @@ pub(crate) trait DiscoveryAuthority: Send + Sync + 'static {
         kind: HdfsAcquisitionKind,
         account: ledger::OperationAccount,
         admission: Option<HdfsAcquisitionAdmission>,
-    ) -> Result<HdfsCheckOperation, HdfsAccessFailure>;
+    ) -> Result<HdfsDiscoveryBegin, HdfsAccessFailure>;
 }
 impl DiscoveryAuthority for Mutex<ConnectionAuthority> {
     fn budget(
@@ -94,17 +94,19 @@ impl DiscoveryAuthority for Mutex<ConnectionAuthority> {
         kind: HdfsAcquisitionKind,
         account: ledger::OperationAccount,
         admission: Option<HdfsAcquisitionAdmission>,
-    ) -> Result<HdfsCheckOperation, HdfsAccessFailure> {
-        self.lock()
+    ) -> Result<HdfsDiscoveryBegin, HdfsAccessFailure> {
+        let result = self
+            .lock()
             .map_err(|_| HdfsAccessFailure::Authority)?
             .begin_hdfs_discovery(
                 &binding.connection,
                 &binding.revision,
                 &binding.binding,
                 kind,
-                account,
+                account.clone(),
                 admission,
-            )
+            );
+        HdfsDiscoveryBegin::new(async move { result }, &account)
     }
 }
 
@@ -116,7 +118,7 @@ pub(crate) fn acquisition_kind(class: BrowserInterest) -> HdfsAcquisitionKind {
     }
 }
 
-pub(super) fn access_failure(error: HdfsAccessFailure) -> BrowserFailure {
+pub(crate) fn access_failure(error: HdfsAccessFailure) -> BrowserFailure {
     use HdfsAccessFailure as A;
     match error {
         A::UnsupportedPath | A::DnsNotImplemented => failure(BrowserErrorCode::UnsupportedPath),
@@ -183,7 +185,7 @@ fn budget_failure(error: ledger::BudgetFailure, waiting: bool) -> BrowserFailure
     }
 }
 
-pub(super) fn budget_preflight(snapshot: HdfsKdcBudgetSnapshot) -> Result<(), BrowserFailure> {
+pub(crate) fn budget_preflight(snapshot: HdfsKdcBudgetSnapshot) -> Result<(), BrowserFailure> {
     match snapshot.refusal {
         // reserve waits to this exact Host snapshot's retry time BEFORE the
         // Slice starts. It does not invent a fresh 60-second retry window.
@@ -204,6 +206,8 @@ pub(crate) struct NativeRuntime {
     root_directory_state: SharedDirectoryState,
     host: tokio::runtime::Handle,
     _payment: ledger::RootReservation,
+    // Native application authority backing drops before this payment.
+    _registry_payment: Option<ledger::RootReservation>,
 }
 impl NativeRuntime {
     pub(crate) fn new(
@@ -214,13 +218,57 @@ impl NativeRuntime {
         scope: ScopeId,
         host: &HdfsHostRuntime,
     ) -> Result<Self, HdfsAccessFailure> {
+        let account = ledger::HdfsAggregate::global()
+            .begin_root()
+            .map_err(|_| HdfsAccessFailure::Funding)?;
+        Self::with_root_account(
+            clock,
+            registry,
+            binding,
+            directory,
+            scope,
+            host.handle().clone(),
+            account,
+            None,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn for_application(
+        clock: Arc<dyn BrowserClock>,
+        registry: Arc<dyn DiscoveryAuthority>,
+        binding: BindingRevision,
+        directory: DirectoryBinding,
+        scope: ScopeId,
+        host: crate::connection_registry::HdfsDiscoveryRuntime,
+        root_account: ledger::RootAccount,
+        registry_payment: ledger::RootReservation,
+    ) -> Result<Self, HdfsAccessFailure> {
+        Self::with_root_account(
+            clock,
+            registry,
+            binding,
+            directory,
+            scope,
+            host.host,
+            root_account,
+            Some(registry_payment),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn with_root_account(
+        clock: Arc<dyn BrowserClock>,
+        registry: Arc<dyn DiscoveryAuthority>,
+        binding: BindingRevision,
+        directory: DirectoryBinding,
+        scope: ScopeId,
+        host: tokio::runtime::Handle,
+        root_account: ledger::RootAccount,
+        registry_payment: Option<ledger::RootReservation>,
+    ) -> Result<Self, HdfsAccessFailure> {
         if scope.root_generation == 0 || scope.authorization_nonce == [0; 16] {
             return Err(HdfsAccessFailure::Authority);
         }
         registry.validate_configuration(&binding)?;
-        let root_account = ledger::HdfsAggregate::global()
-            .begin_root()
-            .map_err(|_| HdfsAccessFailure::Funding)?;
         let strings = binding.connection.len()
             + binding.revision.len()
             + binding.binding.len()
@@ -260,8 +308,9 @@ impl NativeRuntime {
             scope,
             root_account,
             root_directory_state,
-            host: host.handle().clone(),
+            host,
             _payment: payment,
+            _registry_payment: registry_payment,
         })
     }
     fn instant(&self, tick: Tick) -> Result<Instant, BrowserFailure> {
@@ -616,7 +665,7 @@ impl Runtime for NativeRuntime {
         account: &Arc<NativeAccount>,
         stop: &HdfsStop,
     ) -> Result<Acquired<NativeNameNode>, AcquisitionFailure> {
-        let acquire = || -> Result<NativeNameNode, HdfsAccessFailure> {
+        let acquire = async {
             self.validate(request).map_err(|error| {
                 if error.code == BrowserErrorCode::UnsupportedPath {
                     HdfsAccessFailure::UnsupportedPath
@@ -646,16 +695,28 @@ impl Runtime for NativeRuntime {
             if stop.is_stopped() {
                 return Err(HdfsAccessFailure::Canceled);
             }
-            let operation = self.registry.begin(
+            let admission = account
+                .admission
+                .lock()
+                .map_err(|_| HdfsAccessFailure::Funding)?
+                .take();
+            let beginning = self.registry.begin(
                 &self.binding,
                 acquisition_kind(request.scheduling_class),
                 account.original.clone(),
-                account
-                    .admission
-                    .lock()
-                    .map_err(|_| HdfsAccessFailure::Funding)?
-                    .take(),
+                admission,
             )?;
+            // Only registry admission is awaited here, never vault or network
+            // IO. Dropping this wait on stop/deadline cannot detach native work.
+            let operation = tokio::select! {
+                biased;
+                _ = stop.changed() => return Err(HdfsAccessFailure::Canceled),
+                result = tokio::time::timeout_at(account.original.deadline().into(), beginning) =>
+                    result.map_err(|_| HdfsAccessFailure::Deadline)??,
+            };
+            if stop.is_stopped() {
+                return Err(HdfsAccessFailure::Canceled);
+            }
             let channel = account
                 .channel
                 .lock()
@@ -703,7 +764,7 @@ impl Runtime for NativeRuntime {
                 Arc::clone(&self.clock),
             )
         };
-        let mut nn = acquire().map_err(|error| AcquisitionFailure {
+        let mut nn = acquire.await.map_err(|error| AcquisitionFailure {
             error: AcquisitionError::Host(error),
             retained: None,
         })?;
@@ -1038,9 +1099,14 @@ fn reap_tasks() {
 /// Admission remains closed for the process, just like the Check supervisor.
 pub(crate) async fn shutdown_discovery_until(deadline: Instant) -> Result<(), HdfsAccessFailure> {
     let table = task_table()?;
+    table.closed.store(true, Ordering::Release);
     {
-        let slots = table.slots.lock().map_err(|_| HdfsAccessFailure::Funding)?;
-        table.closed.store(true, Ordering::Release);
+        // Cleanup retains the fixed existing owners even after a panic poisoned
+        // this mutex. Admission is closed; recovering it grants no new access.
+        let slots = table
+            .slots
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         for owner in slots.iter().flatten() {
             owner.stop();
         }
@@ -1050,7 +1116,7 @@ pub(crate) async fn shutdown_discovery_until(deadline: Instant) -> Result<(), Hd
         let owner = table
             .slots
             .lock()
-            .map_err(|_| HdfsAccessFailure::Funding)?
+            .unwrap_or_else(|poison| poison.into_inner())
             .iter()
             .flatten()
             .next()

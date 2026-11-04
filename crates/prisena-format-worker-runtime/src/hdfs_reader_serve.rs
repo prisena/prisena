@@ -1049,8 +1049,7 @@ fn run_imported(
         .as_ref()
         .ok()
         .is_some_and(|terminal| terminal.canceled);
-    let (live, _) = partition.snapshot();
-    if live.nn != 0 || live.dn != 0 || prisena_hdfs_mapped_storage::release_failed() {
+    if !partition.native_retired() || prisena_hdfs_mapped_storage::release_failed() {
         failure.get_or_insert(Failure::Internal);
     }
     if let Ok(terminal) = terminal {

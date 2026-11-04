@@ -10,10 +10,21 @@ interfaces are still experimental.
   HDFS authentication and Root Check proofs. At the 400×270 minimum Window,
   status text uses the available width instead of a tiny fixed second column.
 
-- Add CR-6's native preparation retry-origin contract and reject any Ready
-  response that changes its original provenance. Current producers retain
-  `None`; Core/HDFS behavior adoption remains separate. Wire, budgets and
-  original rejected-owner retirement are unchanged.
+- Describe mounted storage paths in the shared Explorer and Open Folder help,
+  so the labels also cover the implemented SFTP, FTPS and HDFS connections.
+
+- Implement the confined HDFS Reader's internal producer, private source and
+  service supply, original funding and final observation checks (HD-12,
+  ADR-0249). The source-only increment passed the complete Worker selection
+  matrix in #972; Host delivery and application source admission remain staged.
+
+- Fix explicit HDFS refresh after a coverage-limited directory. CR-6's native
+  preparation origin is assigned only by the validated Core retry path and
+  checked with the final purpose/class by HDFS. A new Slice acquires fresh
+  credentials and starts listing from the beginning while preserving the UI
+  viewport. Ordinary/automatic work, original payments, budgets and Ready
+  provenance rejection retain their existing rules; paired native acceptance
+  remains separate.
 
 - Present native passive remote layout hints on expanded directory rows and
   Root headers (WP14-3). All hinted formats and their native callability are
@@ -33,6 +44,14 @@ interfaces are still experimental.
 - Use source-neutral wording for generic reported observations, and distinguish
   paging through already observed items from resuming a paused listing when a
   partial traversal requires a restart. Paging actions and limits are unchanged.
+
+- Accept bounded large NameNode directory replies through an NN-only 1 MiB
+  application receive profile (ADR-0250). The advertised limit and original
+  frame/decoded payments now cover ordinary 1,000-status batches; frame-limit
+  refusals no longer appear as server identity changes. DN, handshake/send,
+  cryptographic checks and total budgets remain unchanged. Component traversal
+  reaches 5,000 visible entries with an Entries limit; paired native acceptance
+  remains separately recorded.
 
 - Produce passive remote layout hints from admitted directory rules on S3,
   SFTP and FTPS (WP14-2, ADR-0244), with no extra request, credential acquisition
@@ -55,6 +74,15 @@ interfaces are still experimental.
   unsorted ids and UTF-8 byte overflow. Every current producer omits the field;
   passive matching, presentation and native acceptance remain separate. The
   hint is not recognition or Open authority and adds no requests or sources.
+
+- Add opt-in HDFS Mounted Root Check and manual directory browsing (HD-6).
+  A Root Check keeps exact directory/missing/symlink/permission outcomes and
+  inspects only basic file info plus one listing batch. New operations acquire
+  from the current registry under the original Host KDC budget; Root edits,
+  including A→B→A, synchronously fence old work. Only an original accepted
+  native activation can continue across a document replacement, with fresh
+  leases and credentials. File Open, automatic calibration and native browsing
+  qualification remain separate gates.
 
 - Refresh the Connections projection when application preferences advance the
   shared Settings Document Revision. A form opened after an appearance change

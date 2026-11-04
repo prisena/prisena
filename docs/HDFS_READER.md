@@ -1,5 +1,7 @@
 # HDFS Reader role and private handoff
 
+NN application responses use [ADR-0250](decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB receive profile, advertised before use and prepaid from the original account. DN and handshake/send bounds and all total budgets remain unchanged; the [NN source record](research/hdfs-nn-application-receive-profile-20261102.md) separates component evidence from paired native qualification.
+
 The Parquet leaf now preserves its reader-owned Bytes for one complete range of
 at most8 MiB, with exact-length validation, instead of copying into a new
 BytesMut. This retains that original owner through clone/slice aliases. Larger
@@ -52,6 +54,19 @@ supply burns its nonce. The Reader configuration has no KDC field and only
 frozen numeric NN/DN connect tuples. The Host configuration still requires its
 original nonempty KDC set. This does not authorize a fresh Reader-local global
 budget or any Host refund before actual reap.
+
+The source-qualified final reservation is a protected future capacity, while the
+partition's live counters describe actual owners. Persistent owners plus that
+complete floor must always fit the original predebit. Only NN controller and
+private transport temporary payments can use the mutually exclusive phase
+capacity; persistent source/services/frames/results and ordinary NN Control or
+LogicalResponse cannot. Final control starts only after payload is closed and
+all NN temporary payments, including escaped children, have retired. Accounting
+faults or remaining temporary debt prohibit ReaderDone/Done even with zero
+socket counts. Actual phase payments never exceed the grant, and their Drop does
+not refund burned transport assignments or the Host escrow. See the
+[accounting rule](HDFS_ACCOUNTING.md) and
+[composition regression](research/hdfs-reader-phase-capacity-verification-20261102.md).
 
 Private source mappings pay their complete mapped backing in both live and
 IPC-live dimensions and remain paid across ranges. `SecretFrame::allocate`

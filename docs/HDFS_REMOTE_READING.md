@@ -1,5 +1,7 @@
 # Native HDFS remote reading
 
+NN application responses use [ADR-0250](decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB receive profile, advertised before use and prepaid from the original account. DN and handshake/send bounds and all total budgets remain unchanged; the [NN source record](research/hdfs-nn-application-receive-profile-20261102.md) separates component evidence from paired native qualification.
+
 **Selected contract; application implementation and native qualification pending.** This guide owns the first HDFS source/validation/budget contract under [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md). [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) owns service credentials/controlled DN, [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) owns protection, and the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) owns execution status. Current remote code remains S3; these numerical ceilings are selected acceptance requirements, not measured supported capacity or implemented enforcement.
 
 The isolated [source kernel](../spikes/hdfs-source-kernel/README.md) implements

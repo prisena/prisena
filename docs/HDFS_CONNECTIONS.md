@@ -1,15 +1,17 @@
 # HDFS Connections, mounts and activation
 
+NN application responses use [ADR-0250](decisions/0250-bound-namenode-application-receive-records.md)'s fixed 1 MiB receive profile, advertised before use and prepaid from the original account. DN and handshake/send bounds and all total budgets remain unchanged; the [NN source record](research/hdfs-nn-application-receive-profile-20261102.md) separates component evidence from paired native qualification.
+
 **HDFS configuration/path editing, native keytab/vault input and opt-in
-Connection Check are implemented; full native acceptance remains pending.** Local V6 and
+Connection Check, Mounted Root Check and manual browsing are implemented on the opt-in path; full native acceptance remains pending.** Local V6 and
 portable V5 preserve explicit HDFS configuration beside S3. Restored/imported
 HDFS entries project `unchecked`. Create or Edit Access submits only non-secret
 configuration and opens the owner-window native keytab flow; every edit requires
 a fresh import/Binding/Revision. Mount create/edit writes the literal configured
 path without access. With `PRISENA_STORAGE_BROWSER=1`, an explicit Connection
 Check acquires Host credentials and checks NN mutual GSS/auth-conf. The legacy
-Check remains refused before credential input. Mounted Root checks, directory
-browsing and application Parquet Open/Preview/SQL remain disabled.
+Check remains refused before credential input. HD-6 adds typed Root Check and
+explicit/manual browsing; application Parquet Open/Preview/SQL remain disabled.
 
 The [2026-11-02 scoped native record](research/hdfs-connection-check-native-verification-20261102.md)
 observes positive import, Check, restart/replacement and authentication-pause
@@ -20,15 +22,15 @@ The separate [Master password record](research/hdfs-connection-check-master-nati
 observes import, lock/cancel/unlock, restart, server-side refusals and explicit
 recovery, and the 12-per-minute Connection Check budget at `2d5e68a9`.
 The full vault and presentation matrices remain pending; these records do not
-complete C1/WP-H2 or enable HDFS application browsing or Reader access.
+complete C1/WP-H2 or qualify HD-6 browsing or Reader access.
 
 [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
 owns the selected configuration/access contract; [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md)
 selects pure Rust client/authentication. ADR-0224/0225/0226 retain credential,
 protection and source authority. The separate per-Job role in
 [HDFS Reader](HDFS_READER.md) remains a qualification gate. The remaining access
-flows below distinguish implemented input/settings and Connection Check from
-pending discovery and reading. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md)
+flows below distinguish implemented input/settings, Checks and opt-in browsing
+from pending native qualification and reading. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md)
 owns progress and role-specific native acceptance.
 
 The [settings verification record](research/hdfs-settings-migration-verification-20261028.md)
@@ -70,15 +72,15 @@ vault drain. Additional Rust routing owners are aggregate-paid; OS thread and
 runtime internals remain D-H2's accounting/RSS residual. A Check's native reply
 retains a separate original operation payment for its DTO through Tauri
 serialization; the payment never enters the wire. Bounded DNS, Root
-composition and native credential acceptance remain separate gates.
+composition is supplied by HD-6; native qualification remains a separate gate.
 
-HD-5 now supplies
-the unconnected browsing Runtime: Check and discovery share the private native
+HD-5 supplies the browsing Runtime, connected by HD-6: Check and discovery share the private native
 vault/NN-only AS/TGS path and its sole budget debit/record. Browsing reads the
 Host snapshot, refuses AuthPaused before vault IO and waits to the original
 `retry_at` for an unproven in-flight acquisition, with an earlier settlement
-notification and the waiter's own deadline. HD-6 owns Root/application
-composition and shutdown wiring; numeric endpoints remain required until HD-9.
+notification and the waiter's own deadline. HD-6 shares the continuously driven
+closed runtime and joins discovery work before teardown; numeric endpoints
+remain required until HD-9.
 Native credential and application acceptance remain required.
 See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
 
@@ -114,7 +116,7 @@ Use one read-only, versioned protection preset identifying ADR-0225's actual 20-
 
 Reuse application-registry ownership, settings OCC, native-generated IDs, atomic mirrors, indeterminate-commit refusal, staging/compensation, deferred vault cleanup and deletion tombstones. Access edits—including realm, KDC, NN/DN endpoint/SPN mapping, protection, client principal or Binding—create a Connection Revision and rebuild bound discovery Roots unchecked. Rename/order changes remain presentation-only. Existing Sessions retain their original Revision, Binding, mount relationship and source witness. A mount-path edit preserves Mount ID but replaces process-local Roots/generations/Entries/cursors across owning Windows; it never retargets a Session.
 
-**Browser rebinding after an edit — decided 2026-10-29, not implemented.** The owner selected the recommended rule for decision gate D4 of the [storage browser execution plan](research/storage-browser-execution-plan-20261029.md#2-决策门), in one correctable choice covering D1–D8; S3 and HDFS share it. When the user has activated a Root in this process, an access or Mount edit retires that Root's old browse generation: no new slice starts, old Entries and cursors are refused, and in-flight work finishes under its original cleanup rules. The rebuilt unchecked Root enters `Rebinding(AwaitingActivation)`. It keeps the old projection, labelled as configuration changed, and makes no KDC or NN access until the next browse gesture within that Root activates the new generation through fresh native authorization ([design §5](research/storage-browser-complete-design-20261029.md#registry变化到browser-root的明确迁移)). Rebinding never moves a Session or Run to the new Revision and is separate from explicit revocation; forgetting or deleting the Mount ends its observation instead. WP7 and WP-H2 are to implement this rule; until their native acceptance it is not current behavior.
+**Browser rebinding after an edit — implemented on the opt-in path; native qualification pending.** The owner selected the recommended rule for decision gate D4 of the [storage browser execution plan](research/storage-browser-execution-plan-20261029.md#2-决策门), in one correctable choice covering D1–D8; S3 and HDFS share it. When the user has activated a Root in this process, an access or Mount edit retires that Root's old browse generation: no new slice starts, old Entries and cursors are refused, and in-flight work finishes under its original cleanup rules. The rebuilt unchecked Root enters `Rebinding(AwaitingActivation)`. It keeps the old projection, labelled as configuration changed, and makes no KDC or NN access until the next browse gesture within that Root activates the new generation through fresh native authorization ([design §5](research/storage-browser-complete-design-20261029.md#registry变化到browser-root的明确迁移)). Rebinding never moves a Session or Run to the new Revision and is separate from explicit revocation; forgetting or deleting the Mount ends its observation instead. WP7 and HD-6 implement this rule. HD-6 also synchronously fences each actual Mount scope change, including A→B→A; successful display-name or unrelated appearance edits do not change that scope. Native qualification remains separately recorded.
 
 The native writer now uses local V6 and portable V5. Strict legacy V5/V4 S3
 records are wrapped without losing their fields, local IDs, valid Bindings,
@@ -185,19 +187,29 @@ The implementation preserves the selected contract: Native import selects a regu
 
 No keytab bytes, import path, password, cache locator or runtime service credentials enter WebView DTOs, settings, export, logs or retained evidence. Return only bounded safe committed principal/source status. Replacement uses a new Binding/Revision with existing OCC and cleanup; stale/canceled native sheets cannot commit. Preserve visible vault protection warnings. Vault lock stops later acquisition while already-issued valid work follows the accepted lifecycle. No default cache, environment/profile, password or silent refresh fallback is offered.
 
-## Mount configuration and opt-in Connection Check implemented; discovery pending
+<a id="mount-configuration-and-opt-in-connection-check-implemented-discovery-pending"></a>
 
-Save validates configuration and, for HDFS access create/replace, requires a native credential transaction; it does not run a network Check. HDFS mount create/update validates a literal path and writes settings without acquiring credentials or performing network I/O. Mounted Root checks and discovery below remain pending. Keep S3's existing `localConstructionOnly` proof separate. An explicit opt-in HDFS Connection Check acquires a fresh Host operation/Generation, performs bounded explicit KDC acquisition and an actual mutual NN GSSAPI/auth-conf handshake with admitted metadata, then closes its transport and drains original vault work before publication. No directory/listing or DN/body read is part of Connection Check. Its Rust-owned `HdfsConnectionCheckResponse` echoes the Connection and Revision, elapsed and observed times, and either HD-1's fixed failure class/reason or non-secret protocol facts: the answering KDC's one-based configured ordinal, realm, client, NN SPN, actual protection-key enctype/length, acceptor-subkey presence, selected auth-conf, verified AP-REP and ticket expiry. Acceptor subkeys are optional as clarified by the research note's 2026-11-01 T-N1 erratum; actual protection still requires enctype 20 and 32 bytes. The UI labels this as an observation of NN authentication/protection only, never cluster readiness. Check status is process-local and supplies no credential or source authority.
+## Mount configuration, Checks and opt-in manual browsing
 
-The pending Mounted Root Check resolves only its committed path, confirms directory kind with basic `getFileInfo` (the Host-only call of ADR-0245 D-H3) and attempts one bounded immediate-child listing page under the exact Revision. It proves that limited observation/list operation at that time; it does not prove full traversal, all-file permission, closure, Parquet readability or DN compatibility. Mount/open/browse is explicit access; startup and selecting a saved Connection are not. One path remains owned by one Window under existing focus/new-Window rules; close/forget releases discovery while retained Tabs remain independent.
+Save validates configuration and, for HDFS access create/replace, requires a native credential transaction; it does not run a network Check. HDFS mount create/update validates a literal path and writes settings without acquiring credentials or performing network I/O. HD-6 implements Mounted Root Check and manual browsing on the opt-in path; native qualification remains pending. Keep S3's existing `localConstructionOnly` proof separate. An explicit opt-in HDFS Connection Check acquires a fresh Host operation/Generation, performs bounded explicit KDC acquisition and an actual mutual NN GSSAPI/auth-conf handshake with admitted metadata, then closes its transport and drains original vault work before publication. No directory/listing or DN/body read is part of Connection Check. Its Rust-owned `HdfsConnectionCheckResponse` echoes the Connection and Revision, elapsed and observed times, and either HD-1's fixed failure class/reason or non-secret protocol facts: the answering KDC's one-based configured ordinal, realm, client, NN SPN, actual protection-key enctype/length, acceptor-subkey presence, selected auth-conf, verified AP-REP and ticket expiry. Acceptor subkeys are optional as clarified by the research note's 2026-11-01 T-N1 erratum; actual protection still requires enctype 20 and 32 bytes. The UI labels this as an observation of NN authentication/protection only, never cluster readiness. Check status is process-local and supplies no credential or source authority.
+
+The opt-in Mounted Root Check resolves only its committed path, confirms directory kind with basic `getFileInfo` (the Host-only call of ADR-0245 D-H3) and attempts one bounded immediate-child listing page under the exact Revision. It proves that limited observation/list operation at that time; it does not prove full traversal, all-file permission, closure, Parquet readability or DN compatibility. Root Check and Open Root retain the original native Mount scope from before any vault-unlock wait; an intervening path edit, including changing it away and back, refuses before keytab acquisition or KDC/NN activity. Historical Root Check presentation also expires on newer Connection registry change events even when refreshes skip an intermediate path. Mount/open/browse is explicit access; startup and selecting a saved Connection are not. One path remains owned by one Window under existing focus/new-Window rules; close/forget releases discovery while retained Tabs remain independent.
+
+After a directory reaches its coverage limit, a native explicit Refresh can
+start another original-Binding Slice through CR-6's preserved retry origin.
+Each such Slice acquires fresh credentials and starts with an empty NN listing
+marker. Retained browsing position is unchanged; cached interest and automatic
+work do not receive this privilege. The
+[behavior verification](research/hdfs-explicit-refresh-origin-verification-20261103.md)
+keeps application/Driver tests separate from paired native acceptance.
 
 Apply ADR-0226's literal absolute path containment, 4096-byte/depth-128/component-255 ceilings and symlink/reserved-namespace refusal. Its discovery policy owns 4096-status native batches, at-most-500 public pages, funded retained remainder, one-consumption cursors and all traversal/cache/count/byte/deadline ceilings; the storage browser uses it under the [browser discovery requirements](HDFS_REMOTE_READING.md#storage-browser-discovery--pending). Partial coverage is labelled; a directory is never a SQL table.
 
-**Legacy and opt-in paths (ADR-0245 D-H11).** HDFS Connections and Mounts remain savable and editable, with native keytab import. HD-3 enables only Connection Check under `PRISENA_STORAGE_BROWSER=1`; its scoped native records are linked above, while full acceptance remains pending. Legacy Check retains `unsupportedConnectionProtocol`, forced unchecked presentation and a disabled Check button. In opt-in mode the button is enabled and a current-Revision result is displayed; `AuthPaused` shows account-lockout risk, the once-per-60 s explicit Check limit and the Host's next allowed time, with no automatic retry. Other HDFS entries retain their refusals: opening a Mount returns `{"code":"unsupportedProtocol","subject":"hdfs"}`, the existing Mounted Root Check returns `unsupported`, and the browser's source preparation returns `UnsupportedPath`. Check Root and Open remain disabled. HD-6 owns their later integration; the role-specific Stage C1 acceptance remains D-H1's gate. Browser Mock specimens at `?storageBrowser=mock&hdfsCheck=success|authPaused|dnsNotImplemented|enctypePolicy` exercise presentation only.
+**Legacy and opt-in paths (ADR-0245 D-H11).** HDFS Connections and Mounts remain savable and editable, with native keytab import. HD-3 enables Connection Check and HD-6 adds Root Check/Open Root under `PRISENA_STORAGE_BROWSER=1`; its scoped native records are linked above, while full acceptance remains pending. Legacy Check retains `unsupportedConnectionProtocol`, forced unchecked presentation and a disabled Check button. In opt-in mode the button is enabled and a current-Revision result is displayed; `AuthPaused` shows account-lockout risk, the once-per-60 s explicit Check limit and the Host's next allowed time, with no automatic retry. Legacy Root opening and Root Check remain refused. Opt-in browsing is `ExplicitAndManualOnly`, uses fresh credentials per Slice and displays NameNode-reported coverage. Files expose no Open or Open Copy action; HD-15 owns file activation. HD-6's native qualification remains open; the role-specific Stage C1 acceptance remains D-H1's gate. Browser Mock specimens at `?storageBrowser=mock&hdfsCheck=success|authPaused|dnsNotImplemented|enctypePolicy` exercise presentation only.
 
 ## KDC budget, failover and host names — decided 2026-10-31
 
-[ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) D-H5 to D-H7, decided under the owner's 2026-10-31 delegation, set how the Host acquires Kerberos credentials for every HDFS operation. HD-1 implemented the budget, `AuthPaused` and KDC failover in the Host acquisition layer; HD-3 now calls them from opt-in Connection Check (HD-5 supplies its internal browsing Runtime; HD-6 connects it to the application). HD-7 adds calibration after WP-H2's native acceptance; optional HD-9 adds host-name resolution, which is not implemented. Today the Host's only HDFS network operation is the explicit opt-in Connection Check: it tries the configured KDCs in order (D-H7), refuses a host-name KDC or NameNode endpoint with `DnsNotImplemented`, and allows at most 73 KDC exchanges within its 15 s deadline.
+[ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) D-H5 to D-H7, decided under the owner's 2026-10-31 delegation, set how the Host acquires Kerberos credentials for every HDFS operation. HD-1 implemented the budget, `AuthPaused` and KDC failover in the Host acquisition layer; HD-3 now calls them from opt-in Connection Check (HD-5 supplies its internal browsing Runtime; HD-6 connects it to the application). HD-7 adds calibration after WP-H2's native acceptance; optional HD-9 adds host-name resolution, which is not implemented. The Host now uses that acquisition path for opt-in Connection/Root Checks and manual browsing: it tries the configured KDCs in order (D-H7), refuses a host-name KDC or NameNode endpoint with `DnsNotImplemented`, and allows at most 73 KDC exchanges within its 15 s deadline.
 
 **One budget per Binding (D-H5).** The budget lives in the Host acquisition layer (`hdfs_access`) and covers every HDFS operation: Connection Check, Mounted Root Check, browsing slices, Activation and preparation observations, and reading-Job preparation. The browser scheduler queries it instead of debiting acquisitions itself; request rate and fairness keep the scheduler's existing `admit_rate` path with `authentication=false`, as SFTP does. Per Binding and 60 s window: at most 12 foreground (`ForegroundDirect`) acquisitions and at most 1 automatic acquisition, counted within the 12; background work never takes the last one. Until a Binding records a success in the current window, at most one acquisition is in flight; the snapshot reports `retry_at` at that acquisition's deadline. Native browsing
 queues before vault/channel admission and wakes as soon as it settles: success
@@ -262,9 +274,9 @@ The following list records the historical source at
 are not the current implementation. Current V6/V5 storage and guards live in
 `application_settings.rs`, `hdfs_settings.rs`, `connection_registry.rs` and the
 native Connection/remote adapters; the inline UI edits non-secret HDFS configuration and mounted paths. Native
-keytab/vault input and opt-in Connection Check are implemented, with the scoped
-native records linked above; full acceptance, listing/Open and activation remain
-unfinished. This document itself adds no native acceptance evidence.
+keytab/vault input, Checks and opt-in manual browsing are implemented. The scoped
+native records above cover HD-3 only; HD-6 native qualification, file Open and
+activation witnesses remain unfinished. This document itself adds no native acceptance evidence.
 
 - `crates/prisena-core/src/application_settings.rs:32,745–823`: then-current V5/V4 versions, strict S3-only durable variants and limits.
 - `crates/prisena-core/src/connection_registry.rs:96–155,1300–1327`: safe projections and `LocalConstructionOnly`; original-Binding/lifecycle rules in the S3 guide's credentials section.

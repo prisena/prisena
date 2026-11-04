@@ -447,9 +447,11 @@ editors and owner-window native keytab/vault import are implemented. Access
 edits require fresh native import; stale forms cannot acquire a newer mutation
 basis silently. HD-3 implements an explicit Connection Check on the opt-in
 Storage Browser path: Host Kerberos acquisition and NN mutual GSS/auth-conf,
-with fixed failure categories and original-Revision protocol facts. Directory
-browsing and application Parquet Open/Preview/SQL remain unfinished. Native
-credential/Check acceptance remains separate from source implementation;
+with fixed failure categories and original-Revision protocol facts. HD-6 adds
+typed Mounted Root Check and explicit/manual browsing on that opt-in path;
+their native qualification remains pending. Application Parquet
+Open/Preview/SQL remain unfinished. Scoped HD-3 native records do not qualify
+the new browsing composition;
 [HDFS Connections](HDFS_CONNECTIONS.md) owns the distinction.
 
 SFTP Connections (WP10b, [ADR-0240](decisions/0240-configure-sftp-connections-with-vault-credentials-and-pinned-host-keys.md))
@@ -499,7 +501,7 @@ not an implemented distribution or supported shipping JDK. Normal RFC4752 proof
 and metadata evidence remain finite; real NN/DN/ordinary coexistence and all
 application/native gates remain open.
 
-[ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the 20-only GSSAPI/auth-conf and block-token policy. Source/protection/budget/drain and native qualification remain gated in the [HDFS map](https://github.com/prisena/prisena/issues/752). [HDFS remote reading](HDFS_REMOTE_READING.md) selects ordinary closed-file observed witnesses and private range/final fences; it claims no atomic read, lease or all-intermediate-change detection. [HDFS Connections](HDFS_CONNECTIONS.md) now implements distinct non-secret settings variants and migration; native keytab input is implemented but awaits native interaction acceptance; opt-in Connection Check is implemented with native acceptance pending; Mounted Root checks, Open As and activation witnesses remain pending. [HDFS Reader](HDFS_READER.md) still requires the per-Job role, post-confinement service-only supply, shared funding and actual exit/reap receipt. The settings slice grants none of that source authority. The older token-only task #769 remains off route. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) separates policy, components and actual native Open/live-read/SQL acceptance.
+[ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the 20-only GSSAPI/auth-conf and block-token policy. Source/protection/budget/drain and native qualification remain gated in the [HDFS map](https://github.com/prisena/prisena/issues/752). [HDFS remote reading](HDFS_REMOTE_READING.md) selects ordinary closed-file observed witnesses and private range/final fences; it claims no atomic read, lease or all-intermediate-change detection. [HDFS Connections](HDFS_CONNECTIONS.md) now implements distinct non-secret settings variants and migration; native keytab input and Connection Check have separately scoped HD-3 native records; HD-6 implements opt-in Mounted Root Check and manual browsing with native qualification pending. Open As and file activation witnesses remain pending. [HDFS Reader](HDFS_READER.md) still requires the per-Job role, post-confinement service-only supply, shared funding and actual exit/reap receipt. The settings slice grants none of that source authority. The older token-only task #769 remains off route. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) separates policy, components and actual native Open/live-read/SQL acceptance.
 
 Saved credentials use one application-wide SQLCipher vault. Master password is
 the default. The explicit public-key mode remains labelled weak protection;
@@ -566,9 +568,10 @@ The following are not current product capabilities or accepted guarantees:
   no Open. Remote table Open, directory or table download copies and Catalog
   integration (Hive Metastore, Glue, Iceberg REST, Unity) are not adopted; a
   future Catalog needs its own record satisfying C1–C6.
-- HDFS application browsing and opening one Parquet file remain unimplemented.
-  HD-5 supplies the internal browsing Runtime; HD-6 owns its application wiring.
-  HD-3 implements opt-in Connection Check, with native acceptance pending
+- HDFS application browsing is an opt-in implementation awaiting its own native
+  qualification. HD-6 wires HD-5's Runtime, typed Root Check, original-activation
+  continuation and synchronous Mount edit fences; files still cannot open.
+  HD-3's limited native Connection Check records remain separately scoped
   ([ADR-0245](decisions/0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md),
   under the owner's 2026-10-31 delegation): Check and browsing run in the Host
   on the opt-in path once the Host credential and protection gates (Stage C1)

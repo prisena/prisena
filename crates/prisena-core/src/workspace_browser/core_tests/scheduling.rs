@@ -999,6 +999,14 @@ async fn review_failed_explicit_retry_keeps_the_limited_scope_and_automatic_fenc
         1,
         "a failed gesture cannot enable an early automatic retry"
     );
+    assert!(
+        driver
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|request| request.native_retry_origin == PreparationRetryOrigin::None)
+    );
 }
 
 #[tokio::test]
@@ -1037,6 +1045,14 @@ async fn review_deferred_remote_explicit_retry_preserves_foreground_after_cached
         assert_eq!(
             requests[1].scheduling_class,
             BrowserInterest::ForegroundDirect
+        );
+        assert_eq!(
+            requests[0].native_retry_origin,
+            PreparationRetryOrigin::None
+        );
+        assert_eq!(
+            requests[1].native_retry_origin,
+            PreparationRetryOrigin::NativeExplicitRetry
         );
     }
 }
@@ -1870,5 +1886,80 @@ async fn recognition_deadline_tracks_candidates_and_the_shared_rate_window() {
         browser.next_deadline(),
         None,
         "a settled manual lease has no timer work"
+    );
+}
+
+#[tokio::test]
+async fn native_retry_origin_stays_none_when_explicit_work_becomes_a_probe() {
+    let driver = fake(false);
+    driver.resumable.store(true, Ordering::SeqCst);
+    driver.same_name.store(true, Ordering::SeqCst);
+    driver.probes.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.batches = 2;
+    }
+    let mut browser =
+        StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 25).await;
+    assert!(browser.view(&owner(1), &view).unwrap().1.has_probes());
+    let Command::Observe(mut request) = observe(2) else {
+        unreachable!()
+    };
+    request.existing = Some(view.clone());
+    request.directory = BrowserDirectoryRef::ExistingObservation;
+    request.freshness = BrowserFreshnessDemand::ExplicitRetry;
+    observed(browser.command(&owner(1), Command::Observe(request)));
+    pump(&mut browser, 40).await;
+    let requests = driver.requests.lock().unwrap();
+    let probe = requests
+        .iter()
+        .find(|request| request.purpose == OperationPurpose::Probe)
+        .expect("actual probe prepare path");
+    assert_eq!(probe.scheduling_class, BrowserInterest::ForegroundDirect);
+    assert_eq!(probe.native_retry_origin, PreparationRetryOrigin::None);
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.native_retry_origin == PreparationRetryOrigin::None)
+    );
+}
+
+#[tokio::test]
+async fn native_retry_prepay_failure_keeps_limited_scope_and_emits_no_origin() {
+    let driver = fake(false);
+    driver.relative_deadline.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.entries = 1;
+    }
+    let mut browser =
+        StorageBrowser::new(Arc::new(driver.clone()), driver.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+    browser.register_root(root).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 100).await;
+    let original = browser.view(&owner(1), &view).unwrap().1.coverage.clone();
+    browser.test_fail_next_lease_funding();
+    let Command::Observe(mut request) = observe(2) else {
+        unreachable!()
+    };
+    request.existing = Some(view.clone());
+    request.directory = BrowserDirectoryRef::ExistingObservation;
+    request.freshness = BrowserFreshnessDemand::ExplicitRetry;
+    observed(browser.command(&owner(1), Command::Observe(request)));
+    assert_eq!(browser.view(&owner(1), &view).unwrap().1.coverage, original);
+    driver.clock.set(100);
+    pump(&mut browser, 100).await;
+    let requests = driver.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].native_retry_origin,
+        PreparationRetryOrigin::None
     );
 }

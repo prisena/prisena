@@ -1853,3 +1853,91 @@ async fn hdfs_ready_rejection_releases_idle_owners_without_quarantine() {
     assert_eq!(h.runtime.fixture.retired.load(Ordering::SeqCst), 1);
     assert_eq!(account.live_resources(), LiveResources::default());
 }
+
+#[test]
+fn native_retry_origin_only_admits_its_exact_foreground_initial_combination() {
+    let h = harness(vec![]);
+    h.driver.state.lock().unwrap().limited = Some(limited(BrowserLimitReason::Entries));
+    for (origin, purpose, class, admitted) in [
+        (
+            PreparationRetryOrigin::None,
+            OperationPurpose::InitialEnumeration,
+            BrowserInterest::ForegroundDirect,
+            false,
+        ),
+        (
+            PreparationRetryOrigin::None,
+            OperationPurpose::InitialEnumeration,
+            BrowserInterest::VisibleDirectory,
+            false,
+        ),
+        (
+            PreparationRetryOrigin::None,
+            OperationPurpose::InitialEnumeration,
+            BrowserInterest::BackgroundCalibration,
+            false,
+        ),
+        (
+            PreparationRetryOrigin::NativeExplicitRetry,
+            OperationPurpose::InitialEnumeration,
+            BrowserInterest::ForegroundDirect,
+            true,
+        ),
+        (
+            PreparationRetryOrigin::NativeExplicitRetry,
+            OperationPurpose::InitialEnumeration,
+            BrowserInterest::VisibleDirectory,
+            false,
+        ),
+        (
+            PreparationRetryOrigin::NativeExplicitRetry,
+            OperationPurpose::InitialEnumeration,
+            BrowserInterest::BackgroundCalibration,
+            false,
+        ),
+        (
+            PreparationRetryOrigin::NativeExplicitRetry,
+            OperationPurpose::Reconcile,
+            BrowserInterest::ForegroundDirect,
+            false,
+        ),
+        (
+            PreparationRetryOrigin::NativeExplicitRetry,
+            OperationPurpose::RequalifyLimitedScope,
+            BrowserInterest::ForegroundDirect,
+            false,
+        ),
+        (
+            PreparationRetryOrigin::None,
+            OperationPurpose::RequalifyLimitedScope,
+            BrowserInterest::ForegroundDirect,
+            true,
+        ),
+    ] {
+        let mut request = request(1);
+        request.native_retry_origin = origin;
+        request.purpose = purpose;
+        request.scheduling_class = class;
+        let result = h
+            .driver
+            .preflight(&request, &h.driver.new_stop_handle(request.id));
+        assert_eq!(
+            result.is_ok(),
+            admitted,
+            "{origin:?}/{purpose:?}/{class:?}: {result:?}"
+        );
+        assert_eq!(
+            h.driver
+                .state
+                .lock()
+                .unwrap()
+                .limited
+                .as_ref()
+                .unwrap()
+                .limiting_axis,
+            Some(BrowserLimitReason::Entries)
+        );
+    }
+    assert_eq!(h.runtime.fixture.acquisitions.load(Ordering::SeqCst), 0);
+    assert!(h.runtime.fixture.calls.lock().unwrap().is_empty());
+}

@@ -616,7 +616,7 @@ test("restored HDFS settings cannot publish S3 mock success or request an AWS sh
   };
   try {
     await expect(inspectorApi.checkConnection(request)).rejects.toThrow("HDFS operations are not implemented");
-    await expect(inspectorApi.openMountedRoot("mount.hdfs.consumer")).rejects.toThrow("HDFS operations are not implemented");
+    await expect(inspectorApi.openMountedRoot("mount.hdfs.consumer")).rejects.toThrow("unsupportedConnectionProtocol");
     await expect(inspectorApi.discoverBuckets({ ...request, pageSize: 10 })).rejects.toThrow("HDFS operations are not implemented");
     await expect(inspectorApi.resolveAwsBucketRegion({ ...request, bucket: "bucket" })).rejects.toThrow("HDFS operations are not implemented");
     await expect(inspectorApi.checkMountedRoot({ ...request, mountId: "mount.hdfs.consumer" })).rejects.toThrow("HDFS operations are not implemented");

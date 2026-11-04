@@ -319,10 +319,32 @@ source-bound BUILD_ID. Host recomputes the checked NN quote plus the leaf's
 then checks the result inside its original predebit. Grant echoes the profile
 digest and Reader compares it before any body. Profile cannot enlarge a balance.
 Startup/Start/Profile/Grant controls require original Host startup payment;
-Bootstrap Budget is not that payment. Reader retains the source-derived final
-live headroom before payload, transfers it once after payload closes and actual
-attempts have retired, and keeps all 16/128/256 MiB ceilings. Reader observation
-storage still uses the strong mapped-storage contract, not ADR-0248.
+Bootstrap Budget is not that payment. Reader protects the complete source-derived
+final capacity before payload without counting that future, mutually exclusive
+peak as an allocation already live. Every admission must fit both actual live
+ownership and persistent ownership plus that complete protected floor. Only the
+private NN controller and its Connection/Context/CryptoControl/DecodedRecord
+payments may use the mutually exclusive phase capacity; ordinary Control,
+LogicalResponse, imported services, source/capsule/storage/output and IPC owners
+remain independently paid and cannot borrow it. Actual payment Layout bytes are
+included in temporary debt. All NN phase checks and debits share one lock.
+
+Payload closes before final control. Transition requires zero NN temporary
+payments/debt and zero NN/DN channels, then rechecks persistent live plus the
+complete final floor. It removes only the future hold; final allocations debit
+actual live normally. A leaked child payment blocks transition even after its
+socket/controller drops. Completion reports likewise reject temporary debt or
+accounting faults. Drop validates actual/debt/count retirement before committing
+any refund; failure retains the debt and fault. Legacy/matching calls, attempts,
+stream and logical assignments remain burned and disjoint. The original Host
+predebit stays held through its existing actual reap/alias-release gates.
+
+This implements ADR-0249's protected final capacity under the unchanged
+16/128/256 MiB ceilings; it neither lowers the selected NN quote nor creates
+Reader-local funding. [The phase-capacity verification](research/hdfs-reader-phase-capacity-verification-20261102.md)
+records the previously failing real NN funding composition and current tests.
+Reader observation storage still uses the strong mapped-storage contract,
+not ADR-0248.
 
 HD-10's existing preparation path assigns its complete 32 MiB NN stream share.
 HD-13 cannot use that path and then mint a fresh Reader share. It must add a

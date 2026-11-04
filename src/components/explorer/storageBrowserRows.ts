@@ -67,7 +67,7 @@ export interface StorageBrowserFact {
 export type StorageBrowserAction = "showMore" | "showEarlier" | "retry" | "reconnect" | "openConnections";
 
 /** The Root's source protocol where its facts read differently (WP10b, WP11b). */
-export type StorageBrowserProtocol = "sftp" | "ftps";
+export type StorageBrowserProtocol = "sftp" | "ftps" | "hdfs";
 
 export interface StorageBrowserRowOptions {
   readonly protocol?: StorageBrowserProtocol;
@@ -119,6 +119,7 @@ export function storageBrowserProtocol(root: Pick<WorkspaceRoot, "remote">): Sto
   switch (root.remote?.transport) {
     case "sshPinnedHostKey": return "sftp";
     case "ftpsPinnedCertificate": return "ftps";
+    case "hdfsGssapiPrivacy": return "hdfs";
     default: return undefined;
   }
 }
@@ -128,12 +129,14 @@ export function rootKindLabel(root: Pick<WorkspaceRoot, "remote">): MessageKey {
   const protocol = storageBrowserProtocol(root);
   if (protocol === "sftp") return "explorer.sftp";
   if (protocol === "ftps") return "explorer.ftps";
+  if (protocol === "hdfs") return "storageBrowser.hdfs.rootKind";
   return root.remote !== undefined ? "explorer.remote" : "explorer.local";
 }
 
 /** Presentation eligibility only; native still admits the source and consent. */
 export function storageBrowserOpensFiles(root: Pick<WorkspaceRoot, "remote">): boolean {
   if (!root.remote) return true;
+  if (storageBrowserProtocol(root) === "hdfs") return false;
   return root.remote.fileOpen.kind === "direct"
     || (root.remote.fileOpen.kind === "copy" && storageBrowserProtocol(root) !== undefined);
 }
@@ -188,7 +191,7 @@ export function storageBrowserFileAction(
 /** A request-time display hint, with no username, path or endpoint authority. */
 export function storageBrowserCopyServer(root: Pick<WorkspaceRoot, "remote" | "displayPath">): string | undefined {
   const protocol = storageBrowserProtocol(root);
-  if (!protocol || root.remote?.fileOpen.kind !== "copy") return undefined;
+  if ((protocol !== "sftp" && protocol !== "ftps") || root.remote?.fileOpen.kind !== "copy") return undefined;
   try {
     const address = new URL(root.displayPath);
     return address.protocol === `${protocol}:` && address.hostname !== "" ? address.host : undefined;
@@ -294,6 +297,7 @@ export function flattenStorageBrowser(
   const rows = flattenRows(snapshot, depth, options.layoutHints ?? false);
   const shown = options.protocol === "sftp" ? rows.map(sftpRow)
     : options.protocol === "ftps" ? rows.map(ftpsRow)
+    : options.protocol === "hdfs" ? rows.map(hdfsRow)
     : rows;
   return options.canShowConnections ? withConnectionsOffers(shown) : shown;
 }
@@ -744,6 +748,13 @@ export function rootSummaryFacts(
       params: { limit: { kind: "bytes", value: fileOpen.limitBytes } } });
     else if (fileOpen?.kind === "none") facts.push({ tone: "info", message: "storageBrowser.openUnavailable" });
   }
+  if (protocol === "hdfs") {
+    if (status.freshness.leaseAcquisition === "freshPerOperation") {
+      facts.push({ tone: "info", message: "storageBrowser.hdfs.perOperation" });
+    }
+    facts.push({ tone: "info", message: "storageBrowser.hdfs.serverReported" });
+    facts.push({ tone: "info", message: "storageBrowser.hdfs.noOpen" });
+  }
   const calibration = status.freshness.lastCalibration;
   if (calibration) {
     facts.push({
@@ -889,6 +900,25 @@ const FTPS_DETAIL_MESSAGES: Partial<Record<MessageKey, MessageKey>> = {
   "storageBrowser.recovery.awaitTrustRepair": "storageBrowser.recovery.ftpsCertificateReview",
   "storageBrowser.recovery.awaitCapacityOrScopeChange": "storageBrowser.recovery.ftpsAttempts",
 };
+
+function hdfsFact(fact: StorageBrowserFact): StorageBrowserFact {
+  const reason = fact.params?.reason;
+  const authentication = reason?.kind === "message" && reason.key === "storageBrowser.issue.unauthorized";
+  return {
+    ...fact,
+    ...(fact.detail ? { detail: authentication
+      ? { ...fact.detail, message: "storageBrowser.hdfs.authenticationRecovery" }
+      : hdfsFact(fact.detail) } : {}),
+  };
+}
+
+function hdfsRow(row: StorageBrowserTreeRow): StorageBrowserTreeRow {
+  switch (row.kind) {
+    case "note": return { ...row, fact: hdfsFact(row.fact) };
+    case "action": return { ...row, label: hdfsFact(row.label), failure: row.failure ? hdfsFact(row.failure) : null };
+    case "entry": return row;
+  }
+}
 
 function ftpsRow(row: StorageBrowserTreeRow): StorageBrowserTreeRow {
   switch (row.kind) {

@@ -58,6 +58,14 @@ static HDFS_CHECK_RUNTIME: std::sync::Mutex<HdfsCheckRuntimeState> =
 /// Called on a blocking Host thread, serialized against terminal process exit.
 fn hdfs_check_submitter()
 -> Result<prisena_core::connection_registry::HdfsConnectionCheckSubmitter, HdfsAccessFailure> {
+    with_hdfs_runtime(|runtime| runtime.submitter())
+}
+
+fn with_hdfs_runtime<T>(
+    read: impl FnOnce(
+        &prisena_core::connection_registry::HdfsConnectionCheckRuntime,
+    ) -> Result<T, HdfsAccessFailure>,
+) -> Result<T, HdfsAccessFailure> {
     let mut state = HDFS_CHECK_RUNTIME
         .lock()
         .map_err(|_| HdfsAccessFailure::TaskFailed)?;
@@ -68,7 +76,7 @@ fn hdfs_check_submitter()
         };
     }
     match &*state {
-        HdfsCheckRuntimeState::Running(runtime) => runtime.submitter(),
+        HdfsCheckRuntimeState::Running(runtime) => read(runtime),
         HdfsCheckRuntimeState::Failed(error) => Err(*error),
         _ => Err(HdfsAccessFailure::Canceled),
     }
@@ -232,6 +240,114 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
 }
 
 impl ApplicationRegistryState {
+    /// The original action snapshot and paid scope are indivisible. A later
+    /// native unlock may only validate this capture, never mint a replacement.
+    pub(crate) async fn mounted_root_action(
+        &self,
+        mount_id: &str,
+    ) -> Result<
+        (
+            prisena_core::connection_registry::MountedRootProjection,
+            prisena_core::connection_registry::ConnectionProjection,
+            Option<prisena_core::connection_registry::hdfs_access::HdfsMountedRootCapture>,
+        ),
+        String,
+    > {
+        let mut runtime = self.runtime.lock().await;
+        let authority = ready_authority(&mut runtime)?;
+        let snapshot = authority.snapshot();
+        let mounted = snapshot
+            .mounted_roots
+            .into_iter()
+            .find(|root| root.mount_id == mount_id)
+            .ok_or_else(|| "unknownMountedRoot".to_owned())?;
+        let connection = snapshot
+            .connections
+            .into_iter()
+            .find(|connection| connection.connection_id == mounted.connection_id)
+            .ok_or_else(|| "unknownConnection".to_owned())?;
+        let capture = if matches!(
+            &connection.access,
+            prisena_core::application_settings::ConnectionAccessV1::Hdfs(_)
+        ) {
+            Some(
+                authority
+                    .capture_hdfs_mounted_root(mount_id, &connection.connection_revision)
+                    .map_err(|_| "hdfsRootCaptureUnavailable".to_owned())?,
+            )
+        } else {
+            None
+        };
+        Ok((mounted, connection, capture))
+    }
+
+    pub(crate) async fn hdfs_mount_scope(
+        &self,
+        mount: &str,
+        revision: &str,
+        account: &prisena_core::hdfs_account::RootAccount,
+    ) -> Result<prisena_core::connection_registry::hdfs_access::HdfsMountScope, HdfsAccessFailure>
+    {
+        let mut runtime = self.runtime.lock().await;
+        ready_authority(&mut runtime)
+            .map_err(|_| HdfsAccessFailure::Authority)?
+            .capture_hdfs_mount_scope(mount, revision, account)
+    }
+    pub(crate) async fn hdfs_browser_runtime(
+        &self,
+    ) -> Result<prisena_core::connection_registry::HdfsDiscoveryRuntime, HdfsAccessFailure> {
+        // The same bounded pre-operation queue pays this native startup wait.
+        // Startup itself creates only the already-qualified process service.
+        prisena_core::connection_registry::HdfsCheckUnlock::reserve(
+            async {
+                tauri::async_runtime::spawn_blocking(|| {
+                    with_hdfs_runtime(|runtime| runtime.discovery_runtime())
+                })
+                .await
+                .map_err(|_| HdfsAccessFailure::TaskFailed)?
+            },
+            0,
+        )?
+        .await
+    }
+    pub(crate) async fn hdfs_browser_budget(
+        &self,
+        connection: &str,
+        revision: &str,
+        binding: &str,
+        account: &prisena_core::hdfs_account::RootAccount,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBudget,
+        HdfsAccessFailure,
+    > {
+        let mut runtime = self.runtime.lock().await;
+        ready_authority(&mut runtime)
+            .map_err(|_| HdfsAccessFailure::Authority)?
+            .hdfs_discovery_budget(connection, revision, binding, account)
+    }
+    pub(crate) fn begin_hdfs_browser_discovery(
+        &self,
+        request: prisena_core::connection_registry::hdfs_access::HdfsDiscoveryRequest,
+    ) -> Result<prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBegin, HdfsAccessFailure>
+    {
+        let registry = self.clone();
+        request.prepare(move |request| async move {
+            let mut runtime = registry.runtime.lock().await;
+            request.begin_native(
+                ready_authority(&mut runtime).map_err(|_| HdfsAccessFailure::Authority)?,
+            )
+        })
+    }
+    pub(crate) async fn hdfs_browser_preflight(
+        &self,
+        connection: &str,
+        revision: &str,
+    ) -> Result<HdfsKdcBudgetSnapshot, HdfsAccessFailure> {
+        let runtime = self.runtime.lock().await;
+        ready_authority_ref(&runtime)
+            .map_err(|_| HdfsAccessFailure::Authority)?
+            .hdfs_kdc_budget(connection, revision, HdfsAcquisitionKind::ForegroundDirect)
+    }
     #[cfg(test)]
     pub(crate) fn ready_for_test(authority: ConnectionAuthority) -> Self {
         Self {
@@ -1990,6 +2106,10 @@ fn validate_request_id(request_id: &str) -> Result<(), String> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "connection_runtime_hdfs_root_tests.rs"]
+mod hdfs_root_unlock_tests;
 
 #[cfg(test)]
 mod tests {

@@ -115,6 +115,8 @@ pub enum RemoteRootTransport {
     /// FTPS (TLS only) with the Connection's natively confirmed, pinned
     /// end-entity certificate (WP11b).
     FtpsPinnedCertificate,
+    /// HDFS mutual GSSAPI with the configured enctype-20 privacy policy.
+    HdfsGssapiPrivacy,
 }
 
 impl From<TransportSecurity> for RemoteRootTransport {
@@ -263,6 +265,8 @@ pub(crate) enum BrowserRootSource {
     Sftp { recognition: RemoteRecognition },
     /// No mounted credential exists: every FTPS operation acquires its own.
     Ftps { recognition: RemoteRecognition },
+    /// Host-only namespace discovery; file reads remain a separate Reader gate.
+    Hdfs,
 }
 
 enum RootSource {
@@ -324,6 +328,7 @@ struct RootRecord {
     generation: u64,
     root_listed: bool,
     browser_mount_activation: bool,
+    hdfs_activation: Option<crate::workspace_browser::application::BoundHdfsActivationSeed>,
     entries: BTreeMap<String, EntryRecord>,
     cursors: BTreeMap<u64, CursorRecord>,
     listed_directories: BTreeSet<Option<String>>,
@@ -397,6 +402,30 @@ pub struct PreparedWorkspaceRoot {
     source: RootSource,
     display_name: String,
     display_path: String,
+    hdfs_activation: Option<crate::workspace_browser::application::HdfsRootActivationSeed>,
+}
+impl PreparedWorkspaceRoot {
+    /// A typed, original native Open Root scope. Presentation text is never
+    /// parsed or compared to reconstruct this authorization.
+    pub fn with_hdfs_activation(
+        mut self,
+        seed: crate::workspace_browser::application::HdfsRootActivationSeed,
+    ) -> Result<Self, SelectedHostError> {
+        let RootSource::BrowserRemote { facts, .. } = &self.source else {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "hdfs-root-activation",
+            ));
+        };
+        if facts.transport != RemoteRootTransport::HdfsGssapiPrivacy || !seed.matches_facts(facts) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "hdfs-root-activation",
+            ));
+        }
+        self.hdfs_activation = Some(seed);
+        Ok(self)
+    }
 }
 
 pub struct DetachedWorkspaceRoot {
@@ -500,6 +529,7 @@ impl SelectedWorkspaceRegistry {
             .unwrap_or("Workspace")
             .to_owned();
         Ok(PreparedWorkspaceRoot {
+            hdfs_activation: None,
             display_name,
             display_path: path.to_string_lossy().into_owned(),
             source: RootSource::Local {
@@ -539,6 +569,7 @@ impl SelectedWorkspaceRegistry {
         recognition: RemoteRecognition,
     ) -> PreparedWorkspaceRoot {
         PreparedWorkspaceRoot {
+            hdfs_activation: None,
             display_name,
             display_path,
             source: RootSource::Remote {
@@ -560,6 +591,7 @@ impl SelectedWorkspaceRegistry {
         recognition: RemoteRecognition,
     ) -> PreparedWorkspaceRoot {
         PreparedWorkspaceRoot {
+            hdfs_activation: None,
             display_name,
             display_path,
             source: RootSource::BrowserRemote { facts, recognition },
@@ -594,12 +626,27 @@ impl SelectedWorkspaceRegistry {
             display_path: prepared.display_path,
             remote,
         };
+        let hdfs = summary
+            .remote
+            .as_ref()
+            .is_some_and(|facts| facts.transport == RemoteRootTransport::HdfsGssapiPrivacy);
+        let hdfs_activation = prepared
+            .hdfs_activation
+            .map(|seed| seed.bind(&summary.root_id, 1))
+            .transpose()
+            .map_err(|_| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "hdfs-root-activation",
+                )
+            })?;
         let record = RootRecord {
             source: Arc::new(prepared.source),
             summary: summary.clone(),
             generation: 1,
             root_listed: false,
-            browser_mount_activation: true,
+            browser_mount_activation: !hdfs,
+            hdfs_activation,
             entries: BTreeMap::new(),
             cursors: BTreeMap::new(),
             listed_directories: BTreeSet::new(),
@@ -673,6 +720,52 @@ impl SelectedWorkspaceRegistry {
             .filter(|r| r.summary.root_id == root_id)
             .is_some_and(|r| std::mem::take(&mut r.browser_mount_activation))
     }
+    pub(crate) fn hdfs_activation_context(
+        &self,
+        root_id: &str,
+    ) -> Result<
+        (
+            u64,
+            Option<crate::workspace_browser::application::HdfsSeedContext>,
+        ),
+        SelectedHostError,
+    > {
+        let state = lock(&self.root)?;
+        let root = state
+            .as_ref()
+            .filter(|root| root.summary.root_id == root_id)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+            })?;
+        Ok((
+            root.generation,
+            root.hdfs_activation.as_ref().map(|seed| seed.context()),
+        ))
+    }
+    pub(crate) fn browser_root_generation(&self, root_id: &str) -> Result<u64, SelectedHostError> {
+        let state = lock(&self.root)?;
+        state
+            .as_ref()
+            .filter(|root| root.summary.root_id == root_id)
+            .map(|root| root.generation)
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
+            })
+    }
+    pub(crate) fn take_hdfs_activation(
+        &self,
+        root_id: &str,
+        generation: u64,
+        scope: &crate::connection_registry::hdfs_access::HdfsMountScope,
+    ) -> Option<crate::workspace_browser::application::BoundHdfsActivationSeed> {
+        let mut state = lock(&self.root).ok()?;
+        let root = state
+            .as_mut()
+            .filter(|root| root.summary.root_id == root_id && root.generation == generation)?;
+        root.hdfs_activation
+            .take()
+            .filter(|seed| seed.matches(root_id, generation, scope))
+    }
 
     /// In-memory handoff of the original native selection, never new I/O.
     pub(crate) fn browser_source(
@@ -711,6 +804,11 @@ impl SelectedWorkspaceRegistry {
                 recognition: recognition.clone(),
             },
             // The transport the Root was mounted with names its protocol.
+            RootSource::BrowserRemote { facts, .. }
+                if facts.transport == RemoteRootTransport::HdfsGssapiPrivacy =>
+            {
+                BrowserRootSource::Hdfs
+            }
             RootSource::BrowserRemote { facts, recognition }
                 if facts.transport == RemoteRootTransport::FtpsPinnedCertificate =>
             {

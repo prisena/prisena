@@ -22,6 +22,7 @@ import { useI18n } from "../../i18n";
 import { RouteHeader, Field, FormActions } from "./ConnectionFormParts";
 import { HdfsConnectionForm, HdfsMountForm } from "./HdfsConnectionForm";
 import { currentHdfsCheck, HdfsCheckResult, useHdfsCheckRetryPending } from "./HdfsCheckResult";
+import { HdfsRootCheckResult } from "./HdfsRootCheckResult";
 import { hdfsConnectionCheckNoticeKey } from "./connectionCheckNotice";
 import { SftpConnectionForm, SftpMountForm } from "./SftpConnectionForm";
 import { SftpRootCheckResult } from "./SftpRootCheckResult";
@@ -49,10 +50,12 @@ import type {
 import { errorMessage } from "../../shared/errors";
 import {
   currentFtpsRootCheck,
+  currentHdfsRootCheck,
   currentSftpRootCheck,
   type DiscoveryState,
   type ConnectionCheckRecord,
   type FtpsRootCheckRecord,
+  type HdfsRootCheckRecord,
   type SftpRootCheckRecord,
 } from "./connectionsState";
 import { useConnectionsRegistry } from "./useConnectionsRegistry";
@@ -89,7 +92,7 @@ export function ConnectionsSidebar({
     canBindRootHere,
     onOpenMountedRoot,
   });
-  const { route, busy, notice, failure, checks, rootChecks, sftpRootChecks, ftpsRootChecks, discovery } = state;
+  const { route, busy, notice, failure, checks, rootChecks, sftpRootChecks, ftpsRootChecks, hdfsRootChecks, discovery } = state;
   const {
     go,
     refresh,
@@ -99,6 +102,7 @@ export function ConnectionsSidebar({
     revokePrevious,
     discoverBuckets,
     checkMountedRoot,
+    checkHdfsMountedRoot,
     openMountedRoot,
     confirmSftpHostKey,
     clearSftpHostKeyObservation,
@@ -256,6 +260,7 @@ export function ConnectionsSidebar({
             rootChecks={rootChecks}
             sftpRootChecks={sftpRootChecks}
             ftpsRootChecks={ftpsRootChecks}
+            hdfsRootChecks={hdfsRootChecks}
             sftpAvailable={sftpAvailable}
             ftpsAvailable={ftpsAvailable}
             busy={busy}
@@ -282,7 +287,9 @@ export function ConnectionsSidebar({
               ? checkSftpMountedRoot(mountedRoot, connection)
               : connection.access.protocol === "ftps"
                 ? checkFtpsMountedRoot(mountedRoot, connection)
-                : checkMountedRoot(mountedRoot, connection))}
+                : connection.access.protocol === "hdfs"
+                  ? checkHdfsMountedRoot(mountedRoot, connection)
+                  : checkMountedRoot(mountedRoot, connection))}
             onOpenRoot={(mountId) => void openMountedRoot(mountId)}
             onConfirmHostKey={() => void confirmSftpHostKey(connection)}
             onDismissHostKey={() => void clearSftpHostKeyObservation(connection)}
@@ -570,6 +577,7 @@ export function ConnectionDetail({
   rootChecks,
   sftpRootChecks,
   ftpsRootChecks,
+  hdfsRootChecks = {},
   sftpAvailable,
   ftpsAvailable,
   busy,
@@ -599,6 +607,7 @@ export function ConnectionDetail({
   rootChecks: Record<string, string>;
   sftpRootChecks: Record<string, SftpRootCheckRecord>;
   ftpsRootChecks: Record<string, FtpsRootCheckRecord>;
+  hdfsRootChecks?: Record<string, HdfsRootCheckRecord>;
   sftpAvailable: boolean;
   ftpsAvailable: boolean;
   busy: string | null;
@@ -627,7 +636,8 @@ export function ConnectionDetail({
   // WP11b). Without it a saved SFTP or FTPS row is read-only: native refuses
   // every change to it.
   const readOnly = (sftp && !sftpAvailable) || (ftps && !ftpsAvailable);
-  const remoteOperations = connection.access.protocol === "s3" || (sftp && sftpAvailable) || (ftps && ftpsAvailable);
+  const remoteOperations = connection.access.protocol === "s3" || (sftp && sftpAvailable) || (ftps && ftpsAvailable)
+    || (connection.access.protocol === "hdfs" && hdfsAvailable);
   const mountedRoots = registry.mountedRoots.filter(
     (root) => root.connectionId === connection.connectionId,
   );
@@ -748,6 +758,10 @@ export function ConnectionDetail({
           {ftps && root.root.protocol === "ftps" && (() => {
             const record = currentFtpsRootCheck(ftpsRootChecks[root.mountId], connection, root);
             return record ? <FtpsRootCheckResult record={record} /> : null;
+          })()}
+          {hdfsAvailable && connection.access.protocol === "hdfs" && root.root.protocol === "hdfs" && (() => {
+            const record = currentHdfsRootCheck(hdfsRootChecks[root.mountId], connection, root);
+            return record ? <HdfsRootCheckResult response={record} /> : null;
           })()}
           <div className="connections-sidebar__actions connections-sidebar__mount-actions">
             <button

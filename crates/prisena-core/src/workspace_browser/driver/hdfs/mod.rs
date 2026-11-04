@@ -228,6 +228,12 @@ pub(crate) struct Attempt {
     pub remaining_attempts: u64,
 }
 
+fn native_explicit_retry(request: &PreparationRequest) -> bool {
+    request.native_retry_origin == PreparationRetryOrigin::NativeExplicitRetry
+        && request.purpose == OperationPurpose::InitialEnumeration
+        && request.scheduling_class == BrowserInterest::ForegroundDirect
+}
+
 struct DirectoryState {
     limited: Option<BrowserFailure>,
     permission: Option<PermissionPause>,
@@ -475,6 +481,8 @@ impl<R: Runtime> HdfsDriver<R> {
             || request.completion_rule != CompletionRule::HdfsGenerationClamped
             || request.acquisition != BrowserLeaseAcquisition::FreshPerOperation
             || request.id != stop.operation
+            || (request.native_retry_origin != PreparationRetryOrigin::None
+                && !native_explicit_retry(request))
             || matches!(
                 request.purpose,
                 OperationPurpose::Probe | OperationPurpose::Recognition
@@ -516,10 +524,11 @@ impl<R: Runtime> HdfsDriver<R> {
         {
             return Err(pause.failure.clone());
         }
-        // Limited directories do not spin through prefix-only scans. Only the
-        // core's separately budgeted requalification may try again, including
-        // an interval-admitted permission recheck of a limited directory.
+        // Limited directories do not spin through prefix-only scans. The
+        // Core may admit its existing requalification or one validated native
+        // ExplicitRetry; neither resets this state or any original payment.
         if request.purpose != OperationPurpose::RequalifyLimitedScope
+            && !native_explicit_retry(request)
             && let Some(error) = &state.limited
         {
             return Err(error.clone());

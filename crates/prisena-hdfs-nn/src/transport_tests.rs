@@ -18,6 +18,7 @@ use std::task::{Context, Poll, Waker};
 struct TestFunding {
     live: Arc<AtomicUsize>,
     connections: AtomicUsize,
+    reject_claim_above: AtomicUsize,
 }
 struct TestPermit(Arc<AtomicUsize>);
 impl Drop for TestPermit {
@@ -31,7 +32,11 @@ impl Funding for TestFunding {
         self.connections.fetch_add(1, Ordering::SeqCst);
         Err(Failure::Funding)
     }
-    fn reserve(&self, _: Claim) -> Result<TestPermit> {
+    fn reserve(&self, claim: Claim) -> Result<TestPermit> {
+        let maximum = self.reject_claim_above.load(Ordering::SeqCst);
+        if maximum != 0 && claim.bytes > maximum {
+            return Err(Failure::Funding);
+        }
         self.live.fetch_add(1, Ordering::SeqCst);
         Ok(TestPermit(Arc::clone(&self.live)))
     }
@@ -343,4 +348,102 @@ fn located_file_info_refuses_missing_or_foreign_scope_before_rpc_admission() {
         assert_eq!(funding.live.load(Ordering::SeqCst), 0);
     }
     assert_eq!(funding.connections.load(Ordering::SeqCst), 0);
+}
+
+/// A received record outside the existing envelope is a frame limit. It must
+/// not claim that the server identity changed; real GSS failures stay protected.
+#[test]
+fn application_record_bounds_are_frame_limits_without_weakening_protection() {
+    let config = config("reader@PRISENA.TEST", "nn/fixture.test@PRISENA.TEST");
+    let control = TestControl;
+    let funding = TestFunding::default();
+    for (length, expected) in [
+        (
+            crate::mechanism::NAMENODE_RECEIVE_TOKEN_BYTES + 1,
+            Failure::Limit(LimitReason::Frame),
+        ),
+        (70_113, Failure::Protection),
+        (
+            crate::mechanism::SEALED_OVERHEAD_BYTES - 1,
+            Failure::Limit(LimitReason::Frame),
+        ),
+        (crate::mechanism::SEALED_OVERHEAD_BYTES, Failure::Protection),
+    ] {
+        let mut receiver = client(
+            &config,
+            &control,
+            &funding,
+            fixture::at_namenode_phase(Phase::AuthConf),
+        );
+        let token = vec![0; length];
+        assert_eq!(
+            receiver.open_application_record(&token, fixture::NOW).err(),
+            Some(expected)
+        );
+        assert_eq!(receiver.mechanism.phase(), Phase::Terminal);
+        receiver.close();
+        assert_eq!(funding.live.load(Ordering::SeqCst), 0);
+    }
+    assert_eq!(funding.connections.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn receive_profile_refuses_unpaid_frame_and_decoded_owners_before_io_or_unwrap() {
+    let config = config("reader@PRISENA.TEST", "nn/fixture.test@PRISENA.TEST");
+    let control = TestControl;
+    let funding = TestFunding::default();
+    let mut receiver = client(
+        &config,
+        &control,
+        &funding,
+        fixture::at_namenode_phase(Phase::AuthConf),
+    );
+    funding
+        .reject_claim_above
+        .store(CONTROL_BYTES, Ordering::SeqCst);
+    assert_eq!(
+        complete(receiver.receive_application_frame()).err(),
+        Some(Failure::Funding)
+    );
+    assert_eq!(
+        receiver
+            .open_application_record(&[0; 72], fixture::NOW)
+            .err(),
+        Some(Failure::Funding)
+    );
+    assert_eq!(receiver.mechanism.phase(), Phase::AuthConf);
+    assert_eq!(receiver.progress.received_private_records, 0);
+    receiver.close();
+    assert_eq!(funding.live.load(Ordering::SeqCst), 0);
+    assert_eq!(funding.connections.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn selected_receive_profile_quotes_cover_fixed_owner_layouts_and_source_backing() {
+    const FIXED: usize = 64 * 1024;
+    let owner_bytes = std::mem::size_of::<PaidFrame<TestPermit>>()
+        + std::mem::size_of::<Pending<TestPermit>>()
+        + std::mem::size_of::<krb5::token::Verified>()
+        + std::mem::size_of::<crate::mechanism::Plaintext>();
+    assert!(owner_bytes < FIXED);
+    const {
+        assert!(APPLICATION_FRAME_BYTES >= APPLICATION_FRAME_MAX + FIXED);
+        assert!(
+            APPLICATION_DECODED_BYTES
+                >= 2 * crate::mechanism::NAMENODE_RECEIVE_PLAINTEXT_BYTES + 136 + FIXED
+        );
+    }
+    let quote = located_file_info_reservation_quote::<TestPermit>().unwrap();
+    assert_eq!(
+        quote.kerberos_bytes,
+        11 * 1024 * 1024 + CONNECTION_RUST_OWNER_BYTES
+    );
+    println!(
+        "NN_RECEIVE_OWNER_LAYOUT frame={} pending={} client={} fixed_owners={} selected_kerberos_all_sites={}",
+        std::mem::size_of::<PaidFrame<TestPermit>>(),
+        std::mem::size_of::<Pending<TestPermit>>(),
+        std::mem::size_of::<NnClient<TestControl, TestFunding>>(),
+        owner_bytes,
+        quote.kerberos_bytes
+    );
 }

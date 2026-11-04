@@ -29,6 +29,8 @@ import {
   decodeBucketDiscoveryResponse,
   decodeConnectionCheckResponse,
   decodeHdfsConnectionCheckResponse,
+  decodeHdfsMountedRootCheckResponse,
+  validateHdfsRootCheckRequest,
   decodeConnectionMutationOutcome,
   decodeConnectionRegistryRuntime,
   decodeConnectionRevocationResponse,
@@ -87,6 +89,8 @@ import {
   browserFtpsMountedRoot,
   browserFtpsMountedRootCheck,
   browserHdfsConnectionCheck,
+  browserHdfsMountedRoot,
+  browserHdfsMountedRootCheck,
 } from "./browserFixtures";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -121,6 +125,8 @@ import type {
   ConnectionCheckRequest,
   ConnectionCheckResponse,
   HdfsConnectionCheckResponse,
+  HdfsMountedRootCheckRequest,
+  HdfsMountedRootCheckResponse,
   HdfsConnectionSettingsV1,
   ConnectionMutation,
   ConnectionMutationOutcome,
@@ -376,6 +382,18 @@ export const inspectorApi = {
     return decodeHdfsConnectionCheckResponse(response, request, config);
   },
 
+  /** One explicit opt-in HDFS directory Check, separate from Connection Check. */
+  async checkHdfsMountedRoot(
+    request: HdfsMountedRootCheckRequest,
+    absolutePath: string,
+  ): Promise<HdfsMountedRootCheckResponse> {
+    validateHdfsRootCheckRequest(request);
+    const response = isTauri()
+      ? await invoke<unknown>("check_hdfs_mounted_root", { request })
+      : await mockDelay(browserHdfsMountedRootCheck(request), 160);
+    return decodeHdfsMountedRootCheckResponse(response, request, absolutePath);
+  },
+
   async revokePreviousConnectionRevisions(
     request: ConnectionRevocationRequest,
   ): Promise<ConnectionRevocationResponse> {
@@ -431,6 +449,13 @@ export const inspectorApi = {
         browserMountedWorkspaceRoots.set(ftps.rootId, ftps);
         setBrowserWindowWorkspaceRoot(ftps);
         return mockDelay({ kind: "boundCaller", root: ftps }, 220);
+      }
+      const hdfs = browserHdfsMountedRoot(mountId);
+      if (hdfs) {
+        browserWorkspaceRoots.add(hdfs.rootId);
+        browserMountedWorkspaceRoots.set(hdfs.rootId, hdfs);
+        setBrowserWindowWorkspaceRoot(hdfs);
+        return mockDelay({ kind: "boundCaller", root: hdfs }, 220);
       }
       browserS3MountedScope(mountId);
       const root: WorkspaceRoot = {

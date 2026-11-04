@@ -119,6 +119,7 @@ impl<F: Future> Drop for HdfsCheckUnlock<F> {
 
 struct HdfsCheckRuntimeStop {
     stopped: AtomicBool,
+    discovery_started: AtomicBool,
     changed: Notify,
 }
 
@@ -131,7 +132,14 @@ pub struct HdfsConnectionCheckRuntime {
     submitter: Option<HdfsConnectionCheckSubmitter>,
     stop: Option<Arc<HdfsCheckRuntimeStop>>,
     thread: Option<std::thread::JoinHandle<Result<(), hdfs_access::HdfsAccessFailure>>>,
+    host: Option<tokio::runtime::Handle>,
     payment: crate::hdfs_account::PersistentReservation,
+}
+
+/// Native handle to the same continuously driven, closed Host runtime used by
+/// Connection Check. No caller can substitute a Tokio Builder or executor.
+pub struct HdfsDiscoveryRuntime {
+    pub(crate) host: tokio::runtime::Handle,
 }
 
 impl HdfsConnectionCheckRuntime {
@@ -156,8 +164,10 @@ impl HdfsConnectionCheckRuntime {
             let (submitter, driver) = HdfsProcessDriver::start(runtime.handle(), &qualification)?;
             let stop = Arc::new(HdfsCheckRuntimeStop {
                 stopped: AtomicBool::new(false),
+                discovery_started: AtomicBool::new(false),
                 changed: Notify::new(),
             });
+            let host = runtime.handle().clone();
             let thread_stop = Arc::clone(&stop);
             let thread = std::thread::Builder::new()
                 .name("prisena-hdfs-check".into())
@@ -172,7 +182,24 @@ impl HdfsConnectionCheckRuntime {
                             }
                             changed.await;
                         }
-                        let report = driver.shutdown().await?;
+                        let discovery = async {
+                            if thread_stop.discovery_started.load(Ordering::Acquire) {
+                                loop {
+                                    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+                                    match crate::workspace_browser::driver::hdfs::runtime::shutdown_discovery_until(deadline).await {
+                                        Ok(()) => break,
+                                        // Keep the runtime and original owners alive while
+                                        // bounded cleanup observes an unfinished native task.
+                                        Err(Failure::Deadline) => continue,
+                                        Err(error) => return Err(error),
+                                    }
+                                }
+                            }
+                            Ok(())
+                        };
+                        let (report, discovery) = tokio::join!(driver.shutdown(), discovery);
+                        discovery?;
+                        let report = report?;
                         match report.outcome {
                             DriverJoinOutcome::Completed(result) => result,
                             DriverJoinOutcome::TaskFailed => Err(Failure::TaskFailed),
@@ -180,13 +207,14 @@ impl HdfsConnectionCheckRuntime {
                     })?
                 })
                 .map_err(|_| Failure::TaskFailed)?;
-            Ok((submitter, stop, thread))
+            Ok((submitter, stop, thread, host))
         })();
         match prepared {
-            Ok((submitter, stop, thread)) => Ok(Self {
+            Ok((submitter, stop, thread, host)) => Ok(Self {
                 submitter: Some(submitter),
                 stop: Some(stop),
                 thread: Some(thread),
+                host: Some(host),
                 payment,
             }),
             Err(error) => {
@@ -206,6 +234,25 @@ impl HdfsConnectionCheckRuntime {
             .ok_or(hdfs_access::HdfsAccessFailure::Canceled)?
             .try_clone()
     }
+
+    pub fn discovery_runtime(
+        &self,
+    ) -> Result<HdfsDiscoveryRuntime, hdfs_access::HdfsAccessFailure> {
+        let stop = self
+            .stop
+            .as_ref()
+            .ok_or(hdfs_access::HdfsAccessFailure::Canceled)?;
+        if stop.stopped.load(Ordering::Acquire) {
+            return Err(hdfs_access::HdfsAccessFailure::Canceled);
+        }
+        let host = self
+            .host
+            .as_ref()
+            .ok_or(hdfs_access::HdfsAccessFailure::Canceled)?
+            .clone();
+        stop.discovery_started.store(true, Ordering::Release);
+        Ok(HdfsDiscoveryRuntime { host })
+    }
 }
 
 impl Drop for HdfsConnectionCheckRuntime {
@@ -221,6 +268,7 @@ impl Drop for HdfsConnectionCheckRuntime {
             }
         }
         drop(self.submitter.take());
+        drop(self.host.take());
         drop(self.stop.take());
         self.payment.retired_after_owned_drop();
     }
@@ -237,6 +285,7 @@ pub struct ConnectionAuthority {
     sftp_host_keys: Arc<SftpHostKeyObservations>,
     /// Native FTPS certificate observations; runtime state, never persisted.
     ftps_certificates: Arc<FtpsCertificateObservations>,
+    hdfs_mount_namespace: hdfs_access::HdfsMountNamespace,
 }
 
 /// One safe, immutable registry projection for a renderer or native caller.
@@ -1042,6 +1091,7 @@ impl ConnectionAuthority {
             pending_worker_revision_fences: BTreeSet::new(),
             sftp_host_keys: SftpHostKeyObservations::new(),
             ftps_certificates: FtpsCertificateObservations::new(),
+            hdfs_mount_namespace: Default::default(),
         };
         authority.sync_sftp_host_keys();
         authority.sync_ftps_certificates();
@@ -1062,6 +1112,7 @@ impl ConnectionAuthority {
             pending_worker_revision_fences: BTreeSet::new(),
             sftp_host_keys: SftpHostKeyObservations::new(),
             ftps_certificates: FtpsCertificateObservations::new(),
+            hdfs_mount_namespace: Default::default(),
         };
         authority.sync_sftp_host_keys();
         authority.sync_ftps_certificates();
@@ -1182,9 +1233,11 @@ impl ConnectionAuthority {
                 SettingsMutation::ResetSettingsDomain { domain }
             }
         };
-        self.settings
-            .apply(expected_document_revision, mutation)
-            .map_err(ConnectionAuthorityError::Settings)?;
+        let applied = self.settings.apply(expected_document_revision, mutation);
+        if matches!(&applied, Err(SettingsApplyError::CommitIndeterminate(_))) {
+            self.invalidate_hdfs_mount_scopes();
+        }
+        applied.map_err(ConnectionAuthorityError::Settings)?;
         Ok(self.settings.snapshot().application_settings_view(plugins))
     }
 
@@ -1327,6 +1380,12 @@ impl ConnectionAuthority {
         // host-key or certificate observation (WP10b, WP11b).
         self.sync_sftp_host_keys();
         self.sync_ftps_certificates();
+        self.sync_hdfs_mount_scopes(matches!(
+            &outcome,
+            Err(ConnectionAuthorityError::Settings(
+                SettingsApplyError::CommitIndeterminate(_)
+            ))
+        ));
         outcome
     }
 
@@ -2115,6 +2174,12 @@ impl ConnectionAuthority {
             .await;
         self.sync_sftp_host_keys();
         self.sync_ftps_certificates();
+        self.sync_hdfs_mount_scopes(matches!(
+            &outcome,
+            Err(ConnectionAuthorityError::Settings(
+                SettingsApplyError::CommitIndeterminate(_)
+            ))
+        ));
         outcome
     }
 
@@ -2515,6 +2580,7 @@ impl ConnectionAuthority {
     ) -> Result<RevocationOutcome, ConnectionAuthorityError> {
         let current = self.require_connection(connection_id)?;
         ensure_connection_revision(current, current_connection_revision)?;
+        self.invalidate_hdfs_mount_revisions(connection_id, Some(current_connection_revision));
         self.remove_dead_revision_gates();
         let mut revoked_revision_count = 0usize;
         let mut affected_active_lease_count = 0usize;
@@ -2689,6 +2755,7 @@ impl ConnectionAuthority {
     }
 
     fn revoke_all(&mut self, connection_id: &str) {
+        self.invalidate_hdfs_mount_revisions(connection_id, None);
         self.remove_dead_revision_gates();
         for (key, weak_gate) in &self.revision_gates {
             if key.connection_id == connection_id

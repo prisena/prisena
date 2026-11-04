@@ -226,7 +226,7 @@ impl DiscoveryAuthority for SnapshotRegistry {
         _: HdfsAcquisitionKind,
         _: ledger::OperationAccount,
         _: Option<HdfsAcquisitionAdmission>,
-    ) -> Result<HdfsCheckOperation, HdfsAccessFailure> {
+    ) -> Result<HdfsDiscoveryBegin, HdfsAccessFailure> {
         self.begins.fetch_add(1, Ordering::SeqCst);
         Err(HdfsAccessFailure::Authority)
     }

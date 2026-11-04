@@ -11,6 +11,7 @@ use std::time::SystemTime;
 
 fn control(account: &ledger::OperationAccount) -> ControlArc<AuthorityControl> {
     ControlArc::new(AuthorityControl {
+        mount_scope: std::sync::OnceLock::new(),
         gate: Arc::new(RevocationGate {
             credential_binding_id: "fictitious.binding".into(),
             revoked: AtomicBool::new(false),

@@ -657,7 +657,22 @@ hold the path and evidence plan. The D-H10 issue updates were posted on
 | HD-0 decisions and documents | ADR-0245, the ADR-0224 to ADR-0228 prefaces, the research note and the C1/C2 split above merged with the storage browser wave 4 designs in [#939](https://github.com/prisena/prisena/pull/939) (`3c24650c`). The alignment of the remote reading, Connections, Reader and controlled DataNode guides is the change that adds this table. |
 | HD-8 acceptance fixture | Merged in [#941](https://github.com/prisena/prisena/pull/941) (`980368ca`): `spikes/hdfs-app-acceptance/`, a loopback-only Hadoop 3.5.0 and MIT KDC fixture with `browse` and `read` profiles, a seeded namespace, audit/atime/RPC/DataNode observation, configuration-only negative switches, guarded teardown and the owner checklist draft. Its [verification record](../spikes/hdfs-app-acceptance/VERIFICATION.md) is protocol-library proof of the fixture only. |
 | HD-2 NN/KDC defensive conformance tests | Merged in [#946](https://github.com/prisena/prisena/pull/946) (`4e55d91d`): deterministic in-process tests with fictitious keys and test-double peers for the RFC 4752 mechanism (T-N1) and KDC acquisition (T-N2). One production refusal came with them: `AcquisitionIo` refuses a matching first PREAUTH_FAILED before the provider's compatibility retry. The tests also confirm the existing protection-key rule: the key in use (the acceptor subkey when present, otherwise the initiator subkey) must be enctype 20 and 32 bytes, with a consistent AcceptorSubkey flag. Evidence: design correctness; earlier normal cohorts do not cover the new code. |
-| HD-1 Host acquisition (C1) | Merged in [#955](https://github.com/prisena/prisena/pull/955): finite D-H2 qualification, per-Binding KDC budget and `AuthPaused` (D-H5), ordered KDC failover (D-H7); not yet reachable from the application (HD-3, HD-5). |
+| HD-1 Host acquisition (C1) | Merged in [#955](https://github.com/prisena/prisena/pull/955): finite D-H2 qualification, per-Binding KDC budget and `AuthPaused` (D-H5), ordered KDC failover (D-H7). HD-3 subsequently connected Connection Check; this does not by itself close C1. |
+| HD-4 NN metadata and failure distinctions | Merged in [#956](https://github.com/prisena/prisena/pull/956): bounded location-free metadata and exact leaf refusal distinctions used by discovery. |
+| HD-11 DataNode transport | Merged in [#957](https://github.com/prisena/prisena/pull/957): the bounded transport component; no application Reader role or file opening follows from it. |
+| HD-5 Host discovery Runtime | Merged in [#963](https://github.com/prisena/prisena/pull/963), following [CR-4 #966](https://github.com/prisena/prisena/pull/966): actual owned actors, original funding and joined/retained retirement; HD-6 owns the application composition. |
+| HD-3 Connection Check | Merged in [#964](https://github.com/prisena/prisena/pull/964). The [Default key record](research/hdfs-connection-check-native-verification-20261102.md) and [Master password record](research/hdfs-connection-check-master-native-verification-20261102.md) retain their exact source/artifact cohorts and limited observed workflows. They do not substitute for Root/browsing, full C1 or Reader acceptance. |
+| HD-10 Host file observations | Merged in [#970](https://github.com/prisena/prisena/pull/970): token-free Host observations and original reading-account handoff. Application file activation and Reader wiring remain later cards. |
 
-No other HD card has merged. HDFS Check, browse, Open, Preview and SQL remain
-unavailable.
+HD-6 adds opt-in typed Root Check and manual browsing, with original native
+activation continuation and synchronous Mount edit fences. The
+[owner continuation](research/hdfs-browser-owner-native-verification-20261104.md)
+now records its remaining finite reload/ABA/first-observe, key-version/budget,
+minimum-presentation and legacy cases alongside the earlier source-bound
+kind/mutation/identity/large-directory workflow. The
+[reference checklist](LOCAL_ACCEPTANCE.md#hd-6-hdfs-browsing--scoped-owner-records)
+retains the separate unrun-cohort and qualification gates; first-window
+performance is separately recorded in PR #981. These scoped results do not
+close whole C1/WP-H2, enable HD-7 calibration, or implement Reader/Open,
+Preview or SQL. Earlier checkpoint paragraphs retain their historical scope;
+this ledger and the source-bound records above describe the later increments.

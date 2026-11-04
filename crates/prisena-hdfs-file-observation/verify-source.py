@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HD-10/HD-12 source closure. Only temporary historical patch-check files are written."""
+"""HD-10/HD-12/ADR-0250 source closure. Only temporary historical patch-check files are written."""
 import hashlib
 import json
 from pathlib import Path
@@ -76,13 +76,29 @@ def main():
             'prisena-hdfs-nn', 'prisena-hdfs-file-observation'] else 'HD12.source.json')
         data = json.loads(record_path.read_text())
         record = data.get('hd12', data)
-        verify_files(root, record['installedSource'])
-        assert set(record['installedSource']) == {
-            str(path.relative_to(root)) for path in (root / 'src').rglob('*.rs')}, 'HD-12 source closure'
+        correction = data.get('applicationReceiveProfile')
+        if correction is not None:
+            # Preserve HD-12's exact source and patch at the successor base.
+            verify_prior(root, record['installedSource'], correction['baseCommit'])
+            verify_patch(root, record['patch'], correction['baseCommit'])
+            verify_prior(root, correction['sourceBefore'], correction['baseCommit'])
+            verify_prior(root, {entry['path']: {k: entry[k] for k in ['bytes', 'sha256']}
+                                for entry in data['productionFilesBeforeAdr0250']}, correction['baseCommit'])
+            verify_files(root, correction['installedSource'])
+            verify_patch(root, correction['patch'])
+            assert digest(root / 'Cargo.toml') == correction['manifest'], 'receive-profile manifest'
+            for relative, expected in correction['externalProbe'].items():
+                assert digest(REPO / relative) == expected, 'receive-profile measurement source'
+            installed = correction['installedSource']
+        else:
+            verify_files(root, record['installedSource'])
+            verify_patch(root, record['patch'])
+            installed = record['installedSource']
+        assert set(installed) == {
+            str(path.relative_to(root)) for path in (root / 'src').rglob('*.rs')}, 'current source closure'
         assert digest(root / 'Cargo.toml') == record['manifest'], 'HD-12 manifest'
         verify_prior(root, record['sourceBeforeHd12'], record['baseCommit'])
-        verify_patch(root, record['patch'])
-    print('HD-10/HD-12 source inventories and exact patches: passed')
+    print('HD-10/HD-12/ADR-0250 source inventories and exact patches: passed')
 
 
 if __name__ == '__main__':

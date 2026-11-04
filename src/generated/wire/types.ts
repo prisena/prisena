@@ -1296,6 +1296,32 @@ export type HdfsConnectionCheckOutcome = ({
     readonly kind: "authPaused";
 });
 /**
+ * Exact native kind refusals, before the generic Browser error projection. A directory success proves only this one getFileInfo + getListing result.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "HdfsMountedRootCheckOutcome".
+ */
+export type HdfsMountedRootCheckOutcome = ({
+    readonly basis: HdfsRootCheckBasis;
+    readonly firstBatchEntries: number;
+    readonly kind: "directory";
+    readonly serverRemainingEntries: number;
+} | {
+    readonly kind: "notDirectory";
+} | {
+    readonly kind: "notFound";
+} | {
+    readonly kind: "symlinkRefused";
+} | {
+    readonly kind: "permissionDenied";
+} | {
+    readonly kind: "unsupported";
+} | {
+    readonly failure: HdfsCheckFailure;
+    readonly kind: "refused";
+});
+export type HdfsRootCheckBasis = "serverReported";
+/**
  * The native application's latest status of the saved WebView frame policy. This is a runtime observation, never a stored preference or proof of a particular callback or display refresh rate.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2030,7 +2056,7 @@ export type RemoteRootFileOpen = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "RemoteRootTransport".
  */
-export type RemoteRootTransport = (("httpsSystemTrust" | "httpCleartext") | "sshPinnedHostKey" | "ftpsPinnedCertificate");
+export type RemoteRootTransport = (("httpsSystemTrust" | "httpCleartext") | "sshPinnedHostKey" | "ftpsPinnedCertificate" | "hdfsGssapiPrivacy");
 /**
  * One line of the segment. Byte order in the segment: `head`, `planPhase` × 4, `operator` × …, `observation` × …, `summary` × …, `end`. Struct variants only: schemars renders internally tagged newtype variants as `allOf`, which a closed object cannot express.
  *
@@ -2460,6 +2486,8 @@ export interface WireRoots {
     readonly FtpsCertificateConfirmationOutcome: FtpsCertificateConfirmationOutcome;
     readonly FtpsMountedRootCheckResponse: FtpsMountedRootCheckResponse;
     readonly HdfsConnectionCheckResponse: HdfsConnectionCheckResponse;
+    readonly HdfsMountedRootCheckRequest: HdfsMountedRootCheckRequest;
+    readonly HdfsMountedRootCheckResponse: HdfsMountedRootCheckResponse;
     readonly LocalOpenSourceCancelRequest: LocalOpenSourceCancelRequest;
     readonly LocalOpenSourceCancelResponse: LocalOpenSourceCancelResponse;
     readonly LocalOpenSourceRequest: LocalOpenSourceRequest;
@@ -4246,6 +4274,21 @@ export interface HdfsConnectionSettingsV1 {
     readonly protection: ProtectionPresetV1;
     readonly realm: string;
     readonly schemaVersion: number;
+}
+export interface HdfsMountedRootCheckRequest {
+    readonly connectionRevision: string;
+    readonly mountId: string;
+    readonly requestId: string;
+}
+export interface HdfsMountedRootCheckResponse {
+    readonly absolutePath: string;
+    readonly connectionRevision: string;
+    readonly elapsedMs: number;
+    readonly mountId: string;
+    readonly nextCheckAtUnixMs: (number | null);
+    readonly observedAtUnixMs: number;
+    readonly outcome: HdfsMountedRootCheckOutcome;
+    readonly requestId: string;
 }
 export interface HdfsMountedRootSettingsV1 {
     readonly absolutePath: string;

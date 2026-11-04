@@ -1,0 +1,312 @@
+//! Native activation origin tests: configuration/engine state never substitutes
+//! for the original Open Root seed or an accepted native Gesture.
+use super::*;
+use crate::workspace_browser::application::{
+    ApplicationBrowser, BrowserCommandKind, HdfsRootActivationSeed,
+};
+use crate::workspace_browser::wire::{
+    BrowserCommandReceipt, BrowserEvent, BrowserEventBody, BrowserReceiptOutcome, BrowserSnapshot,
+    BrowserViewRef,
+};
+use crate::workspace_root::{
+    RemoteRecognition, RemoteRootFacts, RemoteRootFileOpen, RemoteRootTransport,
+    SelectedWorkspaceRegistry,
+};
+
+struct Scene {
+    registry: Registry,
+    owner: Arc<crate::Workbench>,
+    request: HdfsMountedRootCheckRequest,
+    root: String,
+    browser: Arc<ApplicationBrowser>,
+    sequence: u64,
+}
+impl Scene {
+    async fn new(host: &supervisor::process::HdfsHostRuntime, explicit_open: bool) -> Self {
+        Self::with_script(
+            host,
+            explicit_open,
+            script(
+                Ok(bytes(1, &status("", true))),
+                vec![Ok(listing(&["a.parquet", "b.parquet"], 0))],
+            ),
+        )
+        .await
+    }
+    async fn with_script(
+        host: &supervisor::process::HdfsHostRuntime,
+        explicit_open: bool,
+        input: TestListingScript,
+    ) -> Self {
+        let (registry, owner, request) = setup(host, input, usize::MAX);
+        let (mount, connection) = registry.configuration(&request.mount_id).await.unwrap();
+        let seed = if explicit_open {
+            let account = ledger::HdfsAggregate::global().begin_root().unwrap();
+            let scope = registry
+                .hdfs_mount_scope(&mount.mount_id, &connection.connection_revision, &account)
+                .await
+                .unwrap();
+            Some(HdfsRootActivationSeed::new(scope, account).unwrap())
+        } else {
+            None
+        };
+        let prepared = SelectedWorkspaceRegistry::prepare_browser_remote(
+            RemoteRootFacts {
+                mount_id: mount.mount_id,
+                connection_id: connection.connection_id,
+                connection_name: connection.display_name,
+                connection_revision: connection.connection_revision,
+                transport: RemoteRootTransport::HdfsGssapiPrivacy,
+                file_open: RemoteRootFileOpen::None,
+            },
+            "Alice".into(),
+            "hdfs://127.0.0.1:18020/acceptance/alice".into(),
+            RemoteRecognition::default(),
+        );
+        let prepared = if let Some(seed) = seed {
+            prepared.with_hdfs_activation(seed).unwrap()
+        } else {
+            prepared
+        };
+        let root = owner.workspace().bind_prepared(prepared).unwrap().root_id;
+        let browser = owner.storage_browser().unwrap();
+        Self {
+            registry,
+            owner,
+            request,
+            root,
+            browser,
+            sequence: 0,
+        }
+    }
+    async fn reads(&self) -> usize {
+        self.registry
+            .fixture
+            .lock()
+            .await
+            .vault
+            .reads
+            .load(Ordering::SeqCst)
+    }
+    fn reload(&mut self) {
+        self.browser.replace_document();
+        self.sequence = 0;
+    }
+    async fn edit(&self, path: &str) {
+        let mut fixture = self.registry.fixture.lock().await;
+        let revision = fixture.authority.settings.snapshot().document_revision();
+        fixture
+            .authority
+            .apply(ConnectionChangeIntent::UpdateHdfsMountedRoot {
+                expected_document_revision: revision,
+                mount_id: self.request.mount_id.clone(),
+                display_name: "Changed".into(),
+                root: crate::hdfs_settings::HdfsMountedRootSettingsV1::from_root(
+                    HdfsMountedRootV1::new(path).unwrap(),
+                ),
+            })
+            .unwrap();
+    }
+    async fn observe(&mut self, gesture: bool, rows: bool) -> Option<BrowserViewRef> {
+        let document = self.browser.document();
+        let permit = self.browser.reserve_preparation(&document).unwrap();
+        let prepared = self
+            .browser
+            .prepare_source(
+                self.owner.clone(),
+                document.clone(),
+                self.root.clone(),
+                gesture,
+                &self.registry,
+                &permit,
+            )
+            .await;
+        let events: Arc<Mutex<Vec<BrowserEvent>>> = Arc::default();
+        let output = events.clone();
+        self.sequence += 1;
+        let receipt = self.browser.command_deferred(&document,
+            if gesture { BrowserCommandKind::Gesture } else { BrowserCommandKind::Observe },
+            &serde_json::json!({ "requestSequence":self.sequence, "root":self.root,
+                "directory":{"kind":"root"}, "interest":"visibleDirectory", "activation":"preserveActivation",
+                "query":{"sort":"sourceOrder"}, "freshness":"cachedAllowed", "windowRows":50,
+                "pins":{"selected":[], "expanded":[]} }),
+            Some(Arc::new(move |event| { output.lock().unwrap().push(event); true })), prepared);
+        let view = match receipt {
+            BrowserCommandReceipt::Sequenced {
+                outcome: BrowserReceiptOutcome::Observed { view },
+                ..
+            } => {
+                self.browser.confirm_receipt(&document, &view).unwrap();
+                Some(view)
+            }
+            refused => {
+                assert!(!rows, "Root observation refused: {refused:?}");
+                None
+            }
+        };
+        let mut received = 0;
+        let until = Instant::now()
+            + if rows {
+                Duration::from_secs(3)
+            } else {
+                Duration::from_millis(25)
+            };
+        loop {
+            self.browser.pump();
+            let fresh = events.lock().unwrap()[received..].to_vec();
+            received += fresh.len();
+            for event in fresh {
+                if matches!(
+                    event.body,
+                    BrowserEventBody::Snapshot {
+                        snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::End { .. }
+                    } | BrowserEventBody::Patch { .. }
+                        | BrowserEventBody::Status { .. }
+                ) {
+                    self.sequence += 1;
+                    self.browser.command(&document, BrowserCommandKind::Ack, &serde_json::json!({
+                        "requestSequence":self.sequence, "view":{"lease":event.lease,"epoch":event.epoch}, "sequence":event.sequence
+                    }), None, Ok(()));
+                }
+            }
+            let shown = events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| match &event.body {
+                    BrowserEventBody::Snapshot {
+                        snapshot: BrowserSnapshot::Complete { window },
+                    } => window.entries.len() == 2,
+                    BrowserEventBody::Patch { patch } => patch.upserts.len() == 2,
+                    _ => false,
+                });
+            if rows && shown {
+                break;
+            }
+            if !rows {
+                assert!(
+                    !shown,
+                    "an unissued or invalidated Root owner must not discover"
+                );
+            }
+            if Instant::now() >= until {
+                assert!(!rows, "Root never delivered its two entries");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        for _ in 0..30 {
+            self.browser.pump();
+            tokio::task::yield_now().await;
+        }
+        view
+    }
+    async fn close(self) {
+        self.browser.close();
+        for _ in 0..50 {
+            self.browser.pump();
+            tokio::task::yield_now().await;
+        }
+        live_accounts_retired(&self.registry);
+    }
+}
+
+#[test]
+fn original_native_open_root_continues_across_document_replacement_with_fresh_acquisition() {
+    let host = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        let _serial = TEST_LOCK.lock().await;
+        let mut scene = Scene::new(&host, true).await;
+        let original_document = scene.browser.document();
+        let old_view = scene.observe(false, true).await.unwrap();
+        assert_eq!(scene.reads().await, 1);
+        scene.reload();
+        let new_view = scene.observe(false, true).await.unwrap();
+        assert_ne!(old_view, new_view);
+        assert_eq!(scene.reads().await, 2);
+        let old = scene.browser.command(
+            &original_document,
+            BrowserCommandKind::Release,
+            &serde_json::json!({"requestSequence":999, "view":old_view}),
+            None,
+            Ok(()),
+        );
+        assert!(matches!(
+            old,
+            BrowserCommandReceipt::Sequenced {
+                outcome: BrowserReceiptOutcome::Refused {
+                    refusal: BrowserCommandRefusal::OwnerEpochGone
+                },
+                ..
+            }
+        ));
+        scene.close().await;
+    })
+    .unwrap();
+}
+
+#[test]
+fn restored_configuration_never_infers_activation_from_a_prepared_engine() {
+    let host = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        let _serial = TEST_LOCK.lock().await;
+        let mut scene = Scene::new(&host, false).await;
+        scene.observe(false, false).await;
+        scene.reload();
+        scene.observe(false, false).await;
+        assert_eq!(scene.reads().await, 0);
+        scene.observe(true, true).await;
+        assert_eq!(scene.reads().await, 1);
+        scene.reload();
+        scene.observe(false, true).await;
+        assert_eq!(scene.reads().await, 2);
+        scene.close().await;
+    })
+    .unwrap();
+}
+
+#[test]
+fn original_open_seed_cannot_authorize_an_edit_before_the_first_observation() {
+    let host = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        let _serial = TEST_LOCK.lock().await;
+        let mut scene = Scene::new(&host, true).await;
+        scene.edit("/acceptance/bob").await;
+        scene.edit("/acceptance/alice").await;
+        scene.observe(false, false).await;
+        scene.reload();
+        scene.observe(false, false).await;
+        assert_eq!(scene.reads().await, 0);
+        scene.observe(true, true).await;
+        assert_eq!(scene.reads().await, 1);
+        scene.close().await;
+    })
+    .unwrap();
+}
+
+#[test]
+fn edit_revoke_or_root_removal_cannot_reuse_a_document_continuation() {
+    let host = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        let _serial = TEST_LOCK.lock().await;
+        for action in 0..3 {
+            let mut scene = Scene::new(&host, true).await;
+            scene.observe(false, true).await;
+            match action {
+                0 => {
+                    scene.edit("/acceptance/bob").await;
+                    scene.edit("/acceptance/alice").await;
+                }
+                1 => scene.owner.revoke_browser_revision("revision.alice"),
+                _ => scene.owner.remove_browser_root(&scene.root),
+            }
+            scene.reload();
+            scene.observe(false, false).await;
+            assert_eq!(scene.reads().await, 1);
+            scene.close().await;
+        }
+    })
+    .unwrap();
+}
+
+mod refresh;
