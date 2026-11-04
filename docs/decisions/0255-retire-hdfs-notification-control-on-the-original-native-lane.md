@@ -45,8 +45,12 @@ adding a fifth lane, another descriptor or a per-Source cleanup task.
 4. Sender control includes the real DTO backing, queue/stream wrapper, encoder
    ownership, copied output frames, anchors and controller/mutex/weak backing.
    The selected caller must prepay their actual simultaneous requested Layouts
-   and bounded capacities. At most three retirement events exist per Source
-   (WORK or prepartition import, VALUES when partitioned, and Source). A shared
+   and bounded capacities. At most three retirement events belong to one original Open subscription
+   (WORK or prepartition import, VALUES when partitioned, and Source). This is
+   a per-subscription bound, not a lifetime limit or reusable funding pool for
+   a retained Source. Later reading Jobs need their own paid subscriptions,
+   Job/pregrant/partition correlation and original operation payment while
+   preserving ADR-0254's same Source epoch. A shared
    encoded frame cannot borrow another Source's credit: each participating
    original share conservatively covers its complete backing. Ordinary events
    retain their existing path and cannot be made to lock an HDFS account.
