@@ -34,7 +34,14 @@ record, not complete vault, browser, Reader or presentation acceptance.
 The earlier locked-session history is preserved in the
 [continuation record](research/storage-browser-resume-verification-20261102.md#原生验收的实际边界).
 
-## HD-6 HDFS browsing — owner smoke pending
+## HD-6 HDFS browsing — scoped owner records
+
+The [2026-11-04 continuation](research/hdfs-browser-owner-native-verification-20261104.md)
+records actual reload/ABA/first-observe fencing, key-version pause/recovery,
+shared foreground budget, minimum presentation and legacy refusal. It supplements
+the earlier source-bound kind/mutation/identity/large-directory workflow; it does
+not grant whole C1, Reader/Open, default-path or release qualification. The
+execution checklist below remains the reference for separately unrun cohorts.
 
 This is an execution checklist, **not a native acceptance record**. Use the
 HD-8 [`browse` fixture](../spikes/hdfs-app-acceptance/README.md), an isolated

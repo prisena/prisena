@@ -1,0 +1,2276 @@
+{
+  "schema": "prisena-hdfs-owner-native-continuation-v1",
+  "environment": {
+    "os": "macOS",
+    "osVersion": "27.0.1",
+    "architecture": "arm64",
+    "rustTarget": "aarch64-apple-darwin",
+    "rustc": "1.98.1",
+    "frontend": "normal",
+    "nativeProfile": "debug all-formats-development",
+    "testIdentifier": "app.prisena.sb-resume-hd3-20261102",
+    "fixture": "pinned HD8 read profile plus timing1000 extension; lsLimit1000; source-bound coordinator decision"
+  },
+  "sources": {
+    "fd93": {
+      "utc": "2026-11-03T13:26:01.880566+00:00",
+      "source": "fd93e046599b5a915dfe350f97f395d1cdc70f3e",
+      "sourceClean": true,
+      "app": "/private/tmp/prisena-storage-completion/native/preserved-apps/fd93e046/Prisena Storage Combined Acceptance.app",
+      "identifier": "app.prisena.sb-resume-hd3-20261102",
+      "environment": {
+        "NO_PROXY": "127.0.0.1,localhost",
+        "PRISENA_STORAGE_BROWSER": "1",
+        "no_proxy": "127.0.0.1,localhost"
+      },
+      "executables": {
+        "prisena-default-worker": {
+          "bytes": 788663688,
+          "sha256": "e38b48408a5569e0e53ba86b0bf84534e9e76aa2a1d109d1dee90d05088366db"
+        },
+        "prisena": {
+          "bytes": 149140712,
+          "sha256": "77fcb8be56f34032d7e3268e9c5615e2441a654a6c78ca7e4c07c2af97683a78"
+        }
+      },
+      "scope": "de9 plus previously measured resident ring and first-window diagnostic; code checked, Native not yet launched",
+      "fullFrontend": "2822passed0failed43488assertions",
+      "fullCore": "1426passed0failed54ignored; unchanged Rust since5854",
+      "coreStrict": "passed25.18s at5854; fd93 TS/docs-only difference",
+      "nativeBuild": "debug all-formats-development; frontend build and no-Mock dist check passed; dev profile2m00s",
+      "nativeStatus": "not launched; old immutable de9 App remains running and Mac currently locked",
+      "pending": "manual Mac unlock, normal quit old App, launch this preserved pair, human existing master unlock, actual Native sampling/paging"
+    },
+    "9665": {
+      "utc": "2026-11-04T04:52:47.818152+00:00",
+      "source": "9665c13a46725dc74942fa7665d42afbefa0b753",
+      "sourceClean": true,
+      "app": "/private/tmp/prisena-storage-completion/native/preserved-apps/9665c13a/Prisena Storage Combined Acceptance.app",
+      "identifier": "app.prisena.sb-resume-hd3-20261102",
+      "environment": {
+        "PRISENA_STORAGE_BROWSER": "1",
+        "NO_PROXY": "127.0.0.1,localhost",
+        "no_proxy": "127.0.0.1,localhost"
+      },
+      "executables": {
+        "prisena": {
+          "bytes": 149140696,
+          "sha256": "b3afffa65c4e4eb8524a976f666d94db6f04901e78d38754e011b1091d3057a5"
+        },
+        "prisena-default-worker": {
+          "bytes": 788663672,
+          "sha256": "0aa166c7793468d45b4a074bf962c5c191b35ae6cb25db32890976eee6756ac1"
+        }
+      },
+      "cssSource": "c7f68947f1d9e5409a485a32d82cae873f0d5d6b",
+      "cssSha256": "0ad5847c1fb1e96c2d6d3541c450c3e6652a686b54419aeca58ed1a31aaa84b9",
+      "deltaFromPriorNative": "src/styles/workbench.css only; normal narrow-definition stacking; Rust/wire/permission/credentials code unchanged from fd93",
+      "build": "debug all-formats-development App/Worker; frontend/typecheck/plugin-import/no-Mock gates passed; dev Host build2m35s",
+      "nativeStatus": "not launched; old fd93 App normally quit exec71040 exit0; all previous artifacts retained"
+    }
+  },
+  "firstObserve": {
+    "utc": "2026-11-04T07:02:15.209283+00:00",
+    "source": "9665c13a46725dc74942fa7665d42afbefa0b753",
+    "artifactManifest": "artifacts-connections-narrow-combined.json",
+    "status": "completed: held firstRootIPC, ABA savedbeforedispatch, resumed NotConnected, actualreloadNotConnected,141555msquietzero,explicitConnect50withoneacquire",
+    "debugger": "Native Safari Web Inspector Symbolic Breakpoint; no application code monkeypatch/override or DOM clicks. Function metadata read-only name=value arity1, confirmed static tauri2.11.5 core.js81\u201383. Temporary breakpoints removed before resume.",
+    "actualPausedCall": {
+      "command": "storage_browser_observe",
+      "existing": false,
+      "directoryKind": "root"
+    },
+    "condition": "typeof arguments !== undefined guard; first argument storage_browser_observe/gesture; payload.request.directory.kind=root and no existing lease",
+    "windows": "Window1 native accepted new Root and paused before IPC; separate Window2 kept live nonsecret Mount editor. Saved timing1000\u2192mixed\u2192timing1000 with Settings were committed each time, while Window1 remained paused.",
+    "uiAfterResume": "0shown; Not connected. Browse to connect.; Connect button. No stale first row or completed-empty claim.",
+    "reload": {
+      "method": "nativeInspectorReloadPagebutton",
+      "navigation": "reload",
+      "notConnected": true,
+      "hasFirstRow": false
+    },
+    "preparatoryAttempts": [
+      "Wrong symbol invoke didnotpause; one actual discovery recorded in first-barrier-missed, not counted as race pass.",
+      "An actual value breakpoint initially paused existingObservation with existing=true; read-only scalar confirmed, so narrowed before final newRoot case.",
+      "CodeMirror focus error created concatenated symbol; invalid temporary breakpoint deleted. Stray Console value caused a ReferenceError only, no application state change."
+    ],
+    "raw": [
+      {
+        "file": "narrow9665-first-barrier-missed.json",
+        "sha256": "0ec2cd182160ad4dcc4589d8349a8e31dbd4cfa881686cc1d20adda77f191e82",
+        "windowMillis": 119965,
+        "externalKdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "externalRpc": [
+          {
+            "count": 1,
+            "ip": "external",
+            "method": "getFileInfo",
+            "protocol": "ClientProtocol"
+          },
+          {
+            "count": 1,
+            "ip": "external",
+            "method": "getListing",
+            "protocol": "ClientProtocol"
+          }
+        ],
+        "dataNode": []
+      },
+      {
+        "file": "narrow9665-first-observe-paused.json",
+        "sha256": "3fe85f4f36aae6177347941e05c5354ce357afb8329e4fc47858091d76795114",
+        "windowMillis": 149066,
+        "externalKdc": [],
+        "externalRpc": [],
+        "dataNode": []
+      },
+      {
+        "file": "narrow9665-first-observe-aba-saved.json",
+        "sha256": "e895ec4eeeba9251fa165a473900a464619bea832bcac0d30dd664584031e9dd",
+        "windowMillis": 168670,
+        "externalKdc": [],
+        "externalRpc": [],
+        "dataNode": []
+      },
+      {
+        "file": "narrow9665-first-observe-resumed.json",
+        "sha256": "8d632c4c213cf09e1fda6180531a8c31be8f37679016258afea72330228dae20",
+        "windowMillis": 176882,
+        "externalKdc": [],
+        "externalRpc": [],
+        "dataNode": []
+      },
+      {
+        "file": "narrow9665-first-observe-through-reload.json",
+        "sha256": "46cb111635b143e3efefebe77bda6711934efeaadc9a2134e98a392a270b329c",
+        "windowMillis": 347757,
+        "externalKdc": [],
+        "externalRpc": [],
+        "dataNode": []
+      },
+      {
+        "file": "narrow9665-first-observe-reload-quiet.json",
+        "sha256": "bff4ce6dd1289824626aba96bc68e6a2ef084e4ebcfc562830f4c64510d77824",
+        "windowMillis": 141555,
+        "externalKdc": [],
+        "externalRpc": [],
+        "dataNode": []
+      },
+      {
+        "file": "narrow9665-first-observe-explicit-connect.json",
+        "sha256": "1aa04881b2f46105eb9781a8d353267ab8b48663a977b922febc62cbdea50b12",
+        "windowMillis": 44148,
+        "externalKdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "externalRpc": [
+          {
+            "count": 1,
+            "ip": "external",
+            "method": "getFileInfo",
+            "protocol": "ClientProtocol"
+          },
+          {
+            "count": 1,
+            "ip": "external",
+            "method": "getListing",
+            "protocol": "ClientProtocol"
+          }
+        ],
+        "dataNode": []
+      }
+    ],
+    "postReloadQuietMillis": 141555,
+    "postReloadExternalRequests": 0,
+    "explicitConnect": "50shown entry00001;1AS+1NNTGS,1fileInfo+1listing,DN0"
+  },
+  "legacy": {
+    "utc": "2026-11-04T07:16:11.594170+00:00",
+    "source": "9665c13a46725dc74942fa7665d42afbefa0b753",
+    "artifactManifest": "artifacts-connections-narrow-combined.json",
+    "environment": {
+      "PRISENA_STORAGE_BROWSER": "0",
+      "sameAppWorkerAndStoredProfile": true
+    },
+    "ui": [
+      "HDFS saved config preserved6Connections12Mounts;Availabilityunchecked",
+      "MasterpasswordprotectedLocked throughout;noUnlocksheetorcredentialentry",
+      "SavedHDFSconnection / authenticationchecks,browsing,openingunavailablecopy",
+      "CheckConnectionandall3OpenThisWindowbuttonsdisabled",
+      "TimingMountCheckPathdisabled;Edit/Forgetremainconfigurationonly",
+      "NormalQuit;runtimeexec92057exit0"
+    ],
+    "scope": "ActuallegacyUIrefusalandwholesessionnetworkfootprint;forcednativecommandrefusalcoveredseparatelybyunitgates,notinjectedfromInspector",
+    "rawSha256": "499f5f02e718fa5bf207461a39efefe5a923987413c8b279db23be452d827bcf",
+    "windowMillis": 190654,
+    "externalKdc": [],
+    "externalRpc": [],
+    "dataNode": [],
+    "namespace": {
+      "added": {
+        "count": 0,
+        "sample": []
+      },
+      "atimeChanged": {
+        "count": 0,
+        "sample": []
+      },
+      "entriesWatched": 6054,
+      "fileIdChanged": {
+        "count": 0,
+        "sample": []
+      },
+      "removed": {
+        "count": 0,
+        "sample": []
+      },
+      "typeChanged": {
+        "count": 0,
+        "sample": []
+      }
+    }
+  },
+  "raw": [
+    {
+      "file": "fd93-b20-active-reload.json",
+      "sha256": "47816ca838bdeb1017d175504bb4fdb33c2c8396c59de51fe2b46fa3b0169d3a",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [
+            {
+              "cmd": "getfileinfo",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            },
+            {
+              "cmd": "listStatus",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            }
+          ],
+          "sourcesSample": {
+            "alice@PRISENA.TEST": [
+              "/acceptance/alice/timing1000-20261103"
+            ]
+          }
+        },
+        "dataNode": [],
+        "from": "fd93_b20_active_reload_before",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "external": 1
+          },
+          "authenticatedClients": {
+            "alice@PRISENA.TEST": 1
+          },
+          "callsByMethod": [
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getFileInfo",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getListing",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 21,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 1
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93_b20_active_reload_after",
+        "windowMillis": 64696
+      }
+    },
+    {
+      "file": "fd93-b20-stale-edit-reload.json",
+      "sha256": "a484930a840c00713ee73fee6f2f294cf88c1f460504c5ea526912cb5a765430",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93_b20_stale_edit_reload_before",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 34,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93_b20_stale_edit_reload_after",
+        "windowMillis": 103379
+      }
+    },
+    {
+      "file": "fd93-b20-explicit-recovery.json",
+      "sha256": "a31c5f9a5f09285d2ed37443c8b11946856746540d81d758785c9a84b4c80e77",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [
+            {
+              "cmd": "getfileinfo",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            },
+            {
+              "cmd": "listStatus",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            }
+          ],
+          "sourcesSample": {
+            "alice@PRISENA.TEST": [
+              "/acceptance/alice/mixed"
+            ]
+          }
+        },
+        "dataNode": [],
+        "from": "fd93_b20_explicit_recovery_before",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "external": 1
+          },
+          "authenticatedClients": {
+            "alice@PRISENA.TEST": 1
+          },
+          "callsByMethod": [
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getFileInfo",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getListing",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 14,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 1
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93_b20_explicit_recovery_after",
+        "windowMillis": 43572
+      }
+    },
+    {
+      "file": "fd93-b20-aba-postreload.json",
+      "sha256": "01530cc0033bdbd3144bb163a1fb66716ad55dd3ad4d43a120d0ba620cecc0c7",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93_b20_aba_postreload_before",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 23,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93_b20_aba_reload_after",
+        "windowMillis": 68776
+      }
+    },
+    {
+      "file": "fd93-b20-removed-root.json",
+      "sha256": "88a75a5f0218cfe929e04f8b4d8f6cca4aa21a4673e7b4e35931e6bb289c1c36",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93_b20_removed_root_before",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 79,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93_b20_removed_root_after",
+        "windowMillis": 237823
+      }
+    },
+    {
+      "file": "fd93-wrong-spn-failed.json",
+      "sha256": "6a17656fdb681bf42581502efbc18a705d76bda0c47fe7d07bebe618b944b603",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93-wrong-spn-before",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/wrong.test@PRISENA.TEST",
+            "status": "LOOKING_UP_SERVER"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 7,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-wrong-spn-failed",
+        "windowMillis": 21413
+      }
+    },
+    {
+      "file": "fd93-wrong-spn-paused.json",
+      "sha256": "a4262f048f613fc64752b4adb7d3ba91496cffcb36489b92d441792a423da024",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93-wrong-spn-failed",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/wrong.test@PRISENA.TEST",
+            "status": "LOOKING_UP_SERVER"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 15,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-wrong-spn-quiet",
+        "windowMillis": 45038
+      }
+    },
+    {
+      "file": "fd93-wrong-spn-idle-final.json",
+      "sha256": "51db2daf1532df1672d7b70f4daa08da57480bcad2a97626c88b95a640ab4b37",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [
+            {
+              "cmd": "listStatus",
+              "count": 24,
+              "ip": "internal",
+              "outcome": "allowed",
+              "principal": "nn/fixture.test@PRISENA.TEST"
+            }
+          ],
+          "sourcesSample": {
+            "nn/fixture.test@PRISENA.TEST": [
+              "/",
+              "/acceptance",
+              "/acceptance-observer",
+              "/acceptance/alice",
+              "/acceptance/alice/large",
+              "/acceptance/alice/locked",
+              "/acceptance/alice/mixed",
+              "/acceptance/alice/mixed/Alpha",
+              "/acceptance/alice/mixed/\\u4E2D\\u6587",
+              "/acceptance/alice/mixed/\\u65E5\\u5FD7",
+              "/acceptance/alice/mixed/data-01",
+              "/acceptance/alice/mixed/data_y",
+              "/acceptance/alice/mixed/zz",
+              "/acceptance/alice/timing1000-20261103",
+              "/acceptance/alice/transition-file",
+              "/acceptance/alice/transition-recreate",
+              "/acceptance/alice/transition-remove",
+              "/acceptance/bob",
+              "/acceptance/bob/reports"
+            ]
+          }
+        },
+        "dataNode": [],
+        "from": "fd93-wrong-spn-quiet",
+        "kdc": [
+          {
+            "client": "nn/fixture.test@PRISENA.TEST",
+            "count": 1,
+            "ip": "internal",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "nn/fixture.test@PRISENA.TEST",
+            "count": 1,
+            "ip": "internal",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "nn/fixture.test@PRISENA.TEST",
+            "count": 1,
+            "ip": "internal",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "internal": 1
+          },
+          "authenticatedClients": {
+            "nn/fixture.test@PRISENA.TEST": 1
+          },
+          "callsByMethod": [
+            {
+              "count": 24,
+              "ip": "internal",
+              "method": "getListing",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 33,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 1
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-wrong-spn-final-quiet",
+        "windowMillis": 99408
+      }
+    },
+    {
+      "file": "fd93-correct-spn-checked.json",
+      "sha256": "a511e9c2172ee9733747246ca0f3186da5f03e5390c9f05ff90aef945f4be83e",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93-correct-spn-before",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "external": 1
+          },
+          "authenticatedClients": {
+            "alice@PRISENA.TEST": 1
+          },
+          "callsByMethod": [
+            {
+              "count": 12,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 1
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-correct-spn-checked",
+        "windowMillis": 37418
+      }
+    },
+    {
+      "file": "fd93-kvno-old-failed.json",
+      "sha256": "10cdea9d28f69b68c2bb62b36d13b827ec57a85b2a54e89b6824f540c7d4b414",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93-kvno-old-before",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "PREAUTH_FAILED"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 9,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-kvno-old-failed",
+        "windowMillis": 27114
+      }
+    },
+    {
+      "file": "fd93-kvno-paused-gestures.json",
+      "sha256": "5c65b0f8dfaadd2dddd79f41dbc7786f6637b8673336b9b6f8de24363ecb9e20",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93-kvno-old-failed",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 57,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-kvno-paused-before-retry",
+        "windowMillis": 172205
+      }
+    },
+    {
+      "file": "fd93-kvno-explicit-retry.json",
+      "sha256": "5ae44de7d9f79d434aa9e39121c23ea40f7b4a1649435b31467f81ba4a1ac3ad",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93-kvno-paused-before-retry",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "PREAUTH_FAILED"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 13,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-kvno-explicit-retry",
+        "windowMillis": 39309
+      }
+    },
+    {
+      "file": "fd93-kvno2-recovered.json",
+      "sha256": "e0e9b91bf295fb4517649948a34c4575de7e3bc2f86d293b4c40b69c73517437",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [
+            {
+              "cmd": "getfileinfo",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            },
+            {
+              "cmd": "listStatus",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            }
+          ],
+          "sourcesSample": {
+            "alice@PRISENA.TEST": [
+              "/acceptance/alice/timing1000-20261103"
+            ]
+          }
+        },
+        "dataNode": [],
+        "from": "fd93-kvno2-before",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 2,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 2,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 2,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "external": 2
+          },
+          "authenticatedClients": {
+            "alice@PRISENA.TEST": 2
+          },
+          "callsByMethod": [
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getFileInfo",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getListing",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 24,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 2
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-kvno2-recovered",
+        "windowMillis": 73531
+      }
+    },
+    {
+      "file": "fd93-budget-immediate-close-sequence.json",
+      "sha256": "47920ea867a472644e65f282f378c0e6875a2c86dcd6c9b5ece3385b7ee651c3",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [
+            {
+              "cmd": "getfileinfo",
+              "count": 11,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            },
+            {
+              "cmd": "listStatus",
+              "count": 11,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            }
+          ],
+          "sourcesSample": {
+            "alice@PRISENA.TEST": [
+              "/acceptance/alice/timing1000-20261103"
+            ]
+          }
+        },
+        "dataNode": [],
+        "from": "fd93-budget-immediate-close-before",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 12,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 12,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 12,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "external": 12
+          },
+          "authenticatedClients": {
+            "alice@PRISENA.TEST": 12
+          },
+          "callsByMethod": [
+            {
+              "count": 11,
+              "ip": "external",
+              "method": "getFileInfo",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 11,
+              "ip": "external",
+              "method": "getListing",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 52,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 12
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-budget-immediate-close-after",
+        "windowMillis": 156894
+      }
+    },
+    {
+      "file": "fd93-budget-immediate-close-quiet.json",
+      "sha256": "ab6d5a1a4710e98941e3d7e49c19422dbcc63ec8852d3d3c66034a3032654593",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93-budget-immediate-close-after",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 24,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-budget-immediate-close-quiet",
+        "windowMillis": 73833
+      }
+    },
+    {
+      "file": "fd93-original-minimum-checked.json",
+      "sha256": "5ddc057a10b78c66ccfdfc947358a8cd0171ed0cdbc45a87185f8929491625f2",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "fd93-original-minimum-before",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "external": 1
+          },
+          "authenticatedClients": {
+            "alice@PRISENA.TEST": 1
+          },
+          "callsByMethod": [
+            {
+              "count": 52,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 1
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "fd93-original-minimum-checked",
+        "windowMillis": 158317
+      }
+    },
+    {
+      "file": "narrow9665-first-barrier-missed.json",
+      "sha256": "0ec2cd182160ad4dcc4589d8349a8e31dbd4cfa881686cc1d20adda77f191e82",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [
+            {
+              "cmd": "getfileinfo",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            },
+            {
+              "cmd": "listStatus",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            }
+          ],
+          "sourcesSample": {
+            "alice@PRISENA.TEST": [
+              "/acceptance/alice/timing1000-20261103"
+            ]
+          }
+        },
+        "dataNode": [],
+        "from": "narrow9665-before-first-open",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "external": 1
+          },
+          "authenticatedClients": {
+            "alice@PRISENA.TEST": 1
+          },
+          "callsByMethod": [
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getFileInfo",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getListing",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 40,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 1
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "narrow9665-first-barrier-missed",
+        "windowMillis": 119965
+      }
+    },
+    {
+      "file": "narrow9665-first-observe-paused.json",
+      "sha256": "3fe85f4f36aae6177347941e05c5354ce357afb8329e4fc47858091d76795114",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "narrow9665-first-observe-held-before",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 49,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "narrow9665-first-observe-paused",
+        "windowMillis": 149066
+      }
+    },
+    {
+      "file": "narrow9665-first-observe-aba-saved.json",
+      "sha256": "e895ec4eeeba9251fa165a473900a464619bea832bcac0d30dd664584031e9dd",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "narrow9665-first-observe-paused",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 56,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "narrow9665-first-observe-aba-saved",
+        "windowMillis": 168670
+      }
+    },
+    {
+      "file": "narrow9665-first-observe-resumed.json",
+      "sha256": "8d632c4c213cf09e1fda6180531a8c31be8f37679016258afea72330228dae20",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "narrow9665-first-observe-aba-saved",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 59,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "narrow9665-first-observe-resumed",
+        "windowMillis": 176882
+      }
+    },
+    {
+      "file": "narrow9665-first-observe-through-reload.json",
+      "sha256": "46cb111635b143e3efefebe77bda6711934efeaadc9a2134e98a392a270b329c",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [
+            {
+              "cmd": "listStatus",
+              "count": 24,
+              "ip": "internal",
+              "outcome": "allowed",
+              "principal": "nn/fixture.test@PRISENA.TEST"
+            }
+          ],
+          "sourcesSample": {
+            "nn/fixture.test@PRISENA.TEST": [
+              "/",
+              "/acceptance",
+              "/acceptance-observer",
+              "/acceptance/alice",
+              "/acceptance/alice/large",
+              "/acceptance/alice/locked",
+              "/acceptance/alice/mixed",
+              "/acceptance/alice/mixed/Alpha",
+              "/acceptance/alice/mixed/\\u4E2D\\u6587",
+              "/acceptance/alice/mixed/\\u65E5\\u5FD7",
+              "/acceptance/alice/mixed/data-01",
+              "/acceptance/alice/mixed/data_y",
+              "/acceptance/alice/mixed/zz",
+              "/acceptance/alice/timing1000-20261103",
+              "/acceptance/alice/transition-file",
+              "/acceptance/alice/transition-recreate",
+              "/acceptance/alice/transition-remove",
+              "/acceptance/bob",
+              "/acceptance/bob/reports"
+            ]
+          }
+        },
+        "dataNode": [],
+        "from": "narrow9665-first-observe-aba-saved",
+        "kdc": [
+          {
+            "client": "nn/fixture.test@PRISENA.TEST",
+            "count": 1,
+            "ip": "internal",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "nn/fixture.test@PRISENA.TEST",
+            "count": 1,
+            "ip": "internal",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "nn/fixture.test@PRISENA.TEST",
+            "count": 1,
+            "ip": "internal",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "internal": 1
+          },
+          "authenticatedClients": {
+            "nn/fixture.test@PRISENA.TEST": 1
+          },
+          "callsByMethod": [
+            {
+              "count": 24,
+              "ip": "internal",
+              "method": "getListing",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 116,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 1
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "narrow9665-first-observe-reload-quiet-start",
+        "windowMillis": 347757
+      }
+    },
+    {
+      "file": "narrow9665-first-observe-reload-quiet.json",
+      "sha256": "bff4ce6dd1289824626aba96bc68e6a2ef084e4ebcfc562830f4c64510d77824",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "narrow9665-first-observe-reload-quiet-start",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 47,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "narrow9665-first-observe-reload-quiet-end",
+        "windowMillis": 141555
+      }
+    },
+    {
+      "file": "narrow9665-first-observe-explicit-connect.json",
+      "sha256": "1aa04881b2f46105eb9781a8d353267ab8b48663a977b922febc62cbdea50b12",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [
+            {
+              "cmd": "getfileinfo",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            },
+            {
+              "cmd": "listStatus",
+              "count": 1,
+              "ip": "external",
+              "outcome": "allowed",
+              "principal": "alice@PRISENA.TEST"
+            }
+          ],
+          "sourcesSample": {
+            "alice@PRISENA.TEST": [
+              "/acceptance/alice/timing1000-20261103"
+            ]
+          }
+        },
+        "dataNode": [],
+        "from": "narrow9665-first-observe-reload-quiet-end",
+        "kdc": [
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "ISSUE"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "",
+            "request": "AS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "krbtgt/PRISENA.TEST@PRISENA.TEST",
+            "status": "NEEDED_PREAUTH"
+          },
+          {
+            "client": "alice@PRISENA.TEST",
+            "count": 1,
+            "ip": "external",
+            "issuedTicketSession": "aes256-cts-hmac-sha384-192(20)/aes256-cts-hmac-sha384-192(20)",
+            "request": "TGS_REQ",
+            "requestedEtypes": "aes256-cts-hmac-sha384-192(20)",
+            "server": "nn/fixture.test@PRISENA.TEST",
+            "status": "ISSUE"
+          }
+        ],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {
+            "external": 1
+          },
+          "authenticatedClients": {
+            "alice@PRISENA.TEST": 1
+          },
+          "callsByMethod": [
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getFileInfo",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 1,
+              "ip": "external",
+              "method": "getListing",
+              "protocol": "ClientProtocol"
+            },
+            {
+              "count": 15,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {
+            "auth-conf": 1
+          },
+          "protobufEngineServedLines": 0
+        },
+        "to": "narrow9665-first-observe-explicit-connect",
+        "windowMillis": 44148
+      }
+    },
+    {
+      "file": "narrow9665-legacy-workflow.json",
+      "sha256": "499f5f02e718fa5bf207461a39efefe5a923987413c8b279db23be452d827bcf",
+      "workflow": {
+        "audit": {
+          "byPrincipalCommand": [],
+          "sourcesSample": {}
+        },
+        "dataNode": [],
+        "from": "narrow9665-legacy-before",
+        "kdc": [],
+        "namespace": {
+          "added": {
+            "count": 0,
+            "sample": []
+          },
+          "atimeChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "entriesWatched": 6054,
+          "fileIdChanged": {
+            "count": 0,
+            "sample": []
+          },
+          "removed": {
+            "count": 0,
+            "sample": []
+          },
+          "typeChanged": {
+            "count": 0,
+            "sample": []
+          }
+        },
+        "rpc": {
+          "acceptedConnections": {},
+          "authenticatedClients": {},
+          "callsByMethod": [
+            {
+              "count": 64,
+              "ip": "internal",
+              "method": "sendHeartbeat",
+              "protocol": "DatanodeProtocol"
+            }
+          ],
+          "negotiatedQop": {},
+          "protobufEngineServedLines": 0
+        },
+        "to": "narrow9665-legacy-quit",
+        "windowMillis": 190654
+      }
+    }
+  ],
+  "scope": "Finite manual namespace owner evidence, not Reader/Open or release/default/whole-C1 qualification. Historical artifact-manifest prelaunch statuses are immutable build-time facts, superseded only by explicit observations here."
+}
