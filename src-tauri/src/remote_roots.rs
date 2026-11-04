@@ -643,7 +643,7 @@ async fn open_hdfs_mounted_root<R: Runtime>(
     connection: prisena_core::connection_registry::ConnectionProjection,
     capture: prisena_core::connection_registry::hdfs_access::HdfsMountedRootCapture,
 ) -> Result<PickWorkspaceRootResponse, String> {
-    if !prisena_core::workspace_browser::application::enabled() {
+    if !prisena_core::workspace_browser::application::opt_in_enabled() {
         return Err(r#"{"code":"unsupportedProtocol","subject":"hdfs"}"#.to_owned());
     }
     let (
@@ -760,7 +760,7 @@ pub(crate) async fn check_hdfs_mounted_root<R: Runtime>(
     request: prisena_core::host_api::HdfsMountedRootCheckRequest,
 ) -> Result<prisena_core::workspace_browser::application::HdfsRootCheckReply, String> {
     use prisena_core::connection_registry::hdfs_access::HdfsAccessFailure as Failure;
-    if !prisena_core::workspace_browser::application::enabled() {
+    if !prisena_core::workspace_browser::application::opt_in_enabled() {
         return Err("unsupportedConnectionProtocol".to_owned());
     }
     if !request.valid() {
