@@ -6,6 +6,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Stack Connection detail labels above their values in narrow panes, including
+  HDFS authentication and Root Check proofs. At the 400×270 minimum Window,
+  status text uses the available width instead of a tiny fixed second column.
+
 - Describe mounted storage paths in the shared Explorer and Open Folder help,
   so the labels also cover the implemented SFTP, FTPS and HDFS connections.
 
