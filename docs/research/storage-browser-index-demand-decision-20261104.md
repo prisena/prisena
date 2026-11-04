@@ -30,7 +30,8 @@ PS-B (#950), rather than used to justify an unrelated index. The
 one matched component pair, unchanged work and finite native paging evidence;
 its CPU improvement is not a native latency result or an index trigger.
 
-Retain the current production policy: 50-row windows, 20,000 resident entries,
+Retain the current production policy: the default 50-row window setting
+(the protocol/request ceiling remains 500), 20,000 resident entries,
 32 MiB resident budget and 10,000-entry Local scan ceiling. The ring's complete
 Lease-header assertions retain the original 16 KiB control allowance. This
 checkpoint adds no continuation, seek, search, sorting, policy increase or
