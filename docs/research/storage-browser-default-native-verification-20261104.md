@@ -19,7 +19,9 @@ remain drafts while those gates are open.
   executed artifacts.
 - The existing isolated master-password vault, six Connections and twelve
   Mounts were retained. The owner entered the password only in native sheets;
-  no credential value or keytab content belongs in this record.
+  no credential value or keytab content belongs in this record. After the
+  explicitly approved disposable WP3 cleanup, five Connections and eleven
+  Mounts remain; the other saved configurations and credentials were retained.
 
 Full combined preflight passed: 4,580 reported Rust passes, zero failures,
 91 ignored; strict Clippy, wire125 schemas/3 outputs, both Host graphs and
@@ -53,8 +55,11 @@ Run; returning to Overview displayed the retained Preview. File/Run retention
 through WebView document replacement is not claimed from this observation.
 
 The anonymous WP3 S3 Root also browsed while the vault was Locked, and its
-normal Root close displayed No Folder Opened. The ordinary Connection cleanup
-remains separately unperformed.
+normal Root close displayed No Folder Opened. After the owner explicitly
+confirmed deletion, the native final confirmation removed that anonymous
+Connection and its one Mount. Settings committed with five Connections and
+eleven Mounts; no fixture object was deleted. The reopened S3 File and completed
+6,000-count Run remained usable after Root close and Connection cleanup.
 
 ## Background update, vault lock and actual reload
 
@@ -85,9 +90,30 @@ No actual system Sleep/Wake event was observed; it is not marked passed. A file
 created after that report automatically appeared (four→five) while S3 stayed
 locked. Power-log display-wake assertions are not system-sleep proof.
 
-Automatic unlock recovery is currently awaiting the owner's native password
-entry, with no refresh/expand/Check requested. Delivery-in-flight Local reload,
-configuration restoration/access-edit quiet, disposable Connection cleanup,
-other native process modes, actual sleep/wake, source-specific appearance gaps,
-HDFS calibration counters/retirement and all Reader/release gates remain open.
-The current record grants no HDFS file Open/Preview/SQL or broader cohort.
+## Unlock recovery and access-revision retirement
+
+After the owner unlocked the native sheet, three signed background LISTs were
+recorded before another browsing gesture (two for `owner/`, one for
+`owner/meta/`). The visible `a.csv` then showed the new 3,033-byte fixture value
+without Refresh, expansion or Check. This is positive automatic unlock recovery;
+it does not test a lost unlock hint.
+
+Native Edit Access committed signing region `us-east-1` → `us-west-2` →
+`us-east-1`, preserving the credential Binding each time. The old projection
+retained twelve rows with ConfigurationChanged/Reconnect. Actual Inspector
+CmdR changed the document time origin and reported navigation type `reload`;
+the new document had no old rows and showed the paused location with Try again.
+A 137,334 ms marker window after the committed revision change contained zero
+HTTP requests, LISTs or signatures. Only explicit Try again restored twelve
+source-reported rows. This duration is a quiet window, not request latency.
+
+The actual S3 oracle was reopened, Preview 0–49 and COUNT=6,000 succeeded, then
+closing its Root retained the File and Run with the result cell. After Root
+close the controlled `meta/a.csv` fixture was restored to ten bytes; its modified
+time changed as part of the test. The Parquet oracle was unchanged.
+
+Delivery-in-flight Local reload, other native process modes, actual sleep/wake,
+source-specific appearance gaps, HDFS calibration counters/retirement and all
+Reader/release gates remain open. A debugger preparation pause on a real status
+delivery is not a snapshot/listing-in-flight pass. The current record grants no
+HDFS file Open/Preview/SQL or broader cohort.
