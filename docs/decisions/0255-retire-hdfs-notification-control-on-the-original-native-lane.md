@@ -57,10 +57,13 @@ adding a fifth lane, another descriptor or a per-Source cleanup task.
 5. Match the actual encoded response Body, not an earlier DTO or send future.
    Tonic's split/frozen BytesMut output may share its tail; retain an exact
    independently owned copy under the original payment and a canonical Bytes
-   anchor. HTTP/2 may keep its last data frame through flush. Only actual
-   release of every alias, followed by backing/control destruction, retires
-   that copy. ACK, flush, elapsed time, from_owner uniqueness or last payload
-   Drop alone is insufficient. Any required bounded transport epilogue must
+   anchor. The selected h2 0.4.15 full prioritizer reclaims completed data
+   frames after readiness/flush; its encoder can first copy a small payload
+   into the internal write buffer. Canonical Bytes uniqueness can therefore
+   precede the copied output's flush. Require actual release of every alias,
+   complete copied-output drain and backing/control destruction. ACK, flush,
+   elapsed time, from_owner uniqueness or last payload Drop alone is
+   insufficient. Any required bounded transport epilogue must
    also be in the selected caller census and exercised on the real writer.
 6. After all original notification producers and their application-owned
    output/controller backing have physically retired, the Worker may emit
