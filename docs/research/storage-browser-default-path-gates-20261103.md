@@ -6,6 +6,12 @@ acceptance record. [ADR-0253](../decisions/0253-default-to-local-and-s3-storage-
 owns the process selection and retained protocol opt-in. WP-F merge and WP-L
 remain gated by the [execution plan](storage-browser-execution-plan-20261029.md).
 
+Latest checkpoint, 2026-11-05: the integrated D4 candidate has performed default-
+mode observations and full combined automated checks. The [partial native
+record](storage-browser-default-native-verification-20261104.md) binds the
+executed source/artifacts and distinguishes completed cases from the remaining
+gates below; it is not WP-F or HD-7 acceptance.
+
 ## Accepted default scope and HDFS activation timing
 
 Under the owner's standing recommendation delegation, the coordinator selected
@@ -73,31 +79,35 @@ this run; if the current machine now has one, use the existing checklist.
 
 ## Remaining WP-F merge gates
 
-1. Complete the actual opt-in document-lifetime cases that have no positive
-   record: Local reload with a listing in flight; S3 locked document reload,
-   restored-configuration explicit activation and Connection access-edit quiet
-   interval. Use a real WebView reload, not process restart in its place.
-   Also retain a positive record for WP3 step 4's ordinary cleanup of the
-   disposable slow-server Connection after closing its Root; the separate
-   in-flight Window-close/revocation repeats remain Extended. If cleanup has
-   already been performed, reuse its actual record instead of repeating it.
-2. Complete Local sleep/wake and any still-unrecorded source-specific appearance
-   or focus recovery required by the Local/S3 Must blocks. Reuse prior native
-   observations where the exact UI module/source relationship is established;
-   do not rerun completed functional cases to create duplicate evidence.
-3. Finish WP13-M's actual Local and remote ≥100,000-entry owner observations,
-   record whether coverage disclosure obstructs work, and publish the
-   measurement/parity/D8 conclusion. Ring CPU improvement is source-bound
-   component measurement, not default-native first-frame qualification or an
-   unconditional index go.
-4. Complete the candidate's automated Rust/frontend/wire gates and independent
-   review after integration with any already-reviewed dependent changes. No
-   default-mode native run has been performed for this candidate. In particular,
-   #975 is not in this candidate's main base: after integrating HD-6, audit and
-   narrow its HDFS Root Check, Mounted Root Open and deferred Browser preparation
-   entry points to `opt_in_enabled()` before any default-path merge. A guard
-   absent from the earlier main tree is not evidence that the later route is
-   safe by default. HDFS must retain explicit `=1` and its C1/C2 role gates.
+1. Complete Local reload with a listing/delivery in flight. A real paused status
+   callback is preparation only, not a snapshot/listing-in-flight pass. Keep the
+   actual WebView reload and old-document retirement evidence distinct from a
+   process restart. The D4 partial record now supplies the other positive
+   lifecycle cases from this original inventory: S3 locked document reload,
+   committed access A→B→A and reload with zero requests until explicit
+   activation, and approved ordinary WP3 Connection cleanup. Reuse those source-
+   bound records instead of repeating them; slow S3 Window-close/revocation
+   repeats retain their Extended category.
+2. Complete actual Local system sleep/wake and remaining source-specific
+   appearance/focus recovery required by the Local/S3 Must blocks. The owner
+   explicitly clarified that the earlier action only locked the screen or
+   display; it does not complete Sleep/Wake. Reuse prior native observations
+   where the exact UI module/source relationship is established.
+3. The actual Local and remote ≥100,000-entry owner feedback is now received:
+   both finite workflows were acceptable, and Local coverage disclosure was
+   clear. The [index-demand checkpoint](storage-browser-index-demand-decision-20261104.md)
+   records the current no-go without permanently ruling out future demand.
+   Keep the complete WP-P/parity/D8 and measurement conclusion separate; ring
+   CPU improvement remains source-bound component evidence, not default-native
+   first-frame qualification or unconditional index authority.
+4. Integrated D4 full preflight passed: 4,580 reported Rust passes/zero failures,
+   91 ignored; strict Clippy, wire125 schemas/3 outputs, Host graphs and format,
+   plus the unchanged frontend's 2,823 Bun passes and checked native build.
+   The #975 integration guard gap was reproduced and repaired as recorded below.
+   Default-mode UI and external quiet counters were actually observed. Complete
+   the remaining integrated native `=0`, `=1` and legacy-wins process cases and
+   final independent review after closing the functional gates. Passing preflight
+   does not close WP-F; HDFS keeps explicit `=1` and C1/C2 role gates.
 
 ### HD-6 integration audit before WP-F merge
 
@@ -183,6 +193,7 @@ Mount capture refusal outside opt-in, zero keytab reads, refusal before held
 registry access and a dormant shared runtime. In opt-in, the same calls reach
 the original held lock. The original unlock/ABA tests retain every assertion
 and run in explicit-opt-in child processes. All15 native registry tests and
-Tauri lib/tests strict Clippy pass. Full combined checks and the source-bound
-native mode/quiet-counter workflow remain pending; this correction alone does
-not close WP-F or authorize default HDFS.
+Tauri lib/tests strict Clippy pass. The later clean D4 combined checks and
+actual default-mode protocol refusal/quiet window are recorded in the linked
+partial native record. Other process selections remain pending; the correction
+alone does not close WP-F or authorize default HDFS.
