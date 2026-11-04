@@ -29,6 +29,12 @@ defines the Reader's historically named integer revision as a checked native
 Source correlation epoch bound to the full actual opaque registry tuple. It
 does not replace current/revoke/ABA fences or enable Source/Reader admission.
 
+[Proposed ADR-0255](docs/decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
+separates original HDFS Source/WORK/VALUES retirement from actual sender and
+receiver control retirement. It proposes a fixed no-rights reverse notice on
+the existing native descriptor lane; Source/writer/native qualification remains
+open and no application source is enabled.
+
 ## Current contract entry points
 
 | Area | Current contract | Governing decisions |
@@ -625,7 +631,7 @@ pins the SFTP transport (russh 0.65.0) under the owner's D6 choice (WP10a).
 ADR-0247 is accepted for the CR-5 layout-hint wire contract. **ADR-0248** governs
 HD-10's borrowed Host observation storage; **ADR-0249** governs HD-12's Reader
 source/predebit; **ADR-0250** governs the fixed NN application receive profile
-in draft PR #975.
+merged in PR #975.
 [ADR-0251](docs/decisions/0251-preserve-native-explicit-retry-origin-in-preparation.md)
 records coordinator CR-6: native explicit-retry provenance stays in the original
 preparation request. Its contract-only migration used neutral constructors;
@@ -635,9 +641,10 @@ separate native acceptance.
 records finite selected Reader-startup accounting criteria and explicit system
 residuals accepted by the coordinator under the standing delegation. It changes
 no authority or role-activation boundary and opens no startup qualification
-constructor. The next provisional unreserved record is **ADR-0253**; coordinate
-against current main and active work before allocation. Archived numbers remain
-reserved.
+constructor. The next provisional unreserved record is **ADR-0256**; ADR-0253
+belongs to the active default-path work, ADR-0254 binds Source epochs, and
+ADR-0255 is the private notification-retirement proposal. Coordinate against
+current main and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
 (owner-accepted D1 of the storage browser execution plan). It enables no

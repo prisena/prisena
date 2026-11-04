@@ -1,5 +1,12 @@
 # HDFS Reader role and private handoff
 
+The [proposed notification-retirement completion](decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
+keeps Source, WORK, VALUES and sender/receiver control as independent facts on
+the same original debits. The reverse fixed notice, pre-Submit/ACK binding and
+physical writer/callback retirement still need their concrete original-payer
+implementation and full selected native qualification; the proposal enables no
+Source or Reader entry.
+
 [ADR-0254](decisions/0254-bind-reader-correlation-epochs-to-original-hdfs-sources.md)
 defines the existing private `Correlation.connection_revision` integer as the
 original retained HDFS Source's process-local correlation epoch. It is bound

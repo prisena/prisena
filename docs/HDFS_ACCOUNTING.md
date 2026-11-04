@@ -1,5 +1,12 @@
 # Native Host HDFS resource account
 
+The [proposed notification-retirement completion](decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
+keeps Source, WORK, VALUES and sender/receiver control as independent facts on
+the same original debits. The reverse fixed notice, pre-Submit/ACK binding and
+physical writer/callback retirement still need their concrete original-payer
+implementation and full selected native qualification; the proposal enables no
+Source or Reader entry.
+
 `prisena_core::hdfs_account` is the original in-process Host resource/spending
 foundation. Its only aggregate constructor is `HdfsAggregate::global()`. The
 module performs no network, credential/vault, registry, renderer, process or file
