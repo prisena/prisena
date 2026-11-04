@@ -6,6 +6,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Stack Connection detail labels above their values in narrow panes, including
+  HDFS authentication and Root Check proofs. At the 400×270 minimum Window,
+  status text uses the available width instead of a tiny fixed second column.
+
 - Add CR-6's native preparation retry-origin contract and reject any Ready
   response that changes its original provenance. Current producers retain
   `None`; Core/HDFS behavior adoption remains separate. Wire, budgets and
