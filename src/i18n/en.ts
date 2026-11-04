@@ -301,6 +301,7 @@ export const en = {
   "devStatus.collapsed": "Perf",
   "devStatus.noJob": "No Open, Preview or Query yet",
   "devStatus.help": "Development build only; click or press ⌥⌘P to hide. Operation times use whole milliseconds of each process's clock; commit and frame count from the Query's start or File's publication. rAF/s counts animation-frame callbacks, not painted frames or display Hz. Callback intervals retain the browser's timestamp precision, displayed to two decimals. Ref is the median of up to 10 seconds and 1,024 positive intervals, available after 20 samples; >1.5×ref counts longer intervals, not dropped frames. Focus and resize changes restart the reference while callback statistics continue. Hiding resets all samples. Absolute thresholds are durations, not refresh-rate budgets.",
+  "devStatus.operation.storageBrowse": "Storage browsing",
   "devStatus.operation.job": "Job",
   "devStatus.operation.open": "Open",
   "devStatus.operation.metadataPreview": "Metadata preview",

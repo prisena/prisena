@@ -14,6 +14,7 @@ import {
 import { useI18n, type MessageKey } from "../../i18n";
 import type { Formatters } from "../../format";
 import { cx } from "../../shared/classNames";
+import { storageBrowserFirstWindowPerformance } from "../../performance/storageBrowserPerformance";
 import { useObservedSize } from "../../shared/useObservedSize";
 import type { BrowserEntry, BrowserLayoutHint, BrowserOpenSelection } from "../../generated/wire/types";
 import type { StorageBrowserOpenOptions, WorkspaceRootBinding } from "../../types";
@@ -271,6 +272,21 @@ function StorageBrowserTree({
     }
     return indexes;
   }, [activeIndex, end, start]);
+  const firstWindowProjection = snapshot.directories.get(STORAGE_BROWSER_ROOT)?.projection;
+  const firstWindowView = firstWindowProjection?.view;
+  const firstWindowReady = firstWindowProjection?.status?.root.kind === "active"
+    && firstWindowProjection.status.freshness.state.kind === "observed";
+  const hasVisibleRootEntries = viewportHeight > 0 && visibleIndexes.some(index => {
+    const row = rows[index];
+    return row.kind === "entry" && row.directoryKey === STORAGE_BROWSER_ROOT
+      && geometry.offsets[index] < scrollTop + viewportHeight
+      && geometry.offsets[index] + row.height > scrollTop;
+  });
+  useLayoutEffect(() => {
+    if (!firstWindowView || !firstWindowReady || rootRemoving || snapshot.halted !== null || (viewportRef.current?.clientHeight ?? 0) <= 0) return;
+    try { return storageBrowserFirstWindowPerformance.committed(firstWindowView, hasVisibleRootEntries); }
+    catch { return; /* Diagnostics cannot refuse a committed Explorer tree. */ }
+  }, [firstWindowView, firstWindowReady, hasVisibleRootEntries, viewportHeight, rootRemoving, snapshot.halted]);
   const halted = snapshot.halted !== null;
   const fallbackStop = activeIndex >= 0 ? -1 : findFocusable(rows, 0, 1);
   // The controller's intents are stable across snapshots; effects key on them.

@@ -1634,7 +1634,7 @@ export type PluginPerformanceCode = ("available" | "unavailable" | "pointerInput
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "PluginPerformanceOperation".
  */
-export type PluginPerformanceOperation = ("job" | "open" | "metadataPreview" | "dataPreview" | "query" | "generate");
+export type PluginPerformanceOperation = ("storageBrowse" | "job" | "open" | "metadataPreview" | "dataPreview" | "query" | "generate");
 /**
  * How the measured stage ended.
  *

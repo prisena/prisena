@@ -215,6 +215,7 @@
     "PluginPerformanceOperation": {
       "description": "The Workbench operation one duration belongs to.",
       "enum": [
+        "storageBrowse",
         "job",
         "open",
         "metadataPreview",

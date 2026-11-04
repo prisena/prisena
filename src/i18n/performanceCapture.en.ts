@@ -4,6 +4,7 @@ export const performanceCaptureEn = {
   "performance.realm.nativeHost": "Native Host",
   "performance.realm.worker": "Worker",
   // Closed operation names; wire evidence remains separate.
+  "performance.operation.storageBrowse": "Storage browsing",
   "performance.operation.job": "Job",
   "performance.operation.open": "Open",
   "performance.operation.metadataPreview": "Metadata preview",

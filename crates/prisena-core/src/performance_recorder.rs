@@ -2011,6 +2011,76 @@ mod tests {
         }
     }
     #[test]
+    fn storage_browse_segment_roundtrip_preserves_success_and_canceled_attempts() {
+        let (c, r) = setup(false, false);
+        probe(&r, 1, "owner", "0000000000000001");
+        c.set(100_000);
+        let mut raw = serde_json::to_value(request(1, 1, "0000000000000001", vec![])).unwrap();
+        raw["records"] = serde_json::json!([
+            {"operation":"storageBrowse","stage":"firstFrameOpportunity","endOffsetMs":80,
+             "durationMs":70,"attemptId":"browse:roundtrip:1","outcome":"observed"},
+            {"operation":"storageBrowse","stage":"renderProbeExpired","endOffsetMs":90,
+             "durationMs":80,"attemptId":"browse:roundtrip:2","outcome":"canceled","safeCode":"replaced"},
+            {"operation":"storageBrowse","stage":"renderProbeExpired","endOffsetMs":100,
+             "durationMs":90,"attemptId":"browse:roundtrip:3","outcome":"failed","safeCode":"notVisible"}
+        ]);
+        let incoming = serde_json::to_vec(&raw).unwrap();
+        let typed: PerformanceSegmentRequestV1 = serde_json::from_slice(&incoming).unwrap();
+        let receipt = r.segment("owner", "owner", typed);
+        assert_eq!(
+            receipt.disposition,
+            PerformanceSegmentDispositionV1::Accepted
+        );
+        assert_eq!(receipt.accepted_records, 3);
+        assert_eq!(receipt.dropped_records, 0);
+        let frozen = stop(&c, &r);
+        assert_eq!(frozen.records.len(), 3);
+        assert!(frozen.records.iter().all(|record| {
+            record.operation == Operation::StorageBrowse && record.job == 0 && record.provider == 0
+        }));
+        let frame = frozen
+            .preview
+            .report
+            .iter()
+            .find(|row| row.stage == Stage::FirstFrameOpportunity)
+            .unwrap();
+        assert_eq!(frame.operation, Operation::StorageBrowse);
+        assert_eq!(frame.count, 1);
+        assert_eq!(frame.median_us, Some(70_000));
+        assert_eq!(frame.p95_us, None);
+        let expired = frozen
+            .preview
+            .report
+            .iter()
+            .find(|row| row.stage == Stage::RenderProbeExpired)
+            .unwrap();
+        assert_eq!((expired.count, expired.canceled, expired.failed), (0, 1, 1));
+        let export = crate::performance_capture_file::encode(
+            &frozen.records,
+            &frozen.preview,
+            frozen.environment,
+            frozen.clocks,
+            frozen.facts,
+        )
+        .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&export).unwrap();
+        let records = body["prisena"]["records"].as_array().unwrap();
+        assert_eq!(records.len(), 3);
+        assert!(
+            records
+                .iter()
+                .all(|record| record["operation"] == "storageBrowse")
+        );
+        assert!(records.iter().any(|record| record["code"] == "replaced"));
+        assert!(records.iter().any(|record| record["code"] == "notVisible"));
+        assert!(
+            !String::from_utf8(export)
+                .unwrap()
+                .contains("browse:roundtrip:")
+        );
+    }
+
+    #[test]
     fn independent_ui_incarnations_export_distinct_attempts_but_projection_links_remain_shared() {
         let (c, r) = setup(false, false);
         let raw = [

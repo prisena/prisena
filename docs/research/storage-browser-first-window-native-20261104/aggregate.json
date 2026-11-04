@@ -1,0 +1,2262 @@
+{
+  "schema": "prisena-owner-native-first-window-v1",
+  "utc": "2026-11-04T03:49:00.581Z",
+  "source": "fd93e046599b5a915dfe350f97f395d1cdc70f3e",
+  "prespecifiedProcedure": {
+    "utc": "2026-11-04T03:28:37.167080+00:00",
+    "source": "fd93e046599b5a915dfe350f97f395d1cdc70f3e",
+    "status": "before first measurement; zero captures collected",
+    "supersedes": "unexecuted plan3x7 attempts in60s recordings",
+    "procedure": "7batches x3freshRoot attempts; eachrecord60s;60squietbetweenbatches;21totalattempts;no refill",
+    "reason": "Native CUA calls and fresh target verification exceed the original per-batch time; inspector delayed DOM authentication clicks rejected by automatic review; use only ordinary native CUA interaction.",
+    "outcomes": "preserve every failed/canceled/expired and non-frame attempt; p95 unavailable below20 successful matching samples",
+    "cohort": "same preservedAppWorker/1000entryHDFSfixture/currentnativeviewport/actions; noCompiler/Vite duringmeasurements; frameopportunity notphysicalpaint/OSwindowcreation",
+    "noPostOutcomeSelection": true
+  },
+  "attempts": 21,
+  "visibleFirst50": 21,
+  "measuredCompleteAttempts": 20,
+  "failedVisible": 0,
+  "canceledVisible": 0,
+  "unrecorded": [
+    {
+      "batch": 1,
+      "attempt": 3,
+      "reason": "Opened and first 50 visibly observed after the 60-second recording ended; no refill."
+    }
+  ],
+  "statistics": {
+    "statePublish": {
+      "n": 20,
+      "median": 97500,
+      "p95": 106000,
+      "p95Rule": "nearest-rank; unavailable when n<20",
+      "max": 208000,
+      "unit": "microseconds",
+      "values": [
+        208000,
+        99000,
+        97000,
+        96000,
+        97000,
+        100000,
+        95000,
+        93000,
+        99000,
+        106000,
+        98000,
+        96000,
+        98000,
+        100000,
+        97000,
+        97000,
+        98000,
+        96000,
+        101000,
+        95000
+      ]
+    },
+    "renderCommit": {
+      "n": 20,
+      "median": 577000,
+      "p95": 615000,
+      "p95Rule": "nearest-rank; unavailable when n<20",
+      "max": 617000,
+      "unit": "microseconds",
+      "values": [
+        565000,
+        570000,
+        589000,
+        578000,
+        557000,
+        615000,
+        583000,
+        576000,
+        554000,
+        579000,
+        595000,
+        579000,
+        558000,
+        608000,
+        600000,
+        617000,
+        553000,
+        573000,
+        572000,
+        570000
+      ]
+    },
+    "firstFrameOpportunity": {
+      "n": 20,
+      "median": 611500,
+      "p95": 651000,
+      "p95Rule": "nearest-rank; unavailable when n<20",
+      "max": 655000,
+      "unit": "microseconds",
+      "values": [
+        600000,
+        605000,
+        630000,
+        611000,
+        591000,
+        655000,
+        618000,
+        612000,
+        589000,
+        616000,
+        628000,
+        616000,
+        592000,
+        641000,
+        635000,
+        651000,
+        589000,
+        609000,
+        603000,
+        603000
+      ]
+    }
+  },
+  "batches": [
+    {
+      "batch": 1,
+      "file": "fd93-first-window-batch-01.json",
+      "sha256": "dc483db51fa9047d210f4a040a6c0b93483852ae6ac71779a6017c41d46139d7",
+      "capture": {
+        "mode": "recording",
+        "endReason": "deadline",
+        "durationUs": 60000000,
+        "extended": false,
+        "eligibleJobsStarted": 0,
+        "eligibleJobsPending": 0
+      },
+      "coverage": {
+        "workerTailUnavailable": 1,
+        "skippedEntries": 0,
+        "skippedEntriesSaturated": false,
+        "reportOmittedRows": 0,
+        "summaryOmittedRows": 0,
+        "rateLimited": 0,
+        "quotaExceeded": 0,
+        "invalid": 0,
+        "duplicate": 0,
+        "localOverflow": 0,
+        "afterCutoff": 0,
+        "otherOwnerRecords": 0,
+        "identityOverflow": 0,
+        "missingSegments": 0,
+        "closedRealms": 0,
+        "missingFinal": 0,
+        "projectionOmitted": 0,
+        "exportOmitted": 0,
+        "outsideWindow": 0,
+        "unalignedWindow": 0
+      },
+      "clocks": [
+        {
+          "clock": 2,
+          "window": 2,
+          "aligned": true,
+          "uncertaintyUs": 998,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "unavailable",
+            "occlusion": "unavailable"
+          }
+        },
+        {
+          "clock": 3,
+          "window": 1,
+          "aligned": true,
+          "uncertaintyUs": 999,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "available",
+            "occlusion": "unavailable",
+            "refreshIntervalUs": 17000
+          }
+        }
+      ],
+      "environment": {
+        "appVersion": {
+          "major": 0,
+          "minor": 1,
+          "patch": 0,
+          "prerelease": false,
+          "buildMetadata": false
+        },
+        "buildProfile": "debug",
+        "debugAssertions": true,
+        "osVersion": {
+          "major": 27,
+          "minor": 0,
+          "patch": 1
+        },
+        "selectedPlugins": [
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "avro"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "csv"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "delta"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "duckdb"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "hudi"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "iceberg"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "orc"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "paimon"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "parquet"
+          }
+        ],
+        "settings": {
+          "queryDiskSpill": true,
+          "queryTargetPartitions": 0,
+          "queryExecutorThreads": 1,
+          "queryBatchSize": 8192,
+          "sessionRetainedMib": 256,
+          "processRetainedMib": 1024,
+          "processSessions": 32,
+          "openDeadlineSeconds": 60,
+          "evidenceWindowRows": 50,
+          "openConcurrency": 2,
+          "queryConcurrency": 1,
+          "generateConcurrency": 1,
+          "liveReadConcurrency": 2,
+          "queuedJobs": 64,
+          "queuedJobsPerWindow": 32,
+          "queuedParametersMib": 64,
+          "controlTimeoutSeconds": 5,
+          "transferTimeoutSeconds": 30,
+          "credentialWaitSeconds": 15,
+          "cancelDrainSeconds": 30,
+          "resultRows": 500,
+          "resultBatchSummaries": 64,
+          "resultCellCharacters": 4096,
+          "resultPayloadMib": 8,
+          "unclaimedResultSeconds": 600,
+          "unclaimedResults": 64,
+          "unclaimedResultMib": 64
+        },
+        "device": {
+          "chipFamily": "appleSilicon",
+          "cpuArchitecture": "arm64",
+          "processorCount": 12,
+          "activeProcessorCount": 12,
+          "physicalMemoryBytes": 103079215104,
+          "thermalState": "nominal",
+          "lowPowerMode": "disabled",
+          "powerSource": "unavailable"
+        }
+      },
+      "buildId": "85c9499ec684311e",
+      "records": [
+        {
+          "seq": 129,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 12146506,
+          "durUs": 208000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 133,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 12146506,
+          "durUs": 565000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 140,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 12146506,
+          "durUs": 600000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 396,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 38145506,
+          "durUs": 99000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 402,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 38145506,
+          "durUs": 570000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 409,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 38145506,
+          "durUs": 605000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        }
+      ]
+    },
+    {
+      "batch": 2,
+      "file": "fd93-first-window-batch-02.json",
+      "sha256": "19842965d155862c5665c691c16764d29a1a33cec54bef4afb26ab3b7ecb4d2c",
+      "capture": {
+        "mode": "recording",
+        "endReason": "deadline",
+        "durationUs": 60000000,
+        "extended": false,
+        "eligibleJobsStarted": 0,
+        "eligibleJobsPending": 0
+      },
+      "coverage": {
+        "workerTailUnavailable": 1,
+        "skippedEntries": 0,
+        "skippedEntriesSaturated": false,
+        "reportOmittedRows": 0,
+        "summaryOmittedRows": 0,
+        "rateLimited": 0,
+        "quotaExceeded": 0,
+        "invalid": 0,
+        "duplicate": 0,
+        "localOverflow": 0,
+        "afterCutoff": 1,
+        "otherOwnerRecords": 0,
+        "identityOverflow": 0,
+        "missingSegments": 0,
+        "closedRealms": 0,
+        "missingFinal": 0,
+        "projectionOmitted": 0,
+        "exportOmitted": 0,
+        "outsideWindow": 0,
+        "unalignedWindow": 0
+      },
+      "clocks": [
+        {
+          "clock": 2,
+          "window": 2,
+          "aligned": true,
+          "uncertaintyUs": 998,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "unavailable",
+            "occlusion": "unavailable"
+          }
+        },
+        {
+          "clock": 3,
+          "window": 1,
+          "aligned": true,
+          "uncertaintyUs": 996,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "available",
+            "occlusion": "unavailable",
+            "refreshIntervalUs": 17000
+          }
+        }
+      ],
+      "environment": {
+        "appVersion": {
+          "major": 0,
+          "minor": 1,
+          "patch": 0,
+          "prerelease": false,
+          "buildMetadata": false
+        },
+        "buildProfile": "debug",
+        "debugAssertions": true,
+        "osVersion": {
+          "major": 27,
+          "minor": 0,
+          "patch": 1
+        },
+        "selectedPlugins": [
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "avro"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "csv"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "delta"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "duckdb"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "hudi"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "iceberg"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "orc"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "paimon"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "parquet"
+          }
+        ],
+        "settings": {
+          "queryDiskSpill": true,
+          "queryTargetPartitions": 0,
+          "queryExecutorThreads": 1,
+          "queryBatchSize": 8192,
+          "sessionRetainedMib": 256,
+          "processRetainedMib": 1024,
+          "processSessions": 32,
+          "openDeadlineSeconds": 60,
+          "evidenceWindowRows": 50,
+          "openConcurrency": 2,
+          "queryConcurrency": 1,
+          "generateConcurrency": 1,
+          "liveReadConcurrency": 2,
+          "queuedJobs": 64,
+          "queuedJobsPerWindow": 32,
+          "queuedParametersMib": 64,
+          "controlTimeoutSeconds": 5,
+          "transferTimeoutSeconds": 30,
+          "credentialWaitSeconds": 15,
+          "cancelDrainSeconds": 30,
+          "resultRows": 500,
+          "resultBatchSummaries": 64,
+          "resultCellCharacters": 4096,
+          "resultPayloadMib": 8,
+          "unclaimedResultSeconds": 600,
+          "unclaimedResults": 64,
+          "unclaimedResultMib": 64
+        },
+        "device": {
+          "chipFamily": "appleSilicon",
+          "cpuArchitecture": "arm64",
+          "processorCount": 12,
+          "activeProcessorCount": 12,
+          "physicalMemoryBytes": 103079215104,
+          "thermalState": "nominal",
+          "lowPowerMode": "disabled",
+          "powerSource": "unavailable"
+        }
+      },
+      "buildId": "85c9499ec684311e",
+      "records": [
+        {
+          "seq": 101,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 9352067,
+          "durUs": 97000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 106,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 9352067,
+          "durUs": 589000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 114,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 9352067,
+          "durUs": 630000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 281,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 25976067,
+          "durUs": 96000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 287,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 25976067,
+          "durUs": 578000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 294,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 25976067,
+          "durUs": 611000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 510,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48250228,
+          "durUs": 97000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 516,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48250228,
+          "durUs": 557000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 523,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48250228,
+          "durUs": 591000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        }
+      ]
+    },
+    {
+      "batch": 3,
+      "file": "fd93-first-window-batch-03.json",
+      "sha256": "89d321d00d9997cf0f9521e999f3605b7fa8d6c43c4f06a3b7219e145bbf7f9a",
+      "capture": {
+        "mode": "recording",
+        "endReason": "deadline",
+        "durationUs": 60000000,
+        "extended": false,
+        "eligibleJobsStarted": 0,
+        "eligibleJobsPending": 0
+      },
+      "coverage": {
+        "workerTailUnavailable": 1,
+        "skippedEntries": 0,
+        "skippedEntriesSaturated": false,
+        "reportOmittedRows": 0,
+        "summaryOmittedRows": 0,
+        "rateLimited": 0,
+        "quotaExceeded": 0,
+        "invalid": 0,
+        "duplicate": 0,
+        "localOverflow": 0,
+        "afterCutoff": 1,
+        "otherOwnerRecords": 0,
+        "identityOverflow": 0,
+        "missingSegments": 0,
+        "closedRealms": 0,
+        "missingFinal": 0,
+        "projectionOmitted": 0,
+        "exportOmitted": 0,
+        "outsideWindow": 0,
+        "unalignedWindow": 0
+      },
+      "clocks": [
+        {
+          "clock": 2,
+          "window": 1,
+          "aligned": true,
+          "uncertaintyUs": 996,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "available",
+            "occlusion": "unavailable",
+            "refreshIntervalUs": 17000
+          }
+        },
+        {
+          "clock": 3,
+          "window": 2,
+          "aligned": true,
+          "uncertaintyUs": 1000,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "unavailable",
+            "occlusion": "unavailable"
+          }
+        }
+      ],
+      "environment": {
+        "appVersion": {
+          "major": 0,
+          "minor": 1,
+          "patch": 0,
+          "prerelease": false,
+          "buildMetadata": false
+        },
+        "buildProfile": "debug",
+        "debugAssertions": true,
+        "osVersion": {
+          "major": 27,
+          "minor": 0,
+          "patch": 1
+        },
+        "selectedPlugins": [
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "avro"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "csv"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "delta"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "duckdb"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "hudi"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "iceberg"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "orc"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "paimon"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "parquet"
+          }
+        ],
+        "settings": {
+          "queryDiskSpill": true,
+          "queryTargetPartitions": 0,
+          "queryExecutorThreads": 1,
+          "queryBatchSize": 8192,
+          "sessionRetainedMib": 256,
+          "processRetainedMib": 1024,
+          "processSessions": 32,
+          "openDeadlineSeconds": 60,
+          "evidenceWindowRows": 50,
+          "openConcurrency": 2,
+          "queryConcurrency": 1,
+          "generateConcurrency": 1,
+          "liveReadConcurrency": 2,
+          "queuedJobs": 64,
+          "queuedJobsPerWindow": 32,
+          "queuedParametersMib": 64,
+          "controlTimeoutSeconds": 5,
+          "transferTimeoutSeconds": 30,
+          "credentialWaitSeconds": 15,
+          "cancelDrainSeconds": 30,
+          "resultRows": 500,
+          "resultBatchSummaries": 64,
+          "resultCellCharacters": 4096,
+          "resultPayloadMib": 8,
+          "unclaimedResultSeconds": 600,
+          "unclaimedResults": 64,
+          "unclaimedResultMib": 64
+        },
+        "device": {
+          "chipFamily": "appleSilicon",
+          "cpuArchitecture": "arm64",
+          "processorCount": 12,
+          "activeProcessorCount": 12,
+          "physicalMemoryBytes": 103079215104,
+          "thermalState": "nominal",
+          "lowPowerMode": "disabled",
+          "powerSource": "unavailable"
+        }
+      },
+      "buildId": "85c9499ec684311e",
+      "records": [
+        {
+          "seq": 112,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 10521307,
+          "durUs": 100000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 118,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 10521307,
+          "durUs": 615000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 125,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 10521307,
+          "durUs": 655000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 317,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 30250100,
+          "durUs": 95000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 322,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 30250100,
+          "durUs": 583000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 330,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 30250100,
+          "durUs": 618000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 500,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48177100,
+          "durUs": 93000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 505,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48177100,
+          "durUs": 576000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 513,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48177100,
+          "durUs": 612000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        }
+      ]
+    },
+    {
+      "batch": 4,
+      "file": "fd93-first-window-batch-04.json",
+      "sha256": "ad04743211b1751eaaa2b3e29e03131fdaa82753ec638775659f7e7501cfc2ea",
+      "capture": {
+        "mode": "recording",
+        "endReason": "deadline",
+        "durationUs": 60000000,
+        "extended": false,
+        "eligibleJobsStarted": 0,
+        "eligibleJobsPending": 0
+      },
+      "coverage": {
+        "workerTailUnavailable": 1,
+        "skippedEntries": 0,
+        "skippedEntriesSaturated": false,
+        "reportOmittedRows": 0,
+        "summaryOmittedRows": 0,
+        "rateLimited": 0,
+        "quotaExceeded": 0,
+        "invalid": 0,
+        "duplicate": 0,
+        "localOverflow": 0,
+        "afterCutoff": 0,
+        "otherOwnerRecords": 0,
+        "identityOverflow": 0,
+        "missingSegments": 0,
+        "closedRealms": 0,
+        "missingFinal": 0,
+        "projectionOmitted": 0,
+        "exportOmitted": 0,
+        "outsideWindow": 0,
+        "unalignedWindow": 0
+      },
+      "clocks": [
+        {
+          "clock": 2,
+          "window": 1,
+          "aligned": true,
+          "uncertaintyUs": 997,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "available",
+            "occlusion": "unavailable",
+            "refreshIntervalUs": 17000
+          }
+        },
+        {
+          "clock": 3,
+          "window": 2,
+          "aligned": true,
+          "uncertaintyUs": 999,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "unavailable",
+            "occlusion": "unavailable"
+          }
+        }
+      ],
+      "environment": {
+        "appVersion": {
+          "major": 0,
+          "minor": 1,
+          "patch": 0,
+          "prerelease": false,
+          "buildMetadata": false
+        },
+        "buildProfile": "debug",
+        "debugAssertions": true,
+        "osVersion": {
+          "major": 27,
+          "minor": 0,
+          "patch": 1
+        },
+        "selectedPlugins": [
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "avro"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "csv"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "delta"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "duckdb"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "hudi"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "iceberg"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "orc"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "paimon"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "parquet"
+          }
+        ],
+        "settings": {
+          "queryDiskSpill": true,
+          "queryTargetPartitions": 0,
+          "queryExecutorThreads": 1,
+          "queryBatchSize": 8192,
+          "sessionRetainedMib": 256,
+          "processRetainedMib": 1024,
+          "processSessions": 32,
+          "openDeadlineSeconds": 60,
+          "evidenceWindowRows": 50,
+          "openConcurrency": 2,
+          "queryConcurrency": 1,
+          "generateConcurrency": 1,
+          "liveReadConcurrency": 2,
+          "queuedJobs": 64,
+          "queuedJobsPerWindow": 32,
+          "queuedParametersMib": 64,
+          "controlTimeoutSeconds": 5,
+          "transferTimeoutSeconds": 30,
+          "credentialWaitSeconds": 15,
+          "cancelDrainSeconds": 30,
+          "resultRows": 500,
+          "resultBatchSummaries": 64,
+          "resultCellCharacters": 4096,
+          "resultPayloadMib": 8,
+          "unclaimedResultSeconds": 600,
+          "unclaimedResults": 64,
+          "unclaimedResultMib": 64
+        },
+        "device": {
+          "chipFamily": "appleSilicon",
+          "cpuArchitecture": "arm64",
+          "processorCount": 12,
+          "activeProcessorCount": 12,
+          "physicalMemoryBytes": 103079215104,
+          "thermalState": "nominal",
+          "lowPowerMode": "disabled",
+          "powerSource": "unavailable"
+        }
+      },
+      "buildId": "85c9499ec684311e",
+      "records": [
+        {
+          "seq": 96,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 8836990,
+          "durUs": 99000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 101,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 8836990,
+          "durUs": 554000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 108,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 8836990,
+          "durUs": 589000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 312,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 29748591,
+          "durUs": 106000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 317,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 29748591,
+          "durUs": 579000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 325,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 29748591,
+          "durUs": 616000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 504,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48789591,
+          "durUs": 98000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 509,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48789591,
+          "durUs": 595000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 517,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48789591,
+          "durUs": 628000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        }
+      ]
+    },
+    {
+      "batch": 5,
+      "file": "fd93-first-window-batch-05.json",
+      "sha256": "5e35f6b546b589c3d5902a6b080a8b9f890262aca4b4ec32f8ec88b98c0b693b",
+      "capture": {
+        "mode": "recording",
+        "endReason": "deadline",
+        "durationUs": 60000000,
+        "extended": false,
+        "eligibleJobsStarted": 0,
+        "eligibleJobsPending": 0
+      },
+      "coverage": {
+        "workerTailUnavailable": 1,
+        "skippedEntries": 0,
+        "skippedEntriesSaturated": false,
+        "reportOmittedRows": 0,
+        "summaryOmittedRows": 0,
+        "rateLimited": 0,
+        "quotaExceeded": 0,
+        "invalid": 0,
+        "duplicate": 0,
+        "localOverflow": 0,
+        "afterCutoff": 1,
+        "otherOwnerRecords": 0,
+        "identityOverflow": 0,
+        "missingSegments": 0,
+        "closedRealms": 0,
+        "missingFinal": 0,
+        "projectionOmitted": 0,
+        "exportOmitted": 0,
+        "outsideWindow": 0,
+        "unalignedWindow": 0
+      },
+      "clocks": [
+        {
+          "clock": 2,
+          "window": 1,
+          "aligned": true,
+          "uncertaintyUs": 999,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "available",
+            "occlusion": "unavailable",
+            "refreshIntervalUs": 17000
+          }
+        },
+        {
+          "clock": 3,
+          "window": 2,
+          "aligned": true,
+          "uncertaintyUs": 1000,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "unavailable",
+            "occlusion": "unavailable"
+          }
+        }
+      ],
+      "environment": {
+        "appVersion": {
+          "major": 0,
+          "minor": 1,
+          "patch": 0,
+          "prerelease": false,
+          "buildMetadata": false
+        },
+        "buildProfile": "debug",
+        "debugAssertions": true,
+        "osVersion": {
+          "major": 27,
+          "minor": 0,
+          "patch": 1
+        },
+        "selectedPlugins": [
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "avro"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "csv"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "delta"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "duckdb"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "hudi"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "iceberg"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "orc"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "paimon"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "parquet"
+          }
+        ],
+        "settings": {
+          "queryDiskSpill": true,
+          "queryTargetPartitions": 0,
+          "queryExecutorThreads": 1,
+          "queryBatchSize": 8192,
+          "sessionRetainedMib": 256,
+          "processRetainedMib": 1024,
+          "processSessions": 32,
+          "openDeadlineSeconds": 60,
+          "evidenceWindowRows": 50,
+          "openConcurrency": 2,
+          "queryConcurrency": 1,
+          "generateConcurrency": 1,
+          "liveReadConcurrency": 2,
+          "queuedJobs": 64,
+          "queuedJobsPerWindow": 32,
+          "queuedParametersMib": 64,
+          "controlTimeoutSeconds": 5,
+          "transferTimeoutSeconds": 30,
+          "credentialWaitSeconds": 15,
+          "cancelDrainSeconds": 30,
+          "resultRows": 500,
+          "resultBatchSummaries": 64,
+          "resultCellCharacters": 4096,
+          "resultPayloadMib": 8,
+          "unclaimedResultSeconds": 600,
+          "unclaimedResults": 64,
+          "unclaimedResultMib": 64
+        },
+        "device": {
+          "chipFamily": "appleSilicon",
+          "cpuArchitecture": "arm64",
+          "processorCount": 12,
+          "activeProcessorCount": 12,
+          "physicalMemoryBytes": 103079215104,
+          "thermalState": "nominal",
+          "lowPowerMode": "disabled",
+          "powerSource": "unavailable"
+        }
+      },
+      "buildId": "85c9499ec684311e",
+      "records": [
+        {
+          "seq": 138,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 13260896,
+          "durUs": 96000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 144,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 13260896,
+          "durUs": 579000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 151,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 13260896,
+          "durUs": 616000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 329,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 31548912,
+          "durUs": 98000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 334,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 31548912,
+          "durUs": 558000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 342,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 31548912,
+          "durUs": 592000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 533,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 50557912,
+          "durUs": 100000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 538,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 50557912,
+          "durUs": 608000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 546,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 50557912,
+          "durUs": 641000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        }
+      ]
+    },
+    {
+      "batch": 6,
+      "file": "fd93-first-window-batch-06.json",
+      "sha256": "79a0bf9125b4b6e33d491a61e3a15a0a9a7e01d68133ba73108c54332558730c",
+      "capture": {
+        "mode": "recording",
+        "endReason": "deadline",
+        "durationUs": 60000000,
+        "extended": false,
+        "eligibleJobsStarted": 0,
+        "eligibleJobsPending": 0
+      },
+      "coverage": {
+        "workerTailUnavailable": 1,
+        "skippedEntries": 0,
+        "skippedEntriesSaturated": false,
+        "reportOmittedRows": 0,
+        "summaryOmittedRows": 0,
+        "rateLimited": 0,
+        "quotaExceeded": 0,
+        "invalid": 0,
+        "duplicate": 0,
+        "localOverflow": 0,
+        "afterCutoff": 1,
+        "otherOwnerRecords": 0,
+        "identityOverflow": 0,
+        "missingSegments": 0,
+        "closedRealms": 0,
+        "missingFinal": 0,
+        "projectionOmitted": 0,
+        "exportOmitted": 0,
+        "outsideWindow": 0,
+        "unalignedWindow": 0
+      },
+      "clocks": [
+        {
+          "clock": 2,
+          "window": 2,
+          "aligned": true,
+          "uncertaintyUs": 998,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "unavailable",
+            "occlusion": "unavailable"
+          }
+        },
+        {
+          "clock": 3,
+          "window": 1,
+          "aligned": true,
+          "uncertaintyUs": 1000,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "available",
+            "occlusion": "unavailable",
+            "refreshIntervalUs": 17000
+          }
+        }
+      ],
+      "environment": {
+        "appVersion": {
+          "major": 0,
+          "minor": 1,
+          "patch": 0,
+          "prerelease": false,
+          "buildMetadata": false
+        },
+        "buildProfile": "debug",
+        "debugAssertions": true,
+        "osVersion": {
+          "major": 27,
+          "minor": 0,
+          "patch": 1
+        },
+        "selectedPlugins": [
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "avro"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "csv"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "delta"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "duckdb"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "hudi"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "iceberg"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "orc"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "paimon"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "parquet"
+          }
+        ],
+        "settings": {
+          "queryDiskSpill": true,
+          "queryTargetPartitions": 0,
+          "queryExecutorThreads": 1,
+          "queryBatchSize": 8192,
+          "sessionRetainedMib": 256,
+          "processRetainedMib": 1024,
+          "processSessions": 32,
+          "openDeadlineSeconds": 60,
+          "evidenceWindowRows": 50,
+          "openConcurrency": 2,
+          "queryConcurrency": 1,
+          "generateConcurrency": 1,
+          "liveReadConcurrency": 2,
+          "queuedJobs": 64,
+          "queuedJobsPerWindow": 32,
+          "queuedParametersMib": 64,
+          "controlTimeoutSeconds": 5,
+          "transferTimeoutSeconds": 30,
+          "credentialWaitSeconds": 15,
+          "cancelDrainSeconds": 30,
+          "resultRows": 500,
+          "resultBatchSummaries": 64,
+          "resultCellCharacters": 4096,
+          "resultPayloadMib": 8,
+          "unclaimedResultSeconds": 600,
+          "unclaimedResults": 64,
+          "unclaimedResultMib": 64
+        },
+        "device": {
+          "chipFamily": "appleSilicon",
+          "cpuArchitecture": "arm64",
+          "processorCount": 12,
+          "activeProcessorCount": 12,
+          "physicalMemoryBytes": 103079215104,
+          "thermalState": "nominal",
+          "lowPowerMode": "disabled",
+          "powerSource": "unavailable"
+        }
+      },
+      "buildId": "85c9499ec684311e",
+      "records": [
+        {
+          "seq": 90,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 8245792,
+          "durUs": 97000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 96,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 8245792,
+          "durUs": 600000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 103,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 8245792,
+          "durUs": 635000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 274,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 25600792,
+          "durUs": 97000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 280,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 25600792,
+          "durUs": 617000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 287,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 25600792,
+          "durUs": 651000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 471,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 44522543,
+          "durUs": 98000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 476,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 44522543,
+          "durUs": 553000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 484,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 44522543,
+          "durUs": 589000,
+          "clock": 3,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        }
+      ]
+    },
+    {
+      "batch": 7,
+      "file": "fd93-first-window-batch-07.json",
+      "sha256": "3050777c84988aaf050c16c55d763eb4c8886dfa04a7b84e6602c99803f3e36a",
+      "capture": {
+        "mode": "recording",
+        "endReason": "deadline",
+        "durationUs": 60000000,
+        "extended": false,
+        "eligibleJobsStarted": 0,
+        "eligibleJobsPending": 0
+      },
+      "coverage": {
+        "workerTailUnavailable": 1,
+        "skippedEntries": 0,
+        "skippedEntriesSaturated": false,
+        "reportOmittedRows": 0,
+        "summaryOmittedRows": 0,
+        "rateLimited": 0,
+        "quotaExceeded": 0,
+        "invalid": 0,
+        "duplicate": 0,
+        "localOverflow": 0,
+        "afterCutoff": 1,
+        "otherOwnerRecords": 0,
+        "identityOverflow": 0,
+        "missingSegments": 0,
+        "closedRealms": 0,
+        "missingFinal": 0,
+        "projectionOmitted": 0,
+        "exportOmitted": 0,
+        "outsideWindow": 0,
+        "unalignedWindow": 0
+      },
+      "clocks": [
+        {
+          "clock": 2,
+          "window": 1,
+          "aligned": true,
+          "uncertaintyUs": 997,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "available",
+            "occlusion": "unavailable",
+            "refreshIntervalUs": 17000
+          }
+        },
+        {
+          "clock": 3,
+          "window": 2,
+          "aligned": true,
+          "uncertaintyUs": 1000,
+          "environment": {
+            "build": "normal",
+            "eventTiming": "unavailable",
+            "occlusion": "unavailable"
+          }
+        }
+      ],
+      "environment": {
+        "appVersion": {
+          "major": 0,
+          "minor": 1,
+          "patch": 0,
+          "prerelease": false,
+          "buildMetadata": false
+        },
+        "buildProfile": "debug",
+        "debugAssertions": true,
+        "osVersion": {
+          "major": 27,
+          "minor": 0,
+          "patch": 1
+        },
+        "selectedPlugins": [
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "avro"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "csv"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "delta"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "duckdb"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "hudi"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "iceberg"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "orc"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "paimon"
+          },
+          {
+            "provider": 0,
+            "epochs": [],
+            "pluginId": "parquet"
+          }
+        ],
+        "settings": {
+          "queryDiskSpill": true,
+          "queryTargetPartitions": 0,
+          "queryExecutorThreads": 1,
+          "queryBatchSize": 8192,
+          "sessionRetainedMib": 256,
+          "processRetainedMib": 1024,
+          "processSessions": 32,
+          "openDeadlineSeconds": 60,
+          "evidenceWindowRows": 50,
+          "openConcurrency": 2,
+          "queryConcurrency": 1,
+          "generateConcurrency": 1,
+          "liveReadConcurrency": 2,
+          "queuedJobs": 64,
+          "queuedJobsPerWindow": 32,
+          "queuedParametersMib": 64,
+          "controlTimeoutSeconds": 5,
+          "transferTimeoutSeconds": 30,
+          "credentialWaitSeconds": 15,
+          "cancelDrainSeconds": 30,
+          "resultRows": 500,
+          "resultBatchSummaries": 64,
+          "resultCellCharacters": 4096,
+          "resultPayloadMib": 8,
+          "unclaimedResultSeconds": 600,
+          "unclaimedResults": 64,
+          "unclaimedResultMib": 64
+        },
+        "device": {
+          "chipFamily": "appleSilicon",
+          "cpuArchitecture": "arm64",
+          "processorCount": 12,
+          "activeProcessorCount": 12,
+          "physicalMemoryBytes": 103079215104,
+          "thermalState": "nominal",
+          "lowPowerMode": "disabled",
+          "powerSource": "unavailable"
+        }
+      },
+      "buildId": "85c9499ec684311e",
+      "records": [
+        {
+          "seq": 91,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 8392238,
+          "durUs": 96000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 97,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 8392238,
+          "durUs": 573000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 104,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 8392238,
+          "durUs": 609000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 1,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 280,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 26256238,
+          "durUs": 101000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 286,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 26256238,
+          "durUs": 572000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 293,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 26256238,
+          "durUs": 603000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 2,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 501,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "statePublish",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48260398,
+          "durUs": 95000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0,
+          "outcome": "observed"
+        },
+        {
+          "seq": 506,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "renderCommit",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48260398,
+          "durUs": 570000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        },
+        {
+          "seq": 514,
+          "realm": "webview",
+          "operation": "storageBrowse",
+          "stage": "firstFrameOpportunity",
+          "kind": "span",
+          "placement": "placed",
+          "startUs": 48260398,
+          "durUs": 603000,
+          "clock": 2,
+          "window": 1,
+          "attempt": 3,
+          "job": 0,
+          "epoch": 0,
+          "provider": 0
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "debug App; normal frontend; same preserved App/Worker and HDFS timing1000 fixture/current large native viewport",
+    "initialObserve to state publication/render commit/two-rAF first frame opportunity; not physical paint or OS Window creation",
+    "No before/after baseline comparison or release qualification; outside-capture attempt retained explicitly"
+  ]
+}

@@ -14,6 +14,18 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Storage Browser first-window native capture — 2026-11-04
+
+The [fixed native capture](research/storage-browser-first-window-native-20261104.md)
+binds 21 HDFS timing-directory opens to clean `fd93e046`: all showed the first
+50 entries, 20 have complete matching stage triplets, and one fell after its
+recording cutoff with no refill. First frame opportunity measured median
+611.5 ms / p95 651 ms / maximum 655 ms in this debug/normal-frontend cohort.
+Raw exports, the prespecified procedure, clock/coverage facts and all samples
+are retained with the record. This does not measure physical paint or OS
+Window creation, and does not close the remaining HDFS, default-path or
+large-directory owner gates.
+
 ## HDFS Connection Check — scoped native observations, 2026-11-02
 
 The [HD-3 native record](research/hdfs-connection-check-native-verification-20261102.md)

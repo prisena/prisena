@@ -1,0 +1,11 @@
+{
+  "utc": "2026-11-04T03:28:37.167080+00:00",
+  "source": "fd93e046599b5a915dfe350f97f395d1cdc70f3e",
+  "status": "before first measurement; zero captures collected",
+  "supersedes": "unexecuted plan3x7 attempts in60s recordings",
+  "procedure": "7batches x3freshRoot attempts; eachrecord60s;60squietbetweenbatches;21totalattempts;no refill",
+  "reason": "Native CUA calls and fresh target verification exceed the original per-batch time; inspector delayed DOM authentication clicks rejected by automatic review; use only ordinary native CUA interaction.",
+  "outcomes": "preserve every failed/canceled/expired and non-frame attempt; p95 unavailable below20 successful matching samples",
+  "cohort": "same preservedAppWorker/1000entryHDFSfixture/currentnativeviewport/actions; noCompiler/Vite duringmeasurements; frameopportunity notphysicalpaint/OSwindowcreation",
+  "noPostOutcomeSelection": true
+}

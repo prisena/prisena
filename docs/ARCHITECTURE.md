@@ -4857,6 +4857,35 @@ waiting for a Worker final flush, including when no Worker participated;
 Watching snapshots do not use that marker.
 Native GUI acceptance is pending; Browser Mock proves presentation only.
 
+Storage Browser first-window timing uses the separate closed `storageBrowse`
+operation. A fresh Root's initial Observe tentatively starts timing, including
+`preserveActivation` when an original native Open or continuation already grants
+activation. Only an accepted, observed, active, nonempty committed view can publish
+its `statePublish` duration. A first explicit `notActivated` reply cancels the
+candidate; a later explicit Connect starts a distinct bounded attempt, without
+renewing the canceled attempt's ten seconds. Native authority and requests are
+unchanged. An already observed empty or populated Root cannot time ordinary
+Refresh. The same view must commit actual visible entry rows in a positive Explorer
+viewport before `renderCommit`; `firstFrameOpportunity` follows
+two rAF callbacks and is an opportunity, not a physical paint. Retained rows,
+empty activation shells and ordinary Refresh of an already populated Root do not
+qualify. Correlations retain no source identity or payload (view keys are weak),
+share the existing eight-probe/ten-second limits and capture lifetime. Accepted
+views may coalesce before React commits: the weak association follows the latest
+accepted view while `statePublish` is recorded once. A different view accepted
+after that commit cancels the unfinished frame proof instead of renewing its
+deadline or joining two views. Probes also cancel when hidden, unfocused, released
+or refused. Diagnostic errors cannot change
+Browser commands, acknowledgements or React publication. Cross-capture cohort
+quantiles require matching artifacts and fixture/actions. The
+[fixed native run](research/storage-browser-first-window-native-20261104.md)
+used seven predeclared batches of three attempts, with at least sixty seconds
+of silence between batches and no refill; twenty-one attempts do not guarantee
+twenty-one successes. Preserve
+expired/canceled counts and reasons, including superseded views, and do not
+automatically add samples. The UI and combined report keep p95 unavailable below
+twenty successful samples.
+
 Phase 3b's focused `src/performance/` modules add enabled foreground Event Timing,
 registered-action/feedback observation, 10-Hz main-thread-delay lower bounds, bounded
 refresh estimation and Editor projection correlation. A refresh estimate uses
