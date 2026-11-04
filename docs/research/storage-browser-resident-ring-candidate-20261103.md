@@ -262,3 +262,13 @@ question received no answer before the normal quit; silence is not a pass.
 WP13-M still requires the owner's Local plus remote coverage/workflow feedback.
 The scoped ring repair adds no index, SourceKeySeek, continuation capability,
 search, policy increase or default change. Those independent gates remain open.
+
+
+### Owner remote-directory feedback, 2026-11-04
+
+After the normal quit, the owner answered the pending question about that
+`Owner SFTP 100k` native window: “可接受，没有明显卡顿” (acceptable, no noticeable
+lag). This supplies the remote subjective workflow response that was previously
+unanswered. It does not add a full-traversal or latency measurement. The
+separate Local100k feedback and other WP13-M/default gates remain open; no
+index go or broader source qualification follows.
