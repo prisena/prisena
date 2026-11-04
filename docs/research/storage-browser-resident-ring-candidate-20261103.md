@@ -2,8 +2,8 @@
 
 Status: the source candidate passes focused/full Core checks and meets the
 predeclared 25% component CPU direction criterion in one matched OLD→NEW pair.
-Native integration acceptance remains separate. This record grants no D9 index
-go and contains no native application CPU measurement.
+Finite native paging is now source-bound in the 2026-11-04 continuation below.
+This record grants no D9 index go and contains no native application CPU measurement.
 
 ## Source and preserved baseline
 
@@ -218,9 +218,9 @@ Native/Tauri/WebView CPU performance or idle state throughout the interval.
 The harness does not instrument Browser account-zero or an explicit FakeBucket
 server-task join. **Both remain unknown.** Server Drop/abort, successful process
 waits and PID absence do not replace those proofs. First-window latency was not
-separately emitted. Native paging, owner 100k feedback and the main-PR dependency
-integration/acceptance remain separate work. This result does not complete an
-index gate or default-switch acceptance.
+separately emitted by that component pair. Native paging is recorded separately
+below; subjective owner 100k feedback remains open. This result does not complete
+WP13-M demand evidence, an index gate or default-switch acceptance.
 
 ### Retained evidence hashes
 
@@ -243,3 +243,22 @@ The two runtime source commits and artifact hashes above remain the measurement
 identities after this documentation-only commit. Neither executable was rebuilt
 from the documenting commit; the eight code/test blobs remain identical to
 `6564f52b42c0862dd11a26ba6068ddb233e7b2c4`.
+
+
+## Native functional continuation, 2026-11-04
+
+The [manual-browsing owner continuation](hdfs-browser-owner-native-verification-20261104.md)
+records actual More 1–50→51–100 and Earlier→1–50, explicit Refresh, native
+reload/lifecycle and 400×270 keyboard checks on the preserved `fd93e046` /
+`9665c13a` combined pairs. Their production `application.rs`, `browser.rs`,
+`projection.rs` and `policy.rs` blobs equal this ring candidate. Rebase onto
+main `f22c2e38` preserves all six original patches exactly (`git range-diff`);
+no measured executable is relabeled as built from the rebased commits.
+
+The owned SFTP fixture's `/data/d100k` contained exactly 100,000 files and its
+native Root displayed 50 rows plus More. That establishes a finite functional
+observation, not full traversal, subjective usability or T1. The feedback
+question received no answer before the normal quit; silence is not a pass.
+WP13-M still requires the owner's Local plus remote coverage/workflow feedback.
+The scoped ring repair adds no index, SourceKeySeek, continuation capability,
+search, policy increase or default change. Those independent gates remain open.
