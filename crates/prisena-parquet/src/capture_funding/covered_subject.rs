@@ -1,14 +1,19 @@
 //! Public borrowed evidence from a captured value with its original loans.
 //! No ParquetSubject, metadata/Schema/Field Arc, Bytes or reader is extracted.
-use super::{CaptureAllocations, FundedCapture, ParquetCaptureFunding, Result};
+use super::{CaptureAllocations, CaptureRetirement, FundedCapture, ParquetCaptureFunding, Result};
 use crate::{
     ColumnChunk, ParquetOverview, ParquetPage, ParquetStructureCounts, ParquetSubject, RowGroup,
 };
+use datafusion::arrow::datatypes::{DataType, Field, Schema};
+use datafusion::parquet::arrow::arrow_reader::ArrowReaderMetadata;
 use datafusion::parquet::basic::{ConvertedType, LogicalType, Repetition, Type as PhysicalType};
 use datafusion::parquet::schema::types::Type;
 use std::path::Path;
 
 struct CapturedSubject {
+    // This contains the only ArrowReaderMetadata/schema/private ParquetField
+    // roots. It drops before the underlying metadata and every original loan.
+    arrow: ArrowReaderMetadata,
     // All real metadata/structure/Bytes allocations drop before the external
     // journal in FundedCapture. Raw nested Arcs stay inaccessible to consumers.
     subject: ParquetSubject,
@@ -29,6 +34,33 @@ impl<L> Clone for FundedParquetSubject<L> {
     }
 }
 impl<L> FundedParquetSubject<L> {
+    #[cfg(test)]
+    pub(super) fn allocation_roots(&self) -> [usize; 4] {
+        let value = self.capture.value();
+        [
+            std::sync::Arc::as_ptr(self.capture.0.as_ref().unwrap()).addr(),
+            std::sync::Arc::as_ptr(value.arrow.schema()).addr(),
+            std::sync::Arc::as_ptr(&value.arrow.schema().fields()[0]).addr(),
+            std::sync::Arc::as_ptr(&value.subject.metadata).addr(),
+        ]
+    }
+    /// A sealed borrowed view. No SchemaRef, FieldRef, DataType, metadata Arc,
+    /// raw reader or generic callback can escape this interface.
+    pub fn arrow_schema(&self) -> CapturedArrowSchema<'_> {
+        CapturedArrowSchema {
+            schema: self.capture.value().arrow.schema().as_ref(),
+        }
+    }
+    /// Owning clones share the SAME canonical capture and original loans.
+    /// Raw metadata/schema/Field/Weak aliases remain inaccessible.
+    pub fn arrow_metadata(&self) -> CapturedArrowMetadata<L> {
+        CapturedArrowMetadata {
+            capture: self.capture.clone(),
+        }
+    }
+    pub fn retirement(&self) -> ParquetCaptureRetirement<L> {
+        ParquetCaptureRetirement(self.capture.retirement())
+    }
     pub fn overview(&self) -> &ParquetOverview {
         &self.capture.value().overview
     }
@@ -82,6 +114,88 @@ impl<L> FundedParquetSubject<L> {
     // Borrowed Strings/models may be copied only under the consuming operation's
     // separate current bill. They expose no shared raw metadata/schema storage.
 }
+
+/// Original-paid metadata view with no raw Arrow root extraction.
+pub struct CapturedArrowMetadata<L> {
+    capture: FundedCapture<CapturedSubject, L>,
+}
+impl<L> Clone for CapturedArrowMetadata<L> {
+    fn clone(&self) -> Self {
+        Self {
+            capture: self.capture.clone(),
+        }
+    }
+}
+impl<L> CapturedArrowMetadata<L> {
+    pub fn schema(&self) -> CapturedArrowSchema<'_> {
+        CapturedArrowSchema {
+            schema: self.capture.value().arrow.schema().as_ref(),
+        }
+    }
+    pub fn row_group_count(&self) -> usize {
+        self.capture.value().subject.metadata.num_row_groups()
+    }
+}
+
+/// An inline observer, never another account or allowance. A Runtime keeper
+/// must pay its own concrete storage before boxing/queuing this token.
+pub struct ParquetCaptureRetirement<L>(CaptureRetirement<CapturedSubject, L>);
+impl<L> ParquetCaptureRetirement<L> {
+    /// False while any owning capture/metadata view remains. True only after
+    /// physical canonical backing and enclosed raw Arrow controls are destroyed.
+    pub fn try_retire(&mut self) -> bool {
+        self.0.try_retire()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct CapturedArrowSchema<'a> {
+    schema: &'a Schema,
+}
+impl<'a> CapturedArrowSchema<'a> {
+    pub fn fields(self) -> impl ExactSizeIterator<Item = CapturedArrowField<'a>> + 'a {
+        self.schema.fields().iter().map(|field| CapturedArrowField {
+            field: field.as_ref(),
+        })
+    }
+}
+#[derive(Clone, Copy)]
+pub struct CapturedArrowField<'a> {
+    field: &'a Field,
+}
+impl<'a> CapturedArrowField<'a> {
+    pub fn name(self) -> &'a str {
+        self.field.name()
+    }
+    pub fn nullable(self) -> bool {
+        self.field.is_nullable()
+    }
+    pub fn family(self) -> prisena_model::DataTypeFamily {
+        prisena_model::DataTypeFamily::of_arrow(self.field.data_type())
+    }
+    /// Borrowed, allocation-free display; formatting into owned output is paid
+    /// by that consuming operation. The raw DataType cannot be cloned out.
+    pub fn data_type(self) -> CapturedArrowType<'a> {
+        CapturedArrowType(self.field.data_type())
+    }
+    /// Matches the existing Query hints: descend only ordinary Struct fields.
+    pub fn struct_fields(self) -> impl ExactSizeIterator<Item = CapturedArrowField<'a>> + 'a {
+        let fields = match self.field.data_type() {
+            DataType::Struct(fields) => fields.as_ref(),
+            _ => &[],
+        };
+        fields.iter().map(|field| CapturedArrowField {
+            field: field.as_ref(),
+        })
+    }
+}
+#[derive(Clone, Copy)]
+pub struct CapturedArrowType<'a>(&'a DataType);
+impl std::fmt::Display for CapturedArrowType<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self.0, formatter)
+    }
+}
 /// A schema node view with no cloneable Type/Field/Schema Arc. LogicalType text
 /// is borrowed evidence; cloning that value is a new caller-owned allocation.
 #[derive(Clone, Copy)]
@@ -128,8 +242,13 @@ impl<'a> CapturedSchemaNode<'a> {
 pub(super) fn finish_capture<C: ParquetCaptureFunding>(
     subject: ParquetSubject,
     overview: ParquetOverview,
+    arrow: ArrowReaderMetadata,
     journal: CaptureAllocations<'_, C>,
 ) -> Result<FundedParquetSubject<C::Loan>, C> {
-    let capture = journal.seal(CapturedSubject { subject, overview })?;
+    let capture = journal.seal(CapturedSubject {
+        arrow,
+        subject,
+        overview,
+    })?;
     Ok(FundedParquetSubject { capture })
 }

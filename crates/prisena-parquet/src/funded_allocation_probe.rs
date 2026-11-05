@@ -4,6 +4,7 @@ use std::cell::Cell;
 thread_local! {
     static TRACK: Cell<bool> = const { Cell::new(false) };
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    static WATCHED: Cell<([usize; 8], usize)> = const { Cell::new(([0; 8], 0)) };
 }
 struct Probe;
 #[global_allocator]
@@ -26,11 +27,41 @@ unsafe impl GlobalAlloc for Probe {
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         unsafe { System.dealloc(ptr, layout) }
+        // Record AFTER actual System deallocation. Interior value pointers
+        // identify their enclosing Arc backing without creating a Weak alias.
+        let _ = WATCHED.try_with(|watch| {
+            let (mut addresses, count) = watch.get();
+            for address in &mut addresses[..count] {
+                if *address >= ptr.addr() && *address < ptr.addr().saturating_add(layout.size()) {
+                    *address = 0;
+                }
+            }
+            watch.set((addresses, count));
+        });
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         record();
         unsafe { System.realloc(ptr, layout, size) }
     }
+}
+
+pub(crate) fn watch_deallocation(addresses: &[usize]) {
+    assert!(addresses.len() <= 8);
+    let mut watched = [0; 8];
+    watched[..addresses.len()].copy_from_slice(addresses);
+    WATCHED.with(|watch| watch.set((watched, addresses.len())));
+}
+pub(crate) fn assert_watched_deallocated() {
+    WATCHED.with(|watch| {
+        let (addresses, count) = watch.get();
+        assert!(
+            addresses[..count].iter().all(|address| *address == 0),
+            "actual canonical/schema/Field/metadata backing must deallocate before loan refund"
+        );
+    });
+}
+pub(crate) fn clear_deallocation_watch() {
+    WATCHED.with(|watch| watch.set(([0; 8], 0)));
 }
 pub(crate) fn measure<T>(run: impl FnOnce() -> T) -> (T, usize) {
     struct Reset;

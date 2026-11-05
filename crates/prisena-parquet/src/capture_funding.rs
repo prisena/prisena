@@ -323,6 +323,32 @@ impl<T, L> FundedCapture<T, L> {
             .expect("live funded capture")
             .requested_bytes
     }
+
+    fn retirement(&self) -> CaptureRetirement<T, L> {
+        CaptureRetirement(Some(self.clone()))
+    }
+}
+
+/// Private outer aliases have no Weak/raw-Arc escape. A retirement observer
+/// can remove its final strong keeper only after every owning view has gone.
+/// Arc::into_inner then frees the actual outer backing before the enclosed
+/// values and their original loans; a count alone never refunds anything.
+struct CaptureRetirement<T, L>(Option<FundedCapture<T, L>>);
+impl<T, L> CaptureRetirement<T, L> {
+    fn try_retire(&mut self) -> bool {
+        let Some(capture) = &mut self.0 else {
+            return true;
+        };
+        if !capture
+            .0
+            .as_mut()
+            .is_some_and(|arc| Arc::get_mut(arc).is_some())
+        {
+            return false;
+        }
+        drop(self.0.take());
+        true
+    }
 }
 
 /// Exact selected ArcInner requested Layout. Runtime source/pin admission and
@@ -357,11 +383,15 @@ mod tests;
 
 mod arena_pages;
 mod arena_summaries;
+mod arrow_capture;
 mod covered_subject;
 mod inspection_limits;
 mod metadata_layouts;
 mod schema_layouts;
-pub use covered_subject::{CapturedSchemaNode, FundedParquetSubject};
+pub use covered_subject::{
+    CapturedArrowField, CapturedArrowMetadata, CapturedArrowSchema, CapturedArrowType,
+    CapturedSchemaNode, FundedParquetSubject, ParquetCaptureRetirement,
+};
 mod materializer;
 
 mod overview;

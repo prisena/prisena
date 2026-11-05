@@ -113,6 +113,7 @@ pub async fn capture_from_random_access<
     let (footer_size, input) = footer(&counted, policy, funding).await?;
     let (metadata, _error_working) =
         materializer::decode(&input.bytes, policy, funding, &mut journal)?;
+    let arrow = super::arrow_capture::construct(metadata.clone(), funding, &mut journal)?;
     // Public metadata is owned; borrowed SchemaElement/Thrift scratch is gone.
     drop(input); // actual footer backing frees before its WORK/VALUES loan
     let (row_groups, column_chunks) = capture_summaries(&metadata, &mut journal)?;
@@ -170,5 +171,5 @@ pub async fn capture_from_random_access<
         live_reads_invalid: Arc::new(AtomicBool::new(false)),
     };
     funding.check_live().map_err(CaptureFundingError::Owner)?;
-    finish_capture(subject, overview, journal)
+    finish_capture(subject, overview, arrow, journal)
 }

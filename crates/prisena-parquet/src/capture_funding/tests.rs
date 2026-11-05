@@ -15,6 +15,7 @@ struct Loan {
 }
 impl Drop for Loan {
     fn drop(&mut self) {
+        crate::funded_allocation_probe::assert_watched_deallocated();
         assert!(self.ledger.used.fetch_sub(self.bytes, Ordering::SeqCst) >= self.bytes);
         self.ledger.releases.fetch_add(1, Ordering::SeqCst);
     }
@@ -448,6 +449,10 @@ fn full_capture_prepares_metadata_and_complete_evidence_under_original_loans() {
     );
     assert!(captured.pages(0, 0).is_some_and(|pages| !pages.is_empty()));
     assert!(captured.schema().children().len() > 0);
+    assert_eq!(
+        captured.arrow_schema().fields().len(),
+        captured.overview().schema.len()
+    );
     assert_eq!(captured.requested_bytes(), funding.used());
     assert!(captured.semantic_retained_bytes() <= 192 * 1024 * 1024);
     let last = captured.clone();
@@ -456,6 +461,65 @@ fn full_capture_prepares_metadata_and_complete_evidence_under_original_loans() {
     assert_eq!(funding.used(), used);
     assert_eq!(last.overview().row_count, 6000);
     drop(last);
+    assert_eq!(funding.used(), 0);
+}
+
+#[test]
+fn canonical_arrow_views_and_retirement_observer_share_only_the_original_capture() {
+    let funding = Funding::new(128 * 1024 * 1024);
+    let captured = futures::executor::block_on(super::capture_from_random_access(
+        &FixtureReader,
+        CaptureProvenance {
+            source_name: "fixture.parquet",
+            source_path: "fixture:arrow-ownership",
+            source_revision: "fixture-only",
+            modified_at: "2026-11-05T00:00:00Z",
+        },
+        1,
+        &crate::ParquetOpenBudget::default(),
+        &funding,
+    ))
+    .unwrap();
+    let before = funding.used();
+    crate::funded_allocation_probe::watch_deallocation(&captured.allocation_roots());
+    let requests = funding.0.reservations.load(Ordering::SeqCst);
+    let view = captured.arrow_metadata();
+    let last = view.clone();
+    let mut retirement = captured.retirement();
+    assert_eq!(funding.0.reservations.load(Ordering::SeqCst), requests);
+    assert!(!retirement.try_retire());
+    assert!(view.schema().fields().all(|field| !field.name().is_empty()));
+    assert_eq!(view.row_group_count(), 12);
+    drop(captured);
+    drop(view);
+    funding.0.live.store(false, Ordering::SeqCst);
+    assert_eq!(
+        funding.used(),
+        before,
+        "source stop does not retire retained values"
+    );
+    assert!(!retirement.try_retire());
+    assert!(last.schema().fields().len() > 0);
+    drop(last);
+    assert!(retirement.try_retire());
+    crate::funded_allocation_probe::assert_watched_deallocated();
+    crate::funded_allocation_probe::clear_deallocation_watch();
+    assert_eq!(funding.used(), 0);
+    assert!(retirement.try_retire(), "physical retirement is idempotent");
+}
+
+#[test]
+fn arrow_reservation_refusal_precedes_the_actual_reader_metadata_constructor() {
+    let metadata = Arc::new(trusted_metadata());
+    let funding = Funding::new(0);
+    let mut journal = CaptureAllocations::new(&funding);
+    super::arrow_capture::CONSTRUCTORS.with(|count| count.set(0));
+    let result = super::arrow_capture::construct(metadata, &funding, &mut journal);
+    assert!(matches!(
+        result,
+        Err(CaptureFundingError::Owner("original account limit"))
+    ));
+    super::arrow_capture::CONSTRUCTORS.with(|count| assert_eq!(count.get(), 0));
     assert_eq!(funding.used(), 0);
 }
 
