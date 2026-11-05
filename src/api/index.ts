@@ -59,6 +59,7 @@ import {
   forgetBrowserWindowWorkspaceRoot,
   browserS3Access,
   browserS3MountedScope,
+  browserS3MountedRoot,
   getBrowserCredentialVault,
   manageBrowserCredentialVault,
   browserMountedWorkspaceRoots,
@@ -445,13 +446,7 @@ export const inspectorApi = {
         setBrowserWindowWorkspaceRoot(hdfs);
         return mockDelay({ kind: "boundCaller", root: hdfs }, 220);
       }
-      browserS3MountedScope(mountId);
-      const root: WorkspaceRoot = {
-        kind: "objectStore",
-        rootId: `mock-object-store-root-${mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`,
-        displayName: mountId,
-        displayPath: `s3://mock/${mountId}`,
-      };
+      const root = browserS3MountedRoot(mountId);
       browserWorkspaceRoots.add(root.rootId);
       browserMountedWorkspaceRoots.set(root.rootId, root);
       setBrowserWindowWorkspaceRoot(root);

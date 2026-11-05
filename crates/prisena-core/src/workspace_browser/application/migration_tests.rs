@@ -2542,14 +2542,25 @@ fn review_migration_report_has_heap_and_local_operation_measurements() {
         assert_eq!(record["new_pump"], "start");
     }
     let local = records.iter().find(|r| r["source"] == "Local").unwrap();
-    for mode in ["new_local_ops"] {
-        assert!(
-            local[mode]["directory_opens"]
-                .as_u64()
-                .is_some_and(|n| n > 0)
-        );
-        assert!(local[mode]["read_calls"].as_u64().is_some_and(|n| n > 0));
-        assert!(local[mode]["entries"].as_u64().is_some_and(|n| n >= 50));
-        assert!(local[mode]["stat_calls"].as_u64().is_some_and(|n| n > 0));
-    }
+    let current_operations = &local["new_local_ops"];
+    assert!(
+        current_operations["directory_opens"]
+            .as_u64()
+            .is_some_and(|n| n > 0)
+    );
+    assert!(
+        current_operations["read_calls"]
+            .as_u64()
+            .is_some_and(|n| n > 0)
+    );
+    assert!(
+        current_operations["entries"]
+            .as_u64()
+            .is_some_and(|n| n >= 50)
+    );
+    assert!(
+        current_operations["stat_calls"]
+            .as_u64()
+            .is_some_and(|n| n > 0)
+    );
 }

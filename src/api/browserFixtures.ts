@@ -330,6 +330,28 @@ export function browserS3MountedScope(mountId: string, revision?: string) {
   return root.root.config;
 }
 
+/** Native-shaped S3 Root facts from the exact saved Mount and Connection. */
+export function browserS3MountedRoot(mountId: string): WorkspaceRoot {
+  const scope = browserS3MountedScope(mountId);
+  const mounted = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === mountId);
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === mounted?.connectionId);
+  if (!mounted || !connection || connection.access.protocol !== "s3") throw new Error("Mounted Root Connection is unknown");
+  return {
+    kind: "objectStore",
+    rootId: `mock-object-store-root-${mountId.replace(/[^A-Za-z0-9_-]/g, "-")}`,
+    displayName: mounted.displayName,
+    displayPath: `s3://${scope.bucket}/${scope.prefix}`,
+    remote: {
+      mountId,
+      connectionId: connection.connectionId,
+      connectionName: connection.displayName,
+      connectionRevision: connection.connectionRevision,
+      transport: connection.access.config.transport,
+      fileOpen: { kind: "direct" },
+    },
+  };
+}
+
 /** Correlation only; it grants no path or Session authority. */
 export function createOpenRequestId(): string {
   openRequestSequence += 1;
@@ -547,7 +569,7 @@ export async function browserOpenStorageSelection(selection: BrowserOpenSelectio
   if (!isBuiltFormatId(format)) throw new Error("storageBrowserOpenUnavailable");
   const target = targetKindOfFormat(format);
   if (!target) throw new Error("storageBrowserOpenUnavailable");
-  const key = JSON.stringify([root.rootId, selection.view.lease, entry.displayId, entry.observationGeneration]);
+  const key = JSON.stringify([root.rootId, root.remote?.connectionRevision, selection.view.lease, entry.displayId, entry.observationGeneration]);
   const existing = [...browserSessions.values()].find((item) => item.entryId === key);
   if (existing?.overview.worker && existing.overview.sourceAccess) return { kind: "focusSession", attachment: {
     sessionHandle: existing.overview.sessionId, sourceReference: `mock-browser-source-${existing.overview.sessionId}`,
@@ -555,7 +577,19 @@ export async function browserOpenStorageSelection(selection: BrowserOpenSelectio
   } };
   return browserOpen(openRequestId, async () => {
     const recorded = await browserMockDocumentOverview(target);
-    return { kind: "opened", overview: freshMockOverview(root.remote ? { ...recorded, sourceAccess: mockRemoteSourceAccess } : recorded, key) };
+    let sourceAccess: SourceAccess = { kind: "local" };
+    if (root.remote) {
+      if (mockRemoteSourceAccess.kind !== "remote") throw new Error("Mock remote source fixture is invalid");
+      sourceAccess = {
+        ...mockRemoteSourceAccess,
+        connectionId: root.remote.connectionId,
+        connectionName: root.remote.connectionName,
+        connectionRevision: root.remote.connectionRevision,
+        transport: root.remote.transport,
+        httpWarning: root.remote.transport === "httpCleartext",
+      };
+    }
+    return { kind: "opened", overview: freshMockOverview({ ...recorded, sourceAccess }, key) };
   }, 260, discardBrowserOpenResult);
 }
 

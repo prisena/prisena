@@ -25,45 +25,40 @@ pub(super) async fn comparison() {
         } else {
             None
         };
-        let mut results = Vec::new();
-        for mode in ["new"] {
-            let executable = std::env::current_exe().unwrap();
-            let path = directory.path().canonicalize().unwrap();
-            let endpoint = server
+        let executable = std::env::current_exe().unwrap();
+        let path = directory.path().canonicalize().unwrap();
+        let endpoint = server
+            .as_ref()
+            .map(|s| s.endpoint.clone())
+            .unwrap_or_default();
+        let output = tokio::task::spawn_blocking(move || std::process::Command::new(executable)
+            .args(["--exact", "workspace_browser::application::migration_tests::measurements::measurement_child", "--ignored", "--nocapture"])
+            .env("PRISENA_WP7_MEASURE_MODE", "new").env("PRISENA_WP7_MEASURE_KEYS", keys.to_string())
+            .env("PRISENA_WP7_MEASURE_PATH", path).env("PRISENA_WP7_MEASURE_ENDPOINT", endpoint)
+            .output().unwrap()).await.unwrap();
+        assert!(
+            output.status.success(),
+            "child failed: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let mut new: Value = stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("WP7_MEASURE "))
+            .map(|line| serde_json::from_str(line).unwrap())
+            .expect("measurement record");
+        new["http_requests"] = json!(
+            server
                 .as_ref()
-                .map(|s| s.endpoint.clone())
-                .unwrap_or_default();
-            let output = tokio::task::spawn_blocking(move || std::process::Command::new(executable)
-                .args(["--exact", "workspace_browser::application::migration_tests::measurements::measurement_child", "--ignored", "--nocapture"])
-                .env("PRISENA_WP7_MEASURE_MODE", mode).env("PRISENA_WP7_MEASURE_KEYS", keys.to_string())
-                .env("PRISENA_WP7_MEASURE_PATH", path).env("PRISENA_WP7_MEASURE_ENDPOINT", endpoint)
-                .output().unwrap()).await.unwrap();
-            assert!(
-                output.status.success(),
-                "child failed: {}\n{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            let stdout = String::from_utf8(output.stdout).unwrap();
-            let mut result: Value = stdout
-                .lines()
-                .find_map(|line| line.strip_prefix("WP7_MEASURE "))
-                .map(|line| serde_json::from_str(line).unwrap())
-                .expect("measurement record");
-            result["http_requests"] = json!(
-                server
-                    .as_ref()
-                    .map_or(0, |s| s.requests.swap(0, Ordering::AcqRel))
-            );
-            assert_eq!(result["rows"], baseline::UI_DEFAULT_ROWS);
-            assert!(
-                result["peak_heap_bytes"]
-                    .as_u64()
-                    .is_some_and(|bytes| bytes > 0)
-            );
-            results.push(result);
-        }
-        let new = &results[0];
+                .map_or(0, |s| s.requests.swap(0, Ordering::AcqRel))
+        );
+        assert_eq!(new["rows"], baseline::UI_DEFAULT_ROWS);
+        assert!(
+            new["peak_heap_bytes"]
+                .as_u64()
+                .is_some_and(|bytes| bytes > 0)
+        );
         println!(
             "{}",
             json!({"source":if keys==0 {"Local"} else {"S3 loopback"}, "items":if keys==0 {10_000} else {keys},

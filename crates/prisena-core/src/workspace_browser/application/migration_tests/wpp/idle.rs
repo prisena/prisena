@@ -196,25 +196,21 @@ async fn wpp_idle() {
     run(child("idle", common("baseline", "", 0)).await);
     for &entries in &local_sizes {
         let parent = local_fixture(entries);
-        for mode in ["new"] {
-            let mut envs = common("local", mode, entries);
-            envs.push(("PRISENA_WPP_PATH", parent.display().to_string()));
-            run(child("idle", envs).await);
-        }
+        let mut envs = common("local", "new", entries);
+        envs.push(("PRISENA_WPP_PATH", parent.display().to_string()));
+        run(child("idle", envs).await);
     }
     let bucket = FakeBucket::new(s3_keys).await;
-    for mode in ["new"] {
-        let mut envs = common("s3", mode, s3_keys);
-        envs.push(("PRISENA_WPP_ENDPOINT", bucket.endpoint.clone()));
-        let mut record = child("idle", envs).await;
-        let idle = bucket.between(
-            record["from_us"].as_u64().unwrap(),
-            record["to_us"].as_u64().unwrap(),
-        );
-        record["idle_requests"] = idle.len().into();
-        record["idle_returned_entries"] = idle.iter().map(|r| r.returned).sum::<usize>().into();
-        run(record);
-    }
+    let mut envs = common("s3", "new", s3_keys);
+    envs.push(("PRISENA_WPP_ENDPOINT", bucket.endpoint.clone()));
+    let mut record = child("idle", envs).await;
+    let idle = bucket.between(
+        record["from_us"].as_u64().unwrap(),
+        record["to_us"].as_u64().unwrap(),
+    );
+    record["idle_requests"] = idle.len().into();
+    record["idle_returned_entries"] = idle.iter().map(|r| r.returned).sum::<usize>().into();
+    run(record);
     let load_after = machine_load();
     let mut all = vec![json!({"meta": {"test": "wpp_idle", "profile": profile(),
         "heap_feature": heap_feature(), "measurement_scope": "current Browser and empty-process baseline; no fresh legacy comparison", "seconds": seconds, "load_before": load_before,

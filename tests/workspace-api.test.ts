@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { inspectorApi, loadBrowserMockSeed, type ConnectionProjection } from "../src/api";
-import { cloneBrowserConnectionRegistry, replaceBrowserConnectionRegistry } from "../src/api/browserFixtures";
+import { browserSession, cloneBrowserConnectionRegistry, replaceBrowserConnectionRegistry } from "../src/api/browserFixtures";
 import { bindNativeFormatCapabilities } from "../src/api/nativeInspectorApi";
 import { storageBrowserOpensFiles } from "../src/components/explorer/storageBrowserRows";
-import { mockOverview } from "./documentFixtures";
+import { mockOverview, PARQUET_PAGES } from "./documentFixtures";
+import { sessionBinding } from "./sessionFixtures";
+import { documentReadRunsUnasked } from "../src/components/document/DocumentFileView";
+import { decodeWorkspaceRoot } from "../src/api/decode";
 import { entry } from "./workspace-browser-fixtures";
 import { createStorageBrowserMockPort } from "../src/workbench/storageBrowserMock";
 import { createStorageBrowserController, STORAGE_BROWSER_ROOT } from "../src/workbench/useStorageBrowser";
@@ -370,8 +373,10 @@ describe("Workspace discovery browser adapter", () => {
     expect(opened.root).toEqual({
       kind: "objectStore",
       rootId: "mock-object-store-root-mount-mock-warehouse",
-      displayName: "mount.mock.warehouse",
-      displayPath: "s3://mock/mount.mock.warehouse",
+      displayName: "Warehouse",
+      displayPath: "s3://warehouse/tables/orders",
+      remote: { mountId: "mount.mock.warehouse", connectionId: "connection.mock", connectionName: "Local S3-compatible",
+        connectionRevision: "revision.mock.1", transport: "httpCleartext", fileOpen: { kind: "direct" } },
     });
     const controller = await observedRoot(opened.root.rootId);
     const projection = controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection;
@@ -672,4 +677,57 @@ test("HDFS creation requests native import without publishing a mock credential 
   };
   expect(await inspectorApi.applyConnectionMutation(request)).toEqual({ kind: "nativeStaticCredentialHandoffRequired" });
   expect(cloneBrowserConnectionRegistry()).toEqual(previous);
+});
+
+
+test("mounted S3 Browser Open preserves remote live-read policy and Local stays local", async () => {
+  const original = cloneBrowserConnectionRegistry();
+  const configured = cloneBrowserConnectionRegistry();
+  const connection = configured.connections.find((item) => item.connectionId === "connection.mock");
+  const mount = configured.mountedRoots.find((item) => item.mountId === "mount.mock.warehouse");
+  if (!connection || connection.access.protocol !== "s3" || !mount || mount.root.protocol !== "s3") throw new Error("S3 fixture required");
+  connection.displayName = "Reviewed S3";
+  connection.connectionRevision = "revision.mock.reviewed";
+  mount.displayName = "Reviewed Warehouse";
+  replaceBrowserConnectionRegistry(configured);
+  const sessions: string[] = [];
+  const controllers: Awaited<ReturnType<typeof observedRoot>>[] = [];
+  try {
+    const mounted = await inspectorApi.openMountedRoot(mount.mountId);
+    if (mounted.kind !== "boundCaller") throw new Error("S3 Root must bind caller");
+    const remoteController = await observedRoot(mounted.root.rootId);
+    controllers.push(remoteController);
+    const open = async (controller: typeof remoteController, id: string) => {
+      const projection = controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection;
+      const candidate = projection ? projectionRows(projection).find((item) => item.name.display === "prisena-demo.parquet") : undefined;
+      const selection = candidate ? controller.openSelection(STORAGE_BROWSER_ROOT, candidate.displayId) : null;
+      if (!selection) throw new Error("Browser candidate required");
+      const result = await inspectorApi.activateBrowserSelection(selection, id);
+      if (result.kind === "focusSession") return browserSession(result.attachment.sessionHandle).overview;
+      sessions.push(result.overview.sessionId);
+      return result.overview;
+    };
+    const remote = await open(remoteController, "s3-policy-regression");
+    expect(remote.sourceAccess?.kind).toBe("remote");
+    expect(decodeWorkspaceRoot(mounted.root)).toMatchObject({ kind: "objectStore", displayName: mount.displayName,
+      remote: { mountId: mount.mountId, connectionId: connection.connectionId, connectionName: connection.displayName,
+        connectionRevision: connection.connectionRevision, transport: connection.access.config.transport, fileOpen: { kind: "direct" } } });
+    expect(remote.sourceAccess).toMatchObject({ kind: "remote", connectionId: connection.connectionId,
+      connectionName: connection.displayName, connectionRevision: connection.connectionRevision,
+      transport: connection.access.config.transport, httpWarning: connection.access.config.transport === "httpCleartext" });
+    expect(documentReadRunsUnasked(sessionBinding({ overview: remote }), completeNativeCapabilities(), PARQUET_PAGES.filePreview)).toBe(false);
+    await inspectorApi.removeWorkspaceRoot(mounted.root.rootId);
+    const picked = await inspectorApi.pickWorkspaceRoot();
+    if (picked.kind !== "boundCaller") throw new Error("Local Root must bind caller");
+    const localController = await observedRoot(picked.root.rootId);
+    controllers.push(localController);
+    const local = await open(localController, "local-policy-control");
+    expect(local.sourceAccess?.kind).toBe("local");
+    expect(documentReadRunsUnasked(sessionBinding({ overview: local }), completeNativeCapabilities(), PARQUET_PAGES.filePreview)).toBe(true);
+    await inspectorApi.removeWorkspaceRoot(picked.root.rootId);
+  } finally {
+    for (const controller of controllers) controller.dispose();
+    for (const id of sessions) await inspectorApi.closeInspectionSession(id);
+    replaceBrowserConnectionRegistry(original);
+  }
 });

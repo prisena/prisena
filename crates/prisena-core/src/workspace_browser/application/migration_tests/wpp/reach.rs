@@ -9,7 +9,7 @@ use super::*;
 use std::collections::HashSet;
 use std::time::Instant;
 
-/// The largest window either path serves; reach does not depend on it.
+/// The current Browser window used by this reach consumer.
 const WINDOW: usize = 500;
 const STEP_LIMIT: Duration = Duration::from_secs(30);
 
