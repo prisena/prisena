@@ -65,6 +65,162 @@ impl Write for Extent {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum JsonFailure {
+    Extent,
+    Depth,
+}
+/// Borrowed Value traversal uses only public CompactFormatter primitives.
+/// Its error is Copy; it never constructs serde_json::Error or serializes a
+/// failure through serde_json::Serializer's private ErrorImpl Box.
+struct ValueEncoder<'a, W> {
+    writer: &'a mut W,
+    #[cfg(test)]
+    visited: usize,
+}
+impl<'a, W: Write> ValueEncoder<'a, W> {
+    fn new(writer: &'a mut W) -> Self {
+        Self {
+            writer,
+            #[cfg(test)]
+            visited: 0,
+        }
+    }
+    fn string(&mut self, value: &str) -> Result<(), JsonFailure> {
+        use serde_json::ser::{CharEscape, CompactFormatter, Formatter};
+        let mut format = CompactFormatter;
+        format
+            .begin_string(self.writer)
+            .map_err(|_| JsonFailure::Extent)?;
+        let mut start = 0;
+        for (index, byte) in value.bytes().enumerate() {
+            // Flush bounded UTF-8 fragments even in an enormous unescaped
+            // string. Reaching the output limit stops visiting its tail.
+            if index - start >= 256 && value.is_char_boundary(index) {
+                format
+                    .write_string_fragment(self.writer, &value[start..index])
+                    .map_err(|_| JsonFailure::Extent)?;
+                start = index;
+            }
+            let escape = match byte {
+                b'"' => Some(CharEscape::Quote),
+                b'\\' => Some(CharEscape::ReverseSolidus),
+                b'\x08' => Some(CharEscape::Backspace),
+                b'\x0c' => Some(CharEscape::FormFeed),
+                b'\n' => Some(CharEscape::LineFeed),
+                b'\r' => Some(CharEscape::CarriageReturn),
+                b'\t' => Some(CharEscape::Tab),
+                0..=0x1f => Some(CharEscape::AsciiControl(byte)),
+                _ => None,
+            };
+            if let Some(escape) = escape {
+                format
+                    .write_string_fragment(self.writer, &value[start..index])
+                    .map_err(|_| JsonFailure::Extent)?;
+                format
+                    .write_char_escape(self.writer, escape)
+                    .map_err(|_| JsonFailure::Extent)?;
+                start = index + 1;
+            }
+        }
+        format
+            .write_string_fragment(self.writer, &value[start..])
+            .map_err(|_| JsonFailure::Extent)?;
+        format
+            .end_string(self.writer)
+            .map_err(|_| JsonFailure::Extent)
+    }
+    fn value(&mut self, value: &serde_json::Value, depth: usize) -> Result<(), JsonFailure> {
+        use serde_json::ser::{CompactFormatter, Formatter};
+        #[cfg(test)]
+        {
+            self.visited += 1;
+        }
+        let mut format = CompactFormatter;
+        match value {
+            serde_json::Value::Null => format
+                .write_null(self.writer)
+                .map_err(|_| JsonFailure::Extent),
+            serde_json::Value::Bool(value) => format
+                .write_bool(self.writer, *value)
+                .map_err(|_| JsonFailure::Extent),
+            serde_json::Value::Number(value) => {
+                // Number::Display uses the SAME stack itoa/zmij formatting as
+                // Number::Serialize (or borrows the arbitrary-precision text).
+                // fmt::Error is Copy; no String or private JSON error is made.
+                struct NumberWriter<'b, W>(&'b mut W);
+                impl<W: Write> std::fmt::Write for NumberWriter<'_, W> {
+                    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+                        self.0
+                            .write_all(text.as_bytes())
+                            .map_err(|_| std::fmt::Error)
+                    }
+                }
+                std::fmt::write(&mut NumberWriter(self.writer), format_args!("{value}"))
+                    .map_err(|_| JsonFailure::Extent)
+            }
+            serde_json::Value::String(value) => self.string(value),
+            serde_json::Value::Array(values) => {
+                // The actual Tauri JSON deserializer already starts with 128
+                // remaining recursion levels. Preserve that source boundary;
+                // do not add an unbounded native Rust recursion path.
+                if depth >= 128 {
+                    return Err(JsonFailure::Depth);
+                }
+                format
+                    .begin_array(self.writer)
+                    .map_err(|_| JsonFailure::Extent)?;
+                for (index, value) in values.iter().enumerate() {
+                    format
+                        .begin_array_value(self.writer, index == 0)
+                        .map_err(|_| JsonFailure::Extent)?;
+                    self.value(value, depth + 1)?;
+                    format
+                        .end_array_value(self.writer)
+                        .map_err(|_| JsonFailure::Extent)?;
+                }
+                format
+                    .end_array(self.writer)
+                    .map_err(|_| JsonFailure::Extent)
+            }
+            serde_json::Value::Object(object) => self.object(object, depth),
+        }
+    }
+    fn object(
+        &mut self,
+        object: &crate::host_api::PrivatePayloadObject,
+        depth: usize,
+    ) -> Result<(), JsonFailure> {
+        use serde_json::ser::{CompactFormatter, Formatter};
+        if depth >= 128 {
+            return Err(JsonFailure::Depth);
+        }
+        let mut format = CompactFormatter;
+        format
+            .begin_object(self.writer)
+            .map_err(|_| JsonFailure::Extent)?;
+        for (index, (key, value)) in object.iter().enumerate() {
+            format
+                .begin_object_key(self.writer, index == 0)
+                .map_err(|_| JsonFailure::Extent)?;
+            self.string(key)?;
+            format
+                .end_object_key(self.writer)
+                .map_err(|_| JsonFailure::Extent)?;
+            format
+                .begin_object_value(self.writer)
+                .map_err(|_| JsonFailure::Extent)?;
+            self.value(value, depth + 1)?;
+            format
+                .end_object_value(self.writer)
+                .map_err(|_| JsonFailure::Extent)?;
+        }
+        format
+            .end_object(self.writer)
+            .map_err(|_| JsonFailure::Extent)
+    }
+}
+
 impl PreparedRetainedProjectionIngress {
     fn encode(
         ids: [&str; IDS],
@@ -78,13 +234,14 @@ impl PreparedRetainedProjectionIngress {
             .begin_host_operation(Instant::now() + Duration::from_secs(15))
             .map_err(|_| current_error(SelectedHostErrorCode::CapacityExceeded))?;
         let mut extent = Extent::default();
-        if serde_json::to_writer(&mut extent, object).is_err() {
-            return Err(current_error(if extent.exceeded {
-                SelectedHostErrorCode::PayloadTooLarge
-            } else {
-                SelectedHostErrorCode::InvalidState
-            }));
-        }
+        ValueEncoder::new(&mut extent)
+            .object(object, 0)
+            .map_err(|error| {
+                current_error(match error {
+                    JsonFailure::Extent => SelectedHostErrorCode::PayloadTooLarge,
+                    JsonFailure::Depth => SelectedHostErrorCode::InvalidState,
+                })
+            })?;
         original
             .checkpoint()
             .map_err(|_| current_error(SelectedHostErrorCode::InvalidState))?;
@@ -118,7 +275,7 @@ impl PreparedRetainedProjectionIngress {
             backing.id_lengths[index] = id.len();
         }
         let mut output = &mut backing.json[..backing.json_length];
-        if serde_json::to_writer(&mut output, object).is_err() || !output.is_empty() {
+        if ValueEncoder::new(&mut output).object(object, 0).is_err() || !output.is_empty() {
             return Err(current_error(SelectedHostErrorCode::InvalidState));
         }
         Ok(prepared)
@@ -278,25 +435,63 @@ mod tests {
     }
     #[test]
     fn actual_json_serializer_stops_before_visiting_an_oversized_tail() {
-        use serde::ser::SerializeSeq;
-        use std::sync::atomic::AtomicUsize;
-        struct Hostile<'a>(&'a AtomicUsize);
-        impl Serialize for Hostile<'_> {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                let mut sequence =
-                    serializer.serialize_seq(Some(CONTROL_ENCODED_MESSAGE_BYTES * 16))?;
-                for _ in 0..CONTROL_ENCODED_MESSAGE_BYTES * 16 {
-                    self.0.fetch_add(1, Ordering::Relaxed);
-                    sequence.serialize_element(&123456789u64)?;
-                }
-                sequence.end()
-            }
-        }
-        let visited = AtomicUsize::new(0);
+        let mut object = crate::host_api::PrivatePayloadObject::new();
+        object.insert(
+            "large".into(),
+            serde_json::Value::Array(vec![
+                serde_json::json!(123456789u64);
+                CONTROL_ENCODED_MESSAGE_BYTES
+            ]),
+        );
         let mut extent = Extent::default();
-        assert!(serde_json::to_writer(&mut extent, &Hostile(&visited)).is_err());
+        let mut encoder = ValueEncoder::new(&mut extent);
+        assert_eq!(encoder.object(&object, 0), Err(JsonFailure::Extent));
+        let visited = encoder.visited;
+        assert!(visited < CONTROL_ENCODED_MESSAGE_BYTES / 2);
         assert!(extent.exceeded);
         assert!(extent.bytes <= CONTROL_ENCODED_MESSAGE_BYTES);
-        assert!(visited.load(Ordering::Relaxed) < CONTROL_ENCODED_MESSAGE_BYTES / 2);
+    }
+    #[test]
+    #[cfg(not(feature = "storage-browser-measurements"))]
+    fn bounded_value_count_and_encoding_make_no_success_or_failure_error_box() {
+        let _serial = TEST_LOCK.blocking_lock();
+        let mut object = crate::host_api::PrivatePayloadObject::new();
+        object.insert("values".into(), serde_json::json!([null, true, false, -9223372036854775808i64, 18446744073709551615u64, -0.0, 1.0, 1e-300, 1e30, "é🦀\\\"\n\t\u{0}\u{1f}", {"nested":[0]}]));
+        object.insert(
+            "all-controls".into(),
+            serde_json::Value::String((0u8..=31).map(char::from).collect()),
+        );
+        let expected = serde_json::to_vec(&object).unwrap();
+        let mut extent = Extent::default();
+        let before = crate::retained_ingress_allocator::allocations();
+        assert_eq!(ValueEncoder::new(&mut extent).object(&object, 0), Ok(()));
+        let mut storage = [0u8; CONTROL_ENCODED_MESSAGE_BYTES];
+        let mut output = &mut storage[..extent.bytes];
+        assert_eq!(ValueEncoder::new(&mut output).object(&object, 0), Ok(()));
+        assert!(output.is_empty());
+        let after = crate::retained_ingress_allocator::allocations();
+        assert_eq!(after, before, "successful primitive formatting allocated");
+        assert_eq!(&storage[..extent.bytes], expected);
+        object.insert(
+            "oversized".into(),
+            serde_json::Value::String("x".repeat(CONTROL_ENCODED_MESSAGE_BYTES * 16)),
+        );
+        let before = crate::retained_ingress_allocator::allocations();
+        let mut extent = Extent::default();
+        assert_eq!(
+            ValueEncoder::new(&mut extent).object(&object, 0),
+            Err(JsonFailure::Extent)
+        );
+        let mut short_storage = [0u8; 4];
+        let mut output = &mut short_storage[..];
+        assert_eq!(
+            ValueEncoder::new(&mut output).object(&object, 0),
+            Err(JsonFailure::Extent)
+        );
+        let after = crate::retained_ingress_allocator::allocations();
+        assert_eq!(
+            after, before,
+            "bounded failure constructed a hidden error allocation"
+        );
     }
 }

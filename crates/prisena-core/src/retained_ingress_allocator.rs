@@ -5,6 +5,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 struct ObservedSystem;
 #[global_allocator]
 static ALLOCATOR: ObservedSystem = ObservedSystem;
+std::thread_local! {
+    // Const, non-dropping TLS prevents allocations and cross-test noise.
+    static ALLOCATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+pub(crate) fn allocations() -> usize {
+    ALLOCATIONS.with(std::cell::Cell::get)
+}
+fn observe_allocation() {
+    let _ = ALLOCATIONS.try_with(|counter| counter.set(counter.get().saturating_add(1)));
+}
 static POINTER: AtomicUsize = AtomicUsize::new(0);
 static SIZE: AtomicUsize = AtomicUsize::new(0);
 static ALIGN: AtomicUsize = AtomicUsize::new(0);
@@ -26,15 +36,18 @@ pub(crate) fn clear() {
     assert!(FREED.swap(false, Ordering::SeqCst));
 }
 // SAFETY: every operation forwards the exact pointer/layout to System. This
-// observer uses only nonallocating atomics and never unwinds in allocator code.
+// observer uses only nonallocating atomics/const TLS and never unwinds in allocator code.
 unsafe impl GlobalAlloc for ObservedSystem {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        observe_allocation();
         unsafe { System.alloc(layout) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        observe_allocation();
         unsafe { System.alloc_zeroed(layout) }
     }
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        observe_allocation();
         unsafe { System.realloc(pointer, layout, size) }
     }
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {

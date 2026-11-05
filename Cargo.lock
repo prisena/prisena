@@ -6068,6 +6068,7 @@ dependencies = [
  "prisena-format-plugin-contract",
  "prisena-format-worker-runtime",
  "prisena-worker-diagnostics",
+ "prost 0.14.4",
  "rustix",
  "serde",
  "serde_json",
