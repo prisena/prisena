@@ -2,9 +2,9 @@
 
 `src/source/reader_range.rs` implements the Parquet side of one serial Reader
 range lane. This is HD-14's **unregistered kernel**, developed before HD-13's
-real Open source/Job import is available. It does not enable HDFS Open, add
-`readerRange` to declaration schema v11, register a native backend or label
-ordinary bytes as an observed HDFS witness. Those integrations remain pending.
+real Open source/Job import is available. It does not enable HDFS Open,
+register an admitted native backend or label ordinary bytes as an observed
+HDFS witness. Full caller integration and qualification remain pending.
 
 The production channel implementation accepts only the existing SDK
 `FundedRangeChannel<A>`. Its synchronous read performs the existing complete
@@ -39,10 +39,10 @@ Raw adapter Drop closes rather than implicitly finishing a Reader.
 
 ## Original funding seam remains closed
 
-`OriginalBlockingAdapterHold<P>` has no production constructor. Its test-only
-constructor owns a finite fixture loan; that is **not** a production payer or
-native qualification. The eventual HD-13/SDK owner
-must create the hold only from the actual HDFS Open execution account, original
+`OriginalBlockingAdapterHold<P>` has no public admission constructor. Its
+test-only constructor owns a finite fixture loan; that is **not** a production
+payer or native qualification. The private HDFS component maps the hold only
+from the actual HDFS Open execution account, original
 source/Job and authenticated disjoint Host Format share. It must establish that
 the caller is the original registered blocking producer, then reserve before
 construction and borrow the hold until the adapter, native Mutex and boxed
@@ -75,3 +75,33 @@ no validated SDK token, authenticated partition, source authority, final Host
 receipt, Session or native acceptance. HD-13 supply/import, schema v12/backend
 registration, observed-witness provenance and paired native qualification remain
 separate unfinished work.
+
+## Initial Stage F request and inspection components
+
+The selected initial HDFS Open request profile accepts only an empty JSON
+object, with JSON whitespace allowed. `source/hdfs_open_request.rs` checks this
+without allocating a JSON value or parser scratch. The actual frozen Worker's
+Session retention and evidence-window limits can only narrow the default
+Parquet policy. Custom Open/remote budgets and `tableMember` are explicitly
+unsupported for this initial profile; they do not fall back to Local, S3 or
+captured-copy reading. The existing Local/S3 request parser is unchanged.
+
+The original-funded Open Document omits live Rows, Preview actions and SQL
+hints and states that live reads and SQL are unavailable for this source.
+`document/hdfs_retained.rs` separately prices the named Row Group, Column
+Chunk and physical Page Outline constructors from the genuine **current**
+`RetainedProjectionContext`. The census includes model strings and vectors,
+their growth overlaps, JSON maps/numbers, validation workspace, encoded bytes
+and its own permit-journal backing. These source-free metadata projections
+borrow the sealed capture's plain evidence; they acquire no Reader, expired
+Open control, Query task or new memory account.
+
+The encoded Open owner reports its actual byte-Vec and original-loan-journal
+Vec capacities to the real Open receiver; the receiver's own controls and
+disjoint output IPC remain independent obligations. The retained projection
+owner similarly keeps its current permits through its byte/journal backings.
+The private current payload carrier, opaque Session publication, complete
+Schema/Page/Quick Look pricing, actual caller/source fences and full native
+qualification remain separate gates. These components register no `Some`
+native resource profile and grant no fresh Preview, Page Detail, bytes or SQL
+authority.

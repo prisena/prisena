@@ -86,6 +86,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         OperationAuthorityKindV1::LocalDirectoryRead,
         OperationAuthorityKindV1::RemoteRead,
         OperationAuthorityKindV1::CapturedCopyRead,
+        OperationAuthorityKindV1::ReaderRangeRead,
     ],
     local_file_read_lease: None,
     recognition: PluginRecognition {
@@ -124,6 +125,14 @@ pub(crate) trait ParquetFunctions: PluginSessions {
     ) -> Result<AdapterResult, AdapterFailure> {
         let _ = (job, context, actual);
         Err(AdapterFailure::new("unsupported", "local-live-read"))
+    }
+
+    /// Optional original-funded Reader Open backend, independent of its declaration.
+    fn hdfs_open_resource_profile(
+        &self,
+        _operation_key: &str,
+    ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
+        None
     }
 
     /// `parquet.column-chunks`: a projection of one retained Session; no source read.
@@ -215,6 +224,13 @@ impl<T: ParquetFunctions> DefaultFormatAdapter for ParquetPlugin<T> {
         actual: LocalLiveReadContext<'_>,
     ) -> Result<AdapterResult, AdapterFailure> {
         self.0.execute_local_live_read(job, context, actual)
+    }
+
+    fn hdfs_open_resource_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
+        self.0.hdfs_open_resource_profile(operation_key)
     }
 
     fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {

@@ -35,12 +35,31 @@ impl CaptureProvenance<'_> {
         }) && chrono::DateTime::parse_from_rfc3339(self.modified_at).is_ok()
     }
 }
+#[derive(Clone, Copy)]
+pub(super) enum CaptureSession<'a> {
+    Generated(u64),
+    Native(&'a str),
+}
+impl CaptureSession<'_> {
+    pub(super) fn valid(self) -> bool {
+        match self {
+            Self::Generated(_) => true,
+            Self::Native(id) => {
+                !id.is_empty()
+                    && id.len() <= 256
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            }
+        }
+    }
+}
 pub(super) fn overview<C: ParquetCaptureFunding>(
     metadata: &ParquetMetaData,
     file_size: u64,
     footer_bytes: u64,
     source: CaptureProvenance<'_>,
-    session_number: u64,
+    session: CaptureSession<'_>,
     journal: &mut CaptureAllocations<'_, C>,
 ) -> Result<ParquetOverview, C> {
     let file = metadata.file_metadata();
@@ -81,12 +100,18 @@ pub(super) fn overview<C: ParquetCaptureFunding>(
     for field in root.get_fields() {
         schema.push(schema_field(field, field.name(), journal)?);
     }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
+    let session_id = match session {
+        CaptureSession::Generated(number) => {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            journal.formatted(format_args!("session-{nanos:x}-{number:x}"))?
+        }
+        CaptureSession::Native(id) => journal.string(id)?,
+    };
     Ok(ParquetOverview {
-        session_id: journal.formatted(format_args!("session-{nanos:x}-{session_number:x}"))?,
+        session_id,
         source_name: journal.string(source.source_name)?,
         source_path: journal.string(source.source_path)?,
         source_revision: journal.string(source.source_revision)?,

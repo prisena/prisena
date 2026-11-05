@@ -13,6 +13,9 @@ mod reader_range;
 #[cfg(feature = "hdfs-funded-capture")]
 #[allow(dead_code)]
 mod hdfs_capture;
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+mod hdfs_open_request;
 
 use std::fmt;
 use std::ops::Range;

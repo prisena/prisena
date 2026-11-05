@@ -21,7 +21,7 @@ const OPEN_FUNCTIONS = { "csvprobe.open": "open", "csvprobe.recognize": "control
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "prisena-format-plugin-source-v11",
+    schemaVersion: "prisena-format-plugin-source-v12",
     id: "csv-probe",
     formatId: "csvprobe",
     targetKind: "csvProbeFile",
@@ -84,6 +84,34 @@ test("a captured copy is a file target's declared source and generates its own a
     expect(native).toMatch(/source_authorities: &\[\s*OperationAuthorityKindV1::LocalFileRead,\s*OperationAuthorityKindV1::CapturedCopyRead,?\s*\]/);
     const manifests = generated.find((file) => file.path === OUTPUTS.manifests)!.content;
     expect(manifests).toMatch(/"sources": \[\s*"localFile",\s*"capturedCopy"\s*\]/);
+  } finally { repository.close(); }
+});
+
+test("reader range is a file Open declaration with a separate compiled backend hook", () => {
+  const raw = manifest({ schemaVersion: "prisena-format-plugin-source-v12", sources: ["localFile", "readerRange"] });
+  expect(parseManifest(raw).sources).toEqual(["localFile", "readerRange"]);
+  expect(loadManifests(repositoryRoot).filter((value) => value.sources.includes("readerRange")).map((value) => value.id)).toEqual(["parquet"]);
+  expect(parseManifest(manifest({ schemaVersion: "prisena-format-plugin-source-v12", sources: ["readerRange"] })).sources).toEqual(["readerRange"]);
+  expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v11" }))).toContain("source-v12");
+  expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v12", sources: ["readerRange", "localFile"] }))).toContain("distinct and in the order");
+  expect(rejection(manifest({
+    schemaVersion: "prisena-format-plugin-source-v12",
+    targetKind: "csvProbeTable", targetShape: "directory", sources: ["localDirectory", "readerRange"],
+    recognition: { directory: { markers: [{ path: "meta", kind: "directory" }] } },
+    open: { ...manifest().open as object, picker: "directory" },
+  }))).toContain("readerRange requires a file target");
+  const functions = { "csvprobe.open": "open", "csvprobe.preview": "liveRead", "csvprobe.query": "engineExecution", "csvprobe.recognize": "control" };
+  expect(rejection(manifest({
+    schemaVersion: "prisena-format-plugin-source-v12", capabilities: ["open", "dataPreview", "query"],
+    functions, sources: ["readerRange"],
+  }))).toContain("readerRange alone cannot admit live reads or Query");
+  const repository = fixture([{ ...raw, capabilities: ["open", "dataPreview", "query"], functions }]);
+  try {
+    const native = renderOutputs(repository.root).find((file) => file.path === declarationOutput("csv-probe"))!.content;
+    expect(native).toMatch(/source_authorities: &\[\s*OperationAuthorityKindV1::LocalFileRead,\s*OperationAuthorityKindV1::ReaderRangeRead,?\s*\]/);
+    expect(native).toContain("fn hdfs_open_resource_profile(");
+    expect(native).toContain("self.0.hdfs_open_resource_profile(operation_key)");
+    expect(native).toContain("None");
   } finally { repository.close(); }
 });
 
@@ -223,8 +251,8 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ frontendProfile: {} }))).toContain("unknown field frontendProfile");
     expect(rejection(manifest({ formatId: "csvProbe", functions: { "csvProbe.open": "open", "csvProbe.recognize": "control" } })))
       .toContain("lowercase alphanumeric");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v8" }))).toContain("v11");
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v10" }))).toContain("v11");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v8" }))).toContain("v12");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v10" }))).toContain("v12");
     expect(rejection(manifest({ capabilities: [] }))).toContain("must include open");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open" } }))).toContain("requires csvprobe.recognize");
     expect(rejection(manifest({ functions: { "csvprobe.open": "open", "other.recognize": "control" } })))
@@ -612,7 +640,7 @@ describe("format-plugin generator", () => {
       targetKind: "csvProbeTable", targetShape: "directory", sources: ["localDirectory"],
       recognition, open: { ...manifest().open as object, picker: "directory" }, ...overrides,
     });
-    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v9" }))).toContain("v11");
+    expect(rejection(manifest({ schemaVersion: "prisena-format-plugin-source-v9" }))).toContain("v12");
     const recognition = { directory: { markers: [{ path: "meta", kind: "directory" }, { path: "meta/hint", kind: "file" }] } };
     expect(parseManifest(directory(recognition)).recognition.directory?.markers).toHaveLength(2);
     expect(parseManifest(directory(recognition, { open: { ...manifest().open as object, picker: "tableWithMetadata" } })).open.picker).toBe("tableWithMetadata");

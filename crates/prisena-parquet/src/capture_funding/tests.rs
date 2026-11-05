@@ -453,6 +453,10 @@ fn full_capture_prepares_metadata_and_complete_evidence_under_original_loans() {
     assert!(captured.pages(0, 0).is_some_and(|pages| !pages.is_empty()));
     assert!(captured.schema().children().len() > 0);
     assert_eq!(
+        captured.column_storage().len(),
+        captured.overview().leaf_column_count
+    );
+    assert_eq!(
         captured.arrow_schema().fields().len(),
         captured.overview().schema.len()
     );
@@ -509,6 +513,63 @@ fn canonical_arrow_views_and_retirement_observer_share_only_the_original_capture
     crate::funded_allocation_probe::clear_deallocation_watch();
     assert_eq!(funding.used(), 0);
     assert!(retirement.try_retire(), "physical retirement is idempotent");
+}
+
+#[test]
+fn same_capture_column_storage_matches_existing_fold_and_survives_source_retirement() {
+    let metadata = trusted_metadata();
+    let leaves = metadata
+        .file_metadata()
+        .schema_descr()
+        .columns()
+        .iter()
+        .map(|column| {
+            (
+                column.path().string(),
+                crate::LeafLevels {
+                    max_definition_level: column.max_def_level(),
+                    max_repetition_level: column.max_rep_level(),
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    let funding = Funding::new(128 * 1024 * 1024);
+    let mut journal = CaptureAllocations::new(&funding);
+    let (rows, chunks) =
+        super::arena_summaries::capture_summaries(&metadata, &mut journal).unwrap();
+    let expected = crate::fold_leaf_columns(&leaves, &chunks);
+    let storage =
+        super::column_storage::capture(&metadata, &chunks, &funding, &mut journal).unwrap();
+    assert_eq!(storage, expected);
+    let captured = journal.seal((rows, chunks, storage)).unwrap();
+    let used = funding.used();
+    funding.0.live.store(false, Ordering::SeqCst);
+    assert_eq!(
+        captured.value().2,
+        expected,
+        "retained evidence spends no expired Open"
+    );
+    let last = captured.clone();
+    drop(captured);
+    assert_eq!(funding.used(), used);
+    drop(last);
+    assert_eq!(funding.used(), 0);
+}
+
+#[test]
+fn column_storage_resource_refusal_precedes_tracker_and_output_construction() {
+    let metadata = trusted_metadata();
+    let funding = Funding::new(0);
+    let mut journal = CaptureAllocations::new(&funding);
+    let (result, allocations) = crate::funded_allocation_probe::measure(|| {
+        super::column_storage::capture(&metadata, &[], &funding, &mut journal)
+    });
+    assert!(matches!(
+        result,
+        Err(CaptureFundingError::Owner("original account limit"))
+    ));
+    assert_eq!(allocations, 0);
+    assert_eq!(funding.used(), 0);
 }
 
 #[test]
@@ -695,6 +756,74 @@ fn full_capture_refuses_original_resource_limit_without_creating_another_account
     ));
     assert_eq!(funding.used(), 0);
     assert_eq!(funding.0.reservations.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn native_session_correlation_is_original_paid_before_the_capture_is_sealed() {
+    let funding = Funding::new(128 * 1024 * 1024);
+    let capture = futures::executor::block_on(super::capture_for_session_from_random_access(
+        &FixtureReader,
+        CaptureProvenance {
+            source_name: "fixture.parquet",
+            source_path: "fixture:native-session",
+            source_revision: "fixture-only",
+            modified_at: "2026-11-05T00:00:00Z",
+        },
+        "session-actual-native-job",
+        &crate::ParquetOpenBudget::default(),
+        &funding,
+    ))
+    .unwrap();
+    assert_eq!(capture.overview().session_id, "session-actual-native-job");
+    assert_eq!(capture.requested_bytes(), funding.used());
+    drop(capture);
+    assert_eq!(funding.used(), 0);
+}
+
+#[test]
+fn invalid_native_session_id_refuses_before_source_access_or_allocation() {
+    struct NoRead;
+    impl crate::ParquetRandomAccess for NoRead {
+        fn len(&self) -> u64 {
+            panic!("invalid native ID must not inspect a source");
+        }
+        fn read_range(&self, _: std::ops::Range<u64>) -> crate::ParquetRangeFuture<'_> {
+            panic!("invalid native ID must not read a source");
+        }
+    }
+    let long = "a".repeat(257);
+    for id in [
+        "",
+        "session with spaces",
+        "session:unadmitted",
+        "session\nnewline",
+        &long,
+    ] {
+        let funding = Funding::new(0);
+        let policy = crate::ParquetOpenBudget::default();
+        let mut future = std::pin::pin!(super::capture_for_session_from_random_access(
+            &NoRead,
+            CaptureProvenance {
+                source_name: "fixture.parquet",
+                source_path: "fixture:native-session",
+                source_revision: "fixture-only",
+                modified_at: "2026-11-05T00:00:00Z"
+            },
+            id,
+            &policy,
+            &funding
+        ));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        let (result, allocations) = crate::funded_allocation_probe::measure(|| {
+            std::future::Future::poll(future.as_mut(), &mut context)
+        });
+        assert!(matches!(
+            result,
+            std::task::Poll::Ready(Err(CaptureFundingError::Invalid("native-session-id")))
+        ));
+        assert_eq!(allocations, 0);
+        assert_eq!(funding.used(), 0);
+    }
 }
 
 #[test]
