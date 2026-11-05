@@ -384,6 +384,25 @@ pub struct LocalLiveReadContext<'a> {
 /// `<Plugin>Plugin` wrapper over its `<Plugin>Functions` implementation, or
 /// the Worker's non-shipping lifecycle adapter.
 pub trait DefaultFormatAdapter: Send + Sync + 'static {
+    fn execute_hdfs_open(
+        &self,
+        _job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome {
+        prisena_format_worker_runtime::OwnedHdfsOpenOutcome::Failure(
+            context.owned_hdfs_open_failure("unsupported", "reader"),
+        )
+    }
+
+    fn project_hdfs_retained(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome {
+        prisena_format_worker_runtime::OwnedHdfsProjectionOutcome::Failure(
+            request.owned_hdfs_projection_failure("unsupported", "reader"),
+        )
+    }
+
     /// Adopt only the actual generated typed native root under this exact Job.
     fn adopt_hdfs_native_base(
         &self,

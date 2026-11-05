@@ -127,6 +127,25 @@ pub(crate) trait ParquetFunctions: PluginSessions {
         Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
+    fn execute_hdfs_open(
+        &self,
+        _job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome {
+        prisena_format_worker_runtime::OwnedHdfsOpenOutcome::Failure(
+            context.owned_hdfs_open_failure("unsupported", "reader"),
+        )
+    }
+
+    fn project_hdfs_retained(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome {
+        prisena_format_worker_runtime::OwnedHdfsProjectionOutcome::Failure(
+            request.owned_hdfs_projection_failure("unsupported", "reader"),
+        )
+    }
+
     /// Optional original-funded Reader Open backend, independent of its declaration.
     fn hdfs_open_resource_profile(
         &self,
@@ -279,6 +298,21 @@ impl<T: ParquetFunctions> DefaultFormatAdapter for ParquetPlugin<T> {
         operation_key: &str,
     ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
         self.0.hdfs_open_resource_profile(operation_key)
+    }
+
+    fn execute_hdfs_open(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome {
+        self.0.execute_hdfs_open(job, context)
+    }
+
+    fn project_hdfs_retained(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome {
+        self.0.project_hdfs_retained(request)
     }
 
     fn adopt_hdfs_native_base(
