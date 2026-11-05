@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Channel } from "@tauri-apps/api/core";
-import { nativeStorageBrowserPort, nativeStorageBrowserEnabled, nativeStorageBrowserOptInEnabled } from "../src/api/nativeInspectorApi";
+import { nativeStorageBrowserPort, nativeStorageBrowserOptInEnabled } from "../src/api/nativeInspectorApi";
 import type { BrowserObserveRequest } from "../src/generated/wire/types";
 import { complete, entry, event } from "./workspace-browser-fixtures";
 
@@ -58,20 +58,6 @@ test("one native port keeps independent Tauri stream indices and resolves native
     if (original) Object.defineProperty(globalThis, "window", original);
     else Reflect.deleteProperty(globalThis, "window");
   }
-});
-
-test("a failed native mode read is retried by the next caller", async () => {
-  const original = Object.getOwnPropertyDescriptor(globalThis, "window"); let calls = 0;
-  Object.defineProperty(globalThis, "window", { configurable: true, value: { __TAURI_INTERNALS__: {
-    async invoke(command: string) { expect(command).toBe("storage_browser_enabled"); if (++calls === 1) throw new Error("bridge unavailable"); return false; },
-  } } });
-  try {
-    await expect(nativeStorageBrowserEnabled()).rejects.toThrow("bridge unavailable");
-    expect(await nativeStorageBrowserEnabled()).toBe(false);
-    expect(calls).toBe(2);
-    expect(await nativeStorageBrowserEnabled()).toBe(false);
-    expect(calls).toBe(2);
-  } finally { if (original) Object.defineProperty(globalThis, "window", original); else Reflect.deleteProperty(globalThis, "window"); }
 });
 
 test("protocol opt-in is read separately, validated and retried after failure", async () => {

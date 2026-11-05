@@ -2529,12 +2529,11 @@ fn review_migration_report_has_heap_and_local_operation_measurements() {
         .collect();
     assert_eq!(records.len(), 3);
     for record in &records {
-        assert!(
-            record["legacy_peak_heap_bytes"]
-                .as_u64()
-                .is_some_and(|n| n > 0),
-            "legacy heap peak must be measured: {record}"
+        assert_eq!(
+            record["measurement_scope"],
+            "current Browser only; no fresh legacy comparison"
         );
+        assert!(record.get("legacy_peak_heap_bytes").is_none());
         assert!(
             record["new_peak_heap_bytes"]
                 .as_u64()
@@ -2543,7 +2542,7 @@ fn review_migration_report_has_heap_and_local_operation_measurements() {
         assert_eq!(record["new_pump"], "start");
     }
     let local = records.iter().find(|r| r["source"] == "Local").unwrap();
-    for mode in ["legacy_local_ops", "new_local_ops"] {
+    for mode in ["new_local_ops"] {
         assert!(
             local[mode]["directory_opens"]
                 .as_u64()

@@ -11,7 +11,7 @@ use prisena_core::host_api::{
     LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPickKind, LocalSourceSelectionKind,
 };
 use prisena_core::workspace_root::{WorkspaceFormatRecognition, WorkspaceFormatRecognizer};
-use prisena_core::{LocalSourceSelection, Workbench, WorkspaceSourceSelection};
+use prisena_core::{LocalSourceSelection, Workbench};
 use prisena_format_plugin_host::contract::{InspectionTargetShapeV1, function_format};
 use prisena_format_plugin_host::open_without_links;
 use tauri::{AppHandle, Runtime, WebviewWindow};
@@ -233,22 +233,6 @@ pub(crate) fn cancel(workbench: &Workbench, request: &str) -> Result<bool, Strin
     }
 }
 
-/// The WebView's source form must match this exact admitted local Open.
-/// Remote selection retains its existing Session Source Authority policy.
-pub(crate) fn validate_workspace_source_shape(
-    selection: &WorkspaceSourceSelection,
-    validate: impl FnOnce(InspectionTargetShapeV1) -> Result<(), String>,
-) -> Result<(), String> {
-    let shape = match selection {
-        WorkspaceSourceSelection::StandaloneFile { .. } => InspectionTargetShapeV1::File,
-        WorkspaceSourceSelection::TableRoot { .. }
-        | WorkspaceSourceSelection::TableRootWithMetadata { .. } => {
-            InspectionTargetShapeV1::Directory
-        }
-    };
-    validate(shape)
-}
-
 struct ChosenRoot {
     path: PathBuf,
     descriptor: File,
@@ -357,26 +341,9 @@ pub(crate) async fn pick<R: Runtime>(
         return Ok(LocalOpenSourceResponse::Canceled);
     }
     tokio::task::spawn_blocking(move || {
-        if request.workspace_entry.is_some() && request.kind != LocalPickKind::TableWithMetadata {
-            return Err("invalidMetadataWorkspaceSelection".into());
-        }
-        let workspace_root = request
-            .workspace_entry
-            .as_ref()
-            .map(|entry| {
-                workbench
-                    .workspace()
-                    .resolve_local_picker_directory(
-                        &entry.root_id,
-                        &entry.entry_id,
-                        entry.generation,
-                    )
-                    .map_err(super::host::command_error)
-            })
-            .transpose()?;
         let selected = choose_paths(
             request.kind,
-            workspace_root,
+            None,
             |metadata| {
                 if guard.canceled()? {
                     return Ok(None);
@@ -414,22 +381,7 @@ pub(crate) async fn pick<R: Runtime>(
         let Some(selected) = selected else {
             return Ok(LocalOpenSourceResponse::Canceled);
         };
-        guard.accept(|| {
-            if let Some(entry) = &request.workspace_entry {
-                let current = workbench
-                    .workspace()
-                    .resolve_local_picker_directory(
-                        &entry.root_id,
-                        &entry.entry_id,
-                        entry.generation,
-                    )
-                    .map_err(super::host::command_error)?;
-                if current != selected.root.path {
-                    return Err("openPickerSourceChanged".into());
-                }
-            }
-            accept(&workbench, &recognizer, &request, &selected)
-        })
+        guard.accept(|| accept(&workbench, &recognizer, &request, &selected))
     })
     .await
     .map_err(|_| "openPickerFailed".to_owned())?
@@ -821,53 +773,14 @@ mod tests {
     }
 
     #[test]
-    fn workspace_source_shape_is_validated_before_any_source_installation() {
-        let process = Arc::new(prisena_core::ProcessWorkbenchRuntime::default());
-        let workbench = process.create_workbench("shape-test-window").unwrap();
-        let temp = tempfile::tempdir().unwrap();
-        for (selection, admitted_shape) in [
-            (
-                WorkspaceSourceSelection::TableRoot {
-                    root_id: "root".into(),
-                    entry_id: "table".into(),
-                },
-                InspectionTargetShapeV1::File,
-            ),
-            (
-                WorkspaceSourceSelection::TableRootWithMetadata {
-                    root_id: "root".into(),
-                    root_entry_id: "table".into(),
-                    metadata_entry_id: "metadata".into(),
-                },
-                InspectionTargetShapeV1::File,
-            ),
-            (
-                WorkspaceSourceSelection::StandaloneFile {
-                    root_id: "root".into(),
-                    entry_id: "file".into(),
-                },
-                InspectionTargetShapeV1::Directory,
-            ),
-        ] {
-            let result = (|| {
-                validate_workspace_source_shape(&selection, |requested| {
-                    if requested == admitted_shape {
-                        Ok(())
-                    } else {
-                        Err("source-shape-mismatch".into())
-                    }
-                })?;
-                workbench
-                    .accept_local_source(
-                        "lifecycle.open",
-                        "shape-refusal",
-                        LocalSourceSelection::TableRoot(temp.path()),
-                    )
-                    .map_err(super::super::host::command_error)
-            })();
-            assert_eq!(result.unwrap_err(), "source-shape-mismatch");
-            assert!(!workbench.close_pending_opening("shape-refusal").unwrap());
-        }
+    fn retired_workspace_entry_is_not_a_native_picker_authority() {
+        let request = serde_json::json!({
+            "openRequestId": "retired-entry",
+            "kind": "tableWithMetadata",
+            "operationKeys": {},
+            "workspaceEntry": {"rootId": "root", "entryId": "entry", "generation": 1}
+        });
+        assert!(serde_json::from_value::<LocalOpenSourceRequest>(request).is_err());
     }
 
     #[test]

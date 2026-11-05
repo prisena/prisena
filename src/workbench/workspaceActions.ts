@@ -20,8 +20,6 @@ import type {
   RunProfileDisclosure,
   RuntimeMetricsCapture,
   RunView,
-  WorkspaceEntryPage,
-  WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
   WorkspaceSplitDirection,
 } from "../types";
@@ -150,32 +148,6 @@ export type InspectorWorkspaceAction =
       rootId: string;
       requestId: string;
       error: string;
-    }
-  | {
-      type: "workspace-entry/load-started";
-      rootId: string;
-      parentEntryId?: string;
-      cursor?: string;
-      requestId: string;
-    }
-  | {
-      type: "workspace-entry/load-succeeded";
-      rootId: string;
-      parentEntryId?: string;
-      cursor?: string;
-      requestId: string;
-      page: WorkspaceEntryPage;
-    }
-  | {
-      type: "workspace-entry/load-failed";
-      rootId: string;
-      parentEntryId?: string;
-      requestId: string;
-      error: string;
-    }
-  | {
-      type: "workspace-entry/recognition-succeeded";
-      batch: WorkspaceEntryRecognitionBatch;
     }
   | { type: "pane/activate"; paneId: PaneId; navigationOrigin?: NavigationOrigin }
   | { type: "tab/activate"; paneId: PaneId; tabId: string; navigationOrigin?: NavigationOrigin }

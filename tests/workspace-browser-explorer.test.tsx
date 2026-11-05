@@ -1,5 +1,5 @@
 import { ContextMenuProvider } from "../src/components/overlays/ContextMenu";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { act, useState } from "react";
 import { I18nProvider, interpolate, messages, type MessageKey } from "../src/i18n";
 import { createFormatters } from "../src/format";
@@ -27,7 +27,6 @@ const ROOT: WorkspaceRootBinding = {
   displayName: "warehouse",
   displayPath: "s3://warehouse/",
   removing: false,
-  entries: { status: "idle", items: [], truncated: false, error: null },
 };
 
 /** An SFTP Mount's Root (WP10b): the pinned SSH host-key transport names the protocol. */
@@ -42,7 +41,6 @@ const SFTP_ROOT: WorkspaceRootBinding = {
     fileOpen: { kind: "none" },
   },
   removing: false,
-  entries: { status: "idle", items: [], truncated: false, error: null },
 };
 
 /** An FTPS Mount's Root (WP11b): the pinned-certificate transport names the protocol. */
@@ -57,7 +55,6 @@ const FTPS_ROOT: WorkspaceRootBinding = {
     fileOpen: { kind: "none" },
   },
   removing: false,
-  entries: { status: "idle", items: [], truncated: false, error: null },
 };
 
 const LEASE = "lease-1";
@@ -117,6 +114,34 @@ async function mount(onOpen?: OnOpen, options: HarnessOptions = {}) {
 }
 
 describe("the Explorer's Storage Browser projection", () => {
+  test("long names use measured rendered text width without mounting the whole directory", async () => {
+    const view = await mount();
+    const createRange = document.createRange.bind(document);
+    const measured: string[] = [];
+    const rangeSpy = spyOn(document, "createRange").mockImplementation(() => {
+      const range = createRange();
+      range.getBoundingClientRect = () => {
+        const text = range.toString();
+        measured.push(text);
+        const right = text.startsWith("長い名前") ? 820 : 120;
+        return { x: 0, y: 0, left: 0, top: 0, right, bottom: 18, width: right, height: 18, toJSON() {} };
+      };
+      return range;
+    });
+    try {
+      const long = `長い名前-${"中文".repeat(80)}.parquet`;
+      await view.emit(event(LEASE, 1, 1, complete(Array.from({ length: 40 }, (_, index) =>
+        entry(`file-${index}`, index === 0 ? long : `file-${index}.parquet`)))));
+      const spacer = view.dom.container.querySelector<HTMLElement>(".workspace-explorer-tree__spacer")!;
+      expect(view.row(long)).toBeDefined();
+      expect(spacer.style.minWidth).toBe("896px");
+      expect(rangeSpy).toHaveBeenCalled();
+      expect(measured).toContain(long);
+      expect(new Set(measured).size).toBeLessThan(20);
+      expect(view.dom.container.querySelectorAll(".workspace-explorer-entry__name").length).toBeLessThan(20);
+    } finally { rangeSpy.mockRestore(); await view.dom.dispose(); }
+  });
+
   test("shows only ordinary facts: what is shown and whether there is more, never protocol state", async () => {
     const view = await mount();
     try {
@@ -608,17 +633,15 @@ describe("times on the projection", () => {
 describe("the Explorer switch", () => {
   test("renders the projection only when the presentation carries a Storage Browser", async () => {
     const native = scriptedPort();
-    const loads: (string | undefined)[] = [];
     function Explorer() {
       const presentation = useWorkspaceExplorerPresentation(ROOT.rootId);
       const browser = useStorageBrowser(native.port, ROOT.rootId);
       return (
         <WorkspaceExplorer
-          contentOnly presentation={{ ...presentation, storageBrowser: browser }} root={ROOT} activePaneId="pane-1"
-          rootSelectionInFlight={false} queryBusy={false} openSourcePaths={new Set()} activeSource={null}
+          contentOnly presentation={{ ...presentation, storageBrowser: browser }} root={ROOT}
+          rootSelectionInFlight={false}
           onAddRoot={async () => undefined}
-          onLoadEntries={async (_root, parent) => { loads.push(parent); }}
-          onActivateEntry={async () => undefined} onRemoveRoot={async () => true}
+          onRemoveRoot={async () => true}
           onEntryDragStart={() => undefined} onEntryDragEnd={() => undefined}
         />
       );
@@ -633,7 +656,7 @@ describe("the Explorer switch", () => {
       expect(dom.container.querySelector(".storage-browser-root")).not.toBeNull();
       expect(dom.container.querySelector('[aria-label="Storage entries"]')).not.toBeNull();
       // The current Workspace Root path is not asked to list anything.
-      expect(loads).toEqual([]);
+      expect(dom.container.querySelector('[aria-label="Workspace entries"]')).toBeNull();
       // The heading's refresh is the projection's diagnostic re-observation.
       const refresh = dom.container.querySelector<HTMLButtonElement>('[aria-label="Refresh discovery in warehouse"]')!;
       await act(async () => { refresh.click(); await settle(); });
@@ -641,18 +664,17 @@ describe("the Explorer switch", () => {
     } finally { await dom.dispose(); }
   });
 
-  test("without a Storage Browser the Explorer keeps its current Workspace Root tree", async () => {
+  test("without a Storage Browser the Explorer never renders a legacy tree", async () => {
     const dom = await mountReactDom(<></>);
     function Explorer() {
       const presentation = useWorkspaceExplorerPresentation(ROOT.rootId);
-      expect(presentation.storageBrowser).toBeNull();
       return (
         <WorkspaceExplorer
-          contentOnly presentation={presentation}
-          root={{ ...ROOT, entries: { status: "loaded", items: [], truncated: false, error: null } }}
-          activePaneId="pane-1" rootSelectionInFlight={false} queryBusy={false} openSourcePaths={new Set()} activeSource={null}
-          onAddRoot={async () => undefined} onLoadEntries={async () => undefined}
-          onActivateEntry={async () => undefined} onRemoveRoot={async () => true}
+          contentOnly presentation={{ ...presentation, storageBrowser: null }}
+          root={ROOT}
+          rootSelectionInFlight={false}
+          onAddRoot={async () => undefined}
+          onRemoveRoot={async () => true}
           onEntryDragStart={() => undefined} onEntryDragEnd={() => undefined}
         />
       );
@@ -660,7 +682,7 @@ describe("the Explorer switch", () => {
     try {
       await dom.update(<I18nProvider locale="en"><Explorer /></I18nProvider>);
       expect(dom.container.querySelector(".storage-browser-root")).toBeNull();
-      expect(dom.container.querySelector('[aria-label="Workspace entries"]')).not.toBeNull();
+      expect(dom.container.querySelector('[aria-label="Workspace entries"]')).toBeNull();
     } finally { await dom.dispose(); }
   });
 });

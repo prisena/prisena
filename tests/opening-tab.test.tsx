@@ -38,8 +38,7 @@ const target: OpeningTarget = {
   targetKind: "parquetFile",
   remote: false,
   replay: {
-    kind: "workspaceEntry", rootId: "root-1", entryId: "entry-1",
-    mode: "focusOrOpen", openToSide: false,
+    kind: "browserSelection", selection: { kind: "currentNameBinding", view: { lease: "lease-1", epoch: 1 }, displayId: "entry-1" }, options: {}
   },
 };
 function start(state: InspectorWorkspaceState, openTarget = target, openRequestId = "read-1") {
@@ -505,44 +504,4 @@ describe("source Open readings", () => {
     expect(queued("query")).toContain("Waiting for this Window’s query to finish.");
   });
 
-  test("a Retry its own origin declines does not hand the failed Tab to the next Open", async () => {
-    // The Retry-to-Open handoff is one ref, armed by `retryFailedOpen` and
-    // consumed by the Open it delegates to. A delegate that returns before
-    // reaching that consumer left it armed in wall-clock time, and the next
-    // Open of any origin took the failed Tab's slot and erased its reason.
-    // The reachable case: the same entry already has a live request, so the
-    // ordinary activation focuses that one instead of starting a second.
-    const bound = reduce(createInspectorWorkspaceState(), {
-      type: "workspace-root/added",
-      root: { kind: "localDirectory", rootId: "root-1", displayName: "warehouse", displayPath: "/warehouse" },
-    });
-    const listed = reduce(
-      reduce(bound, { type: "workspace-entry/load-started", rootId: "root-1", requestId: "list-1" }),
-      { type: "workspace-entry/load-succeeded", rootId: "root-1", requestId: "list-1", page: {
-        rootId: "root-1", generation: 1, truncated: false,
-        items: [{ entryId: "entry-1", structuralKind: "file", name: "orders.parquet", relativeDisplayPath: "orders.parquet",
-          recognition: { status: "candidate", targetKind: "parquet" } }],
-      } },
-    );
-    const failed = reduce(
-      start(listed),
-      { type: "workspace/open-failed", openRequestId: "read-1", error: "changed" },
-    );
-    const alsoPending = start(failed, target, "read-2");
-    const { actions, state } = driveWorkspaceSources(alsoPending);
-
-    await actions.retryFailedOpen(pendingId);
-    // The activation focused the live request rather than starting another.
-    expect(state().panes["pane-1"].activeTabId).toBe("opening-read-2");
-    expect(Object.keys(state().openAttempts)).toEqual(["read-2"]);
-    expect(state().tabs[pendingId]).toBe(failed.tabs[pendingId]);
-
-    // `openFile` reaches its own `startTrackedOpen` synchronously, so the only
-    // thing between this call and the assertion is the handoff under test.
-    const rootSelectionInFlight = actions.openFile();
-    const stranded = state().tabs[pendingId];
-    expect(stranded?.kind === "opening" && stranded.failure).toBe("changed");
-    expect(state().panes["pane-1"].tabIds).toHaveLength(3);
-    await rootSelectionInFlight.catch(() => {});
-  });
 });

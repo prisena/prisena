@@ -1578,8 +1578,6 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openGeneratedTarget() {},
   openGenerationTab() {},
   async pickWorkspaceRoot() {},
-  async loadWorkspaceEntries() {},
-  async activateWorkspaceEntry() {},
   async removeWorkspaceRoot() { return true; },
   async openMountedRoot() {},
   async cancelOpenAttempt() {},

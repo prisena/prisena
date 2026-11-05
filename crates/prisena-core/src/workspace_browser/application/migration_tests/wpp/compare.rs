@@ -1,4 +1,4 @@
-//! Legacy RootSource versus the Storage Browser adapter, one isolated child
+//! Current Storage Browser measurements, one isolated child
 //! per cohort: first display, recognition before Open, paging, Refresh and
 //! Expand, with whole-process CPU/footprint and (feature) Rust heap and Local
 //! call counts. Local uses real directories; S3 the loopback fake bucket.
@@ -85,55 +85,6 @@ impl Step {
         );
         ms
     }
-}
-
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-    tokio::task::spawn_blocking(work).await.unwrap()
-}
-
-/// The legacy Explorer sequence: list 50, recognize 16 at a time until none
-/// remain (useWorkspaceSources), Show More by cursor, Refresh as a fresh list.
-async fn legacy_sequence(
-    registry: Arc<SelectedWorkspaceRegistry>,
-    root: String,
-    first: WorkspaceEntryPage,
-    steps: &mut Vec<Value>,
-) -> serde_json::Map<String, Value> {
-    let mut record = serde_json::Map::new();
-    record.insert("rows".into(), first.items.len().into());
-    let step = Step::start("recognize");
-    let (registry, root, recognized) = blocking(move || {
-        let mut recognized = 0;
-        loop {
-            let batch = registry
-                .recognize(&root, first.generation, Some(16))
-                .unwrap();
-            recognized += batch.items.len();
-            if batch.remaining == 0 || batch.items.is_empty() {
-                break (registry, root, recognized);
-            }
-        }
-    })
-    .await;
-    record.insert("recognize_ms".into(), step.end(steps).into());
-    record.insert("recognized_rows".into(), recognized.into());
-    let mut cursor = first.next_cursor.clone();
-    let mut pages = Vec::new();
-    for _ in 0..PAGES {
-        let Some(current) = cursor.take() else { break };
-        let step = Step::start("page");
-        let (r, id) = (registry.clone(), root.clone());
-        let page = blocking(move || r.list(&id, None, Some(&current), Some(ROWS)).unwrap()).await;
-        pages.push(step.end(steps));
-        cursor = page.next_cursor;
-    }
-    record.insert("page_ms".into(), json!(pages));
-    let step = Step::start("refresh");
-    let (r, id) = (registry.clone(), root.clone());
-    let page = blocking(move || r.list(&id, None, None, Some(ROWS)).unwrap()).await;
-    record.insert("refresh_done_ms".into(), step.end(steps).into());
-    record.insert("refresh_rows".into(), page.items.len().into());
-    record
 }
 
 /// The Storage Browser sequence on an installed engine, from the observe
@@ -307,28 +258,14 @@ fn install_s3_recognizer(browser: &ApplicationBrowser) {
 
 pub(super) async fn local_child() -> Value {
     let mode = env("PRISENA_WPP_MODE");
+    require_browser_mode(&mode);
     let parent = PathBuf::from(env("PRISENA_WPP_PATH"));
     let entries: usize = env("PRISENA_WPP_N").parse().unwrap();
     let path = parent.join("items");
     let instruments = begin();
     let started = Instant::now();
     let mut steps = Vec::new();
-    let mut record = if mode == "legacy" {
-        let step = Step::start("first_window");
-        let registry = Arc::new(SelectedWorkspaceRegistry::default());
-        let r = registry.clone();
-        let (root, first) = blocking(move || {
-            let root = r.bind_local(path, &MagicFormats).unwrap();
-            let first = r.list(&root.root_id, None, None, Some(ROWS)).unwrap();
-            (root, first)
-        })
-        .await;
-        step.end(&mut steps);
-        let first_ms = milliseconds(started);
-        let mut record = legacy_sequence(registry, root.root_id, first, &mut steps).await;
-        record.insert("first_ms".into(), first_ms.into());
-        record
-    } else {
+    let mut record = {
         let browser_service = service();
         let client = Client::new(browser_service.clone());
         browser_service
@@ -366,40 +303,15 @@ pub(super) async fn local_child() -> Value {
 
 pub(super) async fn s3_child() -> Value {
     let mode = env("PRISENA_WPP_MODE");
+    require_browser_mode(&mode);
     let endpoint = env("PRISENA_WPP_ENDPOINT");
     let keys: usize = env("PRISENA_WPP_N").parse().unwrap();
     // Settings, Connection and AccessLease setup precede measurement.
-    let (_settings, _authority, lease, facts) = access(&endpoint).await;
+    let (_settings, _authority, lease, _facts) = access(&endpoint).await;
     let instruments = begin();
     let started = Instant::now();
     let mut steps = Vec::new();
-    let mut record = if mode == "legacy" {
-        let step = Step::start("first_window");
-        let registry = Arc::new(SelectedWorkspaceRegistry::default());
-        let r = registry.clone();
-        let (root, first) = blocking(move || {
-            let client = Arc::new(
-                crate::remote_discovery::S3DiscoveryClient::from_access_lease(lease).unwrap(),
-            );
-            let root = r
-                .bind_remote(
-                    facts,
-                    "WPP".into(),
-                    "s3://bucket/".into(),
-                    client,
-                    s3_recognition(),
-                )
-                .unwrap();
-            let first = r.list(&root.root_id, None, None, Some(ROWS)).unwrap();
-            (root, first)
-        })
-        .await;
-        step.end(&mut steps);
-        let first_ms = milliseconds(started);
-        let mut record = legacy_sequence(registry, root.root_id, first, &mut steps).await;
-        record.insert("first_ms".into(), first_ms.into());
-        record
-    } else {
+    let mut record = {
         let browser_service = service();
         let client = Client::new(browser_service.clone());
         browser_service
@@ -430,37 +342,13 @@ pub(super) async fn s3_child() -> Value {
 /// Expand: list the parent, then disclose its N-entry directory row.
 pub(super) async fn expand_local_child() -> Value {
     let mode = env("PRISENA_WPP_MODE");
+    require_browser_mode(&mode);
     let parent = PathBuf::from(env("PRISENA_WPP_PATH"));
     let entries: usize = env("PRISENA_WPP_N").parse().unwrap();
     let instruments = begin();
     let mut steps = Vec::new();
     let mut record = serde_json::Map::new();
-    if mode == "legacy" {
-        let registry = Arc::new(SelectedWorkspaceRegistry::default());
-        let r = registry.clone();
-        let (root, first) = blocking(move || {
-            let root = r.bind_local(parent, &MagicFormats).unwrap();
-            let first = r.list(&root.root_id, None, None, Some(ROWS)).unwrap();
-            (root, first)
-        })
-        .await;
-        let items = first
-            .items
-            .iter()
-            .find(|e| e.name == "items")
-            .unwrap()
-            .entry_id
-            .clone();
-        let step = Step::start("expand");
-        let page = blocking(move || {
-            registry
-                .list(&root.root_id, Some(&items), None, Some(ROWS))
-                .unwrap()
-        })
-        .await;
-        record.insert("expand_ms".into(), step.end(&mut steps).into());
-        record.insert("rows".into(), page.items.len().into());
-    } else {
+    {
         let browser_service = service();
         let client = Client::new(browser_service.clone());
         browser_service
@@ -533,49 +421,14 @@ pub(super) async fn expand_local_child() -> Value {
 
 pub(super) async fn expand_s3_child() -> Value {
     let mode = env("PRISENA_WPP_MODE");
+    require_browser_mode(&mode);
     let endpoint = env("PRISENA_WPP_ENDPOINT");
     let keys: usize = env("PRISENA_WPP_N").parse().unwrap();
-    let (_settings, _authority, lease, facts) = access(&endpoint).await;
+    let (_settings, _authority, lease, _facts) = access(&endpoint).await;
     let instruments = begin();
     let mut steps = Vec::new();
     let mut record = serde_json::Map::new();
-    if mode == "legacy" {
-        let registry = Arc::new(SelectedWorkspaceRegistry::default());
-        let r = registry.clone();
-        let (root, first) = blocking(move || {
-            let client = Arc::new(
-                crate::remote_discovery::S3DiscoveryClient::from_access_lease(lease).unwrap(),
-            );
-            let root = r
-                .bind_remote(
-                    facts,
-                    "WPP".into(),
-                    "s3://bucket/".into(),
-                    client,
-                    s3_recognition(),
-                )
-                .unwrap();
-            let first = r.list(&root.root_id, None, None, Some(ROWS)).unwrap();
-            (root, first)
-        })
-        .await;
-        let position = first
-            .items
-            .iter()
-            .position(|e| e.structural_kind == WorkspaceStructuralKind::Directory)
-            .unwrap();
-        record.insert("directory_row_position".into(), position.into());
-        let directory = first.items[position].entry_id.clone();
-        let step = Step::start("expand");
-        let page = blocking(move || {
-            registry
-                .list(&root.root_id, Some(&directory), None, Some(ROWS))
-                .unwrap()
-        })
-        .await;
-        record.insert("expand_ms".into(), step.end(&mut steps).into());
-        record.insert("rows".into(), page.items.len().into());
-    } else {
+    {
         let browser_service = service();
         let client = Client::new(browser_service.clone());
         browser_service
@@ -637,13 +490,8 @@ pub(super) async fn expand_s3_child() -> Value {
     Value::Object(record)
 }
 
-fn modes(run: usize) -> [&'static str; 2] {
-    // Alternate the order so neither mode always runs on a warmer system.
-    if run.is_multiple_of(2) {
-        ["legacy", "new"]
-    } else {
-        ["new", "legacy"]
-    }
+fn modes(_run: usize) -> [&'static str; 1] {
+    ["new"]
 }
 
 const METRICS: &[&str] = &[
@@ -720,7 +568,7 @@ async fn wpp_compare_local() {
     let load_after = machine_load();
     let mut all = vec![
         json!({"meta": {"test": "wpp_compare_local", "profile": profile(),
-        "heap_feature": heap_feature(), "runs": runs, "load_before": load_before,
+        "heap_feature": heap_feature(), "measurement_scope": "current Browser only; no fresh legacy comparison", "runs": runs, "load_before": load_before,
         "load_after": load_after}}),
     ];
     all.extend(records.iter().cloned());
@@ -805,7 +653,7 @@ async fn wpp_compare_s3() {
     let load_after = machine_load();
     let mut all = vec![
         json!({"meta": {"test": "wpp_compare_s3", "profile": profile(),
-        "heap_feature": heap_feature(), "runs": runs, "load_before": load_before,
+        "heap_feature": heap_feature(), "measurement_scope": "current Browser only; no fresh legacy comparison", "runs": runs, "load_before": load_before,
         "load_after": load_after}}),
     ];
     all.extend(records.iter().cloned());

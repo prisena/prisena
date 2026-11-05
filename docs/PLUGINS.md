@@ -3757,11 +3757,12 @@ unchanged; presentation and source-bound native acceptance are separate.
 
 `tableWithMetadata` opens one qualified directory-format implementation. Native
 code chooses a root and then a contained regular metadata file, revalidating
-the held root identity; it performs no latest-file search. An Explorer directory
-provides opaque Root/Entry/generation and skips only the root chooser, with
-native generation checks before and after the metadata dialog. An explicitly
+the held root identity; it performs no latest-file search. WP-L removes the old
+Explorer Entry/generation shortcut into this picker. A Browser selection that
+requires an additional metadata-file chooser remains unavailable; the explicit
+native picker still chooses both paths. An explicitly
 chosen nonconventional layout need not match directory markers. No chooser
-path becomes a WebView-supplied authority. The same cancellation guard covers chooser, direct Workspace, Open Latest
+path becomes a WebView-supplied authority. The same cancellation guard covers chooser, Browser selection, Open Latest
 and published-output source acceptance, disposing only undispatched tuples; a prepared Job retains normal Job cancel
 and drain. Directory Opens are fresh; file focus reuse remains unchanged.
 Native selection state is bounded to 64 active, 64 early-canceled and 64

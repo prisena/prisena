@@ -15,6 +15,7 @@ const dockHost = await source("components/workbench/WorkbenchDockHost.tsx");
 const inspectorWorkbench = await source("components/workbench/InspectorWorkbench.tsx");
 const commandCenter = await source("components/workbench/CommandCenter.tsx");
 const workspaceExplorer = await source("components/explorer/WorkspaceExplorer.tsx");
+const storageBrowserTree = await source("components/explorer/StorageBrowserTree.tsx");
 const sqlEditor = await source("components/sql-editor/SessionCodeMirrorEditor.tsx");
 const accountCard = await source("components/primitives/AccountCard.tsx");
 const accountCollection = await source("components/table/AccountCollection.tsx");
@@ -189,17 +190,17 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.workspace-explorer-tree \{[^}]*overflow-x: auto;[^}]*overflow-y: auto;/,
     );
-    expect(workspaceExplorer).toContain(
-      'width: contentWidth > 0 ? `max(100%, ${contentWidth}px)` : "100%"',
+    expect(storageBrowserTree).toContain(
+      'width: "100%", minWidth: contentWidth',
     );
     // The text's own geometry, not the element's: a label stretched to fill
     // its row would report back the width this measurement just gave the row.
-    expect(workspaceExplorer).toContain("range.selectNodeContents(label)");
-    expect(workspaceExplorer).not.toContain("label.scrollWidth");
-    expect(workspaceExplorer).not.toMatch(/name\)\.length \* [\d.]+/);
+    expect(storageBrowserTree).toContain("range.selectNodeContents(label)");
+    expect(storageBrowserTree).not.toContain("label.scrollWidth");
+    expect(storageBrowserTree).not.toMatch(/name\)\.length \* [\d.]+/);
     // The `workbench.tree.indent` default, and no deeper than five levels.
-    expect(workspaceExplorer).toContain(
-      '"--explorer-indent": `${Math.min(5, Math.max(0, depth)) * 8}px`',
+    expect(storageBrowserTree).toContain(
+      '"--explorer-indent": `${Math.min(5, Math.max(0, row.depth)) * 8}px`',
     );
     // One scroll owner in a VirtualTable: the body scrolls both axes, so its
     // vertical scrollbar stays on the visible edge however wide the columns

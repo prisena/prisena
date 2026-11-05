@@ -4,7 +4,23 @@ import { cloneBrowserConnectionRegistry, replaceBrowserConnectionRegistry } from
 import { bindNativeFormatCapabilities } from "../src/api/nativeInspectorApi";
 import { storageBrowserOpensFiles } from "../src/components/explorer/storageBrowserRows";
 import { mockOverview } from "./documentFixtures";
+import { entry } from "./workspace-browser-fixtures";
+import { createStorageBrowserMockPort } from "../src/workbench/storageBrowserMock";
+import { createStorageBrowserController, STORAGE_BROWSER_ROOT } from "../src/workbench/useStorageBrowser";
+import { projectionRows } from "../src/workbench/workspaceBrowserReducer";
+import { settle } from "./workspace-browser-port";
+
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
+
+async function observedRoot(rootId: string) {
+  const queue: (() => void)[] = [];
+  const controller = createStorageBrowserController({ rootId, windowRows: 50,
+    port: createStorageBrowserMockPort({ schedule: (run) => { queue.push(run); } }) });
+  controller.start();
+  await settle();
+  while (queue.length > 0) { queue.shift()!(); await settle(); }
+  return controller;
+}
 
 type Invocation = { command: string; args: Record<string, unknown> };
 
@@ -44,7 +60,7 @@ describe("Workspace discovery native facade", () => {
     const format = "parquet";
     const root = {
       kind: "objectStore",
-      rootId: `root.mounted.${format}`,
+      rootId: `root-mounted-${format}`,
       displayName: "Warehouse",
       displayPath: "s3://warehouse/tables/",
       remote: {
@@ -56,12 +72,6 @@ describe("Workspace discovery native facade", () => {
         fileOpen: { kind: "direct" },
       },
     } as const;
-    const entry = {
-      entryId: `entry.mounted.${format}`,
-      structuralKind: "file",
-      name: "orders.parquet",
-      relativeDisplayPath: "orders.parquet",
-    };
     const host = createFakeHost({
       job: () => ({
         privatePayload: parquetOpenResult(),
@@ -69,14 +79,10 @@ describe("Workspace discovery native facade", () => {
       }),
       command: (command) => {
         if (command === "open_mounted_root") return { kind: "boundCaller", root };
-        if (command === "list_workspace_entries") return {
-          rootId: root.rootId, generation: 1, truncated: false,
-          items: [{ ...entry, recognition: { status: "checking" } }],
-        };
-        if (command === "recognize_workspace_entries") return {
-          rootId: root.rootId, generation: 1, remaining: 0,
-          items: [{ ...entry, recognition: { status: "candidate", targetKind: format } }],
-        };
+        if (command === "get_window_workspace_root") return root;
+        if (command === "describe_browser_selection") return { root: root.rootId, entry: entry("entry-mounted-parquet", "orders.parquet", {
+          recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] },
+        }) };
         if (command === "remove_workspace_root") return true;
         // The normal mount flow must not depend on a later registry-change
         // event or get_window_workspace_root call to seed its own cache.
@@ -97,18 +103,15 @@ describe("Workspace discovery native facade", () => {
       try {
         const opened = await inspectorApi.openMountedRoot(root.remote.mountId);
         expect(opened).toEqual({ kind: "boundCaller", root });
-        const page = await inspectorApi.listWorkspaceEntries(root.rootId);
-        await inspectorApi.recognizeWorkspaceEntries(root.rootId, page.generation);
-        const activation = await inspectorApi.activateWorkspaceEntry(
-          root.rootId, entry.entryId, "focusOrOpen", `open.mounted.${format}`,
-        );
+        const activation = await inspectorApi.activateBrowserSelection({ kind: "currentNameBinding",
+          view: { lease: "lease-mounted-parquet", epoch: 1 }, displayId: "entry-mounted-parquet" }, `open.mounted.${format}`);
         if (activation.kind !== "opened") throw new Error("expected a new Session");
         expect(activation.overview.targetKind).toBe("parquetFile");
         expect(activation.overview.sourceAccess).toMatchObject({
           kind: "remote", connectionId: root.remote.connectionId,
           connectionRevision: root.remote.connectionRevision,
         });
-        expect(host.commands()).not.toContain("get_window_workspace_root");
+        expect(host.commands()).toContain("describe_browser_selection");
         // The Open was followed on one real Tauri Channel.
         expect(callbacks).toBe(1);
         await inspectorApi.closeInspectionSession(activation.overview.sessionId);
@@ -120,50 +123,6 @@ describe("Workspace discovery native facade", () => {
 });
 
 describe("Workspace discovery browser adapter", () => {
-  test("keeps an explicit empty relative path for a mounted root's own entry", async () => {
-    await withTauriInternals({
-      invoke: async () => ({
-        rootId: "root.table",
-        generation: 1,
-        items: [{
-          entryId: "entry.mounted-root",
-          structuralKind: "directory",
-          recognition: { status: "notTarget" },
-          name: "orders",
-          relativeDisplayPath: "",
-        }],
-        truncated: false,
-      }),
-    }, async () => {
-      const page = await inspectorApi.listWorkspaceEntries("root.table");
-      expect(page.items[0]).toMatchObject({
-        structuralKind: "directory",
-        recognition: { status: "notTarget" },
-        relativeDisplayPath: "",
-      });
-    });
-  });
-
-  test("keeps a native child page bound to its opaque parent identity", async () => {
-    await withTauriInternals({
-      invoke: async () => ({
-        rootId: "root.remote",
-        parentEntryId: "entry.table",
-        generation: 4,
-        items: [],
-        truncated: false,
-      }),
-    }, async () => {
-      await expect(
-        inspectorApi.listWorkspaceEntries("root.remote", "entry.table"),
-      ).resolves.toMatchObject({
-        rootId: "root.remote",
-        parentEntryId: "entry.table",
-        generation: 4,
-      });
-    });
-  });
-
   test("keeps AWS bucket-region resolution exact-revision and path-free over IPC", async () => {
     const request = {
       connectionId: "connection.aws",
@@ -410,39 +369,25 @@ describe("Workspace discovery browser adapter", () => {
     }
     expect(opened.root).toEqual({
       kind: "objectStore",
-      rootId: "mock-object-store-root-mount.mock.warehouse",
+      rootId: "mock-object-store-root-mount-mock-warehouse",
       displayName: "mount.mock.warehouse",
       displayPath: "s3://mock/mount.mock.warehouse",
     });
-    const page = await inspectorApi.listWorkspaceEntries(opened.root.rootId);
-    expect(page.items).toEqual([expect.objectContaining({
-      structuralKind: "file",
-      recognition: { status: "checking" },
-      name: "remote_orders.parquet",
-    })]);
-    const recognition = await inspectorApi.recognizeWorkspaceEntries(
-      opened.root.rootId,
-      page.generation,
-    );
-    const candidate = recognition.items.find(
-      (entry) => entry.recognition.status === "candidate"
-        && entry.recognition.targetKind === "parquet",
-    );
-    expect(candidate?.name).toBe("remote_orders.parquet");
+    const controller = await observedRoot(opened.root.rootId);
+    const projection = controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection;
+    const candidate = projection ? projectionRows(projection).find((item) => item.kind === "file" && item.recognition.kind === "candidates") : undefined;
     if (!candidate) throw new Error("Mock remote Parquet candidate is required");
-    const activation = await inspectorApi.activateWorkspaceEntry(
-      opened.root.rootId,
-      candidate.entryId,
-      "focusOrOpen",
-      "open-request-1",
-    );
+    const intention = controller.openSelection(STORAGE_BROWSER_ROOT, candidate.displayId);
+    if (!intention) throw new Error("Mock Browser selection is required");
+    const activation = await inspectorApi.activateBrowserSelection(intention, "open-request-1");
     expect(activation.kind).toBe("opened");
+    controller.dispose();
     const check = {
       mountId: "mount.mock.warehouse",
       connectionRevision: "revision.mock.1",
       requestId: "request.mock.mount-check.1",
       taskId: "task.mock.mount-check.1",
-      rootGeneration: page.generation,
+      rootGeneration: 1,
     };
     await expect(inspectorApi.checkMountedRoot(check)).resolves.toMatchObject({
       ...check,
@@ -494,98 +439,31 @@ describe("Workspace discovery browser adapter", () => {
     })).rejects.toThrow("invalid or stale");
   });
 
-  test("provides lazy opaque discovery and exact-revision activation semantics", async () => {
-    // The mock-seeded application opens the recorded document of its seed
-    // entry before its first paint; activating that entry focuses it.
+  test("Browser mock Open retains recordings, focuses by view and keeps Sessions when its Root closes", async () => {
     const seed = await loadBrowserMockSeed();
-    if (seed === null) throw new Error("The Browser Mock records no document");
+    if (!seed) throw new Error("The Browser Mock records no document");
     const picked = await inspectorApi.pickWorkspaceRoot();
-    expect(picked.kind).toBe("boundCaller");
-    if (picked.kind !== "boundCaller") {
-      throw new Error("Mock Workspace Root is required");
-    }
-    expect(picked.root.kind).toBe("localDirectory");
-    const { rootId } = picked.root;
-    const activate = (entryId: string, mode: "focusOrOpen" | "fresh", openRequestId: string) => (
-      inspectorApi.activateWorkspaceEntry(rootId, entryId, mode, openRequestId)
-    );
-
-    const firstRootPage = await inspectorApi.listWorkspaceEntries(rootId);
-    expect(firstRootPage.items.every(
-      (entry) => entry.recognition.status === "checking",
-    )).toBe(true);
-    expect(firstRootPage.nextCursor).toBeTruthy();
-    const rootRecognition = await inspectorApi.recognizeWorkspaceEntries(
-      rootId,
-      firstRootPage.generation,
-    );
-    const directory = rootRecognition.items.find(
-      (entry) => entry.structuralKind === "directory"
-        && entry.recognition.status !== "candidate",
-    );
-    const primary = rootRecognition.items.find(
-      (entry) => entry.recognition.status === "candidate"
-        && entry.recognition.targetKind === "parquet",
-    );
-    expect(directory?.entryId).not.toBe(directory?.relativeDisplayPath);
-    expect(primary?.name).toBe(mockOverview.sourceName);
-    if (!directory || !primary) throw new Error("Mock root entries are required");
-
-    const childPage = await inspectorApi.listWorkspaceEntries(rootId, directory.entryId);
-    expect(childPage.parentEntryId).toBe(directory.entryId);
-    expect(childPage.items.every(
-      (entry) => entry.parentEntryId === directory.entryId,
-    )).toBe(true);
-    expect(childPage.items.every(
-      (entry) => entry.recognition.status === "checking",
-    )).toBe(true);
-    const childRecognition = await inspectorApi.recognizeWorkspaceEntries(
-      rootId,
-      childPage.generation,
-    );
-
-    const refreshedRootPage = await inspectorApi.listWorkspaceEntries(rootId);
-    expect(refreshedRootPage.generation).toBeGreaterThan(firstRootPage.generation);
-
-    const existingPrimary = await activate(primary.entryId, "focusOrOpen", "open-request-2");
-    expect(existingPrimary.kind).toBe("existing");
-    if (existingPrimary.kind !== "existing") {
-      throw new Error("Primary mock Session should already be open");
-    }
-    expect(existingPrimary.sessionIds).toContain(seed.overview.sessionId);
-    expect(existingPrimary.sourceRevision).toBe(seed.overview.sourceRevision);
-
-    const childCandidate = childRecognition.items.find(
-      (entry) => entry.parentEntryId === directory.entryId
-        && entry.recognition.status === "candidate"
-        && entry.recognition.targetKind === "parquet",
-    );
-    if (!childCandidate) throw new Error("Mock child candidate is required");
-    const firstOpen = await activate(childCandidate.entryId, "focusOrOpen", "open-request-3");
-    expect(firstOpen.kind).toBe("opened");
-    if (firstOpen.kind !== "opened") throw new Error("Mock open is required");
-
-    const exactFocus = await activate(childCandidate.entryId, "focusOrOpen", "open-request-4");
-    expect(exactFocus).toEqual({
-      kind: "existing",
-      sessionIds: [firstOpen.overview.sessionId],
-      sourceRevision: firstOpen.overview.sourceRevision,
-    });
-
-    const freshOpen = await activate(childCandidate.entryId, "fresh", "open-request-5");
-    expect(freshOpen.kind).toBe("opened");
-    if (freshOpen.kind === "opened") {
-      expect(freshOpen.overview.sessionId).not.toBe(firstOpen.overview.sessionId);
-      expect(freshOpen.overview.sourceRevision).toBe(firstOpen.overview.sourceRevision);
-    }
-
-    expect(await inspectorApi.removeWorkspaceRoot(rootId)).toBe(true);
-    await expect(inspectorApi.listWorkspaceEntries(rootId)).rejects.toThrow("not open");
-
-    // Removing discovery does not close revision-bound Inspection Sessions.
-    await inspectorApi.pickWorkspaceRoot();
-    const afterReopen = await activate(childCandidate.entryId, "focusOrOpen", "open-request-6");
-    expect(afterReopen.kind).toBe("existing");
+    if (picked.kind !== "boundCaller") throw new Error("Mock Workspace Root is required");
+    const controller = await observedRoot(picked.root.rootId);
+    try {
+      const projection = controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.projection;
+      const candidate = projection ? projectionRows(projection).find((item) => item.name.display === "prisena-demo.parquet") : undefined;
+      if (!candidate) throw new Error("Mock Browser candidate is required");
+      const intention = controller.openSelection(STORAGE_BROWSER_ROOT, candidate.displayId);
+      if (!intention) throw new Error("Mock Browser selection is required");
+      const opened = await inspectorApi.activateBrowserSelection(intention, "mock-browser-open");
+      if (opened.kind !== "opened") throw new Error("Expected a new recorded Session");
+      expect(opened.overview.document).toEqual(seed.overview.document);
+      expect(opened.overview.sourceRevision).toBe(seed.overview.sourceRevision);
+      expect((await inspectorApi.activateBrowserSelection(intention, "mock-browser-focus")).kind).toBe("focusSession");
+      await expect(inspectorApi.activateBrowserSelection({ ...intention, view: { ...intention.view, epoch: intention.view.epoch + 1 } }, "stale-browser-view"))
+        .rejects.toThrow("storageBrowserOpenUnavailable");
+      expect(await inspectorApi.removeWorkspaceRoot(picked.root.rootId)).toBe(true);
+      await expect(inspectorApi.activateBrowserSelection(intention, "removed-browser-root")).rejects.toThrow("storageBrowserOpenUnavailable");
+      await inspectorApi.pickWorkspaceRoot();
+      await expect(inspectorApi.activateBrowserSelection(intention, "retired-browser-view")).rejects.toThrow("storageBrowserOpenUnavailable");
+      expect((await inspectorApi.openLatestRevision(opened.overview.sessionId, "retained-session-reopen")).kind).toBe("opened");
+    } finally { controller.dispose(); }
   });
 });
 

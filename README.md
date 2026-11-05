@@ -336,15 +336,17 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
 
 ## Storage Browser selection
 
-Local and S3 use the bounded Storage Browser by default. Start a fresh process
-with `PRISENA_STORAGE_BROWSER=0` to use the legacy fallback; the presence of
-`PRISENA_STORAGE_BROWSER_LEGACY` also forces it, even if set to `0`.
+Local and S3 use the bounded Storage Browser. WP-L removes the old Explorer
+listing, recognition, Open commands and fallback selection; `=0` no longer
+selects another implementation.
 `PRISENA_STORAGE_BROWSER=1` retains the explicit HDFS/SFTP/FTPS development
-opt-in. Empty or other values use the Local/S3 default. These native choices
-are fixed for the process and cannot be changed by the WebView.
+opt-in. The presence of `PRISENA_STORAGE_BROWSER_LEGACY`, with any value,
+continues to deny that protocol opt-in for compatibility with existing launch
+environments; it does not restore the old Explorer. This native protocol choice
+is fixed for the process and cannot be changed by the WebView.
 The [WP-F gate inventory](docs/research/storage-browser-default-path-gates-20261103.md)
-tracks the prepared default-path change and its pending merge/native validation;
-legacy removal is separate.
+retains the source-bound default-path evidence and the owner-directed
+Sleep/Wake verification exception. Protocol and Reader acceptance stay separate.
 
 ## Current limitations
 

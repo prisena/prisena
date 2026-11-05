@@ -1,6 +1,6 @@
 /**
  * The Browser Mock's Storage Browser: a scripted stand-in for native's
- * observation core behind the same port WP7 will implement over Tauri.
+ * observation core behind the same command port as Tauri.
  *
  * It exists to show the projection — paging, eviction, a segmented snapshot,
  * catching up, pauses, coverage limits, a reset and a Root waiting for a
@@ -11,8 +11,7 @@
  * (sequences, bases, ACK bounds, the request-sequence ledger) so the
  * controller meets the same refusals it would meet natively.
  *
- * Enabled only in the development realm, outside Tauri, with
- * `?storageBrowser=mock`; `&storageBrowserScenario=` selects `rebinding`,
+ * Used in the development realm outside Tauri; `&storageBrowserScenario=` selects `rebinding`,
  * `notActivated`, `paused` or `reset` for the Root. `openCopy` seeds trusted
  * SFTP/FTPS Mounts and opens one Root (`openCopyProtocol=sftp|ftps`). Add
  * `&layoutHints=1` to that scenario for illustrative Root/directory hints;
@@ -674,7 +673,7 @@ export function storageBrowserPreviewPort(): StorageBrowserPort | null {
   const search = typeof window === "undefined" ? "" : window.location?.search ?? "";
   const parameters = new URLSearchParams(search);
   const scenario = parameters.get("storageBrowserScenario");
-  previewPort = !isTauri() && parameters.get("storageBrowser") === "mock"
+  previewPort = !isTauri()
     ? createStorageBrowserMockPort({
         scenario: scenario === "rebinding" || scenario === "notActivated" || scenario === "paused" || scenario === "reset" || scenario === "openCopy"
           ? scenario

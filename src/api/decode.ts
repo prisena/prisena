@@ -33,8 +33,6 @@ import type {
   RemoteReadSummary,
   SftpHostKeyConfirmationOutcome,
   SftpMountedRootCheckResponse,
-  WorkspaceEntryPage,
-  WorkspaceEntryRecognitionBatch,
   WorkspaceRootSummary,
 } from "../generated/wire/types";
 import {
@@ -55,8 +53,6 @@ import {
   validateRegistryReplacementResponse,
   validateSftpHostKeyConfirmationOutcome,
   validateSftpMountedRootCheckResponse,
-  validateWorkspaceEntryPage,
-  validateWorkspaceEntryRecognitionBatch,
   validateWorkspaceRootSummary,
 } from "../generated/wire/validators";
 import type {
@@ -106,37 +102,6 @@ export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
         || root.remote?.transport === "ftpsPinnedCertificate";
       if (remoteDirectoryTransport && root.kind !== "remoteDirectory") {
         refuse("Workspace Root", "pairs its kind and transport inconsistently");
-      }
-    },
-  });
-}
-
-export function decodeWorkspaceEntryPage(
-  value: unknown,
-  expectedRootId: string,
-  expectedParentEntryId: string | undefined,
-): WorkspaceEntryPage {
-  return validateWire(value, validateWorkspaceEntryPage, "Workspace entry page", {
-    check: (page) => {
-      if (page.rootId !== expectedRootId || page.parentEntryId !== expectedParentEntryId) {
-        refuse("Workspace entry page", "does not match the requested parent");
-      }
-      if (page.items.some((item) => item.parentEntryId !== expectedParentEntryId)) {
-        refuse("Workspace entry page", "contains an entry under another parent");
-      }
-    },
-  });
-}
-
-export function decodeWorkspaceEntryRecognitionBatch(
-  value: unknown,
-  expectedRootId: string,
-  expectedGeneration: number,
-): WorkspaceEntryRecognitionBatch {
-  return validateWire(value, validateWorkspaceEntryRecognitionBatch, "Workspace recognition batch", {
-    check: (batch) => {
-      if (batch.rootId !== expectedRootId || batch.generation !== expectedGeneration) {
-        refuse("Workspace recognition batch", "is stale or belongs to another Root");
       }
     },
   });

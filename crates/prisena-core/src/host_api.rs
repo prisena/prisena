@@ -39,7 +39,7 @@ use crate::workspace_root::WorkspaceRootSummary;
 use crate::{
     FormatJobTarget, GenerationDirectorySelection, HostSessionAttachment,
     PublishedGenerationBinding, SelectedGenerationDestination, SessionPresentationState,
-    WorkerPresentationBinding, WorkspaceSourceSelection,
+    WorkerPresentationBinding,
 };
 
 /// A Host-minted identity the frontend echoes but never constructs: a Job,
@@ -683,18 +683,6 @@ pub enum PickGenerationDirectoryResponse {
     },
 }
 
-/// `accept_workspace_entry_source`: one listed entry as an Opening's source.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WorkspaceSourceRequest {
-    #[serde(default)]
-    #[schemars(skip_serializing_if = "Option::is_none")]
-    pub worker_group_id: Option<String>,
-    pub operation_key: String,
-    pub open_request_id: String,
-    pub selection: WorkspaceSourceSelection,
-}
-
 /// A Browser row as an Opening's source. Native revalidates its observation.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -798,15 +786,6 @@ pub enum LocalPickKind {
     TableWithMetadata,
 }
 
-/// An existing local directory Entry, resolved natively before and after the chooser.
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LocalMetadataWorkspaceEntry {
-    pub root_id: String,
-    pub entry_id: String,
-    pub generation: u64,
-}
-
 /// `pick_local_open_source`: one native picker, recognition and acceptance.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -816,10 +795,6 @@ pub struct LocalOpenSourceRequest {
     pub worker_group_ids: BTreeMap<String, String>,
     pub open_request_id: String,
     pub kind: LocalPickKind,
-    /// Only tableWithMetadata may use an opaque live directory Entry as its root.
-    #[serde(default)]
-    #[schemars(skip_serializing_if = "Option::is_none")]
-    pub workspace_entry: Option<LocalMetadataWorkspaceEntry>,
     /// The chosen Open operation of each named format, by format.
     pub operation_keys: BTreeMap<String, String>,
     /// The native label of the window that asked, when it is an Editor Window.

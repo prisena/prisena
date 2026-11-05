@@ -1,11 +1,15 @@
 //! WP-P: performance and parity evidence before the default switch
 //! (`docs/research/storage-browser-performance-20261031.md`). Every test here
 //! is ignored and repeatable. It drives the real application adapter, the
-//! legacy RootSource, the Local Driver with real FSEvents and the S3 Driver
+//! Local Driver with real FSEvents and the S3 Driver
 //! over a loopback fake service. This is performance evidence, never native
 //! application acceptance; WebView rendering is outside the Host.
 //!
-//! Each comparison cohort runs in a fresh child process of this test
+//! WP-L retires legacy execution. Historical dual-path source and result
+//! identities remain in storage-browser-legacy-harness-retirement-20261105.md.
+//! Current cohorts do not produce a fresh legacy comparison.
+//!
+//! Each Browser cohort runs in a fresh child process of this test
 //! executable, so process CPU, wakeups, footprint and (with the
 //! `storage-browser-measurements` feature) Rust heap and Local I/O counters
 //! belong to one mode alone. The fake S3 service stays in the parent; raw
@@ -26,6 +30,15 @@ mod usage;
 pub(super) const CHILD_TEST: &str =
     "workspace_browser::application::migration_tests::wpp::wpp_child";
 const RESULT_PREFIX: &str = "WPP_RESULT ";
+
+fn require_browser_mode(mode: &str) {
+    assert_eq!(
+        mode, "new",
+        "WP-L retired legacy execution. Reproduce dual-path cohorts at Git \
+         4671f7e157893caea2ba7e879b6092d8d5e0fd39; see \
+         docs/research/storage-browser-legacy-harness-retirement-20261105.md"
+    );
+}
 
 fn checks_dir() -> PathBuf {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/wpp-checks");

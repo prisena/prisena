@@ -2190,12 +2190,7 @@ mod tests {
             }
             return;
         };
-        let expected_browser = matches!(case.as_str(), "default" | "opt-in");
         let expected_opt_in = case == "opt-in";
-        assert_eq!(
-            prisena_core::workspace_browser::application::enabled(),
-            expected_browser
-        );
         assert_eq!(
             prisena_core::workspace_browser::application::opt_in_enabled(),
             expected_opt_in

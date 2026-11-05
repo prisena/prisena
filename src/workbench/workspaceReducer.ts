@@ -93,13 +93,9 @@ import {
 import type { DocumentAction, InspectorWorkspaceAction } from "./workspaceActions";
 import {
   addWorkspaceRoot,
-  failWorkspaceEntryLoad,
-  applyWorkspaceEntryRecognition,
-  finishWorkspaceEntryLoad,
   failWorkspaceRootRemoval,
   finishWorkspaceRootRemoval,
   startWorkspaceRootRemoval,
-  startWorkspaceEntryLoad,
   synchronizeNativeWorkspaceRoot,
 } from "./workspaceRootReducer";
 import { generationIsActive } from "../generator/generationModel";
@@ -457,14 +453,6 @@ function reduceInspectorWorkspace(
         action.requestId,
         action.error,
       );
-    case "workspace-entry/load-started":
-      return startWorkspaceEntryLoad(state, action);
-    case "workspace-entry/load-succeeded":
-      return finishWorkspaceEntryLoad(state, action);
-    case "workspace-entry/load-failed":
-      return failWorkspaceEntryLoad(state, action);
-    case "workspace-entry/recognition-succeeded":
-      return applyWorkspaceEntryRecognition(state, action.batch);
     case "session/opened":
       return openSession(state, action);
     case "workers/directory-applied":

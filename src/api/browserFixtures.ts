@@ -9,9 +9,10 @@
  * is what keeps the browser preview's ids from colliding.
  */
 import { browserOpen, cancelBrowserRequest } from "./browserOpenRequests";
-import { BUILD_QUERY, SELECTED_PLUGIN_MANIFESTS } from "../buildSelection";
+import { BUILD_QUERY, SELECTED_PLUGIN_MANIFESTS, isBuiltFormatId } from "../buildSelection";
 import { browserMockPublishedOverview } from "../formats/frontend/browserMock";
-import { mockSeedEntryId } from "../mockData";
+import { mockRemoteSourceAccess } from "../mockData";
+import { targetKindOfFormat } from "../formats/frontend/catalog";
 import { browserMockDocumentOverview, browserMockDocumentQueryRun, browserMockRecordedQuery } from "./browserMockDocuments";
 import { fetchRecordedFixture, type RecordedQuery } from "./browserMockRecordings";
 import { decodeOpenDocument } from "../formats/frontend/documentModel";
@@ -25,7 +26,6 @@ import type {
   RunInput,
   SourceAccess,
   SourceOpenResult,
-  WorkspaceEntry,
   WorkspaceRoot,
 } from "../types";
 import type {
@@ -54,8 +54,6 @@ import type {
 
 let browserSessionSequence = 0;
 let browserRunSequence = 0;
-let browserWorkspaceGeneration = 0;
-let browserWorkspaceCursorSequence = 0;
 let openRequestSequence = 0;
 let browserBucketCursorSequence = 0;
 let browserConnectionSequence = 0;
@@ -65,14 +63,6 @@ export const browserBucketCursors = new Map<string, {
   buckets: BucketCandidate[];
   offset: number;
 }>();
-export const browserWorkspaceCursors = new Map<string, {
-  rootId: string;
-  parentEntryId?: string;
-  generation: number;
-  items: WorkspaceEntry[];
-}>();
-export const browserWorkspacePublishedEntries = new Map<string, Set<string>>();
-
 export let browserConnectionRegistry: ConnectionRegistrySnapshot = {
   documentRevision: 1,
   connections: [
@@ -435,7 +425,7 @@ export function loadBrowserMockSeed(): Promise<BrowserMockSeed | null> {
       } catch {
         continue;
       }
-      const overview = freshMockOverview(template, mockSeedEntryId);
+      const overview = freshMockOverview(template);
       const recorded = BUILD_QUERY ? await browserMockRecordedQuery(manifest.targetKind) : null;
       // The seeded Run is accepted as a newly opened file's are: metrics
       // collected (ADR-0180 decision 9).
@@ -461,6 +451,7 @@ let openCopyPreviewProtocol: HostCopyProtocol | null = null;
 export function setBrowserWindowWorkspaceRoot(root: WorkspaceRoot | null): void { browserBoundRoot = root; }
 export function forgetBrowserWindowWorkspaceRoot(rootId: string): void {
   if (browserBoundRoot?.rootId === rootId) browserBoundRoot = null;
+  for (const [lease, view] of browserStorageViews) if (view.rootId === rootId) browserStorageViews.delete(lease);
 }
 
 /** Two configured Mounts, one active Root: the normal Workspace lifetime. */
@@ -544,6 +535,30 @@ async function replayBrowserCopy(origin: BrowserCopyOrigin, openRequestId: strin
   }, 0, discardBrowserOpenResult);
 }
 
+/** Ordinary Browser rows replay their producer's recorded Open through the same view reference. */
+export async function browserOpenStorageSelection(selection: BrowserOpenSelection, openRequestId: string): Promise<SourceOpenResult> {
+  const view = browserStorageViews.get(selection.view.lease);
+  const entry = view?.epoch === selection.view.epoch ? view.entries.find((item) => item.displayId === selection.displayId) : undefined;
+  const root = browserBoundRoot;
+  if (!root || root.rootId !== view?.rootId || !entry || entry.kind !== "file"
+    || root.remote?.fileOpen.kind === "none" || root.remote?.fileOpen.kind === "copy"
+    || entry.recognition.kind !== "candidates" || entry.recognition.candidates.length !== 1) throw new Error("storageBrowserOpenUnavailable");
+  const format = entry.recognition.candidates[0]!.formatId;
+  if (!isBuiltFormatId(format)) throw new Error("storageBrowserOpenUnavailable");
+  const target = targetKindOfFormat(format);
+  if (!target) throw new Error("storageBrowserOpenUnavailable");
+  const key = JSON.stringify([root.rootId, selection.view.lease, entry.displayId, entry.observationGeneration]);
+  const existing = [...browserSessions.values()].find((item) => item.entryId === key);
+  if (existing?.overview.worker && existing.overview.sourceAccess) return { kind: "focusSession", attachment: {
+    sessionHandle: existing.overview.sessionId, sourceReference: `mock-browser-source-${existing.overview.sessionId}`,
+    worker: existing.overview.worker, sourceAccess: { kind: "direct" },
+  } };
+  return browserOpen(openRequestId, async () => {
+    const recorded = await browserMockDocumentOverview(target);
+    return { kind: "opened", overview: freshMockOverview(root.remote ? { ...recorded, sourceAccess: mockRemoteSourceAccess } : recorded, key) };
+  }, 260, discardBrowserOpenResult);
+}
+
 /** The Open Copy preview replays the real recorded Document unchanged. */
 export async function browserOpenStorageCopy(selection: BrowserOpenSelection, openRequestId: string, copy: BrowserSourceCopy): Promise<SourceOpenResult> {
   const view = browserStorageViews.get(selection.view.lease);
@@ -613,10 +628,6 @@ export async function mockPick(
   return browserOpen(openRequestId, create, milliseconds, discardBrowserOpenResult);
 }
 
-export function asCheckingWorkspaceEntry(entry: WorkspaceEntry): WorkspaceEntry {
-  return { ...entry, recognition: { status: "checking" } };
-}
-
 /**
  * Publish one new Browser Mock Session from a fixture. A new Open follows the
  * Settings default; Open Latest passes `keepProducer` so the new Session keeps
@@ -624,7 +635,7 @@ export function asCheckingWorkspaceEntry(entry: WorkspaceEntry): WorkspaceEntry 
  */
 export function freshMockOverview(
   template: DocumentOverview,
-  entryId: string | null = mockSeedEntryId,
+  entryId: string | null = null,
   options: { readonly keepProducer?: boolean } = {},
 ): DocumentOverview {
   browserSessionSequence += 1;
@@ -1210,27 +1221,10 @@ export function nextBrowserBucketCursor(): number {
   return browserBucketCursorSequence;
 }
 
-/** Bumps and returns `browserWorkspaceCursorSequence`. */
-export function nextBrowserWorkspaceCursor(): number {
-  browserWorkspaceCursorSequence += 1;
-  return browserWorkspaceCursorSequence;
-}
-
-/** Bumps and returns `browserWorkspaceGeneration`. */
-export function nextBrowserWorkspaceGeneration(): number {
-  browserWorkspaceGeneration += 1;
-  return browserWorkspaceGeneration;
-}
-
 /** Bumps and returns `browserRunSequence`. */
 export function nextBrowserRun(): number {
   browserRunSequence += 1;
   return browserRunSequence;
-}
-
-/** The current browser-preview generation, without bumping it. */
-export function currentBrowserWorkspaceGeneration(): number {
-  return browserWorkspaceGeneration;
 }
 
 /** Replaces the whole snapshot; a settings reset is not an edit. */

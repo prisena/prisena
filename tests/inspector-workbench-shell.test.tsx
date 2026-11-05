@@ -18,7 +18,6 @@ import type {
   OpeningTabBinding,
   QueryRun,
   RunRoute,
-  WorkspaceEntryBinding,
   WorkspaceRootBinding,
 } from "../src/types";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedListing, recordedPage, recordedRows } from "./documentFixtures";
@@ -379,7 +378,9 @@ describe("Inspector Workbench shell", () => {
     );
     expect(markup).toContain('aria-label="Open from Connection"');
     expect(markup).toContain('id="workspace-open-connection-button"');
-    expect(explorer).toContain("events.parquet");
+    expect(explorer).toContain('aria-label="Storage entries"');
+    expect(explorer).toContain("Loading…");
+    expect(explorer).not.toContain('aria-label="Workspace entries"');
     expect(markup).not.toContain("opaque-entry");
     expect(markup).not.toContain('data-workspace-tab=');
   });
@@ -1072,12 +1073,9 @@ describe("Inspector Workbench shell", () => {
   test("accepts source-opening entry points while a query is running so native can queue them", () => {
     const current = session("session-running", { root: "query" });
     const markup = renderOne(current, { runningSessionId: current.tab.sessionId, workspaceRoot: eventsRoot() });
-    const explorerFile = explorerRowButton(markup, "events.parquet");
 
     expect(openingTag(markup, "aria-keyshortcuts", "Meta+P")).not.toContain("disabled");
     expect(openingTag(markup, "id", "workspace-open-folder-button")).not.toContain("disabled");
-    expect(explorerFile).not.toContain("disabled");
-    expect(explorerFile).toContain('draggable="true"');
   });
 
   test("keeps categorized Session failures visible on their owning Tab", () => {
@@ -1232,210 +1230,6 @@ describe("a delivered Run stays readable through its own snapshot", () => {
   });
 });
 
-describe("Explorer indentation and open-path highlighting", () => {
-  const SECOND_FILE = "fhv_tripdata_2025-12.parquet";
-  // The recorded Session's own folder, so its source is a discovered entry.
-  const ROOT_PATH = mockOverview.sourcePath.slice(0, mockOverview.sourcePath.lastIndexOf("/"));
-
-  function twoEntryRoot(entries: Partial<WorkspaceRootBinding["entries"]> = {}): WorkspaceRootBinding {
-    const items: WorkspaceEntryBinding[] = [
-      discovered("opaque-file", mockOverview.sourceName, mockOverview.sourceName),
-      discovered("opaque-second-file", SECOND_FILE, `warehouse/${SECOND_FILE}`),
-    ];
-    return {
-      kind: "localDirectory",
-      rootId: "opaque-root",
-      displayName: "Data",
-      displayPath: ROOT_PATH,
-      removing: false,
-      entries: { status: "loaded", truncated: false, error: null, items, ...entries },
-    };
-  }
-
-  /** A Root listing a hundred entries still being recognized. */
-  function hundredEntryRoot(): WorkspaceRootBinding {
-    return twoEntryRoot({
-      items: Array.from({ length: 100 }, (_, index) => ({
-        entryId: `opaque-${index}`,
-        structuralKind: "file" as const,
-        recognition: { status: "checking" as const },
-        name: `entry-${index}.parquet`,
-        relativeDisplayPath: `entry-${index}.parquet`,
-        children: null,
-      })),
-    });
-  }
-
-  function backgroundTab(tabId: string): InspectionTabBinding {
-    return fileTabBinding({
-      ...mockOverview,
-      sessionId: "session-background",
-      sourceName: SECOND_FILE,
-      sourcePath: `${ROOT_PATH}/warehouse/${SECOND_FILE}`,
-      sourceRevision: "rev · fhv:3b07",
-    }, { tabId });
-  }
-
-  /** The Explorer beside an empty Editor, over `root`. */
-  function explorerFor(root: WorkspaceRootBinding, options: ShellOptions = {}): string {
-    return labelled(renderWorkbench([emptyPane()], undefined, { ...options, workspaceRoot: root }), "Workspace Explorer");
-  }
-
-  /** The Explorer with the active Tab's source and one Tab open in the background. */
-  function highlightedExplorer(): string {
-    const active = session("tab-active", page());
-    return labelled(renderWorkbench([{ ...paneOf(active), tabs: [active.tab, backgroundTab("tab-background")] }],
-      undefined, { workspaceRoot: twoEntryRoot() }), "Workspace Explorer");
-  }
-
-  /** Two side-by-side Panes, each showing one source; the reader is in `activePaneId`. */
-  function splitExplorer(activePaneId: "pane-1" | "pane-2"): string {
-    const first = session("tab-first", page());
-    const second = backgroundTab("tab-second");
-    return labelled(renderWorkbench([
-      paneOf(first, "pane-1"),
-      { id: "pane-2", tabs: [second], activeTabId: second.tabId, activeSession: { ...first, tab: second }, activeGeneration: null },
-    ], twoColumns(), { workspaceRoot: twoEntryRoot(), activePaneId }), "Workspace Explorer");
-  }
-
-  test("indents a Workspace Root's direct children one level in from the Root row", () => {
-    // Depth 1, not depth 0 — a child row flush with its Root's own row gives
-    // no visual evidence of the hierarchy at all. One level is the tree's
-    // 8px step, `workbench.tree.indent`'s own default.
-    expect(explorerRow(explorerFor(twoEntryRoot()), mockOverview.sourceName)).toContain("--explorer-indent:8px");
-  });
-
-  test("keeps discovered file rows free of hover actions", () => {
-    const row = explorerRow(explorerFor(twoEntryRoot()), mockOverview.sourceName);
-    // The row's one control is the entry itself.
-    expect(row.match(/<button\b/g)).toHaveLength(1);
-    expect(row).not.toContain(`aria-label="Open ${mockOverview.sourceName}`);
-    expect(row).toContain('aria-keyshortcuts="Alt+Enter Shift+Enter"');
-    expect(row).toContain("Press Alt+Enter for a fresh tab or Shift+Enter for a fresh tab to the side.");
-  });
-
-  test("mounts only an overscanned window of a large discovered page", () => {
-    const explorer = explorerFor(hundredEntryRoot());
-
-    // 100 rows of 22px: the scroll range is the row height's own arithmetic,
-    // so a denser row shortens the range instead of stranding the listing.
-    expect(explorer).toContain('role="presentation" style="height:2200px;width:100%');
-    expect(explorer.match(/role="treeitem"/g)?.length).toBeLessThan(20);
-    expect(explorer).toContain("entry-0.parquet");
-    expect(explorer).not.toContain("entry-99.parquet");
-    expect(explorer).not.toContain("opaque-0");
-  });
-
-  test("offers a failed page a retry that keeps what was already listed", () => {
-    const explorer = explorerFor(twoEntryRoot({
-      status: "error",
-      error: "Remote listing timed out",
-      nextCursor: "opaque-cursor",
-    }));
-
-    // Retrying the page that failed is not the same ask as listing the whole
-    // location again, and only one of them throws away loaded entries. Both
-    // stay on offer: a transient remote failure leaves its Cursor usable, and
-    // one dropped by the failure does not.
-    expect(buttonsNamed(explorer, "Retry")).toHaveLength(1);
-    expect(buttonsNamed(explorer, "Retry from start")).toHaveLength(1);
-    // The cursor's own control would be a second name for the same request.
-    expect(buttonsNamed(explorer, "Load more")).toHaveLength(0);
-    expect(explorer).toContain("Remote listing timed out");
-  });
-
-  test("offers only a restart when a failure left no page to resume", () => {
-    const explorer = explorerFor(twoEntryRoot({ status: "error", error: "Root unreadable" }));
-
-    expect(buttonsNamed(explorer, "Retry from start")).toHaveLength(1);
-    expect(buttonsNamed(explorer, "Retry")).toHaveLength(0);
-  });
-
-  test("keeps a refreshing tree readable but stops it being acted on", () => {
-    const explorer = explorerFor(twoEntryRoot({ status: "loading" }));
-    const rows = entryButtons(explorer);
-
-    // Every Entry reference on screen belongs to the generation the refresh is
-    // replacing, so a click would ask about an Entry the native side forgot.
-    expect(rows).toHaveLength(2);
-    for (const row of rows) {
-      expect(row).toContain('aria-disabled="true"');
-      expect(row).toContain('draggable="false"');
-    }
-    // It stays on screen instead of blanking.
-    expect(explorer).toContain(mockOverview.sourceName);
-    expect(explorer).toContain("Refreshing…");
-    expect(explorer).not.toContain("Loading entries…");
-  });
-
-  test("keeps a busy Load more standing rather than disabling it under the reader", () => {
-    const explorer = explorerFor(twoEntryRoot({ status: "loading", nextCursor: "opaque-cursor" }));
-    const loadMore = buttonsNamed(explorer, "Loading more…");
-
-    // A disabled control hands the reader's focus to the document; an
-    // aria-disabled one reports the same state and keeps their place.
-    expect(loadMore).toHaveLength(1);
-    expect(loadMore[0]).toContain('aria-disabled="true" aria-busy="true"');
-    expect(loadMore[0]!.match(/^<[^>]*>/)![0]).not.toMatch(/\sdisabled/);
-    // Its own request already reports the work, so no second loading row.
-    expect(explorer).not.toContain("Loading entries…");
-  });
-
-  test("lets the keyboard reach the warning that the listing was capped", () => {
-    const explorer = explorerFor(twoEntryRoot({ truncated: true }));
-
-    // It owns no control, but it reports a real limit on what the tree shows,
-    // so arrow keys have to be able to land on it.
-    const warning = elements(explorer, (tag) => tag.includes('data-explorer-row-index="2"') && tag.includes('tabindex="-1"'));
-    expect(warning.some((row) => textOf(row).includes("Listing cap reached at 2 entries"))).toBe(true);
-  });
-
-  test("tells assistive technology how large a virtualized listing really is", () => {
-    const explorer = explorerFor(hundredEntryRoot());
-
-    // Fewer than twenty rows are mounted, so a reader told only what it can
-    // see would hear a listing of twenty rather than one of a hundred.
-    expect(explorer).toContain('aria-posinset="1" aria-setsize="100"');
-    expect(explorer).toContain('aria-posinset="2" aria-setsize="100"');
-  });
-
-  test("keeps discovered sources visually stable while one activation is opening", () => {
-    const rows = entryButtons(explorerFor(twoEntryRoot(), { rootSelectionInFlight: true }));
-
-    expect(rows).toHaveLength(2);
-    for (const row of rows) {
-      expect(row).not.toContain("disabled");
-      expect(row).toContain('draggable="true"');
-    }
-  });
-
-  for (const [title, markup, name, current, dot] of [
-    ["marks the active Tab's source as current, not with a dot",
-      highlightedExplorer, mockOverview.sourceName, true, false],
-    ["marks a Tab open in the background with a subtle dot, not as current",
-      highlightedExplorer, SECOND_FILE, false, true],
-    ["highlights neither Tab affordance for a source that is not open anywhere",
-      () => renderOne(session("tab-active", page()), { workspaceRoot: twoEntryRoot() }), SECOND_FILE, false, false],
-    // The selection follows the Pane the reader is in; another Pane's own
-    // active source is open elsewhere, so it keeps only the dot.
-    ["selects only the active Pane's source when two Panes are side by side",
-      () => splitExplorer("pane-1"), mockOverview.sourceName, true, false],
-    ["marks another Pane's active source with the dot, not as current",
-      () => splitExplorer("pane-1"), SECOND_FILE, false, true],
-    ["moves the selection when the reader makes the other Pane active",
-      () => splitExplorer("pane-2"), SECOND_FILE, true, false],
-    ["leaves the first Pane's source the dot once the reader has left it",
-      () => splitExplorer("pane-2"), mockOverview.sourceName, false, true],
-  ] as const) {
-    test(title, () => {
-      const row = explorerRowButton(markup(), name);
-
-      expect(row.includes('aria-current="true"')).toBe(current);
-      expect(row.includes("workspace-explorer-entry__open-dot")).toBe(dot);
-    });
-  }
-});
-
 describe("the Source Revision page", () => {
   test("is reached from the Outline, with the hash stated once among the file's Source facts", () => {
     // ADR-0109's page. The landing page's bar names the file, and the path
@@ -1509,34 +1303,6 @@ const toolOf = (markup: string, view: string) => elementWith(markup, "data-workb
 const readButtons = (tool: string) => elements(tool, (tag) => tag.startsWith("<button"))
   .filter((button) => textOf(button).startsWith("Read"));
 
-/** One discovered Explorer row (the tree item), found by the name it shows. */
-function explorerRow(markup: string, name: string): string {
-  const row = elements(markup, (tag) => tag.includes('role="treeitem"'))
-    .find((item) => item.includes(`>${name}</span>`));
-  if (row === undefined) throw new Error(`The Explorer lists no ${name}`);
-  return row;
-}
-
-/** The Explorer entry control of the row showing `name`. */
-const explorerRowButton = (markup: string, name: string) => elements(explorerRow(markup, name),
-  (tag) => tag.startsWith("<button"))[0]!;
-
-/** The opening tag of every discovered entry control in the Explorer tree, in order. */
-const entryButtons = (explorer: string) => elements(explorer, (tag) => tag.includes('role="treeitem"'))
-  .flatMap((row) => elements(row, (tag) => tag.startsWith("<button")).slice(0, 1))
-  .map((button) => button.match(/^<[^>]*>/)![0]);
-
-function discovered(entryId: string, name: string, relativeDisplayPath: string): WorkspaceEntryBinding {
-  return {
-    entryId,
-    structuralKind: "file",
-    recognition: { status: "candidate", targetKind: "parquet" },
-    name,
-    relativeDisplayPath,
-    children: null,
-  };
-}
-
 /** A local Root listing one Parquet candidate, `events.parquet`. */
 function eventsRoot(): WorkspaceRootBinding {
   return {
@@ -1545,12 +1311,7 @@ function eventsRoot(): WorkspaceRootBinding {
     displayName: "Data",
     displayPath: "/Users/test/Data",
     removing: false,
-    entries: {
-      status: "loaded",
-      truncated: false,
-      error: null,
-      items: [discovered("opaque-entry", "events.parquet", "events.parquet")],
-    },
+
   };
 }
 
@@ -1725,8 +1486,7 @@ function openingTab(over: Partial<OpeningTabBinding> = {}): OpeningTabBinding {
       // that from the request rather than from the snapshot that reports it.
       remote: true,
       replay: {
-        kind: "workspaceEntry", rootId: "root-1", entryId: "entry-1",
-        mode: "focusOrOpen", openToSide: false,
+        kind: "browserSelection", selection: { kind: "currentNameBinding", view: { lease: "lease-1", epoch: 1 }, displayId: "entry-1" }, options: {}
       },
     },
     deadlineSeconds: 60,

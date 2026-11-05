@@ -85,36 +85,31 @@ registry, or detached window.
   The dedicated generator picker grants separate new-output authority without
   binding a Root. A remote path may enter only through `open_mounted_root` for
   a committed application-wide Mounted Root Specification resolved by native
-  authority. The WebView may enumerate or activate through opaque
-  process-local Root, Entry, and Cursor references; never add an arbitrary
+  authority. The WebView observes or activates through generated Storage
+  Browser lease/view/entry selections; never add an arbitrary
   local path, bucket, prefix, or object-key read command as a shortcut.
-- Root-level listing without a Cursor is refresh: it starts a new generation and
-  invalidates that Root's prior entries and cursors. Removing a Root releases
-  discovery only and never closes a Tab or Session.
+- WP-L removes the former list/recognize/entry Open APIs and their opaque
+  Workspace Entry/cursor cache. Browser Refresh creates bounded new observation
+  work and keeps its native identity, coverage and publication fences. Removing
+  a Root releases discovery only and never closes a Tab or Session.
 - Ordinary Explorer activation is `focusOrOpen` for an exact canonical path and
   file stamp. Explicit fresh, fresh-to-side, and Explorer drag-to-Pane actions
   always read a new Session. Existing Tab drag remains layout-only with no read.
-- The Explorer follows the active editor (Code-OSS `explorer.autoReveal`,
-  `src/components/explorer/explorerReveal.ts`): its selection is the active
-  Pane's active File or Run Tab's source alone — another Pane's source keeps
-  the open-elsewhere dot — and a newly active Pane or Tab opens the Root and
-  every directory on that source's display path, scrolls its row to the middle
-  of the tree unless it is wholly in view and makes it the roving owner
-  without moving DOM focus. A directory never listed lists its first page, as
-  opening it by hand does; a reveal never follows a Load more, so it reads at
-  most one page per directory on the path, and a source outside the Root
-  reveals nothing. It runs only while the Explorer has layout, and reader
-  input in the tree ends one still waiting on a listing.
+- Explorer presentation follows the Storage Browser projection and its bounded
+  resident selections. Display paths and old Entry references cannot reconstruct
+  native locators or obtain another page/source. Keep the Browser reducer and
+  native witness as the owners of observation identity and entry intentions;
+  [Architecture](../ARCHITECTURE.md#storage-browser) owns current reveal/Open limits.
 - Preserve native Workspace bounds: exactly zero or one open Root per native
   Window. A duplicate path focuses its owner; a new path selected from an
   occupied Window opens another Window rather than replacing or appending.
-  Page default is 100 and maximum 500; 10,000 raw scan entries and 5,000
-  retained entries per directory; 256 cached directories, 20,000 cached
-  entries, and 1,024 active cursors per Root.
-- Current Workspace containment and stamp checks are path-based. Do not claim
-  descriptor-bound or TOCTOU-safe containment; concurrent path replacement is
-  a documented current limitation and release blocker until the native layer
-  uses descriptor-relative no-follow traversal/opening.
+  Preserve the separate source scan, resident row/byte, view, delivery and
+  resource limits from BrowserPolicy and its source Drivers; the removed
+  registry's cache/cursor limits are historical baselines, not extra budgets.
+- Native Local selection, recognition and Browser Open share the original
+  RootHandle and held candidate witnesses with descriptor-relative no-follow
+  admission. Preserve ancestry/identity revalidation and original FD ownership;
+  do not infer an atomic directory snapshot or whole-application race freedom.
 
 ## Sessions, Tabs and Runs
 
@@ -129,7 +124,7 @@ registry, or detached window.
   Session Handle, which resolves the Worker and its epoch-scoped native
   Session. Tauri derives the Workbench from the invoking WebviewWindow; the
   WebView never chooses a Window, Worker or Session by path.
-- `pick_local_open_source` or `accept_workspace_entry_source` accepts only a
+- `pick_local_open_source` or `accept_browser_entry_source` accepts only a
   recognized format selected in the build and returns a delegated source
   reference; `dispatch_format_operation` opens a new Worker Session as a Job.
   Explicit Reopen or Latest Revision uses the retained authorized source and

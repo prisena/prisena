@@ -1,4 +1,4 @@
-//! Large-directory reach and order, legacy versus Storage Browser: how far
+//! Current Browser large-directory reach and order: how far
 //! Show More/scrolling can go, whether the end is reachable and whether the
 //! displayed sequence is sorted. Plus the raw Local `getattrlistbulk`
 //! traversal of every entry, the I/O floor of a complete Local listing.
@@ -68,42 +68,6 @@ impl Order {
 }
 
 /// Legacy: Show More by cursor, 500 per page, until no cursor remains.
-async fn legacy(registry: Arc<SelectedWorkspaceRegistry>, root: String) -> Value {
-    tokio::task::spawn_blocking(move || {
-        let started = Instant::now();
-        let mut order = Order::new();
-        let mut cursor: Option<String> = None;
-        let mut truncated = false;
-        let mut pages = 0;
-        loop {
-            let page = registry
-                .list(&root, None, cursor.as_deref(), Some(WINDOW))
-                .unwrap();
-            pages += 1;
-            truncated |= page.truncated;
-            let names: Vec<(String, bool)> = page
-                .items
-                .iter()
-                .map(|e| {
-                    (
-                        e.name.clone(),
-                        e.structural_kind == WorkspaceStructuralKind::Directory,
-                    )
-                })
-                .collect();
-            order.window(&names);
-            match page.next_cursor {
-                Some(next) => cursor = Some(next),
-                None => break,
-            }
-        }
-        json!({"order": order.json(), "truncated": truncated, "requests_or_pages": pages,
-            "end_reached": !truncated, "elapsed_ms": started.elapsed().as_secs_f64() * 1000.0})
-    })
-    .await
-    .unwrap()
-}
-
 fn resident(client: &Client, view: &BrowserViewRef) -> (usize, usize) {
     let current = client.current(view);
     let state = client.browser.state.lock().unwrap();
@@ -228,6 +192,7 @@ async fn browser(client: &Client) -> Value {
 pub(super) async fn reach_child() -> Value {
     let source = env("PRISENA_WPP_SOURCE");
     let mode = env("PRISENA_WPP_MODE");
+    require_browser_mode(&mode);
     let entries: usize = env("PRISENA_WPP_N").parse().unwrap();
     let remote = if source == "s3" {
         Some(access(&env("PRISENA_WPP_ENDPOINT")).await)
@@ -238,35 +203,7 @@ pub(super) async fn reach_child() -> Value {
     let heap_baseline = crate::wp7_measurement_allocator::start();
     let before = Usage::now();
     let started = Instant::now();
-    let mut result = if mode == "legacy" {
-        let registry = Arc::new(SelectedWorkspaceRegistry::default());
-        let r = registry.clone();
-        let remote_lease = remote
-            .as_ref()
-            .map(|(_, _, lease, facts)| (lease.clone(), facts.clone()));
-        let path =
-            (source == "local").then(|| PathBuf::from(env("PRISENA_WPP_PATH")).join("items"));
-        let root = tokio::task::spawn_blocking(move || match remote_lease {
-            Some((lease, facts)) => {
-                let client = Arc::new(
-                    crate::remote_discovery::S3DiscoveryClient::from_access_lease(lease).unwrap(),
-                );
-                r.bind_remote(
-                    facts,
-                    "WPP".into(),
-                    "s3://bucket/".into(),
-                    client,
-                    s3_recognition(),
-                )
-                .unwrap()
-                .root_id
-            }
-            None => r.bind_local(path.unwrap(), &MagicFormats).unwrap().root_id,
-        })
-        .await
-        .unwrap();
-        legacy(registry, root).await
-    } else {
+    let mut result = {
         let service = service();
         let client = Client::new(service.clone());
         service.select_root(&client.document, "root-test").unwrap();
@@ -364,8 +301,10 @@ async fn wpp_reach() {
     let selected_source = std::env::var("PRISENA_WPP_REACH_SOURCE").unwrap_or("all".into());
     let selected_mode = std::env::var("PRISENA_WPP_REACH_MODE").unwrap_or("all".into());
     assert!(matches!(selected_source.as_str(), "all" | "local" | "s3"));
-    assert!(matches!(selected_mode.as_str(), "all" | "legacy" | "new"));
-    let modes: Vec<_> = ["legacy", "new"]
+    if selected_mode != "all" {
+        require_browser_mode(&selected_mode);
+    }
+    let modes: Vec<_> = ["new"]
         .into_iter()
         .filter(|mode| selected_mode == "all" || selected_mode == *mode)
         .collect();
@@ -438,7 +377,7 @@ async fn wpp_reach() {
     }
     let load_after = machine_load();
     let mut all = vec![json!({"meta": {"test": "wpp_reach", "profile": profile(),
-        "heap_feature": heap_feature(), "window": WINDOW,
+        "heap_feature": heap_feature(), "measurement_scope": "current Browser plus raw traversal; no fresh legacy comparison", "window": WINDOW,
         "selected_source": selected_source, "selected_mode": selected_mode,
         "source_kind": "Local or anonymous loopback S3-compatible; not AWS qualification",
         "load_before": load_before,

@@ -227,7 +227,7 @@ export interface FakeHostScript {
   sourceAcceptance?(command: "accept_browser_entry_source" | "reopen_session_source", request: Record<string, unknown>): SourceAcceptance | undefined;
   openingSourceAccess?: HostOpeningSourceAccess;
   /** Delay or lose a reply after the native source was installed. */
-  afterSourceAccepted?(command: "accept_workspace_entry_source" | "reopen_session_source" | "accept_published_generation_output", openRequestId: string): Promise<void>;
+  afterSourceAccepted?(command: "accept_browser_entry_source" | "reopen_session_source" | "accept_published_generation_output", openRequestId: string): Promise<void>;
   defaultPlugin?(): { pluginId: string; workerGroupId: string };
   workerBindings?: Record<string, { workerGroupId: string; entryReference: string; epochReference: string }>;
   /** The outcome of one dispatched Job, by the request the frontend sent. */
@@ -384,7 +384,7 @@ export function createFakeHost(script: FakeHostScript) {
     const chunk = command === "fetch_format_job_result" ? request(args).evidenceChunk : undefined;
     if (typeof chunk === "number") await script.beforeEvidenceChunk?.(String(request(args).jobId), chunk);
     const value = await handle(command, args);
-    if (command === "accept_workspace_entry_source" || command === "reopen_session_source" || command === "accept_published_generation_output") {
+    if (command === "accept_browser_entry_source" || command === "reopen_session_source" || command === "accept_published_generation_output") {
       await script.afterSourceAccepted?.(command, String(request(args).openRequestId));
     }
     return value as T;
@@ -424,10 +424,6 @@ export function createFakeHost(script: FakeHostScript) {
         if (selected) return selected;
         const sourceReference = acceptSource(String(r.openRequestId), String(r.operationKey), typeof r.workerGroupId === "string" ? r.workerGroupId : undefined);
         return { kind: "opening", sourceReference, openRequestId: String(r.openRequestId), sourceAccess: script.openingSourceAccess ?? { kind: "direct" } };
-      }
-      case "accept_workspace_entry_source": {
-        const r = request(args);
-        return acceptSource(String(r.openRequestId), String(r.operationKey), typeof r.workerGroupId === "string" ? r.workerGroupId : undefined);
       }
       case "reopen_session_source": {
         const r = request(args);
