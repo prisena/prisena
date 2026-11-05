@@ -97,6 +97,36 @@ and actual adapter publication/lookup remain separate closed integration gates.
 The current retained payload handoff validates every real current permit and
 uses Runtime's owner-preserving canonical carrier without rebilling data heaps.
 
+`hdfs_native_sessions.rs` now holds only the sealed capture and projection limit
+in the actual SDK opaque Store. Its internal Open path consumes the three
+nominal factory-bound uses, runs the actual capture/final fence, and publishes
+through `HdfsSessionPublication`; known refusal returns the exact nonpublished
+value. Before Store mutation, the actual Runtime `OwnedHdfsOpenSuccess` validates
+canonical payload provenance, the genuine completion fence and the same actual
+Job's Session ID. Store publication borrows that nominal outcome's exact ID and
+fence; it returns the same owning success without constructing a naked String.
+All native failures return a static descriptor tied by Runtime to the actual
+original/current identity. External funded header/transport conversion remains
+closed. The internal pure
+projection path requires the actual Runtime HDFS Session marker and current
+native-base use before lookup, decodes the existing numeric Rust DTOs without
+allocations, routes to the funded metadata projectors, and mints the actual
+current-owned payload. Ordinary Local/S3 markers return before any HDFS lookup.
+Its Schema Outline route decodes the existing Rust Schema DTO with a closed
+allocation-free syntax/UTF-8 count pass, then reserves each exact decoded String
+backing from the genuine current context before construction. The text owner
+keeps its DTO before its permits, including partial-failure cleanup. Escaped
+keys, Unicode and surrogate pairs, duplicate/unknown fields, nulls and numeric
+rules retain the existing DTO grammar. Whole Schema Page/field and Quick Look
+dispatch remain separate unfinished routes.
+
+The monotonic successful-publication history bit is solely a no-op cleanup
+hint: ordinary release before any HDFS publication must not initialize an
+unpaid lazy store mutex. It creates no Source or funding qualification. Publish
+and get still require the actual sealed uses/fence; a post-publication genuine
+Context/current check cleans a raced closed Window. The real concurrent first
+publication/Window-release fixture remains required before native admission.
+
 The selected initial HDFS Open request profile accepts only an empty JSON
 object, with JSON whitespace allowed. `source/hdfs_open_request.rs` checks this
 without allocating a JSON value or parser scratch. The actual frozen Worker's
