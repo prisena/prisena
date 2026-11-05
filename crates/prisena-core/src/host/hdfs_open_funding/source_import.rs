@@ -10,6 +10,8 @@ pub(crate) struct OriginalSourceIdentity {
     readiness: [u8; 32],
     release_nonce: [u8; 32],
     pregrant_nonce: [u8; 32],
+    metadata_profile_digest: [u8; 32],
+    witness_fingerprint: [u8; 32],
 }
 impl OriginalSourceIdentity {
     pub(crate) fn source_epoch(&self) -> u64 {
@@ -23,6 +25,12 @@ impl OriginalSourceIdentity {
     }
     pub(crate) fn pregrant_nonce(&self) -> [u8; 32] {
         self.pregrant_nonce
+    }
+    pub(crate) fn metadata_profile_digest(&self) -> [u8; 32] {
+        self.metadata_profile_digest
+    }
+    pub(crate) fn witness_fingerprint(&self) -> [u8; 32] {
+        self.witness_fingerprint
     }
     pub(crate) fn into_ids(self) -> (String, String) {
         (self.source, self.worker_epoch)
@@ -137,9 +145,12 @@ impl HdfsOpenFundingOwner {
             readiness: nonces[0],
             release_nonce: nonces[1],
             pregrant_nonce: nonces[2],
+            metadata_profile_digest: selected.metadata_profile_digest(),
+            witness_fingerprint: metadata.fingerprint(),
         };
         let mut state = self.0.state()?;
         if !matches!(state.phase, Phase::Accepted)
+            || !matches!(state.custody, Custody::Pending)
             || state.stopped
             || state.remote_attempted
             || !state.metadata_encoded
@@ -162,6 +173,9 @@ impl HdfsOpenFundingOwner {
             .expect("checked original reading owner")
             .reserve_format_producer(selected.qualification())
             .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
+        // A lifecycle ownership move, not a successful qualifier or physical
+        // retirement fact. The returned sealed custody now owns both originals.
+        state.custody = Custody::Native;
         Ok(OriginalHdfsSourceCustody {
             observation: state
                 .observation
@@ -189,6 +203,8 @@ impl HdfsOpenFundingOwner {
 pub struct PreparedNativeHdfsSource {
     import: crate::hdfs_reader_export::NativeSourceImport,
     metadata: HdfsOpenMetadataFrame,
+    qualification: crate::hdfs_reader_startup::SelectedNativeStartupQualification,
+    operation_key: String,
     _control: RootReservation,
 }
 impl PreparedNativeHdfsSource {
@@ -198,14 +214,14 @@ impl PreparedNativeHdfsSource {
     pub fn metadata(&self) -> &HdfsOpenMetadataFrame {
         &self.metadata
     }
-    pub(crate) fn into_parts(
-        self,
-    ) -> (
-        crate::hdfs_reader_export::NativeSourceImport,
-        HdfsOpenMetadataFrame,
-        RootReservation,
-    ) {
-        (self.import, self.metadata, self._control)
+    pub(crate) fn into_metadata(self) -> Result<NativeMetadataPreparation, SelectedHostError> {
+        NativeMetadataPreparation::new(
+            self.import,
+            self.metadata,
+            self.qualification,
+            self.operation_key,
+            self._control,
+        )
     }
 }
 impl Workbench {
@@ -263,7 +279,11 @@ impl Workbench {
         let control = funding
             .0
             .source_account()
-            .reserve_owned(std::mem::size_of::<PreparedNativeHdfsSource>())
+            .reserve_owned(
+                std::mem::size_of::<PreparedNativeHdfsSource>()
+                    .checked_add(route.declaration.operation_key.len())
+                    .ok_or_else(|| funding_error(SelectedHostErrorCode::CapacityExceeded))?,
+            )
             .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
         let custody = funding.take_source_custody(&metadata, &selected)?;
         let import = crate::hdfs_reader_export::NativeSourceImport::from_original(custody)
@@ -289,6 +309,8 @@ impl Workbench {
         Ok(PreparedNativeHdfsSource {
             import,
             metadata,
+            qualification: qualified,
+            operation_key: copy_id(&route.declaration.operation_key)?,
             _control: control,
         })
     }

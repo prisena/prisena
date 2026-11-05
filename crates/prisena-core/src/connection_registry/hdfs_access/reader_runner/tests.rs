@@ -53,6 +53,87 @@ pub(super) struct Probe {
     panic: bool,
     independent: Option<Handle>,
 }
+pub(super) struct IntentionProbe {
+    task: OriginalReaderHostTask,
+    _original: ReadingOperationAccount,
+    gate: Arc<Gate>,
+    bind_ledger: bool,
+}
+impl IntentionProbe {
+    pub(super) fn begin_task(&self, bytes: usize) -> Result<OriginalReaderHostTask> {
+        self.task
+            .begin(bytes)
+            .map_err(|_| ReaderRunnerFailure::Funding)?;
+        Ok(self.task.retain())
+    }
+    pub(super) async fn run_async(&self, control: &RunnerControl) -> Result<()> {
+        // A real registered blocking task, intentionally without any fabricated
+        // Job/correlation/Reader process or successful native qualification.
+        assert!(matches!(
+            control.payment.as_ref(),
+            Some(RunnerPayment::Intention(_))
+        ));
+        let foreign = reading();
+        let before_wrong = self._original.preparation_account().snapshot().live;
+        assert!(matches!(
+            self.task.physical_retired(ReaderOriginalTaskRetired {
+                original: foreign.preparation_account().clone(),
+                joined: true,
+            }),
+            Err(ledger::BudgetFailure::InvalidClaim)
+        ));
+        assert_eq!(
+            self._original.preparation_account().snapshot().live,
+            before_wrong
+        );
+        drop(foreign);
+        let baseline_tasks = self._original.preparation_account().snapshot().live.tasks;
+        let hold = self.bind_ledger.then(|| {
+            self._original
+                .test_native_intention_hold(
+                    correlation(17),
+                    &self.task,
+                    selected_runner_bytes().unwrap(),
+                )
+                .unwrap()
+        });
+        if let Some(hold) = &hold {
+            assert_eq!(
+                self._original.preparation_account().snapshot().live.tasks,
+                baseline_tasks
+            );
+            assert!(matches!(
+                hold.begin_runner(),
+                Err(ledger::BudgetFailure::Closed)
+            ));
+            assert!(matches!(
+                self._original.test_native_intention_hold(
+                    correlation(18),
+                    &self.task,
+                    selected_runner_bytes().unwrap(),
+                ),
+                Err(ledger::BudgetFailure::InvalidClaim)
+            ));
+            assert_eq!(
+                self._original.preparation_account().snapshot().live.tasks,
+                baseline_tasks
+            );
+            // Existing private ledger stand-in for an already authenticated
+            // physical Reader reap. The Host task below really runs/joins;
+            // this fixture creates no opaque process proof or native acceptance.
+            hold.test_observed_process_retired();
+            assert_eq!(
+                self._original.preparation_account().snapshot().live.readers,
+                0
+            );
+        }
+        self.gate.started.fetch_add(1, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        let result = self.gate.wait(control).await;
+        drop(hold);
+        result
+    }
+}
 impl Probe {
     pub(super) async fn run_async(&self, control: &RunnerControl) -> Result<()> {
         self.gate.started.fetch_add(1, Ordering::SeqCst);
@@ -154,6 +235,85 @@ async fn until_count(value: &AtomicUsize, wanted: usize) {
     })
     .await
     .unwrap();
+}
+
+#[test]
+fn pre_ack_task_has_no_job_and_refunds_only_after_real_join_and_last_control_alias() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let runtime = HdfsHostRuntime::new().unwrap();
+    let runners = runtime.reader_runners();
+    runtime
+        .block_on(async {
+            for bind_ledger in [false, true] {
+                let mut original = reading();
+                let account = original.preparation_account().clone();
+                let baseline = account.snapshot().live;
+                let task = original
+                    .test_reserve_reader_intention_task(selected_runner_bytes().unwrap())
+                    .unwrap();
+                let before_duplicate = account.snapshot().live;
+                assert!(matches!(
+                    original.test_reserve_reader_intention_task(selected_runner_bytes().unwrap()),
+                    Err(ledger::BudgetFailure::Closed)
+                ));
+                assert_eq!(account.snapshot().live, before_duplicate);
+                let alias = task.retain();
+                let gate = Arc::new(Gate::default());
+                let work = Work::IntentionProbe(IntentionProbe {
+                    task,
+                    _original: original,
+                    gate: gate.clone(),
+                    bind_ledger,
+                });
+                let request = runners.submit_work(work, None, SubmitFault::None).unwrap();
+                until_count(&gate.started, 1).await;
+                assert_eq!(account.snapshot().live.tasks, baseline.tasks + 1);
+                gate.release();
+                runners.drive_one().await.unwrap();
+                assert_eq!(request.finish().await, Ok(()));
+                assert!(runners.is_drained());
+                let before_replay = account.snapshot().live;
+                assert!(matches!(
+                    alias.physical_retired(ReaderOriginalTaskRetired {
+                        original: account.clone(),
+                        joined: true,
+                    }),
+                    Err(ledger::BudgetFailure::InvalidClaim)
+                ));
+                assert_eq!(account.snapshot().live, before_replay);
+                assert_eq!(
+                    account.snapshot().live.tasks,
+                    baseline.tasks + 1,
+                    "the joined task's actual shared control alias still owns its debit"
+                );
+                drop(alias);
+                returned(&account, baseline);
+            }
+        })
+        .unwrap();
+}
+
+#[test]
+fn original_host_task_reservation_stays_once_only_after_unused_drop() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let mut original = reading();
+    let account = original.preparation_account().clone();
+    let baseline = account.snapshot().live;
+    assert!(matches!(
+        original.test_reserve_reader_intention_task(0),
+        Err(ledger::BudgetFailure::InvalidClaim)
+    ));
+    returned(&account, baseline);
+    let task = original
+        .test_reserve_reader_intention_task(selected_runner_bytes().unwrap())
+        .unwrap();
+    drop(task); // Physically never scheduled; this is not a joined task fact.
+    returned(&account, baseline);
+    assert!(matches!(
+        original.test_reserve_reader_intention_task(selected_runner_bytes().unwrap()),
+        Err(ledger::BudgetFailure::Closed)
+    ));
+    returned(&account, baseline);
 }
 
 #[test]

@@ -100,7 +100,7 @@ pub fn import_quote(
     // source reference; account owns separate Job/source/epoch strings above.
     let source_strings = SOURCE_STRING_CAPACITY_BOUNDS
         .into_iter()
-        .try_fold(crate::MAX_ID_BYTES, usize::checked_add)
+        .try_fold(3 * crate::MAX_ID_BYTES, usize::checked_add)
         .ok_or(DescriptionError::Capacity)?;
     // Actual readiness clones Job/source/revision/epoch and owns five 32-byte
     // buffers, including the nested execution-profile digest.
@@ -152,7 +152,9 @@ mod tests {
         let q = import_quote(&layouts(), 100).unwrap();
         assert_eq!(
             q.witness_bytes,
-            100 + 3 * 64 + 128 + 2 * 96 + 7 * 96 + 3 * 4096
+            // SourceInfo, SourceGrant reference and the original Job's two
+            // source/revision aliases all remain on this witness payer.
+            100 + 3 * 64 + 128 + 2 * 96 + 9 * 96 + 3 * 4096
         );
         assert_eq!(q.open_control_bytes, 4 * 64 + 128 + 3 * 96 + 5 * 32);
         assert_eq!(
@@ -231,6 +233,7 @@ mod tests {
                 quarantine_bytes: u64::MAX,
                 control_bytes: u64::MAX,
                 control_ipc_bytes: u64::MAX,
+                output_ipc_bytes: u64::MAX,
             }),
             import_layouts: Some(layouts()),
         };

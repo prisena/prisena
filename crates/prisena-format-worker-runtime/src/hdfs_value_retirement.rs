@@ -9,6 +9,20 @@ pub trait OriginalValueRetirement: Send + Sync + 'static {
     /// be represented by the producer's sealed owning views, never a sidecar.
     fn try_retire(&mut self) -> bool;
 }
+/// Known pre-registration refusal preserves the concrete unpublished owner.
+/// No dynamic Box or pending remote obligation was constructed for this value.
+pub struct OriginalValueRegistrationRefused<T> {
+    pub error: HdfsExecutionError,
+    pub owner: T,
+}
+impl<T> std::fmt::Debug for OriginalValueRegistrationRefused<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OriginalValueRegistrationRefused")
+            .field("error", &self.error)
+            .finish_non_exhaustive()
+    }
+}
+
 pub(crate) struct ValueKeeper {
     value: Option<Box<dyn OriginalValueRetirement>>,
     backing: Option<HdfsAllocationLoan>,

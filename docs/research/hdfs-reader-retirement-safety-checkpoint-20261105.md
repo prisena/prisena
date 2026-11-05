@@ -36,3 +36,97 @@ The exact 23-file source binding, including new modules, is
 `/private/tmp/prisena-storage-completion/reader-cp4-safety-gates-20261105-status.json`
 and `reader-cp4-strict-r3-20261105-status.json`; the final strict/r3 record closes
 the earlier lint and panic-assertion runs. No native Reader acceptance is inferred.
+
+
+## Actual same-FD protocol and custody
+
+The private ReaderRange wire value now carries only its bounded descriptor
+ticket. Former full-header field names/numbers are reserved, with no dual DTO
+fallback. The authoritative borrowed header and full original witness share the
+actual read-only unnamed metadata FD and its unchanged whole-input bound.
+Host Prepared/descriptor aliases retain the native original owner and release
+the real descriptor and mutex backing before their final custody. Runtime
+checks the claimed header against actual native expectations, imports the
+original account before materializing Strings, then reads the exact witness.
+Rejection cleanup derives only from the actually claimed header/owners; an ACK
+cannot manufacture cleanup or a published Job. The protoc33.4 descriptor is
+5a71e2748efaff2e9204940dc42675bc8d6eafc569fdce4d84d4eb950d684848.
+
+Known value-registration refusal returns its original owner without allocating
+a refusal Box, so an unpublished caller can drop its own aliases and then
+physically retire the returned capture/response keeper. Unknown or panicked
+ownership still retains original debt. The source identity inventory now covers
+SDK, Parquet/admission and native caller source, including added files; mutation
+and addition tests verify that those changes invalidate the build identity.
+
+Complete Contract tests passed100/0 and Host179/0 with12ignored; Runtime
+passed275/0 with5ignored, plus two standalone1/0 helpers. Strict all-target
+Contract/Host/Runtime and formatting passed. A final forced-source rebuild
+confirmed the exact frozen23-file snapshot, including the new native custody
+module. Records are reader-cp5a-safety-r2, reader-cp5a-strict-r4 and
+reader-cp5a-source-confirmed-r5-20261105 status/log files in the same directory.
+Initial exact quote/RPC expectations, cancellation assertion/barrier hang and
+strict interface issues remain preserved as separate unsuccessful runs. The
+cancellation test now counts exact header bytes and proves no witness body read,
+with RAII blocker release and bounded diagnostic waits.
+
+The actual application pre-ACK/Submit bridge, disjoint output IPC and persistent
+transport ownership, SessionStore and complete native Parquet callers remain
+unfinished. No original Source qualification, Some backend or native acceptance
+is inferred from these passing protocol/ownership tests.
+
+
+## Disjoint original output IPC
+
+The compiled requirements/header/private protocol now name output_ipc_bytes
+separately. The same unchanged original IPC grant retains WORK, its complete
+explicit quarantine floor and output as distinct shares; unused remainder cannot
+enlarge output. Original-owned output aliases and live copied storage have
+separate loans, and late output IPC prevents VALUES retirement even after live
+bytes reach zero. The actual encoded owner plus real canonical Arc control is
+invoiced and retained through its aliases/panic. Host readiness independently
+matches all six scalar requirements and profile identity.
+
+The old undersized test grant is now explicitly refused before consuming future
+control. Its valid fixture fits WORK512+Q512+output256 inside the same original
+2816 cap; it preserves original512/513-refusal and retained/join assertions.
+No application or operation limit was enlarged. Contract100/0 and Host180/0 with
+12ignored passed; complete Runtime and strict Contract/Host/Runtime plus format
+passed in reader-cp5b-r3-gates-20261106. The regenerated protoc33.4 descriptor is
+4383897fbebf1e63f864029aaedb90a21740e1dd569839be5ad2d1edce8252f0.
+Initial missing-fixture-field and undersized-grant failure records remain separate.
+
+ADR-0257 records the explicit closed-family adoption-before-HDFS-ownership design
+for proven preexisting transport/native adapter backing. It does not implement
+its hooks or qualify original funding from an amount or retrospective allocation
+claim. Complete source inventories/pinned hooks, actual caller/Session/transport
+ownership and paired native acceptance remain closed gates before Some/source
+activation.
+
+
+## Concrete Host/current-projection interfaces
+
+The actual Host path now exposes named pre-Describe request/accepted-reply
+layouts with independently bounded capacities, consuming never-attempted
+Prepared cleanup, one-use installed Format registration, typed readiness wait,
+partition/right/range delivery and completion consuming the genuine Reader reap
+plus Core current-source fence. Supply repeats actual readiness and current
+source checks at its real side-effect boundaries. These interfaces still require
+their original caller and source-qualified transport prepayments; accepted
+capacity checks alone do not price decoder peaks or copied HTTP buffers.
+
+The current projection carrier preserves exact issuer identity and returns the
+original owner on known refusal. Independent System allocator tests observe
+both real private Arc and concrete Box shells free before data/journal payments;
+custom producer panic preserves original permits and shell debt and faults the
+ledger. Real Prepared/FD/custody/installed-receiver cleanup tests distinguish
+local never-attempted destruction from remote receipts and joins. Any actual
+Submit attempt burns that local cleanup path. The fixed readiness waiter shares
+only the existing pushed-watch state, not a new Job or RPC polling loop.
+
+Full Host/Runtime tests and strict all-target checks plus format passed in
+reader-cp6-interfaces-r2-gates-20261106. The source binding is
+reader-cp6-interfaces-r2-20261106.json in the verification directory. The first
+module-order lint failure remains separate. Actual native store/admission,
+complete original caller/transport ownership and Source/profile/native gates
+remain unfinished; these APIs do not activate a Source or claim Reader acceptance.

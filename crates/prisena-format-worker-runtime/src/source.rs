@@ -86,10 +86,12 @@ impl Drop for SourceOwner {
                         info,
                         buffer,
                         _control,
+                        _info_payment,
                         ..
                     } = unbox(reader);
                     drop(info);
                     drop(buffer);
+                    drop(_info_payment);
                     drop(_control);
                 }
                 other => drop(other),
@@ -367,8 +369,8 @@ impl AdapterSourceAuthority {
         }
     }
 
-    pub(crate) fn reader_control_quote(
-        info: &crate::source_metadata::SourceInfo,
+    pub(crate) fn reader_control_quote<T: crate::source_metadata::SourceText>(
+        info: &crate::source_metadata::SourceInfo<T>,
     ) -> Result<std::alloc::Layout, crate::hdfs_execution::HdfsExecutionError> {
         let strings = [
             &info.source_reference,
@@ -381,13 +383,17 @@ impl AdapterSourceAuthority {
             &info.display_path,
         ];
         prisena_format_plugin_contract::reader_open_requirements::validate_source_capacities(
-            strings.map(String::capacity),
+            strings.map(|s| s.backing_capacity()),
         )
         .map_err(|_| crate::hdfs_execution::HdfsExecutionError::Capacity)?;
         let bytes = strings
             .into_iter()
-            .try_fold(0usize, |bytes, string| bytes.checked_add(string.capacity()))
-            .and_then(|bytes| bytes.checked_add(info.source_reference.len()))
+            .try_fold(0usize, |bytes, string| {
+                bytes.checked_add(string.backing_capacity())
+            })
+            .and_then(|bytes| bytes.checked_add(info.source_reference.as_ref().len()))
+            .and_then(|bytes| bytes.checked_add(info.source_reference.as_ref().len()))
+            .and_then(|bytes| bytes.checked_add(info.connection_revision.as_ref().len()))
             .and_then(|bytes| bytes.checked_add(Self::reader_fixed_control_layout().ok()?.size()))
             .ok_or(crate::hdfs_execution::HdfsExecutionError::Capacity)?;
         std::alloc::Layout::from_size_align(bytes, align_of::<SourceGrant>())

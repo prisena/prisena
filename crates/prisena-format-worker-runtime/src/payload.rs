@@ -12,6 +12,7 @@ enum Storage {
     Bytes(Vec<u8>),
     Shared(Arc<dyn PayloadOwner>),
     LiveRead(Arc<crate::projection_memory::LiveReadResultPayload>),
+    CurrentProjection(crate::projection_memory::ProjectionOwned),
 }
 
 /// Exact adapter bytes, optionally inseparable from their original owner.
@@ -36,6 +37,12 @@ impl AdapterPayload {
         Self(Storage::LiveRead(owner))
     }
 
+    pub(crate) fn from_current_projection(
+        owner: crate::projection_memory::ProjectionOwned,
+    ) -> Self {
+        Self(Storage::CurrentProjection(owner))
+    }
+
     pub(crate) fn validate_live_read_result(
         &self,
         current: Option<&crate::LiveReadResultReceiver>,
@@ -50,11 +57,22 @@ impl AdapterPayload {
         }
     }
 
+    pub(crate) fn validate_current_projection(
+        &self,
+        current: &crate::RetainedProjectionContext,
+    ) -> Result<(), crate::PayloadMemoryError> {
+        if let Storage::CurrentProjection(owner) = &self.0 {
+            owner.validate_current(current)?;
+        }
+        Ok(())
+    }
+
     pub fn as_slice(&self) -> &[u8] {
         match &self.0 {
             Storage::Bytes(bytes) => bytes,
             Storage::Shared(owner) => owner.as_ref().as_ref(),
             Storage::LiveRead(owner) => owner.as_ref().as_ref(),
+            Storage::CurrentProjection(owner) => owner.as_ref(),
         }
     }
 
@@ -63,6 +81,7 @@ impl AdapterPayload {
             Storage::Bytes(bytes) => SharedResultBytes::Bytes(Arc::new(bytes)),
             Storage::Shared(owner) => SharedResultBytes::Owned(owner),
             Storage::LiveRead(owner) => SharedResultBytes::Owned(owner),
+            Storage::CurrentProjection(owner) => SharedResultBytes::CurrentProjection(owner),
         }
     }
 }
@@ -102,12 +121,14 @@ impl Eq for AdapterPayload {}
 pub(crate) enum SharedResultBytes {
     Bytes(Arc<Vec<u8>>),
     Owned(Arc<dyn PayloadOwner>),
+    CurrentProjection(crate::projection_memory::ProjectionOwned),
 }
 impl SharedResultBytes {
     pub(crate) fn as_slice(&self) -> &[u8] {
         match self {
             Self::Bytes(bytes) => bytes,
             Self::Owned(owner) => owner.as_ref().as_ref(),
+            Self::CurrentProjection(owner) => owner.as_ref(),
         }
     }
 }

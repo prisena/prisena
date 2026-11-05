@@ -67,18 +67,28 @@ use tonic::{
 use tower::service_fn;
 
 mod job_channel;
+mod reader_delivery;
 mod reader_description;
+mod reader_metadata;
+pub use reader_delivery::{
+    NativeFormatRegistration, NativeReaderCompletionAuthority, NativeReaderDelivery,
+};
+use reader_metadata::MetadataCustody;
+pub use reader_metadata::{
+    NativePreparedNeverAttempted, NativeReaderMetadataOwner, native_reader_custody_layouts,
+};
 pub(crate) mod retirement;
 pub use retirement::{
     AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportWorkRetired,
     AuthenticatedReaderAliasesReleased, AuthenticatedReaderWorkRetired,
-    AuthenticatedSubscriptionEpochReaped, HostReaderReadiness, NativeReceiverRetired,
-    NativeRetirementSink, ReaderRetirementSource, RetirementFact, RetirementNode, RetirementRole,
+    AuthenticatedSubscriptionEpochReaped, HostReaderReadiness, NativeReaderReadinessWaiter,
+    NativeReceiverRetired, NativeRetirementSink, ReaderRetirementSource, RetirementFact,
+    RetirementNode, RetirementRole,
 };
 
 pub use job_channel::HostChannelJob;
 use job_channel::JobChannel;
-pub use reader_description::HdfsOpenDescription;
+pub use reader_description::{HdfsDescriptionLayouts, HdfsOpenDescription};
 
 const NONCE_BYTES: usize = 32;
 const STAGED_INPUT_TTL: Duration = Duration::from_secs(30);
@@ -122,10 +132,14 @@ pub struct PreparedHostJob {
     source_lease_policy: Option<prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
     source_admission_deadline: Instant,
     sequence: u64,
+    attempted: AtomicBool,
     request: SubmitJobRequest,
     retryable_staged_input: Option<Arc<RetryableStagedInput>>,
     /// Local rights remain Host-owned until this one-shot Submit takes them.
     descriptors: Mutex<Option<PreparedDescriptors>>,
+    // Last: request, physical rights and native descriptor mutex must retire
+    // before the final original metadata custody/loan owner.
+    native_reader: Option<MetadataCustody>,
 }
 
 #[derive(Default)]
@@ -142,6 +156,10 @@ struct PreparedDescriptor {
 
 enum PreparedFile {
     Plain(File),
+    Reader {
+        file: File,
+        _custody: MetadataCustody,
+    },
     Leased(Box<FileReadLease>),
 }
 
@@ -194,7 +212,7 @@ impl PreparedDescriptor {
             _reservation: self._reservation,
         };
         match (&ready.resource, expected) {
-            (PreparedFile::Plain(_), None) => {}
+            (PreparedFile::Plain(_) | PreparedFile::Reader { .. }, None) => {}
             (PreparedFile::Leased(lease), Some(policy)) if lease.matches_declaration(policy) => {
                 lease
                     .verify_before_delivery(deadline)
@@ -926,7 +944,7 @@ impl WorkerConnection {
             .as_ref()
             .ok_or(WorkerConnectionError::FailedPrecondition)?;
         match &descriptor.resource {
-            PreparedFile::Plain(file) => {
+            PreparedFile::Plain(file) | PreparedFile::Reader { file, .. } => {
                 crate::descriptor_lane::send(lane, ticket, std::os::fd::AsFd::as_fd(file))
                     .map_err(|_| WorkerConnectionError::ControlTimeout)
             }
@@ -974,7 +992,7 @@ impl WorkerConnection {
         request: HostJobRequest,
         frozen: FrozenHostJobPolicy,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
-        self.prepare_job_with_optional_query_settings(request, None, frozen)
+        self.prepare_job_with_optional_query_settings(request, None, frozen, None)
     }
 
     pub fn prepare_query_job_with_policy(
@@ -983,7 +1001,7 @@ impl WorkerConnection {
         settings: QuerySettingsSnapshotV1,
         frozen: FrozenHostJobPolicy,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
-        self.prepare_job_with_optional_query_settings(request, Some(settings), frozen)
+        self.prepare_job_with_optional_query_settings(request, Some(settings), frozen, None)
     }
 
     fn prepare_job_with_optional_query_settings(
@@ -991,6 +1009,7 @@ impl WorkerConnection {
         mut request: HostJobRequest,
         query_settings: Option<QuerySettingsSnapshotV1>,
         frozen: FrozenHostJobPolicy,
+        native_reader: Option<MetadataCustody>,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
         let source_admission_deadline = Instant::now()
             .checked_add(Duration::from_secs(
@@ -1009,10 +1028,11 @@ impl WorkerConnection {
                 prisena_format_plugin_contract::grpc_wire::source_authority::Scope::ReaderRange(_)
             )
         ) {
-            // The ordinary descriptor path cannot turn a wire predebit into a
-            // native Source. The concrete original HDFS source/metadata and
-            // independently paid retirement importer is a separate entrance.
-            return Err(WorkerConnectionError::FailedPrecondition);
+            if native_reader.is_none() {
+                return Err(WorkerConnectionError::FailedPrecondition);
+            }
+        } else if native_reader.is_some() {
+            return Err(WorkerConnectionError::InvalidRequest);
         }
         // Ticket size is included in every preflight bound, but minting one
         // creates no Worker right. Raw pre-delivered tickets are not accepted.
@@ -1208,7 +1228,9 @@ impl WorkerConnection {
             source_lease_policy: declaration.local_file_read_lease.clone(),
             source_admission_deadline,
             sequence,
+            attempted: AtomicBool::new(false),
             request: wire,
+            native_reader,
             retryable_staged_input,
             descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         })
@@ -1225,6 +1247,10 @@ impl WorkerConnection {
         if !std::sync::Weak::ptr_eq(&prepared.connection, &Arc::downgrade(&self.inner)) {
             return Err(WorkerConnectionError::PermissionDenied);
         }
+        prepared
+            .attempted
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| WorkerConnectionError::Conflict)?;
         let descriptors = prepared
             .descriptors
             .lock()
@@ -1349,6 +1375,7 @@ impl WorkerConnection {
             view,
             released: false,
             prepared_sequence: prepared.sequence(),
+            reader_supply_attempted: AtomicBool::new(false),
         })
     }
 
@@ -1387,7 +1414,7 @@ impl WorkerConnection {
         &self,
         job: &HostChannelJob,
         node: Box<RetirementNode<S>>,
-    ) -> Result<(), WorkerConnectionError> {
+    ) -> Result<NativeFormatRegistration, WorkerConnectionError> {
         if !job.belongs_to_connection(self) {
             return Err(WorkerConnectionError::PermissionDenied);
         }
@@ -2631,7 +2658,8 @@ fn source_descriptor_ticket(source: &SourceAuthority) -> Option<&str> {
     match source.scope.as_ref()? {
         Scope::Local(local) => local.descriptor_ticket.as_deref(),
         Scope::CapturedCopy(copy) => copy.descriptor_ticket.as_deref(),
-        Scope::Remote(_) | Scope::ReaderRange(_) => None,
+        Scope::ReaderRange(reader) => reader.metadata_descriptor_ticket.as_deref(),
+        Scope::Remote(_) => None,
     }
 }
 
@@ -2641,7 +2669,8 @@ fn source_descriptor_ticket_mut(source: &mut SourceAuthority) -> Option<&mut Opt
     match source.scope.as_mut()? {
         Scope::Local(local) => Some(&mut local.descriptor_ticket),
         Scope::CapturedCopy(copy) => Some(&mut copy.descriptor_ticket),
-        Scope::Remote(_) | Scope::ReaderRange(_) => None,
+        Scope::ReaderRange(reader) => Some(&mut reader.metadata_descriptor_ticket),
+        Scope::Remote(_) => None,
     }
 }
 
@@ -2693,10 +2722,12 @@ mod tests {
             source_lease_policy: None,
             source_admission_deadline: Instant::now(),
             sequence: 1,
+            attempted: AtomicBool::new(false),
             request: prisena_format_plugin_contract::grpc_wire::SubmitJobRequest {
                 source_authority: request.source_authority.clone(),
                 ..Default::default()
             },
+            native_reader: None,
             retryable_staged_input: None,
             descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         };
@@ -3061,6 +3092,22 @@ mod tests {
         (connection, server)
     }
 
+    pub(super) fn reader_cleanup_test_connection() -> WorkerConnection {
+        let (mut connection, server) = fake_worker_connection();
+        let inner = Arc::get_mut(&mut connection.inner).unwrap();
+        inner.call_context.worker_epoch = Some("native-cleanup-epoch".into());
+        let open = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        })
+        .operations
+        .into_iter()
+        .find(|operation| operation.operation_key == "lifecycle.open")
+        .unwrap();
+        inner.declarations.insert(open.operation_key.clone(), open);
+        *server.job_script.lock().unwrap() = Some(Arc::new(|_| Vec::new()));
+        connection
+    }
     #[test]
     fn malformed_projection_failure_fences_its_real_connection_on_both_reply_paths() {
         for trailing in [false, true] {
@@ -4503,6 +4550,7 @@ mod tests {
             Some(WorkerConnectionError::FailedPrecondition)
         );
         assert!(!connection.is_live());
+        assert!(prepared.attempted.load(Ordering::Acquire));
         assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
         assert_eq!(
             connection.submit_on_channel(&prepared).err(),
@@ -4537,6 +4585,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn attempted_submit_burn_forbids_never_attempted_cleanup_even_after_local_refusal() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let prepared = prepared_local_right(&connection); // required descriptor is absent
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        assert!(prepared.attempted.load(Ordering::Acquire));
+        assert_eq!(
+            prepared.retire_never_attempted().err(),
+            Some(WorkerConnectionError::Conflict)
+        );
+    }
     #[test]
     fn a_job_channel_that_breaks_its_protocol_fails_the_connection() {
         let scripts: Vec<(&str, JobScript)> = vec![

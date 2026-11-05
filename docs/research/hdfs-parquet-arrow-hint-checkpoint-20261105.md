@@ -39,3 +39,17 @@ and reader-arrow-hint-source-census-20261105.json. These passing leaf tests do
 not price native Document/model/JSON/SessionStore/result-transport consumers,
 construct native source qualification, or register readerRange/Some. Those
 actual same-original owner/alias/caller gates remain separate and unfinished.
+
+
+The retained Schema follow-up folds per-leaf column-storage evidence from the
+same actual captured metadata before Open completes. Its paths, codec and
+encoding vectors and temporary growth trackers are prepaid by the original
+journal. Later retained projections can borrow plain evidence without spending
+the expired Open execution or exposing raw Arrow metadata. The existing ordinary
+Local/S3 lazy fold is unchanged. The ordinary fixture fold is the independent
+oracle; last private alias and zero-headroom refusal cases are retained.
+Funded capture now passes 34 tests, with strict all-target Clippy and formatting
+passing. Command records are `reader-parquet-column-storage-20261105-status.json`
+and `reader-parquet-column-storage-strict-20261105-status.json` under the same
+verification directory. Actual native retained callbacks and complete caller
+qualification remain separate.

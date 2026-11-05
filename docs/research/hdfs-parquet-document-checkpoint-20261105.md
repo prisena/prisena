@@ -31,3 +31,45 @@ SessionStore and persistent result transport remain separate caller obligations.
 This checkpoint does not infer their destruction from an ACK, a flush or an
 encoded-value alias count. Application profile registration and native acceptance
 remain closed until those obligations and the complete Reader pipeline pass.
+
+
+The Stage F follow-up preserves the ordinary Local/S3 presentation but removes
+HDFS live Rows/Preview actions and SQL hints, with explicit Source capabilities
+stating that Preview, Page detail/bytes and SQL are unavailable. The oracle
+asserts each intentional difference before comparing every retained model field;
+no broad normalizer hides missing evidence. The funded leaf accepts the actual
+bounded native Session ID before I/O and sealing, without a mutable/raw setter.
+Malformed IDs refuse before source access or allocation. Existing u64-ID callers
+retain their original behavior through the same private capture implementation.
+
+Whole six-file verification passed: leaf funded capture36/0, native focused4/0,
+complete funded native47/0, both strict all-target Clippy gates and formatting0.
+The command/source record is
+`/private/tmp/prisena-storage-completion/reader-parquet-stagef-doc-session-20261105-status.json`.
+Actual native callback/SessionStore/current projection and transport qualification
+remain separate; the profile is still unregistered.
+
+
+The next native component checkpoint factors the existing row-group, column and
+physical-page Outline constructors behind tiny borrowed facades. Its HDFS
+preconstructor census pays the exact named selected Rust format/String/Vec/JSON
+and validator allocations before those audited constructors, including growth
+and overlap. Independent allocator-request tests and complete ordinary model
+oracles cover their outputs; no guessed aggregate invoice is used. The encoded
+owner reports its actual byte and journal heap capacities without a raw getter.
+
+The initial Stage F native request profile accepts allocation-free whitespace
+plus `{}` only, with default Parquet policy narrowed by actual frozen worker
+Session/evidence limits. Custom capture budgets and tableMember requests are
+explicitly unsupported for this narrow profile; ordinary Local/S3 parsing is
+unchanged. No backend/profile or original source authority is created by it.
+
+On the reviewed v12 declaration/API base, all four retained-constructor tests,
+four funded Document tests and the full53 native tests passed, including both
+actual hdfs_open_request tests. The separate mistyped focused default-request
+filter matched zero tests and is not counted as coverage. Strict all-target
+native Clippy and formatting passed. Source hashes and command results are in
+reader-parquet-retained3-default-request-checkpoint-20261105.json and
+reader-parquet-retained3-default-20261106 status/log records under the same
+verification directory. Current-request payload carrier/routing, other retained
+pages, SessionStore, actual caller and transport qualification remain unfinished.

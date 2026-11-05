@@ -1,5 +1,8 @@
 # Native Host HDFS resource account
 
+[ADR-0257](decisions/0257-adopt-selected-existing-backing-before-hdfs-ownership.md) selects source-checked adoption of the closed transport and native adapter/base families before their first HDFS-owned use. The SAME original reading account pays full actual backing/control and disjoint output IPC; new allocations remain payment-before-construction. Independent physical retirement and complete pinned-source/caller/native qualification remain closed gates.
+
+
 [ADR-0256](decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md) adopts the authoritative non-secret Reader header and full witness in the SAME existing sealed metadata FD. Its16KiB header consumes the existing16MiB whole-input ceiling; ordinary gRPC retains only an opaque ticket/reference. The borrowed codec and original-value/reap mechanisms are internal implementation; typed native custody, full transport backing retirement, source/profile qualification and native activation remain separate gates.
 
 

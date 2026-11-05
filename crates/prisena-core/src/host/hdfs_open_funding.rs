@@ -14,7 +14,10 @@ use std::alloc::Layout;
 
 mod identity;
 pub use identity::HdfsSourceCorrelation;
+mod native_metadata;
 mod source_import;
+pub(crate) use native_metadata::selected_metadata_layouts;
+pub(crate) use native_metadata::{NativeMetadataPreparation, SealedNativeMetadata};
 pub(crate) use source_import::OriginalHdfsSourceCustody;
 pub use source_import::PreparedNativeHdfsSource;
 
@@ -45,8 +48,13 @@ enum Phase {
     },
     Closed,
 }
+enum Custody {
+    Pending,
+    Native,
+}
 struct State {
     phase: Phase,
+    custody: Custody,
     metadata_encoded: bool,
     stopped: bool,
     // Burn before the first Submit can leave Host. Losing records or a Job
@@ -86,6 +94,22 @@ impl Inner {
 }
 impl Drop for Inner {
     fn drop(&mut self) {
+        let native = self.state.as_mut().is_some_and(|mutex| {
+            mutex
+                .get_mut()
+                .is_ok_and(|state| matches!(state.custody, Custody::Native))
+        });
+        if native {
+            // The sealed custody move transferred the actual reading/source
+            // owners to their independent native actors before any FD/Submit.
+            // This last pending/header alias owns only its local controller;
+            // it must not cancel the live Reader or invent remote retirement.
+            drop(self.state.take());
+            drop(self.identity.take());
+            drop(self.original_job.take());
+            drop(self.source_account.take());
+            return;
+        }
         // Stop new work; this is not a producer-join or remote release proof.
         self.original_job().close_admission();
         let unresolved = self
@@ -205,6 +229,7 @@ impl HdfsOpenFundingOwner {
             identity: Some(identity),
             state: Some(Mutex::new(State {
                 phase: Phase::Accepted,
+                custody: Custody::Pending,
                 metadata_encoded: false,
                 stopped: false,
                 remote_attempted: false,

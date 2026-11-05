@@ -51,11 +51,14 @@ pub use file_read_lease::{
 pub use operation::{
     AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportWorkRetired,
     AuthenticatedReaderAliasesReleased, AuthenticatedReaderWorkRetired,
-    AuthenticatedSubscriptionEpochReaped, FrozenHostJobPolicy, HdfsOpenDescription, HostChannelJob,
-    HostJobRequest, HostJobResult, HostReaderReadiness, HostResultStream, NativeReceiverRetired,
-    NativeRetirementSink, PreparedHostJob, ReaderRetirementSource, RetainedProjectionError,
-    RetirementFact, RetirementNode, RetirementRole, WorkerConnection, WorkerConnectionConfig,
-    WorkerConnectionError, WorkerWireCounts, set_wire_counting,
+    AuthenticatedSubscriptionEpochReaped, FrozenHostJobPolicy, HdfsDescriptionLayouts,
+    HdfsOpenDescription, HostChannelJob, HostJobRequest, HostJobResult, HostReaderReadiness,
+    HostResultStream, NativeFormatRegistration, NativePreparedNeverAttempted,
+    NativeReaderCompletionAuthority, NativeReaderDelivery, NativeReaderMetadataOwner,
+    NativeReaderReadinessWaiter, NativeReceiverRetired, NativeRetirementSink, PreparedHostJob,
+    ReaderRetirementSource, RetainedProjectionError, RetirementFact, RetirementNode,
+    RetirementRole, WorkerConnection, WorkerConnectionConfig, WorkerConnectionError,
+    WorkerWireCounts, native_reader_custody_layouts, set_wire_counting,
 };
 pub use recognition::{
     DirectoryLayoutRule, RecognitionCatalog, RecognitionOutcome, RecognitionRejection,

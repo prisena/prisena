@@ -25,6 +25,8 @@ struct Identity {
     readiness: [u8; 32],
     release_nonce: [u8; 32],
     pregrant_nonce: [u8; 32],
+    metadata_profile_digest: [u8; 32],
+    witness_fingerprint: [u8; 32],
 }
 
 /// Native-only admission input with no public constructor/fields, decoder or
@@ -166,6 +168,8 @@ impl HdfsRetainedSourceOwner {
             || identity.readiness == [0; 32]
             || identity.release_nonce == [0; 32]
             || identity.pregrant_nonce == [0; 32]
+            || identity.metadata_profile_digest == [0; 32]
+            || identity.witness_fingerprint == [0; 32]
             || identity.source_epoch == 0
         {
             return Err(SourceRetirementFailure::Identity);
@@ -252,6 +256,33 @@ impl HdfsRetainedSourceOwner {
     }
     pub(crate) fn pregrant_nonce(&self) -> [u8; 32] {
         self.0.debt.identity.pregrant_nonce
+    }
+    /// A borrowed canonical view, never a new source grant or owned DTO.
+    pub(crate) fn metadata_header(
+        &self,
+    ) -> prisena_format_plugin_contract::reader_metadata_header::SourceHeaderSpec<'_> {
+        let observation = self.observation();
+        let native = observation.identity();
+        let identity = &self.0.debt.identity;
+        let path = observation.path().as_str();
+        prisena_format_plugin_contract::reader_metadata_header::SourceHeaderSpec {
+            source_reference: self.source_reference(),
+            connection_revision: &native.connection_revision,
+            connection_id: &native.connection_id,
+            credential_binding_id: &native.credential_binding_id,
+            worker_epoch: self.worker_epoch(),
+            source_correlation_epoch: self.source_epoch(),
+            source_readiness: self.readiness(),
+            release_nonce: self.release_nonce(),
+            initial_source_pregrant_nonce: self.pregrant_nonce(),
+            metadata_profile_digest: identity.metadata_profile_digest,
+            witness_fingerprint: identity.witness_fingerprint,
+            display_name: path
+                .rsplit('/')
+                .find(|name| !name.is_empty())
+                .unwrap_or(path),
+            display_path: path,
+        }
     }
 }
 

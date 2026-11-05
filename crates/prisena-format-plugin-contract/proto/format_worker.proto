@@ -317,33 +317,18 @@ message CapturedCopySourceAuthority {
   CapturedCopyLengthBasis length_basis = 13;
 }
 
-// A retained, token-free Reader source. This carries only a one-use metadata
-// FD ticket and bounded native correlation/provenance. The complete content
-// witness stays in that separately paid metadata frame, never in gRPC.
-// Predebit descriptors create no money: only the actual authenticated original
-// Source/Open sender and runtime admission can install their closed owners.
+// The authoritative non-secret header and full witness are in the SAME
+// original sealed metadata FD (ADR-0256). This ordinary bounded ticket carries
+// no profile, configuration, payment descriptor or future Job identity.
 message ReaderRangeSourceAuthority {
   optional string metadata_descriptor_ticket = 1;
-  uint64 metadata_bytes = 2;
-  bytes witness_fingerprint = 3;
-  optional string connection_revision = 4;
-  optional string owner_window_id = 5;
-  optional string worker_epoch = 6;
-  bytes source_readiness = 7;
-  bytes release_nonce = 8;
-  bytes metadata_profile_digest = 9;
-  uint64 witness_predebited_bytes = 10;
-  uint64 open_control_predebited_bytes = 11;
-  optional string display_name = 12;
-  optional string display_path = 13;
-  bytes pregrant_nonce = 14;
-  // Original absolute monotonic Open deadline; readiness never renews it.
-  uint64 operation_deadline_ns = 15;
-  optional string connection_id = 16;
-  optional string credential_binding_id = 17;
-  // Nonzero checked source-bound native correlation epoch. This never parses,
-  // hashes or replaces the complete opaque registry revision above.
-  uint64 source_correlation_epoch = 18;
+  reserved 2 to 18;
+  reserved "metadata_bytes", "witness_fingerprint", "connection_revision",
+    "owner_window_id", "worker_epoch", "source_readiness", "release_nonce",
+    "metadata_profile_digest", "witness_predebited_bytes",
+    "open_control_predebited_bytes", "display_name", "display_path",
+    "pregrant_nonce", "operation_deadline_ns", "connection_id",
+    "credential_binding_id", "source_correlation_epoch";
 }
 
 message SourceAuthority {
@@ -502,6 +487,8 @@ message ReaderFormatRequirements {
   uint64 control_bytes = 5;
   // Disjoint simultaneous IPC subshare of that same fixed WORK reservation.
   uint64 control_ipc_bytes = 6;
+  // Separate simultaneous output ownership, never borrowed from Q or WORK.
+  uint64 output_ipc_bytes = 7;
 }
 
 // Distinct from AWS CredentialRequest. Minted once by the actual original

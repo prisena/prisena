@@ -521,6 +521,16 @@ impl JobExecutionContext {
         Arc::ptr_eq(&self.timing, &other.timing)
     }
 
+    pub fn validate_original_hdfs_execution(
+        &self,
+        execution: &crate::HdfsExecutionHandle,
+    ) -> Result<(), crate::HdfsExecutionError> {
+        if !self.has_original_hdfs_execution(execution) {
+            return Err(crate::HdfsExecutionError::Authority);
+        }
+        execution.check_current()
+    }
+
     pub(crate) fn has_original_hdfs_execution(
         &self,
         execution: &crate::HdfsExecutionHandle,
@@ -1699,6 +1709,8 @@ impl JobRuntime {
             .as_ref()
             .and_then(|session| session.session_id.clone());
         let mut session_target_kind = None;
+        let cancellation = CancellationToken::new();
+        let candidate_job_id = format!("job-{}", state.next_job);
         let mut reader_plan = None;
         let carries_reader = request
             .source_authority
@@ -1722,20 +1734,28 @@ impl JobRuntime {
                 .source_reference
                 .filter(|value| valid_wire_id(value, 96))
                 .ok_or_else(|| Status::invalid_argument("source reference is invalid"))?;
-            let Some(source_authority::Scope::ReaderRange(reader)) = authority.scope else {
+            let Some(source_authority::Scope::ReaderRange(_)) = authority.scope else {
                 return Err(Status::invalid_argument("Reader source is required"));
             };
             reader_plan = Some(crate::source_metadata::Plan::decode(
-                reference,
-                *reader,
                 descriptors.source.take().ok_or_else(|| {
                     Status::failed_precondition("Reader metadata descriptor is unavailable")
                 })?,
-                &owner_key.window_id,
-                self.context
-                    .worker_epoch
-                    .as_deref()
-                    .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
+                crate::source_metadata::NativeMetadataImport {
+                    source_reference: &reference,
+                    actual_window: &owner_key.window_id,
+                    actual_worker_epoch: self
+                        .context
+                        .worker_epoch
+                        .as_deref()
+                        .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
+                    actual_operation: operation_key,
+                    profile: hdfs_profile
+                        .ok_or_else(|| Status::failed_precondition("Reader profile is absent"))?,
+                    actual_job: &candidate_job_id,
+                    cancellation: cancellation.clone(),
+                    shutdown: self.worker_shutdown.clone(),
+                },
             )?);
         }
         if let Some(plan) = &reader_plan
@@ -1997,7 +2017,7 @@ impl JobRuntime {
         {
             return Err(Status::resource_exhausted("result pool is full"));
         }
-        let job_id = format!("job-{}", state.next_job);
+        let job_id = candidate_job_id;
         let next_job = state
             .next_job
             .checked_add(1)
@@ -2039,18 +2059,9 @@ impl JobRuntime {
         let query_resources =
             (class == ScheduleClass::Query).then(|| state.query_resources.snapshot(query_weight));
         state.next_job = next_job;
-        let cancellation = CancellationToken::new();
         let reader = reader_plan
-            .map(|plan| -> Result<_, Status> {
-                let execution = crate::hdfs_execution::HdfsExecutionOwner::import_original_open(
-                    hdfs_profile
-                        .ok_or_else(|| Status::failed_precondition("Reader profile is absent"))?,
-                    &plan.info,
-                    &job_id,
-                    cancellation.clone(),
-                    self.worker_shutdown.clone(),
-                )
-                .map_err(hdfs_execution_status)?;
+            .map(|prepared| -> Result<_, Status> {
+                let crate::source_metadata::AdmittedPlan { plan, execution } = prepared;
                 let retirement_group = state
                     .reader_retirements
                     .iter()
@@ -2995,6 +3006,11 @@ impl JobRuntime {
             })
         }))
         .unwrap_or_else(|_| Err(AdapterFailure::new("adapterPanic", "projection")));
+        let payload_identity = outcome.as_ref().map_or(Ok(()), |result| {
+            result
+                .private_result
+                .validate_current_projection(&memory_owner.context())
+        });
         // The actual native callback has ended. No escaped context may grow
         // while runtime validation/framing retains its already paid values.
         drop(memory_owner);
@@ -3002,6 +3018,7 @@ impl JobRuntime {
         state.retained_projection_active = state.retained_projection_active.saturating_sub(1);
         drop(state);
         self.state_changed.notify_waiters();
+        payload_identity.map_err(projection_memory_status)?;
         let result = outcome.map_err(adapter_status)?;
         if result.published_session_id.is_some() {
             self.worker_shutdown.cancel();
@@ -6209,6 +6226,7 @@ mod tests {
                     quarantine_bytes: 512,
                     control_bytes: 2048,
                     control_ipc_bytes: 512,
+                    output_ipc_bytes: 256,
                 },
             )
         }

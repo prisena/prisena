@@ -29,6 +29,8 @@ fn admission() -> (Fixture, HdfsSourceOpenAdmission) {
         readiness: [1; 32],
         release_nonce: [2; 32],
         pregrant_nonce: [3; 32],
+        metadata_profile_digest: [4; 32],
+        witness_fingerprint: [5; 32],
     };
     let control_bytes = shared_layout::<Debt>().unwrap()
         + MUTEX_BACKING_BYTES
@@ -90,6 +92,25 @@ fn canonical_reader_source_aliases_share_the_original_witness_without_a_wire_gra
     assert_eq!(fixture.source_account.retained(), paid);
     assert_eq!(fixture.open_account.snapshot().live, open_paid);
     assert_eq!(alias.source_reference(), "source.native.1");
+    let canonical = alias.retained_reader().unwrap().metadata_header();
+    assert_eq!(canonical.metadata_profile_digest, [4; 32]);
+    assert_eq!(canonical.witness_fingerprint, [5; 32]);
+    assert_eq!(canonical.source_correlation_epoch, 1);
+    assert_eq!(canonical.initial_source_pregrant_nonce, [3; 32]);
+    assert_eq!(
+        canonical.display_path,
+        alias
+            .retained_reader()
+            .unwrap()
+            .observation()
+            .path()
+            .as_str()
+    );
+    assert_eq!(
+        fixture.source_account.retained(),
+        paid,
+        "borrowed header creates no new source capacity"
+    );
     assert_eq!(
         std::ptr::from_ref(alias.retained_reader().unwrap().observation()),
         expected_witness,
@@ -190,14 +211,15 @@ fn source_admission_requires_the_original_open_to_remain_live() {
 }
 
 #[test]
-fn source_admission_rejects_unbound_native_epoch_and_pregrant_identity() {
+fn source_admission_rejects_unbound_native_epoch_pregrant_and_profile_identity() {
     let _serial = TEST_LOCK.blocking_lock();
-    for no_epoch in [false, true] {
+    for missing in 0..4 {
         let (fixture, mut admission) = admission();
-        if no_epoch {
-            admission.identity.source_epoch = 0;
-        } else {
-            admission.identity.pregrant_nonce = [0; 32];
+        match missing {
+            0 => admission.identity.source_epoch = 0,
+            1 => admission.identity.pregrant_nonce = [0; 32],
+            2 => admission.identity.metadata_profile_digest = [0; 32],
+            _ => admission.identity.witness_fingerprint = [0; 32],
         }
         assert!(matches!(
             HdfsRetainedSourceOwner::from_open(admission),

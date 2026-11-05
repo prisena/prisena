@@ -15,6 +15,7 @@ fn info() -> SourceInfo {
         witness_fingerprint: [1; 32],
         source_readiness: [2; 32],
         release_nonce: [3; 32],
+        initial_pregrant_nonce: [4; 32],
         pregrant_nonce: [4; 32],
         operation_deadline_ns: crate::source_range::monotonic_ns().unwrap() + 10_000_000_000,
         metadata_profile_digest: [5; 32],
@@ -33,6 +34,7 @@ fn profile() -> HdfsOpenResourceProfile {
         quarantine_bytes: 512,
         control_bytes: 512,
         control_ipc_bytes: 512,
+        output_ipc_bytes: 256,
     }
 }
 fn original(info: &SourceInfo) -> HdfsExecutionOwner {
@@ -109,7 +111,7 @@ fn partition(info: &SourceInfo, readiness: [u8; 32]) -> FormatPartitionGrant {
         partition_nonce: [11; 32],
         format_bytes: 4096,
         quarantine_bytes: 2048,
-        ipc_live_bytes: 2048 + 512,
+        ipc_live_bytes: 2048 + 512 + 256,
         owned_tasks: 1,
         queued_operations: 1,
     }
@@ -388,7 +390,20 @@ fn ipc_subshares_are_disjoint_and_late_quarantine_cannot_borrow_the_work_floor()
     let handle = original.begin_import().unwrap();
     original.witness_ready().unwrap();
     let mut grant = partition(&info, [12; 32]);
-    grant.ipc_live_bytes = 512 + 512;
+    let original_ipc_cap = grant.ipc_live_bytes;
+    let mut underfunded = grant;
+    underfunded.ipc_live_bytes = 512 + 512;
+    assert_eq!(
+        original.import_partition(underfunded, &[12; 32], 8),
+        Err(HdfsExecutionError::Capacity),
+        "old implicit remainder has no independently reserved output share"
+    );
+    // This fixture tests a 512-byte Q floor, not the helper's larger optional
+    // 2048-byte Q grant. Tighten the live grant to its exact tested floor and
+    // state the output share explicitly INSIDE the existing original IPC cap.
+    grant.quarantine_bytes = 512;
+    grant.ipc_live_bytes = 512 + 512 + profile().output_ipc_bytes as u64;
+    assert!(grant.ipc_live_bytes <= original_ipc_cap);
     original.import_partition(grant, &[12; 32], 8).unwrap();
     original.descriptor_ready().unwrap();
     let work = handle
@@ -583,15 +598,121 @@ fn hdfs_readonly_import_quote_covers_actual_components_and_refuses_oversized_bac
     ));
 }
 
+#[test]
+fn output_ipc_cannot_borrow_quarantine_or_work_and_each_real_backing_competes_in_original_values() {
+    let info = info();
+    let (_original, handle) = executing(&info);
+    let output = handle
+        .reserve_output_backing(Layout::array::<u8>(256).unwrap())
+        .unwrap();
+    let quarantine = handle
+        .reserve_range_quarantine(Layout::array::<u8>(2048).unwrap())
+        .unwrap();
+    let work = handle
+        .reserve_driver(Layout::array::<u8>(512).unwrap())
+        .unwrap();
+    assert_eq!(handle.usage().values_bytes, 256);
+    assert_eq!(handle.usage().quarantine_bytes, 2048);
+    assert_eq!(handle.usage().work_bytes, 512);
+    assert_eq!(handle.usage().ipc_live_bytes, 256 + 2048 + 512);
+    assert!(matches!(
+        handle.reserve_output_alias_ipc(1),
+        Err(HdfsExecutionError::Capacity)
+    ));
+    drop(quarantine);
+    drop(work);
+    assert_eq!(handle.usage().ipc_live_bytes, 256);
+    assert!(
+        matches!(
+            handle.reserve_output_backing(Layout::new::<u8>()),
+            Err(HdfsExecutionError::Capacity)
+        ),
+        "unused Q and WORK cannot fund output IPC"
+    );
+    drop(output);
+    assert_eq!(handle.usage().values_bytes, 0);
+    assert_eq!(handle.usage().ipc_live_bytes, 0);
+}
+#[test]
+fn output_alias_ipc_delays_values_receipt_after_original_backing_bytes_reach_zero() {
+    use prisena_format_plugin_contract::reader_retirement::{Kind, Role};
+    let info = info();
+    let (original, handle) = executing(&info);
+    let format = original.observed_retirement(Role::Format);
+    let bytes = handle
+        .reserve_retained(Layout::array::<u8>(32).unwrap())
+        .unwrap();
+    let ipc = handle.reserve_output_alias_ipc(64).unwrap();
+    original.close_after_actual_join().unwrap();
+    original.producer_joined().unwrap();
+    assert_eq!(sent_kind(&format, 1), Some(Kind::WorkRetired));
+    drop(bytes);
+    assert_eq!(handle.usage().values_bytes, 0);
+    assert_eq!(handle.usage().ipc_live_bytes, 64);
+    assert_eq!(
+        sent_kind(&format, 1),
+        None,
+        "physical IPC alias is independent debt after live bytes retire"
+    );
+    drop(ipc);
+    assert_eq!(sent_kind(&format, 1), Some(Kind::ValuesReleased));
+    assert_eq!(handle.usage().ipc_live_bytes, 0);
+}
+#[test]
+fn inadequate_disjoint_output_grant_refuses_before_future_control_or_partition_is_consumed() {
+    let info = info();
+    let original = original(&info);
+    let handle = original.begin_import().unwrap();
+    original.witness_ready().unwrap();
+    let mut bad = partition(&info, [12; 32]);
+    bad.ipc_live_bytes = bad.quarantine_bytes + profile().control_ipc_bytes as u64;
+    assert_eq!(
+        original.import_partition(bad, &[12; 32], 8),
+        Err(HdfsExecutionError::Capacity)
+    );
+    assert_eq!(handle.usage().values_bytes, 0);
+    assert_eq!(handle.usage().ipc_live_bytes, 0);
+    original
+        .import_partition(partition(&info, [12; 32]), &[12; 32], 8)
+        .unwrap();
+    original.descriptor_ready().unwrap();
+    let output = handle
+        .reserve_output_backing(Layout::array::<u8>(256).unwrap())
+        .unwrap();
+    drop(output);
+}
+
 // Allocation observer is test-only and uses the actual System deallocator. It
 // observes the original role Arc backing rather than interpreting an ACK/count.
-mod sender_deallocation {
+pub(crate) mod sender_deallocation {
     use super::*;
     use std::alloc::{GlobalAlloc, System};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     static WATCH: AtomicUsize = AtomicUsize::new(0);
     static FREED: AtomicBool = AtomicBool::new(false);
     static SERIAL: Mutex<()> = Mutex::new(());
+    static WATCH_SECOND: AtomicUsize = AtomicUsize::new(0);
+    static FREED_SECOND: AtomicBool = AtomicBool::new(false);
+    pub(crate) struct AllocationWatch {
+        _guard: std::sync::MutexGuard<'static, ()>,
+    }
+    impl Drop for AllocationWatch {
+        fn drop(&mut self) {
+            WATCH.store(0, Ordering::Release);
+            WATCH_SECOND.store(0, Ordering::Release);
+        }
+    }
+    pub(crate) fn watch_two(first: usize, second: usize) -> AllocationWatch {
+        let guard = SERIAL.lock().unwrap();
+        FREED.store(false, Ordering::Release);
+        FREED_SECOND.store(false, Ordering::Release);
+        WATCH.store(first, Ordering::Release);
+        WATCH_SECOND.store(second, Ordering::Release);
+        AllocationWatch { _guard: guard }
+    }
+    pub(crate) fn both_freed() -> bool {
+        FREED.load(Ordering::Acquire) && FREED_SECOND.load(Ordering::Acquire)
+    }
     struct Observed;
     unsafe impl GlobalAlloc for Observed {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
@@ -609,6 +730,9 @@ mod sender_deallocation {
             }
             if WATCH.load(Ordering::Acquire) == p as usize {
                 FREED.store(true, Ordering::Release);
+            }
+            if WATCH_SECOND.load(Ordering::Acquire) == p as usize {
+                FREED_SECOND.store(true, Ordering::Release);
             }
         }
     }
@@ -895,5 +1019,148 @@ mod sender_deallocation {
             128,
             "custom Drop panic cannot refund actual receiver fees"
         );
+    }
+    enum KnownRefusal {
+        Capacity,
+        Duplicate,
+        Closed,
+    }
+    fn unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+        mode: KnownRefusal,
+    ) {
+        use crate::OriginalValueRetirement;
+        struct Bytes {
+            bytes: Vec<u8>,
+            _loan: HdfsAllocationLoan,
+        }
+        impl AsRef<[u8]> for Bytes {
+            fn as_ref(&self) -> &[u8] {
+                &self.bytes
+            }
+        }
+        struct Combined(crate::OpenResponseRetirement<Bytes>);
+        impl crate::OriginalValueRetirement for Combined {
+            fn try_retire(&mut self) -> bool {
+                self.0.try_retire()
+            }
+        }
+        struct First(u8);
+        impl crate::OriginalValueRetirement for First {
+            fn try_retire(&mut self) -> bool {
+                self.0 == 7
+            }
+        }
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let (original, handle) = executing(&info);
+        let actor = original
+            .take_prepared_retirement(
+                prisena_format_plugin_contract::reader_retirement::Role::Format,
+            )
+            .unwrap()
+            .unwrap();
+        if matches!(mode, KnownRefusal::Duplicate) {
+            handle.retain_original_value(First(7)).unwrap();
+            assert!(!actor.reap_value().unwrap());
+        }
+        let ledger = crate::projection_memory::PayloadMemoryLedger::new(
+            4096,
+            1,
+            CancellationToken::new(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        let (_memory, receiver) = ledger
+            .open_result_receiver(
+                CancellationToken::new(),
+                Arc::new(crate::timing::WorkerStageTiming::default()),
+            )
+            .unwrap();
+        let original_bytes = handle
+            .reserve_retained(Layout::array::<u8>(16).unwrap())
+            .unwrap();
+        let actual_arc = Layout::new::<[AtomicUsize; 2]>()
+            .extend(Layout::new::<Bytes>())
+            .unwrap()
+            .0
+            .pad_to_align();
+        let backing = handle.reserve_retained(actual_arc).unwrap();
+        let fee = receiver.reserve(128).unwrap();
+        let (payload, retirement, _) = crate::projection_memory::test_original_response(
+            Bytes {
+                bytes: vec![1; 16],
+                _loan: original_bytes,
+            },
+            backing,
+            fee,
+        );
+        let filler = if matches!(mode, KnownRefusal::Capacity) {
+            let capacity = handle.account.state.lock().unwrap().capacity[Domain::Values.index()];
+            let available = capacity - handle.usage().values_bytes;
+            Some(
+                handle
+                    .reserve_retained(Layout::array::<u8>(available).unwrap())
+                    .unwrap(),
+            )
+        } else {
+            None
+        };
+        if matches!(mode, KnownRefusal::Closed) {
+            handle.account.cancellation.cancel();
+        }
+        let before = handle.usage().values_bytes;
+        let mut refused = handle
+            .retain_original_value(Combined(retirement))
+            .unwrap_err();
+        assert_eq!(
+            refused.error,
+            if matches!(mode, KnownRefusal::Capacity) {
+                HdfsExecutionError::Capacity
+            } else {
+                HdfsExecutionError::Authority
+            }
+        );
+        assert_eq!(
+            handle.usage().values_bytes,
+            before,
+            "no dynamic keeper Box was published or left charged"
+        );
+        assert!(
+            !refused.owner.try_retire(),
+            "private unpublished payload is still an actual alias"
+        );
+        assert_eq!(ledger.usage().reserved, 128);
+        drop(payload);
+        drop(filler);
+        assert!(
+            refused.owner.try_retire(),
+            "caller can destroy private aliases before retiring returned original owner"
+        );
+        drop(refused);
+        assert_eq!(
+            handle.usage().values_bytes,
+            0,
+            "known no-publication refusal returns actual original live fees after physical cleanup"
+        );
+        assert_eq!(ledger.usage().reserved, 0);
+        assert_eq!(ledger.usage().leases, 0);
+        assert!(!handle.usage().fault);
+    }
+    #[test]
+    fn capacity_registration_refusal_returns_unpublished_owner_for_physical_cleanup() {
+        unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+            KnownRefusal::Capacity,
+        )
+    }
+    #[test]
+    fn duplicate_registration_refusal_returns_unpublished_owner_for_physical_cleanup() {
+        unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+            KnownRefusal::Duplicate,
+        )
+    }
+    #[test]
+    fn closed_registration_refusal_returns_unpublished_owner_for_physical_cleanup() {
+        unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+            KnownRefusal::Closed,
+        )
     }
 }
