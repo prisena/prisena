@@ -196,6 +196,59 @@ impl CaptureStore {
         self.create_file_with(|_| Ok(()))
     }
 
+    /// Only the private unlinked-file primitive, with no copy/source authority
+    /// or runtime. The native metadata caller must prepay its File/Arc and FD
+    /// overlap, then call this on its actual registered owned blocking worker.
+    pub(crate) fn seal_metadata_input(
+        &self,
+        bytes: &[u8],
+        checkpoint: impl FnMut() -> Result<(), CaptureFailure>,
+    ) -> Result<File, CaptureFailure> {
+        self.seal_metadata_segments(&[bytes], checkpoint)
+    }
+
+    /// Header and witness are separate original-paid encoded buffers. Write
+    /// them into the same one-use FD without allocating a combined copy. The
+    /// existing whole-input ceiling applies to their checked total extent.
+    pub(crate) fn seal_metadata_segments(
+        &self,
+        segments: &[&[u8]],
+        mut checkpoint: impl FnMut() -> Result<(), CaptureFailure>,
+    ) -> Result<File, CaptureFailure> {
+        let length = segments
+            .iter()
+            .try_fold(0usize, |total, segment| total.checked_add(segment.len()))
+            .filter(|total| {
+                *total != 0
+                    && *total
+                        <= prisena_format_plugin_contract::hdfs_source_metadata::MAX_METADATA_BYTES
+            })
+            .ok_or_else(|| refused("metadata.extent"))?;
+        checkpoint()?;
+        let input = self.create_file()?;
+        {
+            let writer = input.writer();
+            let mut offset = 0u64;
+            for segment in segments {
+                for chunk in segment.chunks(64 * 1024) {
+                    checkpoint()?;
+                    writer
+                        .write_all_at(chunk, offset)
+                        .map_err(|error| storage("metadata.write", error))?;
+                    offset = offset
+                        .checked_add(chunk.len() as u64)
+                        .ok_or_else(|| refused("metadata.offset"))?;
+                }
+            }
+        }
+        checkpoint()?;
+        // The temporary writer alias retired above; seal closes the sole
+        // writable FD and verifies the read-only twin's exact unlinked extent.
+        let sealed = input.seal(length as u64)?;
+        checkpoint()?;
+        Ok(File::from(sealed.into_descriptor()))
+    }
+
     /// `create_file` with a checkpoint after each stage (tests stop a child
     /// process there to model a crash).
     pub(super) fn create_file_with(

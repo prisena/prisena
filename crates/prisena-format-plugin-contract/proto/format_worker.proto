@@ -82,7 +82,9 @@ message ReaderImportLayouts {
   optional ReaderRequestedLayout source_fixed = 2;
   optional ReaderRequestedLayout import_gate = 3;
   optional ReaderRequestedLayout readiness_fixed = 4;
-  optional ReaderRequestedLayout retirement_observer = 5;
+  optional ReaderRequestedLayout source_retirement = 5;
+  optional ReaderRequestedLayout import_retirement = 6;
+  optional ReaderRequestedLayout format_retirement = 7;
 }
 message DescribeHdfsOpenReply {
   optional CallContext context = 1;
@@ -315,33 +317,18 @@ message CapturedCopySourceAuthority {
   CapturedCopyLengthBasis length_basis = 13;
 }
 
-// A retained, token-free Reader source. This carries only a one-use metadata
-// FD ticket and bounded native correlation/provenance. The complete content
-// witness stays in that separately paid metadata frame, never in gRPC.
-// Predebit descriptors create no money: only the actual authenticated original
-// Source/Open sender and runtime admission can install their closed owners.
+// The authoritative non-secret header and full witness are in the SAME
+// original sealed metadata FD (ADR-0256). This ordinary bounded ticket carries
+// no profile, configuration, payment descriptor or future Job identity.
 message ReaderRangeSourceAuthority {
   optional string metadata_descriptor_ticket = 1;
-  uint64 metadata_bytes = 2;
-  bytes witness_fingerprint = 3;
-  optional string connection_revision = 4;
-  optional string owner_window_id = 5;
-  optional string worker_epoch = 6;
-  bytes source_readiness = 7;
-  bytes release_nonce = 8;
-  bytes metadata_profile_digest = 9;
-  uint64 witness_predebited_bytes = 10;
-  uint64 open_control_predebited_bytes = 11;
-  optional string display_name = 12;
-  optional string display_path = 13;
-  bytes pregrant_nonce = 14;
-  // Original absolute monotonic Open deadline; readiness never renews it.
-  uint64 operation_deadline_ns = 15;
-  optional string connection_id = 16;
-  optional string credential_binding_id = 17;
-  // Nonzero checked source-bound native correlation epoch. This never parses,
-  // hashes or replaces the complete opaque registry revision above.
-  uint64 source_correlation_epoch = 18;
+  reserved 2 to 18;
+  reserved "metadata_bytes", "witness_fingerprint", "connection_revision",
+    "owner_window_id", "worker_epoch", "source_readiness", "release_nonce",
+    "metadata_profile_digest", "witness_predebited_bytes",
+    "open_control_predebited_bytes", "display_name", "display_path",
+    "pregrant_nonce", "operation_deadline_ns", "connection_id",
+    "credential_binding_id", "source_correlation_epoch";
 }
 
 message SourceAuthority {
@@ -713,6 +700,10 @@ message OpenImportWorkRetiredEvent {
 }
 
 message JobEvent {
+  // ADR-0255: native retirement uses only the existing reverse descriptor
+  // lane. These former private gRPC facts have no compatibility route.
+  reserved 3, 4, 5, 6;
+  reserved "source_released", "reader_aliases_released", "reader_work_retired", "open_import_work_retired";
   oneof event {
     JobAck ack = 1;
     // A channel Job's snapshot, sent when it changes. The snapshot that
@@ -720,11 +711,6 @@ message JobEvent {
     // canceled or failed Query that kept evidence finishes with an available
     // result, so its last snapshot follows that result's claim or discard.
     JobSnapshot snapshot = 2;
-    // Independent Source subscription; not removed by a settled Job snapshot.
-    SourceReleased source_released = 3;
-    ReaderAliasesReleasedEvent reader_aliases_released = 4;
-    ReaderWorkRetiredEvent reader_work_retired = 5;
-    OpenImportWorkRetiredEvent open_import_work_retired = 6;
   }
 }
 

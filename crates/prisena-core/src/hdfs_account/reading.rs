@@ -18,7 +18,10 @@ use prisena_format_plugin_contract::{
 };
 use std::time::{Duration, Instant};
 
+mod producer;
 mod startup;
+pub(crate) use producer::OriginalFormatProducer;
+pub(crate) use producer::selected_producer_layouts;
 pub mod transport;
 pub use startup::{
     NativeReaderProcessPayment, NativeReaderRunnerPayment, NativeReaderStartupHold,
@@ -82,6 +85,7 @@ impl FrozenReadingOperation {
 pub struct ReadingOperationAccount {
     original: OperationAccount,
     frozen: FrozenReadingOperation,
+    producer_reserved: bool,
 }
 impl HdfsAggregate {
     /// Separate from the unchanged 15-second Host/discovery constructors.
@@ -127,10 +131,44 @@ impl HdfsAggregate {
                 ..OperationState::default()
             }),
         }));
-        Ok(ReadingOperationAccount { original, frozen })
+        Ok(ReadingOperationAccount {
+            original,
+            frozen,
+            producer_reserved: false,
+        })
     }
 }
 impl ReadingOperationAccount {
+    pub(crate) fn reserve_format_producer(
+        &mut self,
+        selected: &crate::hdfs_reader_startup::SelectedNativeStartupQualification,
+    ) -> BudgetResult<OriginalFormatProducer> {
+        self.prepay_format_producer_with_worker(
+            Live {
+                bytes: selected.settlement_bytes(),
+                ipc_bytes: selected.settlement_ipc_bytes(),
+                queued_operations: 1,
+                ..Live::default()
+            },
+            Some(selected.worker_format_retirement_bytes()),
+        )
+    }
+    #[cfg(test)]
+    fn prepay_format_producer(&mut self, future: Live) -> BudgetResult<OriginalFormatProducer> {
+        self.prepay_format_producer_with_worker(future, None)
+    }
+    fn prepay_format_producer_with_worker(
+        &mut self,
+        future: Live,
+        worker_bytes: Option<usize>,
+    ) -> BudgetResult<OriginalFormatProducer> {
+        if self.producer_reserved {
+            return Err(BudgetFailure::Closed);
+        }
+        let producer = OriginalFormatProducer::reserve_inner(&self.original, future, worker_bytes)?;
+        self.producer_reserved = true;
+        Ok(producer)
+    }
     /// Actual original account for bounded Host preparation only. Its existing
     /// KDC/NN accounting stays unchanged. Full unified reading spending is not
     /// invented from these discovery-specific counters by this module.
@@ -150,7 +188,7 @@ impl ReadingOperationAccount {
         correlation: Correlation,
         plan: ReadEscrowPlan,
     ) -> BudgetResult<HostReadEscrow> {
-        self.into_escrow_with_startup(correlation, plan, None)
+        self.into_escrow_with_startup(correlation, plan, None, None)
     }
 
     /// The already-running Reader has one original startup/count owner. This
@@ -166,7 +204,25 @@ impl ReadingOperationAccount {
         if !startup.matches(&self.original, &correlation) {
             return Err(BudgetFailure::InvalidClaim);
         }
-        self.into_escrow_with_startup(correlation, plan, Some(startup))
+        self.into_escrow_with_startup(correlation, plan, Some(startup), None)
+    }
+    /// A genuine registered producer was prepaid before this Job's Submit.
+    /// Readiness moves its SAME task; it never creates another task/account.
+    pub(crate) fn into_escrow_with_prepaid_producer(
+        self,
+        correlation: Correlation,
+        plan: ReadEscrowPlan,
+        startup: &ReaderStartupDebit,
+        producer: &OriginalFormatProducer,
+    ) -> BudgetResult<HostReadEscrow> {
+        if !startup.matches(&self.original, &correlation)
+            || !startup.is_native()
+            || !self.producer_reserved
+            || plan.format_tasks != 1
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        self.into_escrow_with_startup(correlation, plan, Some(startup), Some(producer))
     }
 
     fn into_escrow_with_startup(
@@ -174,9 +230,18 @@ impl ReadingOperationAccount {
         correlation: Correlation,
         plan: ReadEscrowPlan,
         startup: Option<&ReaderStartupDebit>,
+        producer: Option<&OriginalFormatProducer>,
     ) -> BudgetResult<HostReadEscrow> {
         self.frozen.checkpoint()?;
         let mut claims = plan.claims(self.frozen.requested_reader_budget)?;
+        let producer = producer
+            .map(|producer| producer.work_transfer(&self.original, &correlation))
+            .transpose()?;
+        let mut format_work = plan.format_work_claim();
+        if producer.is_some() {
+            claims[2].tasks = 0;
+            format_work.tasks = 0;
+        }
         if startup.is_some() {
             claims[1].readers = 0;
         }
@@ -254,7 +319,7 @@ impl ReadingOperationAccount {
         // independent retirement slots. Late Format aliases do not retain
         // Reader/NN/DN resources after the real Reader process was reaped.
         let debits = match startup {
-            Some(startup) => startup.bind_escrow(debits, plan.format_work_claim())?,
+            Some(startup) => startup.bind_escrow(debits, format_work, producer)?,
             None => Some(debits),
         };
         Ok(HostReadEscrow {

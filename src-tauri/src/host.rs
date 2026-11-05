@@ -31,15 +31,14 @@ use prisena_core::host_api::{
     PluginPerformanceOperation, PluginPerformanceOutcome, PluginPerformanceStage,
     PrivatePayloadObject, PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
     RetainedProjectionEnvelope, RetainedProjectionRequest, SessionPresentationResponse,
-    SessionSourceReopenRequest, WorkspaceSourceRequest, encode_framed_response,
+    SessionSourceReopenRequest, encode_framed_response,
 };
 use prisena_core::workspace_root::{
-    SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
-    WorkspaceFormatRecognizer, WorkspaceRootSummary,
+    SelectedWorkspaceRegistry, WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
     FormatJobTarget, HostEvidenceChunk, PrivateFormatPayload, ProcessWorkbenchRuntime,
-    SelectedHostError, SessionReferenceKind, Workbench, WorkspaceSourceSelection,
+    SelectedHostError, SessionReferenceKind, Workbench,
 };
 #[cfg(test)]
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
@@ -67,10 +66,8 @@ pub(crate) struct SelectedHostState {
 }
 
 struct SelectedHostStateInner {
-    #[cfg(test)]
-    browser_fixture: AtomicBool,
     process: Arc<ProcessWorkbenchRuntime>,
-    // Ownership order: windows -> Workbench -> Root state -> operation slot.
+    // Ownership order: windows -> Workbench -> Root selection state.
     // Root preparation/I/O, native window dispatch and resource drops run outside.
     windows: Mutex<SelectedWindowRegistry>,
     next_window: AtomicU64,
@@ -92,8 +89,6 @@ impl Default for SelectedHostState {
     fn default() -> Self {
         Self {
             inner: Arc::new(SelectedHostStateInner {
-                #[cfg(test)]
-                browser_fixture: AtomicBool::new(false),
                 process: Arc::new(ProcessWorkbenchRuntime::default()),
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
@@ -129,20 +124,10 @@ pub(crate) struct BrowserRemoteBinding {
 }
 
 impl SelectedHostState {
-    fn browser_enabled(&self) -> bool {
-        #[cfg(test)]
-        if self.inner.browser_fixture.load(Ordering::Acquire) {
-            return true;
-        }
-        prisena_core::workspace_browser::application::enabled()
-    }
-
     #[cfg(test)]
     fn with_catalog_verified(catalog_verified: bool) -> Self {
         Self {
             inner: Arc::new(SelectedHostStateInner {
-                #[cfg(test)]
-                browser_fixture: AtomicBool::new(false),
                 process: Arc::new(ProcessWorkbenchRuntime::default()),
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
@@ -449,7 +434,7 @@ impl SelectedHostState {
             }
             (detached, workbench)
         };
-        // ReadDir/client destruction must not extend the process lock scope.
+        // Native descriptor/lease destruction must not extend the process lock scope.
         if detached.is_some() {
             workbench.remove_browser_root(root_id);
         }
@@ -484,7 +469,8 @@ impl SelectedHostState {
             binding.display_path,
             binding.client,
             binding.recognition,
-        );
+        )
+        .map_err(command_error)?;
         self.bind_prepared_mount_with(
             app,
             caller_window_id,
@@ -1579,8 +1565,10 @@ fn get_window_workspace_root<R: Runtime>(
 }
 
 #[tauri::command]
-fn storage_browser_enabled() -> bool {
-    prisena_core::workspace_browser::application::enabled()
+fn storage_browser_opt_in_enabled() -> prisena_core::host_api::StorageBrowserModeResponse {
+    prisena_core::host_api::StorageBrowserModeResponse(
+        prisena_core::workspace_browser::application::opt_in_enabled(),
+    )
 }
 
 fn browser_unavailable(code: BrowserErrorCode) -> BrowserCommandRefusal {
@@ -1731,9 +1719,7 @@ async fn observe_browser<R: Runtime>(
     let Ok(workbench) = state.source_workbench(&window) else {
         return browser_refusal(payload, BrowserCommandRefusal::OwnerEpochGone);
     };
-    let browser = match workbench
-        .storage_browser_for_mode(prisena_core::workspace_browser::application::enabled())
-    {
+    let browser = match workbench.storage_browser() {
         Ok(browser) => browser,
         Err(refusal) => return browser_refusal(payload, refusal),
     };
@@ -1761,9 +1747,7 @@ async fn observe_browser<R: Runtime>(
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let preparation = if !prisena_core::workspace_browser::application::enabled() {
-        Err(browser_unavailable(BrowserErrorCode::UnsupportedPath))
-    } else {
+    let preparation = {
         match browser.reserve_preparation(&document) {
             Err(refusal) => Err(refusal),
             Ok(permit) => {
@@ -1856,12 +1840,6 @@ fn browser_control<R: Runtime>(
         );
     };
     let payload = body.get("request").unwrap_or(&serde_json::Value::Null);
-    if !prisena_core::workspace_browser::application::enabled() {
-        return browser_refusal(
-            payload,
-            browser_unavailable(BrowserErrorCode::UnsupportedPath),
-        );
-    }
     match state
         .source_workbench(&window)
         .ok()
@@ -1878,9 +1856,6 @@ fn storage_browser_receipt_received<R: Runtime>(
     state: State<'_, SelectedHostState>,
     view: prisena_core::workspace_browser::wire::BrowserViewRef,
 ) -> bool {
-    if !prisena_core::workspace_browser::application::enabled() {
-        return false;
-    }
     let Ok(workbench) = state.source_workbench(&window) else {
         return false;
     };
@@ -1923,58 +1898,6 @@ fn storage_browser_reset<R: Runtime>(
     browser_control(window, &state, request, BrowserCommandKind::Reset)
 }
 
-/// Listing and recognition may perform bounded remote requests for an
-/// object-store Root, so both run off the async runtime's worker threads.
-#[tauri::command]
-async fn list_workspace_entries<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    root_id: String,
-    parent_entry_id: Option<String>,
-    cursor: Option<String>,
-    limit: Option<usize>,
-) -> Result<WorkspaceEntryPage, String> {
-    if prisena_core::workspace_browser::application::enabled() {
-        return Err("legacyStorageBrowserDisabled".into());
-    }
-    let workbench = state.source_workbench(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        workbench
-            .workspace()
-            .list(
-                &root_id,
-                parent_entry_id.as_deref(),
-                cursor.as_deref(),
-                limit,
-            )
-            .map_err(command_error)
-    })
-    .await
-    .map_err(|_| "workspaceListingFailed".to_owned())?
-}
-
-#[tauri::command]
-async fn recognize_workspace_entries<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    root_id: String,
-    generation: u64,
-    limit: Option<usize>,
-) -> Result<WorkspaceEntryRecognitionBatch, String> {
-    if prisena_core::workspace_browser::application::enabled() {
-        return Err("legacyStorageBrowserDisabled".into());
-    }
-    let workbench = state.source_workbench(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        workbench
-            .workspace()
-            .recognize(&root_id, generation, limit)
-            .map_err(command_error)
-    })
-    .await
-    .map_err(|_| "workspaceRecognitionFailed".to_owned())?
-}
-
 #[tauri::command]
 async fn remove_workspace_root<R: Runtime>(
     window: WebviewWindow<R>,
@@ -1999,9 +1922,6 @@ fn describe_browser_selection<R: Runtime>(
     state: State<'_, SelectedHostState>,
     selection: prisena_core::workspace_browser::wire::BrowserOpenSelection,
 ) -> Result<prisena_core::host_api::BrowserOpenTarget, String> {
-    if !prisena_core::workspace_browser::application::enabled() {
-        return Err("storageBrowserOpenUnavailable".into());
-    }
     let workbench = state.source_workbench(&window)?;
     let browser = workbench
         .existing_storage_browser()
@@ -2025,9 +1945,6 @@ async fn accept_browser_entry_source<R: Runtime>(
     request
         .validate()
         .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
-    if !state.browser_enabled() {
-        return Err("storageBrowserOpenUnavailable".into());
-    }
     let workbench = state.source_workbench(&window)?;
     let guard =
         crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
@@ -2091,70 +2008,6 @@ async fn accept_browser_entry_source<R: Runtime>(
                         request.open_request_id.clone(),
                     )
                 })
-                .map_err(command_error)
-        })
-    })
-    .await
-    .map_err(|_| "formatPluginSourceAcceptanceFailed".to_owned())?
-}
-
-#[tauri::command]
-async fn accept_workspace_entry_source<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    registry: State<'_, connection_runtime::ApplicationRegistryState>,
-    request: WorkspaceSourceRequest,
-) -> Result<String, String> {
-    let workbench = state.source_workbench(&window)?;
-    let guard =
-        crate::local_source_picker::PickerGuard::reserve(&workbench, &request.open_request_id)?;
-    if guard.canceled()? {
-        return Err("localSourceAcceptanceCanceled".into());
-    }
-    let selected = format_plugins
-        .select_operation(&request.operation_key, request.worker_group_id.as_deref())?;
-    let root_id = match &request.selection {
-        WorkspaceSourceSelection::StandaloneFile { root_id, .. }
-        | WorkspaceSourceSelection::TableRoot { root_id, .. }
-        | WorkspaceSourceSelection::TableRootWithMetadata { root_id, .. } => root_id.clone(),
-    };
-    // An object-store Root's entries are opened under the Session Source
-    // Authority of its Mount; the Worker resolves the credential itself when
-    // the Job runs (ADR-0140).
-    let remote_authority = match workbench
-        .workspace()
-        .remote_root(&root_id)
-        .map_err(command_error)?
-    {
-        Some(facts) => Some(
-            registry
-                .bind_worker_session_source(prisena_core::connection_registry::AccessIntent {
-                    connection_id: facts.connection_id,
-                    connection_revision: facts.connection_revision,
-                    target: prisena_core::connection_registry::RegistryDerivedTarget::MountedRoot {
-                        mount_id: facts.mount_id,
-                    },
-                })
-                .await?,
-        ),
-        None => {
-            crate::local_source_picker::validate_workspace_source_shape(
-                &request.selection,
-                |shape| format_plugins.validate_local_source_shape(&selected, shape),
-            )?;
-            None
-        }
-    };
-    tauri::async_runtime::spawn_blocking(move || {
-        guard.accept_source(|| {
-            workbench
-                .accept_workspace_source_qualified(
-                    &selected,
-                    &request.open_request_id,
-                    request.selection,
-                    remote_authority,
-                )
                 .map_err(command_error)
         })
     })
@@ -2542,7 +2395,6 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         discard_format_job_result,
         project_retained_format_evidence,
         close_format_session,
-        accept_workspace_entry_source,
         accept_browser_entry_source,
         describe_browser_selection,
         pick_local_open_source,
@@ -2555,7 +2407,7 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         accept_published_generation_output,
         reveal_published_generation,
         get_window_workspace_root,
-        storage_browser_enabled,
+        storage_browser_opt_in_enabled,
         storage_browser_observe,
         storage_browser_gesture,
         storage_browser_advance,
@@ -2563,8 +2415,6 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
         storage_browser_release,
         storage_browser_ack,
         storage_browser_reset,
-        list_workspace_entries,
-        recognize_workspace_entries,
         remove_workspace_root,
         remote_roots::open_mounted_root,
         connection_runtime::read_application_settings,
@@ -2637,7 +2487,7 @@ pub fn run() {
         .manage(remote_roots::BucketCursorRegistry::default())
         .setup(move |app| {
             connection_runtime::install_application_registry(app);
-            if prisena_core::workspace_browser::application::enabled() {
+            {
                 // Settings ownership is installed before touching process files.
                 if setup_host.inner.process.initialize_captured_copies().is_err() {
                     eprintln!("captured-copy-initialization-unavailable");
@@ -2923,38 +2773,8 @@ mod tests {
         }
     }
 
-    struct PausedRecognizer {
-        entered: std::sync::mpsc::Sender<()>,
-        release: Mutex<std::sync::mpsc::Receiver<()>>,
-    }
-
-    struct PausedFormats(Arc<PausedRecognizer>);
-
-    impl WorkspaceFormatRecognizer for PausedFormats {
-        fn bind_local_root(
-            &self,
-            _root: &Path,
-        ) -> Result<Arc<dyn BoundWorkspaceFormatRecognizer>, String> {
-            Ok(self.0.clone())
-        }
-    }
-
-    impl BoundWorkspaceFormatRecognizer for PausedRecognizer {
-        fn recognize(&self, _path: &Path) -> WorkspaceFormatRecognition {
-            self.entered.send(()).unwrap();
-            self.release
-                .lock()
-                .unwrap()
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
-            WorkspaceFormatRecognition::NotTarget
-        }
-    }
-
     #[test]
-    fn workspace_commands_and_window_retirement_do_not_wait_for_recognition_io() {
-        use std::sync::mpsc;
-        use std::time::Duration;
+    fn workspace_commands_keep_window_ownership_after_root_path_rename() {
         use tauri::test::{mock_builder, mock_context, noop_assets};
         use tauri::{WebviewUrl, WebviewWindowBuilder};
 
@@ -2968,67 +2788,38 @@ mod tests {
                 .build()
                 .unwrap();
             let main = state.workbench("main").unwrap();
+            let peer = state.workbench("peer").unwrap();
             let directory = tempfile::tempdir().unwrap();
-            std::fs::write(directory.path().join("sample.test"), b"data").unwrap();
-            let (entered, started) = mpsc::channel();
-            let (release, resume) = mpsc::channel();
-            let recognizer = PausedFormats(Arc::new(PausedRecognizer {
-                entered,
-                release: Mutex::new(resume),
-            }));
+            let selected = directory.path().join("selected");
+            std::fs::create_dir(&selected).unwrap();
             let root = main
                 .workspace()
-                .bind_local(directory.path().to_owned(), &recognizer)
+                .bind_local(selected.clone(), &NoFormats)
                 .unwrap();
-            let page = main
+            let peer_root = peer
                 .workspace()
-                .list(&root.root_id, None, None, None)
+                .bind_local(directory.path().to_owned(), &NoFormats)
                 .unwrap();
-            let recognizing = Arc::clone(&main);
-            let root_id = root.root_id.clone();
-            let recognition = std::thread::spawn(move || {
-                recognizing
-                    .workspace()
-                    .recognize(&root_id, page.generation, None)
-            });
-            started.recv_timeout(Duration::from_secs(5)).unwrap();
-            let command_state = state.clone();
-            let (returned, result) = mpsc::channel();
-            let command = std::thread::spawn(move || {
-                let current = get_window_workspace_root(window.clone(), window.state()).unwrap();
-                // This takes the process windows lock while the other Root is
-                // blocked in its recognizer; no native windows are launched.
-                let peer = command_state.workbench("peer").unwrap();
-                assert!(peer.workspace().current().unwrap().is_none());
-                if retire {
-                    command_state.retire_window("main");
-                } else {
-                    assert!(
-                        tauri::async_runtime::block_on(remove_workspace_root(
-                            window.clone(),
-                            window.state(),
-                            root.root_id
-                        ))
-                        .unwrap()
-                    );
-                }
-                returned.send(current).unwrap();
-            });
-            let responsive = result.recv_timeout(Duration::from_secs(1));
-            let detached_before_drain =
-                responsive.is_ok() && main.workspace().current().unwrap().is_none();
-            release.send(()).unwrap();
-            let outcome = recognition.join().unwrap();
-            command.join().unwrap();
-            assert!(
-                responsive.is_ok(),
-                "Root command waited for recognition I/O"
+            std::fs::rename(selected, directory.path().join("renamed")).unwrap();
+            // This command is the native selection projection, not a path liveness probe.
+            assert_eq!(
+                get_window_workspace_root(window.clone(), window.state()).unwrap(),
+                Some(root.clone())
             );
-            assert!(detached_before_drain);
-            assert!(
-                outcome.is_err(),
-                "retired recognition published a late result"
-            );
+            if retire {
+                state.retire_window("main");
+            } else {
+                assert!(
+                    tauri::async_runtime::block_on(remove_workspace_root(
+                        window.clone(),
+                        window.state(),
+                        root.root_id,
+                    ))
+                    .unwrap()
+                );
+            }
+            assert!(main.workspace().current().unwrap().is_none());
+            assert_eq!(peer.workspace().current().unwrap(), Some(peer_root));
         }
     }
 

@@ -149,6 +149,161 @@ fn native_startup_is_atomic_and_never_uses_wire_budget_as_payment() {
 }
 
 #[test]
+fn pre_submit_task_and_future_control_move_into_native_domains_without_second_debit() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let mut reading = reading();
+    let original = reading.preparation_account().clone();
+    let baseline = original.snapshot().live;
+    let producer = reading
+        .prepay_format_producer_with_worker(fixture_claims()[STARTUP_SETTLEMENT], Some(1024))
+        .unwrap();
+    producer.dispatch_possible().unwrap();
+    let transfer = producer
+        .test_control_transfer(&original, 4096, 1024)
+        .unwrap();
+    let hold = reading
+        .reserve_native_domains_prepaid(correlation(), fixture_claims(), Some(transfer))
+        .unwrap();
+    let startup_live = original.snapshot().live;
+    assert_eq!(
+        startup_live.tasks,
+        baseline.tasks + 2,
+        "only original producer and runner"
+    );
+    assert_eq!(
+        startup_live.queued_operations,
+        baseline.queued_operations + 2,
+        "future Format control moved, not reserved twice"
+    );
+    let runner = hold.begin_runner().unwrap();
+    let process = hold.begin_process().unwrap();
+    let mut requested = plan();
+    requested.format_tasks = 1;
+    let escrow = reading
+        .into_escrow_with_prepaid_producer(correlation(), requested, hold.debit(), &producer)
+        .unwrap();
+    assert_eq!(
+        original.snapshot().live.tasks,
+        startup_live.tasks + usize::from(requested.reader_tasks)
+    );
+    {
+        let state = hold.native().state();
+        assert!(
+            state.domains[WORK].attempted,
+            "the original producer can already be remote before partition"
+        );
+        assert_eq!(
+            state.domains[WORK].payments[1]
+                .as_ref()
+                .unwrap()
+                .claim()
+                .tasks,
+            1
+        );
+        assert_eq!(
+            state.domains[WORK].payments[0]
+                .as_ref()
+                .unwrap()
+                .claim()
+                .tasks,
+            0
+        );
+        let worker = state.domains[SETTLEMENT_CONTROL].payments[1]
+            .as_ref()
+            .expect("independent future Worker Format sender permit");
+        assert!(worker.belongs_to(&original));
+        assert_eq!(worker.claim().ipc_bytes, 1024);
+    }
+    let values = hold.prepare_values_settlement().unwrap();
+    values.begin_receiver(512, 128).unwrap();
+    assert!(
+        !hold.native().state().domains[VALUES].attempted,
+        "allocating a receiver is not a payload/partition dispatch"
+    );
+    hold.format_dispatch_possible().unwrap();
+    assert!(matches!(
+        hold.format_dispatch_possible(),
+        Err(BudgetFailure::Closed)
+    ));
+    producer.test_record_retired().unwrap(); // actual Import join in this private ledger fixture
+    assert!(hold.native().state().domains[WORK].retired);
+    let joined = original.snapshot().live;
+    assert_eq!(
+        joined.tasks,
+        baseline.tasks + 1 + usize::from(requested.reader_tasks)
+    );
+    values.record_import_work_retired().unwrap(); // independent genuine Format/Import join is idempotent
+    assert_eq!(original.snapshot().live, joined);
+    assert_eq!(
+        hold.native().state().domains[SETTLEMENT_CONTROL].payments[1]
+            .as_ref()
+            .unwrap()
+            .claim()
+            .ipc_bytes,
+        1024,
+        "Import join leaves the SAME future Worker sender debit held by Format"
+    );
+    hold.retire(PROCESS, &correlation()).unwrap();
+    hold.retire(RUNNER, &correlation()).unwrap();
+    assert_eq!(original.snapshot().live.tasks, baseline.tasks);
+    retire(&values.debit, VALUES, &correlation()).unwrap();
+    let before_control = original.snapshot().live;
+    values.retire_control(&correlation()).unwrap();
+    assert!(before_control.ipc_bytes >= original.snapshot().live.ipc_bytes + 1024);
+    drop(values);
+    drop(runner);
+    drop(process);
+    drop(escrow);
+    drop(hold);
+    drop(producer);
+    assert_baseline(&original, baseline);
+}
+
+#[test]
+fn future_epoch_proof_backing_must_fit_the_original_format_control_share_before_receiver_allocation()
+ {
+    let _serial = TEST_LOCK.blocking_lock();
+    let reading = reading();
+    let original = reading.preparation_account().clone();
+    let baseline = original.snapshot().live;
+    type Sink = crate::hdfs_reader_export::FormatRetirementSink;
+    let required = Sink::requested_control_bytes().unwrap();
+    let future_box =
+        prisena_format_plugin_host::RetirementNode::<Sink>::epoch_proof_layout().size();
+    let mut claims = fixture_claims();
+    claims[STARTUP_SETTLEMENT].bytes = required - future_box;
+    let hold = reading
+        .reserve_native_domains(correlation(), claims)
+        .unwrap();
+    let runner = hold.begin_runner().unwrap();
+    let process = hold.begin_process().unwrap();
+    let escrow = reading
+        .into_escrow_after_startup(correlation(), plan(), hold.debit())
+        .unwrap();
+    let receiver = hold.prepare_values_settlement().unwrap();
+    let before = original.snapshot().live;
+    assert!(matches!(
+        receiver.begin_receiver(required, 0),
+        Err(BudgetFailure::Limit)
+    ));
+    assert_eq!(original.snapshot().live, before);
+    assert!(
+        !hold.native().state().domains[SETTLEMENT_CONTROL].attempted,
+        "a missing future proof payment refuses before receiver backing/attempt"
+    );
+    // All fixture domains are unused: no notification, FD, payload or native
+    // peer was constructed, so this pure ledger cleanup does not mint a proof.
+    hold.retire(PROCESS, &correlation()).unwrap();
+    hold.retire(RUNNER, &correlation()).unwrap();
+    drop(receiver);
+    drop(escrow);
+    drop(process);
+    drop(runner);
+    drop(hold);
+    assert_baseline(&original, baseline);
+}
+
+#[test]
 fn work_subdivision_is_inside_the_same_original_format_claim() {
     let _serial = TEST_LOCK.blocking_lock();
     let reading = reading();
@@ -361,6 +516,67 @@ fn actual_format_epoch_reap_retires_only_remote_work_and_values() {
     retire(&runner.debit, RUNNER, &correlation()).unwrap();
     drop((values, escrow, process, runner, hold));
     assert_baseline(&original, baseline);
+}
+
+#[test]
+fn actual_format_epoch_is_once_only_after_independent_import_join_and_values_cleanup() {
+    let _serial = TEST_LOCK.blocking_lock();
+    for values_released in [false, true] {
+        let mut reading = reading();
+        let original = reading.preparation_account().clone();
+        let baseline = original.snapshot().live;
+        let producer = reading
+            .prepay_format_producer(fixture_claims()[STARTUP_SETTLEMENT])
+            .unwrap();
+        producer.dispatch_possible().unwrap();
+        let transfer = producer
+            .test_control_transfer(&original, 4096, 1024)
+            .unwrap();
+        let hold = reading
+            .reserve_native_domains_prepaid(correlation(), fixture_claims(), Some(transfer))
+            .unwrap();
+        let runner = hold.begin_runner().unwrap();
+        let process = hold.begin_process().unwrap();
+        let mut requested = plan();
+        requested.format_tasks = 1;
+        let escrow = reading
+            .into_escrow_with_prepaid_producer(correlation(), requested, hold.debit(), &producer)
+            .unwrap();
+        let values = hold.prepare_values_settlement().unwrap();
+        values.begin_receiver(512, 128).unwrap();
+        if values_released {
+            hold.format_dispatch_possible().unwrap();
+            // Private ledger stand-in for the independent authenticated fact.
+            retire(&values.debit, VALUES, &correlation()).unwrap();
+        }
+        producer.test_record_retired().unwrap(); // genuine Import join, not handoff
+        assert!(hold.native().state().domains[WORK].retired);
+        let before = original.snapshot().live;
+        values.record_format_epoch_reaped(&correlation()).unwrap();
+        let reaped = original.snapshot().live;
+        assert_eq!(reaped.tasks, before.tasks);
+        assert_eq!(reaped.readers, before.readers);
+        assert_eq!(reaped.queued_operations, before.queued_operations);
+        assert!(hold.native().state().domains[VALUES].retired);
+        if values_released {
+            assert_eq!(reaped, before, "no domain can be refunded twice");
+        } else {
+            assert!(
+                reaped.bytes < before.bytes,
+                "unused VALUES retire on real epoch loss"
+            );
+        }
+        assert_eq!(
+            values.record_format_epoch_reaped(&correlation()),
+            Err(BudgetFailure::Closed)
+        );
+        assert_eq!(original.snapshot().live, reaped);
+        values.retire_control(&correlation()).unwrap();
+        hold.retire(PROCESS, &correlation()).unwrap();
+        retire(&runner.debit, RUNNER, &correlation()).unwrap();
+        drop((values, escrow, process, runner, hold, producer));
+        assert_baseline(&original, baseline);
+    }
 }
 
 #[test]

@@ -160,8 +160,19 @@ impl JobRuntime {
             }
         }
         execution.check_current().map_err(hdfs_execution_failure)?;
-        let control_layout = AdapterSourceAuthority::reader_control_quote(&plan.info)
+        let full = AdapterSourceAuthority::reader_control_quote(&plan.info)
             .map_err(hdfs_execution_failure)?;
+        let control_layout = std::alloc::Layout::from_size_align(
+            full.size()
+                .checked_sub(
+                    plan.info
+                        .materialized_bytes()
+                        .map_err(hdfs_execution_failure)?,
+                )
+                .ok_or_else(|| hdfs_execution_failure(crate::HdfsExecutionError::Invariant))?,
+            full.align(),
+        )
+        .map_err(|_| hdfs_execution_failure(crate::HdfsExecutionError::Capacity))?;
         let source_control = execution
             .reserve_witness(control_layout)
             .map_err(hdfs_execution_failure)?;
@@ -171,18 +182,18 @@ impl JobRuntime {
         let mut control = crate::reader_job::MetadataControl {
             execution: execution.clone(),
         };
-        let (info, witness) =
-            plan.read_into(&mut buffer.bytes, &mut control)
-                .map_err(|failure| {
-                    let code = match failure.cause {
-                        crate::source_metadata::Cause::Control(
-                            crate::source_metadata::ControlFailure::Deadline,
-                        ) => "readerDeadline",
-                        crate::source_metadata::Cause::Control(_) => "readerAuthorityEnded",
-                        _ => "readerMetadataRefused",
-                    };
-                    AdapterFailure::new(code, "reader")
-                })?;
+        let (info, witness, info_payment) = plan
+            .read_into(&mut buffer.bytes, &mut control)
+            .map_err(|failure| {
+                let code = match failure.cause {
+                    crate::source_metadata::Cause::Control(
+                        crate::source_metadata::ControlFailure::Deadline,
+                    ) => "readerDeadline",
+                    crate::source_metadata::Cause::Control(_) => "readerAuthorityEnded",
+                    _ => "readerMetadataRefused",
+                };
+                AdapterFailure::new(code, "reader")
+            })?;
         let length = witness.length();
         // Pay this exact retained native readiness owner BEFORE cloning any
         // original IDs/nonces into its protobuf storage. Snapshot/channel
@@ -252,6 +263,7 @@ impl JobRuntime {
                 buffer,
                 length,
                 _control: source_control,
+                _info_payment: info_payment,
             });
         let job = state
             .jobs
@@ -354,28 +366,6 @@ impl JobRuntime {
         Ok(())
     }
 
-    pub(crate) fn channel_retirement_event(
-        &self,
-        channel: u64,
-    ) -> Result<Option<prisena_format_plugin_contract::grpc_wire::JobEvent>, Status> {
-        let mut state = self.lock()?;
-        for slot in &mut state.reader_retirements {
-            let Some(retirement) = slot else {
-                continue;
-            };
-            let event = retirement
-                .take_event(channel)
-                .map_err(hdfs_execution_status)?;
-            if retirement.settled() {
-                *slot = None;
-            }
-            if event.is_some() {
-                return Ok(event);
-            }
-        }
-        Ok(None)
-    }
-
     pub(crate) fn supply_reader_partition(
         &self,
         request: SupplyReaderPartitionRequest,
@@ -445,6 +435,19 @@ impl JobRuntime {
                 .map_err(hdfs_execution_status)?;
             Ok(ack(AckDisposition::Installed, "reader-partition"))
         })();
+        let retirement = if let Some(reader) = &job.reader {
+            Some((
+                reader.retirement_group,
+                reader
+                    .execution
+                    .take_prepared_retirement(
+                        prisena_format_plugin_contract::reader_retirement::Role::Format,
+                    )
+                    .map_err(hdfs_execution_status)?,
+            ))
+        } else {
+            None
+        };
         if result.is_err()
             && let Some(reader) = &job.reader
         {
@@ -452,6 +455,18 @@ impl JobRuntime {
             if let Some(gate) = &reader.gate {
                 gate.burn();
             }
+        }
+        if let Some((index, Some(actor))) = retirement {
+            let group = state.reader_retirements[index]
+                .as_mut()
+                .ok_or_else(|| Status::internal("original retirement group is absent"))?;
+            if group.format.is_some() {
+                return Err(Status::internal(
+                    "Format retirement controller was already installed",
+                ));
+            }
+            group.format = Some(actor);
+            group.format_reserved = false;
         }
         drop(state);
         self.state_changed.notify_waiters();

@@ -18,6 +18,7 @@ use crate::source_metadata::{Plan, SourceInfo};
 use crate::source_range::PendingDescriptorLease;
 
 pub(crate) struct ReaderJob {
+    pub(crate) retirement_group: usize,
     pub(crate) plan: Option<Plan>,
     pub(crate) execution: HdfsExecutionOwner,
     pub(crate) gate: Option<Arc<ReaderGate>>,
@@ -266,6 +267,7 @@ pub(crate) struct ReaderWitness {
     pub(crate) buffer: WitnessBuffer,
     pub(crate) length: u64,
     pub(crate) _control: HdfsAllocationLoan,
+    pub(crate) _info_payment: Option<HdfsAllocationLoan>,
 }
 
 pub(crate) struct MetadataControl {

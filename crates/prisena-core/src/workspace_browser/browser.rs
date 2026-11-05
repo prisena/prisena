@@ -1057,6 +1057,18 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         };
         self.fund_lease(i, extra)?;
         let lease = &mut self.leases[i];
+        // Reconsider only a genuine HDFS refresh with its original native
+        // Binding budget attached. The queued operation still rereads that
+        // budget before preparation: AuthPaused refuses until Check succeeds.
+        let hdfs_explicit_auth_retry = lease.traits.endpoint == EndpointKind::Hdfs
+            && foreground
+            && requalify
+            && purpose == OperationPurpose::InitialEnumeration
+            && lease.traits.binding.as_ref().is_some_and(|binding| {
+                self.hdfs_budget.as_ref().is_some_and(|budget| {
+                    budget.matches(&binding.connection, &binding.revision, &binding.binding)
+                })
+            });
         if lease.released
             || lease.rebound
             || lease.running.is_some()
@@ -1064,10 +1076,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             || lease.pause.as_ref().is_some_and(|e| {
                 matches!(
                     e.code,
-                    BrowserErrorCode::Revoked
-                        | BrowserErrorCode::TrustChanged
-                        | BrowserErrorCode::Unauthorized
-                )
+                    BrowserErrorCode::Revoked | BrowserErrorCode::TrustChanged
+                ) || (e.code == BrowserErrorCode::Unauthorized && !hdfs_explicit_auth_retry)
             })
         {
             return Err(failure(BrowserErrorCode::Cancelled));

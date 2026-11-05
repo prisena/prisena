@@ -31,7 +31,7 @@ use prisena_core::host_api::{
     RegistryReplacementResponse, RemoteCommandError, RetainedProjectionEnvelope,
     RetainedProjectionRequest, RetryFormatCapabilityEntryRequest, SessionPresentationResponse,
     SessionSourceReopenRequest, SftpHostKeyConfirmationOutcome, SftpMountedRootCheckResponse,
-    WorkspaceSourceRequest, WorkspaceWindowEvent, WorkspaceWindowGeometry,
+    StorageBrowserModeResponse, WorkspaceWindowEvent, WorkspaceWindowGeometry,
 };
 use prisena_core::workbench_state::{
     PresentationChoiceChanged, RememberPresentationChoiceRequest, RememberWorkbenchLayoutRequest,
@@ -42,9 +42,7 @@ use prisena_core::workspace_browser::wire::{
     BrowserFreshness, BrowserIssue, BrowserObserveRequest, BrowserOpenSelection,
     BrowserReleaseRequest, BrowserResetRequest,
 };
-use prisena_core::workspace_root::{
-    WorkspaceEntryPage, WorkspaceEntryRecognitionBatch, WorkspaceRootSummary,
-};
+use prisena_core::workspace_root::WorkspaceRootSummary;
 use prisena_format_plugin_contract::{
     CapabilityDirectoryInvalidationV1, FormatCapabilityDirectoryV1,
 };
@@ -110,8 +108,6 @@ pub fn roots() -> Vec<Root> {
         // Workspace Roots, sources, Sessions and generation outputs.
         Root::output::<PickWorkspaceRootResponse>(),
         Root::output::<WorkspaceRootSummary>(),
-        Root::output::<WorkspaceEntryPage>(),
-        Root::output::<WorkspaceEntryRecognitionBatch>(),
         // Accepted Storage Browser contract (ADR-0235, WP0); no commands wired yet.
         Root::input::<BrowserObserveRequest>(),
         Root::input::<BrowserAdvanceRequest>(),
@@ -124,9 +120,9 @@ pub fn roots() -> Vec<Root> {
         Root::output::<BrowserCoverage>(),
         Root::output::<BrowserFreshness>(),
         Root::output::<BrowserIssue>(),
-        Root::input::<WorkspaceSourceRequest>(),
         Root::input::<BrowserSourceRequest>(),
         Root::output::<BrowserOpenTarget>(),
+        Root::output::<StorageBrowserModeResponse>(),
         Root::input::<LocalOpenSourceRequest>(),
         Root::input::<LocalOpenSourceCancelRequest>(),
         Root::output::<LocalOpenSourceCancelResponse>(),

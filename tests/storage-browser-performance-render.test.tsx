@@ -12,7 +12,7 @@ import { mountReactDom } from "./reactDomFixture";
 
 const ROOT: WorkspaceRootBinding = {
   kind: "objectStore", rootId: "root-1", displayName: "Fixture", displayPath: "s3://fixture/",
-  removing: false, entries: { status: "idle", items: [], truncated: false, error: null },
+  removing: false,
 };
 
 test("only a same-view, positive viewport with real visible entry rows commits; collapse releases it", async () => {

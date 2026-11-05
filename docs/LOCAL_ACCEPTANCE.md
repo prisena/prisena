@@ -1,5 +1,18 @@
 # Local Acceptance
 
+> **WP-L implementation, 2026-11-05:** Local/S3 now use Storage Browser
+> exclusively. Legacy-mode instructions and comparisons below describe their
+> original source cohorts; `=0` no longer selects an old Explorer. The
+> [historical harness record](research/storage-browser-legacy-harness-retirement-20261105.md)
+> preserves the dual-path source/ref and reproduction commands. Optional
+> protocols still require exact `=1` without the old LEGACY marker. This edit
+> performs no new native acceptance. The owner's Sleep/Wake check exception
+> remains unrun and unpassed; do not request it again for this task.
+> The [sole-path verification](research/storage-browser-sole-path-verification-20261105.md)
+> records final automated checks and exact-source Local/S3/protocol-entry native
+> observations. Earlier acceptance retains its own source and scope.
+
+
 Last scoped update: 2026-10-27 (finite local Paimon Preview/Query and lifecycle accepted at4719);
 earlier records retain their own source/evidence dates. Acceptance binds to a Git
 commit, not a receipt
@@ -210,19 +223,25 @@ credential vault and workbench state (`workbench-state.json`) live in
 `~/Library/Application Support/app.prisena.owner-session/` and the usual
 `app.prisena.desktop` directory is not opened; the defaults saved above are
 the part it does not separate. Each process freezes its mode at start. Legacy
-mode:
+mode (explicit fallback after WP-F):
+
+```sh
+env -u PRISENA_STORAGE_BROWSER_LEGACY PRISENA_STORAGE_BROWSER=0 ./run-dev.sh --config '{"identifier":"app.prisena.owner-session"}'
+```
+
+Default Local/S3 mode (WP-F candidate):
 
 ```sh
 env -u PRISENA_STORAGE_BROWSER -u PRISENA_STORAGE_BROWSER_LEGACY ./run-dev.sh --config '{"identifier":"app.prisena.owner-session"}'
 ```
 
-Opt-in mode:
+Explicit protocol opt-in mode (also used by the existing SFTP/FTPS/HDFS blocks):
 
 ```sh
 env -u PRISENA_STORAGE_BROWSER_LEGACY PRISENA_STORAGE_BROWSER=1 ./run-dev.sh --config '{"identifier":"app.prisena.owner-session"}'
 ```
 
-Copy these two lines whole for every start. Start one of them once
+Copy the selected line whole for every start. Start one of them once
 beforehand and quit: a cold Worker compile can take longer than three
 minutes, and the first start with this `--config` (and the next start without
 it) recompiles the Host.
@@ -850,11 +869,14 @@ Full UI/Open parity is still pending as listed in
 [Architecture](ARCHITECTURE.md#remaining-parity-and-acceptance-gates).
 No native application smoke was performed for this candidate.
 
-The internal switch is native and process-frozen. `bun run dev` uses **legacy by
-default**. Use `PRISENA_STORAGE_BROWSER=1 bun run dev` for the new path. Presence
-of `PRISENA_STORAGE_BROWSER_LEGACY` (even `0`) forces legacy and overrides opt-in.
-A WebView flag cannot change this choice. Keep legacy until parity and owner
-native acceptance; deletion is an independent PR. Record the exact commit,
+The internal switch is native and process-frozen. The WP-F candidate defaults
+to Local/S3 Storage Browser when the variable is unset; use
+`PRISENA_STORAGE_BROWSER=0 bun run dev` for legacy. Presence of
+`PRISENA_STORAGE_BROWSER_LEGACY` (even `0`) forces legacy and overrides `=1`.
+Explicit `=1` is still required by HDFS/SFTP/FTPS. A WebView flag cannot change
+this choice. The [gate inventory and default-mode run-sheet](research/storage-browser-default-path-gates-20261103.md)
+separate prior observations from pending WP-F merge/native acceptance; legacy
+deletion remains an independent PR. Record the exact commit,
 build selection, App/Worker pair and macOS version. BrowserPolicy numbers
 are D8 values adopted under the owner's delegated authorization (2026-10-31), revisable by measurement.
 
@@ -968,7 +990,7 @@ macOS/硬件、APFS 是否区分大小写、网络卷类型、build selection、
    fixture。确认观察回执后才启动 watcher/扫描。首屏不等待 FSEvents 启动：
    首批行可先出现并显示 “Catching up…”，watcher 启动后的一次有界重新校准
    完成后才转为普通 Observed 状态；记录首屏时间和这一转换。另启 legacy
-   默认进程作对照；legacy 的刷新和默认选择不因 WP8 改变。
+   回退进程作对照；WP8 本身不更改 legacy 的刷新行为。
 2. **外部变化与身份（B03/B22）。** 在 Finder/另一个 Terminal 增删文件、
    将 `CaseName` 改为 `casename`，将 NFC 名字经临时名字改为 NFD；分别在
    大小写敏感/不敏感 APFS 上重复。无需手动刷新应看到实际新拼写，旧名字
@@ -1032,9 +1054,13 @@ This is a checklist, **not native acceptance**. Rust/loopback tests exercise the
 real core, NativeHttp and credential adapter with synthetic service/credential
 fixtures (B11/B15/B16/B24); they do not qualify an AWS account, compatible
 provider or the App/Worker pair. Record the exact commit, macOS version, build
-selection and pair identity when the owner performs this workflow. The default
-remains legacy; run a fresh process with `PRISENA_STORAGE_BROWSER=1 bun run dev`
-and no `PRISENA_STORAGE_BROWSER_LEGACY` to select WP9.
+selection and pair identity when the owner performs this workflow. WP-F's
+candidate defaults to the Local/S3 Browser with both variables absent; explicit
+`PRISENA_STORAGE_BROWSER=1` also runs WP9 on the existing protocol opt-in path.
+Use `PRISENA_STORAGE_BROWSER=0` for the legacy fallback; presence of
+`PRISENA_STORAGE_BROWSER_LEGACY` overrides either Browser mode. The candidate's
+[merge/default-native gates](research/storage-browser-default-path-gates-20261103.md)
+remain open.
 
 Use disposable S3 data and a controlled test endpoint whose server log counts
 actual LIST requests/attempts and can delay a response or return 429/503 with

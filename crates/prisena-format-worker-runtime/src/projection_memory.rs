@@ -1,6 +1,10 @@
 //! Source-free memory leases for actual projection, Open and local LiveRead results.
 //! Framework setup/bookkeeping is separate from the native allocations which
 //! must obtain their own original prior lease. No Query/Job/source is lent.
+mod open_response;
+#[cfg(test)]
+pub(crate) use open_response::test_original_response;
+pub use open_response::{OpenResponseError, OpenResponseRefused, OpenResponseRetirement};
 mod live_read_result;
 pub use live_read_result::{
     LiveReadMintRefused, LiveReadResultPermit, LiveReadResultReceiver, LiveReadResultWriter,

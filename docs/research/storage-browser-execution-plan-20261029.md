@@ -600,6 +600,12 @@ flowchart LR
 
 ### WP-F 默认切换到 Storage Browser 路径（波次 4 A 线；M）
 
+**2026-11-03 candidate:** [ADR-0253](../decisions/0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md)
+implements the Local/S3 default, explicit legacy fallback and retained protocol
+opt-in in an isolated candidate. The [gate inventory/run-sheet](storage-browser-default-path-gates-20261103.md)
+records prior evidence and remaining merge/default-native gates. This is not a
+WP-F merge or native-completion claim; WP-L remains later.
+
 - **目标**：让 Storage Browser 路径成为默认。旧路径保留为显式回退开关（例如 `PRISENA_STORAGE_BROWSER=0`；现有的 `PRISENA_STORAGE_BROWSER_LEGACY` 已能强制旧路径），至少保留到 WP-L。
 - **门槛**：
   - WP-P 的 parity 结论没有倒退，或者差距已补齐、已明确接受（第 2 节补充（二））；
@@ -620,6 +626,14 @@ flowchart LR
 - **可并行**：WP12、WP13、WP14 中不碰上述文件的卡片。
 
 ### WP-L 删除旧 RootSource 路径与开关（波次 4 A 线；M–L）
+
+> Implementation checkpoint (2026-11-05): WP-F merged as #982. WP-L removes
+> the legacy commands, listing/cursor cache and fallback selector while retaining
+> original native RootHandle/S3 AccessLease handoff and independent Session/Run
+> ownership. HDFS/SFTP/FTPS protocol opt-in remains separate. The
+> [historical harness record](storage-browser-legacy-harness-retirement-20261105.md)
+> retains dual-path source and result identities; current harnesses keep Browser
+> cohorts. Final automated/native verification and publication remain separate.
 
 - **目标**：删除旧的 RootSource 路径、它的 native 命令与前端调用，以及 WP-F 留下的回退开关。
 - **门槛**：

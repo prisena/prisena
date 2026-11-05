@@ -7,7 +7,7 @@ use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::sync::{
     Arc, Mutex, MutexGuard,
-    atomic::{AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -59,6 +59,13 @@ use crate::{
 
 #[path = "job/reader.rs"]
 mod reader;
+#[path = "job/rejected_retirement.rs"]
+mod rejected_retirement;
+#[path = "job/retirement_driver.rs"]
+mod retirement_driver;
+pub(crate) use rejected_retirement::RejectedRole;
+#[path = "job/retirement_group.rs"]
+mod retirement_group;
 
 #[path = "job/adapter_execution.rs"]
 mod adapter_execution;
@@ -503,6 +510,7 @@ pub struct JobExecutionContext {
     open_result_receiver: Option<OpenResultReceiver>,
     /// Distinct issuer only for this actual compiled local LiveRead callback.
     live_read_result_receiver: Option<crate::LiveReadResultReceiver>,
+    hdfs_execution: Option<crate::HdfsExecutionHandle>,
 }
 
 impl JobExecutionContext {
@@ -511,6 +519,25 @@ impl JobExecutionContext {
     /// retaining either context prevents allocation-address reuse.
     pub fn is_same_execution(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.timing, &other.timing)
+    }
+
+    pub fn validate_original_hdfs_execution(
+        &self,
+        execution: &crate::HdfsExecutionHandle,
+    ) -> Result<(), crate::HdfsExecutionError> {
+        if !self.has_original_hdfs_execution(execution) {
+            return Err(crate::HdfsExecutionError::Authority);
+        }
+        execution.check_current()
+    }
+
+    pub(crate) fn has_original_hdfs_execution(
+        &self,
+        execution: &crate::HdfsExecutionHandle,
+    ) -> bool {
+        self.hdfs_execution
+            .as_ref()
+            .is_some_and(|original| original.is_same_original(execution))
     }
 
     /// The actual Open's source-free receiver; None for Query/LiveRead/Generate.
@@ -1146,7 +1173,11 @@ struct RuntimeState {
     result_reserved_bytes: u64,
     active: ActiveCounts,
     session_owners: BTreeMap<String, SessionOwner>,
-    reader_retirements: [Option<Arc<crate::reader_retirement::ReaderRetirement>>; 64],
+    reader_retirements: [Option<retirement_group::RetirementGroup>; 64],
+    retirement_control: Option<(
+        u64,
+        [u8; prisena_format_plugin_contract::reader_retirement::RETIREMENT_FRAME_BYTES],
+    )>,
     revoked_connection_revisions: BTreeSet<String>,
     retained_projection_active: u32,
     shutting_down: bool,
@@ -1167,6 +1198,7 @@ pub(crate) struct SubmissionDescriptors {
 
 pub(crate) struct JobRuntime {
     state: Mutex<RuntimeState>,
+    retirement_pending: AtomicBool,
     diagnostics: std::sync::OnceLock<prisena_worker_diagnostics::Sampler>,
     adapter: Arc<dyn FormatWorkerAdapter>,
     query_memory: Arc<QueryMemoryLedger>,
@@ -1259,6 +1291,7 @@ impl JobRuntime {
             state_changed.clone(),
         );
         let runtime = Arc::new(Self {
+            retirement_pending: AtomicBool::new(false),
             diagnostics: std::sync::OnceLock::new(),
             state: Mutex::new(RuntimeState {
                 policy,
@@ -1279,6 +1312,7 @@ impl JobRuntime {
                 active: ActiveCounts::default(),
                 session_owners: BTreeMap::new(),
                 reader_retirements: std::array::from_fn(|_| None),
+                retirement_control: None,
                 revoked_connection_revisions: BTreeSet::new(),
                 retained_projection_active: 0,
                 shutting_down: false,
@@ -1675,6 +1709,8 @@ impl JobRuntime {
             .as_ref()
             .and_then(|session| session.session_id.clone());
         let mut session_target_kind = None;
+        let cancellation = CancellationToken::new();
+        let candidate_job_id = format!("job-{}", state.next_job);
         let mut reader_plan = None;
         let carries_reader = request
             .source_authority
@@ -1698,20 +1734,28 @@ impl JobRuntime {
                 .source_reference
                 .filter(|value| valid_wire_id(value, 96))
                 .ok_or_else(|| Status::invalid_argument("source reference is invalid"))?;
-            let Some(source_authority::Scope::ReaderRange(reader)) = authority.scope else {
+            let Some(source_authority::Scope::ReaderRange(_)) = authority.scope else {
                 return Err(Status::invalid_argument("Reader source is required"));
             };
             reader_plan = Some(crate::source_metadata::Plan::decode(
-                reference,
-                *reader,
                 descriptors.source.take().ok_or_else(|| {
                     Status::failed_precondition("Reader metadata descriptor is unavailable")
                 })?,
-                &owner_key.window_id,
-                self.context
-                    .worker_epoch
-                    .as_deref()
-                    .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
+                crate::source_metadata::NativeMetadataImport {
+                    source_reference: &reference,
+                    actual_window: &owner_key.window_id,
+                    actual_worker_epoch: self
+                        .context
+                        .worker_epoch
+                        .as_deref()
+                        .ok_or_else(|| Status::internal("Worker epoch is absent"))?,
+                    actual_operation: operation_key,
+                    profile: hdfs_profile
+                        .ok_or_else(|| Status::failed_precondition("Reader profile is absent"))?,
+                    actual_job: &candidate_job_id,
+                    cancellation: cancellation.clone(),
+                    shutdown: self.worker_shutdown.clone(),
+                },
             )?);
         }
         if let Some(plan) = &reader_plan
@@ -1973,7 +2017,7 @@ impl JobRuntime {
         {
             return Err(Status::resource_exhausted("result pool is full"));
         }
-        let job_id = format!("job-{}", state.next_job);
+        let job_id = candidate_job_id;
         let next_job = state
             .next_job
             .checked_add(1)
@@ -2015,41 +2059,18 @@ impl JobRuntime {
         let query_resources =
             (class == ScheduleClass::Query).then(|| state.query_resources.snapshot(query_weight));
         state.next_job = next_job;
-        let cancellation = CancellationToken::new();
         let reader = reader_plan
-            .map(|plan| -> Result<_, Status> {
-                let execution = crate::hdfs_execution::HdfsExecutionOwner::import_original_open(
-                    hdfs_profile
-                        .ok_or_else(|| Status::failed_precondition("Reader profile is absent"))?,
-                    &plan.info,
-                    &job_id,
-                    cancellation.clone(),
-                    self.worker_shutdown.clone(),
-                )
-                .map_err(hdfs_execution_status)?;
-                if state.reader_retirements.iter().all(Option::is_some) {
-                    return Err(Status::resource_exhausted(
-                        "Reader settlement subscriptions are full",
-                    ));
-                }
-                let settlement = execution
-                    .detach_settlement_control(
-                        crate::reader_retirement::ReaderRetirement::layout()
-                            .map_err(hdfs_execution_status)?,
-                    )
-                    .map_err(hdfs_execution_status)?;
-                let retirement = Arc::new(
-                    crate::reader_retirement::ReaderRetirement::new(
-                        channel,
-                        &job_id,
-                        &plan.info,
-                        Arc::clone(&self.state_changed),
-                        settlement,
-                    )
-                    .map_err(hdfs_execution_status)?,
-                );
+            .map(|prepared| -> Result<_, Status> {
+                let crate::source_metadata::AdmittedPlan { plan, execution } = prepared;
+                let retirement_group = state
+                    .reader_retirements
+                    .iter()
+                    .position(Option::is_none)
+                    .ok_or_else(|| {
+                        Status::resource_exhausted("Reader original retirement slots are full")
+                    })?;
                 execution
-                    .attach_retirement(&retirement)
+                    .prepare_retirements(channel, &plan.info, &self.state_changed)
                     .map_err(hdfs_execution_status)?;
                 let control = execution
                     .handle()
@@ -2058,15 +2079,27 @@ impl JobRuntime {
                             .map_err(hdfs_execution_status)?,
                     )
                     .map_err(hdfs_execution_status)?;
-                let slot = state
-                    .reader_retirements
-                    .iter_mut()
-                    .find(|slot| slot.is_none())
-                    .ok_or_else(|| {
-                        Status::resource_exhausted("Reader settlement subscriptions are full")
-                    })?;
-                *slot = Some(retirement);
+                let source = execution
+                    .take_prepared_retirement(
+                        prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                    )
+                    .map_err(hdfs_execution_status)?;
+                let import = execution
+                    .take_prepared_retirement(
+                        prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                    )
+                    .map_err(hdfs_execution_status)?;
+                state.reader_retirements[retirement_group] =
+                    Some(retirement_group::RetirementGroup {
+                        channel,
+                        source,
+                        import,
+                        format: None,
+                        format_reserved: true,
+                    });
+                self.retirement_pending.store(true, Ordering::Release);
                 Ok(crate::reader_job::ReaderJob {
+                    retirement_group,
                     plan: Some(plan),
                     execution,
                     gate: Some(Arc::new(crate::reader_job::ReaderGate::new())),
@@ -3609,6 +3642,7 @@ impl JobRuntime {
             capture: launch.capture.clone(),
             open_result_receiver: None,
             live_read_result_receiver: None,
+            hdfs_execution: launch.job.hdfs_execution.clone(),
         };
         let is_open = self
             .declarations
@@ -10445,6 +10479,7 @@ mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
+            hdfs_execution: None,
         };
         let before = worker.counters();
         let stage = prisena_format_plugin_contract::worker_diagnostics::Stage::OpenRead;
@@ -10499,6 +10534,7 @@ mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
+            hdfs_execution: None,
         };
         let alias = context.clone();
         assert!(context.is_same_execution(&alias));
@@ -10532,6 +10568,7 @@ mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
+            hdfs_execution: None,
         };
 
         assert!(context.authorize_read_attempt().is_ok());

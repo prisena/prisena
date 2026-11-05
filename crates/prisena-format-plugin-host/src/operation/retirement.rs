@@ -4,7 +4,6 @@
 use super::{ConnectionInner, HostChannelJob, PreparedHostJob, WorkerConnectionError};
 use prisena_format_plugin_contract::{
     grpc::valid_wire_id,
-    grpc_wire::source_authority,
     reader_grant::{NativeIdentity, native_identity_fingerprint},
     reader_partition::{FormatPartitionGrant, ReaderAliasesReleased, ReaderWorkRetired},
     reader_retirement::{ImportEnd, JobBinding, Kind, Message, RETIREMENT_FRAME_BYTES, Role},
@@ -54,6 +53,7 @@ pub struct ReaderRetirementSource {
     epoch: NativeId,
     source: NativeId,
     pregrant: [u8; 32],
+    initial_pregrant: [u8; 32],
     revision: NativeId,
     metadata_profile: [u8; 32],
     readiness: [u8; 32],
@@ -65,14 +65,13 @@ pub struct ReaderRetirementSource {
 }
 impl ReaderRetirementSource {
     pub fn from_prepared(prepared: &PreparedHostJob) -> Result<Self> {
-        let original = prepared
-            .request
-            .source_authority
+        let native = prepared
+            .native_reader
             .as_ref()
             .ok_or(WorkerConnectionError::InvalidRequest)?;
-        let Some(source_authority::Scope::ReaderRange(range)) = original.scope.as_ref() else {
-            return Err(WorkerConnectionError::InvalidRequest);
-        };
+        let header = native.header();
+        let source = &header.source;
+        let operation = &header.operation;
         let connection = prepared
             .connection
             .upgrade()
@@ -82,62 +81,42 @@ impl ReaderRetirementSource {
             .worker_epoch
             .as_deref()
             .ok_or(WorkerConnectionError::InvalidRequest)?;
-        let source = original
-            .source_reference
-            .as_deref()
-            .ok_or(WorkerConnectionError::InvalidRequest)?;
-        if range.worker_epoch.as_deref() != Some(epoch)
-            || prepared.request.source_reference.as_deref() != Some(source)
-            || range.source_correlation_epoch == 0
-            || range.operation_deadline_ns == 0
-            || prepared.request.connection_revision != range.connection_revision
+        if source.worker_epoch != epoch
+            || prepared.request.source_reference.as_deref() != Some(source.source_reference)
+            || prepared.request.connection_revision.is_some()
             || prepared
                 .request
                 .owner
                 .as_ref()
                 .and_then(|o| o.window_id.as_deref())
-                != range.owner_window_id.as_deref()
+                != Some(operation.window_id)
+            || prepared.request.operation_key.as_deref() != Some(operation.operation_key)
         {
             return Err(WorkerConnectionError::InvalidRequest);
-        }
-        fn nonce(value: &[u8]) -> Result<[u8; 32]> {
-            let value = value
-                .try_into()
-                .map_err(|_| WorkerConnectionError::InvalidRequest)?;
-            if value == [0; 32] {
-                return Err(WorkerConnectionError::InvalidRequest);
-            }
-            Ok(value)
-        }
-        fn fingerprint(kind: NativeIdentity, value: Option<&str>) -> Result<[u8; 32]> {
-            native_identity_fingerprint(kind, value.ok_or(WorkerConnectionError::InvalidRequest)?)
-                .map_err(|_| WorkerConnectionError::InvalidRequest)
         }
         Ok(Self {
             connection: prepared.connection.clone(),
             prepared: prepared.sequence,
             epoch: NativeId::new(epoch)?,
-            source: NativeId::new(source)?,
-            pregrant: nonce(&range.pregrant_nonce)?,
-            revision: NativeId::new(
-                range
-                    .connection_revision
-                    .as_deref()
-                    .ok_or(WorkerConnectionError::InvalidRequest)?,
-            )?,
-            metadata_profile: nonce(&range.metadata_profile_digest)?,
-            readiness: nonce(&range.source_readiness)?,
-            release: nonce(&range.release_nonce)?,
-            connection_fingerprint: fingerprint(
+            source: NativeId::new(source.source_reference)?,
+            pregrant: operation.operation_pregrant_nonce,
+            initial_pregrant: source.initial_source_pregrant_nonce,
+            revision: NativeId::new(source.connection_revision)?,
+            metadata_profile: source.metadata_profile_digest,
+            readiness: source.source_readiness,
+            release: source.release_nonce,
+            connection_fingerprint: native_identity_fingerprint(
                 NativeIdentity::Connection,
-                range.connection_id.as_deref(),
-            )?,
-            binding_fingerprint: fingerprint(
+                source.connection_id,
+            )
+            .map_err(|_| WorkerConnectionError::InvalidRequest)?,
+            binding_fingerprint: native_identity_fingerprint(
                 NativeIdentity::CredentialBinding,
-                range.credential_binding_id.as_deref(),
-            )?,
-            source_epoch: range.source_correlation_epoch,
-            witness: nonce(&range.witness_fingerprint)?,
+                source.credential_binding_id,
+            )
+            .map_err(|_| WorkerConnectionError::InvalidRequest)?,
+            source_epoch: source.source_correlation_epoch,
+            witness: source.witness_fingerprint,
         })
     }
     fn duplicate(&self) -> Self {
@@ -147,6 +126,7 @@ impl ReaderRetirementSource {
             epoch: self.epoch,
             source: self.source,
             pregrant: self.pregrant,
+            initial_pregrant: self.initial_pregrant,
             revision: self.revision,
             metadata_profile: self.metadata_profile,
             readiness: self.readiness,
@@ -397,6 +377,14 @@ impl AuthenticatedSubscriptionEpochReaped {
             crate::source_retirement::ActualFormatWorkerEpochReaped::from_native_subscription(epoch)
         })
     }
+    /// The same actual Format-process waiter fact, limited to the original
+    /// Open-import subscription. Free this proof Box before ledger settlement.
+    pub fn into_import_epoch(self: Box<Self>) -> Option<crate::ActualFormatWorkerEpochReaped> {
+        let Self { role, epoch, .. } = *self;
+        (role == Role::OpenImport).then(|| {
+            crate::source_retirement::ActualFormatWorkerEpochReaped::from_native_subscription(epoch)
+        })
+    }
     pub fn into_format_epoch(
         self: Box<Self>,
     ) -> Option<crate::hdfs_reader_startup::AuthenticatedReaderFormatEpochReaped> {
@@ -487,6 +475,7 @@ struct Identity {
     fault: bool,
     early: [[u8; RETIREMENT_FRAME_BYTES]; 3],
     early_len: u8,
+    physically_reaped: bool,
 }
 impl Identity {
     fn matches(&self, message: &Message<'_>) -> bool {
@@ -630,7 +619,10 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
         Self::prepared(prepared, Role::OpenImport, sink)
     }
     fn prepared(prepared: &PreparedHostJob, role: Role, sink: S) -> Result<Self> {
-        let source = ReaderRetirementSource::from_prepared(prepared)?;
+        let mut source = ReaderRetirementSource::from_prepared(prepared)?;
+        if role == Role::SourceRoot {
+            source.pregrant = source.initial_pregrant;
+        }
         let role_nonce = if role == Role::SourceRoot {
             source.release
         } else {
@@ -702,6 +694,7 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
                 fault: false,
                 early: [[0; RETIREMENT_FRAME_BYTES]; 3],
                 early_len: 0,
+                physically_reaped: false,
             },
             next: None,
             sink: Some(sink),
@@ -736,6 +729,7 @@ trait ErasedNode: Send {
     fn pending(&self) -> bool;
     fn deliver(&mut self) -> Result<()>;
     fn finish(self: Box<Self>) -> Result<()>;
+    fn reaped(&mut self) -> Result<()>;
 }
 impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
     fn identity(&self) -> &Identity {
@@ -784,14 +778,53 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
             .iter_mut()
             .find_map(Option::take)
             .ok_or(FAILURE)?;
+        let epoch = matches!(fact, RetirementFact::EpochReaped(_));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.sink.as_mut().ok_or(FAILURE)?.observed(fact)
         }))
         .unwrap_or(Err(FAILURE));
         if result.is_err() {
             self.identity.fault = true;
+        } else if epoch && self.identity.physically_reaped {
+            // The concrete ledger accepted the real physical alternative;
+            // accounting poison itself remains that ledger's independent fault.
+            self.identity.fault = false;
         }
         result
+    }
+    fn reaped(&mut self) -> Result<()> {
+        if self.identity.physically_reaped {
+            return Ok(());
+        }
+        self.identity.physically_reaped = true;
+        self.identity.early = [[0; RETIREMENT_FRAME_BYTES]; 3];
+        self.identity.early_len = 0;
+        let complete = if self.identity.role == Role::Format {
+            3
+        } else {
+            1
+        };
+        if self.identity.facts != complete || self.identity.fault || self.pending() {
+            // A pending ordinary notification is superseded by the stronger
+            // actual epoch fact, without requiring another pending slot.
+            self.pending = [None, None];
+            // This exact Box backing was included in the original role quote
+            // before installation; the actual waiter is its sole constructor.
+            let proof = AuthenticatedSubscriptionEpochReaped {
+                role: self.identity.role,
+                source: self.identity.source.source,
+                epoch: self.identity.source.epoch,
+                pregrant: self.identity.source.pregrant,
+                job: match self.identity.binding {
+                    Binding::Accepted(job) => Some(job),
+                    _ => None,
+                },
+                partition: self.identity.partition,
+            };
+            self.queue_fact(Some(RetirementFact::EpochReaped(Box::new(proof))))?;
+        }
+        self.identity.control = true;
+        Ok(())
     }
     fn finish(mut self: Box<Self>) -> Result<()> {
         if !self.identity.control || self.identity.fault || self.pending() || self.next.is_some() {
@@ -824,6 +857,9 @@ pub(super) struct Delivery {
     node: Box<dyn ErasedNode>,
 }
 impl Delivery {
+    pub(super) fn reaped(&mut self) -> Result<()> {
+        self.node.reaped()
+    }
     pub(super) fn deliver(&mut self) -> Result<()> {
         self.node.deliver()
     }
@@ -939,6 +975,18 @@ impl Registry {
     // With all facts on the native reverse lane, even the first fact can
     // arrive without another gRPC event. One existing-driver timer is active
     // only while independently prepaid subscriptions are actually pending.
+    pub(super) fn reaped(&mut self, actual: &super::WorkerConnection) -> Result<()> {
+        let native = Arc::downgrade(&actual.inner);
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if !Weak::ptr_eq(&node.identity().source.connection, &native) {
+                return Err(FAILURE);
+            }
+            node.reaped()?;
+            cursor = node.next();
+        }
+        Ok(())
+    }
     pub(super) fn control_wait(&self) -> bool {
         self.head.is_some()
     }
@@ -969,7 +1017,7 @@ impl Registry {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use prisena_format_plugin_contract::{hdfs_reader::Correlation, reader_range::FrozenSource};
     use std::alloc::{GlobalAlloc, System};
@@ -980,6 +1028,24 @@ mod tests {
     static WATCH: AtomicUsize = AtomicUsize::new(0);
     static FREED: AtomicBool = AtomicBool::new(false);
     static SERIAL: Mutex<()> = Mutex::new(());
+    static WATCH_SECOND: AtomicUsize = AtomicUsize::new(0);
+    static FREED_SECOND: AtomicBool = AtomicBool::new(false);
+    pub(crate) fn watch_two(first: usize, second: usize) -> std::sync::MutexGuard<'static, ()> {
+        let guard = SERIAL.lock().unwrap();
+        FREED.store(false, Ordering::Release);
+        FREED_SECOND.store(false, Ordering::Release);
+        WATCH.store(first, Ordering::Release);
+        WATCH_SECOND.store(second, Ordering::Release);
+        guard
+    }
+    pub(crate) fn both_freed() -> bool {
+        FREED.load(Ordering::Acquire) && FREED_SECOND.load(Ordering::Acquire)
+    }
+    pub(crate) fn clear_two() {
+        WATCH.store(0, Ordering::Release);
+        WATCH_SECOND.store(0, Ordering::Release);
+    }
+
     struct ObservedAllocator;
     unsafe impl GlobalAlloc for ObservedAllocator {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
@@ -997,6 +1063,9 @@ mod tests {
             }
             if WATCH.load(Ordering::Acquire) == p as usize {
                 FREED.store(true, Ordering::Release);
+            }
+            if WATCH_SECOND.load(Ordering::Acquire) == p as usize {
+                FREED_SECOND.store(true, Ordering::Release);
             }
         }
     }
@@ -1053,6 +1122,7 @@ mod tests {
             epoch: NativeId::new("native-epoch").unwrap(),
             source: NativeId::new("source-original").unwrap(),
             pregrant: [4; 32],
+            initial_pregrant: [4; 32],
             revision: NativeId::new("opaque-revision").unwrap(),
             metadata_profile: [9; 32],
             readiness: [2; 32],
@@ -1348,5 +1418,118 @@ mod tests {
         assert!(FREED.load(Ordering::Acquire));
         WATCH.store(0, Ordering::Release);
         assert_eq!(seen.lock().unwrap().lost, 0);
+    }
+    #[test]
+    fn import_epoch_conversion_is_role_sealed_and_frees_actual_proof_box_before_return() {
+        let _serial = SERIAL.lock().unwrap();
+        let proof = |role| {
+            Box::new(AuthenticatedSubscriptionEpochReaped {
+                role,
+                source: NativeId::new("source-original").unwrap(),
+                epoch: NativeId::new("native-epoch").unwrap(),
+                pregrant: [4; 32],
+                job: Some(NativeId::new("job-actual").unwrap()),
+                partition: None,
+            })
+        };
+        for role in [Role::SourceRoot, Role::Format] {
+            assert!(proof(role).into_import_epoch().is_none());
+        }
+        let original = proof(Role::OpenImport);
+        let address = &*original as *const AuthenticatedSubscriptionEpochReaped as usize;
+        FREED.store(false, Ordering::Release);
+        WATCH.store(address, Ordering::Release);
+        let small = original.into_import_epoch().unwrap();
+        assert!(
+            FREED.load(Ordering::Acquire),
+            "actual System::dealloc must precede yielding the ledger proof"
+        );
+        WATCH.store(0, Ordering::Release);
+        assert_eq!(small.worker_epoch(), "native-epoch");
+    }
+    #[test]
+    fn actual_epoch_supersedes_full_pending_facts_without_inventing_an_ack_job() {
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut pending = node(Role::OpenImport, &seen);
+        pending.reaped().unwrap();
+        let Some(RetirementFact::EpochReaped(proof)) = pending.pending[0].as_ref() else {
+            panic!("actual waiter fact required");
+        };
+        assert!(proof.job.is_none());
+        assert!(matches!(pending.identity.binding, Binding::Pending));
+        pending.reaped().unwrap();
+        assert!(pending.pending[1].is_none());
+        let mut format = node(Role::Format, &seen);
+        format
+            .reverse(&frame(Role::Format, Kind::WorkRetired, 1, false))
+            .unwrap();
+        format
+            .reverse(&frame(Role::Format, Kind::ValuesReleased, 2, false))
+            .unwrap();
+        assert!(format.pending.iter().all(Option::is_some));
+        format.reaped().unwrap();
+        assert!(matches!(
+            format.pending[0],
+            Some(RetirementFact::EpochReaped(_))
+        ));
+        assert!(format.pending[1].is_none());
+    }
+    #[test]
+    fn in_flight_failed_callback_accepts_only_its_actual_epoch_alternative_on_restore() {
+        struct ReapSink {
+            seen: Arc<Mutex<(usize, usize, bool)>>,
+        }
+        impl NativeRetirementSink for ReapSink {
+            fn observed(&mut self, fact: RetirementFact) -> Result<()> {
+                let mut seen = self.seen.lock().unwrap();
+                match fact {
+                    RetirementFact::EpochReaped(proof) => {
+                        assert_eq!(proof.role, Role::SourceRoot);
+                        assert_eq!(proof.job.unwrap().get(), "job-actual");
+                        seen.1 += 1;
+                        // A real original ledger's accounting poison remains
+                        // separate; accepting epoch does not clear that bit.
+                        seen.2 = true;
+                        Ok(())
+                    }
+                    _ => {
+                        seen.0 += 1;
+                        seen.2 = true;
+                        Err(FAILURE)
+                    }
+                }
+            }
+            fn receiver_retired(self, _: NativeReceiverRetired) -> Result<()> {
+                assert!(self.seen.lock().unwrap().2);
+                Ok(())
+            }
+            fn unresolved(&mut self) {}
+        }
+        let seen = Arc::new(Mutex::new((0, 0, false)));
+        let key = source();
+        let mut node = Box::new(RetirementNode::new(
+            key,
+            Role::SourceRoot,
+            [3; 32],
+            Binding::Accepted(NativeId::new("job-actual").unwrap()),
+            77,
+            None,
+            ReapSink { seen: seen.clone() },
+        ));
+        node.reverse(&frame(Role::SourceRoot, Kind::SourceReleased, 1, false))
+            .unwrap();
+        let mut registry = Registry { head: Some(node) };
+        let mut delivery = registry.take_delivery().unwrap();
+        assert!(registry.head.is_none());
+        assert!(delivery.deliver().is_err());
+        // This mirrors ChannelState's restore branch after the actual waiter
+        // set physically_reaped while the concrete callback was out of lock.
+        delivery.reaped().unwrap();
+        registry.restore(delivery);
+        let mut epoch = registry.take_delivery().unwrap();
+        epoch.deliver().unwrap();
+        registry.restore(epoch);
+        registry.take_complete().unwrap().finish().unwrap();
+        assert_eq!(*seen.lock().unwrap(), (1, 1, true));
     }
 }

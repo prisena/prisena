@@ -84,11 +84,21 @@ impl ReaderStartupDebit {
         &self,
         debits: [Permit; 5],
         format_work: Live,
+        producer: Option<super::producer::ProducerWorkTransfer<'_>>,
     ) -> BudgetResult<Option<[Permit; 5]>> {
         if let Some(native) = &self.0.native {
-            native.attach_escrow(&self.0.original, debits, format_work)?;
+            let producer = producer.map(|producer| {
+                (
+                    producer,
+                    native::NativeReaderValueSettlement::debt_owner(self.retain()),
+                )
+            });
+            native.attach_escrow(&self.0.original, debits, format_work, producer)?;
             Ok(None)
         } else {
+            if producer.is_some() {
+                return Err(BudgetFailure::InvalidClaim);
+            }
             Ok(Some(debits))
         }
     }

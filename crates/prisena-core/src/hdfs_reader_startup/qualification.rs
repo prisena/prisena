@@ -24,6 +24,9 @@ pub(crate) enum KnownStorage {
     RunnerControlInline,
     RunnerRegistryInline,
     RunnerContextInline,
+    OriginalProducerDebtorInline,
+    OriginalProducerStateInline,
+    OriginalProducerOwnerInline,
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct KnownLayout {
@@ -67,7 +70,7 @@ const MISSING: [Missing; 8] = [
 /// total/subtotal, accepted flag, component mutation or conversion from wire.
 pub(crate) struct CensusReport {
     build_id: &'static str,
-    known: [KnownLayout; 9],
+    known: [KnownLayout; 12],
     missing: [Missing; 8],
 }
 const _: () = {
@@ -117,6 +120,7 @@ const fn measured(storage: KnownStorage, layout: Layout) -> KnownLayout {
 
 pub(crate) const fn inspect_selected() -> CensusReport {
     let runner = selected_runner_control_layouts();
+    let producer = crate::hdfs_account::reading::selected_producer_layouts();
     CensusReport {
         build_id: BUILD_ID,
         known: [
@@ -147,6 +151,9 @@ pub(crate) const fn inspect_selected() -> CensusReport {
             measured(KnownStorage::RunnerControlInline, runner.control),
             measured(KnownStorage::RunnerRegistryInline, runner.registry),
             measured(KnownStorage::RunnerContextInline, runner.context),
+            measured(KnownStorage::OriginalProducerDebtorInline, producer.debtor),
+            measured(KnownStorage::OriginalProducerStateInline, producer.state),
+            measured(KnownStorage::OriginalProducerOwnerInline, producer.owner),
         ],
         missing: MISSING,
     }
@@ -157,6 +164,9 @@ pub(crate) const fn inspect_selected() -> CensusReport {
 /// No constructor currently exists. An actual original account must separately
 /// pay this selection before creation; qualification itself never owns credit.
 pub(crate) struct SelectedNativeStartupQualification {
+    // Selected from the complete compiled caller, never copied from a peer
+    // description. Missing full-source qualification still has no constructor.
+    pub(super) open: super::open::SelectedOpenProfile,
     process_payment_layout: Layout,
     process_bytes: usize,
     process_ipc_bytes: usize,
@@ -186,6 +196,9 @@ impl SelectedNativeStartupQualification {
     }
     pub(crate) fn settlement_ipc_bytes(&self) -> usize {
         self.settlement_ipc_bytes
+    }
+    pub(crate) fn worker_format_retirement_bytes(&self) -> usize {
+        self.open.import_layouts.format_retirement.size()
     }
 }
 

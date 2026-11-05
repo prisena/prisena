@@ -209,6 +209,12 @@ source discovery, not a dataset or owner of the resulting Tabs. Selecting a
 second local or remote path opens another owning Window or focuses its existing
 owner. Closing or refreshing the Root leaves open work intact.
 
+Local/S3 discovery now uses the bounded Storage Browser exclusively (WP-L).
+The former entry-listing/recognition/Open commands and Explorer fallback are
+removed. The original selected Root descriptor and mounted S3 AccessLease stay
+native and shared with the Browser handoff; HDFS/SFTP/FTPS retain explicit
+protocol opt-in and their separate source/native gates.
+
 ## Inspection and query evidence
 
 | Surface | Current behavior | Evidence boundary |
@@ -458,9 +464,10 @@ SFTP Connections (WP10b, [ADR-0240](decisions/0240-configure-sftp-connections-wi
 exist only on the opt-in Storage Browser path (`PRISENA_STORAGE_BROWSER=1`):
 native password or OpenSSH-key entry into the vault, explicit host-key
 confirmation with a changed key stopping connections, the Mounted Root Check
-and budgeted read-only listing. On the legacy default, saved and imported SFTP
-rows stay read-only and every SFTP mutation or command is refused
-(owner-accepted 2026-10-31, #912). On the opt-in path a Parquet file of at most
+and budgeted read-only listing. Without explicit protocol opt-in, saved and
+imported SFTP rows stay read-only and every SFTP mutation or command is refused
+(owner-accepted 2026-10-31, #912). WP-L removes the old Explorer fallback while
+preserving this boundary. On the opt-in path a Parquet file of at most
 512 MiB opens, previews and queries through an explicit **Open Copy**
 ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md), WP12):
 the Host copies it once into a temporary, unnamed, Session-bound local copy
@@ -478,8 +485,8 @@ server proved are offered), the Mounted Root Check (MLST of the path, then
 one MLSD batch of a directory) and budgeted read-only listing at most as
 complete as the server reported. FTPS follows the three SFTP rules the owner accepted on
 2026-10-31: exponential recovery, 4 connection attempts per Connection per
-minute, and read-only rows on the legacy default. System-root or private-CA
-trust is deferred. FTPS Parquet files open, preview and query through the same
+minute, and read-only rows without explicit protocol opt-in. WP-L preserves
+that refusal after retiring the old Explorer fallback. System-root or private-CA trust is deferred. FTPS Parquet files open, preview and query through the same
 Open Copy (ADR-0242, WP12), over one TLS data connection per copy; native
 acceptance of browsing and of Open Copy is pending;
 [FTPS Connections](FTPS_CONNECTIONS.md) owns the distinction.
@@ -576,8 +583,8 @@ The following are not current product capabilities or accepted guarantees:
   under the owner's 2026-10-31 delegation): Check and browsing run in the Host
   on the opt-in path once the Host credential and protection gates (Stage C1)
   hold; opening one Parquet file then goes through the per-Job Reader once its
-  gates (C2, Stage F) hold. On the legacy path, HDFS rows stay saved but
-  unavailable. Opening needs an operator-installed controlled Hadoop 3.5.0
+  gates (C2, Stage F) hold. Without explicit protocol opt-in, HDFS rows stay
+  saved but unavailable. Opening needs an operator-installed controlled Hadoop 3.5.0
   DataNode cohort, whose restart and rolling upgrade are not qualified
   ([#826](https://github.com/prisena/prisena/issues/826)). HDFS Preview and SQL
   (Stages G and H) remain unscheduled.

@@ -3,7 +3,7 @@
 //! census, Host qualification or native HDFS acceptance.
 use super::*;
 use prisena_format_plugin_contract::grpc_wire::{
-    ReaderRangeSourceAuthority, SupplyReaderPartitionRequest, job_event,
+    ReaderRangeSourceAuthority, SupplyReaderPartitionRequest,
 };
 use prisena_format_plugin_contract::hdfs_reader_source::Block;
 use prisena_format_plugin_contract::hdfs_source_metadata::MetadataSpec;
@@ -62,11 +62,59 @@ fn reader_open(
             .unwrap(),
     );
     let ticket = format!("{:032x}", (0xe7_u128 << 64) | u128::from(sequence));
+    use prisena_format_plugin_contract::reader_metadata_header::{
+        ExecutionRequirements, HeaderSpec, OperationHeaderSpec, ReadingOperation, SourceHeaderSpec,
+    };
+    use std::os::unix::fs::FileExt;
+    let source = format!("reader-source-{sequence}");
+    let header = HeaderSpec {
+        source: SourceHeaderSpec {
+            source_reference: &source,
+            connection_revision: "original-opaque-revision",
+            connection_id: "original-connection",
+            credential_binding_id: "original-binding",
+            worker_epoch: "test-epoch",
+            source_correlation_epoch: 29,
+            source_readiness: [2; 32],
+            release_nonce: [3; 32],
+            initial_source_pregrant_nonce: [4; 32],
+            metadata_profile_digest: [5; 32],
+            witness_fingerprint: fingerprint,
+            display_name: "fixture.parquet",
+            display_path: "/fixture/fixture.parquet",
+        },
+        operation: OperationHeaderSpec {
+            window_id: "window-1",
+            operation_key: "lifecycle.open",
+            operation: ReadingOperation::Open,
+            operation_pregrant_nonce: [4; 32],
+            absolute_deadline_ns: crate::source_range::monotonic_ns().unwrap() + 10_000_000_000,
+            witness_predebited_bytes: 64 * 1024,
+            import_control_predebited_bytes: 64 * 1024,
+            execution: ExecutionRequirements {
+                profile_digest: [6; 32],
+                planning_bytes: 512,
+                working_bytes: 512,
+                quarantine_bytes: 512,
+                control_bytes: 2048,
+                control_ipc_bytes: 512,
+            },
+        },
+    };
+    let n = header.encoded_header_len().unwrap();
+    let mut encoded = vec![0; header.whole_input_len(bytes).unwrap()];
+    header.encode_header(&mut encoded[..n], bytes).unwrap();
+    file.read_exact_at(&mut encoded[n..], 0).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("combined-metadata");
+    std::fs::write(&path, &encoded).unwrap();
+    let supplied = File::open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
     HOST_LANE.with(|lane| {
         crate::descriptor_lane::tests::send(
             lane.borrow().as_ref().unwrap(),
             ticket.as_bytes(),
-            &[file.as_fd()],
+            &[supplied.as_fd()],
         )
     });
     request.source_authority = Some(SourceAuthority {
@@ -74,24 +122,6 @@ fn reader_open(
         scope: Some(source_authority::Scope::ReaderRange(Box::new(
             ReaderRangeSourceAuthority {
                 metadata_descriptor_ticket: Some(ticket),
-                metadata_bytes: bytes as u64,
-                witness_fingerprint: fingerprint.to_vec(),
-                connection_revision: Some("original-opaque-revision".into()),
-                owner_window_id: Some("window-1".into()),
-                worker_epoch: Some("test-epoch".into()),
-                source_readiness: vec![2; 32],
-                release_nonce: vec![3; 32],
-                metadata_profile_digest: vec![5; 32],
-                witness_predebited_bytes: 64 * 1024,
-                open_control_predebited_bytes: 64 * 1024,
-                display_name: Some("fixture.parquet".into()),
-                display_path: Some("/fixture/fixture.parquet".into()),
-                pregrant_nonce: vec![4; 32],
-                operation_deadline_ns: crate::source_range::monotonic_ns().unwrap()
-                    + 10_000_000_000,
-                connection_id: Some("original-connection".into()),
-                credential_binding_id: Some("original-binding".into()),
-                source_correlation_epoch: 29,
             },
         ))),
     });
@@ -158,35 +188,43 @@ async fn real_open_callback_imports_full_original_witness_before_distinct_readin
     assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
     wait_for_state(&runtime, &job, JobState::Failed).await;
     assert_eq!(adapter.executions.load(Ordering::Acquire), 0);
-    assert!(matches!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .unwrap()
-            .event,
-        Some(job_event::Event::OpenImportWorkRetired(_))
-    ));
-    assert!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .is_none()
+    let facts = native_retirements(&runtime);
+    assert_eq!(
+        facts
+            .iter()
+            .map(|(role, kind, _)| (*role, *kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::ImportWorkRetired
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::ControlRetired
+            ),
+        ]
     );
+    assert!(native_retirements(&runtime).is_empty());
     runtime.close_channel_job(&job);
-    assert!(matches!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .unwrap()
-            .event,
-        Some(job_event::Event::SourceReleased(_))
-    ));
-    assert!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .is_none()
+    let facts = native_retirements(&runtime);
+    assert_eq!(
+        facts
+            .iter()
+            .map(|(role, kind, _)| (*role, *kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                prisena_format_plugin_contract::reader_retirement::Kind::SourceReleased
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                prisena_format_plugin_contract::reader_retirement::Kind::ControlRetired
+            ),
+        ]
     );
+    assert!(native_retirements(&runtime).is_empty());
     assert!(
         runtime
             .lock()
@@ -226,6 +264,33 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
         ..JobRuntimePolicy::default()
     };
     let (runtime, shutdown, catalog) = runtime(policy, adapter.clone());
+    struct ReleaseBlockedAdapter(Arc<TestAdapter>);
+    impl Drop for ReleaseBlockedAdapter {
+        fn drop(&mut self) {
+            self.0.release();
+        }
+    }
+    // A failed ownership/counter assertion must not strand the deliberately
+    // blocked callback and hang Tokio's real blocking-task shutdown barrier.
+    let _release_on_failure = ReleaseBlockedAdapter(adapter.clone());
+    async fn bounded_state(runtime: &JobRuntime, id: &str, expected: JobState, stage: &str) {
+        let mut last = None;
+        let result = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                last = JobState::try_from(snapshot(runtime, id).state).ok();
+                if last == Some(expected) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await;
+        assert!(
+            result.is_ok(),
+            "{stage}: {id} expected {expected:?}, last actual {last:?}"
+        );
+    }
+
     let running = submit(
         &runtime,
         request(
@@ -245,7 +310,36 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
         reader_open(&runtime, &catalog, 58, &file, bytes, fingerprint),
     )
     .unwrap();
-    wait_for_state(&runtime, &queued, JobState::Queued).await;
+    bounded_state(
+        &runtime,
+        &queued,
+        JobState::Queued,
+        "before unlaunched cancellation",
+    )
+    .await;
+    let admitted_header_bytes = {
+        let state = runtime.lock().unwrap();
+        let reader = state.jobs[&queued].reader.as_ref().unwrap();
+        let plan = reader
+            .plan
+            .as_ref()
+            .expect("queued original FD has not entered a producer");
+        let expected = plan.header_bytes() as u64;
+        assert!(
+            expected > 0
+                && expected
+                    <= prisena_format_plugin_contract::reader_metadata_header::MAX_HEADER_BYTES
+                        as u64
+        );
+        assert_eq!(
+            reader.execution.handle().usage().metadata_received_bytes,
+            expected,
+            "actual header is read at admission; no witness body can run while original plan remains queued"
+        );
+        assert!(reader.readiness.is_none());
+        assert_eq!(adapter.executions.load(Ordering::Acquire), 1);
+        expected
+    };
     runtime
         .cancel(CancelJobRequest {
             context: Some(runtime.context.clone()),
@@ -255,7 +349,13 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
             cancellation_nonce: Some("cancel-unlaunched-reader".into()),
         })
         .unwrap();
-    wait_for_state(&runtime, &queued, JobState::Canceled).await;
+    bounded_state(
+        &runtime,
+        &queued,
+        JobState::Canceled,
+        "after unlaunched cancellation",
+    )
+    .await;
     {
         let state = runtime.lock().unwrap();
         let record = &state.jobs[&queued];
@@ -267,19 +367,31 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
         let usage = reader.execution.handle().usage();
         assert!(!usage.producer_joined);
         assert!(usage.never_started_retired);
-        assert_eq!(usage.metadata_received_bytes, 0);
+        assert_eq!(
+            usage.metadata_received_bytes, admitted_header_bytes,
+            "cancellation must not read any witness body or erase already delivered header bytes"
+        );
         assert_eq!(usage.open_control_bytes, 0);
         assert!(!state.queue.iter().any(|id| id == &queued));
         assert!(!record.slot_reserved);
     }
-    assert!(matches!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .unwrap()
-            .event,
-        Some(job_event::Event::OpenImportWorkRetired(_))
-    ));
+    let facts = native_retirements(&runtime);
+    assert_eq!(
+        facts
+            .iter()
+            .map(|(role, kind, _)| (*role, *kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::ImportWorkRetired
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::ControlRetired
+            ),
+        ]
+    );
     assert!(
         runtime
             .supply_reader_partition(SupplyReaderPartitionRequest {
@@ -293,14 +405,23 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
             .is_err()
     );
     runtime.close_channel_job(&queued);
-    assert!(matches!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .unwrap()
-            .event,
-        Some(job_event::Event::SourceReleased(_))
-    ));
+    let facts = native_retirements(&runtime);
+    assert_eq!(
+        facts
+            .iter()
+            .map(|(role, kind, _)| (*role, *kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                prisena_format_plugin_contract::reader_retirement::Kind::SourceReleased
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                prisena_format_plugin_contract::reader_retirement::Kind::ControlRetired
+            ),
+        ]
+    );
     assert!(
         runtime
             .lock()
@@ -310,7 +431,13 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
             .all(Option::is_none)
     );
     adapter.release();
-    wait_for_state(&runtime, &running, JobState::Succeeded).await;
+    bounded_state(
+        &runtime,
+        &running,
+        JobState::Succeeded,
+        "actual running callback cleanup",
+    )
+    .await;
     assert_eq!(adapter.executions.load(Ordering::Acquire), 1);
     assert!(!shutdown.is_cancelled());
 }
@@ -372,4 +499,35 @@ fn hdfs_readonly_description_is_startup_frozen_and_creates_no_original_job_or_so
             .code(),
         tonic::Code::FailedPrecondition
     );
+}
+
+// Existing fixture socket only; no credential, second lane, descriptor, task,
+// Core account or source qualification is created by this component observer.
+fn native_retirements(
+    runtime: &Arc<JobRuntime>,
+) -> Vec<(
+    prisena_format_plugin_contract::reader_retirement::Role,
+    prisena_format_plugin_contract::reader_retirement::Kind,
+    Vec<u8>,
+)> {
+    use prisena_format_plugin_contract::reader_retirement::{Message, RETIREMENT_FRAME_BYTES};
+    runtime.drive_retirements(TEST_CHANNEL).unwrap();
+    HOST_LANE.with(|lane| {
+        let lane = lane.borrow();
+        let lane = lane.as_ref().unwrap();
+        lane.set_nonblocking(true).unwrap();
+        let mut result = Vec::new();
+        loop {
+            let mut bytes = [0; RETIREMENT_FRAME_BYTES + 1];
+            match lane.recv(&mut bytes) {
+                Ok(extent) => {
+                    let value = Message::decode(&bytes[..extent]).unwrap();
+                    result.push((value.role, value.kind, value.payload.to_vec()));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("native fixture retirement receive: {error}"),
+            }
+        }
+        result
+    })
 }

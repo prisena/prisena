@@ -28,14 +28,8 @@ pub use source::BrowserMountAccess;
 mod wake;
 use wake::WakeDriver;
 
-/// Frozen at process startup. The renderer can read, never select, this path.
-pub fn enabled() -> bool {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        std::env::var_os("PRISENA_STORAGE_BROWSER_LEGACY").is_none()
-            && std::env::var_os("PRISENA_STORAGE_BROWSER").is_some_and(|v| v == "1")
-    })
-}
+mod path;
+pub use path::opt_in_enabled;
 
 pub fn unavailable(code: BrowserErrorCode) -> BrowserCommandRefusal {
     refusal(failure(code))

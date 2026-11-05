@@ -41,17 +41,11 @@ import type {
   SourceOpenResult,
   TargetKind,
   WorkerPresentationBinding,
-  WorkspaceActivation,
-  WorkspaceEntry,
-  WorkspaceEntryPage,
-  WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
   WorkspaceRootRemoteFacts,
 } from "../types";
 import type { MountedRootOpenResult, OpenRootDisposition, PickResult, WorkspaceRootPickResult } from "./types";
 import {
-  decodeWorkspaceEntryPage,
-  decodeWorkspaceEntryRecognitionBatch,
   decodeWorkspaceRoot,
   requiredNonNegativeInteger,
 } from "./decode";
@@ -64,6 +58,7 @@ import {
   validatePickWorkspaceRootResponse,
   validateSessionPresentationResponse,
   validateSourceAcceptance,
+  validateStorageBrowserModeResponse,
 } from "../generated/wire/validators";
 import type {
   DocumentBytesRequestV1,
@@ -78,8 +73,6 @@ import type {
   PublishedGenerationOutputRequest,
   QueryRequestV1,
   SessionSourceReopenRequest,
-  WorkspaceSourceRequest,
-  WorkspaceSourceSelection,
   BrowserOpenSelection,
   BrowserSourceRequest,
   SourceAcceptance,
@@ -87,14 +80,8 @@ import type {
 } from "../generated/wire/types";
 
 // One port and one ordered command stream per WebView document, including
-// StrictMode remounts and Explorer Dock moves. Native alone selects the path.
+// StrictMode remounts and Explorer Dock moves. Native owns each observation.
 let browserPort: StorageBrowserPort | null = null;
-let browserEnabled: Promise<boolean> | null = null;
-const browserModeListeners = new Set<(enabled: boolean) => void>();
-export function subscribeNativeBrowserMode(listener: (enabled: boolean) => void): () => void {
-  browserModeListeners.add(listener);
-  return () => { browserModeListeners.delete(listener); };
-}
 const browserRootListeners = new Set<() => void>();
 
 export function subscribeNativeBrowserRoot(listener: () => void): () => void {
@@ -102,18 +89,19 @@ export function subscribeNativeBrowserRoot(listener: () => void): () => void {
   return () => { browserRootListeners.delete(listener); };
 }
 
-export function nativeStorageBrowserEnabled(): Promise<boolean> {
+// Protocol availability is a separate native decision: a default Local/S3
+// Browser does not enable the existing HDFS/SFTP/FTPS development paths.
+let browserOptInEnabled: Promise<boolean> | null = null;
+export function nativeStorageBrowserOptInEnabled(): Promise<boolean> {
   if (!isTauri()) return Promise.resolve(false);
-  if (browserEnabled) return browserEnabled;
-  const pending = invoke<unknown>("storage_browser_enabled").then((value) => {
-    if (typeof value !== "boolean") throw new Error("Invalid Storage Browser selection");
-    for (const listener of browserModeListeners) listener(value);
-    return value;
-  }).catch((error: unknown) => {
-    if (browserEnabled === pending) browserEnabled = null;
+  if (browserOptInEnabled) return browserOptInEnabled;
+  const pending = invoke<unknown>("storage_browser_opt_in_enabled").then((value) =>
+    validateWire(value, validateStorageBrowserModeResponse, "Storage Browser protocol selection"),
+  ).catch((error: unknown) => {
+    if (browserOptInEnabled === pending) browserOptInEnabled = null;
     throw error;
   });
-  browserEnabled = pending;
+  browserOptInEnabled = pending;
   return pending;
 }
 
@@ -206,7 +194,6 @@ import { validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import { runTargetBindingForOverview } from "./runTargetBinding";
 import { decodeDocumentRowsPayload, decodeQueryRunPayload, queryRunFromPayload } from "./tabularPayload";
-import { workspaceSourcePlan } from "./localSourceSelection";
 import { DOCUMENT_BOUNDS, decodeDocumentBytesWindow, decodeOpenDocument } from "../formats/frontend/documentModel";
 
 /**
@@ -268,7 +255,6 @@ interface SessionRecord {
   hostSourceAccess: HostSessionSourceAccess;
   origin: SourceOrigin;
   /** The Explorer entry this Session was opened from, when it was. */
-  openedFrom: { rootId: string; entryId: string } | null;
 }
 
 interface GenerationRecord {
@@ -340,8 +326,6 @@ function evidenceSink(reader: RunEvidenceReader): FormatEvidenceSink<RunEvidence
 
 interface WorkspaceCache {
   root: WorkspaceRoot;
-  entries: Map<string, WorkspaceEntry>;
-  generation: number | null;
 }
 
 const OPEN_PHASES: Record<string, OpenAttemptPhase> = {
@@ -571,7 +555,6 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     opening: OpeningRecord,
     formatId: FormatId,
     origin: SourceOrigin = { kind: "local" },
-    openedFrom: { rootId: string; entryId: string } | null = null,
   ): Promise<DocumentOverview> {
     let performanceContext: PluginPerformanceContext | undefined;
     try {
@@ -664,7 +647,6 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         sourceReference: attachment.sourceReference,
         hostSourceAccess: attachment.sourceAccess,
         origin,
-        openedFrom,
       });
       opening.status = "succeeded";
       return overview;
@@ -683,14 +665,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     opening: OpeningRecord,
     formatId: FormatId,
     origin: SourceOrigin,
-    openedFrom: SessionRecord["openedFrom"] = null,
   ): Promise<SourceOpenResult> {
     try {
       const accepted = opening.acceptance;
       if (!accepted) throw new Error("Native source acceptance is missing");
       switch (accepted.kind) {
         case "opening":
-          return { kind: "opened", overview: await openTracked(opening, formatId, origin, openedFrom) };
+          return { kind: "opened", overview: await openTracked(opening, formatId, origin) };
         case "focusSession": {
           const attachment = accepted.attachment;
           const existing = session(attachment.sessionHandle);
@@ -768,38 +749,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     };
   }
 
-  async function sessionIsLive(handle: string): Promise<boolean> {
-    try {
-      const presentation = validateWire(
-        await host<unknown>("read_session_presentation", { sessionHandle: handle }),
-        validateSessionPresentationResponse,
-        "Session presentation",
-      );
-      const existing = sessions.get(handle);
-      return presentation.state === "live" && existing !== undefined
-        && sameHostSourceAccess(existing.hostSourceAccess, presentation.sourceAccess);
-    } catch {
-      return false;
-    }
-  }
-
-  function workspaceEntry(rootId: string, entryId: string): { cache: WorkspaceCache; entry: WorkspaceEntry } {
-    const cache = workspaces.get(rootId);
-    const entry = cache?.entries.get(entryId);
-    if (!cache || !entry) throw new Error("That Workspace entry is not listed in this Window");
-    return { cache, entry };
-  }
-
-  function rememberWorkspacePage(rootId: string, generation: number, items: readonly WorkspaceEntry[]): void {
-    const cache = workspaces.get(rootId);
-    if (!cache) return;
-    if (cache.generation !== null && generation < cache.generation) return;
-    if (cache.generation !== generation) { cache.entries.clear(); cache.generation = generation; }
-    for (const item of items) cache.entries.set(item.entryId, item);
-  }
-
   function rememberRoot(root: WorkspaceRoot): void {
-    if (!workspaces.has(root.rootId)) workspaces.set(root.rootId, { root, entries: new Map(), generation: null });
+    if (!workspaces.has(root.rootId)) workspaces.set(root.rootId, { root });
   }
 
   /** Decode one Root picker or Mounted Root reply, registering a caller-bound Root. */
@@ -1244,31 +1195,6 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return root;
     },
 
-    async listWorkspaceEntries(rootId: string, parentEntryId: string | undefined, cursor: string | undefined, limit: number): Promise<WorkspaceEntryPage> {
-      const page = decodeWorkspaceEntryPage(
-        await host<unknown>("list_workspace_entries", {
-          rootId,
-          parentEntryId: parentEntryId ?? null,
-          cursor: cursor ?? null,
-          limit,
-        }),
-        rootId,
-        parentEntryId,
-      );
-      rememberWorkspacePage(rootId, page.generation, page.items);
-      return page;
-    },
-
-    async recognizeWorkspaceEntries(rootId: string, generation: number): Promise<WorkspaceEntryRecognitionBatch> {
-      const batch = decodeWorkspaceEntryRecognitionBatch(
-        await host<unknown>("recognize_workspace_entries", { rootId, generation, limit: 16 }),
-        rootId,
-        generation,
-      );
-      rememberWorkspacePage(rootId, batch.generation, batch.items);
-      return batch;
-    },
-
     async removeWorkspaceRoot(rootId: string): Promise<boolean> {
       const raw = await host<unknown>("remove_workspace_root", { rootId });
       if (typeof raw !== "boolean") throw new Error("Native Workspace Root removal returned an invalid response");
@@ -1304,75 +1230,6 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return openAcceptedSource(opening, formatId, origin);
     },
 
-    async activateWorkspaceEntry(
-      rootId: string,
-      entryId: string,
-      mode: "focusOrOpen" | "fresh",
-      openRequestId: string,
-      workerGroupId?: string,
-    ): Promise<WorkspaceActivation> {
-      const { cache, entry } = workspaceEntry(rootId, entryId);
-      if (entry.recognition.status !== "candidate") {
-        throw new Error("That Workspace entry is not a recognized source");
-      }
-      const formatId = builtFormat(entry.recognition.targetKind, "Workspace entry");
-      const origin: SourceOrigin = cache.root.remote === undefined
-        ? { kind: "local" }
-        : { kind: "remote", facts: cache.root.remote };
-      const opening = trackOpening(openRequestId, entry.name);
-      let chosen: QualifiedFunctionImplementation;
-      try {
-        chosen = await newImplementation(formatId, "open", workerGroupId);
-        if (opening.cancelRequested) throw new FormatJobFailure("", "canceled", null);
-      } catch (error) { settleOpening(opening, error); }
-      let plan: ReturnType<typeof workspaceSourcePlan>;
-      try {
-        const descriptor = dependencies.capabilities().forProvider(chosen).frontendModule(requiredTargetKind(formatId)).descriptor;
-        const manifest = selectedManifestForPlugin(descriptor.pluginId);
-        if (!manifest) throw new Error("The selected source plugin has no declaration");
-        plan = workspaceSourcePlan(rootId, entry, { targetShape: manifest.targetShape, picker: manifest.open.picker });
-      } catch (error) { settleOpening(opening, error); }
-      if (mode === "focusOrOpen" && plan.kind === "direct" && plan.mayFocus) {
-        const matching = [...sessions.values()].filter((candidate) => (
-          candidate.openedFrom?.rootId === rootId && candidate.openedFrom.entryId === entryId
-          && candidate.worker.workerGroupId === chosen.workerGroupId
-        ));
-        const live: SessionRecord[] = [];
-        for (const candidate of matching) if (await sessionIsLive(candidate.handle)) live.push(candidate);
-        if (opening.cancelRequested) settleOpening(opening, new FormatJobFailure("", "canceled", null));
-        if (live.length > 0) {
-          openings.delete(openRequestId);
-          return { kind: "existing", sessionIds: live.map((candidate) => candidate.handle), sourceRevision: live[0]!.overview.sourceRevision };
-        }
-      }
-      try {
-        opening.implementation = chosen;
-        if (plan.kind === "metadataPicker") {
-          if (cache.root.remote !== undefined || cache.generation === null) throw new Error("Metadata selection requires a listed local directory");
-          const accepted = await chooseNativeSource(opening, {
-            openRequestId, kind: "tableWithMetadata",
-            operationKeys: { [formatId]: chosen.operationKey }, workerGroupIds: { [formatId]: chosen.workerGroupId },
-            workspaceEntry: { rootId, entryId, generation: cache.generation },
-          });
-          if (accepted === null) throw new FormatJobFailure("", "canceled", null);
-          if (accepted.formatId !== formatId) {
-            await disposePendingSource(opening);
-            throw new Error("Native metadata picker returned another format");
-          }
-          opening.sourceName = accepted.displayName || null;
-        } else {
-          await acceptNativeSource(opening, () => host("accept_workspace_entry_source", {
-            request: {
-              operationKey: chosen.operationKey, workerGroupId: chosen.workerGroupId, openRequestId, selection: plan.selection,
-            } satisfies WorkspaceSourceRequest,
-          }));
-        }
-      } catch (error) {
-        settleOpening(opening, error);
-      }
-      return { kind: "opened", overview: await openTracked(opening, formatId, origin, { rootId, entryId }) };
-    },
-
     /** One explicit format picker; its Open choice never falls back to another format. */
     async pickSource(
       openRequestId: string,
@@ -1400,7 +1257,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       } catch (error) {
         settleOpening(opening, error);
       }
-      return openAcceptedSource(opening, owner.formatId, owner.origin, owner.openedFrom);
+      return openAcceptedSource(opening, owner.formatId, owner.origin);
     },
 
     async getOpenRequests(openRequestIds: string[]): Promise<OpenAttemptSnapshot[]> {

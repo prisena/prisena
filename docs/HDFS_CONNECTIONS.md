@@ -9,8 +9,9 @@ HDFS entries project `unchecked`. Create or Edit Access submits only non-secret
 configuration and opens the owner-window native keytab flow; every edit requires
 a fresh import/Binding/Revision. Mount create/edit writes the literal configured
 path without access. With `PRISENA_STORAGE_BROWSER=1`, an explicit Connection
-Check acquires Host credentials and checks NN mutual GSS/auth-conf. The legacy
-Check remains refused before credential input. HD-6 adds typed Root Check and
+Check acquires Host credentials and checks NN mutual GSS/auth-conf. Without
+explicit protocol opt-in, Check remains refused before credential input. WP-L
+retires the old Explorer fallback and preserves this boundary. HD-6 adds typed Root Check and
 explicit/manual browsing; application Parquet Open/Preview/SQL remain disabled.
 
 The [2026-11-02 scoped native record](research/hdfs-connection-check-native-verification-20261102.md)

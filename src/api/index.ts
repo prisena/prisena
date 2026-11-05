@@ -48,17 +48,18 @@ import {
   validateBucketDiscoveryRequest,
 } from "./decode";
 import {
-  asCheckingWorkspaceEntry,
   browserBucketCursors,
   browserConnectionMutation,
   browserConnectionRegistry,
   browserOpenStorageCopy,
+  browserOpenStorageSelection,
   browserCopyAgain,
   browserOpenCopyPreviewRoot,
   setBrowserWindowWorkspaceRoot,
   forgetBrowserWindowWorkspaceRoot,
   browserS3Access,
   browserS3MountedScope,
+  browserS3MountedRoot,
   getBrowserCredentialVault,
   manageBrowserCredentialVault,
   browserMountedWorkspaceRoots,
@@ -67,16 +68,11 @@ import {
   cancelBrowserOpen,
   discardBrowserOpenResult,
   mockPick,
-  browserWorkspaceCursors,
-  browserWorkspacePublishedEntries,
   browserWorkspaceRoots,
   cloneBrowserConnectionRegistry,
-  currentBrowserWorkspaceGeneration,
   freshMockOverview,
   nextBrowserBucketCursor,
   nextBrowserRun,
-  nextBrowserWorkspaceCursor,
-  nextBrowserWorkspaceGeneration,
   replaceBrowserConnectionRegistry,
   browserSftpHostKeyClear,
   browserSftpHostKeyConfirmation,
@@ -95,11 +91,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import {
   mockDelay,
-  mockRemoteSourceAccess,
-  mockRemoteWorkspaceEntries,
-  mockWorkspaceEntriesByParent,
   mockWorkspaceRoot,
-  mockWorkspaceRootEntries,
 } from "../mockData";
 import type {
   DocumentBytesWindow,
@@ -111,9 +103,6 @@ import type {
   RunInput,
   SourceOpenResult,
   TargetKind,
-  WorkspaceActivation,
-  WorkspaceEntryPage,
-  WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
 } from "../types";
 import type {
@@ -457,13 +446,7 @@ export const inspectorApi = {
         setBrowserWindowWorkspaceRoot(hdfs);
         return mockDelay({ kind: "boundCaller", root: hdfs }, 220);
       }
-      browserS3MountedScope(mountId);
-      const root: WorkspaceRoot = {
-        kind: "objectStore",
-        rootId: `mock-object-store-root-${mountId}`,
-        displayName: mountId,
-        displayPath: `s3://mock/${mountId}`,
-      };
+      const root = browserS3MountedRoot(mountId);
       browserWorkspaceRoots.add(root.rootId);
       browserMountedWorkspaceRoots.set(root.rootId, root);
       setBrowserWindowWorkspaceRoot(root);
@@ -809,152 +792,12 @@ export const inspectorApi = {
     }), request);
   },
 
-  async listWorkspaceEntries(
-    rootId: string,
-    parentEntryId?: string,
-    cursor?: string,
-  ): Promise<WorkspaceEntryPage> {
-    if (!isTauri()) {
-      if (!browserWorkspaceRoots.has(rootId)) {
-        throw new Error("Mock Workspace Root is not open");
-      }
-      if (cursor !== undefined) {
-        const continuation = browserWorkspaceCursors.get(cursor);
-        if (
-          !continuation
-          || continuation.rootId !== rootId
-          || continuation.parentEntryId !== parentEntryId
-        ) {
-          throw new Error("Mock Workspace entry cursor is no longer valid");
-        }
-        browserWorkspaceCursors.delete(cursor);
-        const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
-        continuation.items.forEach((entry) => published.add(entry.entryId));
-        browserWorkspacePublishedEntries.set(rootId, published);
-        return mockDelay({
-          rootId,
-          parentEntryId,
-          generation: continuation.generation,
-          items: continuation.items.map(asCheckingWorkspaceEntry),
-          truncated: false,
-        }, 180);
-      }
-      if (parentEntryId === undefined) {
-        nextBrowserWorkspaceGeneration();
-        browserWorkspacePublishedEntries.set(rootId, new Set());
-        for (const [key, continuation] of browserWorkspaceCursors) {
-          if (continuation.rootId === rootId) browserWorkspaceCursors.delete(key);
-        }
-      }
-      const generation = Math.max(1, currentBrowserWorkspaceGeneration());
-      const sourceItems = browserMountedWorkspaceRoots.has(rootId)
-        ? mockRemoteWorkspaceEntries
-        : parentEntryId === undefined
-          ? mockWorkspaceRootEntries
-          : mockWorkspaceEntriesByParent[parentEntryId] ?? [];
-      const pageItems = sourceItems.slice(0, 3);
-      const remainingItems = sourceItems.slice(3);
-      const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
-      pageItems.forEach((entry) => published.add(entry.entryId));
-      browserWorkspacePublishedEntries.set(rootId, published);
-      let nextCursor: string | undefined;
-      if (remainingItems.length > 0) {
-        nextCursor = `mock-workspace-cursor-${nextBrowserWorkspaceCursor()}`;
-        browserWorkspaceCursors.set(nextCursor, {
-          rootId,
-          parentEntryId,
-          generation,
-          items: remainingItems,
-        });
-      }
-      return mockDelay({
-        rootId,
-        parentEntryId,
-        generation,
-        items: pageItems.map(asCheckingWorkspaceEntry),
-        ...(nextCursor ? { nextCursor } : {}),
-        truncated: false,
-      }, 180);
-    }
-    return native.listWorkspaceEntries(rootId, parentEntryId, cursor, evidenceWindowRows());
-  },
-
-  async recognizeWorkspaceEntries(
-    rootId: string,
-    generation: number,
-  ): Promise<WorkspaceEntryRecognitionBatch> {
-    if (!Number.isSafeInteger(generation) || generation < 0) {
-      throw new Error("Workspace recognition generation is invalid");
-    }
-    if (!isTauri()) {
-      if (!browserWorkspaceRoots.has(rootId)) {
-        throw new Error("Mock Workspace Root is not open");
-      }
-      const templates = [
-        ...mockWorkspaceRootEntries,
-        ...mockRemoteWorkspaceEntries,
-        ...Object.values(mockWorkspaceEntriesByParent).flat(),
-      ];
-      const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
-      const items = templates.filter((entry) => published.has(entry.entryId)).map((entry) => (
-        entry.recognition.status === "candidate" && !isBuiltFormatId(entry.recognition.targetKind)
-          ? { ...entry, recognition: { status: "notTarget" as const } }
-          : entry
-      ));
-      return mockDelay({ rootId, generation, items, remaining: 0 }, 90);
-    }
-    return native.recognizeWorkspaceEntries(rootId, generation);
-  },
-
   async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceCopy): Promise<SourceOpenResult> {
     if (!isTauri()) {
       if (copy) return browserOpenStorageCopy(selection, openRequestId, copy);
-      throw new Error("Storage Browser Open requires the native Host");
+      return browserOpenStorageSelection(selection, openRequestId);
     }
     return native.activateBrowserSelection(selection, openRequestId, copy);
-  },
-
-  async activateWorkspaceEntry(
-    rootId: string,
-    entryId: string,
-    mode: "focusOrOpen" | "fresh",
-    openRequestId: string,
-  ): Promise<WorkspaceActivation> {
-    if (!isTauri()) {
-      return browserOpen(openRequestId, async (): Promise<WorkspaceActivation> => {
-        if (!browserWorkspaceRoots.has(rootId)) {
-          throw new Error("Mock Workspace Root is not open");
-        }
-        const entry = [
-          ...mockWorkspaceRootEntries,
-          ...mockRemoteWorkspaceEntries,
-          ...Object.values(mockWorkspaceEntriesByParent).flat(),
-        ].find((candidate) => candidate.entryId === entryId);
-        const targetKind = entry?.recognition.status === "candidate" && isBuiltFormatId(entry.recognition.targetKind)
-          ? targetKindOfFormat(entry.recognition.targetKind) : undefined;
-        if (targetKind === undefined) {
-          throw new Error("That format has no standalone Open in this application build");
-        }
-        // Every entry of a format opens its producer's one recorded Open.
-        const recorded = await browserMockDocumentOverview(targetKind);
-        const template: DocumentOverview = browserMountedWorkspaceRoots.has(rootId)
-          ? { ...recorded, sourceAccess: mockRemoteSourceAccess }
-          : recorded;
-        if (mode === "focusOrOpen") {
-          const sessionIds = [...browserSessions.entries()]
-            .filter(([, session]) => (
-              session.entryId === entryId
-              && session.overview.sourceRevision === template.sourceRevision
-            ))
-            .map(([sessionId]) => sessionId);
-          if (sessionIds.length > 0) {
-            return mockDelay({ kind: "existing", sessionIds, sourceRevision: template.sourceRevision }, 90);
-          }
-        }
-        return mockDelay({ kind: "opened", overview: freshMockOverview(template, entryId) }, 260);
-      }, 0, discardBrowserOpenResult);
-    }
-    return native.activateWorkspaceEntry(rootId, entryId, mode, openRequestId);
   },
 
   async removeWorkspaceRoot(rootId: string): Promise<boolean> {

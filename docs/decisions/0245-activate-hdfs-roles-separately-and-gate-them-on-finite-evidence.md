@@ -1,5 +1,7 @@
 # ADR-0245: Activate HDFS roles separately and gate them on finite evidence
 
+> **Partial activation-timing refinement, 2026-11-03:** [ADR-0253](0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md) refines D-H11 under the owner's standing recommendation delegation: WP-F defaults Local/S3 only. HDFS keeps explicit `PRISENA_STORAGE_BROWSER=1` until C1/WP-H2 and its own default-path native gates are separately closed and a reviewed activation change admits it; the WP-F flip does not qualify HDFS automatically. Saved configuration/keytab administration and the existing source, credential, protection and role gates are unchanged. The original accepted body below remains verbatim.
+
 - **Date:** 2026-10-31
 - **Status:** Accepted (owner delegation 2026-10-31).
   - On 2026-10-31 the owner told the coordinator on

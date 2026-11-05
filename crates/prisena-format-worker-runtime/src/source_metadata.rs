@@ -16,42 +16,100 @@ const READ_BYTES: usize = 64 * 1024;
 /// Bounded descriptive fields from the private submission, not an admitted
 /// Source or original payment. Actual runtime admission checks the real
 /// Job/source and imports the genuine original shares independently.
-pub(crate) struct SourceInfo {
-    pub(crate) source_reference: String,
-    pub(crate) connection_revision: String,
-    pub(crate) connection_id: String,
-    pub(crate) credential_binding_id: String,
+pub(crate) trait SourceText: AsRef<str> {
+    fn backing_capacity(&self) -> usize;
+}
+impl SourceText for String {
+    fn backing_capacity(&self) -> usize {
+        self.capacity()
+    }
+}
+impl SourceText for &str {
+    fn backing_capacity(&self) -> usize {
+        self.len()
+    }
+}
+pub(crate) struct SourceInfo<T = String> {
+    pub(crate) source_reference: T,
+    pub(crate) connection_revision: T,
+    pub(crate) connection_id: T,
+    pub(crate) credential_binding_id: T,
     pub(crate) source_correlation_epoch: u64,
-    pub(crate) window: String,
-    pub(crate) worker_epoch: String,
+    pub(crate) window: T,
+    pub(crate) worker_epoch: T,
     pub(crate) metadata_bytes: usize,
     pub(crate) witness_fingerprint: [u8; 32],
     pub(crate) source_readiness: [u8; 32],
     pub(crate) release_nonce: [u8; 32],
+    pub(crate) initial_pregrant_nonce: [u8; 32],
     pub(crate) pregrant_nonce: [u8; 32],
     pub(crate) operation_deadline_ns: u64,
     pub(crate) metadata_profile_digest: [u8; 32],
     pub(crate) witness_predebited_bytes: usize,
     pub(crate) open_control_predebited_bytes: usize,
-    pub(crate) display_name: String,
-    pub(crate) display_path: String,
+    pub(crate) display_name: T,
+    pub(crate) display_path: T,
 }
 
-impl SourceInfo {
+impl<T: SourceText> SourceInfo<T> {
     pub(crate) fn validate_capacities(
         &self,
     ) -> Result<(), prisena_format_plugin_contract::reader_open_requirements::DescriptionError>
     {
         prisena_format_plugin_contract::reader_open_requirements::validate_source_capacities([
-            self.source_reference.capacity(),
-            self.connection_revision.capacity(),
-            self.connection_id.capacity(),
-            self.credential_binding_id.capacity(),
-            self.window.capacity(),
-            self.worker_epoch.capacity(),
-            self.display_name.capacity(),
-            self.display_path.capacity(),
+            self.source_reference.backing_capacity(),
+            self.connection_revision.backing_capacity(),
+            self.connection_id.backing_capacity(),
+            self.credential_binding_id.backing_capacity(),
+            self.window.backing_capacity(),
+            self.worker_epoch.backing_capacity(),
+            self.display_name.backing_capacity(),
+            self.display_path.backing_capacity(),
         ])
+    }
+    pub(crate) fn string_bytes(&self) -> Result<usize, crate::HdfsExecutionError> {
+        [
+            self.source_reference.backing_capacity(),
+            self.connection_revision.backing_capacity(),
+            self.connection_id.backing_capacity(),
+            self.credential_binding_id.backing_capacity(),
+            self.window.backing_capacity(),
+            self.worker_epoch.backing_capacity(),
+            self.display_name.backing_capacity(),
+            self.display_path.backing_capacity(),
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)
+        .ok_or(crate::HdfsExecutionError::Capacity)
+    }
+    pub(crate) fn materialized_bytes(&self) -> Result<usize, crate::HdfsExecutionError> {
+        self.string_bytes()?
+            .checked_add(self.source_reference.as_ref().len())
+            .and_then(|n| n.checked_add(self.connection_revision.as_ref().len()))
+            .ok_or(crate::HdfsExecutionError::Capacity)
+    }
+    fn materialize(&self) -> SourceInfo {
+        SourceInfo {
+            source_reference: self.source_reference.as_ref().to_owned(),
+            connection_revision: self.connection_revision.as_ref().to_owned(),
+            connection_id: self.connection_id.as_ref().to_owned(),
+            credential_binding_id: self.credential_binding_id.as_ref().to_owned(),
+            source_correlation_epoch: self.source_correlation_epoch,
+            window: self.window.as_ref().to_owned(),
+            worker_epoch: self.worker_epoch.as_ref().to_owned(),
+            metadata_bytes: self.metadata_bytes,
+            witness_fingerprint: self.witness_fingerprint,
+            source_readiness: self.source_readiness,
+            release_nonce: self.release_nonce,
+            initial_pregrant_nonce: self.initial_pregrant_nonce,
+            pregrant_nonce: self.pregrant_nonce,
+            operation_deadline_ns: self.operation_deadline_ns,
+            metadata_profile_digest: self.metadata_profile_digest,
+            witness_predebited_bytes: self.witness_predebited_bytes,
+            open_control_predebited_bytes: self.open_control_predebited_bytes,
+            display_name: self.display_name.as_ref().to_owned(),
+            display_path: self.display_path.as_ref().to_owned(),
+        }
     }
 }
 
@@ -60,120 +118,198 @@ impl SourceInfo {
 pub(crate) struct Plan {
     pub(crate) info: SourceInfo,
     descriptor: OwnedFd,
+    witness_offset: usize,
+    pub(crate) info_payment: Option<crate::HdfsAllocationLoan>,
+}
+pub(crate) struct AdmittedPlan {
+    pub(crate) plan: Plan,
+    pub(crate) execution: crate::hdfs_execution::HdfsExecutionOwner,
+}
+impl std::ops::Deref for AdmittedPlan {
+    type Target = Plan;
+    fn deref(&self) -> &Plan {
+        &self.plan
+    }
+}
+/// This native claim validates only borrowed bytes on the actual original FD.
+/// Its fixed stack/header overlap must already be in the original caller quote.
+pub(crate) fn claimed_header<'a>(
+    descriptor: &OwnedFd,
+    storage: &'a mut [u8],
+) -> Result<prisena_format_plugin_contract::reader_metadata_header::HeaderView<'a>, tonic::Status> {
+    use prisena_format_plugin_contract::reader_metadata_header::{
+        HeaderPrefix, HeaderView, PREFIX_BYTES,
+    };
+    let invalid = || tonic::Status::invalid_argument("Reader metadata header is invalid");
+    let flags = unsafe { libc::fcntl(descriptor.as_raw_fd(), libc::F_GETFL) };
+    // SAFETY: this immutable positional-read view borrows the live descriptor.
+    // ManuallyDrop never closes it; OwnedFd remains its sole ownership handle.
+    let fd = std::mem::ManuallyDrop::new(unsafe {
+        <File as std::os::fd::FromRawFd>::from_raw_fd(descriptor.as_raw_fd())
+    });
+    let file: &File = &fd;
+    let metadata = file.metadata().map_err(|_| invalid())?;
+    if flags < 0
+        || flags & libc::O_ACCMODE != libc::O_RDONLY
+        || !metadata.is_file()
+        || metadata.nlink() != 0
+    {
+        return Err(invalid());
+    }
+    // Borrow the same FD for positional reads; never duplicate a kernel right.
+    file.read_exact_at(storage.get_mut(..PREFIX_BYTES).ok_or_else(invalid)?, 0)
+        .map_err(|_| invalid())?;
+    let prefix =
+        HeaderPrefix::decode(&storage[..PREFIX_BYTES], metadata.len()).map_err(|_| invalid())?;
+    file.read_exact_at(
+        storage
+            .get_mut(PREFIX_BYTES..prefix.header_bytes())
+            .ok_or_else(invalid)?,
+        PREFIX_BYTES as u64,
+    )
+    .map_err(|_| invalid())?;
+    if identity(&file.metadata().map_err(|_| invalid())?) != identity(&metadata) {
+        return Err(invalid());
+    }
+    HeaderView::decode_header(&storage[..prefix.header_bytes()], metadata.len())
+        .map_err(|_| invalid())
+}
+/// Independently retained actual native dispatch expectation. These borrowed
+/// identities/profile originate in the authenticated runtime, not the FD's
+/// own fields, and create no Source, payment or future published Job.
+pub(crate) struct NativeMetadataImport<'a> {
+    pub(crate) source_reference: &'a str,
+    pub(crate) actual_window: &'a str,
+    pub(crate) actual_worker_epoch: &'a str,
+    pub(crate) actual_operation: &'a str,
+    pub(crate) profile: crate::HdfsOpenResourceProfile,
+    pub(crate) actual_job: &'a str,
+    pub(crate) cancellation: tokio_util::sync::CancellationToken,
+    pub(crate) shutdown: tokio_util::sync::CancellationToken,
 }
 impl Plan {
+    #[cfg(test)]
+    pub(crate) fn header_bytes(&self) -> usize {
+        self.witness_offset
+    }
     pub(crate) fn decode(
-        source_reference: String,
-        wire: prisena_format_plugin_contract::grpc_wire::ReaderRangeSourceAuthority,
         descriptor: OwnedFd,
-        actual_window: &str,
-        actual_worker_epoch: &str,
-    ) -> Result<Self, tonic::Status> {
-        use prisena_format_plugin_contract::grpc::valid_wire_id;
+        expected: NativeMetadataImport<'_>,
+    ) -> Result<AdmittedPlan, tonic::Status> {
+        let NativeMetadataImport {
+            source_reference,
+            actual_window,
+            actual_worker_epoch,
+            actual_operation,
+            profile,
+            actual_job,
+            cancellation,
+            shutdown,
+        } = expected;
+        use prisena_format_plugin_contract::reader_metadata_header::{
+            MAX_HEADER_BYTES, ReadingOperation,
+        };
         let invalid =
-            || tonic::Status::invalid_argument("Reader metadata source description is invalid");
-        let id = |value: Option<String>| {
-            value
-                .filter(|value| valid_wire_id(value, 96))
-                .ok_or_else(invalid)
-        };
-        if !valid_wire_id(&source_reference, 96) {
-            return Err(invalid());
-        }
-        let connection_revision = id(wire.connection_revision)?;
-        let connection_id = id(wire.connection_id)?;
-        let credential_binding_id = id(wire.credential_binding_id)?;
-        if wire.source_correlation_epoch == 0 {
-            return Err(invalid());
-        }
-        let window = id(wire.owner_window_id)?;
-        let worker_epoch = id(wire.worker_epoch)?;
-        if window != actual_window || worker_epoch != actual_worker_epoch {
-            return Err(tonic::Status::failed_precondition(
-                "Reader metadata original owner mismatch",
-            ));
-        }
-        let bytes32 = |value: Vec<u8>| -> Result<[u8; 32], tonic::Status> {
-            let value: [u8; 32] = value.try_into().map_err(|_| invalid())?;
-            if value == [0; 32] {
-                Err(invalid())
-            } else {
-                Ok(value)
-            }
-        };
-        let metadata_bytes = usize::try_from(wire.metadata_bytes).map_err(|_| invalid())?;
-        if metadata_bytes == 0 || metadata_bytes > MAX_METADATA_BYTES {
-            return Err(invalid());
-        }
-        let witness_predebited_bytes =
-            usize::try_from(wire.witness_predebited_bytes).map_err(|_| invalid())?;
-        let open_control_predebited_bytes =
-            usize::try_from(wire.open_control_predebited_bytes).map_err(|_| invalid())?;
-        // Finite descriptors only, never a constructor for money. Complete
-        // source/control invoices are checked by the actual native admission.
-        if witness_predebited_bytes < metadata_bytes
-            || witness_predebited_bytes > 32 * 1024 * 1024
-            || open_control_predebited_bytes == 0
-            || open_control_predebited_bytes > 128 * 1024 * 1024
+            || tonic::Status::invalid_argument("Reader original metadata expectation is invalid");
+        let mut header = [0; MAX_HEADER_BYTES];
+        let view = claimed_header(&descriptor, &mut header)?;
+        let spec = view.spec();
+        if spec.source.source_reference != source_reference
+            || spec.source.worker_epoch != actual_worker_epoch
+            || spec.operation.window_id != actual_window
+            || spec.operation.operation_key != actual_operation
+            || spec.operation.operation != ReadingOperation::Open
+            || spec.operation.execution.profile_digest != profile.execution_profile_digest
+            || spec.operation.execution.planning_bytes != profile.planning_bytes as u64
+            || spec.operation.execution.working_bytes != profile.working_bytes as u64
+            || spec.operation.execution.quarantine_bytes != profile.quarantine_bytes as u64
+            || spec.operation.execution.control_bytes != profile.control_bytes as u64
+            || spec.operation.execution.control_ipc_bytes != profile.control_ipc_bytes as u64
         {
             return Err(invalid());
         }
-        let text = |value: Option<String>, maximum: usize| {
-            value
-                .filter(|value| {
-                    !value.is_empty() && value.len() <= maximum && !value.contains('\0')
-                })
-                .ok_or_else(invalid)
-        };
         let info = SourceInfo {
-            source_reference,
-            connection_revision,
-            connection_id,
-            credential_binding_id,
-            source_correlation_epoch: wire.source_correlation_epoch,
-            window,
-            worker_epoch,
-            metadata_bytes,
-            witness_fingerprint: bytes32(wire.witness_fingerprint)?,
-            source_readiness: bytes32(wire.source_readiness)?,
-            release_nonce: bytes32(wire.release_nonce)?,
-            pregrant_nonce: bytes32(wire.pregrant_nonce)?,
-            operation_deadline_ns: wire.operation_deadline_ns,
-            metadata_profile_digest: bytes32(wire.metadata_profile_digest)?,
-            witness_predebited_bytes,
-            open_control_predebited_bytes,
-            display_name: text(
-                wire.display_name,
-                prisena_format_plugin_contract::MAX_SOURCE_PATH_BYTES,
-            )?,
-            display_path: text(
-                wire.display_path,
-                2 * prisena_format_plugin_contract::MAX_SOURCE_PATH_BYTES,
-            )?,
+            source_reference: spec.source.source_reference,
+            connection_revision: spec.source.connection_revision,
+            connection_id: spec.source.connection_id,
+            credential_binding_id: spec.source.credential_binding_id,
+            source_correlation_epoch: spec.source.source_correlation_epoch,
+            window: spec.operation.window_id,
+            worker_epoch: spec.source.worker_epoch,
+            metadata_bytes: view.prefix().witness_bytes(),
+            witness_fingerprint: spec.source.witness_fingerprint,
+            source_readiness: spec.source.source_readiness,
+            release_nonce: spec.source.release_nonce,
+            initial_pregrant_nonce: spec.source.initial_source_pregrant_nonce,
+            pregrant_nonce: spec.operation.operation_pregrant_nonce,
+            operation_deadline_ns: spec.operation.absolute_deadline_ns,
+            metadata_profile_digest: spec.source.metadata_profile_digest,
+            witness_predebited_bytes: usize::try_from(spec.operation.witness_predebited_bytes)
+                .map_err(|_| invalid())?,
+            open_control_predebited_bytes: usize::try_from(
+                spec.operation.import_control_predebited_bytes,
+            )
+            .map_err(|_| invalid())?,
+            display_name: spec.source.display_name,
+            display_path: spec.source.display_path,
         };
-        if info.operation_deadline_ns == 0 {
+        let execution = crate::hdfs_execution::HdfsExecutionOwner::import_original_open(
+            profile,
+            &info,
+            actual_job,
+            cancellation,
+            shutdown,
+        )
+        .map_err(|_| invalid())?;
+        let payment = execution
+            .handle()
+            .reserve_witness(
+                std::alloc::Layout::array::<u8>(info.materialized_bytes().map_err(|_| invalid())?)
+                    .map_err(|_| invalid())?,
+            )
+            .map_err(|_| invalid())?;
+        let materialized = info.materialize();
+        materialized.validate_capacities().map_err(|_| invalid())?;
+        if materialized.materialized_bytes().map_err(|_| invalid())?
+            > info.materialized_bytes().map_err(|_| invalid())?
+        {
             return Err(invalid());
         }
-        info.validate_capacities().map_err(|_| invalid())?;
-        Ok(Self { info, descriptor })
+        execution
+            .handle()
+            .record_metadata(view.prefix().header_bytes())
+            .map_err(|_| invalid())?;
+        Ok(AdmittedPlan {
+            plan: Self {
+                info: materialized,
+                descriptor,
+                witness_offset: view.prefix().header_bytes(),
+                info_payment: Some(payment),
+            },
+            execution,
+        })
     }
-
-    /// Call only after the actual Source/Open owner prepays the exact output
-    /// and enclosing controls. Success is full metadata data, not Source
-    /// permission: current runtime Job/Source/epoch fences still precede install.
     pub(crate) fn read_into<'a>(
         self,
         output: &'a mut [u8],
         control: &mut impl Control,
-    ) -> Result<(SourceInfo, MetadataView<'a>), Failure> {
-        let witness = read_into(
+    ) -> Result<
+        (
+            SourceInfo,
+            MetadataView<'a>,
+            Option<crate::HdfsAllocationLoan>,
+        ),
+        Failure,
+    > {
+        let witness = read_into_at(
             self.descriptor,
+            self.witness_offset,
             self.info.metadata_bytes,
             &self.info.witness_fingerprint,
             output,
             control,
         )?;
-        Ok((self.info, witness))
+        Ok((self.info, witness, self.info_payment))
     }
 }
 
@@ -224,8 +360,26 @@ fn identity(metadata: &Metadata) -> [u64; 7] {
 /// Consume one claimed descriptor of the exact metadata extent. File bytes are
 /// never treated as local Parquet data or as source authority. Even a matching
 /// full witness must pass the original runtime's post-import current fence.
+#[cfg(test)]
 pub(crate) fn read_into<'a>(
     descriptor: OwnedFd,
+    expected_bytes: usize,
+    expected_fingerprint: &[u8; 32],
+    output: &'a mut [u8],
+    control: &mut impl Control,
+) -> Result<MetadataView<'a>, Failure> {
+    read_into_at(
+        descriptor,
+        0,
+        expected_bytes,
+        expected_fingerprint,
+        output,
+        control,
+    )
+}
+fn read_into_at<'a>(
+    descriptor: OwnedFd,
+    offset: usize,
     expected_bytes: usize,
     expected_fingerprint: &[u8; 32],
     output: &'a mut [u8],
@@ -249,7 +403,7 @@ pub(crate) fn read_into<'a>(
     let before = file
         .metadata()
         .map_err(|_| failure(Cause::Descriptor, delivered))?;
-    if !before.is_file() || before.len() != expected_bytes as u64 {
+    if !before.is_file() || before.len() != (offset + expected_bytes) as u64 {
         return Err(failure(Cause::Descriptor, delivered));
     }
     let original = identity(&before);
@@ -259,7 +413,7 @@ pub(crate) fn read_into<'a>(
             .map_err(|cause| failure(Cause::Control(cause), delivered))?;
         let end = delivered.saturating_add(READ_BYTES).min(expected_bytes);
         let read = file
-            .read_at(&mut output[delivered..end], delivered as u64)
+            .read_at(&mut output[delivered..end], (offset + delivered) as u64)
             .map_err(|_| failure(Cause::Io, delivered))?;
         if read == 0 {
             return Err(failure(Cause::End, delivered));
@@ -419,111 +573,21 @@ mod tests {
         );
         assert_eq!(counter.delivered, 0);
     }
-    fn description(
-        bytes: usize,
-        digest: [u8; 32],
-    ) -> prisena_format_plugin_contract::grpc_wire::ReaderRangeSourceAuthority {
-        prisena_format_plugin_contract::grpc_wire::ReaderRangeSourceAuthority {
-            metadata_descriptor_ticket: Some("00112233445566778899aabbccddeeff".into()),
-            metadata_bytes: bytes as u64,
-            witness_fingerprint: digest.to_vec(),
-            connection_revision: Some("revision-1".into()),
-            connection_id: Some("connection-1".into()),
-            credential_binding_id: Some("binding-1".into()),
-            source_correlation_epoch: 7,
-            owner_window_id: Some("window-1".into()),
-            worker_epoch: Some("worker-epoch-1".into()),
-            source_readiness: vec![1; 32],
-            release_nonce: vec![2; 32],
-            pregrant_nonce: vec![4; 32],
-            operation_deadline_ns: 9,
-            metadata_profile_digest: vec![3; 32],
-            witness_predebited_bytes: (bytes + 4096) as u64,
-            open_control_predebited_bytes: 4096,
-            display_name: Some("fixture.parquet".into()),
-            display_path: Some("hdfs://fixture.test/fixture.parquet".into()),
-        }
-    }
-
+    // Actual header/plan coverage lives in the registered callback tests.
     #[test]
-    fn metadata_plan_binds_actual_owner_and_closes_rights_on_wrong_epoch() {
-        let (frame, digest) = frame();
-        let (_fixture, fd) = fixture(&frame);
-        let raw = fd.as_raw_fd();
-        let outcome = Plan::decode(
-            "source-1".into(),
-            description(frame.len(), digest),
-            fd,
-            "window-1",
-            "replacement-worker",
+    fn claimed_header_rejects_named_or_legacy_witness_only_fd_without_constructing_source() {
+        use prisena_format_plugin_contract::reader_metadata_header::MAX_HEADER_BYTES;
+        let (frame, _) = frame();
+        let (fixture, fd) = fixture(&frame);
+        let mut header = [0; MAX_HEADER_BYTES];
+        assert!(
+            claimed_header(&fd, &mut header).is_err(),
+            "a named file is never the sealed metadata input"
         );
-        assert!(outcome.is_err());
-        assert_eq!(unsafe { libc::fcntl(raw, libc::F_GETFD) }, -1);
-        assert_eq!(
-            std::io::Error::last_os_error().raw_os_error(),
-            Some(libc::EBADF)
+        std::fs::remove_file(fixture.path()).unwrap();
+        assert!(
+            claimed_header(&fd, &mut header).is_err(),
+            "legacy witness-only extent cannot masquerade as authoritative header"
         );
-    }
-
-    #[test]
-    fn a_plan_reads_complete_metadata_but_creates_no_source_or_original_payment() {
-        let (frame, digest) = frame();
-        let (_fixture, fd) = fixture(&frame);
-        let plan = Plan::decode(
-            "source-1".into(),
-            description(frame.len(), digest),
-            fd,
-            "window-1",
-            "worker-epoch-1",
-        )
-        .unwrap();
-        let mut output = vec![0; frame.len()];
-        let mut counter = control();
-        let (info, witness) = plan.read_into(&mut output, &mut counter).unwrap();
-        assert_eq!(info.source_reference, "source-1");
-        assert_eq!(info.worker_epoch, "worker-epoch-1");
-        assert_eq!(witness.fingerprint(), digest);
-        assert_eq!(counter.delivered, frame.len());
-        // No authority/imported-funding constructor occurs in this data plan.
-    }
-
-    #[test]
-    fn cancellation_after_one_copy_preserves_actual_delivered_bytes() {
-        let blocks: Vec<_> = (0..4095)
-            .map(|index| Block {
-                pool: "BP-fixture",
-                id: index + 1,
-                generation: 2,
-                offset: index,
-                length: 1,
-            })
-            .collect();
-        let spec = MetadataSpec {
-            file_id: 7,
-            length: 4095,
-            modified: 11,
-            blocks: blocks.iter().copied(),
-        };
-        let mut frame = vec![0; spec.encoded_len().unwrap()];
-        spec.encode(&mut frame).unwrap();
-        let (_fixture, fd) = fixture(&frame);
-        let mut output = vec![0; frame.len()];
-        let mut counter = control();
-        counter.cancel_at = Some(3);
-        let outcome = read_into(
-            fd,
-            frame.len(),
-            &spec.fingerprint().unwrap(),
-            &mut output,
-            &mut counter,
-        );
-        assert_eq!(
-            outcome.err().unwrap(),
-            Failure {
-                cause: Cause::Control(ControlFailure::Canceled),
-                delivered: READ_BYTES
-            }
-        );
-        assert_eq!(counter.delivered, READ_BYTES);
     }
 }

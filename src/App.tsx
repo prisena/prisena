@@ -173,12 +173,10 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
   }), [formatCapabilities, navigationController, navigationFocus, t, workspace, workspaceRef]);
 
   const {
-    loadWorkspaceEntries,
     pickWorkspaceRoot,
     openMountedRoot,
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
-    activateWorkspaceEntry,
     activateBrowserSelection,
     openFormat,
     openFile,
@@ -399,7 +397,6 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
   const generatorController = useGenerator({
     root: workspaceRoot,
     openTarget: openGeneratedTarget,
-    refreshRoot: loadWorkspaceEntries,
     showJob: showGenerationTab,
   });
   // Every Tab showing the live job follows it (ADR-0092). The reducer decides
@@ -417,8 +414,6 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
     openGeneratedTarget,
     openGenerationTab: showGenerationTab,
     pickWorkspaceRoot,
-    loadWorkspaceEntries,
-    activateWorkspaceEntry,
     activateBrowserSelection,
     removeWorkspaceRoot,
     openMountedRoot,
@@ -480,13 +475,11 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
   }), [
     editorWindows,
     nativeTabDrag,
-    activateWorkspaceEntry,
     activateBrowserSelection,
     cancelCurrentOpenAttempt,
     closeTab,
     closeRunningRunTab,
     closeRunTabs,
-    loadWorkspaceEntries,
     makeSessionActions,
     navigate,
     openFormat,

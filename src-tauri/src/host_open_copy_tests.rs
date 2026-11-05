@@ -130,7 +130,6 @@ impl Scene {
         );
         let plugins = format_plugin_runtime::in_process_worker_for_test(&worker, catalog);
         let host = SelectedHostState::default();
-        host.inner.browser_fixture.store(true, Ordering::Release);
         let owner = host.workbench("main").unwrap();
         // Mirror the application's initial settings publication before a
         // ready Worker is registered; frozen Jobs carry that exact revision.

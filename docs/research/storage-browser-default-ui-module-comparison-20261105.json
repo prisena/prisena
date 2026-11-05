@@ -1,0 +1,293 @@
+{
+  "utc": "2026-11-05T02:19:23.782731+00:00",
+  "scope": "Retain earlier native UI-module observations on unchanged Local/S3 Explorer and styling; not a fresh D4 minimum-window or whole-app appearance attestation",
+  "refs": {
+    "priorAppearance": "d78db649fb2fb37cbf5b07b18e07cca35c9868b0",
+    "priorMinimumContinuation": "9665c13a46725dc74942fa7665d42afbefa0b753",
+    "executedDefault": "d4b671757d327be30cb78147e9e5e2b5664b6cb2"
+  },
+  "allListedModules9665toD4Identical": true,
+  "modules": [
+    {
+      "path": "src/components/explorer/StorageBrowserTree.tsx",
+      "gitBlobs": {
+        "priorAppearance": "f854122ee55e770ef72f4e039abe63738f255f15",
+        "priorMinimumContinuation": "c1eda330e18a7c0515615ed00ff265f077e31fcb",
+        "executedDefault": "c1eda330e18a7c0515615ed00ff265f077e31fcb"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/components/explorer/WorkspaceExplorer.tsx",
+      "gitBlobs": {
+        "priorAppearance": "2a2965e0b344026875181c99fe738cdad9b8aec8",
+        "priorMinimumContinuation": "2a2965e0b344026875181c99fe738cdad9b8aec8",
+        "executedDefault": "2a2965e0b344026875181c99fe738cdad9b8aec8"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/components/explorer/explorerContextMenu.ts",
+      "gitBlobs": {
+        "priorAppearance": "9ff7420097393fd3f5ed62a2459743a5ab9ccd7c",
+        "priorMinimumContinuation": "9ff7420097393fd3f5ed62a2459743a5ab9ccd7c",
+        "executedDefault": "9ff7420097393fd3f5ed62a2459743a5ab9ccd7c"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/components/explorer/explorerReveal.ts",
+      "gitBlobs": {
+        "priorAppearance": "531b6db72e16faeb8ddc4ba7a44abe7760ba2f7f",
+        "priorMinimumContinuation": "531b6db72e16faeb8ddc4ba7a44abe7760ba2f7f",
+        "executedDefault": "531b6db72e16faeb8ddc4ba7a44abe7760ba2f7f"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/components/explorer/storageBrowserRows.ts",
+      "gitBlobs": {
+        "priorAppearance": "548cbcd485c819cef8ea12c7da9be01f70b1f62c",
+        "priorMinimumContinuation": "548cbcd485c819cef8ea12c7da9be01f70b1f62c",
+        "executedDefault": "548cbcd485c819cef8ea12c7da9be01f70b1f62c"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/generated/semanticMarks.css",
+      "gitBlobs": {
+        "priorAppearance": "54a81a0cbf5304d02d57bc8cd9964a621b7ed38c",
+        "priorMinimumContinuation": "54a81a0cbf5304d02d57bc8cd9964a621b7ed38c",
+        "executedDefault": "54a81a0cbf5304d02d57bc8cd9964a621b7ed38c"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/generated/semanticMarks.ts",
+      "gitBlobs": {
+        "priorAppearance": "8292c9772c098672149c2ca1392228b0091fea96",
+        "priorMinimumContinuation": "8292c9772c098672149c2ca1392228b0091fea96",
+        "executedDefault": "8292c9772c098672149c2ca1392228b0091fea96"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/account-grid.css",
+      "gitBlobs": {
+        "priorAppearance": "013f64c59ac0a2609a93a87c21d97a4bdea31d25",
+        "priorMinimumContinuation": "013f64c59ac0a2609a93a87c21d97a4bdea31d25",
+        "executedDefault": "013f64c59ac0a2609a93a87c21d97a4bdea31d25"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/chrome.css",
+      "gitBlobs": {
+        "priorAppearance": "f6e66161a1d428a1ba3401b7afe3cc5e36329b2e",
+        "priorMinimumContinuation": "f6e66161a1d428a1ba3401b7afe3cc5e36329b2e",
+        "executedDefault": "f6e66161a1d428a1ba3401b7afe3cc5e36329b2e"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/code-themes.css",
+      "gitBlobs": {
+        "priorAppearance": "45c20ac918a0598e7ccd6d52011374a5c504b7fb",
+        "priorMinimumContinuation": "45c20ac918a0598e7ccd6d52011374a5c504b7fb",
+        "executedDefault": "45c20ac918a0598e7ccd6d52011374a5c504b7fb"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/context-menu.css",
+      "gitBlobs": {
+        "priorAppearance": "00c8bfccd500c823f44dc983c8c7f8ba25541f9b",
+        "priorMinimumContinuation": "00c8bfccd500c823f44dc983c8c7f8ba25541f9b",
+        "executedDefault": "00c8bfccd500c823f44dc983c8c7f8ba25541f9b"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/document.css",
+      "gitBlobs": {
+        "priorAppearance": "196414b1aae4ff6664e76c7266004f8c8582625b",
+        "priorMinimumContinuation": "196414b1aae4ff6664e76c7266004f8c8582625b",
+        "executedDefault": "196414b1aae4ff6664e76c7266004f8c8582625b"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/explorer.css",
+      "gitBlobs": {
+        "priorAppearance": "1f37687771255069411e0b39239da72720cce8ba",
+        "priorMinimumContinuation": "1f37687771255069411e0b39239da72720cce8ba",
+        "executedDefault": "1f37687771255069411e0b39239da72720cce8ba"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/generator.css",
+      "gitBlobs": {
+        "priorAppearance": "9e2a5008a8a6a94c3f5d0ff8c19161e4fa35f176",
+        "priorMinimumContinuation": "9e2a5008a8a6a94c3f5d0ff8c19161e4fa35f176",
+        "executedDefault": "9e2a5008a8a6a94c3f5d0ff8c19161e4fa35f176"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/layout-modes.css",
+      "gitBlobs": {
+        "priorAppearance": "65cdfd468578ab513b13923c6647c1b4423a0b0b",
+        "priorMinimumContinuation": "65cdfd468578ab513b13923c6647c1b4423a0b0b",
+        "executedDefault": "65cdfd468578ab513b13923c6647c1b4423a0b0b"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/opening.css",
+      "gitBlobs": {
+        "priorAppearance": "59575e8c78904c2b70c817b838bfd10da4e0d310",
+        "priorMinimumContinuation": "59575e8c78904c2b70c817b838bfd10da4e0d310",
+        "executedDefault": "59575e8c78904c2b70c817b838bfd10da4e0d310"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/panels.css",
+      "gitBlobs": {
+        "priorAppearance": "a7c7b2644756a0b451639ef6bf16570f13681727",
+        "priorMinimumContinuation": "a7c7b2644756a0b451639ef6bf16570f13681727",
+        "executedDefault": "a7c7b2644756a0b451639ef6bf16570f13681727"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/panes.css",
+      "gitBlobs": {
+        "priorAppearance": "e4bc5c3b1446de46d055f53b84a780ebe6c62d84",
+        "priorMinimumContinuation": "e4bc5c3b1446de46d055f53b84a780ebe6c62d84",
+        "executedDefault": "e4bc5c3b1446de46d055f53b84a780ebe6c62d84"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/plan-phases.css",
+      "gitBlobs": {
+        "priorAppearance": "e931fd30e86f07b64345b91b98db91f99a97c395",
+        "priorMinimumContinuation": "e931fd30e86f07b64345b91b98db91f99a97c395",
+        "executedDefault": "e931fd30e86f07b64345b91b98db91f99a97c395"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/plan.css",
+      "gitBlobs": {
+        "priorAppearance": "b98a51cb777d2dbabdc827dca1ffe0a36a37c868",
+        "priorMinimumContinuation": "b98a51cb777d2dbabdc827dca1ffe0a36a37c868",
+        "executedDefault": "b98a51cb777d2dbabdc827dca1ffe0a36a37c868"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/query-run.css",
+      "gitBlobs": {
+        "priorAppearance": "140d1a5c91f506387b3a7c0e6841c02ef22ef70e",
+        "priorMinimumContinuation": "140d1a5c91f506387b3a7c0e6841c02ef22ef70e",
+        "executedDefault": "140d1a5c91f506387b3a7c0e6841c02ef22ef70e"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/quick-input.css",
+      "gitBlobs": {
+        "priorAppearance": "5da8962792f54df754d1f2d0bd286105dd5a0863",
+        "priorMinimumContinuation": "5da8962792f54df754d1f2d0bd286105dd5a0863",
+        "executedDefault": "5da8962792f54df754d1f2d0bd286105dd5a0863"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/run-profile.css",
+      "gitBlobs": {
+        "priorAppearance": "224de3880d5022a054f66af03e2839b47a2f22df",
+        "priorMinimumContinuation": "224de3880d5022a054f66af03e2839b47a2f22df",
+        "executedDefault": "224de3880d5022a054f66af03e2839b47a2f22df"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/settings.css",
+      "gitBlobs": {
+        "priorAppearance": "d39699a095849ec56755c6b4a83ec614d18e96d7",
+        "priorMinimumContinuation": "d39699a095849ec56755c6b4a83ec614d18e96d7",
+        "executedDefault": "d39699a095849ec56755c6b4a83ec614d18e96d7"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/table.css",
+      "gitBlobs": {
+        "priorAppearance": "9d641a4db074a05b7e89816904cc9a3741f4faac",
+        "priorMinimumContinuation": "9d641a4db074a05b7e89816904cc9a3741f4faac",
+        "executedDefault": "9d641a4db074a05b7e89816904cc9a3741f4faac"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/tokens.css",
+      "gitBlobs": {
+        "priorAppearance": "066bbdeb5d57cd02abea1c03d65083a0511afc97",
+        "priorMinimumContinuation": "066bbdeb5d57cd02abea1c03d65083a0511afc97",
+        "executedDefault": "066bbdeb5d57cd02abea1c03d65083a0511afc97"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/tool-page.css",
+      "gitBlobs": {
+        "priorAppearance": "2cc9341deae1609084d182d42cdd1bfd55f03251",
+        "priorMinimumContinuation": "2cc9341deae1609084d182d42cdd1bfd55f03251",
+        "executedDefault": "2cc9341deae1609084d182d42cdd1bfd55f03251"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/workbench.css",
+      "gitBlobs": {
+        "priorAppearance": "0e50b3d0ab52ca5fc4af25a9e6cbf18a7ffaaade",
+        "priorMinimumContinuation": "f0367cbe0f9bbb72f29e6214f58aee3f6f398236",
+        "executedDefault": "f0367cbe0f9bbb72f29e6214f58aee3f6f398236"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/styles/worker-availability.css",
+      "gitBlobs": {
+        "priorAppearance": "116a1a80a7470ecaa63ad8c4cd6572330a64dd36",
+        "priorMinimumContinuation": "116a1a80a7470ecaa63ad8c4cd6572330a64dd36",
+        "executedDefault": "116a1a80a7470ecaa63ad8c4cd6572330a64dd36"
+      },
+      "unchanged9665toD4": true
+    },
+    {
+      "path": "src/workbench/useStorageBrowser.ts",
+      "gitBlobs": {
+        "priorAppearance": "f14b2a4e2d2945f7231bf595b22351fae05be33a",
+        "priorMinimumContinuation": "701edde9f6ccfe8d06086cf55808415aac403245",
+        "executedDefault": "701edde9f6ccfe8d06086cf55808415aac403245"
+      },
+      "unchanged9665toD4": true
+    }
+  ],
+  "allFrontendChanges9665toD4": [
+    "src/api/nativeInspectorApi.ts",
+    "src/components/connections/sftpAvailability.ts",
+    "src/generated/wire/types.ts",
+    "src/generated/wire/validators.ts",
+    "src/i18n/en.ts",
+    "src/workbench/storageBrowserMock.ts"
+  ],
+  "reviewedDifferencesD78to9665": "StorageBrowserTree/useStorageBrowser add diagnostics-only first-window instrumentation; workbench.css change is scoped to Connections named-container definition rows. No Local/S3 row/geometry/theme selector change in those hunks.",
+  "todayNative": "D4 Local7 actual System/Light/Dark at large size; Tab then ArrowDown real focus and visible focus ring under Dark/restoredSystem; inherited d78/9665 actual400x270 native records keep original source/artifact identities.",
+  "limits": "Protocol-specific new behavior, backend/native lifecycle, performance, authentication and broader whole-app cohorts are not qualified by this module comparison."
+}

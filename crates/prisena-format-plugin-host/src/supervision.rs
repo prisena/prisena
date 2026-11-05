@@ -91,9 +91,21 @@ impl StartedWorker {
     }
 
     pub(crate) fn is_live(&mut self) -> bool {
-        self.process.is_running().unwrap_or(false)
-            && control_is_idle(&self.control).unwrap_or(false)
-            && self.connection.is_live()
+        let running = self.process.is_running().unwrap_or(false);
+        if !running {
+            self.report_actual_reap();
+        }
+        running && control_is_idle(&self.control).unwrap_or(false) && self.connection.is_live()
+    }
+    fn report_actual_reap(&mut self) {
+        if self.process.confirmed_reap
+            && self.process.pid.is_none()
+            && self.process.group_is_empty()
+        {
+            let _ = self.connection.record_actual_format_reap(ActualWorkerReap {
+                connection: &self.connection,
+            });
+        }
     }
 
     /// Drain the operation lanes, then send the correlated Shutdown frame and
@@ -156,6 +168,7 @@ impl StartedWorker {
         }
         let _ = self.control.shutdown(std::net::Shutdown::Both);
         let status = self.process.wait_until(deadline)?;
+        self.report_actual_reap();
         if exited_successfully(status) && self.process.group_is_empty() {
             self.process.cleanup_scratch()?;
             Ok(())
@@ -168,6 +181,19 @@ impl StartedWorker {
         self.connection.abort();
         let _ = self.control.shutdown(std::net::Shutdown::Both);
         self.process.kill_group_and_reap();
+        self.report_actual_reap();
+    }
+}
+
+/// This value is constructed only by StartedWorker after its sole native
+/// ProcessHandle observed actual waitpid success and process-group absence.
+/// No public constructor, decoder, PID/epoch string or Reader receipt exists.
+pub(crate) struct ActualWorkerReap<'a> {
+    connection: &'a WorkerConnection,
+}
+impl ActualWorkerReap<'_> {
+    pub(crate) fn connection(&self) -> &WorkerConnection {
+        self.connection
     }
 }
 
@@ -416,6 +442,7 @@ struct ProcessHandle {
     pid: Option<libc::pid_t>,
     process_group: Option<libc::pid_t>,
     scratch: Option<ScratchDirectory>,
+    confirmed_reap: bool,
 }
 
 impl ProcessHandle {
@@ -438,6 +465,7 @@ impl ProcessHandle {
             let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
             if result == pid {
                 self.pid = None;
+                self.confirmed_reap = true;
                 return Ok(Some(status));
             }
             if result == 0 {
@@ -485,10 +513,13 @@ impl ProcessHandle {
             let mut status = 0;
             loop {
                 let result = unsafe { libc::waitpid(pid, &mut status, 0) };
-                if result == pid
-                    || (result < 0
-                        && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD))
-                {
+                if result == pid {
+                    self.pid = None;
+                    self.confirmed_reap = true;
+                    break;
+                }
+                if result < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
+                    // Lost wait ownership is not this waiter's real reap proof.
                     self.pid = None;
                     break;
                 }
@@ -737,6 +768,7 @@ fn spawn_worker(
         pid: Some(pid),
         process_group: Some(pid),
         scratch: Some(scratch),
+        confirmed_reap: false,
     })
 }
 
@@ -1208,6 +1240,7 @@ mod tests {
             pid: Some(pid),
             process_group: Some(pid),
             scratch: Some(scratch),
+            confirmed_reap: false,
         }
     }
 
@@ -1230,6 +1263,10 @@ mod tests {
                 assert!(exited_successfully(process.wait_until(deadline).unwrap()));
                 process.cleanup_scratch().unwrap();
             }
+            assert!(
+                process.confirmed_reap,
+                "only this ProcessHandle's waitpid success is proof"
+            );
             assert!(!path.exists());
             assert!(process.scratch.is_none());
         }
@@ -1266,5 +1303,20 @@ mod tests {
             }
             assert!(!path.exists());
         }
+    }
+    #[test]
+    fn echild_from_lost_native_wait_ownership_is_never_a_reap_proof() {
+        let scratch = ScratchDirectory::create().unwrap();
+        let mut process = scratch_child(scratch, false);
+        let pid = process.pid.unwrap();
+        let mut status = 0;
+        // An unrelated waiter consuming the child deliberately loses the sole
+        // ownership contract; ProcessHandle must not repair it with ECHILD.
+        assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
+        assert_eq!(
+            process.try_wait().unwrap_err().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+        assert!(!process.confirmed_reap);
     }
 }

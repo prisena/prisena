@@ -15,6 +15,7 @@ fn info() -> SourceInfo {
         witness_fingerprint: [1; 32],
         source_readiness: [2; 32],
         release_nonce: [3; 32],
+        initial_pregrant_nonce: [4; 32],
         pregrant_nonce: [4; 32],
         operation_deadline_ns: crate::source_range::monotonic_ns().unwrap() + 10_000_000_000,
         metadata_profile_digest: [5; 32],
@@ -36,15 +37,36 @@ fn profile() -> HdfsOpenResourceProfile {
     }
 }
 fn original(info: &SourceInfo) -> HdfsExecutionOwner {
-    HdfsExecutionOwner::import_original_open(
+    original_on_channel(info, 1)
+}
+fn original_on_channel(info: &SourceInfo, channel: u64) -> HdfsExecutionOwner {
+    let owner = HdfsExecutionOwner::import_original_open(
         profile(),
         info,
         "job-original",
         CancellationToken::new(),
         CancellationToken::new(),
     )
-    .unwrap()
+    .unwrap();
+    owner
+        .prepare_retirements(channel, info, &Arc::new(tokio::sync::Notify::new()))
+        .unwrap();
+    owner
 }
+// Component writer boundary only; actual socket sends/physical teardown have
+// their own direct-lane tests and do not derive proof from this helper.
+fn sent_kind(
+    actor: &crate::reader_retirement::ReaderRetirement,
+    channel: u64,
+) -> Option<prisena_format_plugin_contract::reader_retirement::Kind> {
+    let frame = actor.peek_frame(channel).unwrap()?;
+    let kind = prisena_format_plugin_contract::reader_retirement::Message::decode(&frame)
+        .unwrap()
+        .kind;
+    actor.sent(&frame).unwrap();
+    Some(kind)
+}
+
 fn partition(info: &SourceInfo, readiness: [u8; 32]) -> FormatPartitionGrant {
     FormatPartitionGrant {
         source: FrozenSource {
@@ -260,130 +282,84 @@ fn incomplete_original_witness_or_zero_source_epoch_refuse_before_import() {
 
 #[test]
 fn independent_subscription_waits_for_real_join_and_last_values_after_original_owner_drop() {
-    use prisena_format_plugin_contract::grpc_wire::job_event;
+    use prisena_format_plugin_contract::reader_retirement::{Kind, Role};
     let info = info();
-    let original = original(&info);
-    let control = original
-        .detach_settlement_control(crate::reader_retirement::ReaderRetirement::layout().unwrap())
-        .unwrap();
-    let observer = Arc::new(
-        crate::reader_retirement::ReaderRetirement::new(
-            7,
-            "job-original",
-            &info,
-            Arc::new(tokio::sync::Notify::new()),
-            control,
-        )
-        .unwrap(),
-    );
-    original.attach_retirement(&observer).unwrap();
+    let original = original_on_channel(&info, 7);
+    let source = original.observed_retirement(Role::SourceRoot);
+    let import = original.observed_retirement(Role::OpenImport);
     let handle = original.begin_import().unwrap();
     original.witness_ready().unwrap();
     original
         .import_partition(partition(&info, [12; 32]), &[12; 32], 8)
         .unwrap();
+    let format = original.observed_retirement(Role::Format);
     original.descriptor_ready().unwrap();
     let late = handle
         .reserve_retained(Layout::from_size_align(1024, 8).unwrap())
         .unwrap();
-    assert!(observer.take_event(7).unwrap().is_none());
+    assert_eq!(sent_kind(&format, 7), None);
     original.burn();
     original.producer_joined().unwrap();
-    assert!(matches!(
-        observer.take_event(7).unwrap().unwrap().event,
-        Some(job_event::Event::ReaderWorkRetired(_))
-    ));
-    assert!(observer.take_event(7).unwrap().is_none());
+    assert_eq!(sent_kind(&import, 7), Some(Kind::ImportWorkRetired));
+    assert_eq!(sent_kind(&format, 7), Some(Kind::WorkRetired));
+    assert_eq!(sent_kind(&format, 7), None);
     drop(original);
     drop(handle);
-    // Dropped Job/owner and an empty producer are not last-alias release.
-    assert!(observer.take_event(7).unwrap().is_none());
+    assert_eq!(sent_kind(&format, 7), None);
+    assert_eq!(sent_kind(&source, 7), None);
     drop(late);
-    assert!(matches!(
-        observer.take_event(7).unwrap().unwrap().event,
-        Some(job_event::Event::ReaderAliasesReleased(_))
-    ));
-    assert!(matches!(
-        observer.take_event(7).unwrap().unwrap().event,
-        Some(job_event::Event::SourceReleased(_))
-    ));
-    assert!(observer.settled());
+    assert_eq!(sent_kind(&format, 7), Some(Kind::ValuesReleased));
+    assert_eq!(sent_kind(&source, 7), Some(Kind::SourceReleased));
+    assert!(format.ready());
+    assert!(source.ready());
+    assert!(import.ready());
 }
 
 #[test]
 fn prepartition_actual_join_is_distinct_and_its_original_control_move_never_recredits() {
-    use prisena_format_plugin_contract::grpc_wire::job_event;
+    use prisena_format_plugin_contract::reader_retirement::{Kind, Role};
     let info = info();
-    let original = original(&info);
+    let original = original_on_channel(&info, 9);
     let quote = crate::reader_retirement::ReaderRetirement::layout().unwrap();
-    let before = original
-        .account
-        .update(|state| Ok(state.capacity[Domain::OpenControl.index()]))
-        .unwrap();
-    let control = original.detach_settlement_control(quote).unwrap();
     assert_eq!(
         original
             .account
-            .update(|state| Ok(state.capacity[Domain::OpenControl.index()]))
+            .update(|s| Ok(s.capacity[Domain::OpenControl.index()]))
             .unwrap(),
-        before - quote.size()
+        info.open_control_predebited_bytes - quote.size()
     );
     assert!(matches!(
-        original.detach_settlement_control(quote),
+        original.detach_settlement_control(Role::OpenImport, quote),
         Err(HdfsExecutionError::Authority)
     ));
-    let observer = Arc::new(
-        crate::reader_retirement::ReaderRetirement::new(
-            9,
-            "job-original",
-            &info,
-            Arc::new(tokio::sync::Notify::new()),
-            control,
-        )
-        .unwrap(),
-    );
-    original.attach_retirement(&observer).unwrap();
+    let source = original.observed_retirement(Role::SourceRoot);
+    let import = original.observed_retirement(Role::OpenImport);
     original.begin_import().unwrap();
     original.burn();
     original.producer_joined().unwrap();
-    assert!(observer.take_event(8).unwrap().is_none());
-    assert!(matches!(
-        observer.take_event(9).unwrap().unwrap().event,
-        Some(job_event::Event::OpenImportWorkRetired(_))
-    ));
-    assert!(observer.take_event(9).unwrap().is_none());
+    assert_eq!(sent_kind(&import, 8), None);
+    assert_eq!(sent_kind(&import, 9), Some(Kind::ImportWorkRetired));
+    assert_eq!(sent_kind(&import, 9), None);
+    assert_eq!(sent_kind(&source, 9), None);
     drop(original);
-    assert!(matches!(
-        observer.take_event(9).unwrap().unwrap().event,
-        Some(job_event::Event::SourceReleased(_))
-    ));
-    assert!(observer.settled());
+    assert_eq!(sent_kind(&source, 9), Some(Kind::SourceReleased));
+    assert!(source.ready());
+    assert!(import.ready());
 }
 
 #[test]
 fn held_or_forgotten_original_value_keeps_unknown_debt_until_actual_destruction() {
+    use prisena_format_plugin_contract::reader_retirement::{Kind, Role};
     use std::mem::ManuallyDrop;
     let info = info();
-    let original = original(&info);
-    let control = original
-        .detach_settlement_control(crate::reader_retirement::ReaderRetirement::layout().unwrap())
-        .unwrap();
-    let observer = Arc::new(
-        crate::reader_retirement::ReaderRetirement::new(
-            10,
-            "job-original",
-            &info,
-            Arc::new(tokio::sync::Notify::new()),
-            control,
-        )
-        .unwrap(),
-    );
-    original.attach_retirement(&observer).unwrap();
+    let original = original_on_channel(&info, 10);
+    let source = original.observed_retirement(Role::SourceRoot);
     let handle = original.begin_import().unwrap();
     original.witness_ready().unwrap();
     original
         .import_partition(partition(&info, [12; 32]), &[12; 32], 8)
         .unwrap();
+    let format = original.observed_retirement(Role::Format);
     original.descriptor_ready().unwrap();
     let mut held = ManuallyDrop::new(
         handle
@@ -392,17 +368,18 @@ fn held_or_forgotten_original_value_keeps_unknown_debt_until_actual_destruction(
     );
     original.burn();
     original.producer_joined().unwrap();
-    assert!(observer.take_event(10).unwrap().is_some());
+    assert_eq!(sent_kind(&format, 10), Some(Kind::WorkRetired));
     drop(original);
     drop(handle);
-    assert!(observer.take_event(10).unwrap().is_none());
-    assert!(!observer.settled());
-    // Explicit test cleanup models the real backing destructor, never a timeout
-    // or ACK-based rescue of a forgotten native allocation.
+    assert_eq!(sent_kind(&format, 10), None);
+    assert!(!format.ready());
+    assert_eq!(sent_kind(&source, 10), None);
+    // Explicitly destroy the real owned backing; no timeout/ACK rescue.
     unsafe { ManuallyDrop::drop(&mut held) };
-    assert!(observer.take_event(10).unwrap().is_some());
-    assert!(observer.take_event(10).unwrap().is_some());
-    assert!(observer.settled());
+    assert_eq!(sent_kind(&format, 10), Some(Kind::ValuesReleased));
+    assert_eq!(sent_kind(&source, 10), Some(Kind::SourceReleased));
+    assert!(format.ready());
+    assert!(source.ready());
 }
 
 #[test]
@@ -464,44 +441,31 @@ fn inadequate_ipc_control_or_values_subshare_refuses_without_partial_import() {
 
 #[test]
 fn genuinely_unlaunched_owner_retires_without_claiming_a_producer_join() {
-    use prisena_format_plugin_contract::grpc_wire::job_event;
+    use prisena_format_plugin_contract::reader_retirement::{Kind, Message, Role};
     let info = info();
-    let original = original(&info);
-    let control = original
-        .detach_settlement_control(crate::reader_retirement::ReaderRetirement::layout().unwrap())
-        .unwrap();
-    let observer = Arc::new(
-        crate::reader_retirement::ReaderRetirement::new(
-            11,
-            "job-original",
-            &info,
-            Arc::new(tokio::sync::Notify::new()),
-            control,
-        )
-        .unwrap(),
-    );
-    original.attach_retirement(&observer).unwrap();
+    let original = original_on_channel(&info, 11);
+    let source = original.observed_retirement(Role::SourceRoot);
+    let import = original.observed_retirement(Role::OpenImport);
     let handle = original.handle();
     let gate = handle
         .reserve_open_control(Layout::from_size_align(32, 8).unwrap())
         .unwrap();
     original.begin_unlaunched_retirement().unwrap();
-    assert!(observer.take_event(11).unwrap().is_none());
+    assert_eq!(sent_kind(&import, 11), None);
     drop(gate);
     original.finish_unlaunched_retirement().unwrap();
     assert!(!handle.usage().producer_joined);
     assert!(handle.usage().never_started_retired);
-    assert!(matches!(
-        observer.take_event(11).unwrap().unwrap().event,
-        Some(job_event::Event::OpenImportWorkRetired(_))
-    ));
+    let frame = import.peek_frame(11).unwrap().unwrap();
+    let receipt = Message::decode(&frame).unwrap();
+    assert_eq!(receipt.kind, Kind::ImportWorkRetired);
+    assert_eq!(receipt.payload, [2]);
+    import.sent(&frame).unwrap();
     drop(original);
     drop(handle);
-    assert!(matches!(
-        observer.take_event(11).unwrap().unwrap().event,
-        Some(job_event::Event::SourceReleased(_))
-    ));
-    assert!(observer.settled());
+    assert_eq!(sent_kind(&source, 11), Some(Kind::SourceReleased));
+    assert!(source.ready());
+    assert!(import.ready());
 }
 
 #[test]
@@ -618,4 +582,462 @@ fn hdfs_readonly_import_quote_covers_actual_components_and_refuses_oversized_bac
         ),
         Err(HdfsExecutionError::Capacity)
     ));
+}
+
+// Allocation observer is test-only and uses the actual System deallocator. It
+// observes the original role Arc backing rather than interpreting an ACK/count.
+mod sender_deallocation {
+    use super::*;
+    use std::alloc::{GlobalAlloc, System};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    static WATCH: AtomicUsize = AtomicUsize::new(0);
+    static FREED: AtomicBool = AtomicBool::new(false);
+    static SERIAL: Mutex<()> = Mutex::new(());
+    struct Observed;
+    unsafe impl GlobalAlloc for Observed {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            unsafe { System.alloc(l) }
+        }
+        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            unsafe { System.alloc_zeroed(l) }
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+            unsafe { System.realloc(p, l, n) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe {
+                System.dealloc(p, l);
+            }
+            if WATCH.load(Ordering::Acquire) == p as usize {
+                FREED.store(true, Ordering::Release);
+            }
+        }
+    }
+    #[global_allocator]
+    static ALLOCATOR: Observed = Observed;
+    #[test]
+    fn real_reverse_backpressure_preserves_exact_frame_and_sender_free_precedes_final_control() {
+        use prisena_format_plugin_contract::reader_retirement::{
+            Kind, Message, RETIREMENT_FRAME_BYTES, Role,
+        };
+        use std::os::unix::net::UnixDatagram;
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let original = original_on_channel(&info, 31);
+        let actor = original
+            .take_prepared_retirement(Role::OpenImport)
+            .unwrap()
+            .unwrap();
+        original.begin_import().unwrap();
+        original.burn();
+        original.producer_joined().unwrap();
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        host.set_nonblocking(true).unwrap();
+        worker.set_nonblocking(true).unwrap();
+        let filler = [0x55; RETIREMENT_FRAME_BYTES];
+        let mut count = 0;
+        loop {
+            match worker.send(&filler) {
+                Ok(_) => count += 1,
+                Err(e) if crate::descriptor_lane::retirement_backpressured(&e) => break,
+                Err(e) => panic!("fill original native socket: {e}"),
+            }
+        }
+        assert!(count > 0);
+        let frame = actor.peek_frame(31).unwrap().unwrap();
+        assert!(crate::descriptor_lane::retirement_backpressured(
+            &worker.send(&frame).unwrap_err()
+        ));
+        assert_eq!(actor.peek_frame(31).unwrap(), Some(frame));
+        assert!(!actor.ready());
+        let mut received = [0; RETIREMENT_FRAME_BYTES];
+        for _ in 0..count {
+            assert_eq!(host.recv(&mut received).unwrap(), RETIREMENT_FRAME_BYTES);
+            assert_eq!(received, filler);
+        }
+        assert_eq!(worker.send(&frame).unwrap(), RETIREMENT_FRAME_BYTES);
+        actor.sent(&frame).unwrap();
+        assert!(actor.peek_frame(31).unwrap().is_none());
+        assert_eq!(host.recv(&mut received).unwrap(), RETIREMENT_FRAME_BYTES);
+        assert_eq!(
+            Message::decode(&received).unwrap().kind,
+            Kind::ImportWorkRetired
+        );
+        assert_eq!(Arc::strong_count(&actor), 1);
+        assert_eq!(Arc::weak_count(&actor), 0);
+        let (_, offset) = Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<crate::reader_retirement::ReaderRetirement>())
+            .unwrap();
+        let address = (Arc::as_ptr(&actor) as usize).checked_sub(offset).unwrap();
+        WATCH.store(address, Ordering::Release);
+        FREED.store(false, Ordering::Release);
+        let actor = Arc::into_inner(actor).expect("sole sender without weak aliases");
+        assert!(FREED.load(Ordering::Acquire));
+        let control = actor.finish().unwrap();
+        assert!(FREED.load(Ordering::Acquire));
+        WATCH.store(0, Ordering::Release);
+        // Arc and real native Mutex/pending/controller values have all dropped
+        // before the independently prepaid fixed-stack control send.
+        assert_eq!(worker.send(&control).unwrap(), RETIREMENT_FRAME_BYTES);
+        assert_eq!(host.recv(&mut received).unwrap(), RETIREMENT_FRAME_BYTES);
+        let final_receipt = Message::decode(&received).unwrap();
+        assert_eq!(
+            (final_receipt.kind, final_receipt.ordinal),
+            (Kind::ControlRetired, 2)
+        );
+        assert_eq!(
+            host.recv(&mut received).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+    #[test]
+    fn original_value_keeper_is_once_only_and_frees_actual_box_before_its_values_loan() {
+        struct Value {
+            execution: HdfsExecutionHandle,
+            released: Arc<AtomicBool>,
+        }
+        impl crate::OriginalValueRetirement for Value {
+            fn try_retire(&mut self) -> bool {
+                if !self.released.load(Ordering::Acquire) {
+                    return false;
+                }
+                WATCH.store(self as *mut Self as usize, Ordering::Release);
+                FREED.store(false, Ordering::Release);
+                true
+            }
+        }
+        impl Drop for Value {
+            fn drop(&mut self) {
+                assert!(self.execution.usage().values_bytes >= size_of::<Self>());
+            }
+        }
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let (original, handle) = executing(&info);
+        let actor = original
+            .take_prepared_retirement(
+                prisena_format_plugin_contract::reader_retirement::Role::Format,
+            )
+            .unwrap()
+            .unwrap();
+        let released = Arc::new(AtomicBool::new(false));
+        handle
+            .retain_original_value(Value {
+                execution: handle.clone(),
+                released: released.clone(),
+            })
+            .unwrap();
+        assert!(handle.usage().values_bytes >= size_of::<Value>());
+        assert!(actor.reap_value().unwrap());
+        released.store(true, Ordering::Release);
+        assert!(!actor.reap_value().unwrap());
+        assert!(
+            FREED.load(Ordering::Acquire),
+            "actual keeper Box must be destroyed"
+        );
+        WATCH.store(0, Ordering::Release);
+        assert_eq!(handle.usage().values_bytes, 0);
+        struct Empty;
+        impl crate::OriginalValueRetirement for Empty {
+            fn try_retire(&mut self) -> bool {
+                true
+            }
+        }
+        assert!(handle.retain_original_value(Empty).is_err());
+        original.close_after_actual_join().unwrap();
+        original.producer_joined().unwrap();
+    }
+    #[test]
+    fn actual_keeper_destructor_panic_preserves_its_original_values_backing_debt() {
+        struct Panics(Arc<AtomicUsize>);
+        impl crate::OriginalValueRetirement for Panics {
+            fn try_retire(&mut self) -> bool {
+                WATCH.store(self as *mut Self as usize, Ordering::Release);
+                FREED.store(false, Ordering::Release);
+                true
+            }
+        }
+        impl Drop for Panics {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::AcqRel);
+                panic!("actual producer destructor panic");
+            }
+        }
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let (original, handle) = executing(&info);
+        let actor = original
+            .take_prepared_retirement(
+                prisena_format_plugin_contract::reader_retirement::Role::Format,
+            )
+            .unwrap()
+            .unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        handle.retain_original_value(Panics(drops.clone())).unwrap();
+        let original_debt = handle.usage().values_bytes;
+        assert!(original_debt > 0);
+        assert_eq!(actor.reap_value(), Err(HdfsExecutionError::Invariant));
+        assert!(
+            FREED.load(Ordering::Acquire),
+            "actual failed Box drop still frees its shell"
+        );
+        WATCH.store(0, Ordering::Release);
+        assert_eq!(drops.load(Ordering::Acquire), 1);
+        assert_eq!(
+            handle.usage().values_bytes,
+            original_debt,
+            "unknown destruction cannot return original backing debt"
+        );
+        assert!(
+            handle.usage().fault,
+            "producer Drop panic closes SAME original account"
+        );
+        // The existing poison path cancels this SAME original shutdown token.
+        // Public admission checks cancellation before the ledger, so its exact
+        // owning refusal is Authority. The ledger independently stays faulted
+        // and returns Invariant; neither path can create a new allocation.
+        assert!(handle.account.shutdown.is_cancelled());
+        assert_eq!(
+            handle.account.update(|_| Ok(())),
+            Err(HdfsExecutionError::Invariant)
+        );
+        assert!(matches!(
+            handle.reserve_retained(Layout::new::<u8>()),
+            Err(HdfsExecutionError::Authority)
+        ));
+        drop(actor);
+        assert_eq!(handle.usage().values_bytes, original_debt);
+    }
+    #[test]
+    fn actual_canonical_arc_free_precedes_custom_drop_and_panic_keeps_original_fees() {
+        struct Panics {
+            bytes: Vec<u8>,
+            drops: Arc<AtomicUsize>,
+        }
+        impl AsRef<[u8]> for Panics {
+            fn as_ref(&self) -> &[u8] {
+                &self.bytes
+            }
+        }
+        impl Drop for Panics {
+            fn drop(&mut self) {
+                assert!(
+                    FREED.load(Ordering::Acquire),
+                    "actual Arc shell must free before value Drop"
+                );
+                self.drops.fetch_add(1, Ordering::AcqRel);
+                panic!("actual encoded owner destructor panic");
+            }
+        }
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let (_original, handle) = executing(&info);
+        let changed = Arc::new(tokio::sync::Notify::new());
+        let ledger = crate::projection_memory::PayloadMemoryLedger::new(
+            4096,
+            1,
+            CancellationToken::new(),
+            changed,
+        );
+        let (_memory, receiver) = ledger
+            .open_result_receiver(
+                CancellationToken::new(),
+                Arc::new(crate::timing::WorkerStageTiming::default()),
+            )
+            .unwrap();
+        let actual = Layout::new::<[AtomicUsize; 2]>()
+            .extend(Layout::new::<Panics>())
+            .unwrap()
+            .0
+            .pad_to_align();
+        let backing = handle.reserve_retained(actual).unwrap();
+        let fee = receiver.reserve(128).unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let (payload, mut retirement, address) = crate::projection_memory::test_original_response(
+            Panics {
+                bytes: vec![1; 16],
+                drops: drops.clone(),
+            },
+            backing,
+            fee,
+        );
+        WATCH.store(address, Ordering::Release);
+        FREED.store(false, Ordering::Release);
+        assert!(!retirement.try_retire());
+        assert_eq!(drops.load(Ordering::Acquire), 0);
+        drop(payload);
+        assert!(!retirement.try_retire());
+        assert!(FREED.load(Ordering::Acquire));
+        WATCH.store(0, Ordering::Release);
+        assert_eq!(drops.load(Ordering::Acquire), 1);
+        let debt = handle.usage().values_bytes;
+        assert_eq!(debt, actual.size());
+        assert!(
+            handle.usage().fault,
+            "encoded owner Drop panic closes SAME original account"
+        );
+        // The existing poison path cancels this SAME original shutdown token.
+        // Public admission checks cancellation before the ledger, so its exact
+        // owning refusal is Authority. The ledger independently stays faulted
+        // and returns Invariant; neither path can create a new allocation.
+        assert!(handle.account.shutdown.is_cancelled());
+        assert_eq!(
+            handle.account.update(|_| Ok(())),
+            Err(HdfsExecutionError::Invariant)
+        );
+        assert!(matches!(
+            handle.reserve_retained(Layout::new::<u8>()),
+            Err(HdfsExecutionError::Authority)
+        ));
+        drop(retirement);
+        assert_eq!(handle.usage().values_bytes, debt);
+        assert_eq!(
+            ledger.usage().reserved,
+            128,
+            "custom Drop panic cannot refund actual receiver fees"
+        );
+    }
+    enum KnownRefusal {
+        Capacity,
+        Duplicate,
+        Closed,
+    }
+    fn unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+        mode: KnownRefusal,
+    ) {
+        use crate::OriginalValueRetirement;
+        struct Bytes {
+            bytes: Vec<u8>,
+            _loan: HdfsAllocationLoan,
+        }
+        impl AsRef<[u8]> for Bytes {
+            fn as_ref(&self) -> &[u8] {
+                &self.bytes
+            }
+        }
+        struct Combined(crate::OpenResponseRetirement<Bytes>);
+        impl crate::OriginalValueRetirement for Combined {
+            fn try_retire(&mut self) -> bool {
+                self.0.try_retire()
+            }
+        }
+        struct First(u8);
+        impl crate::OriginalValueRetirement for First {
+            fn try_retire(&mut self) -> bool {
+                self.0 == 7
+            }
+        }
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let (original, handle) = executing(&info);
+        let actor = original
+            .take_prepared_retirement(
+                prisena_format_plugin_contract::reader_retirement::Role::Format,
+            )
+            .unwrap()
+            .unwrap();
+        if matches!(mode, KnownRefusal::Duplicate) {
+            handle.retain_original_value(First(7)).unwrap();
+            assert!(!actor.reap_value().unwrap());
+        }
+        let ledger = crate::projection_memory::PayloadMemoryLedger::new(
+            4096,
+            1,
+            CancellationToken::new(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        let (_memory, receiver) = ledger
+            .open_result_receiver(
+                CancellationToken::new(),
+                Arc::new(crate::timing::WorkerStageTiming::default()),
+            )
+            .unwrap();
+        let original_bytes = handle
+            .reserve_retained(Layout::array::<u8>(16).unwrap())
+            .unwrap();
+        let actual_arc = Layout::new::<[AtomicUsize; 2]>()
+            .extend(Layout::new::<Bytes>())
+            .unwrap()
+            .0
+            .pad_to_align();
+        let backing = handle.reserve_retained(actual_arc).unwrap();
+        let fee = receiver.reserve(128).unwrap();
+        let (payload, retirement, _) = crate::projection_memory::test_original_response(
+            Bytes {
+                bytes: vec![1; 16],
+                _loan: original_bytes,
+            },
+            backing,
+            fee,
+        );
+        let filler = if matches!(mode, KnownRefusal::Capacity) {
+            let capacity = handle.account.state.lock().unwrap().capacity[Domain::Values.index()];
+            let available = capacity - handle.usage().values_bytes;
+            Some(
+                handle
+                    .reserve_retained(Layout::array::<u8>(available).unwrap())
+                    .unwrap(),
+            )
+        } else {
+            None
+        };
+        if matches!(mode, KnownRefusal::Closed) {
+            handle.account.cancellation.cancel();
+        }
+        let before = handle.usage().values_bytes;
+        let mut refused = handle
+            .retain_original_value(Combined(retirement))
+            .unwrap_err();
+        assert_eq!(
+            refused.error,
+            if matches!(mode, KnownRefusal::Capacity) {
+                HdfsExecutionError::Capacity
+            } else {
+                HdfsExecutionError::Authority
+            }
+        );
+        assert_eq!(
+            handle.usage().values_bytes,
+            before,
+            "no dynamic keeper Box was published or left charged"
+        );
+        assert!(
+            !refused.owner.try_retire(),
+            "private unpublished payload is still an actual alias"
+        );
+        assert_eq!(ledger.usage().reserved, 128);
+        drop(payload);
+        drop(filler);
+        assert!(
+            refused.owner.try_retire(),
+            "caller can destroy private aliases before retiring returned original owner"
+        );
+        drop(refused);
+        assert_eq!(
+            handle.usage().values_bytes,
+            0,
+            "known no-publication refusal returns actual original live fees after physical cleanup"
+        );
+        assert_eq!(ledger.usage().reserved, 0);
+        assert_eq!(ledger.usage().leases, 0);
+        assert!(!handle.usage().fault);
+    }
+    #[test]
+    fn capacity_registration_refusal_returns_unpublished_owner_for_physical_cleanup() {
+        unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+            KnownRefusal::Capacity,
+        )
+    }
+    #[test]
+    fn duplicate_registration_refusal_returns_unpublished_owner_for_physical_cleanup() {
+        unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+            KnownRefusal::Duplicate,
+        )
+    }
+    #[test]
+    fn closed_registration_refusal_returns_unpublished_owner_for_physical_cleanup() {
+        unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+            KnownRefusal::Closed,
+        )
+    }
 }

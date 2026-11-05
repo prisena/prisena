@@ -14,6 +14,9 @@ use std::alloc::Layout;
 
 mod identity;
 pub use identity::HdfsSourceCorrelation;
+mod source_import;
+pub(crate) use source_import::OriginalHdfsSourceCustody;
+pub use source_import::PreparedNativeHdfsSource;
 
 const ID_BYTES: usize = 96;
 const WORKER_ID_BYTES: usize = 128;

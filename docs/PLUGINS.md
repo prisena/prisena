@@ -36,6 +36,8 @@ Recording/consumer publication is a separate presentation slice.
 
 **HDFS role: internal foundations, application integration pending:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
 
+[ADR-0256](decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md) adopts the authoritative non-secret Reader header and full witness in the SAME existing sealed metadata FD. Its16KiB header consumes the existing16MiB whole-input ceiling; ordinary gRPC retains only an opaque ticket/reference. The borrowed codec and original-value/reap mechanisms are internal implementation; typed native custody, full transport backing retirement, source/profile qualification and native activation remain separate gates.
+
 The [accepted private notification design](decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
 uses fixed1,024-byte retirement frames only on the reverse existing connected
 descriptor socket. SourceRoot, prepartition Open-import and each reading Format
@@ -3778,11 +3780,12 @@ unchanged; presentation and source-bound native acceptance are separate.
 
 `tableWithMetadata` opens one qualified directory-format implementation. Native
 code chooses a root and then a contained regular metadata file, revalidating
-the held root identity; it performs no latest-file search. An Explorer directory
-provides opaque Root/Entry/generation and skips only the root chooser, with
-native generation checks before and after the metadata dialog. An explicitly
+the held root identity; it performs no latest-file search. WP-L removes the old
+Explorer Entry/generation shortcut into this picker. A Browser selection that
+requires an additional metadata-file chooser remains unavailable; the explicit
+native picker still chooses both paths. An explicitly
 chosen nonconventional layout need not match directory markers. No chooser
-path becomes a WebView-supplied authority. The same cancellation guard covers chooser, direct Workspace, Open Latest
+path becomes a WebView-supplied authority. The same cancellation guard covers chooser, Browser selection, Open Latest
 and published-output source acceptance, disposing only undispatched tuples; a prepared Job retains normal Job cancel
 and drain. Directory Opens are fresh; file focus reuse remains unchanged.
 Native selection state is bounded to 64 active, 64 early-canceled and 64

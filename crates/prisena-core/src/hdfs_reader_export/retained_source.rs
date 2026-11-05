@@ -21,8 +21,10 @@ type Result<T> = std::result::Result<T, SourceRetirementFailure>;
 struct Identity {
     source_reference: String,
     worker_epoch: String,
+    source_epoch: u64,
     readiness: [u8; 32],
     release_nonce: [u8; 32],
+    pregrant_nonce: [u8; 32],
 }
 
 /// Native-only admission input with no public constructor/fields, decoder or
@@ -65,27 +67,33 @@ struct Remote {
     attempted: bool,
     source_released: bool,
     worker_reaped: bool,
+    receiver_retired: bool,
 }
 impl Remote {
     fn retired(&self) -> bool {
-        !self.attempted || self.source_released || self.worker_reaped
+        !self.attempted || ((self.source_released || self.worker_reaped) && self.receiver_retired)
     }
 }
 struct DebtState {
     local_retired: bool,
     remote: Remote,
     fault: bool,
+    supervision_lost: bool,
     worker_payment: Option<RootReservation>,
     retirement_queue: Option<Permit>,
 }
 impl DebtState {
     fn ready(&self) -> bool {
-        self.local_retired && self.remote.retired() && !self.fault
+        self.local_retired
+            && self.remote.retired()
+            && !self.fault
+            && (!self.supervision_lost || self.remote.worker_reaped)
     }
 }
 struct Debt {
     identity: Identity,
     state: Option<Mutex<DebtState>>,
+    source_account: RootAccount,
     // Last: actual identity strings and native mutex die before this payment.
     control_payment: Option<RootReservation>,
 }
@@ -157,6 +165,8 @@ impl HdfsRetainedSourceOwner {
             || !prisena_format_plugin_contract::grpc::valid_wire_id(&identity.worker_epoch, 128)
             || identity.readiness == [0; 32]
             || identity.release_nonce == [0; 32]
+            || identity.pregrant_nonce == [0; 32]
+            || identity.source_epoch == 0
         {
             return Err(SourceRetirementFailure::Identity);
         }
@@ -193,6 +203,8 @@ impl HdfsRetainedSourceOwner {
         let HdfsSourceOpenAdmission {
             identity,
             observation,
+            source_account,
+            original_open_account: _,
             host_payment,
             worker_payment,
             control_payment,
@@ -205,9 +217,11 @@ impl HdfsRetainedSourceOwner {
                 local_retired: false,
                 remote: Remote::default(),
                 fault: false,
+                supervision_lost: false,
                 worker_payment: Some(worker_payment),
                 retirement_queue: Some(retirement_queue),
             })),
+            source_account,
             control_payment: Some(control_payment),
         });
         drop(debt.state()); // warm the selected native mutex under its real payment
@@ -223,6 +237,21 @@ impl HdfsRetainedSourceOwner {
     }
     pub fn source_reference(&self) -> &str {
         &self.0.debt.identity.source_reference
+    }
+    pub(crate) fn source_epoch(&self) -> u64 {
+        self.0.debt.identity.source_epoch
+    }
+    pub(crate) fn worker_epoch(&self) -> &str {
+        &self.0.debt.identity.worker_epoch
+    }
+    pub(crate) fn readiness(&self) -> [u8; 32] {
+        self.0.debt.identity.readiness
+    }
+    pub(crate) fn release_nonce(&self) -> [u8; 32] {
+        self.0.debt.identity.release_nonce
+    }
+    pub(crate) fn pregrant_nonce(&self) -> [u8; 32] {
+        self.0.debt.identity.pregrant_nonce
     }
 }
 
@@ -304,6 +333,32 @@ impl HdfsSourceRetirement {
         state.remote.worker_reaped = true;
         Ok(())
     }
+    fn record_receiver_retired(
+        &self,
+        source: &str,
+        worker: &str,
+        pregrant_nonce: &[u8; 32],
+    ) -> Result<()> {
+        let identity = &self.debt.identity;
+        if source != identity.source_reference
+            || worker != identity.worker_epoch
+            || pregrant_nonce != &identity.pregrant_nonce
+        {
+            return Err(SourceRetirementFailure::Identity);
+        }
+        let mut state = self.debt.state();
+        if state.fault {
+            return Err(SourceRetirementFailure::Unavailable);
+        }
+        if !state.remote.attempted || state.remote.receiver_retired {
+            return Err(SourceRetirementFailure::AlreadyAttempted);
+        }
+        state.remote.receiver_retired = true;
+        Ok(())
+    }
+    fn unresolved(&self) {
+        self.debt.state().supervision_lost = true;
+    }
     pub fn ready(&self) -> bool {
         self.debt.state().ready()
     }
@@ -332,5 +387,11 @@ fn shared_layout<T>() -> Result<usize> {
         .map(|(layout, _)| layout.pad_to_align().size())
         .map_err(|_| SourceRetirementFailure::Funding)
 }
+mod import;
 #[cfg(test)]
 mod tests;
+pub(crate) use import::{NativeSourceImport, SourceImportControl};
+mod notification;
+pub(crate) use notification::{
+    FormatRetirementSink, SourceRetirementSink, SourceTransferController,
+};
