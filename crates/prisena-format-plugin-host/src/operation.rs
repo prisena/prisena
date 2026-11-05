@@ -76,6 +76,7 @@ pub use reader_expectation::{
 mod reader_metadata;
 pub use reader_delivery::{
     NativeFormatRegistration, NativeReaderCompletionAuthority, NativeReaderDelivery,
+    NativeReaderSupplyOutcome, NativeReaderSupplyStatus, NativeReaderUnusedSupply,
 };
 use reader_metadata::MetadataCustody;
 pub use reader_metadata::{
@@ -86,8 +87,8 @@ pub use retirement::{
     AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportBootstrapValuesRetired,
     AuthenticatedOpenImportWorkRetired, AuthenticatedReaderAliasesReleased,
     AuthenticatedReaderWorkRetired, AuthenticatedSubscriptionEpochReaped, HostReaderReadiness,
-    NativeReaderReadinessWaiter, NativeReceiverRetired, NativeRetirementSink,
-    ReaderRetirementSource, RetirementFact, RetirementNode, RetirementRole,
+    NativeReaderReadinessWaiter, NativeReceiverRetired, NativeRetirementInstallRefused,
+    NativeRetirementSink, ReaderRetirementSource, RetirementFact, RetirementNode, RetirementRole,
 };
 
 pub use job_channel::HostChannelJob;
@@ -1379,7 +1380,7 @@ impl WorkerConnection {
             view,
             released: false,
             prepared_sequence: prepared.sequence(),
-            reader_supply_attempted: AtomicBool::new(false),
+            reader_supply_state: std::sync::atomic::AtomicU8::new(reader_delivery::SUPPLY_UNUSED),
         })
     }
 
@@ -1398,18 +1399,28 @@ impl WorkerConnection {
         &self,
         prepared: &PreparedHostJob,
         node: Box<RetirementNode<S>>,
-    ) -> Result<(), WorkerConnectionError> {
-        if !prepared.belongs_to_connection(self) {
-            return Err(WorkerConnectionError::PermissionDenied);
-        }
-        let descriptors = prepared
-            .descriptors
-            .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        if descriptors.is_none() {
-            return Err(WorkerConnectionError::Conflict);
-        }
-        self.job_channel()?.install_retirement(prepared, node)
+    ) -> Result<(), NativeRetirementInstallRefused<S>> {
+        let preflight = (|| {
+            if !prepared.belongs_to_connection(self) {
+                return Err(WorkerConnectionError::PermissionDenied);
+            }
+            let descriptors = prepared
+                .descriptors
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+            if descriptors.is_none() || prepared.attempted.load(Ordering::Acquire) {
+                return Err(WorkerConnectionError::Conflict);
+            }
+            let channel = self.job_channel()?;
+            Ok((channel, descriptors))
+        })();
+        // Preserve the existing Prepared-descriptor exclusion through actual
+        // installation; a refusal still returns the exact never-installed Box.
+        let (channel, _descriptors) = match preflight {
+            Ok(guarded) => guarded,
+            Err(error) => return Err(NativeRetirementInstallRefused { error, node }),
+        };
+        channel.install_retirement(prepared, node)
     }
 
     /// Independently paid Format observer, bound before its actual partition
@@ -1418,11 +1429,18 @@ impl WorkerConnection {
         &self,
         job: &HostChannelJob,
         node: Box<RetirementNode<S>>,
-    ) -> Result<NativeFormatRegistration, WorkerConnectionError> {
-        if !job.belongs_to_connection(self) {
-            return Err(WorkerConnectionError::PermissionDenied);
-        }
-        self.job_channel()?.install_format_retirement(job, node)
+    ) -> Result<NativeFormatRegistration, NativeRetirementInstallRefused<S>> {
+        let preflight = (|| {
+            if !job.belongs_to_connection(self) {
+                return Err(WorkerConnectionError::PermissionDenied);
+            }
+            self.job_channel()
+        })();
+        let channel = match preflight {
+            Ok(channel) => channel,
+            Err(error) => return Err(NativeRetirementInstallRefused { error, node }),
+        };
+        channel.install_format_retirement(job, node)
     }
 
     pub(crate) fn record_actual_format_reap(

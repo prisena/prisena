@@ -188,16 +188,22 @@ impl JobChannel {
         &self,
         prepared: &super::PreparedHostJob,
         node: Box<super::retirement::RetirementNode<S>>,
-    ) -> Result<(), WorkerConnectionError> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        if let Some(error) = state.ended {
-            return Err(error);
-        }
-        if state.physically_reaped {
-            return Err(WorkerConnectionError::WorkerLost);
+    ) -> Result<(), super::NativeRetirementInstallRefused<S>> {
+        let state = self.state.lock();
+        let mut state = match state {
+            Ok(state) => state,
+            Err(_) => {
+                return Err(super::NativeRetirementInstallRefused {
+                    error: WorkerConnectionError::ProtocolFailure,
+                    node,
+                });
+            }
+        };
+        let error = state.ended.or(state
+            .physically_reaped
+            .then_some(WorkerConnectionError::WorkerLost));
+        if let Some(error) = error {
+            return Err(super::NativeRetirementInstallRefused { error, node });
         }
         let result = state.retirements.install(node, prepared);
         drop(state);
@@ -210,21 +216,48 @@ impl JobChannel {
         &self,
         job: &HostChannelJob,
         node: Box<super::retirement::RetirementNode<S>>,
-    ) -> Result<super::NativeFormatRegistration, WorkerConnectionError> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        if let Some(error) = state.ended {
-            return Err(error);
+    ) -> Result<super::NativeFormatRegistration, super::NativeRetirementInstallRefused<S>> {
+        let state = self.state.lock();
+        let mut state = match state {
+            Ok(state) => state,
+            Err(_) => {
+                return Err(super::NativeRetirementInstallRefused {
+                    error: WorkerConnectionError::ProtocolFailure,
+                    node,
+                });
+            }
+        };
+        let error = state.ended.or(state
+            .physically_reaped
+            .then_some(WorkerConnectionError::WorkerLost));
+        if let Some(error) = error {
+            return Err(super::NativeRetirementInstallRefused { error, node });
         }
-        if state.physically_reaped {
-            return Err(WorkerConnectionError::WorkerLost);
+        if job
+            .reader_supply_state
+            .load(std::sync::atomic::Ordering::Acquire)
+            != super::reader_delivery::SUPPLY_UNUSED
+        {
+            return Err(super::NativeRetirementInstallRefused {
+                error: WorkerConnectionError::Conflict,
+                node,
+            });
         }
         let registration = state.retirements.install_format(node, job)?;
         drop(state);
         self.retirement_changed.notify_one();
         Ok(registration)
+    }
+    pub(super) fn take_never_supplied(
+        &self,
+        job: &HostChannelJob,
+        original: &prisena_format_plugin_contract::reader_partition::FormatPartitionGrant,
+    ) -> Result<super::retirement::Delivery, WorkerConnectionError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        state.retirements.take_never_supplied(job, original)
     }
     pub(super) fn retire_never_attempted(
         &self,
@@ -597,7 +630,8 @@ pub struct HostChannelJob {
     pub(super) released: bool,
     // Native Host preparation identity, never an id echoed by the Worker.
     pub(super) prepared_sequence: u64,
-    pub(super) reader_supply_attempted: std::sync::atomic::AtomicBool,
+    // Distinct terminal unused cleanup can never masquerade as dispatch.
+    pub(super) reader_supply_state: std::sync::atomic::AtomicU8,
 }
 
 impl HostChannelJob {
