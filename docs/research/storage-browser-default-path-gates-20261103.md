@@ -86,7 +86,7 @@ behavior and its unverified native scope remain unchanged. No other Must,
 protocol, Reader or release gate is waived. Accepted decision bodies are not
 rewritten by this task-specific instruction.
 
-## Remaining WP-F merge gates
+## WP-F gate resolution, 2026-11-05
 
 1. The actual nonempty Local delivery-in-flight reload now has a positive D4
    record: real Patch6 paused before application (GUI0), mutation while paused,

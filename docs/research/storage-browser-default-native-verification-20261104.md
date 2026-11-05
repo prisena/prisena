@@ -1,9 +1,10 @@
 # Storage Browser default-mode native continuation, 2026-11-04
 
-Status: **partial native record, not WP-F/HD-7 acceptance**. This record keeps
-performed observations separate from the remaining gates in the
-[run-sheet](storage-browser-default-path-gates-20261103.md). Both candidate PRs
-remain drafts while those gates are open.
+Status: **scoped Local/S3 default-path native record**. The
+[final standalone verification](storage-browser-default-final-verification-20261105.md)
+records the prescribed checks and owner-directed exception. This record retains
+the executed Native source/artifact identities. HD-7 and Reader acceptance remain
+separate; this is not whole-app, release or unrun-cohort qualification.
 
 ## Executed source and environment
 
@@ -200,8 +201,8 @@ close the controlled `meta/a.csv` fixture was restored to ten bytes; its modifie
 time changed as part of the test. The Parquet oracle was unchanged.
 
 The nonempty Local delivery case above has been performed; stronger pending-IO
-scope is not claimed. Final default-gate/source-specific scope review, HDFS
-calibration counters/retirement and all
+scope is not claimed. The final default-scope review and exact standalone checks are recorded in the
+linked final verification. HDFS calibration counters/retirement and all
 Reader/release gates remain open. A debugger preparation pause on a real status
 delivery or the empty activation shell is not the nonempty delivery result. The current record grants no
 HDFS file Open/Preview/SQL or broader cohort.
