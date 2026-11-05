@@ -27,7 +27,8 @@
 //! leaves nothing behind, and the blocks are freed at the last close. Sealing
 //! closes the only writable descriptor and checks the twin's length.
 
-use std::ffi::{CStr, CString};
+use std::alloc::Layout;
+use std::ffi::CStr;
 use std::fs::{File, Metadata};
 use std::io;
 use std::os::fd::OwnedFd;
@@ -45,6 +46,13 @@ pub(crate) const STORE_DIRECTORY_NAME: &str = "prisena-captured-copies";
 
 /// Every copy name starts with this; startup cleanup removes only such names.
 const COPY_NAME_PREFIX: &str = "copy-";
+const COPY_NAME_BYTES: usize = COPY_NAME_PREFIX.len() + 32 + 1;
+struct CopyName([u8; COPY_NAME_BYTES]);
+impl CopyName {
+    fn as_c_str(&self) -> &CStr {
+        CStr::from_bytes_with_nul(&self.0).expect("fixed hex native filename")
+    }
+}
 
 // The structural bounds below are D8 proposals, adopted under the owner's
 // 2026-10-31 delegation (ADR-0242); WP-P measurement may revise them.
@@ -137,6 +145,26 @@ impl std::fmt::Debug for CaptureStore {
 }
 
 impl CaptureStore {
+    /// Actual finite Rust storage used while sealing an existing store's
+    /// metadata input. File/kernel/platform costs and the caller's registered
+    /// closure/control are separate; this report grants no startup authority.
+    pub(crate) fn metadata_seal_layouts() -> Result<[Layout; 8], CaptureFailure> {
+        let file_arc = Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<File>())
+            .map_err(|_| refused("metadata.layout"))?
+            .0
+            .pad_to_align();
+        Ok([
+            Layout::new::<CaptureFile>(),
+            file_arc,
+            Layout::new::<CopyName>(),
+            Layout::new::<[u8; 16]>(),
+            Layout::new::<ProvisionalName<'static>>(),
+            Layout::new::<Metadata>(),
+            Layout::new::<File>(),
+            Layout::new::<[u64; 2]>(),
+        ])
+    }
     /// The process's `$TMPDIR`, canonical, where the copy directory lives:
     /// what the process passes to `open`. `open` refuses it unless it is this
     /// user's private directory.
@@ -367,11 +395,17 @@ impl Drop for ProvisionalName<'_> {
     }
 }
 
-fn random_name() -> Result<CString, CaptureFailure> {
+fn random_name() -> Result<CopyName, CaptureFailure> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|_| refused("copy.random"))?;
-    CString::new(format!("{COPY_NAME_PREFIX}{}", hex::encode(random)))
-        .map_err(|_| refused("copy.name"))
+    let mut name = [0; COPY_NAME_BYTES];
+    name[..COPY_NAME_PREFIX.len()].copy_from_slice(COPY_NAME_PREFIX.as_bytes());
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for (ordinal, byte) in random.into_iter().enumerate() {
+        name[COPY_NAME_PREFIX.len() + 2 * ordinal] = HEX[usize::from(byte >> 4)];
+        name[COPY_NAME_PREFIX.len() + 2 * ordinal + 1] = HEX[usize::from(byte & 15)];
+    }
+    Ok(CopyName(name))
 }
 
 /// Opens `path` without following links and checks that it is a directory

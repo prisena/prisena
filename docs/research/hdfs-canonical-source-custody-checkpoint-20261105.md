@@ -42,3 +42,32 @@ and retained-source lifetime 12/0. Records are
 `reader-core-format-control-segments-20261105-status.json` and its four logs
 in the same verification directory. This remains an internal checkpoint;
 the actual native pre-ACK Prepared/Submit phase and bridge are unfinished.
+
+
+## Genuine native metadata and original pre-ACK task
+
+The actual native metadata owner now implements the verified Host custody
+interface, borrowing immutable original Source/profile/witness plus its own
+operation, pregrant and deadline. Original header/sealer/Host Box+Arc loans
+precede their constructors. Sealing requires the genuine matched registered
+Reader context. Typed prepare installs both paid original role receivers before
+returning the actual Prepared job, without inventing a future accepted Job.
+
+The original Host intention task is paid before ACK without a Job, then its
+same task/queue ownership can move to the bound runner. One reading operation
+reserves it once only; dropping unused payment does not renew that assignment.
+Real Host-task join retires RUNNER independently after PROCESS retirement.
+Its component test uses the existing explicitly accounting-only process-reap
+stand-in and real Host task/Box/JoinHandle lifetime; no opaque native process
+proof or paired native acceptance is fabricated. Pending-funding custody moves
+also prevent an old wrapper Drop from canceling the transferred live operation.
+
+Core all-target compilation and original task/native startup/retained Source,
+source-admission and native read-only seal filters passed. Exact commands and
+counts remain in reader-core-native-owner-intention-r2-20261105 status/logs
+under the same verification directory; sixteen source hashes are recorded in
+reader-core-owner-intention-r2-freeze-20261105.json. Initial missing-import and
+private-test-field compile setup failures are preserved separately. Unwired
+native paths still warn, so full strict Core is not claimed. The actual frontend
+Prepared/Submit handoff and concrete synchronous native execution/Authority/
+Supply/Delivery remain unfinished and closed.

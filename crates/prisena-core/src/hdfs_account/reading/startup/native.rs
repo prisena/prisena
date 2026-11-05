@@ -1,7 +1,10 @@
 //! Closed native startup composition over the original reading account.
 //! No selected-platform qualification constructor or application caller exists.
 //! Split real payments so late Format values cannot retain the four Reader slots.
-use super::{ReaderStartupDebit, ReadingOperationAccount, StartupInner};
+use super::{
+    OriginalReaderHostTask, ReaderHostTaskTransfer, ReaderStartupDebit, ReadingOperationAccount,
+    StartupInner,
+};
 use crate::connection_registry::hdfs_access::reader_runner::{
     ReaderRunnerJoined, ReaderRunnerUnsubmitted,
 };
@@ -192,6 +195,40 @@ pub struct NativeReaderStartupHold {
     debit: ReaderStartupDebit,
 }
 impl ReadingOperationAccount {
+    #[cfg(test)]
+    pub(crate) fn test_native_intention_hold(
+        &self,
+        correlation: Correlation,
+        host: &OriginalReaderHostTask,
+        runner_bytes: usize,
+    ) -> BudgetResult<NativeReaderStartupHold> {
+        // Accounting only: no actual Job/ACK or successful qualification.
+        // The runner test supplies a genuinely started/joined Host task.
+        let runner = host.transfer(&self.original, runner_bytes)?;
+        self.reserve_native_domains_kind(
+            correlation,
+            [
+                Live {
+                    bytes: 1024,
+                    readers: 1,
+                    ..Live::default()
+                },
+                Live {
+                    bytes: runner_bytes,
+                    tasks: 1,
+                    queued_operations: 1,
+                    ..Live::default()
+                },
+                Live {
+                    bytes: 1024,
+                    queued_operations: 1,
+                    ..Live::default()
+                },
+            ],
+            None,
+            Some(runner),
+        )
+    }
     #[allow(
         dead_code,
         reason = "the complete native qualification has no positive constructor yet"
@@ -201,7 +238,7 @@ impl ReadingOperationAccount {
         correlation: Correlation,
         selected: &SelectedNativeStartupQualification,
     ) -> BudgetResult<NativeReaderStartupHold> {
-        self.reserve_native_reader_startup_kind(correlation, selected, None)
+        self.reserve_native_reader_startup_kind(correlation, selected, None, None)
     }
     /// The future Format receiver was prepaid before this Job's Submit.
     /// Move it into this same startup; do not debit its bytes/queue again.
@@ -211,13 +248,23 @@ impl ReadingOperationAccount {
         selected: &SelectedNativeStartupQualification,
         producer: &OriginalFormatProducer,
     ) -> BudgetResult<NativeReaderStartupHold> {
-        self.reserve_native_reader_startup_kind(correlation, selected, Some(producer))
+        self.reserve_native_reader_startup_kind(correlation, selected, Some(producer), None)
+    }
+    pub(crate) fn reserve_native_reader_startup_from_intention(
+        &self,
+        correlation: Correlation,
+        selected: &SelectedNativeStartupQualification,
+        producer: &OriginalFormatProducer,
+        host: &OriginalReaderHostTask,
+    ) -> BudgetResult<NativeReaderStartupHold> {
+        self.reserve_native_reader_startup_kind(correlation, selected, Some(producer), Some(host))
     }
     fn reserve_native_reader_startup_kind(
         &self,
         correlation: Correlation,
         selected: &SelectedNativeStartupQualification,
         producer: Option<&OriginalFormatProducer>,
+        host: Option<&OriginalReaderHostTask>,
     ) -> BudgetResult<NativeReaderStartupHold> {
         let prepaid = producer
             .map(|producer| producer.control_transfer(&self.original, selected))
@@ -248,7 +295,10 @@ impl ReadingOperationAccount {
                 ..Live::default()
             },
         ];
-        self.reserve_native_domains_prepaid(correlation, claims, prepaid)
+        let runner = host
+            .map(|host| host.transfer(&self.original, selected.runner_bytes()))
+            .transpose()?;
+        self.reserve_native_domains_kind(correlation, claims, prepaid, runner)
     }
 
     // Private accounting seam; no external amount can create selected startup
@@ -265,6 +315,15 @@ impl ReadingOperationAccount {
         correlation: Correlation,
         domains: [Live; 3],
         prepaid: Option<ProducerControlTransfer<'_>>,
+    ) -> BudgetResult<NativeReaderStartupHold> {
+        self.reserve_native_domains_kind(correlation, domains, prepaid, None)
+    }
+    fn reserve_native_domains_kind(
+        &self,
+        correlation: Correlation,
+        domains: [Live; 3],
+        prepaid: Option<ProducerControlTransfer<'_>>,
+        mut runner: Option<ReaderHostTaskTransfer<'_>>,
     ) -> BudgetResult<NativeReaderStartupHold> {
         self.frozen.checkpoint()?;
         if self.original.0.root.is_some()
@@ -317,7 +376,11 @@ impl ReadingOperationAccount {
             .ok_or(BudgetFailure::Limit)?;
         let mut claims = [
             domains[PROCESS],
-            domains[RUNNER],
+            if runner.is_some() {
+                Live::default()
+            } else {
+                domains[RUNNER]
+            },
             if prepaid.is_some() {
                 Live::default()
             } else {
@@ -382,12 +445,17 @@ impl ReadingOperationAccount {
             payments[STARTUP_SETTLEMENT] = Some(control.host);
             control.worker
         });
-        let [process, runner, settlement, control] = payments;
-        let mut domains = [process, runner, None, None, settlement].map(|payment| Domain {
+        let runner_attempted = runner.is_some();
+        if let Some(runner) = &mut runner {
+            payments[RUNNER] = Some(runner.take_payment());
+        }
+        let [process, runner_payment, settlement, control] = payments;
+        let mut domains = [process, runner_payment, None, None, settlement].map(|payment| Domain {
             attempted: false,
             retired: false,
             payments: [payment, None, None],
         });
+        domains[RUNNER].attempted = runner_attempted;
         domains[SETTLEMENT_CONTROL].payments[1] = worker_control;
         let native = NativeState(Mutex::new(State {
             domains,
@@ -402,6 +470,9 @@ impl ReadingOperationAccount {
             native: Some(native),
             payment: control,
         }));
+        if let Some(runner) = runner {
+            runner.bind(debit.retain());
+        }
         Ok(NativeReaderStartupHold { debit })
     }
 }
@@ -656,6 +727,43 @@ pub struct NativeReaderRunnerPayment {
     debit: ReaderStartupDebit,
 }
 impl NativeReaderRunnerPayment {
+    pub(super) fn from_original_task(debit: ReaderStartupDebit) -> Self {
+        Self { debit }
+    }
+    pub(super) fn original_task_retired(
+        self,
+        proof: crate::connection_registry::hdfs_access::reader_runner::ReaderOriginalTaskRetired,
+    ) -> BudgetResult<()> {
+        if !proof.joined() {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let mut state = self
+            .debit
+            .0
+            .native
+            .as_ref()
+            .expect("native startup")
+            .state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        let runner = &mut state.domains[RUNNER];
+        if !runner.payments.iter().any(Option::is_some)
+            || runner
+                .payments
+                .iter()
+                .flatten()
+                .any(|payment| !payment.belongs_to(proof.original()))
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        // Cleanup authenticates the original RUNNER debtor, independently of
+        // PROCESS liveness: its physical reap normally precedes this task join.
+        runner.retire()
+    }
+    pub(crate) fn belongs_to(&self, original: &OperationAccount) -> bool {
+        self.debit.matches(original, self.debit.correlation())
+    }
     pub(crate) fn correlation(&self) -> &Correlation {
         self.debit.correlation()
     }

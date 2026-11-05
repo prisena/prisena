@@ -4,7 +4,8 @@
 use super::{ControlArc, HdfsAccessFailure, control_arc_layout, ledger};
 use crate::Workbench;
 use crate::hdfs_account::reading::{
-    NativeReaderRunnerPayment, NativeReaderStartupHold, ReadingOperationAccount,
+    NativeReaderRunnerPayment, NativeReaderStartupHold, OriginalReaderHostTask,
+    ReadingOperationAccount,
 };
 use crate::hdfs_reader_export::HdfsRetainedSourceOwner;
 use prisena_format_plugin_contract::hdfs_reader::Correlation;
@@ -80,6 +81,20 @@ impl ReaderRunnerJoined {
 pub(crate) struct ReaderRunnerUnsubmitted {
     correlation: Correlation,
 }
+/// The original-intention task has no future Job identity. Only this sole
+/// registry emits its retirement after physical local destruction/join.
+pub(crate) struct ReaderOriginalTaskRetired {
+    original: ledger::OperationAccount,
+    joined: bool,
+}
+impl ReaderOriginalTaskRetired {
+    pub(crate) fn original(&self) -> &ledger::OperationAccount {
+        &self.original
+    }
+    pub(crate) fn joined(&self) -> bool {
+        self.joined
+    }
+}
 impl ReaderRunnerUnsubmitted {
     pub(crate) fn correlation(&self) -> &Correlation {
         &self.correlation
@@ -94,6 +109,8 @@ enum Work {
     Native(NativeReaderJobCapture),
     #[cfg(test)]
     Probe(tests::Probe),
+    #[cfg(test)]
+    IntentionProbe(tests::IntentionProbe),
 }
 
 struct RunnerState {
@@ -123,13 +140,55 @@ struct CompletionState {
     drain_waker: Option<Waker>,
 }
 struct RunnerControl {
-    correlation: Correlation,
     canceled: AtomicBool,
     local_retired: AtomicBool,
     state: Option<Mutex<CompletionState>>,
     changed: Option<Notify>,
     // Last: all actual control/notification backing must die before this hold.
-    payment: Option<NativeReaderRunnerPayment>,
+    payment: Option<RunnerPayment>,
+}
+enum RunnerPayment {
+    Native(NativeReaderRunnerPayment),
+    Intention(OriginalReaderHostTask),
+}
+impl RunnerPayment {
+    fn checkpoint(&self) -> ledger::BudgetResult<()> {
+        match self {
+            Self::Native(payment) => payment.checkpoint(),
+            Self::Intention(payment) => payment.checkpoint(),
+        }
+    }
+    fn deadline(&self) -> std::time::Instant {
+        match self {
+            Self::Native(payment) => payment.deadline(),
+            Self::Intention(payment) => payment.deadline(),
+        }
+    }
+    fn belongs_to(&self, original: &ledger::OperationAccount) -> bool {
+        match self {
+            Self::Native(payment) => payment.belongs_to(original),
+            Self::Intention(payment) => payment.belongs_to(original),
+        }
+    }
+    fn retired(self, joined: bool) -> ledger::BudgetResult<()> {
+        match self {
+            Self::Native(payment) => {
+                let correlation = *payment.correlation();
+                if joined {
+                    payment.joined(ReaderRunnerJoined { correlation })
+                } else {
+                    payment.unsubmitted(ReaderRunnerUnsubmitted { correlation })
+                }
+            }
+            Self::Intention(payment) => {
+                let proof = ReaderOriginalTaskRetired {
+                    original: payment.original().clone(),
+                    joined,
+                };
+                payment.physical_retired(proof)
+            }
+        }
+    }
 }
 impl RunnerControl {
     fn state(&self) -> MutexGuard<'_, CompletionState> {
@@ -192,17 +251,13 @@ impl Drop for RunnerControl {
         drop(self.changed.take());
         let payment = self.payment.take().expect("one original runner payment");
         if !state.fault && !state.submitted && state.join.is_none() {
-            let _ = payment.unsubmitted(ReaderRunnerUnsubmitted {
-                correlation: self.correlation,
-            });
+            let _ = payment.retired(false);
         } else if !state.fault
             && state.joined
             && state.join.is_none()
             && self.local_retired.load(Ordering::Acquire)
         {
-            let _ = payment.joined(ReaderRunnerJoined {
-                correlation: self.correlation,
-            });
+            let _ = payment.retired(true);
         } else {
             // Lost/ambiguous task ownership is not a completed join. Retain the
             // real original hold and any unobserved handle, not copied amounts.
@@ -332,17 +387,32 @@ impl HdfsReaderRunners {
         correlation: Correlation,
         #[cfg(test)] fault: tests::SubmitFault,
     ) -> Result<ReaderRunnerRequest> {
-        let startup = match &work {
-            Work::Native(capture) => &capture.startup,
+        self.submit_work(
+            work,
+            Some(correlation),
             #[cfg(test)]
-            Work::Probe(probe) => &probe.startup,
+            fault,
+        )
+    }
+    fn submit_work(
+        &self,
+        work: Work,
+        correlation: Option<Correlation>,
+        #[cfg(test)] fault: tests::SubmitFault,
+    ) -> Result<ReaderRunnerRequest> {
+        let bytes = selected_runner_bytes().map_err(|_| ReaderRunnerFailure::Funding)?;
+        let startup = match &work {
+            Work::Native(capture) => Some(&capture.startup),
+            #[cfg(test)]
+            Work::Probe(probe) => Some(&probe.startup),
+            #[cfg(test)]
+            Work::IntentionProbe(_) => None,
         };
-        startup
-            .check_runner_layout(
-                &correlation,
-                selected_runner_bytes().map_err(|_| ReaderRunnerFailure::Funding)?,
-            )
-            .map_err(|_| ReaderRunnerFailure::Funding)?;
+        if let Some(startup) = startup {
+            startup
+                .check_runner_layout(&correlation.ok_or(ReaderRunnerFailure::Funding)?, bytes)
+                .map_err(|_| ReaderRunnerFailure::Funding)?;
+        }
         let mut registry = self.0.state();
         if registry.closed || registry.fault {
             return Err(ReaderRunnerFailure::Unavailable);
@@ -352,14 +422,26 @@ impl HdfsReaderRunners {
             .iter()
             .position(Option::is_none)
             .ok_or(ReaderRunnerFailure::Funding)?;
-        let payment = startup
-            .begin_runner()
-            .map_err(|_| ReaderRunnerFailure::Funding)?;
-        if payment.correlation() != &correlation {
-            return Err(ReaderRunnerFailure::Funding);
-        }
+        let payment = match &work {
+            #[cfg(test)]
+            Work::IntentionProbe(probe) => {
+                if correlation.is_some() {
+                    return Err(ReaderRunnerFailure::Funding);
+                }
+                RunnerPayment::Intention(probe.begin_task(bytes)?)
+            }
+            _ => {
+                let payment = startup
+                    .expect("correlated runner hold")
+                    .begin_runner()
+                    .map_err(|_| ReaderRunnerFailure::Funding)?;
+                if Some(payment.correlation()) != correlation.as_ref() {
+                    return Err(ReaderRunnerFailure::Funding);
+                }
+                RunnerPayment::Native(payment)
+            }
+        };
         let control = ControlArc::new(RunnerControl {
-            correlation,
             canceled: AtomicBool::new(false),
             local_retired: AtomicBool::new(false),
             state: Some(Mutex::new(CompletionState {
@@ -573,7 +655,7 @@ impl Drop for ReaderRunnerRequest {
 
 /// Thread-affine bridge, created only in the actual selected blocking closure.
 /// It cannot be sent, cloned, decoded or made from an arbitrary caller Handle.
-struct ReaderRunnerContext<'a> {
+pub(crate) struct ReaderRunnerContext<'a> {
     handle: &'a Handle,
     runtime: tokio::runtime::Id,
     thread: ThreadId,
@@ -581,6 +663,18 @@ struct ReaderRunnerContext<'a> {
     _thread_affinity: PhantomData<*mut ()>,
 }
 impl ReaderRunnerContext<'_> {
+    pub(crate) fn check_original(&self, original: &ledger::OperationAccount) -> Result<()> {
+        self.checkpoint()?;
+        if !self
+            .control
+            .payment
+            .as_ref()
+            .is_some_and(|payment| payment.belongs_to(original))
+        {
+            return Err(ReaderRunnerFailure::Funding);
+        }
+        Ok(())
+    }
     fn checkpoint(&self) -> Result<()> {
         if std::thread::current().id() != self.thread
             || self.handle.id() != self.runtime
@@ -648,6 +742,8 @@ async fn bridge_body(work: &Work, control: &RunnerControl) -> Result<()> {
         }
         #[cfg(test)]
         Work::Probe(probe) => probe.run_async(control).await,
+        #[cfg(test)]
+        Work::IntentionProbe(probe) => probe.run_async(control).await,
     }
 }
 

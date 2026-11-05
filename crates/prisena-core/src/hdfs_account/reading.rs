@@ -22,6 +22,8 @@ mod producer;
 mod startup;
 pub(crate) use producer::OriginalFormatProducer;
 pub(crate) use producer::selected_producer_layouts;
+pub(crate) use startup::OriginalReaderHostTask;
+pub(crate) use startup::selected_intention_task_layouts;
 pub mod transport;
 pub use startup::{
     NativeReaderProcessPayment, NativeReaderRunnerPayment, NativeReaderStartupHold,
@@ -86,6 +88,7 @@ pub struct ReadingOperationAccount {
     original: OperationAccount,
     frozen: FrozenReadingOperation,
     producer_reserved: bool,
+    host_runner_reserved: bool,
 }
 impl HdfsAggregate {
     /// Separate from the unchanged 15-second Host/discovery constructors.
@@ -135,6 +138,7 @@ impl HdfsAggregate {
             original,
             frozen,
             producer_reserved: false,
+            host_runner_reserved: false,
         })
     }
 }

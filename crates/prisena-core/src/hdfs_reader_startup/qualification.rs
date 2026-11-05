@@ -27,6 +27,12 @@ pub(crate) enum KnownStorage {
     OriginalProducerDebtorInline,
     OriginalProducerStateInline,
     OriginalProducerOwnerInline,
+    NativeMetadataOwnerInline,
+    NativeMetadataPreparationInline,
+    NativePreparedReaderJobInline,
+    OriginalHostTaskDebtorInline,
+    OriginalHostTaskStateInline,
+    OriginalHostTaskOwnerInline,
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct KnownLayout {
@@ -70,7 +76,7 @@ const MISSING: [Missing; 8] = [
 /// total/subtotal, accepted flag, component mutation or conversion from wire.
 pub(crate) struct CensusReport {
     build_id: &'static str,
-    known: [KnownLayout; 12],
+    known: [KnownLayout; 18],
     missing: [Missing; 8],
 }
 const _: () = {
@@ -121,6 +127,10 @@ const fn measured(storage: KnownStorage, layout: Layout) -> KnownLayout {
 pub(crate) const fn inspect_selected() -> CensusReport {
     let runner = selected_runner_control_layouts();
     let producer = crate::hdfs_account::reading::selected_producer_layouts();
+    let [metadata_owner, metadata_preparation, prepared_reader] =
+        crate::host::selected_metadata_layouts();
+    let [host_task_debt, host_task_state, host_task_owner] =
+        crate::hdfs_account::reading::selected_intention_task_layouts();
     CensusReport {
         build_id: BUILD_ID,
         known: [
@@ -154,6 +164,15 @@ pub(crate) const fn inspect_selected() -> CensusReport {
             measured(KnownStorage::OriginalProducerDebtorInline, producer.debtor),
             measured(KnownStorage::OriginalProducerStateInline, producer.state),
             measured(KnownStorage::OriginalProducerOwnerInline, producer.owner),
+            measured(KnownStorage::NativeMetadataOwnerInline, metadata_owner),
+            measured(
+                KnownStorage::NativeMetadataPreparationInline,
+                metadata_preparation,
+            ),
+            measured(KnownStorage::NativePreparedReaderJobInline, prepared_reader),
+            measured(KnownStorage::OriginalHostTaskDebtorInline, host_task_debt),
+            measured(KnownStorage::OriginalHostTaskStateInline, host_task_state),
+            measured(KnownStorage::OriginalHostTaskOwnerInline, host_task_owner),
         ],
         missing: MISSING,
     }

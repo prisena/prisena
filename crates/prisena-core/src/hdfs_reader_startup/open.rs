@@ -200,6 +200,9 @@ mod tests {
     }
 }
 impl SourceImportSelection<'_> {
+    pub(crate) fn metadata_profile_digest(&self) -> [u8; 32] {
+        self.qualified.open.metadata_digest
+    }
     pub(crate) fn qualification(&self) -> &SelectedNativeStartupQualification {
         self.qualified
     }
@@ -218,5 +221,31 @@ impl SourceImportSelection<'_> {
     }
     pub(crate) fn import_quote(&self) -> ImportQuote {
         self.quote
+    }
+}
+impl SelectedNativeStartupQualification {
+    pub(crate) fn metadata_execution(
+        &self,
+    ) -> Result<
+        prisena_format_plugin_contract::reader_metadata_header::ExecutionRequirements,
+        OpenSelectionFailure,
+    > {
+        let [
+            planning_bytes,
+            working_bytes,
+            quarantine_bytes,
+            control_bytes,
+            control_ipc_bytes,
+        ] = self.open.format_bytes.map(u64::try_from);
+        Ok(
+            prisena_format_plugin_contract::reader_metadata_header::ExecutionRequirements {
+                profile_digest: self.open.execution_digest,
+                planning_bytes: planning_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                working_bytes: working_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                quarantine_bytes: quarantine_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                control_bytes: control_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                control_ipc_bytes: control_ipc_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+            },
+        )
     }
 }
