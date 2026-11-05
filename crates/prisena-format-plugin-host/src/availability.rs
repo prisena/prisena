@@ -24,6 +24,7 @@ use prisena_format_plugin_contract::{
 use crate::WorkerConnection;
 use crate::description::{DescribedPlugin, DescriptionOutcome, PluginEntry, WorkerDescription};
 use crate::diagnostic::diagnostic;
+use crate::operation::host_native_base::{NativeHostBaseOwner, NativeHostPendingRoots};
 use crate::recognition::RecognitionCatalog;
 use crate::supervision::{StartFailure, StartedWorker, start_worker};
 
@@ -180,6 +181,11 @@ struct EntryState {
     plugin: Option<Arc<DescribedPlugin>>,
     operations: Vec<SelectedOperation>,
     started: Option<StartedWorker>,
+    // Inline empty ordinary metadata. Links are the SAME original-paid native
+    // registries, outside accounts and the actual connections they retain.
+    retired_host_bodies: NativeHostPendingRoots,
+    monitor: Option<std::thread::JoinHandle<()>>,
+    monitor_running: bool,
     attempt: u64,
 }
 
@@ -199,6 +205,9 @@ impl EntryState {
             plugin: None,
             operations: Vec::new(),
             started: None,
+            retired_host_bodies: NativeHostPendingRoots::default(),
+            monitor: None,
+            monitor_running: false,
             attempt: 0,
         };
         match entry {
@@ -934,14 +943,14 @@ impl FormatCapabilitySupervisor {
             state.root_status = CapabilityDirectoryRootStatusV1::Stopping;
             state.waiters.clear();
             let mut started = Vec::new();
-            for entry in &mut state.entries {
+            for (index, entry) in state.entries.iter_mut().enumerate() {
                 entry.attempt = entry.attempt.saturating_add(1);
                 entry.status = WorkerAvailabilityStatusV1::Stopping;
                 entry.recovery = WorkerRecoveryStateV1::None;
                 entry.epoch_reference = None;
                 entry.state_revision = entry.state_revision.saturating_add(1);
                 if let Some(worker) = entry.started.take() {
-                    started.push(worker);
+                    started.push((index, worker));
                 }
             }
             (started, commit(&mut state))
@@ -951,7 +960,14 @@ impl FormatCapabilitySupervisor {
 
         let shutdowns = started
             .into_iter()
-            .map(|worker| std::thread::spawn(move || worker.shutdown()))
+            .map(|(index, worker)| {
+                let inner = Arc::clone(&self.inner);
+                std::thread::spawn(move || {
+                    let (result, pending) = worker.shutdown();
+                    retain_stopped_host_body(&inner, index, pending);
+                    result
+                })
+            })
             .collect::<Vec<_>>();
         for shutdown in shutdowns {
             let _ = shutdown.join();
@@ -965,8 +981,75 @@ impl FormatCapabilitySupervisor {
                 .wait(state)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
+        drop(state);
+        // active_tasks is only bookkeeping. Each actual existing monitor's
+        // JoinHandle must also be consumed outside all graph/account locks.
+        let entries = lock(&self.inner.state).entries.len();
+        for index in 0..entries {
+            let monitor = lock(&self.inner.state).entries[index].monitor.take();
+            if let Some(monitor) = monitor {
+                let _ = monitor.join();
+            }
+        }
+        self.retire_inactive_host_bodies();
+        let mut state = lock(&self.inner.state);
         state.shutdown_complete = true;
         self.inner.changed.notify_all();
+    }
+
+    /// Retry actual stopped Host body destruction after late Session/Job/result
+    /// aliases end. This creates no work/account/receipt and says nothing about
+    /// separately funded transport/runtime heaps or successful HDFS admission.
+    pub fn retire_inactive_host_bodies(&self) {
+        let entries = lock(&self.inner.state).entries.len();
+        for index in 0..entries {
+            retry_stopped_host_bodies(&self.inner, index);
+        }
+    }
+}
+
+impl Drop for SupervisorInner {
+    fn drop(&mut self) {
+        // Unique native owner, with no supervisor mutex held. If known aliases
+        // have now ended, physically retire; unknown roots retain original debt.
+        let state = self
+            .state
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for entry in &mut state.entries {
+            entry.retired_host_bodies.retry_physical_retirement();
+        }
+    }
+}
+
+fn retain_stopped_host_body(
+    inner: &SupervisorInner,
+    index: usize,
+    pending: Option<NativeHostBaseOwner>,
+) {
+    if let Some(owner) = pending {
+        let mut state = lock(&inner.state);
+        if let Some(entry) = state.entries.get_mut(index) {
+            entry.retired_host_bodies.retain(owner);
+        } else {
+            std::mem::forget(owner);
+        }
+    }
+}
+fn retry_stopped_host_bodies(inner: &SupervisorInner, index: usize) {
+    let mut pending = {
+        let mut state = lock(&inner.state);
+        let Some(entry) = state.entries.get_mut(index) else {
+            return;
+        };
+        std::mem::take(&mut entry.retired_host_bodies)
+    };
+    // Actual joins, field destruction and Core loan callbacks run HERE, with
+    // no supervisor/channel/fee/account lock held by this driver.
+    pending.retry_physical_retirement();
+    let mut state = lock(&inner.state);
+    if let Some(entry) = state.entries.get_mut(index) {
+        entry.retired_host_bodies.append(pending);
     }
 }
 
@@ -1047,7 +1130,8 @@ fn complete_launch(
         }
     };
     if let Some(started) = stale {
-        let _ = started.shutdown();
+        let (_result, pending) = started.shutdown();
+        retain_stopped_host_body(inner, index, pending);
     }
     if let Some(message) = failure_log {
         eprintln!("prisena format worker: {message}");
@@ -1063,29 +1147,72 @@ fn complete_launch(
 
 /// Fence the epoch as soon as the process or a lane is lost; cleanup then
 /// makes the entry retryable.
-fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
-    std::thread::spawn(move || {
+fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, _attempt: u64) {
+    // Keep one existing monitor per plugin across ordinary retries. A retired
+    // root does not spawn another task and does not restrict the next epoch.
+    let old = {
+        let mut state = lock(&inner.state);
+        if state.stopping {
+            return;
+        }
+        let Some(entry) = state.entries.get_mut(index) else {
+            return;
+        };
+        if entry.monitor_running {
+            return;
+        }
+        entry.monitor.take()
+    };
+    if let Some(old) = old {
+        let _ = old.join();
+    }
+    let mut state = lock(&inner.state);
+    if state.stopping {
+        return;
+    }
+    let Some(entry) = state.entries.get_mut(index) else {
+        return;
+    };
+    if entry.monitor_running {
+        return;
+    }
+    entry.monitor_running = true;
+    state.active_tasks = state.active_tasks.saturating_add(1);
+    let weak = Arc::downgrade(&inner);
+    let handle = std::thread::spawn(move || {
+        let _lifetime = MonitorLifetime {
+            inner: weak.clone(),
+            index,
+        };
         loop {
             std::thread::sleep(Duration::from_millis(PROCESS_LOSS_MONITOR_MILLIS));
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            retry_stopped_host_bodies(&inner, index);
             let failure = {
                 let mut state = lock(&inner.state);
-                if state.stopping
-                    || state.entries.get(index).is_none_or(|entry| {
-                        entry.attempt != attempt
-                            || entry.status != WorkerAvailabilityStatusV1::Ready
-                    })
-                {
+                if state.stopping {
                     return;
                 }
-                let live = state.entries[index]
-                    .started
-                    .as_mut()
-                    .is_some_and(StartedWorker::is_live);
+                let Some(entry) = state.entries.get_mut(index) else {
+                    return;
+                };
+                if entry.status != WorkerAvailabilityStatusV1::Ready {
+                    if entry.recovery == WorkerRecoveryStateV1::CleanupPending
+                        || !entry.retired_host_bodies.is_empty()
+                    {
+                        continue;
+                    }
+                    return;
+                }
+                let live = entry.started.as_mut().is_some_and(StartedWorker::is_live);
                 if live {
                     None
                 } else {
                     let entry = &mut state.entries[index];
                     let started = entry.started.take();
+                    let attempt = entry.attempt;
                     entry.status = WorkerAvailabilityStatusV1::Failed;
                     entry.recovery = WorkerRecoveryStateV1::CleanupPending;
                     entry.epoch_reference = None;
@@ -1096,19 +1223,35 @@ fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
                     entry.state_revision = entry.state_revision.saturating_add(1);
                     let plugin = entry.plugin_id.clone();
                     state.active_tasks = state.active_tasks.saturating_add(1);
-                    Some((started, plugin, commit(&mut state)))
+                    Some((started, plugin, attempt, commit(&mut state)))
                 }
             };
-            let Some((started, plugin, event)) = failure else {
+            let Some((started, plugin, attempt, event)) = failure else {
                 continue;
             };
             eprintln!("prisena format worker: plugin {plugin} lost its process or a lane");
             inner.changed.notify_all();
             emit(&inner, event);
             spawn_cleanup(Arc::clone(&inner), index, attempt, started);
-            return;
         }
     });
+    state.entries[index].monitor = Some(handle);
+}
+struct MonitorLifetime {
+    inner: std::sync::Weak<SupervisorInner>,
+    index: usize,
+}
+impl Drop for MonitorLifetime {
+    fn drop(&mut self) {
+        if let Some(inner) = self.inner.upgrade() {
+            let mut state = lock(&inner.state);
+            if let Some(entry) = state.entries.get_mut(self.index) {
+                entry.monitor_running = false;
+            }
+            state.active_tasks = state.active_tasks.saturating_sub(1);
+            inner.changed.notify_all();
+        }
+    }
 }
 
 fn spawn_cleanup(
@@ -1119,7 +1262,8 @@ fn spawn_cleanup(
 ) {
     std::thread::spawn(move || {
         if let Some(started) = started {
-            let _ = started.shutdown();
+            let (_result, pending) = started.shutdown();
+            retain_stopped_host_body(&inner, index, pending);
         }
         let event = {
             let mut state = lock(&inner.state);
@@ -1381,6 +1525,93 @@ mod tests {
         );
         drop(completed.unwrap().unwrap());
         supervisor.shutdown();
+    }
+
+    #[test]
+    fn existing_single_monitor_retires_stopped_body_after_late_alias_naturally_ends() {
+        use crate::operation::host_native_base::tests::{paid_stopped_root_for_test, serial};
+        let _serial = serial();
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let (mut owner, original) = paid_stopped_root_for_test();
+        let late_alias = owner.alias();
+        retain_stopped_host_body(&supervisor.inner, 0, owner.take_after_stop());
+        spawn_monitor(Arc::clone(&supervisor.inner), 0, 0);
+        let first_id = lock(&supervisor.inner.state).entries[0]
+            .monitor
+            .as_ref()
+            .unwrap()
+            .thread()
+            .id();
+        spawn_monitor(Arc::clone(&supervisor.inner), 0, 0);
+        assert_eq!(
+            lock(&supervisor.inner.state).entries[0]
+                .monitor
+                .as_ref()
+                .unwrap()
+                .thread()
+                .id(),
+            first_id
+        );
+        assert_eq!(original.live_body_loans(), 1);
+        original.close_admission();
+        drop(late_alias);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while original.live_body_loans() != 0 {
+            assert!(
+                Instant::now() < deadline,
+                "late body alias never physically retired"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        supervisor.shutdown();
+        let state = lock(&supervisor.inner.state);
+        assert_eq!(state.active_tasks, 0);
+        assert!(state.entries[0].monitor.is_none());
+        assert!(state.entries[0].retired_host_bodies.is_empty());
+    }
+
+    #[test]
+    fn late_alias_after_supervisor_shutdown_is_retired_without_new_task_or_account() {
+        use crate::operation::host_native_base::tests::{paid_stopped_root_for_test, serial};
+        let _serial = serial();
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let (mut owner, original) = paid_stopped_root_for_test();
+        let late_alias = owner.alias();
+        retain_stopped_host_body(&supervisor.inner, 0, owner.take_after_stop());
+        supervisor.shutdown();
+        assert_eq!(original.live_body_loans(), 1);
+        original.close_admission();
+        drop(late_alias);
+        supervisor.retire_inactive_host_bodies();
+        assert_eq!(original.live_body_loans(), 0);
+        let state = lock(&supervisor.inner.state);
+        assert_eq!(state.active_tasks, 0);
+        assert!(state.entries[0].monitor.is_none());
+    }
+
+    #[test]
+    fn unique_supervisor_drop_physically_retires_known_ended_body_aliases() {
+        use crate::operation::host_native_base::tests::{paid_stopped_root_for_test, serial};
+        let _serial = serial();
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let (mut owner, original) = paid_stopped_root_for_test();
+        let late_alias = owner.alias();
+        retain_stopped_host_body(&supervisor.inner, 0, owner.take_after_stop());
+        drop(late_alias);
+        drop(supervisor);
+        assert_eq!(original.live_body_loans(), 0);
     }
 
     #[test]

@@ -38,6 +38,51 @@ expectation are internal implementation. They do not yet supply the before-decod
 private imported account, selected transport hooks, bootstrap live/IPC permit
 closure or native qualification; those gates remain open.
 
+## Host connection body keeper
+
+The Host's internal [`host_native_base`](../crates/prisena-format-plugin-host/src/operation/host_native_base.rs)
+implements an original-paid body invoice and physical keeper, not a complete
+transport quote. Its requested layout includes the real outer
+`Arc<WorkerConnection>`, inner `Arc<ConnectionInner>` and both headers, eight
+source-enumerated native mutex backends, the new Registry Box and the concrete
+original-loan fee Box. The registry and fees are absent before first adoption;
+new controls and records are paid before construction. Each different genuine
+original pays the complete invoice; the same genuine original reuses its own
+loan. The source-neutral payer trait itself creates no credit or qualification.
+Core binding must move actual original loans, and each Source/import/current
+caller must adopt before its notification invoice can exclude the persistent
+connection body.
+
+The actual `StartedWorker` owns the typed root outside accounts and Sources.
+Consuming both real Arcs, destroying their owning fields, freeing their final
+Weak/Arc shells, and physically unboxing the registry and fee precede original
+loan release. A consuming function boundary is required for each Box: moving
+its value within the refunding scope can leave its allocation live. The System
+allocator oracle detected that early-return bug and verifies the repaired
+boundary; owner Drop or reference counts alone are not its proof. Receiver
+retirement, ACK, EOF, process reap and runtime-scope end cannot retire Host debt.
+
+The existing control/bulk monitors and Job reader keep their actual JoinHandles
+and join during native cleanup. Late ordinary Session/Job/result aliases keep
+the same original debt in a typed chain using the already-paid Registry links.
+The existing per-plugin availability monitor drives physical retry without a
+new task, pool, account or epoch restriction, and its actual handle is joined on
+shutdown. Retry after shutdown and unique supervisor destruction can retire
+known ended aliases; unknown owner loss preserves debt. Cleanup does not require
+an original source or admission to remain live.
+
+This invoice does **not** cover declaration tree nodes, string/vector backing,
+connector/prepared-rights/watch Arcs, JobChannel, diagnostic roots,
+CancellationToken, runtime/Tonic/h2 scheduled heaps, native thread packets or OS
+stacks. The existing shutdown-RPC helper is still detached in this slice; its
+channel reply is not a task join. Original task funding, full source/caller
+census, deep physical retirement, Core integration and paired native acceptance
+remain open. Source and Some profiles stay closed. Scoped Host checks passed:
+14 keeper tests, the three availability lifetime tests through the full Host
+suite (208 passed, 12 ignored), strict Clippy and formatting. These are component
+checks and do not establish application account-zero, a heap/RSS bound or native
+HDFS acceptance.
+
 ## Owning API
 
 The native registry may create one `RootAccount` for an original Root generation

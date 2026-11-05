@@ -66,6 +66,9 @@ use tonic::{
 };
 use tower::service_fn;
 
+pub(crate) mod host_native_base;
+use host_native_base::HostThreadRole;
+pub use host_native_base::{NativeHostBaseLoan, NativeHostBasePayer};
 mod job_channel;
 mod reader_delivery;
 mod reader_description;
@@ -467,6 +470,8 @@ pub struct WorkerConnection {
 }
 
 struct ConnectionInner {
+    native_host_base: host_native_base::NativeHostBaseTracker,
+    native_host_threads: host_native_base::NativeHostThreads,
     runtime: Arc<Runtime>,
     control: Mutex<ControlLaneClient<Channel>>,
     bulk: Mutex<BulkLaneClient<Channel>>,
@@ -882,6 +887,8 @@ impl WorkerConnection {
         let monitor_stop = CancellationToken::new();
         let inspection_target_kinds = config.operation_catalog.inspection_target_kinds.clone();
         let inner = Arc::new(ConnectionInner {
+            native_host_base: host_native_base::NativeHostBaseTracker::default(),
+            native_host_threads: host_native_base::NativeHostThreads::default(),
             runtime,
             control: Mutex::new(control_client),
             bulk: Mutex::new(bulk_client),
@@ -916,8 +923,23 @@ impl WorkerConnection {
             job_channel: Mutex::new(None),
             job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
         });
-        monitor_lane(Arc::downgrade(&inner), control_watch, monitor_stop.clone());
-        monitor_lane(Arc::downgrade(&inner), bulk_watch, monitor_stop);
+        if let Err(error) = monitor_lane(
+            Arc::downgrade(&inner),
+            control_watch,
+            monitor_stop.clone(),
+            HostThreadRole::Control,
+        )
+        .and_then(|()| {
+            monitor_lane(
+                Arc::downgrade(&inner),
+                bulk_watch,
+                monitor_stop,
+                HostThreadRole::Bulk,
+            )
+        }) {
+            inner.retire_lanes();
+            return Err(error);
+        }
         Ok(Self { inner })
     }
 
@@ -2331,13 +2353,11 @@ fn monitor_lane(
     inner: std::sync::Weak<ConnectionInner>,
     mut stream: tonic::Streaming<prisena_format_plugin_contract::grpc_wire::LaneWatchEvent>,
     stop: CancellationToken,
-) {
-    let Some(connection) = inner.upgrade() else {
-        return;
-    };
+    role: HostThreadRole,
+) -> Result<(), WorkerConnectionError> {
+    let connection = inner.upgrade().ok_or(WorkerConnectionError::WorkerLost)?;
     let runtime = Arc::clone(&connection.runtime);
-    drop(connection);
-    std::thread::spawn(move || {
+    connection.native_host_threads.start(role, move || {
         runtime.block_on(async {
             tokio::select! {
                 _ = stop.cancelled() => {}
@@ -2349,7 +2369,7 @@ fn monitor_lane(
             connection.live.store(false, Ordering::Release);
             connection.retire_lanes();
         }
-    });
+    })
 }
 
 fn remaining(deadline: Instant) -> Result<Duration, WorkerConnectionError> {
@@ -3063,6 +3083,8 @@ mod tests {
         };
         let connection = WorkerConnection {
             inner: Arc::new(ConnectionInner {
+                native_host_base: host_native_base::NativeHostBaseTracker::default(),
+                native_host_threads: host_native_base::NativeHostThreads::default(),
                 runtime,
                 control: Mutex::new(ControlLaneClient::new(channel.clone())),
                 bulk: Mutex::new(BulkLaneClient::new(channel)),

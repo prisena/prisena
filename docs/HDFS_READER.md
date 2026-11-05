@@ -46,6 +46,25 @@ expectation are internal implementation. They do not yet supply the before-decod
 private imported account, selected transport hooks, bootstrap live/IPC permit
 closure or native qualification; those gates remain open.
 
+The Host now has an internal original-paid connection **body** keeper under
+[HDFS accounting](HDFS_ACCOUNTING.md#host-connection-body-keeper). It separately
+quotes the actual outer/inner Arc bodies and headers, eight native mutex
+backends and original-paid Registry/fee Boxes. Physical consuming Arc and final
+Weak-shell destruction, followed by actual Box deallocation, precede its loan
+release. The existing control/bulk/Job threads retain and join their real
+handles; late Session/Job/result aliases remain with the same original keeper
+and are retried by the existing availability monitor without another task or
+account. Receiver cleanup or Format process reap supplies no Host body receipt.
+
+That body mechanism is not the complete native caller. Core original-payer
+binding and each actual caller adoption are separate integration gates.
+Declaration/collection backing, diagnostic/JobChannel/control roots, native
+thread packets/stacks and runtime/Tonic/h2 scheduled heaps still require their
+own source-qualified original payment and physical retirement. The existing
+shutdown-RPC helper reply still does not prove actual helper join. Component
+Host tests and strict checks do not enable Source/Some profiles or establish
+whole-pipeline account-zero or paired native acceptance.
+
 ## Implemented internal foundation
 
 The source-only [`prisena-hdfs-dn`](../crates/prisena-hdfs-dn/README.md)

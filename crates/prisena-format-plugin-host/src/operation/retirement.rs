@@ -1352,9 +1352,11 @@ pub(super) mod tests {
     struct ObservedAllocator;
     unsafe impl GlobalAlloc for ObservedAllocator {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            super::super::host_native_base::tests::observe_allocation(l);
             unsafe { System.alloc(l) }
         }
         unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            super::super::host_native_base::tests::observe_allocation(l);
             unsafe { System.alloc_zeroed(l) }
         }
         unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
@@ -1364,6 +1366,7 @@ pub(super) mod tests {
             unsafe {
                 System.dealloc(p, l);
             }
+            super::super::host_native_base::tests::observe_deallocation(p as usize);
             if WATCH.load(Ordering::Acquire) == p as usize {
                 FREED.store(true, Ordering::Release);
             }
