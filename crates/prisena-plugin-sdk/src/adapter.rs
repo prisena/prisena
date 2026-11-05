@@ -384,6 +384,15 @@ pub struct LocalLiveReadContext<'a> {
 /// `<Plugin>Plugin` wrapper over its `<Plugin>Functions` implementation, or
 /// the Worker's non-shipping lifecycle adapter.
 pub trait DefaultFormatAdapter: Send + Sync + 'static {
+    /// Independently compiled original-funded Reader Open backend. The
+    /// declaration alone creates no profile, source, account or native admission.
+    fn hdfs_open_resource_profile(
+        &self,
+        _operation_key: &str,
+    ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
+        None
+    }
+
     /// Optional combined compiled LiveRead profile; no production default.
     fn local_live_read_profile(&self, _operation_key: &str) -> Option<LocalLiveReadProfile> {
         None

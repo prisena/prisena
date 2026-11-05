@@ -166,6 +166,8 @@ pub enum OperationAuthorityKindV1 {
     // read-only descriptor (ADR-0242); a file target's declaration only. A
     // plain comment keeps the generated schema one string enum.
     CapturedCopyRead,
+    // File Open through an independently admitted Reader backend (Stage F).
+    ReaderRangeRead,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -501,7 +503,13 @@ fn valid_authority_closure(
         OperationAuthorityKindV1::CapturedCopyRead,
     ];
     match class {
-        OperationClassV1::Open | OperationClassV1::LiveRead => {
+        OperationClassV1::Open => {
+            !authority.is_empty()
+                && authority.iter().all(|value| {
+                    source.contains(value) || *value == OperationAuthorityKindV1::ReaderRangeRead
+                })
+        }
+        OperationClassV1::LiveRead => {
             !authority.is_empty() && authority.iter().all(|value| source.contains(value))
         }
         OperationClassV1::RetainedProjection | OperationClassV1::Control => authority.is_empty(),
@@ -1223,6 +1231,63 @@ mod tests {
         assert_eq!(
             serde_json::to_value(OperationAuthorityKindV1::CapturedCopyRead).unwrap(),
             "capturedCopyRead"
+        );
+    }
+
+    #[test]
+    fn reader_range_read_admits_open_and_no_later_source_operation() {
+        let policy = managed_operation_protocol_policy_v1();
+        let identity = managed_operation_contract_identity_v1(&platform());
+        for class in [
+            OperationClassV1::Open,
+            OperationClassV1::LiveRead,
+            OperationClassV1::EngineExecution,
+            OperationClassV1::RetainedProjection,
+            OperationClassV1::Generation,
+        ] {
+            let mut catalog = lifecycle_test_operation_catalog_v1(&platform());
+            catalog
+                .operations
+                .iter_mut()
+                .find(|operation| operation.class == class)
+                .unwrap()
+                .required_authority = vec![OperationAuthorityKindV1::ReaderRangeRead];
+            let result = validate_operation_catalog_v1(&catalog, &identity, &policy);
+            if class == OperationClassV1::Open {
+                result.unwrap();
+            } else {
+                assert_eq!(
+                    result.unwrap_err().code,
+                    OperationCatalogErrorCodeV1::InvalidAuthorityClosure,
+                    "{class:?}"
+                );
+            }
+        }
+        let mut leased = lifecycle_test_operation_catalog_v1(&platform());
+        let open = leased
+            .operations
+            .iter_mut()
+            .find(|operation| operation.class == OperationClassV1::Open)
+            .unwrap();
+        open.required_authority = vec![OperationAuthorityKindV1::ReaderRangeRead];
+        open.local_file_read_lease = Some(LocalFileReadLeasePolicyV1 {
+            mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 20,
+            absent_suffixes: Vec::new(),
+        });
+        assert_eq!(
+            validate_operation_catalog_v1(&leased, &identity, &policy)
+                .unwrap_err()
+                .subject,
+            "local-file-read-lease"
+        );
+        assert_eq!(
+            serde_json::to_value(OperationAuthorityKindV1::ReaderRangeRead).unwrap(),
+            "readerRangeRead"
+        );
+        assert_eq!(
+            serde_json::to_value(crate::SourceMode::ReaderRange).unwrap(),
+            "readerRange"
         );
     }
 

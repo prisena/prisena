@@ -384,8 +384,8 @@ pub struct CapabilityDirectoryInvalidationV1 {
 }
 
 /// How a recognized source can be opened: through a local descriptor, the
-/// Worker's remote proxy, or a Host-captured copy of one remote file
-/// (ADR-0242). The Host derives it from a plugin's Open authority.
+/// Worker's remote proxy, a Host-captured copy (ADR-0242), or an independently
+/// admitted Reader range backend. The Host derives it from Open authority.
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
 )]
@@ -394,6 +394,7 @@ pub enum SourceMode {
     LocalFd,
     RemoteProxy,
     CapturedCopy,
+    ReaderRange,
 }
 
 /// Whether a plugin's Inspection target, and its generated output, is one

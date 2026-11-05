@@ -681,7 +681,7 @@ and the frontend is not.
 
 ## The declaration
 
-`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v11`
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v12`
 document of at most 1 MiB; unknown fields fail and the plugin directory holds
 nothing else but its native crate, `native/`, its optional wire crate,
 `wire/` (package `prisena-plugin-<id>-wire`), and its optional `frontend/`,
@@ -689,14 +689,14 @@ nothing else but its native crate, `native/`, its optional wire crate,
 
 | Field | Rule |
 | --- | --- |
-| `schemaVersion` | `prisena-format-plugin-source-v11` |
+| `schemaVersion` | `prisena-format-plugin-source-v12` |
 | `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
 | `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
 | `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
 | `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
 | `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
 | `functions` | An object from each Function id to its class, at most 128 entries in sorted order. Ids are `<formatId>.<kebab-name>` of at most 96 bytes whose snake-case form is not a Rust keyword or a `PluginSessions` method |
-| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`, `capturedCopy`; at least one. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file, read through its delivered read-only descriptor ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)); it requires a `file` target and excludes `native.fileReadLease`. Parquet alone declares it |
+| `sources` | What the plugin's Open, live reads and Query may read, in this order: `localFile`, `localDirectory`, `remote`, `capturedCopy`, `readerRange`; at least one. `readerRange` requires a file target and declares Stage F Open only, with independently registered native backend and original-funded qualification; it grants no later live-read or Query authority. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file, read through its delivered read-only descriptor ([ADR-0242](decisions/0242-read-sftp-and-ftps-files-through-bounded-host-captured-copies.md)); it requires a `file` target and excludes `native.fileReadLease`. Parquet alone declares it |
 | `recognition` | File: `extensions` (1–16 unique lowercase extensions, at most 24 bytes each) plus optional `magic.start`/`magic.end` (printable ASCII or lowercase hex, 1–64 bytes) and `magic.extensionless`. Directory: only `directory.markers`, 1–4 literal `{path, kind: "file" \| "directory"}` predicates, all required; see Recognition below |
 | `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file`, `directory` or `tableWithMetadata`), optional `start` (`label`, `help`), optional `progress` (`label`, `detail`, `icon`): what one unit of a local Open's metadata capture is, which the Open page names that count by, such as Parquet's Row Groups |
 | `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under the plugin's `frontend/`, named relative to the plugin directory (`frontend/parquet.ts`), that exports it |
@@ -721,8 +721,8 @@ Function is a `retainedProjection` (no source read) or a `liveRead`.
 
 Derived, never written in `plugin.json`: the provider identity
 `prisena.plugin.<id>.v1`, each Function's operation key `<function>.v1` and
-the authority it requires (an Open, live read or Query requires the declared
-`sources`, a generation the output transaction, a projection or control
+the authority it requires (an Open requires the declared `sources`; live reads
+and Query use the declared sources other than Stage F `readerRange`; a generation the output transaction, a projection or control
 nothing), the Query profiles of the engine-backed Function, and the Worker
 features a build enables (`plugin-<id>`, `query`, `generate`). `open.picker`
 chooses the native dialog intent independently of `targetShape`: file targets
@@ -753,7 +753,7 @@ The `csv` declaration needs no frontend module:
 
 ```json
 {
-  "schemaVersion": "prisena-format-plugin-source-v11",
+  "schemaVersion": "prisena-format-plugin-source-v12",
   "id": "csv",
   "formatId": "csv",
   "targetKind": "csvFile",
