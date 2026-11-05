@@ -1,5 +1,8 @@
 # Native Host HDFS resource account
 
+[ADR-0256](decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md) adopts the authoritative non-secret Reader header and full witness in the SAME existing sealed metadata FD. Its16KiB header consumes the existing16MiB whole-input ceiling; ordinary gRPC retains only an opaque ticket/reference. The borrowed codec and original-value/reap mechanisms are internal implementation; typed native custody, full transport backing retirement, source/profile qualification and native activation remain separate gates.
+
+
 The [accepted notification-retirement design](decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
 uses only the existing reverse descriptor datagram for independent SourceRoot,
 Open-import and per-reading Format retirement. Exact1,024-byte frames bind the

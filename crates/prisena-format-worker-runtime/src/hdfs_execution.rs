@@ -831,6 +831,40 @@ pub struct HdfsExecutionHandle {
     account: AccountRef,
 }
 impl HdfsExecutionHandle {
+    pub fn retain_original_value<T: crate::OriginalValueRetirement>(
+        &self,
+        value: T,
+    ) -> Result<(), HdfsExecutionError> {
+        self.account.current()?;
+        self.account.update(|state| {
+            if state.partition.is_none()
+                || !matches!(
+                    state.phase,
+                    Phase::Executing | Phase::AwaitHostCompletion | Phase::Completed
+                )
+                || state.producer != ProducerPhase::Registered
+            {
+                return Err(HdfsExecutionError::Authority);
+            }
+            Ok(())
+        })?;
+        let actor = {
+            let links = self
+                .account
+                .retirement
+                .lock()
+                .map_err(|_| HdfsExecutionError::Invariant)?;
+            if links.pending[role_index(Role::Format)].is_some() {
+                return Err(HdfsExecutionError::Authority);
+            }
+            links.weak[role_index(Role::Format)]
+                .upgrade()
+                .ok_or(HdfsExecutionError::Authority)?
+        };
+        let backing = self.reserve_retained(Layout::new::<T>())?;
+        actor.retain_value(value, backing)
+    }
+
     pub fn is_same_original(&self, other: &Self) -> bool {
         AccountRef::ptr_eq(&self.account, &other.account)
     }

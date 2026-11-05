@@ -11,6 +11,7 @@ mod hdfs_control;
 mod hdfs_execution;
 mod hdfs_reader_serve;
 mod hdfs_reader_startup;
+mod hdfs_value_retirement;
 mod job;
 mod local_execution;
 mod local_tree;
@@ -37,6 +38,7 @@ pub use hdfs_execution::{
     HdfsAllocationLoan, HdfsExecutionError, HdfsExecutionHandle, HdfsExecutionUsage,
     HdfsOpenResourceProfile,
 };
+pub use hdfs_value_retirement::OriginalValueRetirement;
 
 pub use local_execution::{
     LocalExecutionError, LocalExecutionHandle, LocalExecutionResourceProfile, LocalExecutionUsage,
@@ -89,6 +91,6 @@ pub use projection_memory::{
 
 pub use projection_memory::{
     LiveReadMintRefused, LiveReadResultPermit, LiveReadResultReceiver, LiveReadResultWriter,
-    LiveReadWriterRefused, OpenResultPermit, OpenResultReceiver, PayloadMemoryError,
-    PayloadMemoryUsage,
+    LiveReadWriterRefused, OpenResponseError, OpenResponseRefused, OpenResponseRetirement,
+    OpenResultPermit, OpenResultReceiver, PayloadMemoryError, PayloadMemoryUsage,
 };

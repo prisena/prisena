@@ -58,6 +58,8 @@ struct State {
     ordinal: u8,
     outbound: Option<[u8; RETIREMENT_FRAME_BYTES]>,
     fault: bool,
+    value_keeper: Option<crate::hdfs_value_retirement::ValueKeeper>,
+    keeper_registered: bool,
 }
 pub(crate) struct ReaderRetirement {
     channel: u64,
@@ -352,8 +354,69 @@ impl ReaderRetirement {
         self.state.lock().is_ok_and(|s| {
             !s.fault
                 && s.outbound.is_none()
+                && s.value_keeper.is_none()
                 && s.sent == if self.role == Role::Format { 3 } else { 1 }
         })
+    }
+    pub(crate) fn retain_value<T: crate::OriginalValueRetirement>(
+        &self,
+        value: T,
+        backing: crate::HdfsAllocationLoan,
+    ) -> Result<(), HdfsExecutionError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?;
+        if self.role != Role::Format
+            || state.fault
+            || state.keeper_registered
+            || state.sent & 2 != 0
+        {
+            return Err(HdfsExecutionError::Authority);
+        }
+        // Backing was reserved by the actual original handle before this Box.
+        state.value_keeper = Some(crate::hdfs_value_retirement::ValueKeeper::new(
+            value, backing,
+        ));
+        state.keeper_registered = true;
+        drop(state);
+        self.changed.notify_waiters();
+        Ok(())
+    }
+    pub(crate) fn reap_value(&self) -> Result<bool, HdfsExecutionError> {
+        let keeper = self
+            .state
+            .lock()
+            .map_err(|_| HdfsExecutionError::Invariant)?
+            .value_keeper
+            .take();
+        let Some(mut keeper) = keeper else {
+            return Ok(false);
+        };
+        // Its real loan destructors can notify VALUES through this same actor;
+        // never hold the actor lock while calling or dropping the producer.
+        match keeper.reap() {
+            Ok(true) => {
+                drop(keeper);
+                Ok(false)
+            }
+            Ok(false) => {
+                self.state
+                    .lock()
+                    .map_err(|_| HdfsExecutionError::Invariant)?
+                    .value_keeper = Some(keeper);
+                Ok(true)
+            }
+            Err(error) => {
+                let mut state = self
+                    .state
+                    .lock()
+                    .map_err(|_| HdfsExecutionError::Invariant)?;
+                state.value_keeper = Some(keeper);
+                state.fault = true;
+                Err(error)
+            }
+        }
     }
     pub(crate) fn source_reference(&self) -> &str {
         self.identity.source.get()

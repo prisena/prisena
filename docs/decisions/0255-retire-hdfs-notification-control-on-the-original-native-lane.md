@@ -8,6 +8,8 @@ or native acceptance. The previously unaccepted 2026-11-04 proposal is preserved
 superseded sender experiment, ownership finding and source hashes are recorded
 [separately](../research/hdfs-notification-transport-decision-20261105.md).
 
+**Later refinement:** [ADR-0256](0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md) selects authoritative non-secret header delivery in the same sealed metadata FD; this accepted body remains unchanged.
+
 Source release, prepartition import retirement, Format WORK join, last VALUES
 alias and notification control are independent physical facts on their original
 payments. Generic Job ACK, terminal state, EOF, decoded payload, elapsed time,

@@ -510,6 +510,7 @@ pub struct JobExecutionContext {
     open_result_receiver: Option<OpenResultReceiver>,
     /// Distinct issuer only for this actual compiled local LiveRead callback.
     live_read_result_receiver: Option<crate::LiveReadResultReceiver>,
+    hdfs_execution: Option<crate::HdfsExecutionHandle>,
 }
 
 impl JobExecutionContext {
@@ -518,6 +519,15 @@ impl JobExecutionContext {
     /// retaining either context prevents allocation-address reuse.
     pub fn is_same_execution(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.timing, &other.timing)
+    }
+
+    pub(crate) fn has_original_hdfs_execution(
+        &self,
+        execution: &crate::HdfsExecutionHandle,
+    ) -> bool {
+        self.hdfs_execution
+            .as_ref()
+            .is_some_and(|original| original.is_same_original(execution))
     }
 
     /// The actual Open's source-free receiver; None for Query/LiveRead/Generate.
@@ -3621,6 +3631,7 @@ impl JobRuntime {
             capture: launch.capture.clone(),
             open_result_receiver: None,
             live_read_result_receiver: None,
+            hdfs_execution: launch.job.hdfs_execution.clone(),
         };
         let is_open = self
             .declarations
@@ -10457,6 +10468,7 @@ mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
+            hdfs_execution: None,
         };
         let before = worker.counters();
         let stage = prisena_format_plugin_contract::worker_diagnostics::Stage::OpenRead;
@@ -10511,6 +10523,7 @@ mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
+            hdfs_execution: None,
         };
         let alias = context.clone();
         assert!(context.is_same_execution(&alias));
@@ -10544,6 +10557,7 @@ mod tests {
             capture: None,
             open_result_receiver: None,
             live_read_result_receiver: None,
+            hdfs_execution: None,
         };
 
         assert!(context.authorize_read_attempt().is_ok());

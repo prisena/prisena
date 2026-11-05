@@ -53,6 +53,7 @@ impl JobRuntime {
             }
             let mut progress = false;
             let mut blocked = false;
+            let mut values_pending = false;
             let mut state = self.lock()?;
             for index in 0..state.reader_retirements.len() {
                 let Some(group) = state.reader_retirements[index]
@@ -66,6 +67,7 @@ impl JobRuntime {
                     else {
                         continue;
                     };
+                    values_pending |= actor.reap_value().map_err(hdfs_execution_status)?;
                     if let Some(frame) = actor.peek_frame(channel).map_err(hdfs_execution_status)? {
                         // All sends are DONTWAIT and the DescriptorInbox never
                         // enters this runtime lock. No syscall waits or allocates
@@ -118,7 +120,8 @@ impl JobRuntime {
                     break;
                 }
             }
-            let pending = blocked
+            let pending = values_pending
+                || blocked
                 || state.retirement_control.is_some()
                 || state.reader_retirements.iter().flatten().any(|group| {
                     group.channel == channel

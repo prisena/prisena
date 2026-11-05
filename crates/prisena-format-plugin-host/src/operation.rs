@@ -1394,6 +1394,25 @@ impl WorkerConnection {
         self.job_channel()?.install_format_retirement(job, node)
     }
 
+    pub(crate) fn record_actual_format_reap(
+        &self,
+        proof: crate::supervision::ActualWorkerReap<'_>,
+    ) -> Result<(), WorkerConnectionError> {
+        if !Arc::ptr_eq(&self.inner, &proof.connection().inner) {
+            return Err(WorkerConnectionError::PermissionDenied);
+        }
+        let channel = self
+            .inner
+            .job_channel
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .clone();
+        if let Some(channel) = channel {
+            channel.actual_reap(self)?;
+        }
+        Ok(())
+    }
+
     fn job_channel(&self) -> Result<Arc<JobChannel>, WorkerConnectionError> {
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);
