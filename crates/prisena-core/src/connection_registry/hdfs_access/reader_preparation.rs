@@ -203,23 +203,8 @@ pub(crate) struct PreparedReaderServices {
     _request_payment: ledger::Permit,
 }
 impl PreparedReaderServices {
-    pub(crate) fn source(&self) -> &HdfsRetainedSourceOwner {
-        &self.source
-    }
-    pub(crate) fn profile(&self) -> &VerifiedReaderProfile {
-        &self.profile
-    }
-    pub(crate) fn identity(&self) -> &HdfsOperationIdentity {
-        &self.identity
-    }
     pub(crate) fn service_count(&self) -> usize {
         self.services.len()
-    }
-    pub(crate) fn credential(
-        &self,
-        ordinal: usize,
-    ) -> Option<&krb5::checked::CheckedServiceCredential> {
-        self.services.credential(ordinal)
     }
     pub(crate) fn matches_confined(&self, reader: &ConfinedReader<'_>) -> bool {
         self.correlation == *reader.bootstrap().correlation()

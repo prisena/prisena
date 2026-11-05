@@ -36,6 +36,7 @@ struct ProducerState {
     work_debt: Option<NativeReaderValueSettlement>,
     fault: bool,
     supervision_lost: bool,
+    epoch_reaped: bool,
 }
 struct ProducerDebt {
     original: OperationAccount,
@@ -152,6 +153,7 @@ impl OriginalFormatProducer {
                 work_debt: None,
                 fault: false,
                 supervision_lost: false,
+                epoch_reaped: false,
             })),
             control: Some(control),
         });
@@ -218,15 +220,18 @@ impl OriginalFormatProducer {
         if state.fault {
             return Err(BudgetFailure::Accounting);
         }
-        if state.phase == Phase::Local {
+        if state.phase == Phase::Local || state.epoch_reaped {
             return Err(BudgetFailure::Closed);
         }
-        if let Some(work) = &state.work_debt {
+        if state.phase != Phase::Retired
+            && let Some(work) = &state.work_debt
+        {
             work.record_import_work_retired()?;
         }
         drop(state.task.take());
         state.phase = Phase::Retired;
         state.supervision_lost = false;
+        state.epoch_reaped = true;
         Ok(())
     }
     fn record_retired(&self) -> BudgetResult<()> {

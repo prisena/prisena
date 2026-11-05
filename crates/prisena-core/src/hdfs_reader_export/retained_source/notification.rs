@@ -232,6 +232,9 @@ impl NativeRetirementSink for ImportRetirementSink {
     fn observed(&mut self, fact: RetirementFact) -> std::result::Result<(), WorkerConnectionError> {
         match fact {
             RetirementFact::ImportWork(proof) => self.control.import_retired(proof),
+            RetirementFact::ImportBootstrapValues(proof) => {
+                self.control.bootstrap_values_retired(proof)
+            }
             RetirementFact::NoAcceptedJob(proof) => self.control.no_accepted_job(proof),
             RetirementFact::EpochReaped(proof) => self.control.epoch_reaped(proof),
             _ => Err(FAILURE),

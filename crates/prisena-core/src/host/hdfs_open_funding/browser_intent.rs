@@ -108,8 +108,8 @@ impl Workbench {
             {
                 return Err(funding_error(SelectedHostErrorCode::InvalidState));
             }
-            if intent == BrowserSourceIntent::FocusOrOpen {
-                if let Some(session) = state.sessions.values().find(|session| {
+            if intent == BrowserSourceIntent::FocusOrOpen
+                && let Some(session) = state.sessions.values().find(|session| {
                     session.presentation.state == SessionPresentationState::Live
                         && session.route.connection.is_live()
                         && route.can_bind(&session.route)
@@ -117,11 +117,11 @@ impl Workbench {
                             .source
                             .retained_reader()
                             .is_some_and(|old| same_activation(old.observation(), &observation))
-                }) {
-                    return Ok(SourceAcceptance::FocusSession {
-                        attachment: session.presentation.attachment.clone(),
-                    });
-                }
+                })
+            {
+                return Ok(SourceAcceptance::FocusSession {
+                    attachment: session.presentation.attachment.clone(),
+                });
             }
             let frozen = intention
                 .begin_after_activation()

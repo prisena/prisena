@@ -67,6 +67,8 @@ fn operation_header(operation: &OriginalMetadataOperation) -> OperationHeaderSpe
         absolute_deadline_ns: operation.deadline_ns,
         witness_predebited_bytes: operation.quote.witness_bytes as u64,
         import_control_predebited_bytes: operation.quote.open_control_bytes as u64,
+        bootstrap_values_predebited_bytes: operation.quote.bootstrap_values_bytes as u64,
+        bootstrap_ipc_predebited_bytes: operation.quote.bootstrap_ipc_bytes as u64,
         execution: operation.execution,
     }
 }
@@ -88,7 +90,6 @@ pub(crate) struct NativeMetadataPreparation {
     pub(super) import: NativeSourceImport,
     pub(super) owner: NativeMetadataOwner,
     pub(super) qualification: SelectedNativeStartupQualification,
-    description: super::source_import::NativeHdfsDescription,
     _transition: RootReservation,
 }
 impl NativeMetadataPreparation {
@@ -97,7 +98,6 @@ impl NativeMetadataPreparation {
         metadata: HdfsOpenMetadataFrame,
         qualification: SelectedNativeStartupQualification,
         operation_key: String,
-        description: super::source_import::NativeHdfsDescription,
         control: RootReservation,
     ) -> Result<Self, SelectedHostError> {
         let funding = &metadata._funding;
@@ -208,7 +208,6 @@ impl NativeMetadataPreparation {
             import,
             owner,
             qualification,
-            description,
             _transition: transition,
         })
     }
@@ -312,17 +311,15 @@ impl SealedNativeMetadata {
             import,
             owner,
             qualification,
-            description,
             _transition,
         } = preparation;
         let funding = owner.metadata._funding.clone();
         let deadline_ns = owner.operation.deadline_ns;
+        let expected = qualification
+            .native_open_expectation(&owner.operation.operation_key)
+            .map_err(|_| funding_error(SelectedHostErrorCode::InvalidAuthority))?;
         let prepared = UnusedPrepared::new(connection.prepare_native_reader_job_with_policy(
-            request,
-            policy,
-            descriptor,
-            owner,
-            &description.description,
+            request, policy, descriptor, owner, &expected,
         )?);
         let retirement_source = ReaderRetirementSource::from_prepared(&prepared)?;
         let (source, retirement, reading, control) = import.into_parts();
@@ -342,7 +339,6 @@ impl SealedNativeMetadata {
             qualification,
             funding,
             deadline_ns,
-            _description: description,
             _transition,
         })
     }
@@ -359,6 +355,5 @@ pub(crate) struct NativePreparedReaderJob {
     pub(super) qualification: SelectedNativeStartupQualification,
     pub(super) funding: HdfsOpenFundingOwner,
     pub(super) deadline_ns: u64,
-    _description: super::source_import::NativeHdfsDescription,
     _transition: RootReservation,
 }

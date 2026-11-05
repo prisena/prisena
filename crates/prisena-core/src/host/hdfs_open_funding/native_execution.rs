@@ -234,6 +234,7 @@ impl ReaderExecutionAuthority for Authority<'_> {
             .map_err(|_| ReaderStartupError::Funding)?;
         let transport = self.transport.plan();
         let legacy = self.transport.legacy().ok_or(ReaderStartupError::Funding)?;
+        let (range_requests, ipc_stream_bytes) = self.range_ipc.plan().grant_limits();
         let grant = Grant {
             correlation: *reader.bootstrap().correlation(),
             bootstrap_digest: reader.bootstrap().digest(),
@@ -263,8 +264,8 @@ impl ReaderExecutionAuthority for Authority<'_> {
                 .map_err(|_| ReaderStartupError::Funding)?,
             capsule_bytes: u32::try_from(capsule.capsule.as_bytes().len())
                 .map_err(|_| ReaderStartupError::Funding)?,
-            range_requests: self.range_ipc.plan().range_requests(),
-            ipc_stream_bytes: self.range_ipc.plan().stream_bytes(),
+            range_requests,
+            ipc_stream_bytes,
             legacy_namenode: legacy,
             layout_profile_digest: capsule.profile.digest(),
         };

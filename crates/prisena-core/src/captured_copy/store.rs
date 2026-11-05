@@ -224,20 +224,11 @@ impl CaptureStore {
         self.create_file_with(|_| Ok(()))
     }
 
-    /// Only the private unlinked-file primitive, with no copy/source authority
-    /// or runtime. The native metadata caller must prepay its File/Arc and FD
-    /// overlap, then call this on its actual registered owned blocking worker.
-    pub(crate) fn seal_metadata_input(
-        &self,
-        bytes: &[u8],
-        checkpoint: impl FnMut() -> Result<(), CaptureFailure>,
-    ) -> Result<File, CaptureFailure> {
-        self.seal_metadata_segments(&[bytes], checkpoint)
-    }
-
     /// Header and witness are separate original-paid encoded buffers. Write
     /// them into the same one-use FD without allocating a combined copy. The
     /// existing whole-input ceiling applies to their checked total extent.
+    /// The native caller prepays its File/Arc and FD overlap before invoking
+    /// this private unlinked-file primitive on its registered blocking worker.
     pub(crate) fn seal_metadata_segments(
         &self,
         segments: &[&[u8]],

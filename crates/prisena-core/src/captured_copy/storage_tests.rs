@@ -107,7 +107,7 @@ fn native_metadata_is_exact_read_only_unlinked_and_refuses_partial_publication()
         let mut ordinal = 0;
         assert!(
             store
-                .seal_metadata_input(&bytes, || {
+                .seal_metadata_segments(&[&bytes[..40], &bytes[40..]], || {
                     let current = ordinal;
                     ordinal += 1;
                     if current == refuse_at {
@@ -123,7 +123,7 @@ fn native_metadata_is_exact_read_only_unlinked_and_refuses_partial_publication()
     let mut called = false;
     assert!(
         store
-            .seal_metadata_input(&[], || {
+            .seal_metadata_segments(&[], || {
                 called = true;
                 Ok(())
             })

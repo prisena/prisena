@@ -89,6 +89,7 @@ pub struct ReadingOperationAccount {
     frozen: FrozenReadingOperation,
     producer_reserved: bool,
     host_runner_reserved: bool,
+    bootstrap_reserved: bool,
 }
 impl HdfsAggregate {
     /// Separate from the unchanged 15-second Host/discovery constructors.
@@ -139,10 +140,38 @@ impl HdfsAggregate {
             frozen,
             producer_reserved: false,
             host_runner_reserved: false,
+            bootstrap_reserved: false,
         })
     }
 }
 impl ReadingOperationAccount {
+    /// One distinct original pre-Job VALUES/control-retention claim. The sealed
+    /// native source importer selects its real constructor invoice; this
+    /// reserve creates no source/remote authority and changes no account cap.
+    pub(crate) fn reserve_bootstrap_values(
+        &mut self,
+        bytes: usize,
+        ipc_bytes: usize,
+    ) -> BudgetResult<Permit> {
+        self.original.checkpoint()?;
+        if self.bootstrap_reserved {
+            return Err(BudgetFailure::Closed);
+        }
+        if bytes == 0 || ipc_bytes == 0 || ipc_bytes > bytes {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let permit = self.original.reserve_live(
+            Live {
+                bytes,
+                ipc_bytes,
+                ..Live::default()
+            },
+            crate::hdfs_account::Reservation::None,
+        )?;
+        self.bootstrap_reserved = true;
+        Ok(permit)
+    }
+
     pub(crate) fn reserve_format_producer(
         &mut self,
         selected: &crate::hdfs_reader_startup::SelectedNativeStartupQualification,

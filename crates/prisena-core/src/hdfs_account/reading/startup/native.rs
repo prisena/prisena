@@ -1,5 +1,6 @@
-//! Closed native startup composition over the original reading account.
-//! No selected-platform qualification constructor or application caller exists.
+//! Native startup composition over the original reading account. The actual
+//! intention runner transfers its prepaid task and controls into these holds.
+//! Complete selected-platform qualification still has no positive constructor.
 //! Split real payments so late Format values cannot retain the four Reader slots.
 use super::{
     OriginalReaderHostTask, ReaderHostTaskTransfer, ReaderStartupDebit, ReadingOperationAccount,
@@ -229,27 +230,6 @@ impl ReadingOperationAccount {
             Some(runner),
         )
     }
-    #[allow(
-        dead_code,
-        reason = "the complete native qualification has no positive constructor yet"
-    )]
-    pub(crate) fn reserve_native_reader_startup(
-        &self,
-        correlation: Correlation,
-        selected: &SelectedNativeStartupQualification,
-    ) -> BudgetResult<NativeReaderStartupHold> {
-        self.reserve_native_reader_startup_kind(correlation, selected, None, None)
-    }
-    /// The future Format receiver was prepaid before this Job's Submit.
-    /// Move it into this same startup; do not debit its bytes/queue again.
-    pub(crate) fn reserve_native_reader_startup_prepaid(
-        &self,
-        correlation: Correlation,
-        selected: &SelectedNativeStartupQualification,
-        producer: &OriginalFormatProducer,
-    ) -> BudgetResult<NativeReaderStartupHold> {
-        self.reserve_native_reader_startup_kind(correlation, selected, Some(producer), None)
-    }
     pub(crate) fn reserve_native_reader_startup_from_intention(
         &self,
         correlation: Correlation,
@@ -257,18 +237,7 @@ impl ReadingOperationAccount {
         producer: &OriginalFormatProducer,
         host: &OriginalReaderHostTask,
     ) -> BudgetResult<NativeReaderStartupHold> {
-        self.reserve_native_reader_startup_kind(correlation, selected, Some(producer), Some(host))
-    }
-    fn reserve_native_reader_startup_kind(
-        &self,
-        correlation: Correlation,
-        selected: &SelectedNativeStartupQualification,
-        producer: Option<&OriginalFormatProducer>,
-        host: Option<&OriginalReaderHostTask>,
-    ) -> BudgetResult<NativeReaderStartupHold> {
-        let prepaid = producer
-            .map(|producer| producer.control_transfer(&self.original, selected))
-            .transpose()?;
+        let prepaid = producer.control_transfer(&self.original, selected)?;
         if selected.process_payment_layout()
             != std::alloc::Layout::new::<NativeReaderProcessPayment>()
         {
@@ -295,14 +264,13 @@ impl ReadingOperationAccount {
                 ..Live::default()
             },
         ];
-        let runner = host
-            .map(|host| host.transfer(&self.original, selected.runner_bytes()))
-            .transpose()?;
-        self.reserve_native_domains_kind(correlation, claims, prepaid, runner)
+        let runner = host.transfer(&self.original, selected.runner_bytes())?;
+        self.reserve_native_domains_kind(correlation, claims, Some(prepaid), Some(runner))
     }
 
     // Private accounting seam; no external amount can create selected startup
     // qualification. Unit tests exercise payment/retirement without dispatch.
+    #[cfg(test)]
     fn reserve_native_domains(
         &self,
         correlation: Correlation,
@@ -310,6 +278,7 @@ impl ReadingOperationAccount {
     ) -> BudgetResult<NativeReaderStartupHold> {
         self.reserve_native_domains_prepaid(correlation, domains, None)
     }
+    #[cfg(test)]
     fn reserve_native_domains_prepaid(
         &self,
         correlation: Correlation,
