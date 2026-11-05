@@ -80,6 +80,8 @@ mod hdfs_native_sessions;
 #[cfg(feature = "hdfs-funded-capture")]
 mod hdfs_numeric_projection;
 #[cfg(feature = "hdfs-funded-capture")]
+mod hdfs_quicklook_request;
+#[cfg(feature = "hdfs-funded-capture")]
 mod hdfs_schema_request;
 #[cfg(test)]
 mod metadata_query_tests;

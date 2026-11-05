@@ -112,3 +112,24 @@ policy. Row/value counts remain declarations bounded by signed64-bit protocol,
 not a new row materializer. The original neutral table profile remains256KiB/
 32Row Groups/16384declared rows. Actual original128MiB resource refusal remains
 independent from the192MiB semantic subject policy.
+
+## Current-funded pure Quick Look
+
+`FundedParquetSubject::funded_quick_look` is a named pure projection over the
+capture's private Subject. It exports no raw Subject, metadata/Schema/Field Arc,
+reader or generic materializer callback. The source-neutral
+`QuickLookProjectionFunding` must be backed by the actual current projection
+callback in the native caller; it creates no account or source grant. Leaf
+rows/heads/cells/layout/notes are paid before the fixed ordinary constructor.
+Wire filter/finish constructors are separately prepaid against that same current
+payer before each phase. The opaque account keeps both journals through model
+free, including the layout moved from the leaf; output encoding has an independent
+current payment. This does not qualify an HDFS Source/profile or native Reader.
+
+The named inventories bind to the selected Rust1.98.1 String/RawVec, stable-sort,
+`str::to_lowercase`, Zip/SourceIter and SpecInPlaceCollect sources. Existing
+same-item Vec backing is reused without a second payment; Sigma's contextual
+lowercase changes text, while both forms have the same UTF-8 width. Matching
+still invokes the unchanged ordinary method. Source allocator and exact ordinary
+model oracles cover these components; actual caller/transport/source/native
+qualification remains independent.

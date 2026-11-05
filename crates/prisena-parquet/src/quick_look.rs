@@ -29,6 +29,28 @@ use prisena_plugin_parquet_wire::quick_look::{
 use crate::ParquetSubject;
 use crate::inspection::ParquetPageInventory;
 
+#[cfg(feature = "funded-capture")]
+#[path = "quick_look/funded.rs"]
+mod funded;
+#[cfg(feature = "funded-capture")]
+pub use funded::FundedParquetQuickLook;
+
+/// Leaf-private fixed constructor over the sealed capture's Subject. This
+/// creates no source authority and exposes no Subject/metadata/Arrow alias.
+#[cfg(feature = "funded-capture")]
+pub(crate) fn funded_projection<
+    F: prisena_plugin_parquet_wire::quick_look::funded::QuickLookProjectionFunding,
+>(
+    subject: &ParquetSubject,
+    request: &QuickLookRequest,
+    funding: &F,
+) -> std::result::Result<
+    FundedParquetQuickLook<F::Loan>,
+    prisena_plugin_parquet_wire::quick_look::funded::QuickLookProjectionFailure<F::Error>,
+> {
+    funded::project(subject, request, funding)
+}
+
 // ---------------------------------------------------------------------------
 // Projection
 // ---------------------------------------------------------------------------
@@ -41,13 +63,21 @@ pub fn quick_look_account(
     subject: &ParquetSubject,
     request: &QuickLookRequest,
 ) -> CommandResult<QuickLookAccount> {
+    let (projection, notes) = retained_projection(subject, request)?;
+    projection.finish(request, notes)
+}
+
+fn retained_projection(
+    subject: &ParquetSubject,
+    request: &QuickLookRequest,
+) -> CommandResult<(Projection, NoteBook)> {
     match &request.subject {
-        QuickLookSubject::Target { .. } => target_account(subject, request),
+        QuickLookSubject::Target { .. } => Ok(target_projection(subject)),
         QuickLookSubject::ParquetRowGroup { row_group } => {
-            pages_account(subject, *row_group, None, request)
+            pages_projection(subject, *row_group, None)
         }
         QuickLookSubject::ParquetColumnChunk { row_group, column } => {
-            pages_account(subject, *row_group, Some(*column), request)
+            pages_projection(subject, *row_group, Some(*column))
         }
     }
 }
@@ -58,10 +88,7 @@ pub fn quick_look_account(
 /// a node of the file's schema, and the Schema field page is its page; beneath
 /// the target a "column" is a page position or the chunk's own row, neither of
 /// which is that node.
-fn target_account(
-    subject: &ParquetSubject,
-    request: &QuickLookRequest,
-) -> CommandResult<QuickLookAccount> {
+fn target_projection(subject: &ParquetSubject) -> (Projection, NoteBook) {
     let arena = subject.structure.as_ref();
     let mut notes = NoteBook::default();
 
@@ -140,41 +167,42 @@ fn target_account(
         }
     }
 
-    Projection {
-        row_kind: QuickLookAxisKind::RowGroup,
-        column_kind: QuickLookAxisKind::Column,
-        rows_native: true,
-        columns_native: true,
-        leaf_kind: QuickLookLeafKind::Page,
-        record_word: QuickLookRecordWord::Values,
-        row_noun: "Row Groups",
-        column_noun: "Columns",
-        rows,
-        columns,
-        cells,
-        // Both states of detail are the same subject, so both carry the
-        // file's own layout.
-        layout: match parquet_layout(subject) {
-            Ok(layout) => Some(layout),
-            Err(reason) => {
-                notes.state(reason);
-                None
-            }
+    (
+        Projection {
+            row_kind: QuickLookAxisKind::RowGroup,
+            column_kind: QuickLookAxisKind::Column,
+            rows_native: true,
+            columns_native: true,
+            leaf_kind: QuickLookLeafKind::Page,
+            record_word: QuickLookRecordWord::Values,
+            row_noun: "Row Groups",
+            column_noun: "Columns",
+            rows,
+            columns,
+            cells,
+            // Both states of detail are the same subject, so both carry the
+            // file's own layout.
+            layout: match parquet_layout(subject) {
+                Ok(layout) => Some(layout),
+                Err(reason) => {
+                    notes.state(reason);
+                    None
+                }
+            },
         },
-    }
-    .finish(request, notes)
+        notes,
+    )
 }
 
 /// Column Chunks × page positions, one cell per physical Page.
 ///
 /// `column` narrows the rows to the one chunk, which is what makes a Column
 /// Chunk's own picture a single row rather than a diagonal.
-fn pages_account(
+fn pages_projection(
     subject: &ParquetSubject,
     row_group: usize,
     column: Option<usize>,
-    request: &QuickLookRequest,
-) -> CommandResult<QuickLookAccount> {
+) -> CommandResult<(Projection, NoteBook)> {
     let arena = subject.structure.as_ref();
     let chunks = arena.column_chunks.get(row_group).ok_or_else(|| {
         format!(
@@ -268,21 +296,23 @@ fn pages_account(
         })
         .collect::<Vec<_>>();
 
-    Projection {
-        row_kind: QuickLookAxisKind::Column,
-        column_kind: QuickLookAxisKind::PagePosition,
-        rows_native: true,
-        columns_native: true,
-        leaf_kind: QuickLookLeafKind::Page,
-        record_word: QuickLookRecordWord::Values,
-        row_noun: "Column Chunks",
-        column_noun: "page positions",
-        rows,
-        columns,
-        cells,
-        layout: None,
-    }
-    .finish(request, notes)
+    Ok((
+        Projection {
+            row_kind: QuickLookAxisKind::Column,
+            column_kind: QuickLookAxisKind::PagePosition,
+            rows_native: true,
+            columns_native: true,
+            leaf_kind: QuickLookLeafKind::Page,
+            record_word: QuickLookRecordWord::Values,
+            row_noun: "Column Chunks",
+            column_noun: "page positions",
+            rows,
+            columns,
+            cells,
+            layout: None,
+        },
+        notes,
+    ))
 }
 
 /// The leading and trailing `PAR1`, and the footer length before the latter.

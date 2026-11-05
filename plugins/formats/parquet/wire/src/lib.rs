@@ -14,3 +14,6 @@
 //! with.
 
 pub mod quick_look;
+
+#[cfg(test)]
+mod funded_allocation_probe;
