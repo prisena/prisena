@@ -250,6 +250,19 @@ fn require_hdfs_browser_opt_in() -> Result<(), HdfsAccessFailure> {
 }
 
 impl ApplicationRegistryState {
+    pub(crate) fn hdfs_reader_runners(
+        &self,
+    ) -> Result<prisena_core::connection_registry::hdfs_access::HdfsReaderRunners, HdfsAccessFailure>
+    {
+        require_hdfs_browser_opt_in()?;
+        let state = HDFS_CHECK_RUNTIME
+            .lock()
+            .map_err(|_| HdfsAccessFailure::TaskFailed)?;
+        match &*state {
+            HdfsCheckRuntimeState::Running(runtime) => runtime.reader_runners(),
+            _ => Err(HdfsAccessFailure::Authority),
+        }
+    }
     /// The original action snapshot and paid scope are indivisible. A later
     /// native unlock may only validate this capture, never mint a replacement.
     pub(crate) async fn mounted_root_action(
@@ -827,6 +840,54 @@ impl ApplicationRegistryState {
             .await
             .map_err(|_| "credentialCleanupFailed".to_owned())?;
         Ok((outcome.document_revision != before).then(|| authority.snapshot()))
+    }
+}
+
+impl prisena_core::connection_registry::hdfs_access::reader_registry::ReaderRegistryAccess
+    for ApplicationRegistryState
+{
+    fn reserve_reader(
+        &self,
+        request: prisena_core::connection_registry::hdfs_access::reader_registry::ReaderReservationRequest,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::reader_registry::ReaderReservationWait,
+        HdfsAccessFailure,
+    > {
+        require_hdfs_browser_opt_in()?;
+        let registry = self.clone();
+        request.prepare(move |request| async move {
+            require_hdfs_browser_opt_in()?;
+            let mut runtime = registry.runtime.lock().await;
+            request.begin_native(
+                ready_authority(&mut runtime).map_err(|_| HdfsAccessFailure::Authority)?,
+            )
+        })
+    }
+    fn prepare_reader(
+        &self,
+        request: prisena_core::connection_registry::hdfs_access::reader_registry::ReaderPreparationRequest,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::reader_registry::ReaderPreparationWait,
+        HdfsAccessFailure,
+    > {
+        require_hdfs_browser_opt_in()?;
+        let registry = self.clone();
+        request.prepare(move |request| async move {
+            require_hdfs_browser_opt_in()?;
+            let submitter = {
+                let state = HDFS_CHECK_RUNTIME
+                    .lock()
+                    .map_err(|_| HdfsAccessFailure::TaskFailed)?;
+                match &*state {
+                    HdfsCheckRuntimeState::Running(runtime) => runtime.submitter()?,
+                    _ => return Err(HdfsAccessFailure::Authority),
+                }
+            };
+            let completed = request.run_native(&submitter).await?;
+            let runtime = registry.runtime.lock().await;
+            completed
+                .publish(ready_authority_ref(&runtime).map_err(|_| HdfsAccessFailure::Authority)?)
+        })
     }
 }
 

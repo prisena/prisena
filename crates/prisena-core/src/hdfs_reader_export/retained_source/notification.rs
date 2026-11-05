@@ -192,6 +192,27 @@ impl NativeRetirementSink for SourceRetirementSink {
         if proof.role() != RetirementRole::SourceRoot {
             return Err(FAILURE);
         }
+        if proof.never_attempted() {
+            let identity = &self.retirement.debt.identity;
+            if !same_source(
+                identity,
+                proof.source_reference(),
+                proof.worker_epoch(),
+                proof.pregrant_nonce(),
+            ) {
+                return Err(FAILURE);
+            }
+            let mut state = self.retirement.debt.state();
+            if state.fault || state.supervision_lost || state.remote.receiver_retired {
+                return Err(FAILURE);
+            }
+            // Only this consuming native proof can distinguish a deliberately
+            // early Core possibility marker from an actual published right.
+            state.remote.attempted = false;
+            state.remote.receiver_retired = true;
+            self.receiver_known = true;
+            return Ok(());
+        }
         self.retirement
             .record_receiver_retired(
                 proof.source_reference(),

@@ -71,3 +71,25 @@ private-test-field compile setup failures are preserved separately. Unwired
 native paths still warn, so full strict Core is not claimed. The actual frontend
 Prepared/Submit handoff and concrete synchronous native execution/Authority/
 Supply/Delivery remain unfinished and closed.
+
+
+## Real registered Prepare/Submit and ACK handoff
+
+The HDFS native dispatch branch now runs preparation, typed metadata FD handoff,
+the same actual Submit/Job record and ACK response on one original-paid
+registered Core runner. Tauri bypasses its ordinary generic blocking wrapper for
+that pending HDFS target; it adds no frontend protocol or hidden second Open.
+The bounded original-paid response cell and guarded actual Job aliases cover
+refusal, panic, Window close and caller disappearance. Runtime native reading
+continuation is explicitly fail-closed in this intermediate checkpoint; the
+actual Authority/escrow/read continuation and HD-15 remain required next.
+
+Core and Tauri all-target compilation passed after generating the missing ignored
+icon through the tracked icon command. The real registered-task regression
+passed1/0, runner10/0, retained Source12/0 and producer7/0. A forced-source check
+confirmed exact current-tree compilation and the actual task regression before
+accepting shared-target evidence. Records are reader-core-dispatch-r2-20261106
+and reader-core-dispatch-source-confirm-20261106; sixteen source hashes remain
+in reader-core-dispatch-first-freeze-20261106.json. Full strict Core remains
+open while native continuation is unwired, and no Source/profile/native
+qualification follows this intermediate submission checkpoint.

@@ -22,7 +22,7 @@ pub(super) struct SelectedOpenProfile {
     pub(super) metadata_digest: [u8; 32],
     pub(super) execution_digest: [u8; 32],
     pub(super) import_layouts: SelectedImportLayouts,
-    pub(super) format_bytes: [usize; 5],
+    pub(super) format_bytes: [usize; 6],
 }
 
 /// Each role is selected independently from the actual compiled source. Equal
@@ -79,6 +79,7 @@ impl SelectedNativeStartupQualification {
                 ready.quarantine_bytes(),
                 ready.control_bytes(),
                 ready.control_ipc_bytes(),
+                ready.output_ipc_bytes(),
             ]
             .into_iter()
             .zip(selected.format_bytes)
@@ -112,6 +113,7 @@ impl SelectedNativeStartupQualification {
                 requirements.quarantine_bytes,
                 requirements.control_bytes,
                 requirements.control_ipc_bytes,
+                requirements.output_ipc_bytes,
             ]
             .into_iter()
             .zip(selected.format_bytes)
@@ -236,6 +238,7 @@ impl SelectedNativeStartupQualification {
             quarantine_bytes,
             control_bytes,
             control_ipc_bytes,
+            output_ipc_bytes,
         ] = self.open.format_bytes.map(u64::try_from);
         Ok(
             prisena_format_plugin_contract::reader_metadata_header::ExecutionRequirements {
@@ -245,6 +248,7 @@ impl SelectedNativeStartupQualification {
                 quarantine_bytes: quarantine_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
                 control_bytes: control_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
                 control_ipc_bytes: control_ipc_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                output_ipc_bytes: output_ipc_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
             },
         )
     }
