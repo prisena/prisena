@@ -434,6 +434,12 @@ pub struct NativeHdfsBaseUse {
     execution: HdfsExecutionHandle,
 }
 impl NativeHdfsBaseUse {
+    pub(crate) fn is_same_root(&self, other: &Self) -> bool {
+        self.registration.inner().root == other.registration.inner().root
+    }
+    pub(crate) fn is_same_original(&self, execution: &HdfsExecutionHandle) -> bool {
+        self.execution.is_same_original(execution)
+    }
     pub fn validate_root<T: NativeHdfsBaseRoot>(
         &self,
         execution: &HdfsExecutionHandle,
@@ -486,6 +492,15 @@ pub struct NativeProjectionBaseUse {
     current: crate::RetainedProjectionContext,
 }
 impl NativeProjectionBaseUse {
+    pub(crate) fn validate_current_issuer(
+        &self,
+        current: &crate::RetainedProjectionContext,
+    ) -> Result<(), crate::PayloadMemoryError> {
+        if !self.current.is_same_operation(current) {
+            return Err(crate::PayloadMemoryError::Foreign);
+        }
+        current.checkpoint()
+    }
     pub fn validate_mutex<T>(
         &self,
         current: &crate::RetainedProjectionContext,

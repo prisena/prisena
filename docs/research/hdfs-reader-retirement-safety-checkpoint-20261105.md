@@ -179,3 +179,19 @@ formatting passed in reader-host-waiter-node-gates-20261106. The two-file source
 hash binding is reader-host-waiter-node-only-20261106.json. This increment was
 isolated from the still-unverified base/store physical-retirement work and
 introduces no Source/profile qualification.
+
+
+The actual Runtime Context now binds three independent original native base
+uses to one genuine HDFS execution before moving them through AdapterJob.
+Known refusal returns all owners. A retained HDFS marker comes only from the
+actual Runtime Session source and binds its exact current projection issuer
+and Session echo; ordinary sources retain None. Private take methods validate
+before consumption. Named handoff layouts describe actual owners without
+creating money or source admission.
+
+All-target Runtime/SDK/affected Avro, ORC and Iceberg fixture compilation, full
+Runtime and affected plugin tests, strict Runtime/SDK and formatting passed in
+reader-cp8-native-context-gates-20261106. Seven source hashes are recorded in
+reader-cp8-native-context-r1-20261106.json. Only ordinary fixture literals gain
+None fields. Factory adoption, genuine HDFS Store publication and early-abort/
+header/transport/native source qualification remain separate unfinished gates.
