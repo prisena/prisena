@@ -169,3 +169,13 @@ The twelve-file binding is reader-cp7-base-store-r5-20261106.json. Factory root
 integration, genuine HDFS Store publication/Joined refusals, complete output and
 transport source hooks, original Source qualification and paired native
 acceptance remain unfinished; component tests do not enable Some/profile entry.
+
+
+A separate Host-only increment adds settled-waiting on the existing pushed
+readiness watch and explicit local retirement of a never-installed node. Its
+proof distinguishes uninstalled from never-attempted Prepared destruction;
+neither is a remote fact or join. Full Host tests, strict all-target Clippy and
+formatting passed in reader-host-waiter-node-gates-20261106. The two-file source
+hash binding is reader-host-waiter-node-only-20261106.json. This increment was
+isolated from the still-unverified base/store physical-retirement work and
+introduces no Source/profile qualification.
