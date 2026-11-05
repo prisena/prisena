@@ -74,6 +74,9 @@ impl JobView {
         self.snapshot.is_some() || self.lost.is_some()
     }
 
+    pub(super) fn is_settled(&self) -> bool {
+        self.snapshot.as_ref().is_some_and(settled)
+    }
     pub(super) fn loss(&self) -> Option<WorkerConnectionError> {
         self.lost
     }

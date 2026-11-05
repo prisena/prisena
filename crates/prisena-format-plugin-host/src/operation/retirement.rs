@@ -304,6 +304,36 @@ impl NativeReaderReadinessWaiter {
     pub fn requested_layout() -> Layout {
         Layout::new::<Self>()
     }
+    pub fn wait_settled(&mut self, timeout: std::time::Duration) -> Result<bool> {
+        let connection = self
+            .source
+            .connection
+            .upgrade()
+            .ok_or(WorkerConnectionError::WorkerLost)?;
+        {
+            let view = self.view.borrow();
+            if let Some(error) = view.loss() {
+                return Err(error);
+            }
+            if view.is_settled() {
+                return Ok(true);
+            }
+        }
+        match connection
+            .runtime
+            .block_on(async { tokio::time::timeout(timeout, self.view.changed()).await })
+        {
+            Ok(Ok(())) => {
+                let view = self.view.borrow_and_update();
+                if let Some(error) = view.loss() {
+                    return Err(error);
+                }
+                Ok(view.is_settled())
+            }
+            Ok(Err(_)) => Err(WorkerConnectionError::WorkerLost),
+            Err(_) => Ok(false),
+        }
+    }
     pub fn wait(&mut self, timeout: std::time::Duration) -> Result<HostReaderReadiness> {
         let until = std::time::Instant::now()
             .checked_add(timeout)
@@ -564,12 +594,16 @@ pub struct NativeReceiverRetired {
     pregrant: [u8; 32],
     partition: Option<FormatPartitionGrant>,
     never_attempted: bool,
+    uninstalled: bool,
 }
 impl NativeReceiverRetired {
     /// Local destruction of an owned Prepared before any FD/Submit attempt.
     /// This is neither a remote NoAcceptedJob receipt nor producer join.
     pub fn never_attempted(&self) -> bool {
         self.never_attempted
+    }
+    pub fn uninstalled(&self) -> bool {
+        self.uninstalled
     }
     pub fn role(&self) -> Role {
         self.role
@@ -624,6 +658,7 @@ struct Identity {
     early_len: u8,
     physically_reaped: bool,
     never_attempted: bool,
+    uninstalled: bool,
 }
 impl Identity {
     fn matches(&self, message: &Message<'_>) -> bool {
@@ -743,6 +778,22 @@ pub struct RetirementNode<S: NativeRetirementSink> {
     pending: [Option<RetirementFact>; 2],
 }
 impl<S: NativeRetirementSink> RetirementNode<S> {
+    pub fn discard_uninstalled(mut self: Box<Self>) -> Result<()> {
+        let identity = &mut self.identity;
+        if identity.request.is_some()
+            || identity.control
+            || identity.fault
+            || identity.facts != 0
+            || identity.early_len != 0
+            || self.next.is_some()
+            || self.pending.iter().any(Option::is_some)
+        {
+            return Err(FAILURE);
+        }
+        identity.uninstalled = true;
+        identity.control = true;
+        self.finish()
+    }
     pub fn requested_layout() -> Layout {
         Layout::new::<Self>()
     }
@@ -844,6 +895,7 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
                 early_len: 0,
                 physically_reaped: false,
                 never_attempted: false,
+                uninstalled: false,
             },
             next: None,
             sink: Some(sink),
@@ -1007,6 +1059,7 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
             pregrant: self.identity.source.pregrant,
             partition: self.identity.partition,
             never_attempted: self.identity.never_attempted,
+            uninstalled: self.identity.uninstalled,
         };
         let sink = self.sink.take().ok_or(FAILURE)?;
         drop(self); // actual Box/native Weak/frame storage before keeper callback

@@ -130,3 +130,13 @@ reader-cp6-interfaces-r2-20261106.json in the verification directory. The first
 module-order lint failure remains separate. Actual native store/admission,
 complete original caller/transport ownership and Source/profile/native gates
 remain unfinished; these APIs do not activate a Source or claim Reader acceptance.
+
+
+A separate Host-only increment adds settled-waiting on the existing pushed
+readiness watch and explicit local retirement of a never-installed node. Its
+proof distinguishes uninstalled from never-attempted Prepared destruction;
+neither is a remote fact or join. Full Host tests, strict all-target Clippy and
+formatting passed in reader-host-waiter-node-gates-20261106. The two-file source
+hash binding is reader-host-waiter-node-only-20261106.json. This increment was
+isolated from the still-unverified base/store physical-retirement work and
+introduces no Source/profile qualification.
