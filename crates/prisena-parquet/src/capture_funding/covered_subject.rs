@@ -18,6 +18,7 @@ struct CapturedSubject {
     // journal in FundedCapture. Raw nested Arcs stay inaccessible to consumers.
     subject: ParquetSubject,
     overview: ParquetOverview,
+    column_storage: Vec<crate::LeafColumnStorage>,
 }
 /// One context-free retained capture. Private strong aliases keep the SAME
 /// original loans through last value Drop, after source/Job acknowledgement.
@@ -34,6 +35,11 @@ impl<L> Clone for FundedParquetSubject<L> {
     }
 }
 impl<L> FundedParquetSubject<L> {
+    /// Pure retained evidence, prepared and paid by the original capture.
+    /// Visiting Schema after Open/Source retirement creates no lazy debit.
+    pub fn column_storage(&self) -> &[crate::LeafColumnStorage] {
+        &self.capture.value().column_storage
+    }
     #[cfg(test)]
     pub(super) fn allocation_roots(&self) -> [usize; 4] {
         let value = self.capture.value();
@@ -243,12 +249,14 @@ pub(super) fn finish_capture<C: ParquetCaptureFunding>(
     subject: ParquetSubject,
     overview: ParquetOverview,
     arrow: ArrowReaderMetadata,
+    column_storage: Vec<crate::LeafColumnStorage>,
     journal: CaptureAllocations<'_, C>,
 ) -> Result<FundedParquetSubject<C::Loan>, C> {
     let capture = journal.seal(CapturedSubject {
         arrow,
         subject,
         overview,
+        column_storage,
     })?;
     Ok(FundedParquetSubject { capture })
 }

@@ -117,6 +117,8 @@ pub async fn capture_from_random_access<
     // Public metadata is owned; borrowed SchemaElement/Thrift scratch is gone.
     drop(input); // actual footer backing frees before its WORK/VALUES loan
     let (row_groups, column_chunks) = capture_summaries(&metadata, &mut journal)?;
+    let column_storage =
+        super::column_storage::capture(&metadata, &column_chunks, funding, &mut journal)?;
     let inventories = capture_pages(
         &metadata,
         counted.len(),
@@ -171,5 +173,5 @@ pub async fn capture_from_random_access<
         live_reads_invalid: Arc::new(AtomicBool::new(false)),
     };
     funding.check_live().map_err(CaptureFundingError::Owner)?;
-    finish_capture(subject, overview, arrow, journal)
+    finish_capture(subject, overview, arrow, column_storage, journal)
 }

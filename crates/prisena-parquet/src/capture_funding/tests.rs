@@ -453,6 +453,10 @@ fn full_capture_prepares_metadata_and_complete_evidence_under_original_loans() {
     assert!(captured.pages(0, 0).is_some_and(|pages| !pages.is_empty()));
     assert!(captured.schema().children().len() > 0);
     assert_eq!(
+        captured.column_storage().len(),
+        captured.overview().leaf_column_count
+    );
+    assert_eq!(
         captured.arrow_schema().fields().len(),
         captured.overview().schema.len()
     );
@@ -509,6 +513,63 @@ fn canonical_arrow_views_and_retirement_observer_share_only_the_original_capture
     crate::funded_allocation_probe::clear_deallocation_watch();
     assert_eq!(funding.used(), 0);
     assert!(retirement.try_retire(), "physical retirement is idempotent");
+}
+
+#[test]
+fn same_capture_column_storage_matches_existing_fold_and_survives_source_retirement() {
+    let metadata = trusted_metadata();
+    let leaves = metadata
+        .file_metadata()
+        .schema_descr()
+        .columns()
+        .iter()
+        .map(|column| {
+            (
+                column.path().string(),
+                crate::LeafLevels {
+                    max_definition_level: column.max_def_level(),
+                    max_repetition_level: column.max_rep_level(),
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    let funding = Funding::new(128 * 1024 * 1024);
+    let mut journal = CaptureAllocations::new(&funding);
+    let (rows, chunks) =
+        super::arena_summaries::capture_summaries(&metadata, &mut journal).unwrap();
+    let expected = crate::fold_leaf_columns(&leaves, &chunks);
+    let storage =
+        super::column_storage::capture(&metadata, &chunks, &funding, &mut journal).unwrap();
+    assert_eq!(storage, expected);
+    let captured = journal.seal((rows, chunks, storage)).unwrap();
+    let used = funding.used();
+    funding.0.live.store(false, Ordering::SeqCst);
+    assert_eq!(
+        captured.value().2,
+        expected,
+        "retained evidence spends no expired Open"
+    );
+    let last = captured.clone();
+    drop(captured);
+    assert_eq!(funding.used(), used);
+    drop(last);
+    assert_eq!(funding.used(), 0);
+}
+
+#[test]
+fn column_storage_resource_refusal_precedes_tracker_and_output_construction() {
+    let metadata = trusted_metadata();
+    let funding = Funding::new(0);
+    let mut journal = CaptureAllocations::new(&funding);
+    let (result, allocations) = crate::funded_allocation_probe::measure(|| {
+        super::column_storage::capture(&metadata, &[], &funding, &mut journal)
+    });
+    assert!(matches!(
+        result,
+        Err(CaptureFundingError::Owner("original account limit"))
+    ));
+    assert_eq!(allocations, 0);
+    assert_eq!(funding.used(), 0);
 }
 
 #[test]
