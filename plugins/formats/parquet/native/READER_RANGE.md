@@ -118,7 +118,8 @@ backing from the genuine current context before construction. The text owner
 keeps its DTO before its permits, including partial-failure cleanup. Escaped
 keys, Unicode and surrogate pairs, duplicate/unknown fields, nulls and numeric
 rules retain the existing DTO grammar. The whole Schema Page now routes through its own current-paid constructor.
-Schema field and Quick Look dispatch remain separate unfinished routes.
+Schema field now uses the same current-owned route and its separate named
+constructor. Quick Look dispatch remains an unfinished route.
 
 The monotonic successful-publication history bit is solely a no-op cleanup
 hint: ordinary release before any HDFS publication must not initialize an
@@ -157,6 +158,16 @@ ranked leaf bars, stable-sort scratch, overflow folding, figure/column/warning
 constructors and complete TreeTable validation. Exact typed route inventory
 retains every metadata field link; the same current-paid Source capabilities
 card explains the unsupported live operations. No raw schema or old Open escapes.
+
+The Schema field constructor prices its own stored rollup, declaration, figures,
+token-list fallback text, leaf table/paging, complete-series picture, group
+Members, statistics warnings and privately constructed Preview scope before the
+shared ordinary body runs. Its bounded group rows use the same paid SchemaRow
+loop. Plain ColumnChunk clones pay all six String backings and the encoding
+Vec/Strings before construction. Table totals keep the original file population;
+an unavailable retained whole population omits only the picture. The current
+path retires only unsupported live Rows, preserves every metadata link and
+pays the complete typed validator and current output carrier.
 
 The named physical metadata Page path separately prepays the complete ordinary
 `physical_page_page(chunk, page, None)` constructor before calling it on borrowed

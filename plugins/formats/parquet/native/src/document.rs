@@ -2299,6 +2299,48 @@ pub(crate) fn schema_field_page(
     let (storage, mismatch) = matched_storage(&overview.schema, storage);
     let rolled = stored(storage, &node.leaves);
     let joined = segments.join(".");
+    schema_field_page_body(
+        SchemaFieldBody {
+            descriptor,
+            node,
+            nodes: &nodes,
+            storage,
+            mismatch,
+            rolled,
+            joined,
+        },
+        None,
+        chunks,
+        every,
+    )
+}
+
+/// Prepared ordinary field-page inputs. The funded HDFS path keeps every
+/// value behind its current invoice, supplying already paid bounded members.
+struct SchemaFieldBody<'a, 's> {
+    descriptor: PageDescriptor,
+    node: &'a SchemaNode<'s>,
+    nodes: &'a [SchemaNode<'s>],
+    storage: &'a [LeafColumnStorage],
+    mismatch: Option<String>,
+    rolled: Option<Stored>,
+    joined: String,
+}
+fn schema_field_page_body(
+    input: SchemaFieldBody<'_, '_>,
+    prepared_members: Option<Vec<TreeTableRow>>,
+    chunks: impl FnOnce(usize) -> Option<LeafChunkWindow>,
+    every: impl FnOnce(usize) -> Option<Vec<ColumnChunk>>,
+) -> Option<Page> {
+    let SchemaFieldBody {
+        descriptor,
+        node,
+        nodes,
+        storage,
+        mismatch,
+        rolled,
+        joined,
+    } = input;
     let mut blocks = vec![
         field_metrics(node, rolled.as_ref()),
         properties(
@@ -2315,7 +2357,7 @@ pub(crate) fn schema_field_page(
     let mut notes = Vec::new();
     if node.is_group() {
         let members = &nodes[node.index + 1..=node.index + node.descendants];
-        let rows = schema_rows(members, node.depth, storage);
+        let rows = prepared_members.unwrap_or_else(|| schema_rows(members, node.depth, storage));
         if rows.len() < members.len() {
             notes.push(format!(
                 "The Members table lists the first {} of {} fields below this group; the Outline lists every field.",
