@@ -180,3 +180,80 @@ fn selected_hdfs_capture_document_and_sdk_changes_and_new_callers_change_identit
         assert_eq!(added.relative_files, changed.relative_files);
     }
 }
+
+#[test]
+fn actual_native_owner_and_factory_sources_are_required_identity_inputs() {
+    for relative in [
+        "../prisena-format-worker-runtime/src/native_hdfs_base.rs",
+        "../prisena-format-worker-runtime/src/native_hdfs_context.rs",
+        "../prisena-format-worker-runtime/src/hdfs_owned_outcome.rs",
+        "../prisena-format-worker-runtime/src/job/adapter_execution.rs",
+        "../prisena-default-worker/src/adapter.rs",
+        "../prisena-core/src/host/hdfs_open_funding/native_metadata.rs",
+        "../prisena-core/src/host/hdfs_open_funding/browser_intent.rs",
+        "../prisena-core/src/connection_registry/hdfs_access/file_activation.rs",
+        "../prisena-core/src/workspace_browser/application/hdfs_source/activation/file_open.rs",
+    ] {
+        let mirror = Mirror::populated();
+        let path = mirror.contract.join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "// selected actual native owner A\n").unwrap();
+        let before = collect_build_identity(&mirror.contract).unwrap();
+        assert!(
+            before.relative_files.contains(&PathBuf::from(relative)),
+            "missing selected owner {relative}"
+        );
+        fs::write(&path, "// selected actual native owner B\n").unwrap();
+        let after = collect_build_identity(&mirror.contract).unwrap();
+        assert_eq!(before.relative_files, after.relative_files, "{relative}");
+        assert_ne!(before.sha256, after.sha256, "{relative}");
+        fs::remove_file(path).unwrap();
+        assert_eq!(
+            collect_build_identity(&mirror.contract).unwrap_err().kind(),
+            io::ErrorKind::NotFound,
+            "{relative}"
+        );
+    }
+}
+
+#[test]
+fn new_native_owner_modules_are_watched_and_hashed_once() {
+    for directory in [
+        "../prisena-format-worker-runtime/src",
+        "../prisena-format-plugin-host/src",
+        "../prisena-default-worker/src",
+        "../prisena-core/src/host/hdfs_open_funding",
+        "../prisena-core/src/connection_registry/hdfs_access",
+        "../prisena-core/src/workspace_browser/application/hdfs_source",
+    ] {
+        let mirror = Mirror::populated();
+        let before = collect_build_identity(&mirror.contract).unwrap();
+        assert!(
+            before
+                .relative_files
+                .windows(2)
+                .all(|pair| pair[0] != pair[1])
+        );
+        let relative = Path::new(directory).join("future_selected_owner.rs");
+        let path = mirror.contract.join(&relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "// selected caller added after current census\n").unwrap();
+        let added = collect_build_identity(&mirror.contract).unwrap();
+        assert_eq!(
+            added
+                .relative_files
+                .iter()
+                .filter(|entry| **entry == relative)
+                .count(),
+            1,
+            "{directory}"
+        );
+        assert_ne!(before.sha256, added.sha256, "{directory}");
+        assert!(
+            added
+                .relative_files
+                .windows(2)
+                .all(|pair| pair[0] != pair[1])
+        );
+    }
+}

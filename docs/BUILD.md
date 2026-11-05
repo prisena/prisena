@@ -862,6 +862,17 @@ files and also hashes the repository-root `Cargo.lock`, `Cargo.toml` and
 changes this source identity. This is not proof of the executing compiler,
 features, SDK or installed kernel, and it grants no platform qualification.
 
+The native Session checkpoint includes the full selected Host, Worker runtime
+and DefaultWorker source directories, plus Core's HDFS funding, access and
+browser-activation directories. This covers the actual native base owners,
+owned outcomes, generated adapter composition and original Open caller rather
+than only their entry facades. Newly added modules change the identity; required
+owner implementations cannot disappear or be replaced by symlinks. Overlapping
+required-file and directory selections are sorted and hashed once. Source-mirror
+regressions exercise missing implementations, changed contents and new modules.
+This closes a source-identity omission; it supplies no payment, positive Source
+profile or native acceptance.
+
 Contract-source changes update `BUILD_ID`; rebuild the Host and Worker together. The additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))
 changed what a local grant means, so it is `prisena-worker-protocol-v3`; the

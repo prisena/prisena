@@ -19,21 +19,24 @@ pub(crate) const WATCHED_DIRECTORIES: &[&str] = &[
     "../prisena-hdfs-nn/src",
     "../prisena-hdfs-file-observation/src",
     "../prisena-hdfs-mapped-storage/src",
-    "../prisena-format-worker-runtime/src/hdfs_reader_serve",
+    "../prisena-format-worker-runtime/src",
+    "../prisena-format-plugin-host/src",
+    "../prisena-default-worker/src",
     "../prisena-plugin-sdk/src",
     "../prisena-parquet/src",
     "../prisena-parquet-admission/src",
     "../../plugins/formats/parquet/native/src",
-    "../prisena-format-plugin-host/src/hdfs_reader_startup",
-    "../prisena-core/src/connection_registry/hdfs_access/reader_runner",
+    "../prisena-core/src/host/hdfs_open_funding",
+    "../prisena-core/src/connection_registry/hdfs_access",
+    "../prisena-core/src/workspace_browser/application/hdfs_source",
     "../prisena-core/src/hdfs_account/reading",
     "../prisena-core/src/hdfs_reader_export",
     "../prisena-core/src/hdfs_reader_startup",
 ];
 
-// These files are outside the recursively watched directories. Keep the exact
-// pre-existing Reader closure, then bind the actual Core wrapper, ControlArc,
-// concrete runner/runtime and original native payer/source-profile facades.
+// Required entry facades and graph inputs stay mandatory even when their
+// implementation directory is also watched. Bind the actual Core wrapper,
+// ControlArc, runner/runtime and original native payer/source-profile facades.
 const REQUIRED_FILES: &[&str] = &[
     "Cargo.toml",
     "build.rs",
@@ -86,6 +89,7 @@ const REQUIRED_FILES: &[&str] = &[
     "../prisena-format-plugin-host/src/operation/retirement.rs",
     "../prisena-format-plugin-host/src/descriptor_lane.rs",
     "../prisena-format-plugin-host/src/descriptor_lane/control_retired.rs",
+    "../prisena-default-worker/Cargo.toml",
     "../prisena-default-worker/src/main.rs",
     "../prisena-default-worker/src/lib.rs",
     "../prisena-core/Cargo.toml",
@@ -109,6 +113,15 @@ const REQUIRED_FILES: &[&str] = &[
 // directory collection; this list is not a second set of hash inputs.
 const REQUIRED_DIRECTORY_FILES: &[&str] = &[
     "build_support/source_identity.rs",
+    "../prisena-format-worker-runtime/src/native_hdfs_base.rs",
+    "../prisena-format-worker-runtime/src/native_hdfs_context.rs",
+    "../prisena-format-worker-runtime/src/hdfs_owned_outcome.rs",
+    "../prisena-format-worker-runtime/src/job/adapter_execution.rs",
+    "../prisena-default-worker/src/adapter.rs",
+    "../prisena-core/src/host/hdfs_open_funding/native_metadata.rs",
+    "../prisena-core/src/host/hdfs_open_funding/browser_intent.rs",
+    "../prisena-core/src/connection_registry/hdfs_access/file_activation.rs",
+    "../prisena-core/src/workspace_browser/application/hdfs_source/activation/file_open.rs",
     "../prisena-format-plugin-host/src/hdfs_reader_startup/lanes.rs",
     "../prisena-format-plugin-host/src/hdfs_reader_startup/lanes/platform.rs",
     "../prisena-core/src/hdfs_account/reading/startup.rs",
@@ -154,6 +167,9 @@ pub(crate) fn collect_build_identity(root: &Path) -> io::Result<SourceIdentity> 
         }
     }
     inputs.sort();
+    // Required facades may also live below recursively watched directories.
+    // They remain mandatory, but each exact relative file is hashed once.
+    inputs.dedup();
     // Preserve the existing domain tag, sorted relative path framing and exact
     // contents. No timestamps, absolute root, TypeId or type-name echo is used.
     let mut digest = Sha256::new();
