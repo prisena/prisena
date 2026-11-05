@@ -32,6 +32,25 @@ pub enum DescriptionError {
     Capacity,
 }
 
+/// Source-selected descriptors of the SAME original bootstrap reservation.
+/// Arithmetic validation does not create payment or source qualification.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BootstrapRequirements {
+    pub live_bytes: usize,
+    pub ipc_bytes: usize,
+}
+impl BootstrapRequirements {
+    pub fn validate(self) -> Result<(), DescriptionError> {
+        if self.live_bytes == 0
+            || self.live_bytes > OPERATION_BYTE_LIMIT
+            || self.ipc_bytes == 0
+            || self.ipc_bytes > self.live_bytes
+        {
+            return Err(DescriptionError::Capacity);
+        }
+        Ok(())
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ImportQuote {
     /// SourceRoot: exact metadata buffer plus account and retained source.
@@ -39,6 +58,9 @@ pub struct ImportQuote {
     /// Original Open: import gate, retained readiness and observer. This is
     /// separate from the Format profile's WORK/VALUES/Q requirements.
     pub open_control_bytes: usize,
+    /// Separate original VALUES share, never borrowed from import WORK.
+    pub bootstrap_values_bytes: usize,
+    pub bootstrap_ipc_bytes: usize,
     /// Distinct original shares; SourceRoot and Open/Format never reuse one
     /// queue/control allocation or a returned balance as fresh capacity.
     pub source_retirement_bytes: usize,
@@ -95,9 +117,10 @@ pub fn import_quote(
     let source_retirement = decode_layout(layouts.source_retirement.as_ref())?;
     let import_retirement = decode_layout(layouts.import_retirement.as_ref())?;
     let format_retirement = decode_layout(layouts.format_retirement.as_ref())?;
-    let account_strings = JOB_ID_CAPACITY_BOUND + 2 * crate::MAX_ID_BYTES;
+    // Actual Job binding is inline in account_fixed, with no String backing.
+    let account_strings = 2 * crate::MAX_ID_BYTES;
     // SourceInfo owns all eight strings. SourceGrant additionally clones the
-    // source reference; account owns separate Job/source/epoch strings above.
+    // source reference; account owns separate source/epoch strings above, with its actual Job inline.
     let source_strings = SOURCE_STRING_CAPACITY_BOUNDS
         .into_iter()
         .try_fold(3 * crate::MAX_ID_BYTES, usize::checked_add)
@@ -124,10 +147,31 @@ pub fn import_quote(
     Ok(ImportQuote {
         witness_bytes,
         open_control_bytes,
+        bootstrap_values_bytes: 0,
+        bootstrap_ipc_bytes: 0,
         source_retirement_bytes: source_retirement.size(),
         import_retirement_bytes: import_retirement.size(),
         format_retirement_bytes: format_retirement.size(),
     })
+}
+
+/// The native caller supplies independently selected bootstrap descriptors.
+/// The legacy descriptive layout subtotal has no bootstrap allowance.
+pub fn import_quote_with_bootstrap(
+    layouts: &ReaderImportLayouts,
+    metadata_bytes: usize,
+    bootstrap: BootstrapRequirements,
+) -> Result<ImportQuote, DescriptionError> {
+    bootstrap.validate()?;
+    let mut quote = import_quote(layouts, metadata_bytes)?;
+    quote
+        .open_control_bytes
+        .checked_add(bootstrap.live_bytes)
+        .filter(|n| *n <= OPERATION_BYTE_LIMIT)
+        .ok_or(DescriptionError::Capacity)?;
+    quote.bootstrap_values_bytes = bootstrap.live_bytes;
+    quote.bootstrap_ipc_bytes = bootstrap.ipc_bytes;
+    Ok(quote)
 }
 
 #[cfg(test)]
@@ -154,7 +198,7 @@ mod tests {
             q.witness_bytes,
             // SourceInfo, SourceGrant reference and the original Job's two
             // source/revision aliases all remain on this witness payer.
-            100 + 3 * 64 + 128 + 2 * 96 + 9 * 96 + 3 * 4096
+            100 + 3 * 64 + 2 * 96 + 9 * 96 + 3 * 4096
         );
         assert_eq!(q.open_control_bytes, 4 * 64 + 128 + 3 * 96 + 5 * 32);
         assert_eq!(
@@ -239,5 +283,43 @@ mod tests {
         };
         // An encoded transport bound only, never an allocation quote.
         assert!(reply.encoded_len() <= crate::grpc::CONTROL_ENCODED_MESSAGE_BYTES);
+    }
+    #[test]
+    fn bootstrap_values_and_ipc_are_independent_from_the_old_import_work_subtotal() {
+        let legacy = import_quote(&layouts(), 100).unwrap();
+        assert_eq!(
+            (legacy.bootstrap_values_bytes, legacy.bootstrap_ipc_bytes),
+            (0, 0)
+        );
+        let selected = BootstrapRequirements {
+            live_bytes: 8192,
+            ipc_bytes: 4096,
+        };
+        let quote = import_quote_with_bootstrap(&layouts(), 100, selected).unwrap();
+        assert_eq!(quote.open_control_bytes, legacy.open_control_bytes);
+        assert_eq!(
+            (quote.bootstrap_values_bytes, quote.bootstrap_ipc_bytes),
+            (8192, 4096)
+        );
+        for selected in [
+            BootstrapRequirements {
+                live_bytes: 0,
+                ipc_bytes: 1,
+            },
+            BootstrapRequirements {
+                live_bytes: 1,
+                ipc_bytes: 0,
+            },
+            BootstrapRequirements {
+                live_bytes: 1,
+                ipc_bytes: 2,
+            },
+            BootstrapRequirements {
+                live_bytes: OPERATION_BYTE_LIMIT,
+                ipc_bytes: 1,
+            },
+        ] {
+            assert!(import_quote_with_bootstrap(&layouts(), 100, selected).is_err());
+        }
     }
 }

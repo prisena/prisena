@@ -2,7 +2,7 @@ use super::*;
 use prisena_format_plugin_contract::hdfs_reader::Correlation;
 use prisena_format_plugin_contract::reader_range::FrozenSource;
 
-fn info() -> SourceInfo {
+pub(crate) fn info() -> SourceInfo {
     SourceInfo {
         source_reference: "source-original".into(),
         connection_revision: "opaque-revision".into(),
@@ -21,12 +21,19 @@ fn info() -> SourceInfo {
         metadata_profile_digest: [5; 32],
         witness_predebited_bytes: 32 * 1024,
         open_control_predebited_bytes: 32 * 1024,
+        bootstrap_values_predebited_bytes: 32 * 1024,
+        bootstrap_ipc_predebited_bytes: 16 * 1024,
         display_name: "file.parquet".into(),
         display_path: "/fixture/file.parquet".into(),
     }
 }
-fn profile() -> HdfsOpenResourceProfile {
+pub(crate) fn profile() -> HdfsOpenResourceProfile {
     HdfsOpenResourceProfile {
+        bootstrap:
+            prisena_format_plugin_contract::reader_open_requirements::BootstrapRequirements {
+                live_bytes: 32 * 1024,
+                ipc_bytes: 16 * 1024,
+            },
         metadata_profile_digest: [5; 32],
         execution_profile_digest: [6; 32],
         planning_bytes: 512,
@@ -302,6 +309,7 @@ fn independent_subscription_waits_for_real_join_and_last_values_after_original_o
     original.burn();
     original.producer_joined().unwrap();
     assert_eq!(sent_kind(&import, 7), Some(Kind::ImportWorkRetired));
+    assert_eq!(sent_kind(&import, 7), Some(Kind::BootstrapValuesRetired));
     assert_eq!(sent_kind(&format, 7), Some(Kind::WorkRetired));
     assert_eq!(sent_kind(&format, 7), None);
     drop(original);
@@ -340,6 +348,7 @@ fn prepartition_actual_join_is_distinct_and_its_original_control_move_never_recr
     original.producer_joined().unwrap();
     assert_eq!(sent_kind(&import, 8), None);
     assert_eq!(sent_kind(&import, 9), Some(Kind::ImportWorkRetired));
+    assert_eq!(sent_kind(&import, 9), Some(Kind::BootstrapValuesRetired));
     assert_eq!(sent_kind(&import, 9), None);
     assert_eq!(sent_kind(&source, 9), None);
     drop(original);
@@ -475,6 +484,7 @@ fn genuinely_unlaunched_owner_retires_without_claiming_a_producer_join() {
     assert_eq!(receipt.kind, Kind::ImportWorkRetired);
     assert_eq!(receipt.payload, [2]);
     import.sent(&frame).unwrap();
+    assert_eq!(sent_kind(&import, 11), Some(Kind::BootstrapValuesRetired));
     drop(original);
     drop(handle);
     assert_eq!(sent_kind(&source, 11), Some(Kind::SourceReleased));
@@ -782,11 +792,23 @@ pub(crate) mod sender_deallocation {
         }
         assert_eq!(worker.send(&frame).unwrap(), RETIREMENT_FRAME_BYTES);
         actor.sent(&frame).unwrap();
+        let bootstrap = actor.peek_frame(31).unwrap().unwrap();
+        assert_eq!(
+            Message::decode(&bootstrap).unwrap().kind,
+            Kind::BootstrapValuesRetired
+        );
+        assert_eq!(worker.send(&bootstrap).unwrap(), RETIREMENT_FRAME_BYTES);
+        actor.sent(&bootstrap).unwrap();
         assert!(actor.peek_frame(31).unwrap().is_none());
         assert_eq!(host.recv(&mut received).unwrap(), RETIREMENT_FRAME_BYTES);
         assert_eq!(
             Message::decode(&received).unwrap().kind,
             Kind::ImportWorkRetired
+        );
+        assert_eq!(host.recv(&mut received).unwrap(), RETIREMENT_FRAME_BYTES);
+        assert_eq!(
+            Message::decode(&received).unwrap().kind,
+            Kind::BootstrapValuesRetired
         );
         assert_eq!(Arc::strong_count(&actor), 1);
         assert_eq!(Arc::weak_count(&actor), 0);
@@ -808,7 +830,7 @@ pub(crate) mod sender_deallocation {
         let final_receipt = Message::decode(&received).unwrap();
         assert_eq!(
             (final_receipt.kind, final_receipt.ordinal),
-            (Kind::ControlRetired, 2)
+            (Kind::ControlRetired, 3)
         );
         assert_eq!(
             host.recv(&mut received).unwrap_err().kind(),
@@ -1207,4 +1229,135 @@ fn immutable_completed_correlation_is_original_prepaid_inline_and_imported_once(
         std::mem::size_of::<crate::source_range::HdfsCompletionFence>(),
         std::mem::size_of::<HdfsExecutionHandle>()
     );
+}
+
+#[test]
+fn prejob_wallet_has_no_job_or_producer_and_authentic_submit_binding_is_once_only() {
+    let info = info();
+    let owner = HdfsExecutionOwner::import_prejob_original_open(
+        profile(),
+        &info,
+        CancellationToken::new(),
+        CancellationToken::new(),
+    )
+    .unwrap();
+    let handle = owner.handle();
+    assert!(!handle.usage().has_accepted_job);
+    assert!(!handle.usage().producer_joined);
+    assert!(owner.begin_import().is_err());
+    let scope = handle.bootstrap_scope().unwrap();
+    assert!(!handle.usage().has_accepted_job);
+    assert_eq!(
+        handle.usage().bootstrap_values_bytes,
+        info.bootstrap_values_predebited_bytes
+    );
+    assert_eq!(
+        handle.usage().bootstrap_ipc_bytes,
+        info.bootstrap_ipc_predebited_bytes
+    );
+    assert!(handle.bootstrap_scope().is_err());
+    assert!(owner.bind_actual_job("invalid job").is_err());
+    assert!(!handle.usage().has_accepted_job);
+    owner.bind_actual_job("actual-runtime-job").unwrap();
+    assert!(handle.usage().has_accepted_job);
+    assert!(owner.bind_actual_job("replacement-runtime-job").is_err());
+    drop(scope);
+    assert_eq!(handle.usage().bootstrap_values_bytes, 0);
+    assert!(!handle.usage().bootstrap_sealed);
+}
+
+#[test]
+fn real_import_join_does_not_wait_for_bootstrap_values_and_late_allocations_use_prior_escrow_only()
+{
+    use prisena_format_plugin_contract::reader_retirement::{Kind, Role};
+    let info = info();
+    let original = original_on_channel(&info, 45);
+    let handle = original.handle();
+    let actor = original.observed_retirement(Role::OpenImport);
+    let scope = handle.bootstrap_scope().unwrap();
+    let alias = scope.clone();
+    let paid = scope
+        .reserve(Layout::array::<u8>(1024).unwrap(), 1024)
+        .unwrap();
+    original.begin_import().unwrap();
+    original.burn();
+    original.producer_joined().unwrap();
+    assert!(handle.usage().producer_joined);
+    assert!(handle.usage().bootstrap_sealed);
+    assert_eq!(sent_kind(&actor, 45), Some(Kind::ImportWorkRetired));
+    assert_eq!(sent_kind(&actor, 45), None);
+    assert!(!actor.ready());
+    assert!(handle.bootstrap_scope().is_err());
+    // This future allocation uses only the already reserved original escrow;
+    // it neither calls check_current nor reserves another original total.
+    let late = alias
+        .reserve(Layout::array::<u8>(512).unwrap(), 512)
+        .unwrap();
+    drop(paid);
+    drop(scope);
+    drop(alias);
+    assert_eq!(
+        handle.usage().bootstrap_values_bytes,
+        info.bootstrap_values_predebited_bytes
+    );
+    assert_eq!(sent_kind(&actor, 45), None);
+    drop(late);
+    assert_eq!(handle.usage().bootstrap_values_bytes, 0);
+    assert_eq!(handle.usage().bootstrap_ipc_bytes, 0);
+    assert_eq!(sent_kind(&actor, 45), Some(Kind::BootstrapValuesRetired));
+    assert!(actor.ready());
+    assert_eq!(sent_kind(&actor, 45), None);
+}
+
+#[test]
+fn independent_bootstrap_originals_and_ipc_shortfall_refuse_before_counter_mutation() {
+    let info = info();
+    let a = original(&info);
+    let b = original(&info);
+    let ha = a.handle();
+    let hb = b.handle();
+    let scope = ha.bootstrap_scope().unwrap();
+    let before = ha.usage();
+    assert!(
+        scope
+            .reserve(
+                Layout::array::<u8>(info.bootstrap_values_predebited_bytes).unwrap(),
+                0
+            )
+            .is_err()
+    );
+    assert!(
+        scope
+            .reserve(
+                Layout::array::<u8>(info.bootstrap_ipc_predebited_bytes + 1).unwrap(),
+                info.bootstrap_ipc_predebited_bytes + 1
+            )
+            .is_err()
+    );
+    assert_eq!(ha.usage(), before);
+    assert_eq!(hb.usage().bootstrap_values_bytes, 0);
+    assert!(hb.bootstrap_scope().is_ok());
+    drop(scope);
+}
+
+#[test]
+fn compiled_bootstrap_expectation_is_independent_of_header_amounts_before_account_constructor() {
+    for case in 0..4 {
+        let mut info = info();
+        match case {
+            0 => info.bootstrap_values_predebited_bytes -= 1,
+            1 => info.bootstrap_values_predebited_bytes += 1,
+            2 => info.bootstrap_ipc_predebited_bytes -= 1,
+            _ => info.bootstrap_ipc_predebited_bytes += 1,
+        }
+        assert!(matches!(
+            HdfsExecutionOwner::import_prejob_original_open(
+                profile(),
+                &info,
+                CancellationToken::new(),
+                CancellationToken::new()
+            ),
+            Err(HdfsExecutionError::Capacity)
+        ));
+    }
 }

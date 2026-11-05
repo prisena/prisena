@@ -52,6 +52,7 @@ struct State {
     partition: Option<FormatPartitionGrant>,
     source: bool,
     import: Option<ImportEnd>,
+    bootstrap_values: bool,
     work: Option<[u8; WORK_RETIRED_BYTES]>,
     values: Option<[u8; ALIAS_RELEASE_BYTES]>,
     sent: u8,
@@ -238,6 +239,17 @@ impl ReaderRetirement {
             Ok(())
         })
     }
+    /// Only after all independently retained bootstrap owners and their
+    /// actual controller/backing shells have physically retired.
+    pub(crate) fn bootstrap_values_retired(&self) -> Result<(), HdfsExecutionError> {
+        self.update(|state| {
+            if self.role != Role::OpenImport || state.bootstrap_values || state.sent & 2 != 0 {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            state.bootstrap_values = true;
+            Ok(())
+        })
+    }
     pub(crate) fn aliases_retired(&self) -> Result<(), HdfsExecutionError> {
         self.update(|state| {
             if self.role != Role::Format {
@@ -295,19 +307,22 @@ impl ReaderRetirement {
                 Some(ImportEnd::NeverRegisteredDestroyed) => 2,
                 None => 0,
             }];
-            let (kind, payload): (Kind, &[u8]) =
-                if self.role == Role::SourceRoot && state.source && state.sent == 0 {
-                    (Kind::SourceReleased, &source_payload)
-                } else if self.role == Role::OpenImport && state.import.is_some() && state.sent == 0
-                {
-                    (Kind::ImportWorkRetired, &import_payload)
-                } else if let Some(frame) = state.work.as_ref().filter(|_| state.sent & 1 == 0) {
-                    (Kind::WorkRetired, frame)
-                } else if let Some(frame) = state.values.as_ref().filter(|_| state.sent & 2 == 0) {
-                    (Kind::ValuesReleased, frame)
-                } else {
-                    return Ok(None);
-                };
+            let (kind, payload): (Kind, &[u8]) = if self.role == Role::SourceRoot
+                && state.source
+                && state.sent == 0
+            {
+                (Kind::SourceReleased, &source_payload)
+            } else if self.role == Role::OpenImport && state.import.is_some() && state.sent == 0 {
+                (Kind::ImportWorkRetired, &import_payload)
+            } else if self.role == Role::OpenImport && state.bootstrap_values && state.sent == 1 {
+                (Kind::BootstrapValuesRetired, &[])
+            } else if let Some(frame) = state.work.as_ref().filter(|_| state.sent & 1 == 0) {
+                (Kind::WorkRetired, frame)
+            } else if let Some(frame) = state.values.as_ref().filter(|_| state.sent & 2 == 0) {
+                (Kind::ValuesReleased, frame)
+            } else {
+                return Ok(None);
+            };
             let mut frame = [0; RETIREMENT_FRAME_BYTES];
             self.message(kind, state.ordinal, payload)
                 .encode(&mut frame)
@@ -340,7 +355,10 @@ impl ReaderRetirement {
                 return Err(HdfsExecutionError::Invariant);
             }
             let value = Message::decode(frame).map_err(|_| HdfsExecutionError::Invariant)?;
-            state.sent |= if value.kind == Kind::ValuesReleased {
+            state.sent |= if matches!(
+                value.kind,
+                Kind::ValuesReleased | Kind::BootstrapValuesRetired
+            ) {
                 2
             } else {
                 1
@@ -364,7 +382,7 @@ impl ReaderRetirement {
             !s.fault
                 && s.outbound.is_none()
                 && s.value_keeper.is_none()
-                && s.sent == if self.role == Role::Format { 3 } else { 1 }
+                && s.sent == if self.role == Role::SourceRoot { 1 } else { 3 }
         })
     }
     pub(crate) fn retain_value<T: crate::OriginalValueRetirement>(
@@ -453,7 +471,7 @@ impl ReaderRetirement {
         if !self.ready() {
             return Err(HdfsExecutionError::Invariant);
         }
-        let ordinal = if self.role == Role::Format { 3 } else { 2 };
+        let ordinal = if self.role == Role::SourceRoot { 2 } else { 3 };
         let mut frame = [0; RETIREMENT_FRAME_BYTES];
         self.message(Kind::ControlRetired, ordinal, &[])
             .encode(&mut frame)

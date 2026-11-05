@@ -1371,6 +1371,7 @@ mod tests {
     impl FormatWorkerAdapter for DescriptionAdapter {
         fn hdfs_open_resource_profile(&self, key: &str) -> Option<crate::HdfsOpenResourceProfile> {
             (key == "lifecycle.open").then_some(crate::HdfsOpenResourceProfile {
+                bootstrap: prisena_format_plugin_contract::reader_open_requirements::BootstrapRequirements { live_bytes: 32 * 1024, ipc_bytes: 16 * 1024 },
                 metadata_profile_digest: [5; 32],
                 execution_profile_digest: [6; 32],
                 planning_bytes: 512,

@@ -270,17 +270,56 @@ impl JobChannel {
         &self,
         connection: &std::sync::Weak<super::ConnectionInner>,
     ) -> Result<bool, WorkerConnectionError> {
+        self.drain_retirements_inner(
+            connection,
+            #[cfg(test)]
+            None,
+        )
+    }
+    fn drain_retirements_inner(
+        &self,
+        connection: &std::sync::Weak<super::ConnectionInner>,
+        #[cfg(test)] before_receive: Option<&dyn Fn()>,
+    ) -> Result<bool, WorkerConnectionError> {
         let failure = WorkerConnectionError::ProtocolFailure;
         let mut state = self.state.lock().map_err(|_| failure)?;
         // DONTWAIT only, bounded per turn; never hold the native descriptor
         // mutex across an await, and never duplicate the lane or a right.
-        if let Some(connection) = connection.upgrade() {
+        let connection = connection
+            .upgrade()
+            .ok_or(WorkerConnectionError::WorkerLost)?;
+        let ended = || {
+            connection
+                .closing
+                .load(std::sync::atomic::Ordering::Acquire)
+                || !connection.live.load(std::sync::atomic::Ordering::Acquire)
+                || connection.monitor_stop.is_cancelled()
+        };
+        if ended() {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
+        {
             for _ in 0..8 {
+                #[cfg(test)]
+                if let Some(before_receive) = before_receive {
+                    before_receive();
+                }
                 let frame = {
                     let lane = connection.descriptors.lock().map_err(|_| failure)?;
                     match lane.as_ref() {
                         Some(lane) => crate::descriptor_lane::control_retired::receive(lane)
-                            .map_err(|_| failure)?,
+                            .map_err(|_| {
+                                // The explicit abort/connection-loss flag is
+                                // published BEFORE socket shutdown. A read
+                                // already in progress can observe its EOF/error
+                                // before the driver's stop select is polled.
+                                // This is loss, never a retirement/reap fact.
+                                if ended() {
+                                    WorkerConnectionError::WorkerLost
+                                } else {
+                                    failure
+                                }
+                            })?,
                         None => None,
                     }
                 };

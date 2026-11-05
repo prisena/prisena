@@ -7,6 +7,7 @@ mod descriptor_lane;
 mod evidence;
 mod generation;
 mod grpc;
+mod hdfs_bootstrap;
 mod hdfs_control;
 mod hdfs_execution;
 mod hdfs_owned_outcome;
@@ -51,6 +52,7 @@ mod source_metadata;
 pub mod source_range;
 mod timing;
 
+pub use hdfs_bootstrap::{HdfsBootstrapLoan, HdfsBootstrapScope};
 pub use hdfs_control::HdfsControlLoan;
 pub use hdfs_execution::{
     HdfsAllocationLoan, HdfsExecutionError, HdfsExecutionHandle, HdfsExecutionUsage,

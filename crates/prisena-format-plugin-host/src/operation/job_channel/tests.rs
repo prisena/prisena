@@ -1703,3 +1703,97 @@ fn actual_reap_flag_blocks_new_requests_and_buffered_ack_before_channel_end() {
     channel.end(WorkerConnectionError::WorkerLost);
     assert!(pending.blocking_recv().is_err());
 }
+
+// Drive the actual DONTWAIT descriptor-receive path without the asynchronous
+// channel reader selecting stop first. The borrowed test callback pins the
+// precise abort-after-entry ordering; it creates no production owner or task.
+fn native_drain_fixture() -> (
+    WorkerConnection,
+    super::JobChannel,
+    UnixDatagram,
+    super::super::retirement::tests::PendingDebtSpy,
+) {
+    let connection = super::super::tests::reader_cleanup_test_connection();
+    let (host, peer) = UnixDatagram::pair().unwrap();
+    connection.attach_descriptor_lane(host);
+    let (requests, _received) = tokio::sync::mpsc::unbounded_channel();
+    let (retirements, debt) = super::super::retirement::tests::pending_drain_debt_fixture();
+    let channel = super::JobChannel {
+        runtime: Arc::clone(&connection.inner.runtime),
+        requests,
+        state: Mutex::new(super::ChannelState {
+            retirements,
+            ..super::ChannelState::default()
+        }),
+        retirement_changed: tokio::sync::Notify::new(),
+    };
+    (connection, channel, peer, debt)
+}
+#[test]
+fn actual_abort_during_retirement_receive_reports_loss_without_reap_or_credit() {
+    let (connection, channel, _peer, debt) = native_drain_fixture();
+    assert!(connection.is_live());
+    let before_receive = || {
+        connection.abort();
+        // The SAME existing descriptor FD now returns actual EOF to recvmsg,
+        // before the surrounding driver's stop select can run. No new right.
+        connection
+            .inner
+            .descriptors
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .shutdown(std::net::Shutdown::Read)
+            .unwrap();
+    };
+    assert_eq!(
+        channel.drain_retirements_inner(&Arc::downgrade(&connection.inner), Some(&before_receive)),
+        Err(WorkerConnectionError::WorkerLost)
+    );
+    let state = channel.state.lock().unwrap();
+    assert!(
+        !state.physically_reaped,
+        "abort/EOF is never sole Worker reap"
+    );
+    assert!(
+        state.retirements.control_wait(),
+        "pending original obligations survive loss/refusal"
+    );
+    debt.assert_untouched();
+    assert!(state.jobs.is_empty());
+    assert!(state.pending.is_empty());
+}
+#[test]
+fn malformed_retirement_on_live_native_lane_remains_protocol_failure() {
+    let (connection, channel, peer, debt) = native_drain_fixture();
+    peer.send(&[0x55]).unwrap();
+    assert!(connection.is_live());
+    assert_eq!(
+        channel.drain_retirements(&Arc::downgrade(&connection.inner)),
+        Err(WorkerConnectionError::ProtocolFailure)
+    );
+    let state = channel.state.lock().unwrap();
+    assert!(!state.physically_reaped);
+    assert!(
+        state.retirements.control_wait(),
+        "pending original obligations survive loss/refusal"
+    );
+    debt.assert_untouched();
+    assert!(state.jobs.is_empty());
+    assert!(state.pending.is_empty());
+}
+#[test]
+fn already_aborted_native_lane_cannot_process_a_late_retirement_packet() {
+    let (connection, channel, peer, debt) = native_drain_fixture();
+    peer.send(&[0x55]).unwrap();
+    connection.abort();
+    assert_eq!(
+        channel.drain_retirements(&Arc::downgrade(&connection.inner)),
+        Err(WorkerConnectionError::WorkerLost)
+    );
+    let state = channel.state.lock().unwrap();
+    assert!(!state.physically_reaped);
+    assert!(state.retirements.control_wait());
+    debt.assert_untouched();
+}

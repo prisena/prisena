@@ -47,6 +47,8 @@ pub(crate) struct SourceInfo<T = String> {
     pub(crate) metadata_profile_digest: [u8; 32],
     pub(crate) witness_predebited_bytes: usize,
     pub(crate) open_control_predebited_bytes: usize,
+    pub(crate) bootstrap_values_predebited_bytes: usize,
+    pub(crate) bootstrap_ipc_predebited_bytes: usize,
     pub(crate) display_name: T,
     pub(crate) display_path: T,
 }
@@ -107,6 +109,8 @@ impl<T: SourceText> SourceInfo<T> {
             metadata_profile_digest: self.metadata_profile_digest,
             witness_predebited_bytes: self.witness_predebited_bytes,
             open_control_predebited_bytes: self.open_control_predebited_bytes,
+            bootstrap_values_predebited_bytes: self.bootstrap_values_predebited_bytes,
+            bootstrap_ipc_predebited_bytes: self.bootstrap_ipc_predebited_bytes,
             display_name: self.display_name.as_ref().to_owned(),
             display_path: self.display_path.as_ref().to_owned(),
         }
@@ -249,6 +253,14 @@ impl Plan {
                 .map_err(|_| invalid())?,
             open_control_predebited_bytes: usize::try_from(
                 spec.operation.import_control_predebited_bytes,
+            )
+            .map_err(|_| invalid())?,
+            bootstrap_values_predebited_bytes: usize::try_from(
+                spec.operation.bootstrap_values_predebited_bytes,
+            )
+            .map_err(|_| invalid())?,
+            bootstrap_ipc_predebited_bytes: usize::try_from(
+                spec.operation.bootstrap_ipc_predebited_bytes,
             )
             .map_err(|_| invalid())?,
             display_name: spec.source.display_name,

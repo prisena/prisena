@@ -91,6 +91,8 @@ fn reader_open(
             absolute_deadline_ns: crate::source_range::monotonic_ns().unwrap() + 10_000_000_000,
             witness_predebited_bytes: 64 * 1024,
             import_control_predebited_bytes: 64 * 1024,
+            bootstrap_values_predebited_bytes: 32 * 1024,
+            bootstrap_ipc_predebited_bytes: 16 * 1024,
             execution: ExecutionRequirements {
                 profile_digest: [6; 32],
                 planning_bytes: 512,
@@ -199,6 +201,10 @@ async fn real_open_callback_imports_full_original_witness_before_distinct_readin
             (
                 prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
                 prisena_format_plugin_contract::reader_retirement::Kind::ImportWorkRetired
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::BootstrapValuesRetired
             ),
             (
                 prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
@@ -386,6 +392,10 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
             (
                 prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
                 prisena_format_plugin_contract::reader_retirement::Kind::ImportWorkRetired
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::BootstrapValuesRetired
             ),
             (
                 prisena_format_plugin_contract::reader_retirement::Role::OpenImport,

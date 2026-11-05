@@ -6,7 +6,7 @@ pub const MAX_HEADER_BYTES: usize = 16 * 1024;
 pub const MAX_INPUT_BYTES: usize = crate::hdfs_source_metadata::MAX_METADATA_BYTES;
 pub const PREFIX_BYTES: usize = 40;
 const MAGIC: &[u8; 8] = b"PRRMD001";
-const FIXED_BYTES: usize = PREFIX_BYTES + 7 * 32 + 11 * 8 + 4;
+const FIXED_BYTES: usize = PREFIX_BYTES + 7 * 32 + 13 * 8 + 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
@@ -63,6 +63,9 @@ pub struct OperationHeaderSpec<'a> {
     /// Descriptors of actual original native reservations; never new credit.
     pub witness_predebited_bytes: u64,
     pub import_control_predebited_bytes: u64,
+    /// Independent original bootstrap VALUES/control-retention live and IPC.
+    pub bootstrap_values_predebited_bytes: u64,
+    pub bootstrap_ipc_predebited_bytes: u64,
     pub execution: ExecutionRequirements,
 }
 #[derive(Debug, Eq, PartialEq)]
@@ -169,7 +172,8 @@ impl HeaderSpec<'_> {
             .planning_bytes
             .checked_add(e.working_bytes)
             .and_then(|n| n.checked_add(e.quarantine_bytes))
-            .and_then(|n| n.checked_add(e.control_bytes));
+            .and_then(|n| n.checked_add(e.control_bytes))
+            .and_then(|n| n.checked_add(self.operation.bootstrap_values_predebited_bytes));
         if e.planning_bytes == 0
             || e.working_bytes == 0
             || e.quarantine_bytes == 0
@@ -180,6 +184,7 @@ impl HeaderSpec<'_> {
             || e.control_ipc_bytes
                 .checked_add(e.quarantine_bytes)
                 .and_then(|n| n.checked_add(e.output_ipc_bytes))
+                .and_then(|n| n.checked_add(self.operation.bootstrap_ipc_predebited_bytes))
                 .is_none_or(|n| n > crate::reader_open_requirements::OPERATION_BYTE_LIMIT as u64)
             || total
                 .is_none_or(|n| n > crate::reader_open_requirements::OPERATION_BYTE_LIMIT as u64)
@@ -195,6 +200,14 @@ impl HeaderSpec<'_> {
         {
             return Err(Error::Capacity);
         }
+        crate::reader_open_requirements::BootstrapRequirements {
+            live_bytes: usize::try_from(self.operation.bootstrap_values_predebited_bytes)
+                .map_err(|_| Error::Capacity)?,
+            ipc_bytes: usize::try_from(self.operation.bootstrap_ipc_predebited_bytes)
+                .map_err(|_| Error::Capacity)?,
+        }
+        .validate()
+        .map_err(|_| Error::Capacity)?;
         Ok(())
     }
     pub fn encoded_header_len(&self) -> Result<usize, Error> {
@@ -250,6 +263,8 @@ impl HeaderSpec<'_> {
             self.operation.absolute_deadline_ns,
             self.operation.witness_predebited_bytes,
             self.operation.import_control_predebited_bytes,
+            self.operation.bootstrap_values_predebited_bytes,
+            self.operation.bootstrap_ipc_predebited_bytes,
             e.planning_bytes,
             e.working_bytes,
             e.quarantine_bytes,
@@ -299,6 +314,8 @@ impl<'a> HeaderView<'a> {
         let absolute_deadline_ns = r.u64()?;
         let witness_predebited_bytes = r.u64()?;
         let import_control_predebited_bytes = r.u64()?;
+        let bootstrap_values_predebited_bytes = r.u64()?;
+        let bootstrap_ipc_predebited_bytes = r.u64()?;
         let execution = ExecutionRequirements {
             profile_digest,
             planning_bytes: r.u64()?,
@@ -342,6 +359,8 @@ impl<'a> HeaderView<'a> {
                 absolute_deadline_ns,
                 witness_predebited_bytes,
                 import_control_predebited_bytes,
+                bootstrap_values_predebited_bytes,
+                bootstrap_ipc_predebited_bytes,
                 execution,
             },
         };
@@ -429,6 +448,8 @@ mod tests {
                 absolute_deadline_ns: 91,
                 witness_predebited_bytes: 32768,
                 import_control_predebited_bytes: 16384,
+                bootstrap_values_predebited_bytes: 32 * 1024,
+                bootstrap_ipc_predebited_bytes: 16 * 1024,
                 execution: ExecutionRequirements {
                     profile_digest: [7; 32],
                     planning_bytes: 1024,
@@ -517,5 +538,27 @@ mod tests {
         original.operation.execution.control_ipc_bytes = 0;
         assert_eq!(original.encode_header(&mut bytes, 64), Err(Error::Profile));
         assert!(bytes.iter().all(|b| *b == 0x55));
+    }
+    #[test]
+    fn bootstrap_descriptors_are_explicit_nonzero_and_inside_unchanged_original_caps() {
+        for case in 0..5 {
+            let mut value = spec();
+            match case {
+                0 => value.operation.bootstrap_values_predebited_bytes = 0,
+                1 => value.operation.bootstrap_ipc_predebited_bytes = 0,
+                2 => {
+                    value.operation.bootstrap_ipc_predebited_bytes =
+                        value.operation.bootstrap_values_predebited_bytes + 1
+                }
+                3 => {
+                    value.operation.bootstrap_values_predebited_bytes =
+                        crate::reader_open_requirements::OPERATION_BYTE_LIMIT as u64
+                }
+                _ => value.operation.bootstrap_ipc_predebited_bytes = u64::MAX,
+            }
+            let mut untouched = [0x55; 1024];
+            assert!(value.encode_header(&mut untouched, 64).is_err());
+            assert_eq!(untouched, [0x55; 1024]);
+        }
     }
 }

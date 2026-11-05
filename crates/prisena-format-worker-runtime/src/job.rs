@@ -6323,6 +6323,7 @@ mod tests {
         ) -> Option<crate::HdfsOpenResourceProfile> {
             (operation == "lifecycle.open" && self.fund_hdfs.load(Ordering::Acquire)).then_some(
                 crate::HdfsOpenResourceProfile {
+                    bootstrap: prisena_format_plugin_contract::reader_open_requirements::BootstrapRequirements { live_bytes: 32 * 1024, ipc_bytes: 16 * 1024 },
                     metadata_profile_digest: [5; 32],
                     execution_profile_digest: [6; 32],
                     planning_bytes: 512,
