@@ -72,7 +72,7 @@ pub(crate) struct StartedWorker {
     control: UnixStream,
     launch_nonce: String,
     process_epoch: String,
-    connection: Arc<WorkerConnection>,
+    connection: crate::operation::host_native_base::NativeHostBaseOwner,
     diagnostic_binding: Option<Arc<crate::streaming_diagnostics::Binding>>,
 }
 
@@ -87,7 +87,7 @@ impl StartedWorker {
         }
     }
     pub(crate) fn connection(&self) -> Arc<WorkerConnection> {
-        Arc::clone(&self.connection)
+        self.connection.alias()
     }
 
     pub(crate) fn is_live(&mut self) -> bool {
@@ -111,13 +111,25 @@ impl StartedWorker {
     /// Drain the operation lanes, then send the correlated Shutdown frame and
     /// reap the process within the fixed deadlines. Any failure kills the
     /// process group instead.
-    pub(crate) fn shutdown(mut self) -> Result<(), ()> {
+    pub(crate) fn shutdown(
+        mut self,
+    ) -> (
+        Result<(), ()>,
+        Option<crate::operation::host_native_base::NativeHostBaseOwner>,
+    ) {
+        let result = self.shutdown_inner();
+        // The supervisor keeps this SAME typed root and its original-paid
+        // registry until late ordinary Session/Job/result aliases really end.
+        let pending = self.connection.take_after_stop();
+        (result, pending)
+    }
+    fn shutdown_inner(&mut self) -> Result<(), ()> {
         let lanes_clean = self
             .connection
             .shutdown_timeout()
             .ok()
             .and_then(|timeout| {
-                let connection = Arc::clone(&self.connection);
+                let connection = self.connection.alias();
                 let deadline = Instant::now() + timeout;
                 let (finished, completion) = std::sync::mpsc::sync_channel(1);
                 std::thread::spawn(move || {
@@ -135,6 +147,9 @@ impl StartedWorker {
                 .and_then(|nonce| self.finish_shutdown(&nonce, deadline))
                 .is_ok();
         if clean {
+            self.connection
+                .close_host_threads_until(deadline)
+                .map_err(|_| ())?;
             Ok(())
         } else {
             self.abort();
@@ -178,10 +193,12 @@ impl StartedWorker {
     }
 
     fn abort(&mut self) {
+        let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
         self.connection.abort();
         let _ = self.control.shutdown(std::net::Shutdown::Both);
         self.process.kill_group_and_reap();
         self.report_actual_reap();
+        let _ = self.connection.close_host_threads_until(deadline);
     }
 }
 
@@ -199,7 +216,9 @@ impl ActualWorkerReap<'_> {
 
 impl Drop for StartedWorker {
     fn drop(&mut self) {
-        self.abort();
+        if self.connection.is_present() {
+            self.abort();
+        }
     }
 }
 
@@ -357,7 +376,16 @@ pub(crate) fn start_worker(
         control,
         launch_nonce,
         process_epoch,
-        connection: Arc::new(connection),
+        connection: crate::operation::host_native_base::NativeHostBaseOwner::new_non_hdfs(
+            connection,
+        )
+        .map_err(|_| {
+            StartFailure::new(
+                StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+                &plugin.plugin_id,
+                "invalid original Host connection ownership",
+            )
+        })?,
         diagnostic_binding,
     })
 }

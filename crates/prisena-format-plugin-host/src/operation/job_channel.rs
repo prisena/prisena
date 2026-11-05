@@ -135,52 +135,54 @@ impl JobChannel {
         let connection = Arc::downgrade(inner);
         // A thread, as for the lane monitors: the last connection runtime
         // reference must not be dropped inside that runtime.
-        std::thread::spawn(move || {
-            let ended = runtime.block_on(async {
-                loop {
-                    let changed = reader.retirement_changed.notified();
-                    tokio::pin!(changed);
-                    changed.as_mut().enable();
-                    let control_wait = match reader.drain_retirements(&connection) {
-                        Ok(wait) => wait,
-                        Err(error) => return Some(error),
-                    };
-                    let recheck = async {
-                        if control_wait {
-                            tokio::time::sleep(Duration::from_millis(25)).await;
-                        } else {
-                            std::future::pending::<()>().await;
-                        }
-                    };
-                    let event = tokio::select! {
-                        () = stop.cancelled() => return None,
-                        () = changed => continue,
-                        () = recheck => continue,
-                        event = stream.message() => event,
-                    };
-                    match event {
-                        Ok(Some(event)) => match reader.deliver(event, &context) {
-                            Ok(true) => changes.send_modify(|count| *count += 1),
-                            Ok(false) => {}
+        inner
+            .native_host_threads
+            .start(super::HostThreadRole::Jobs, move || {
+                let ended = runtime.block_on(async {
+                    loop {
+                        let changed = reader.retirement_changed.notified();
+                        tokio::pin!(changed);
+                        changed.as_mut().enable();
+                        let control_wait = match reader.drain_retirements(&connection) {
+                            Ok(wait) => wait,
                             Err(error) => return Some(error),
-                        },
-                        Ok(None) | Err(_) => return Some(WorkerConnectionError::WorkerLost),
+                        };
+                        let recheck = async {
+                            if control_wait {
+                                tokio::time::sleep(Duration::from_millis(25)).await;
+                            } else {
+                                std::future::pending::<()>().await;
+                            }
+                        };
+                        let event = tokio::select! {
+                            () = stop.cancelled() => return None,
+                            () = changed => continue,
+                            () = recheck => continue,
+                            event = stream.message() => event,
+                        };
+                        match event {
+                            Ok(Some(event)) => match reader.deliver(event, &context) {
+                                Ok(true) => changes.send_modify(|count| *count += 1),
+                                Ok(false) => {}
+                                Err(error) => return Some(error),
+                            },
+                            Ok(None) | Err(_) => return Some(WorkerConnectionError::WorkerLost),
+                        }
                     }
+                });
+                // The channel ended without the Host retiring the lanes: fail the
+                // connection before anyone waiting on the channel learns of it.
+                if ended.is_some()
+                    && let Some(connection) = connection.upgrade()
+                {
+                    connection
+                        .live
+                        .store(false, std::sync::atomic::Ordering::Release);
+                    connection.retire_lanes();
                 }
-            });
-            // The channel ended without the Host retiring the lanes: fail the
-            // connection before anyone waiting on the channel learns of it.
-            if ended.is_some()
-                && let Some(connection) = connection.upgrade()
-            {
-                connection
-                    .live
-                    .store(false, std::sync::atomic::Ordering::Release);
-                connection.retire_lanes();
-            }
-            reader.end(ended.unwrap_or(WorkerConnectionError::WorkerLost));
-            changes.send_modify(|count| *count += 1);
-        });
+                reader.end(ended.unwrap_or(WorkerConnectionError::WorkerLost));
+                changes.send_modify(|count| *count += 1);
+            })?;
         Ok(channel)
     }
 
