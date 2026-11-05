@@ -1870,6 +1870,20 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
     let nodes = schema_nodes(schema);
     let (storage, mismatch) = matched_storage(schema, storage);
     let rows = schema_rows(&nodes, 0, storage);
+    schema_page_view(overview, &nodes, storage, mismatch, rows)
+}
+
+/// The ordinary Schema body over its already constructed nodes/rows. The
+/// original Local/S3 wrapper and the named current-paid HDFS constructor share
+/// this exact assembler; the latter prepays every constructor before entry.
+fn schema_page_view(
+    overview: &ParquetOverview,
+    nodes: &[SchemaNode<'_>],
+    storage: &[LeafColumnStorage],
+    mismatch: Option<String>,
+    rows: Vec<TreeTableRow>,
+) -> Page {
+    let schema = &overview.schema;
     let listed = rows.len();
     let mut blocks = vec![metrics(
         "Declared schema",
@@ -1892,7 +1906,7 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
     )];
     blocks.extend(leaf_storage(
         "Compressed per leaf column",
-        &nodes,
+        nodes,
         0,
         storage,
     ));

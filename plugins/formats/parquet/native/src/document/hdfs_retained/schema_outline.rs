@@ -154,7 +154,7 @@ fn field_id(invoice: &mut impl NamedOutlineInvoice) -> Result<()> {
     invoice.text(2 * "schema-field:".len())?;
     invoice.text(4 * "schema-field:".len())
 }
-fn descriptor(invoice: &mut impl NamedOutlineInvoice, path: &[&str]) -> Result<bool> {
+pub(super) fn descriptor(invoice: &mut impl NamedOutlineInvoice, path: &[&str]) -> Result<bool> {
     let joined = joined_bytes(path)?;
     invoice.text(joined)?; // path.join
     invoice.pay(json_map(1)?)?;

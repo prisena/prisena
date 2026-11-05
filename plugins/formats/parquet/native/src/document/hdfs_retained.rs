@@ -1039,3 +1039,6 @@ pub(crate) mod row_group_page;
 
 #[path = "hdfs_retained/column_chunk_page.rs"]
 pub(crate) mod column_chunk_page;
+
+#[path = "hdfs_retained/schema_page.rs"]
+pub(crate) mod schema_page;
