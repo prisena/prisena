@@ -643,7 +643,7 @@ residuals accepted by the coordinator under the standing delegation. It changes
 no authority or role-activation boundary and opens no startup qualification
 constructor. The next provisional unreserved record is **ADR-0256**; ADR-0253
 belongs to the active default-path work, ADR-0254 binds Source epochs, and
-ADR-0255 is the private notification-retirement proposal. Coordinate against
+[ADR-0255](docs/decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md) accepts the single reverse descriptor-lane notification design, with independent original Source/import/Format payments and actual sender/receiver destruction; implementation/native qualification remain separate. Coordinate against
 current main and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work

@@ -686,6 +686,19 @@ fn spawn_result(result: i32) -> Result<()> {
     }
 }
 
+/// Read the same native monotonic epoch used by the actual Reader protocol.
+/// This observes time only; it creates no deadline, authority or payment.
+pub fn reader_monotonic_ns() -> Result<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        monotonic_ns()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(ReaderStartupError::UnsupportedPlatform)
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn monotonic_ns() -> Result<u64> {
     let mut value = std::mem::MaybeUninit::<libc::timespec>::uninit();

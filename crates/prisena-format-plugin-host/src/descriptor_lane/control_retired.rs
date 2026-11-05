@@ -1,8 +1,8 @@
-//! Proposed reverse use of the same connected descriptor socket. Syntax and
-//! physical right rejection only: no message here becomes a retirement proof.
-//! Native subscription/census and the reverse-lane CR remain separate gates.
-use prisena_format_plugin_contract::reader_control_retired::{
-    CONTROL_RETIRED_BYTES, ControlRetired,
+//! Fixed reverse use of the same connected descriptor socket (ADR-0255).
+//! Syntax/right retirement only: the independent native subscription must bind
+//! actual ACK, role, original identity and physical callback retirement.
+use prisena_format_plugin_contract::reader_retirement::{
+    Message as ControlRetired, RETIREMENT_FRAME_BYTES as CONTROL_RETIRED_BYTES,
 };
 use rustix::io::Errno;
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, recvmsg};
@@ -12,10 +12,6 @@ use std::os::unix::net::UnixDatagram;
 
 /// No duplicate descriptor, registration, heap, timer, thread or blocking read.
 /// Caller must separately bind the actual channel/native original subscription.
-#[allow(
-    dead_code,
-    reason = "reverse native lane remains a closed proposal until original subscription and native CR are complete"
-)]
 pub(crate) fn receive(lane: &UnixDatagram) -> io::Result<Option<[u8; CONTROL_RETIRED_BYTES]>> {
     let mut payload = [0; CONTROL_RETIRED_BYTES + 1];
     let mut ancillary = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(4))];
@@ -68,12 +64,17 @@ mod tests {
     fn frame() -> [u8; CONTROL_RETIRED_BYTES] {
         let mut bytes = [0; CONTROL_RETIRED_BYTES];
         ControlRetired {
-            job: "job-test",
+            role: prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+            kind: prisena_format_plugin_contract::reader_retirement::Kind::SourceReleased,
+            ordinal: 1,
+            job: prisena_format_plugin_contract::reader_retirement::JobBinding::Accepted(
+                "job-test",
+            ),
             worker_epoch: "worker-test",
             source_reference: "source-test",
             pregrant_nonce: [1; 32],
-            source_readiness: [2; 32],
-            release_nonce: [3; 32],
+            role_nonce: [2; 32],
+            payload: &[2; 64],
         }
         .encode(&mut bytes)
         .unwrap();

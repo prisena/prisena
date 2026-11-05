@@ -25,6 +25,7 @@ pub mod reader_import_retired;
 pub mod reader_open_requirements;
 pub mod reader_partition;
 pub mod reader_range;
+pub mod reader_retirement;
 pub mod worker_diagnostics;
 
 #[cfg(test)]

@@ -12,10 +12,9 @@ impl ReaderStartupLocalRetired {
     }
 }
 
-/// No constructor yet: the authenticated original Format channel must prove
-/// all pending-right/range/control/value aliases retired, bound to the actual
-/// original partition nonce/readiness before minting this one-use fact. The
-/// full Correlation includes the original unique funding partition identity.
+/// The authenticated original Format channel matched the complete original
+/// VALUES partition. Source, WORK and notification control remain separate
+/// facts; the full Correlation includes the original funding identity.
 pub struct AuthenticatedReaderValuesReleased {
     correlation: Correlation,
 }
@@ -27,6 +26,13 @@ pub struct AuthenticatedReaderWorkRetired {
     pub(crate) correlation: Correlation,
 }
 impl AuthenticatedReaderWorkRetired {
+    pub(crate) fn from_native_channel(
+        original: prisena_format_plugin_contract::reader_partition::ReaderWorkRetired,
+    ) -> Self {
+        Self {
+            correlation: original.correlation,
+        }
+    }
     pub fn correlation(&self) -> &Correlation {
         &self.correlation
     }
@@ -55,6 +61,13 @@ impl ReaderSettlementControlRetired {
     }
 }
 impl AuthenticatedReaderValuesReleased {
+    pub(crate) fn from_native_channel(
+        original: prisena_format_plugin_contract::reader_partition::ReaderAliasesReleased,
+    ) -> Self {
+        Self {
+            correlation: original.correlation,
+        }
+    }
     pub fn correlation(&self) -> &Correlation {
         &self.correlation
     }

@@ -31,6 +31,7 @@ pub(super) struct JobChannel {
     /// waits for its answer.
     requests: mpsc::UnboundedSender<JobRequest>,
     state: Mutex<ChannelState>,
+    retirement_changed: tokio::sync::Notify,
 }
 
 #[derive(Default)]
@@ -41,6 +42,9 @@ struct ChannelState {
     /// The view of each unsettled Job, by Worker Job id.
     jobs: BTreeMap<String, watch::Sender<JobView>>,
     ended: Option<WorkerConnectionError>,
+    // Independent of Job views/Pending; settlement and ordinary map removal
+    // cannot discard original Source/WORK/VALUES notification ownership.
+    retirements: super::retirement::Registry,
 }
 
 struct Pending {
@@ -72,6 +76,11 @@ impl JobView {
     pub(super) fn loss(&self) -> Option<WorkerConnectionError> {
         self.lost
     }
+    pub(super) fn reader_readiness(
+        &self,
+    ) -> Option<&prisena_format_plugin_contract::grpc_wire::ReaderReadiness> {
+        self.snapshot.as_ref()?.reader_readiness.as_ref()
+    }
 }
 
 impl JobChannel {
@@ -101,6 +110,7 @@ impl JobChannel {
             runtime: Arc::clone(&inner.runtime),
             requests,
             state: Mutex::default(),
+            retirement_changed: tokio::sync::Notify::new(),
         });
         let reader = Arc::clone(&channel);
         let runtime = Arc::clone(&inner.runtime);
@@ -113,8 +123,24 @@ impl JobChannel {
         std::thread::spawn(move || {
             let ended = runtime.block_on(async {
                 loop {
+                    let changed = reader.retirement_changed.notified();
+                    tokio::pin!(changed);
+                    changed.as_mut().enable();
+                    let control_wait = match reader.drain_retirements(&connection) {
+                        Ok(wait) => wait,
+                        Err(error) => return Some(error),
+                    };
+                    let recheck = async {
+                        if control_wait {
+                            tokio::time::sleep(Duration::from_millis(25)).await;
+                        } else {
+                            std::future::pending::<()>().await;
+                        }
+                    };
                     let event = tokio::select! {
                         () = stop.cancelled() => return None,
+                        () = changed => continue,
+                        () = recheck => continue,
                         event = stream.message() => event,
                     };
                     match event {
@@ -143,6 +169,103 @@ impl JobChannel {
         Ok(channel)
     }
 
+    pub(super) fn install_retirement<S: super::retirement::NativeRetirementSink>(
+        &self,
+        prepared: &super::PreparedHostJob,
+        node: Box<super::retirement::RetirementNode<S>>,
+    ) -> Result<(), WorkerConnectionError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        if let Some(error) = state.ended {
+            return Err(error);
+        }
+        let result = state.retirements.install(node, prepared);
+        drop(state);
+        if result.is_ok() {
+            self.retirement_changed.notify_one();
+        }
+        result
+    }
+    pub(super) fn install_format_retirement<S: super::retirement::NativeRetirementSink>(
+        &self,
+        job: &HostChannelJob,
+        node: Box<super::retirement::RetirementNode<S>>,
+    ) -> Result<(), WorkerConnectionError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        if let Some(error) = state.ended {
+            return Err(error);
+        }
+        state.retirements.install_format(node, job)?;
+        drop(state);
+        self.retirement_changed.notify_one();
+        Ok(())
+    }
+    fn drain_retirements(
+        &self,
+        connection: &std::sync::Weak<super::ConnectionInner>,
+    ) -> Result<bool, WorkerConnectionError> {
+        let failure = WorkerConnectionError::ProtocolFailure;
+        let mut state = self.state.lock().map_err(|_| failure)?;
+        // DONTWAIT only, bounded per turn; never hold the native descriptor
+        // mutex across an await, and never duplicate the lane or a right.
+        if let Some(connection) = connection.upgrade() {
+            for _ in 0..8 {
+                let frame = {
+                    let lane = connection.descriptors.lock().map_err(|_| failure)?;
+                    match lane.as_ref() {
+                        Some(lane) => crate::descriptor_lane::control_retired::receive(lane)
+                            .map_err(|_| failure)?,
+                        None => None,
+                    }
+                };
+                let Some(frame) = frame else {
+                    break;
+                };
+                state.retirements.reverse(&frame)?;
+            }
+        }
+        while let Some(mut delivery) = state.retirements.take_delivery() {
+            drop(state);
+            let result = delivery.deliver();
+            state = self.state.lock().map_err(|_| failure)?;
+            state.retirements.restore(delivery);
+            result?;
+        }
+        while let Some(delivery) = state.retirements.take_complete() {
+            drop(state);
+            delivery.finish()?;
+            state = self.state.lock().map_err(|_| failure)?;
+        }
+        Ok(state.retirements.control_wait())
+    }
+    pub(super) fn require_reader_retirement(
+        &self,
+        prepared: &super::PreparedHostJob,
+    ) -> Result<(), WorkerConnectionError> {
+        if matches!(
+            prepared
+                .request
+                .source_authority
+                .as_ref()
+                .and_then(|s| s.scope.as_ref()),
+            Some(
+                prisena_format_plugin_contract::grpc_wire::source_authority::Scope::ReaderRange(_)
+            )
+        ) {
+            self.state
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+                .retirements
+                .require(prepared.sequence())?;
+        }
+        Ok(())
+    }
+
     /// Fail with the channel's ending once it has ended.
     pub(super) fn usable(&self) -> Result<(), WorkerConnectionError> {
         match self.state.lock() {
@@ -158,7 +281,32 @@ impl JobChannel {
         job: Option<String>,
         timeout: Duration,
     ) -> Result<Answer, WorkerConnectionError> {
-        let answer = self.request(body, job)?;
+        self.call_inner(body, job, timeout, None)
+    }
+
+    pub(super) fn call_prepared(
+        &self,
+        body: job_request::Body,
+        timeout: Duration,
+        prepared: u64,
+    ) -> Result<Answer, WorkerConnectionError> {
+        self.call_inner(body, None, timeout, Some(prepared))
+    }
+
+    fn call_inner(
+        &self,
+        body: job_request::Body,
+        job: Option<String>,
+        timeout: Duration,
+        prepared: Option<u64>,
+    ) -> Result<Answer, WorkerConnectionError> {
+        let answer = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+            self.request_locked(&mut state, body, job, prepared)?
+        };
         match self
             .runtime
             .block_on(async { tokio::time::timeout(timeout, answer).await })
@@ -182,7 +330,7 @@ impl JobChannel {
             .state
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        self.request_locked(&mut state, body, job)
+        self.request_locked(&mut state, body, job, None)
     }
 
     /// Number and send a request under the state lock, so request numbers
@@ -192,6 +340,7 @@ impl JobChannel {
         state: &mut ChannelState,
         body: job_request::Body,
         job: Option<String>,
+        prepared: Option<u64>,
     ) -> Result<oneshot::Receiver<Answer>, WorkerConnectionError> {
         if let Some(error) = state.ended {
             return Err(error);
@@ -200,6 +349,9 @@ impl JobChannel {
             .next_request
             .checked_add(1)
             .ok_or(WorkerConnectionError::ProtocolFailure)?;
+        if let Some(prepared) = prepared {
+            state.retirements.request(prepared, request)?;
+        }
         self.requests
             .send(JobRequest {
                 request,
@@ -254,6 +406,11 @@ impl JobChannel {
                     (Some(named), _) if answered.as_ref() != Some(named) => return Err(failure),
                     _ => None,
                 };
+                // Bind the actual authenticated accepted Job before replying,
+                // publishing any view or allowing an early retirement fact.
+                if named.is_none() {
+                    state.retirements.ack(oldest, submitted.as_deref())?;
+                }
                 let pending = state.pending.remove(&oldest).ok_or(failure)?;
                 // A released Job sends no further snapshot.
                 if let Some(named) = &named
@@ -276,7 +433,7 @@ impl JobChannel {
                     let release = job_request::Body::Release(JobReference {
                         job_id: Some(job_id.clone()),
                     });
-                    self.request_locked(&mut state, release, Some(job_id))?;
+                    self.request_locked(&mut state, release, Some(job_id), None)?;
                 }
                 Ok(false)
             }
@@ -300,9 +457,8 @@ impl JobChannel {
                 }
                 Ok(true)
             }
-            // No ordinary Job entry/ACK owns an HDFS original retirement
-            // subscription. Until that actual native registry is installed,
-            // unsolicited new facts are protocol failures, never refunds.
+            // Stale private gRPC retirement facts are never a second transport
+            // or a second payment path. ADR-0255 uses the native datagram only.
             job_event::Event::SourceReleased(_)
             | job_event::Event::ReaderAliasesReleased(_)
             | job_event::Event::ReaderWorkRetired(_)

@@ -36,6 +36,17 @@ Recording/consumer publication is a separate presentation slice.
 
 **HDFS role: internal foundations, application integration pending:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
 
+The [accepted private notification design](decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
+uses fixed1,024-byte retirement frames only on the reverse existing connected
+descriptor socket. SourceRoot, prepartition Open-import and each reading Format
+subscription retain their own original debits through actual sender and Host
+receiver destruction. Real Submit ACK binds accepted Job or no-publication
+rejection before cached frames can settle; rejection alone proves no cleanup.
+The former private JobEvent3–6 route is reserved/rejected, with no dual codec or
+payment compatibility. This design changes no ordinary Job codec, lane count,
+credential/source authority, plugin declaration or current HDFS activation;
+complete implementation, original caller qualification and native gates remain open.
+
 ## What a plugin is
 
 A plugin is repository-owned and statically compiled. Its own sources are:

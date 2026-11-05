@@ -1,112 +1,133 @@
-# Retire HDFS notification control on the original native lane
+# Retire HDFS notifications on the original reverse descriptor lane
 
-**Status:** Proposed, 2026-11-04. HD-13 private protocol/lifetime completion;
-no production Source, funding qualification or native acceptance is enabled.
+**Status:** Accepted design, 2026-11-05, by the coordinator under the owner's
+2026-10-31 standing recommendation delegation and current instruction to finish
+Reader integration. This is not completed implementation, funding qualification
+or native acceptance. The previously unaccepted 2026-11-04 proposal is preserved
+[verbatim](../research/hdfs-notification-control-proposal-20261104.md). Its
+superseded sender experiment, ownership finding and source hashes are recorded
+[separately](../research/hdfs-notification-transport-decision-20261105.md).
 
-Source release, Format WORK join, last VALUES alias and notification-control
-retirement are different facts. A Job ACK, terminal snapshot, successful gRPC
-send, decoded retirement payload or channel EOF cannot prove that the sender's
-encoded bytes, final HTTP/2 frame or the receiver's callback storage has gone.
-Keeping the original debits until these owners actually retire is required by
-ADR-0228 and D-H2. We propose the following fixed completion contract instead of
-adding a fifth lane, another descriptor or a per-Source cleanup task.
+Source release, prepartition import retirement, Format WORK join, last VALUES
+alias and notification control are independent physical facts on their original
+payments. Generic Job ACK, terminal state, EOF, decoded payload, elapsed time,
+flush and an earlier Bytes owner cannot substitute for those facts. Keep the
+accepted bodies of ADR-0228, ADR-0245, ADR-0249 and ADR-0254 unchanged.
 
-## Proposed contract
+## Decision
 
-1. Preserve ordered Job events 3 (SourceReleased), 4 (ReaderAliasesReleased),
-   5 (ReaderWorkRetired) and 6 (OpenImportWorkRetired) as independent, one-use
-   facts, matched to the original native connection/epoch, Prepared submission,
-   actual accepted Job, complete original Source and pregrant/readiness/nonces.
-   Event 6 means the prepartition Open producer and import work have physically
-   retired: either its registered producer actually joined, or the owning
-   scheduler proved it never registered and destroyed its unlaunched control.
-   It never changes an unlaunched producer into a fictitious joined one. After
-   a Format partition is installed, event 5 uses that complete original
-   partition correlation; neither event returns Source or VALUES debt.
-2. Use the reverse direction of the **existing connected descriptor
-   UnixDatagram** for one fixed, no-rights `ControlRetired` notice. The proposed
-   v1 encoding is exactly 523 bytes: fixed length/magic/version/BUILD_ID,
-   bounded Job/Worker-epoch/Source IDs, original pregrant/readiness/release
-   nonces and zero padding. It contains no amount, new deadline, source
-   authority or credential. Wrong build, identity, extent, padding, truncation
-   or ancillary data refuses. Unexpected delivered rights are drained and
-   physically closed before refusal. The same authenticated native peer and
-   immutable connection epoch are mandatory; decoding alone mints no proof.
-3. Before metadata FD or Submit can leave the Host, install the independently
-   paid native Source/import subscription. Bind its actual Job inside the
-   authenticated Submit-ACK handler, before returning the answer or publishing
-   a view. A reverse notice can arrive before ACK: retain at most one prepaid
-   fixed frame and compare its Job only after the real ACK binds it. Never
-   infer Job identity from that frame. Retained Source and Format subscriptions
-   outlive ordinary Job-map removal and do not strongly retain Source/Job/Task
-   execution owners. Source/import and Format debt remain separate original
-   payments; each controller, identity, queue slot and keeper is quoted before
-   allocation from its actual original payer.
-4. Sender control includes the real DTO backing, queue/stream wrapper, encoder
-   ownership, copied output frames, anchors and controller/mutex/weak backing.
-   The selected caller must prepay their actual simultaneous requested Layouts
-   and bounded capacities. At most three retirement events belong to one original Open subscription
-   (WORK or prepartition import, VALUES when partitioned, and Source). This is
-   a per-subscription bound, not a lifetime limit or reusable funding pool for
-   a retained Source. Later reading Jobs need their own paid subscriptions,
-   Job/pregrant/partition correlation and original operation payment while
-   preserving ADR-0254's same Source epoch. A shared
-   encoded frame cannot borrow another Source's credit: each participating
-   original share conservatively covers its complete backing. Ordinary events
-   retain their existing path and cannot be made to lock an HDFS account.
-5. Match the actual encoded response Body, not an earlier DTO or send future.
-   Tonic's split/frozen BytesMut output may share its tail; retain an exact
-   independently owned copy under the original payment and a canonical Bytes
-   anchor. The selected h2 0.4.15 full prioritizer reclaims completed data
-   frames after readiness/flush; its encoder can first copy a small payload
-   into the internal write buffer. Canonical Bytes uniqueness can therefore
-   precede the copied output's flush. Require actual release of every alias,
-   complete copied-output drain and backing/control destruction. ACK, flush,
-   elapsed time, from_owner uniqueness or last payload Drop alone is
-   insufficient. Any required bounded transport epilogue must
-   also be in the selected caller census and exercised on the real writer.
-6. After all original notification producers and their application-owned
-   output/controller backing have physically retired, the Worker may emit
-   the fixed-stack reverse notice. The fixed native transport/bootstrap
-   epilogue is an explicit source/artifact/target qualification boundary,
-   never an RSS, kernel-memory, hard syscall or unpriced-library exception.
-   Every dynamic ownership cost still needs its original prepayment. Use the
-   existing channel driver for bounded pending-only reap/drain checks; any
-   timer/control storage is priced before registration, with no extra task,
-   runtime, fresh descriptor, credential acquisition or endpoint expansion.
-7. Host validates each independent fact against its original subscription and
-   latches it once. Reverse ControlRetired does not itself prove the Host
-   receiver retired. Stop lookups/notifications, transfer the sink to its
-   independently prepaid keeper, and physically destroy the subscription's
-   identity/frame/callback storage before producing the opaque local receiver
-   retirement fact. Its original control and queue payments return only after
-   that local fact and their separate Source/WORK/VALUES obligations. Cleanup
-   may outlive the payload deadline but cannot reopen payload admission.
-8. Duplicate, poisoned, ambiguous, disconnected or lost supervision retains
-   unresolved original debt. EOF, PID/epoch text, a Reader reap, ordinary Job
-   settlement and raw Drop are never a Format-process reap. Only that actual
-   Format epoch's sole native waiter and original subscription binding can
-   supply the alternative real exit/reap fact. No received number or subtotal
-   creates a new account, resets spending or enlarges a ceiling.
+Use only the reverse direction of the existing connected descriptor
+UnixDatagram for these native retirement facts. Ordinary Jobs keep their
+existing gRPC codec and channel. No fifth lane, extra FD, task, credential,
+endpoint, Source authority, fresh account or broad library-funding exception is
+added. Remove the production JobEvent3–6 retirement route; reserve its field
+numbers and reject stale messages. The private descriptor/build identity changes
+with this protocol; there is no dual sending, compatibility payment or retry
+under a new identity.
 
-## Trade-off and gates
+The new envelope is exactly1,024 bytes, measured by the codec's fixed offset
+sum and compile-time equality assertion, not inferred from an object serializer.
+All integers are big-endian; IDs are native validated ASCII IDs with a one-byte
+length and128-byte zero-padded extent. Nonces are nonzero32-byte values.
 
-Reusing the existing private descriptor lane avoids an additional FD/lane/task
-and keeps one immutable native peer. Its cost is an explicit early-ACK latch,
-physical sender/receiver lifetime tracking and an exact fixed control codec.
-Treating gRPC delivery, Job settlement or EOF as retirement was rejected because
-it can refund while encoded aliases or callbacks remain. Keeping every normal
-release unresolved until process exit was rejected because retained Sources
-and independent Jobs must release without terminating their shared Worker.
+| Offset | Bytes | Field |
+| --- | ---: | --- |
+| 0 | 4 | Remaining length:1,020 |
+| 4 | 8 | `PRRRET01` magic |
+| 12 | 2 | Version1 |
+| 14 | 1 | Role:1 SourceRoot,2 OpenImport,3 Format |
+| 15 | 1 | Kind:3 SourceReleased,4 ValuesReleased,5 WorkRetired,6 ImportWorkRetired,7 ControlRetired,8 NoAcceptedJobRetired |
+| 16 | 1 | Ordinal, starting at1 for this role's original subscription |
+| 17 | 1 | Job binding:1 actual accepted Job;2 actual rejected/no-published-Job |
+| 18 | 2 | Zero |
+| 20 | 16 | Exact contract BUILD_ID |
+| 36 | 129 | Job ID; empty only for binding2 |
+| 165 | 129 | Actual Format Worker epoch |
+| 294 | 129 | Original retained Source reference |
+| 423 | 32 | Original Source/Open pregrant nonce |
+| 455 | 32 | Role nonce: Source release nonce, Open-import pregrant nonce, or Format partition nonce |
+| 487 | 2 | Exact kind payload length |
+| 489 | 528 | Payload, unused suffix zero |
+| 1017 | 7 | Zero |
 
-The current codec and raw receive tests are syntax/right-retirement evidence,
-not authenticated Source/receiver or complete writer qualification. Acceptance
-requires fixed-source tests for early reverse/ACK, late events after Job removal,
-all legal orderings and wrong/duplicate tuples; real deallocation-before-refund
-checks; sender loss/cancel/queued-never-launched paths; actual Tonic/HTTP2 alias
-retirement; and the selected full caller/layout/feature/artifact/native cohort.
-The complete original Source importer, Core sinks, actual writer/callback wiring
-and HD-14/15 application registration remain separate implementation gates in
-[HDFS Reader](../HDFS_READER.md) and [HDFS accounting](../HDFS_ACCOUNTING.md).
-Existing accepted ADR bodies, Browser wire, credentials, source permissions,
-limits and product activation remain unchanged by this proposal.
+SourceReleased has64 payload bytes: original Source readiness and release
+nonces. WorkRetired and ValuesReleased carry the existing complete528-byte
+partition receipt with all original Correlation fields, partition nonce/digest
+and one-use event nonce. ImportWorkRetired has one byte:1 actual registered
+producer join,2 actual never-registered producer/control destruction; it never
+invents a join. ControlRetired and NoAcceptedJobRetired have no payload. Wrong
+extent/build/type/role/identity/nonce/padding/ordinal or ancillary data refuses;
+all unexpected delivered rights are physically closed before refusal.
+
+1. **Independent original roles.** SourceRoot's sender and Host node are paid
+   by that original SourceRoot and retain only independent debt/identity, never
+   a strong Source or Job. OpenImport's node/control is paid by the original
+   Open and observes prepartition producer retirement or actual no-publication
+   cleanup. Each reading Format subscription is paid by that reading Job's
+   original Format/settlement shares, and observes WORK and VALUES independently.
+   Its control does not wait for Source release. A retained Source's later Jobs
+   reuse its immutable Source epoch but have their own actual Job, original
+   partition/role nonce, payments and nodes. No old slot/share is reused twice.
+2. **Prepare before transfer.** Install independently prepaid SourceRoot and
+   OpenImport nodes against the real native Prepared object before metadata FD
+   or Submit can leave Host. Actual Submit request/ACK processing binds either
+   the accepted Job or the authenticated rejected/no-published-Job disposition,
+   before answering/publishing a view. Format registration binds the actual
+   accepted HostChannelJob and independently retained complete original source
+   and partition before supply. Received fields cannot define their expectations.
+3. **Early arrival.** At most three exact prepaid fixed frames per subscription
+   may wait for the real ACK. An early frame's Job never establishes binding.
+   The actual ACK then validates every cached frame against its real outcome.
+   Role/kind latches are one-use. WORK and VALUES can arrive in either legal
+   order; ordinal describes their actual successful sending order, not a
+   fabricated dependency. Control is last: Source and Import use ordinal2;
+   Format uses ordinal3 after its two independent facts.
+4. **No accepted Job.** Rejected ACK alone proves no retirement. A distinct
+   binding2/NoAcceptedJobRetired receipt is allowed only for SourceRoot and
+   OpenImport, after the actual claimed metadata FD and every partial source,
+   import, producer/control owner are physically closed/destroyed, with no
+   published Job and no registered producer. Host consumes it only after its
+   actual matching rejected ACK. An ambiguous outcome retains the original debt;
+   a self-reported Job, raw Drop or invented joined flag cannot repair it.
+5. **Actual sender destruction.** The existing Job driver sends exact fixed
+   stack frames with DONTWAIT on the same immutable connected socket. Every
+   controller, pending frame, native Mutex/Weak, queue and keeper is quoted and
+   prepaid from its actual original payer before construction. Successful send
+   copies a fact into the kernel; it does not by itself retire the subscription.
+   After all role facts were successfully sent, stop routing to that sender and
+   physically free its application-owned Arc/Mutex/Weak/pending-frame backing.
+   Only an independently prepaid fixed-stack native epilogue may then send the
+   final ControlRetired. Retirement bytes enter no Tonic encoder, Hyper or H2
+   allocation. This grants no exception for another original source/input cost.
+6. **Backpressure and loss.** A would-block send retains its exact original
+   fixed slot and ordinal; success is never resent. Bounded pending-only checks
+   run in the existing channel driver, without another task or descriptor.
+   Unknown send/ACK outcome, disconnect, poison or lost supervision retains real
+   original obligations. An unsent/no-attempt cleanup is distinct from a remote
+   retirement. Only that exact Format epoch's sole native waiter can provide
+   the alternative real process exit/reap fact; EOF and Reader reap cannot.
+7. **Receiver destruction.** Source, import, WORK and VALUES proofs feed only
+   their corresponding original debt. ControlRetired does not prove its Host
+   receiver's retirement. Remove lookup/notification access, move the concrete
+   sink into its independently prepaid inline keeper, physically destroy the
+   node Box/native Weak/frame/callback backing, then mint the opaque local
+   receiver fact. Only that fact can release original control/queue payments;
+   Source/WORK/VALUES and actual account-zero remain separate. Callback panic
+   or an unmatched proof does not manufacture release.
+
+## Consequences and gates
+
+This uses the existing authenticated native peer and exact original identity to
+avoid retaining notification bytes in generic streaming-library buffers. The
+cost is three separately funded roles, bounded early-ACK storage and explicit
+negative/no-publication cleanup. It replaces an unaccepted proposal and does
+not weaken earlier accepted credential/source/accounting boundaries.
+
+The codec, actual original-payer sender/Host caller, rejected-before-publication
+guards and original Core sinks still require complete implementation and source
+review. Required tests cover every legal order, wrong/duplicate tuple/ordinal,
+early and rejected ACK, late facts after ordinary Job-map removal, full socket
+backpressure/no resend, callback panic, separate roles and later same-Source
+Jobs. Deallocation-before-Control and node-before-keeper regressions must observe
+actual backing destruction. Full selected caller/layout/feature/artifact/native
+qualification and HD-14/15 registration/activation remain separate gates.

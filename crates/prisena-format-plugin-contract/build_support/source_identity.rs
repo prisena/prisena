@@ -65,6 +65,7 @@ const REQUIRED_FILES: &[&str] = &[
     "../prisena-format-plugin-host/src/operation.rs",
     "../prisena-format-plugin-host/src/operation/job_channel.rs",
     "../prisena-format-plugin-host/src/operation/reader_description.rs",
+    "../prisena-format-plugin-host/src/operation/retirement.rs",
     "../prisena-format-plugin-host/src/descriptor_lane.rs",
     "../prisena-format-plugin-host/src/descriptor_lane/control_retired.rs",
     "../prisena-default-worker/src/main.rs",

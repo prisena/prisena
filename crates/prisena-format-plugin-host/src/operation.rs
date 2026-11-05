@@ -68,6 +68,13 @@ use tower::service_fn;
 
 mod job_channel;
 mod reader_description;
+pub(crate) mod retirement;
+pub use retirement::{
+    AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportWorkRetired,
+    AuthenticatedReaderAliasesReleased, AuthenticatedReaderWorkRetired,
+    AuthenticatedSubscriptionEpochReaped, HostReaderReadiness, NativeReceiverRetired,
+    NativeRetirementSink, ReaderRetirementSource, RetirementFact, RetirementNode, RetirementRole,
+};
 
 pub use job_channel::HostChannelJob;
 use job_channel::JobChannel;
@@ -1242,6 +1249,7 @@ impl WorkerConnection {
         let timeout = self.control_timeout()?;
         self.refresh_staged_input(prepared)?;
         let channel = self.job_channel()?;
+        channel.require_reader_retirement(prepared)?;
         // Final admission is completed for every right before the first send.
         // A local refusal drops both source/output owners and keeps the epoch.
         let descriptors = ReadyDescriptors {
@@ -1281,12 +1289,12 @@ impl WorkerConnection {
             // prepared Host value cannot extend a lock beyond its submission.
             drop(descriptors);
             channel
-                .call(
+                .call_prepared(
                     prisena_format_plugin_contract::grpc_wire::job_request::Body::Submit(Box::new(
                         request,
                     )),
-                    None,
                     timeout,
+                    prepared.sequence(),
                 )
                 .map(|answer| (channel, answer))
         })();
@@ -1352,6 +1360,40 @@ impl WorkerConnection {
     }
 
     /// The connection's Job channel, opened on first use.
+    /// Install original caller-prepaid notification storage before the first
+    /// metadata descriptor or Submit can leave this native connection. This
+    /// accepts no numeric payer or qualification claim and constructs no Source.
+    pub fn install_reader_retirement<S: NativeRetirementSink>(
+        &self,
+        prepared: &PreparedHostJob,
+        node: Box<RetirementNode<S>>,
+    ) -> Result<(), WorkerConnectionError> {
+        if !prepared.belongs_to_connection(self) {
+            return Err(WorkerConnectionError::PermissionDenied);
+        }
+        let descriptors = prepared
+            .descriptors
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        if descriptors.is_none() {
+            return Err(WorkerConnectionError::Conflict);
+        }
+        self.job_channel()?.install_retirement(prepared, node)
+    }
+
+    /// Independently paid Format observer, bound before its actual partition
+    /// supply. It never waits on the retained Source's eventual last Drop.
+    pub fn install_format_retirement<S: NativeRetirementSink>(
+        &self,
+        job: &HostChannelJob,
+        node: Box<RetirementNode<S>>,
+    ) -> Result<(), WorkerConnectionError> {
+        if !job.belongs_to_connection(self) {
+            return Err(WorkerConnectionError::PermissionDenied);
+        }
+        self.job_channel()?.install_format_retirement(job, node)
+    }
+
     fn job_channel(&self) -> Result<Arc<JobChannel>, WorkerConnectionError> {
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);

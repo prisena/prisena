@@ -1,0 +1,1352 @@
+//! Independent original-paid native retirement subscriptions (ADR-0255).
+//! Native Prepared/accepted-Job identity binds every incoming fact; a decoded
+//! field cannot mint its expected identity, payment, Source or qualification.
+use super::{ConnectionInner, HostChannelJob, PreparedHostJob, WorkerConnectionError};
+use prisena_format_plugin_contract::{
+    grpc::valid_wire_id,
+    grpc_wire::source_authority,
+    reader_grant::{NativeIdentity, native_identity_fingerprint},
+    reader_partition::{FormatPartitionGrant, ReaderAliasesReleased, ReaderWorkRetired},
+    reader_retirement::{ImportEnd, JobBinding, Kind, Message, RETIREMENT_FRAME_BYTES, Role},
+};
+use std::{
+    alloc::Layout,
+    sync::{Arc, Weak},
+};
+
+pub use crate::hdfs_reader_startup::{
+    AuthenticatedReaderValuesReleased as AuthenticatedReaderAliasesReleased,
+    AuthenticatedReaderWorkRetired,
+};
+pub use prisena_format_plugin_contract::reader_retirement::Role as RetirementRole;
+type Result<T> = std::result::Result<T, WorkerConnectionError>;
+const FAILURE: WorkerConnectionError = WorkerConnectionError::ProtocolFailure;
+const ID_BYTES: usize = 128;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) struct NativeId {
+    bytes: [u8; ID_BYTES],
+    len: u8,
+}
+impl NativeId {
+    fn new(value: &str) -> Result<Self> {
+        if !valid_wire_id(value, ID_BYTES) {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        let mut bytes = [0; ID_BYTES];
+        bytes[..value.len()].copy_from_slice(value.as_bytes());
+        Ok(Self {
+            bytes,
+            len: value.len() as u8,
+        })
+    }
+    pub(crate) fn get(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).expect("admitted native ID")
+    }
+}
+
+/// Read-only original source identity from actual native preparation. It is
+/// not source authority, money, native qualification or an input from a frame.
+/// Its Weak/backing overlap belongs in the original caller's prepaid census.
+pub struct ReaderRetirementSource {
+    connection: Weak<ConnectionInner>,
+    prepared: u64,
+    epoch: NativeId,
+    source: NativeId,
+    pregrant: [u8; 32],
+    revision: NativeId,
+    metadata_profile: [u8; 32],
+    readiness: [u8; 32],
+    release: [u8; 32],
+    connection_fingerprint: [u8; 32],
+    binding_fingerprint: [u8; 32],
+    source_epoch: u64,
+    witness: [u8; 32],
+}
+impl ReaderRetirementSource {
+    pub fn from_prepared(prepared: &PreparedHostJob) -> Result<Self> {
+        let original = prepared
+            .request
+            .source_authority
+            .as_ref()
+            .ok_or(WorkerConnectionError::InvalidRequest)?;
+        let Some(source_authority::Scope::ReaderRange(range)) = original.scope.as_ref() else {
+            return Err(WorkerConnectionError::InvalidRequest);
+        };
+        let connection = prepared
+            .connection
+            .upgrade()
+            .ok_or(WorkerConnectionError::WorkerLost)?;
+        let epoch = connection
+            .call_context
+            .worker_epoch
+            .as_deref()
+            .ok_or(WorkerConnectionError::InvalidRequest)?;
+        let source = original
+            .source_reference
+            .as_deref()
+            .ok_or(WorkerConnectionError::InvalidRequest)?;
+        if range.worker_epoch.as_deref() != Some(epoch)
+            || prepared.request.source_reference.as_deref() != Some(source)
+            || range.source_correlation_epoch == 0
+            || range.operation_deadline_ns == 0
+            || prepared.request.connection_revision != range.connection_revision
+            || prepared
+                .request
+                .owner
+                .as_ref()
+                .and_then(|o| o.window_id.as_deref())
+                != range.owner_window_id.as_deref()
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        fn nonce(value: &[u8]) -> Result<[u8; 32]> {
+            let value = value
+                .try_into()
+                .map_err(|_| WorkerConnectionError::InvalidRequest)?;
+            if value == [0; 32] {
+                return Err(WorkerConnectionError::InvalidRequest);
+            }
+            Ok(value)
+        }
+        fn fingerprint(kind: NativeIdentity, value: Option<&str>) -> Result<[u8; 32]> {
+            native_identity_fingerprint(kind, value.ok_or(WorkerConnectionError::InvalidRequest)?)
+                .map_err(|_| WorkerConnectionError::InvalidRequest)
+        }
+        Ok(Self {
+            connection: prepared.connection.clone(),
+            prepared: prepared.sequence,
+            epoch: NativeId::new(epoch)?,
+            source: NativeId::new(source)?,
+            pregrant: nonce(&range.pregrant_nonce)?,
+            revision: NativeId::new(
+                range
+                    .connection_revision
+                    .as_deref()
+                    .ok_or(WorkerConnectionError::InvalidRequest)?,
+            )?,
+            metadata_profile: nonce(&range.metadata_profile_digest)?,
+            readiness: nonce(&range.source_readiness)?,
+            release: nonce(&range.release_nonce)?,
+            connection_fingerprint: fingerprint(
+                NativeIdentity::Connection,
+                range.connection_id.as_deref(),
+            )?,
+            binding_fingerprint: fingerprint(
+                NativeIdentity::CredentialBinding,
+                range.credential_binding_id.as_deref(),
+            )?,
+            source_epoch: range.source_correlation_epoch,
+            witness: nonce(&range.witness_fingerprint)?,
+        })
+    }
+    fn duplicate(&self) -> Self {
+        Self {
+            connection: self.connection.clone(),
+            prepared: self.prepared,
+            epoch: self.epoch,
+            source: self.source,
+            pregrant: self.pregrant,
+            revision: self.revision,
+            metadata_profile: self.metadata_profile,
+            readiness: self.readiness,
+            release: self.release,
+            connection_fingerprint: self.connection_fingerprint,
+            binding_fingerprint: self.binding_fingerprint,
+            source_epoch: self.source_epoch,
+            witness: self.witness,
+        }
+    }
+    fn check_partition(&self, job: &str, original: &FormatPartitionGrant) -> Result<()> {
+        original
+            .validate(0)
+            .map_err(|_| WorkerConnectionError::InvalidRequest)?;
+        let c = &original.source.correlation;
+        let digest = |kind, value| {
+            native_identity_fingerprint(kind, value)
+                .map_err(|_| WorkerConnectionError::InvalidRequest)
+        };
+        if c.job != digest(NativeIdentity::Job, job)?
+            || c.format_worker_epoch != digest(NativeIdentity::FormatWorkerEpoch, self.epoch.get())?
+            || c.source != digest(NativeIdentity::RetainedSource, self.source.get())?
+            || c.connection != self.connection_fingerprint
+            || c.binding != self.binding_fingerprint
+            || c.connection_revision != self.source_epoch
+            || c.source_readiness != self.readiness
+            || c.witness_fingerprint != self.witness
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        Ok(())
+    }
+    pub fn requested_layout() -> Layout {
+        Layout::new::<Self>()
+    }
+}
+
+/// Fixed inline readiness copied from the actual accepted Job's borrowed
+/// authenticated snapshot, never an unmetered DTO clone or a qualification.
+pub struct HostReaderReadiness {
+    connection: Weak<ConnectionInner>,
+    prepared: u64,
+    job: NativeId,
+    source: NativeId,
+    epoch: NativeId,
+    revision: NativeId,
+    nonce: [u8; 32],
+    source_readiness: [u8; 32],
+    pregrant: [u8; 32],
+    witness: [u8; 32],
+    metadata_profile: [u8; 32],
+    execution_profile: [u8; 32],
+    requirements: [u64; 5],
+}
+impl HostReaderReadiness {
+    pub fn requested_layout() -> Layout {
+        Layout::new::<Self>()
+    }
+    pub fn belongs_to_job(&self, job: &HostChannelJob) -> bool {
+        self.prepared == job.prepared_sequence
+            && self.job.get() == job.job_id
+            && Weak::ptr_eq(&self.connection, &Arc::downgrade(&job.connection.inner))
+    }
+    pub fn job(&self) -> &str {
+        self.job.get()
+    }
+    pub fn source_reference(&self) -> &str {
+        self.source.get()
+    }
+    pub fn worker_epoch(&self) -> &str {
+        self.epoch.get()
+    }
+    pub fn connection_revision(&self) -> &str {
+        self.revision.get()
+    }
+    pub fn readiness_nonce(&self) -> &[u8; 32] {
+        &self.nonce
+    }
+    pub fn source_readiness(&self) -> &[u8; 32] {
+        &self.source_readiness
+    }
+    pub fn pregrant_nonce(&self) -> &[u8; 32] {
+        &self.pregrant
+    }
+    pub fn witness_fingerprint(&self) -> &[u8; 32] {
+        &self.witness
+    }
+    pub fn metadata_profile_digest(&self) -> &[u8; 32] {
+        &self.metadata_profile
+    }
+    pub fn execution_profile_digest(&self) -> &[u8; 32] {
+        &self.execution_profile
+    }
+    pub fn planning_bytes(&self) -> u64 {
+        self.requirements[0]
+    }
+    pub fn working_bytes(&self) -> u64 {
+        self.requirements[1]
+    }
+    pub fn quarantine_bytes(&self) -> u64 {
+        self.requirements[2]
+    }
+    pub fn control_bytes(&self) -> u64 {
+        self.requirements[3]
+    }
+    pub fn control_ipc_bytes(&self) -> u64 {
+        self.requirements[4]
+    }
+}
+impl HostChannelJob {
+    pub fn reader_readiness(&self, source: &ReaderRetirementSource) -> Result<HostReaderReadiness> {
+        // Current implemented admission is the original Open only. Later
+        // same-Source Jobs need their own real original pregrant/readiness.
+        if source.prepared != self.prepared_sequence
+            || !Weak::ptr_eq(&source.connection, &Arc::downgrade(&self.connection.inner))
+            || !self.connection.is_live()
+        {
+            return Err(WorkerConnectionError::PermissionDenied);
+        }
+        let view = self.view.borrow();
+        let ready = view
+            .reader_readiness()
+            .ok_or(WorkerConnectionError::FailedPrecondition)?;
+        if ready.job.as_ref().and_then(|j| j.job_id.as_deref()) != Some(self.job_id.as_str())
+            || ready.source_reference.as_deref() != Some(source.source.get())
+            || ready.worker_epoch.as_deref() != Some(source.epoch.get())
+            || ready.connection_revision.as_deref() != Some(source.revision.get())
+            || ready.source_readiness.as_slice() != source.readiness
+            || ready.witness_fingerprint.as_slice() != source.witness
+            || ready.metadata_profile_digest.as_slice() != source.metadata_profile
+        {
+            return Err(WorkerConnectionError::ProtocolFailure);
+        }
+        let requirements = ready
+            .requirements
+            .as_ref()
+            .ok_or(WorkerConnectionError::ProtocolFailure)?;
+        let nonce = ready
+            .readiness_nonce
+            .as_slice()
+            .try_into()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        let execution_profile = requirements
+            .execution_profile_digest
+            .as_slice()
+            .try_into()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
+        if nonce == [0; 32] || execution_profile == [0; 32] {
+            return Err(WorkerConnectionError::ProtocolFailure);
+        }
+        Ok(HostReaderReadiness {
+            connection: source.connection.clone(),
+            prepared: self.prepared_sequence,
+            job: NativeId::new(&self.job_id)?,
+            source: source.source,
+            epoch: source.epoch,
+            revision: source.revision,
+            nonce,
+            source_readiness: source.readiness,
+            pregrant: source.pregrant,
+            witness: source.witness,
+            metadata_profile: source.metadata_profile,
+            execution_profile,
+            requirements: [
+                requirements.planning_bytes,
+                requirements.working_bytes,
+                requirements.quarantine_bytes,
+                requirements.control_bytes,
+                requirements.control_ipc_bytes,
+            ],
+        })
+    }
+}
+
+pub struct AuthenticatedOpenImportWorkRetired {
+    source: NativeId,
+    epoch: NativeId,
+    job: NativeId,
+    pregrant: [u8; 32],
+    end: ImportEnd,
+}
+impl AuthenticatedOpenImportWorkRetired {
+    pub fn source_reference(&self) -> &str {
+        self.source.get()
+    }
+    pub fn worker_epoch(&self) -> &str {
+        self.epoch.get()
+    }
+    pub fn job(&self) -> &str {
+        self.job.get()
+    }
+    pub fn pregrant_nonce(&self) -> &[u8; 32] {
+        &self.pregrant
+    }
+    pub fn end(&self) -> ImportEnd {
+        self.end
+    }
+}
+pub struct AuthenticatedNoAcceptedJobRetired {
+    source: NativeId,
+    epoch: NativeId,
+    pregrant: [u8; 32],
+    role: Role,
+}
+impl AuthenticatedNoAcceptedJobRetired {
+    pub fn source_reference(&self) -> &str {
+        self.source.get()
+    }
+    pub fn worker_epoch(&self) -> &str {
+        self.epoch.get()
+    }
+    pub fn pregrant_nonce(&self) -> &[u8; 32] {
+        &self.pregrant
+    }
+    pub fn role(&self) -> Role {
+        self.role
+    }
+}
+/// Only the actual sole Format process waiter may populate this through its
+/// native subscription. No wire decoder, PID/epoch string or Reader reap can.
+pub struct AuthenticatedSubscriptionEpochReaped {
+    role: Role,
+    source: NativeId,
+    epoch: NativeId,
+    pregrant: [u8; 32],
+    job: Option<NativeId>,
+    partition: Option<FormatPartitionGrant>,
+}
+impl AuthenticatedSubscriptionEpochReaped {
+    pub fn role(&self) -> Role {
+        self.role
+    }
+    pub fn source_reference(&self) -> &str {
+        self.source.get()
+    }
+    pub fn worker_epoch(&self) -> &str {
+        self.epoch.get()
+    }
+    pub fn pregrant_nonce(&self) -> &[u8; 32] {
+        &self.pregrant
+    }
+    pub fn accepted_job(&self) -> Option<&str> {
+        self.job.as_ref().map(NativeId::get)
+    }
+    pub fn into_source_epoch(self: Box<Self>) -> Option<crate::ActualFormatWorkerEpochReaped> {
+        let Self { role, epoch, .. } = *self;
+        (role == Role::SourceRoot).then(|| {
+            crate::source_retirement::ActualFormatWorkerEpochReaped::from_native_subscription(epoch)
+        })
+    }
+    pub fn into_format_epoch(
+        self: Box<Self>,
+    ) -> Option<crate::hdfs_reader_startup::AuthenticatedReaderFormatEpochReaped> {
+        let Self {
+            role, partition, ..
+        } = *self;
+        partition.filter(|_| role == Role::Format).map(|p| {
+            crate::hdfs_reader_startup::AuthenticatedReaderFormatEpochReaped {
+                correlation: p.source.correlation,
+            }
+        })
+    }
+}
+
+pub enum RetirementFact {
+    Source(crate::AuthenticatedSourceReleased),
+    Values(AuthenticatedReaderAliasesReleased),
+    Work(AuthenticatedReaderWorkRetired),
+    ImportWork(AuthenticatedOpenImportWorkRetired),
+    NoAcceptedJob(AuthenticatedNoAcceptedJobRetired),
+    EpochReaped(Box<AuthenticatedSubscriptionEpochReaped>),
+}
+
+/// Concrete Core implementations retain independent original debt, never a
+/// strong execution owner. No amount/payer callback or reserve factory exists.
+pub trait NativeRetirementSink: Send + 'static {
+    fn observed(&mut self, fact: RetirementFact) -> Result<()>;
+    fn unresolved(&mut self);
+    fn receiver_retired(self, proof: NativeReceiverRetired) -> Result<()>;
+}
+pub struct NativeReceiverRetired {
+    role: Role,
+    job: Option<NativeId>,
+    epoch: NativeId,
+    source: NativeId,
+    pregrant: [u8; 32],
+    partition: Option<FormatPartitionGrant>,
+}
+impl NativeReceiverRetired {
+    pub fn role(&self) -> Role {
+        self.role
+    }
+    pub fn accepted_job(&self) -> Option<&str> {
+        self.job.as_ref().map(NativeId::get)
+    }
+    pub fn worker_epoch(&self) -> &str {
+        self.epoch.get()
+    }
+    pub fn source_reference(&self) -> &str {
+        self.source.get()
+    }
+    pub fn pregrant_nonce(&self) -> &[u8; 32] {
+        &self.pregrant
+    }
+    pub fn format_correlation(
+        &self,
+    ) -> Option<&prisena_format_plugin_contract::hdfs_reader::Correlation> {
+        self.partition.as_ref().map(|p| &p.source.correlation)
+    }
+    pub fn into_format_control(
+        self,
+    ) -> Option<crate::hdfs_reader_startup::ReaderSettlementControlRetired> {
+        self.partition.map(
+            |p| crate::hdfs_reader_startup::ReaderSettlementControlRetired {
+                correlation: p.source.correlation,
+            },
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Binding {
+    Pending,
+    Accepted(NativeId),
+    Rejected,
+}
+struct Identity {
+    source: ReaderRetirementSource,
+    role: Role,
+    role_nonce: [u8; 32],
+    binding: Binding,
+    prepared: u64,
+    request: Option<u64>,
+    partition: Option<FormatPartitionGrant>,
+    next_ordinal: u8,
+    facts: u8,
+    control: bool,
+    fault: bool,
+    early: [[u8; RETIREMENT_FRAME_BYTES]; 3],
+    early_len: u8,
+}
+impl Identity {
+    fn matches(&self, message: &Message<'_>) -> bool {
+        self.role == message.role
+            && self.role_nonce == message.role_nonce
+            && self.source.source.get() == message.source_reference
+            && self.source.epoch.get() == message.worker_epoch
+            && self.source.pregrant == message.pregrant_nonce
+    }
+    fn fact(&mut self, frame: &[u8; RETIREMENT_FRAME_BYTES]) -> Result<Option<RetirementFact>> {
+        let value = Message::decode(frame).map_err(|_| FAILURE)?;
+        if !self.matches(&value) || self.fault || self.control {
+            return Err(FAILURE);
+        }
+        if matches!(self.binding, Binding::Pending) {
+            if usize::from(self.early_len) == self.early.len()
+                || value.ordinal != self.next_ordinal + self.early_len
+            {
+                return Err(FAILURE);
+            }
+            self.early[usize::from(self.early_len)] = *frame;
+            self.early_len += 1;
+            return Ok(None);
+        }
+        match (self.binding, value.job) {
+            (Binding::Accepted(actual), JobBinding::Accepted(job)) if actual.get() == job => {}
+            (Binding::Rejected, JobBinding::NoAcceptedJob) => {}
+            _ => return Err(FAILURE),
+        }
+        if value.ordinal != self.next_ordinal {
+            return Err(FAILURE);
+        }
+        let fact = match value.kind {
+            Kind::SourceReleased if self.facts == 0 => {
+                if value.payload[..32] != self.source.readiness
+                    || value.payload[32..] != self.source.release
+                {
+                    return Err(FAILURE);
+                }
+                self.facts = 1;
+                Some(RetirementFact::Source(
+                    crate::source_retirement::AuthenticatedSourceReleased::from_native_subscription(
+                        self.source.source,
+                        self.source.epoch,
+                        self.source.readiness,
+                        self.source.release,
+                    ),
+                ))
+            }
+            Kind::ImportWorkRetired if self.facts == 0 => {
+                let Binding::Accepted(job) = self.binding else {
+                    return Err(FAILURE);
+                };
+                self.facts = 1;
+                Some(RetirementFact::ImportWork(
+                    AuthenticatedOpenImportWorkRetired {
+                        source: self.source.source,
+                        epoch: self.source.epoch,
+                        job,
+                        pregrant: self.source.pregrant,
+                        end: if value.payload == [1] {
+                            ImportEnd::Joined
+                        } else {
+                            ImportEnd::NeverRegisteredDestroyed
+                        },
+                    },
+                ))
+            }
+            Kind::NoAcceptedJobRetired
+                if self.facts == 0 && matches!(self.binding, Binding::Rejected) =>
+            {
+                self.facts = 1;
+                Some(RetirementFact::NoAcceptedJob(
+                    AuthenticatedNoAcceptedJobRetired {
+                        source: self.source.source,
+                        epoch: self.source.epoch,
+                        pregrant: self.source.pregrant,
+                        role: self.role,
+                    },
+                ))
+            }
+            Kind::WorkRetired if self.facts & 1 == 0 => {
+                let original = self.partition.as_ref().ok_or(FAILURE)?;
+                let retired =
+                    ReaderWorkRetired::decode(value.payload, original).map_err(|_| FAILURE)?;
+                self.facts |= 1;
+                Some(RetirementFact::Work(
+                    AuthenticatedReaderWorkRetired::from_native_channel(retired),
+                ))
+            }
+            Kind::ValuesReleased if self.facts & 2 == 0 => {
+                let original = self.partition.as_ref().ok_or(FAILURE)?;
+                let retired =
+                    ReaderAliasesReleased::decode(value.payload, original).map_err(|_| FAILURE)?;
+                self.facts |= 2;
+                Some(RetirementFact::Values(
+                    AuthenticatedReaderAliasesReleased::from_native_channel(retired),
+                ))
+            }
+            Kind::ControlRetired if self.facts == if self.role == Role::Format { 3 } else { 1 } => {
+                self.control = true;
+                None
+            }
+            _ => return Err(FAILURE),
+        };
+        self.next_ordinal = self.next_ordinal.checked_add(1).ok_or(FAILURE)?;
+        Ok(fact)
+    }
+}
+
+/// Every simultaneous node, keeper and retained-native backing is quoted and
+/// prepaid by its role's original Core owner before Box allocation/installation.
+pub struct RetirementNode<S: NativeRetirementSink> {
+    identity: Identity,
+    next: Option<Box<dyn ErasedNode>>,
+    sink: Option<S>,
+    pending: [Option<RetirementFact>; 2],
+}
+impl<S: NativeRetirementSink> RetirementNode<S> {
+    pub fn requested_layout() -> Layout {
+        Layout::new::<Self>()
+    }
+    pub fn keeper_layout() -> Layout {
+        Layout::new::<S>()
+    }
+    /// Additional latent native-waiter proof backing, prepaid by the SAME
+    /// original role before installation; never allocated from a wire amount.
+    pub fn epoch_proof_layout() -> Layout {
+        Layout::new::<AuthenticatedSubscriptionEpochReaped>()
+    }
+    pub fn retained_connection_layout() -> Result<Layout> {
+        Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<ConnectionInner>())
+            .map(|(l, _)| l.pad_to_align())
+            .map_err(|_| WorkerConnectionError::CapacityExceeded)
+    }
+    pub fn for_prepared_source(prepared: &PreparedHostJob, sink: S) -> Result<Self> {
+        Self::prepared(prepared, Role::SourceRoot, sink)
+    }
+    pub fn for_prepared_import(prepared: &PreparedHostJob, sink: S) -> Result<Self> {
+        Self::prepared(prepared, Role::OpenImport, sink)
+    }
+    fn prepared(prepared: &PreparedHostJob, role: Role, sink: S) -> Result<Self> {
+        let source = ReaderRetirementSource::from_prepared(prepared)?;
+        let role_nonce = if role == Role::SourceRoot {
+            source.release
+        } else {
+            source.pregrant
+        };
+        Ok(Self::new(
+            source,
+            role,
+            role_nonce,
+            Binding::Pending,
+            prepared.sequence,
+            None,
+            sink,
+        ))
+    }
+    pub fn for_format_job(
+        source: &ReaderRetirementSource,
+        job: &HostChannelJob,
+        original: FormatPartitionGrant,
+        sink: S,
+    ) -> Result<Self> {
+        if source.prepared != job.prepared_sequence
+            || !Weak::ptr_eq(&source.connection, &Arc::downgrade(&job.connection.inner))
+            || !job.connection.is_live()
+        {
+            return Err(WorkerConnectionError::PermissionDenied);
+        }
+        source.check_partition(&job.job_id, &original)?;
+        let view = job.view.borrow();
+        let readiness = view
+            .reader_readiness()
+            .ok_or(WorkerConnectionError::FailedPrecondition)?;
+        if readiness.readiness_nonce.as_slice()
+            != original.source.correlation.format_worker_readiness
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        Ok(Self::new(
+            source.duplicate(),
+            Role::Format,
+            original.partition_nonce,
+            Binding::Accepted(NativeId::new(&job.job_id)?),
+            job.prepared_sequence,
+            Some(original),
+            sink,
+        ))
+    }
+    fn new(
+        source: ReaderRetirementSource,
+        role: Role,
+        role_nonce: [u8; 32],
+        binding: Binding,
+        prepared: u64,
+        partition: Option<FormatPartitionGrant>,
+        sink: S,
+    ) -> Self {
+        Self {
+            identity: Identity {
+                source,
+                role,
+                role_nonce,
+                binding,
+                prepared,
+                request: None,
+                partition,
+                next_ordinal: 1,
+                facts: 0,
+                control: false,
+                fault: false,
+                early: [[0; RETIREMENT_FRAME_BYTES]; 3],
+                early_len: 0,
+            },
+            next: None,
+            sink: Some(sink),
+            pending: [None, None],
+        }
+    }
+    fn queue_fact(&mut self, fact: Option<RetirementFact>) -> Result<()> {
+        if let Some(fact) = fact {
+            *self
+                .pending
+                .iter_mut()
+                .find(|slot| slot.is_none())
+                .ok_or(FAILURE)? = Some(fact);
+        }
+        Ok(())
+    }
+}
+impl<S: NativeRetirementSink> Drop for RetirementNode<S> {
+    fn drop(&mut self) {
+        if let Some(sink) = &mut self.sink {
+            sink.unresolved();
+        }
+    }
+}
+trait ErasedNode: Send {
+    fn identity(&self) -> &Identity;
+    fn next(&mut self) -> &mut Option<Box<dyn ErasedNode>>;
+    fn next_ref(&self) -> Option<&dyn ErasedNode>;
+    fn request(&mut self, request: u64) -> Result<()>;
+    fn ack(&mut self, job: Option<&str>) -> Result<()>;
+    fn reverse(&mut self, frame: &[u8; RETIREMENT_FRAME_BYTES]) -> Result<()>;
+    fn pending(&self) -> bool;
+    fn deliver(&mut self) -> Result<()>;
+    fn finish(self: Box<Self>) -> Result<()>;
+}
+impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
+    fn identity(&self) -> &Identity {
+        &self.identity
+    }
+    fn next(&mut self) -> &mut Option<Box<dyn ErasedNode>> {
+        &mut self.next
+    }
+    fn next_ref(&self) -> Option<&dyn ErasedNode> {
+        self.next.as_deref()
+    }
+    fn request(&mut self, request: u64) -> Result<()> {
+        if self.identity.request.is_some() || !matches!(self.identity.binding, Binding::Pending) {
+            return Err(WorkerConnectionError::Conflict);
+        }
+        self.identity.request = Some(request);
+        Ok(())
+    }
+    fn ack(&mut self, job: Option<&str>) -> Result<()> {
+        if !matches!(self.identity.binding, Binding::Pending) {
+            return Err(FAILURE);
+        }
+        self.identity.binding = match job {
+            Some(job) => Binding::Accepted(NativeId::new(job)?),
+            None => Binding::Rejected,
+        };
+        let count = std::mem::take(&mut self.identity.early_len);
+        for index in 0..usize::from(count) {
+            let frame =
+                std::mem::replace(&mut self.identity.early[index], [0; RETIREMENT_FRAME_BYTES]);
+            let fact = self.identity.fact(&frame)?;
+            self.queue_fact(fact)?;
+        }
+        Ok(())
+    }
+    fn reverse(&mut self, frame: &[u8; RETIREMENT_FRAME_BYTES]) -> Result<()> {
+        let fact = self.identity.fact(frame)?;
+        self.queue_fact(fact)
+    }
+    fn pending(&self) -> bool {
+        self.pending.iter().any(Option::is_some)
+    }
+    fn deliver(&mut self) -> Result<()> {
+        let fact = self
+            .pending
+            .iter_mut()
+            .find_map(Option::take)
+            .ok_or(FAILURE)?;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.sink.as_mut().ok_or(FAILURE)?.observed(fact)
+        }))
+        .unwrap_or(Err(FAILURE));
+        if result.is_err() {
+            self.identity.fault = true;
+        }
+        result
+    }
+    fn finish(mut self: Box<Self>) -> Result<()> {
+        if !self.identity.control || self.identity.fault || self.pending() || self.next.is_some() {
+            return Err(FAILURE);
+        }
+        let proof = NativeReceiverRetired {
+            role: self.identity.role,
+            job: match self.identity.binding {
+                Binding::Accepted(job) => Some(job),
+                _ => None,
+            },
+            epoch: self.identity.source.epoch,
+            source: self.identity.source.source,
+            pregrant: self.identity.source.pregrant,
+            partition: self.identity.partition,
+        };
+        let sink = self.sink.take().ok_or(FAILURE)?;
+        drop(self); // actual Box/native Weak/frame storage before keeper callback
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            sink.receiver_retired(proof)
+        }))
+        .unwrap_or(Err(FAILURE))
+    }
+}
+#[derive(Default)]
+pub(super) struct Registry {
+    head: Option<Box<dyn ErasedNode>>,
+}
+pub(super) struct Delivery {
+    node: Box<dyn ErasedNode>,
+}
+impl Delivery {
+    pub(super) fn deliver(&mut self) -> Result<()> {
+        self.node.deliver()
+    }
+    pub(super) fn finish(self) -> Result<()> {
+        self.node.finish()
+    }
+}
+impl Registry {
+    pub(super) fn install<S: NativeRetirementSink>(
+        &mut self,
+        mut node: Box<RetirementNode<S>>,
+        prepared: &PreparedHostJob,
+    ) -> Result<()> {
+        if node.identity.role == Role::Format
+            || node.identity.prepared != prepared.sequence
+            || !Weak::ptr_eq(&node.identity.source.connection, &prepared.connection)
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        self.unique(&node.identity)?;
+        node.next = self.head.take();
+        self.head = Some(node);
+        Ok(())
+    }
+    pub(super) fn install_format<S: NativeRetirementSink>(
+        &mut self,
+        mut node: Box<RetirementNode<S>>,
+        job: &HostChannelJob,
+    ) -> Result<()> {
+        if node.identity.role != Role::Format
+            || !matches!(node.identity.binding, Binding::Accepted(id) if id.get() == job.job_id)
+            || !Weak::ptr_eq(
+                &node.identity.source.connection,
+                &Arc::downgrade(&job.connection.inner),
+            )
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        self.unique(&node.identity)?;
+        node.next = self.head.take();
+        self.head = Some(node);
+        Ok(())
+    }
+    fn unique(&self, identity: &Identity) -> Result<()> {
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            let other = node.identity();
+            if other.role == identity.role
+                && other.role_nonce == identity.role_nonce
+                && other.source.source == identity.source.source
+            {
+                return Err(WorkerConnectionError::Conflict);
+            }
+            cursor = node.next_ref();
+        }
+        Ok(())
+    }
+    pub(super) fn require(&self, prepared: u64) -> Result<()> {
+        let mut roles = 0;
+        let mut cursor = self.head.as_deref();
+        while let Some(node) = cursor {
+            let id = node.identity();
+            if id.prepared == prepared
+                && id.request.is_none()
+                && matches!(id.binding, Binding::Pending)
+                && !id.fault
+            {
+                roles |= match id.role {
+                    Role::SourceRoot => 1,
+                    Role::OpenImport => 2,
+                    Role::Format => 0,
+                };
+            }
+            cursor = node.next_ref();
+        }
+        if roles == 3 {
+            Ok(())
+        } else {
+            Err(WorkerConnectionError::FailedPrecondition)
+        }
+    }
+    pub(super) fn request(&mut self, prepared: u64, request: u64) -> Result<()> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node.identity().prepared == prepared && node.identity().role != Role::Format {
+                node.request(request)?;
+            }
+            cursor = node.next();
+        }
+        Ok(())
+    }
+    pub(super) fn ack(&mut self, request: u64, job: Option<&str>) -> Result<()> {
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node.identity().request == Some(request) {
+                node.ack(job)?;
+            }
+            cursor = node.next();
+        }
+        Ok(())
+    }
+    pub(super) fn reverse(&mut self, frame: &[u8; RETIREMENT_FRAME_BYTES]) -> Result<()> {
+        let message = Message::decode(frame).map_err(|_| FAILURE)?;
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if node.identity().matches(&message) {
+                return node.reverse(frame);
+            }
+            cursor = node.next();
+        }
+        Err(FAILURE)
+    }
+    // With all facts on the native reverse lane, even the first fact can
+    // arrive without another gRPC event. One existing-driver timer is active
+    // only while independently prepaid subscriptions are actually pending.
+    pub(super) fn control_wait(&self) -> bool {
+        self.head.is_some()
+    }
+    pub(super) fn take_delivery(&mut self) -> Option<Delivery> {
+        self.take_matching(|node| node.pending())
+    }
+    pub(super) fn take_complete(&mut self) -> Option<Delivery> {
+        self.take_matching(|node| {
+            node.identity().control && !node.identity().fault && !node.pending()
+        })
+    }
+    fn take_matching(&mut self, selected: impl Fn(&dyn ErasedNode) -> bool) -> Option<Delivery> {
+        let mut cursor = &mut self.head;
+        loop {
+            let found = selected(cursor.as_deref()?);
+            if found {
+                let mut node = cursor.take()?;
+                *cursor = node.next().take();
+                return Some(Delivery { node });
+            }
+            cursor = cursor.as_mut()?.next();
+        }
+    }
+    pub(super) fn restore(&mut self, mut delivery: Delivery) {
+        *delivery.node.next() = self.head.take();
+        self.head = Some(delivery.node);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prisena_format_plugin_contract::{hdfs_reader::Correlation, reader_range::FrozenSource};
+    use std::alloc::{GlobalAlloc, System};
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    static WATCH: AtomicUsize = AtomicUsize::new(0);
+    static FREED: AtomicBool = AtomicBool::new(false);
+    static SERIAL: Mutex<()> = Mutex::new(());
+    struct ObservedAllocator;
+    unsafe impl GlobalAlloc for ObservedAllocator {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            unsafe { System.alloc(l) }
+        }
+        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            unsafe { System.alloc_zeroed(l) }
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+            unsafe { System.realloc(p, l, n) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe {
+                System.dealloc(p, l);
+            }
+            if WATCH.load(Ordering::Acquire) == p as usize {
+                FREED.store(true, Ordering::Release);
+            }
+        }
+    }
+    #[global_allocator]
+    static ALLOCATOR: ObservedAllocator = ObservedAllocator;
+    #[derive(Default)]
+    struct Seen {
+        facts: Vec<(Role, Kind)>,
+        local: Vec<Role>,
+        lost: usize,
+        panic: bool,
+    }
+    struct Sink {
+        role: Role,
+        seen: Arc<Mutex<Seen>>,
+        watch_deallocation: bool,
+    }
+    impl NativeRetirementSink for Sink {
+        fn observed(&mut self, fact: RetirementFact) -> Result<()> {
+            let panic = self.seen.lock().unwrap().panic;
+            if panic {
+                panic!("injected original sink panic");
+            }
+            let kind = match fact {
+                RetirementFact::Source(_) => Kind::SourceReleased,
+                RetirementFact::ImportWork(_) => Kind::ImportWorkRetired,
+                RetirementFact::Work(_) => Kind::WorkRetired,
+                RetirementFact::Values(_) => Kind::ValuesReleased,
+                RetirementFact::NoAcceptedJob(_) => Kind::NoAcceptedJobRetired,
+                RetirementFact::EpochReaped(_) => panic!("a wire frame cannot mint an epoch reap"),
+            };
+            self.seen.lock().unwrap().facts.push((self.role, kind));
+            Ok(())
+        }
+        fn unresolved(&mut self) {
+            self.seen.lock().unwrap().lost += 1;
+        }
+        fn receiver_retired(self, proof: NativeReceiverRetired) -> Result<()> {
+            assert_eq!(proof.role(), self.role);
+            if self.watch_deallocation {
+                assert!(
+                    FREED.load(Ordering::Acquire),
+                    "actual node deallocation must precede original keeper"
+                );
+            }
+            self.seen.lock().unwrap().local.push(proof.role());
+            Ok(())
+        }
+    }
+    fn source() -> ReaderRetirementSource {
+        ReaderRetirementSource {
+            connection: Weak::new(),
+            prepared: 77,
+            epoch: NativeId::new("native-epoch").unwrap(),
+            source: NativeId::new("source-original").unwrap(),
+            pregrant: [4; 32],
+            revision: NativeId::new("opaque-revision").unwrap(),
+            metadata_profile: [9; 32],
+            readiness: [2; 32],
+            release: [3; 32],
+            connection_fingerprint: [5; 32],
+            binding_fingerprint: [6; 32],
+            source_epoch: 7,
+            witness: [8; 32],
+        }
+    }
+    fn partition() -> FormatPartitionGrant {
+        FormatPartitionGrant {
+            source: FrozenSource {
+                correlation: Correlation {
+                    launch_nonce: [1; 32],
+                    reader_epoch: [2; 32],
+                    format_worker_epoch: [3; 32],
+                    format_worker_readiness: [4; 32],
+                    job: [5; 32],
+                    connection: [6; 32],
+                    binding: [7; 32],
+                    source: [8; 32],
+                    source_readiness: [9; 32],
+                    witness_fingerprint: [10; 32],
+                    credential_generation: [11; 32],
+                    funding_partition: [12; 32],
+                    connection_revision: 7,
+                },
+                length: 8,
+                operation_deadline_ns: 10_000,
+                generation_deadline_ns: 20_000,
+                remaining_range_requests: 8,
+                remaining_ipc_stream_bytes: 8192,
+            },
+            partition_nonce: [15; 32],
+            format_bytes: 1024,
+            quarantine_bytes: 1024,
+            ipc_live_bytes: 1024,
+            owned_tasks: 1,
+            queued_operations: 1,
+        }
+    }
+    // Pure registry fixtures have no actual Source, native connection, original
+    // account, permit or production constructor/qualification.
+    fn node(role: Role, seen: &Arc<Mutex<Seen>>) -> Box<RetirementNode<Sink>> {
+        let key = source();
+        let nonce = match role {
+            Role::SourceRoot => key.release,
+            Role::OpenImport => key.pregrant,
+            Role::Format => [15; 32],
+        };
+        Box::new(RetirementNode::new(
+            key,
+            role,
+            nonce,
+            if role == Role::Format {
+                Binding::Accepted(NativeId::new("job-actual").unwrap())
+            } else {
+                Binding::Pending
+            },
+            77,
+            (role == Role::Format).then(partition),
+            Sink {
+                role,
+                seen: Arc::clone(seen),
+                watch_deallocation: false,
+            },
+        ))
+    }
+    fn add(registry: &mut Registry, mut node: Box<RetirementNode<Sink>>) {
+        node.next = registry.head.take();
+        registry.head = Some(node);
+    }
+    fn frame(role: Role, kind: Kind, ordinal: u8, no_job: bool) -> [u8; RETIREMENT_FRAME_BYTES] {
+        let original = partition();
+        let mut payload = [0; 528];
+        let extent = match kind {
+            Kind::SourceReleased => {
+                payload[..32].fill(2);
+                payload[32..64].fill(3);
+                64
+            }
+            Kind::ImportWorkRetired => {
+                payload[0] = 1;
+                1
+            }
+            Kind::WorkRetired => {
+                ReaderWorkRetired {
+                    correlation: original.source.correlation,
+                    partition_nonce: original.partition_nonce,
+                    partition_digest: original.digest().unwrap(),
+                    work_nonce: [17; 32],
+                }
+                .encode(&mut payload, &original)
+                .unwrap();
+                528
+            }
+            Kind::ValuesReleased => {
+                ReaderAliasesReleased {
+                    correlation: original.source.correlation,
+                    partition_nonce: original.partition_nonce,
+                    partition_digest: original.digest().unwrap(),
+                    release_nonce: [18; 32],
+                }
+                .encode(&mut payload, &original)
+                .unwrap();
+                528
+            }
+            _ => 0,
+        };
+        let mut result = [0; RETIREMENT_FRAME_BYTES];
+        Message {
+            role,
+            kind,
+            ordinal,
+            job: if no_job {
+                JobBinding::NoAcceptedJob
+            } else {
+                JobBinding::Accepted("job-actual")
+            },
+            worker_epoch: "native-epoch",
+            source_reference: "source-original",
+            pregrant_nonce: [4; 32],
+            role_nonce: match role {
+                Role::SourceRoot => [3; 32],
+                Role::OpenImport => [4; 32],
+                Role::Format => [15; 32],
+            },
+            payload: &payload[..extent],
+        }
+        .encode(&mut result)
+        .unwrap();
+        result
+    }
+    fn deliver(registry: &mut Registry) -> Result<()> {
+        while let Some(mut d) = registry.take_delivery() {
+            let result = d.deliver();
+            registry.restore(d);
+            result?;
+        }
+        Ok(())
+    }
+    #[test]
+    fn early_native_frames_never_bind_their_job_and_source_import_roles_are_independent() {
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut registry = Registry::default();
+        add(&mut registry, node(Role::SourceRoot, &seen));
+        add(&mut registry, node(Role::OpenImport, &seen));
+        registry.require(77).unwrap();
+        registry.request(77, 3).unwrap();
+        registry
+            .reverse(&frame(Role::SourceRoot, Kind::SourceReleased, 1, false))
+            .unwrap();
+        registry
+            .reverse(&frame(Role::SourceRoot, Kind::ControlRetired, 2, false))
+            .unwrap();
+        assert!(registry.take_delivery().is_none());
+        assert!(registry.take_complete().is_none());
+        registry.ack(3, Some("job-actual")).unwrap();
+        deliver(&mut registry).unwrap();
+        registry.take_complete().unwrap().finish().unwrap();
+        assert_eq!(seen.lock().unwrap().local, [Role::SourceRoot]);
+        assert!(registry.head.is_some());
+        registry
+            .reverse(&frame(Role::OpenImport, Kind::ImportWorkRetired, 1, false))
+            .unwrap();
+        deliver(&mut registry).unwrap();
+        assert!(registry.take_complete().is_none());
+        registry
+            .reverse(&frame(Role::OpenImport, Kind::ControlRetired, 2, false))
+            .unwrap();
+        registry.take_complete().unwrap().finish().unwrap();
+        assert!(registry.head.is_none());
+    }
+    #[test]
+    fn format_work_values_and_control_do_not_wait_for_source_release() {
+        for order in [
+            [Kind::WorkRetired, Kind::ValuesReleased],
+            [Kind::ValuesReleased, Kind::WorkRetired],
+        ] {
+            let seen = Arc::new(Mutex::new(Seen::default()));
+            let mut r = Registry::default();
+            add(&mut r, node(Role::SourceRoot, &seen));
+            add(&mut r, node(Role::Format, &seen));
+            for (i, kind) in order.into_iter().enumerate() {
+                r.reverse(&frame(Role::Format, kind, i as u8 + 1, false))
+                    .unwrap();
+                deliver(&mut r).unwrap();
+            }
+            r.reverse(&frame(Role::Format, Kind::ControlRetired, 3, false))
+                .unwrap();
+            r.take_complete().unwrap().finish().unwrap();
+            assert_eq!(seen.lock().unwrap().local, [Role::Format]);
+            assert!(r.head.is_some());
+            assert!(
+                !seen
+                    .lock()
+                    .unwrap()
+                    .facts
+                    .iter()
+                    .any(|(_, k)| *k == Kind::SourceReleased)
+            );
+        }
+    }
+    #[test]
+    fn rejected_ack_alone_is_not_cleanup_and_negative_facts_cannot_create_an_accepted_job() {
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut r = Registry::default();
+        add(&mut r, node(Role::OpenImport, &seen));
+        r.request(77, 3).unwrap();
+        r.ack(3, None).unwrap();
+        assert!(r.take_complete().is_none());
+        r.reverse(&frame(
+            Role::OpenImport,
+            Kind::NoAcceptedJobRetired,
+            1,
+            true,
+        ))
+        .unwrap();
+        deliver(&mut r).unwrap();
+        assert!(r.take_complete().is_none());
+        r.reverse(&frame(Role::OpenImport, Kind::ControlRetired, 2, true))
+            .unwrap();
+        r.take_complete().unwrap().finish().unwrap();
+        let mut r = Registry::default();
+        add(&mut r, node(Role::SourceRoot, &seen));
+        r.request(77, 4).unwrap();
+        r.reverse(&frame(
+            Role::SourceRoot,
+            Kind::NoAcceptedJobRetired,
+            1,
+            true,
+        ))
+        .unwrap();
+        assert!(r.ack(4, Some("job-actual")).is_err());
+    }
+    #[test]
+    fn wrong_duplicate_and_out_of_order_native_facts_never_settle() {
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut r = Registry::default();
+        add(&mut r, node(Role::SourceRoot, &seen));
+        r.request(77, 3).unwrap();
+        r.ack(3, Some("job-actual")).unwrap();
+        assert!(
+            r.reverse(&frame(Role::SourceRoot, Kind::ControlRetired, 2, false))
+                .is_err()
+        );
+        let mut wrong = frame(Role::SourceRoot, Kind::SourceReleased, 1, false);
+        wrong[423] ^= 1;
+        assert!(r.reverse(&wrong).is_err());
+        r.reverse(&frame(Role::SourceRoot, Kind::SourceReleased, 1, false))
+            .unwrap();
+        assert!(
+            r.reverse(&frame(Role::SourceRoot, Kind::SourceReleased, 1, false))
+                .is_err()
+        );
+        assert!(r.take_complete().is_none());
+    }
+    #[test]
+    fn callback_panic_retains_the_independent_node_without_local_control_proof() {
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        seen.lock().unwrap().panic = true;
+        let mut r = Registry::default();
+        add(&mut r, node(Role::OpenImport, &seen));
+        r.request(77, 3).unwrap();
+        r.ack(3, Some("job-actual")).unwrap();
+        r.reverse(&frame(Role::OpenImport, Kind::ImportWorkRetired, 1, false))
+            .unwrap();
+        assert!(deliver(&mut r).is_err());
+        assert!(r.head.is_some());
+        assert!(r.take_complete().is_none());
+        assert!(seen.lock().unwrap().local.is_empty());
+    }
+    #[test]
+    fn actual_node_box_deallocation_precedes_the_original_keeper_callback() {
+        let _serial = SERIAL.lock().unwrap();
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut r = Registry::default();
+        let mut watched = node(Role::SourceRoot, &seen);
+        watched.sink.as_mut().unwrap().watch_deallocation = true;
+        add(&mut r, watched);
+        r.request(77, 3).unwrap();
+        r.ack(3, Some("job-actual")).unwrap();
+        r.reverse(&frame(Role::SourceRoot, Kind::SourceReleased, 1, false))
+            .unwrap();
+        deliver(&mut r).unwrap();
+        r.reverse(&frame(Role::SourceRoot, Kind::ControlRetired, 2, false))
+            .unwrap();
+        let address = r.head.as_deref().unwrap() as *const dyn ErasedNode as *const () as usize;
+        FREED.store(false, Ordering::Release);
+        WATCH.store(address, Ordering::Release);
+        r.take_complete().unwrap().finish().unwrap();
+        assert!(FREED.load(Ordering::Acquire));
+        WATCH.store(0, Ordering::Release);
+        assert_eq!(seen.lock().unwrap().lost, 0);
+    }
+}
