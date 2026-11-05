@@ -79,6 +79,7 @@ fn missing_required_root_lock_refuses_identity() {
 #[test]
 fn actual_open_payer_and_channel_identity_are_required_content_inputs() {
     for relative in [
+        "../../src-tauri/src/host.rs",
         "../prisena-core/src/host.rs",
         "../prisena-core/src/host/hdfs_open_funding.rs",
         "../prisena-format-plugin-host/src/operation.rs",
@@ -221,6 +222,8 @@ fn actual_native_owner_and_factory_sources_are_required_identity_inputs() {
 #[test]
 fn new_native_owner_modules_are_watched_and_hashed_once() {
     for directory in [
+        "../prisena-core/src/host",
+        "../../src-tauri/src",
         "../prisena-core/src/hdfs_account",
         "../prisena-format-worker-runtime/src",
         "../prisena-format-plugin-host/src",

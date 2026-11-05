@@ -41,6 +41,8 @@ open and no application source is enabled.
 
 [ADR-0259](docs/decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
 
+[ADR-0260](docs/decisions/0260-prepay-source-free-current-before-control-decoding.md) binds the real source-free retained-current call to one existing Host original and one moved/reused Worker current before native copies or decoding. Its fixed zero-rights 1,024-byte same-lane prelude, original disjoint live/IPC subdivisions, prior finite future escrow and independent physical retirement are selected contracts. The syntax codec is implemented; actual callers, selected source hooks, complete qualification and paired native acceptance remain open. No Source or Some profile is enabled.
+
 ## Current contract entry points
 
 | Area | Current contract | Governing decisions |

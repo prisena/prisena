@@ -67,3 +67,8 @@ mod sftp_settings_migration_tests;
 
 #[cfg(all(test, feature = "storage-browser-measurements"))]
 mod wp7_measurement_allocator;
+
+/// Exact System-deallocation oracle for ordinary Core tests; the opt-in WP7
+/// measurement executable retains its own independent global allocator.
+#[cfg(all(test, not(feature = "storage-browser-measurements")))]
+mod retained_ingress_allocator;

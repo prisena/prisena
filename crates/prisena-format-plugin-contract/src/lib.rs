@@ -28,6 +28,7 @@ pub mod reader_partition;
 pub mod reader_pregrant;
 pub mod reader_range;
 pub mod reader_retirement;
+pub mod retained_current;
 pub mod worker_diagnostics;
 
 #[cfg(test)]

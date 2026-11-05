@@ -880,6 +880,10 @@ implementation directory and requires both the actual original-payer adapter and
 the Host connection-body keeper. Their contents and newly added account modules
 change the identity; removing either selected implementation refuses the build.
 The same source-mirror tests cover these owners without granting native authority.
+The complete Core Host implementation and Tauri command sources are also watched,
+including their manifest/build facade, so future current-response modules cannot
+be omitted from the same caller identity. This binds source only; current-response
+payment and native ownership require their independent gates.
 
 Contract-source changes update `BUILD_ID`; rebuild the Host and Worker together. The additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))

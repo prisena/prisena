@@ -1427,6 +1427,21 @@ async fn project_retained_format_evidence<R: Runtime>(
     request: RetainedProjectionRequest,
 ) -> Result<tauri::ipc::Response, String> {
     let workbench = state.workbench(window.label())?;
+    if let Some(ingress) = workbench
+        .prepare_retained_projection_ingress(
+            &request.operation_key,
+            &request.session_handle,
+            &request.private_payload,
+        )
+        .map_err(command_error)?
+    {
+        // The decoded Map is borrowed only. It never enters a new blocking
+        // closure, and its unknown node backing is never adopted as HDFS debt.
+        drop(request);
+        // No authenticated current transport or typed native response carrier
+        // exists yet. Refuse before spawning or sending an ordinary RPC.
+        return Err(command_error(ingress.refuse_unqualified()));
+    }
     let private_payload = private_payload(&request.private_payload)?;
     let projected = tauri::async_runtime::spawn_blocking(move || {
         workbench.project_retained(

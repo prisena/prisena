@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 mod hdfs_open_funding;
 mod job_hold;
+mod retained_current;
 #[cfg(test)]
 pub(crate) use hdfs_open_funding::NativeAckProbe;
 pub(crate) use hdfs_open_funding::selected_metadata_layouts;
@@ -23,6 +24,7 @@ pub use hdfs_open_funding::{
 };
 pub(crate) use hdfs_open_funding::{NativeReaderDispatchAck, NativeReaderIntentionCapture};
 use job_hold::HostJobHold;
+pub use retained_current::PreparedRetainedProjectionIngress;
 
 use prisena_format_plugin_contract::grpc::{EVIDENCE_CHUNK_BYTES, valid_wire_id};
 use prisena_format_plugin_contract::grpc_wire::{
@@ -5293,6 +5295,15 @@ impl Workbench {
             let session = state.sessions.get_mut(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
+            // A retained HDFS call must use its same-current ingress and the
+            // authenticated native transport/response hooks. The ordinary RPC
+            // cannot borrow the expired Open or bypass that closed boundary.
+            if session.source.retained_reader().is_some() || session.hdfs_funding.is_some() {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "retained-current-unqualified",
+                ));
+            }
             if !session.route.connection.is_live() {
                 session.presentation.state = SessionPresentationState::Lost;
             }
