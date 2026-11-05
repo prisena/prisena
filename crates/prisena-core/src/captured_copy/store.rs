@@ -202,33 +202,49 @@ impl CaptureStore {
     pub(crate) fn seal_metadata_input(
         &self,
         bytes: &[u8],
+        checkpoint: impl FnMut() -> Result<(), CaptureFailure>,
+    ) -> Result<File, CaptureFailure> {
+        self.seal_metadata_segments(&[bytes], checkpoint)
+    }
+
+    /// Header and witness are separate original-paid encoded buffers. Write
+    /// them into the same one-use FD without allocating a combined copy. The
+    /// existing whole-input ceiling applies to their checked total extent.
+    pub(crate) fn seal_metadata_segments(
+        &self,
+        segments: &[&[u8]],
         mut checkpoint: impl FnMut() -> Result<(), CaptureFailure>,
     ) -> Result<File, CaptureFailure> {
-        if bytes.is_empty()
-            || bytes.len()
-                > prisena_format_plugin_contract::hdfs_source_metadata::MAX_METADATA_BYTES
-        {
-            return Err(refused("metadata.extent"));
-        }
+        let length = segments
+            .iter()
+            .try_fold(0usize, |total, segment| total.checked_add(segment.len()))
+            .filter(|total| {
+                *total != 0
+                    && *total
+                        <= prisena_format_plugin_contract::hdfs_source_metadata::MAX_METADATA_BYTES
+            })
+            .ok_or_else(|| refused("metadata.extent"))?;
         checkpoint()?;
         let input = self.create_file()?;
         {
             let writer = input.writer();
             let mut offset = 0u64;
-            for chunk in bytes.chunks(64 * 1024) {
-                checkpoint()?;
-                writer
-                    .write_all_at(chunk, offset)
-                    .map_err(|error| storage("metadata.write", error))?;
-                offset = offset
-                    .checked_add(chunk.len() as u64)
-                    .ok_or_else(|| refused("metadata.offset"))?;
+            for segment in segments {
+                for chunk in segment.chunks(64 * 1024) {
+                    checkpoint()?;
+                    writer
+                        .write_all_at(chunk, offset)
+                        .map_err(|error| storage("metadata.write", error))?;
+                    offset = offset
+                        .checked_add(chunk.len() as u64)
+                        .ok_or_else(|| refused("metadata.offset"))?;
+                }
             }
         }
         checkpoint()?;
         // The temporary writer alias retired above; seal closes the sole
         // writable FD and verifies the read-only twin's exact unlinked extent.
-        let sealed = input.seal(bytes.len() as u64)?;
+        let sealed = input.seal(length as u64)?;
         checkpoint()?;
         Ok(File::from(sealed.into_descriptor()))
     }

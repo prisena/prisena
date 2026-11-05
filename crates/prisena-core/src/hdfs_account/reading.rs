@@ -143,18 +143,29 @@ impl ReadingOperationAccount {
         &mut self,
         selected: &crate::hdfs_reader_startup::SelectedNativeStartupQualification,
     ) -> BudgetResult<OriginalFormatProducer> {
-        self.prepay_format_producer(Live {
-            bytes: selected.settlement_bytes(),
-            ipc_bytes: selected.settlement_ipc_bytes(),
-            queued_operations: 1,
-            ..Live::default()
-        })
+        self.prepay_format_producer_with_worker(
+            Live {
+                bytes: selected.settlement_bytes(),
+                ipc_bytes: selected.settlement_ipc_bytes(),
+                queued_operations: 1,
+                ..Live::default()
+            },
+            Some(selected.worker_format_retirement_bytes()),
+        )
     }
+    #[cfg(test)]
     fn prepay_format_producer(&mut self, future: Live) -> BudgetResult<OriginalFormatProducer> {
+        self.prepay_format_producer_with_worker(future, None)
+    }
+    fn prepay_format_producer_with_worker(
+        &mut self,
+        future: Live,
+        worker_bytes: Option<usize>,
+    ) -> BudgetResult<OriginalFormatProducer> {
         if self.producer_reserved {
             return Err(BudgetFailure::Closed);
         }
-        let producer = OriginalFormatProducer::reserve_inner(&self.original, future)?;
+        let producer = OriginalFormatProducer::reserve_inner(&self.original, future, worker_bytes)?;
         self.producer_reserved = true;
         Ok(producer)
     }

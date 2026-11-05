@@ -149,6 +149,48 @@ fn readiness_moves_the_exact_task_without_refund_second_task_or_fictitious_join(
 }
 
 #[test]
+fn future_worker_sender_moves_once_and_outlives_import_join_and_host_control() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let mut reading = new_reading(Operation::Open);
+    let original = reading.preparation_account().clone();
+    let baseline = original.snapshot().live;
+    let producer = reading
+        .prepay_format_producer_with_worker(future(), Some(2048))
+        .unwrap();
+    let keeper = producer.retain();
+    producer.dispatch_possible().unwrap();
+    let paid = original.snapshot().live;
+    let control = producer
+        .control_transfer_inner(&original, 8192, 4096)
+        .unwrap()
+        .commit(correlation());
+    let worker = control
+        .worker
+        .expect("distinct original Worker sender permit");
+    assert!(worker.belongs_to(&original));
+    assert_eq!(worker.claim().ipc_bytes, 2048);
+    assert_eq!(
+        original.snapshot().live,
+        paid,
+        "move creates no credit or debit"
+    );
+    assert!(matches!(
+        producer.control_transfer_inner(&original, 8192, 4096),
+        Err(BudgetFailure::InvalidClaim)
+    ));
+    keeper.record_retired().unwrap(); // genuine never-partitioned cleanup in this ledger fixture
+    drop((keeper, producer));
+    assert_eq!(original.snapshot().live.tasks, baseline.tasks);
+    drop(control.host); // physically retired Host receiver, separately from Worker
+    assert_eq!(
+        original.snapshot().live.ipc_bytes,
+        baseline.ipc_bytes + 2048
+    );
+    drop(worker); // private stand-in for the real Worker sender's physical retirement
+    assert_eq!(original.snapshot().live, baseline);
+}
+
+#[test]
 fn wrong_account_or_correlation_cannot_consume_the_original_task() {
     let _serial = TEST_LOCK.blocking_lock();
     let mut reading = new_reading(Operation::Preview);
@@ -240,7 +282,9 @@ fn lost_or_poisoned_producer_ownership_retains_actual_task_and_future_control_de
         let mut reading = new_reading(Operation::Open);
         let original = reading.preparation_account().clone();
         let baseline = original.snapshot().live;
-        let producer = reading.prepay_format_producer(future()).unwrap();
+        let producer = reading
+            .prepay_format_producer_with_worker(future(), Some(2048))
+            .unwrap();
         producer.dispatch_possible().unwrap();
         if mode == "poison" {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -259,6 +303,10 @@ fn lost_or_poisoned_producer_ownership_retains_actual_task_and_future_control_de
         assert_eq!(
             original.snapshot().live.queued_operations,
             baseline.queued_operations + 1
+        );
+        assert_eq!(
+            original.snapshot().live.ipc_bytes,
+            baseline.ipc_bytes + future().ipc_bytes + 2048
         );
         assert!(!original.snapshot().accounting_fault);
         return;

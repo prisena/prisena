@@ -88,7 +88,9 @@ fn native_metadata_is_exact_read_only_unlinked_and_refuses_partial_publication()
     let (_guard, parent) = temp_parent();
     let store = CaptureStore::open(&parent).unwrap();
     let bytes = pattern(2 * 64 * 1024 + 7);
-    let file = store.seal_metadata_input(&bytes, || Ok(())).unwrap();
+    let file = store
+        .seal_metadata_segments(&[&bytes[..40], &bytes[40..]], || Ok(()))
+        .unwrap();
     let metadata = file.metadata().unwrap();
     assert!(metadata.is_file());
     assert_eq!(metadata.len(), bytes.len() as u64);
@@ -128,6 +130,20 @@ fn native_metadata_is_exact_read_only_unlinked_and_refuses_partial_publication()
             .is_err()
     );
     assert!(!called, "invalid extent refuses before any filesystem work");
+    let largest = vec![0; prisena_format_plugin_contract::hdfs_source_metadata::MAX_METADATA_BYTES];
+    assert!(
+        store
+            .seal_metadata_segments(&[b"header", &largest], || {
+                called = true;
+                Ok(())
+            })
+            .is_err()
+    );
+    assert!(
+        !called,
+        "the header does not increase the whole-input ceiling"
+    );
+    assert!(entries(&store_path(&parent)).is_empty());
 }
 
 #[test]

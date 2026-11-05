@@ -220,8 +220,16 @@ impl SourceImportControl {
         let payment = original
             .reserve_owned(bytes)
             .map_err(|_| SourceRetirementFailure::Funding)?;
+        // The future Format sender was independently prepaid in the SAME
+        // original producer and moves to SETTLEMENT_CONTROL. Import owns only
+        // its own gate/readiness/sender; its join cannot refund Format control.
+        let import_bytes = quote
+            .open_control_bytes
+            .checked_sub(quote.format_retirement_bytes)
+            .filter(|bytes| *bytes >= quote.import_retirement_bytes)
+            .ok_or(SourceRetirementFailure::Funding)?;
         let work = original
-            .reserve_ipc_owned(quote.open_control_bytes)
+            .reserve_ipc_owned(import_bytes)
             .map_err(|_| SourceRetirementFailure::Funding)?;
         let copy = |value: &str| -> Result<String> {
             let mut copied = String::new();

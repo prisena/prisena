@@ -29,3 +29,16 @@ Import debt into its own settlement owner before the actual bridge can admit
 a Source. Import join cannot retire a later Format sender or borrow returned
 Source/quarantine credit. The actual same-FD header and metadata sealer custody,
 complete caller pricing and the paired native Reader workflow remain gates.
+
+
+The follow-up actual control move separates the future Worker Format sender's
+own original prepaid Permit from Import debt. It moves once into native
+SETTLEMENT_CONTROL beside the Host control; Import join and last VALUES cannot
+refund it. Unknown/poisoned retirement retains its original IPC debt. The native
+metadata seal writes header and witness segments sequentially under the same
+whole-input limit, without allocating a combined Vec or raising the cap.
+Verification: producer 7/0, native startup 12/0, segmented read-only seal 1/0
+and retained-source lifetime 12/0. Records are
+`reader-core-format-control-segments-20261105-status.json` and its four logs
+in the same verification directory. This remains an internal checkpoint;
+the actual native pre-ACK Prepared/Submit phase and bridge are unfinished.

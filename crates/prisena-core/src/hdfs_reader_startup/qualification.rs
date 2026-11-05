@@ -197,6 +197,9 @@ impl SelectedNativeStartupQualification {
     pub(crate) fn settlement_ipc_bytes(&self) -> usize {
         self.settlement_ipc_bytes
     }
+    pub(crate) fn worker_format_retirement_bytes(&self) -> usize {
+        self.open.import_layouts.format_retirement.size()
+    }
 }
 
 #[cfg(test)]

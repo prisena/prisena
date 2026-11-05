@@ -155,7 +155,7 @@ fn pre_submit_task_and_future_control_move_into_native_domains_without_second_de
     let original = reading.preparation_account().clone();
     let baseline = original.snapshot().live;
     let producer = reading
-        .prepay_format_producer(fixture_claims()[STARTUP_SETTLEMENT])
+        .prepay_format_producer_with_worker(fixture_claims()[STARTUP_SETTLEMENT], Some(1024))
         .unwrap();
     producer.dispatch_possible().unwrap();
     let transfer = producer
@@ -208,6 +208,11 @@ fn pre_submit_task_and_future_control_move_into_native_domains_without_second_de
                 .tasks,
             0
         );
+        let worker = state.domains[SETTLEMENT_CONTROL].payments[1]
+            .as_ref()
+            .expect("independent future Worker Format sender permit");
+        assert!(worker.belongs_to(&original));
+        assert_eq!(worker.claim().ipc_bytes, 1024);
     }
     let values = hold.prepare_values_settlement().unwrap();
     values.begin_receiver(512, 128).unwrap();
@@ -229,11 +234,22 @@ fn pre_submit_task_and_future_control_move_into_native_domains_without_second_de
     );
     values.record_import_work_retired().unwrap(); // independent genuine Format/Import join is idempotent
     assert_eq!(original.snapshot().live, joined);
+    assert_eq!(
+        hold.native().state().domains[SETTLEMENT_CONTROL].payments[1]
+            .as_ref()
+            .unwrap()
+            .claim()
+            .ipc_bytes,
+        1024,
+        "Import join leaves the SAME future Worker sender debit held by Format"
+    );
     hold.retire(PROCESS, &correlation()).unwrap();
     hold.retire(RUNNER, &correlation()).unwrap();
     assert_eq!(original.snapshot().live.tasks, baseline.tasks);
     retire(&values.debit, VALUES, &correlation()).unwrap();
+    let before_control = original.snapshot().live;
     values.retire_control(&correlation()).unwrap();
+    assert!(before_control.ipc_bytes >= original.snapshot().live.ipc_bytes + 1024);
     drop(values);
     drop(runner);
     drop(process);

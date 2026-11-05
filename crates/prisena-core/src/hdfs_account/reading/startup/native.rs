@@ -377,16 +377,20 @@ impl ReadingOperationAccount {
                 nn_unreserved: 0,
             })
         });
-        if let Some(prepaid) = prepaid {
-            payments[STARTUP_SETTLEMENT] = Some(prepaid.commit(correlation));
-        }
+        let worker_control = prepaid.and_then(|prepaid| {
+            let control = prepaid.commit(correlation);
+            payments[STARTUP_SETTLEMENT] = Some(control.host);
+            control.worker
+        });
         let [process, runner, settlement, control] = payments;
+        let mut domains = [process, runner, None, None, settlement].map(|payment| Domain {
+            attempted: false,
+            retired: false,
+            payments: [payment, None, None],
+        });
+        domains[SETTLEMENT_CONTROL].payments[1] = worker_control;
         let native = NativeState(Mutex::new(State {
-            domains: [process, runner, None, None, settlement].map(|payment| Domain {
-                attempted: false,
-                retired: false,
-                payments: [payment, None, None],
-            }),
+            domains,
             fault: false,
             format_epoch_reaped: false,
             escrow_control: None,

@@ -31,6 +31,7 @@ struct ProducerState {
     phase: Phase,
     task: Option<Permit>,
     future_control: Option<Permit>,
+    future_worker_control: Option<Permit>,
     native_binding: Option<Correlation>,
     work_debt: Option<NativeReaderValueSettlement>,
     fault: bool,
@@ -67,6 +68,7 @@ impl Drop for ProducerDebt {
         if state.fault || state.supervision_lost || state.phase == Phase::PossibleRemote {
             std::mem::forget(state.task.take());
             std::mem::forget(state.future_control.take());
+            std::mem::forget(state.future_worker_control.take());
             std::mem::forget(self.control.take());
         }
     }
@@ -75,7 +77,11 @@ impl Drop for ProducerDebt {
 /// permit, wire amount, constructor callback or replacement account exists.
 pub(crate) struct OriginalFormatProducer(AccountArc<ProducerDebt>);
 impl OriginalFormatProducer {
-    pub(super) fn reserve_inner(original: &OperationAccount, future: Live) -> BudgetResult<Self> {
+    pub(super) fn reserve_inner(
+        original: &OperationAccount,
+        future: Live,
+        worker_bytes: Option<usize>,
+    ) -> BudgetResult<Self> {
         if future.bytes == 0
             || future.ipc_bytes > future.bytes
             || future.queued_operations != 1
@@ -100,12 +106,23 @@ impl OriginalFormatProducer {
         let task = original.reserve_task(std::mem::size_of::<Self>())?;
         let future_control =
             original.reserve_live(future, crate::hdfs_account::Reservation::None)?;
+        let future_worker_control = worker_bytes
+            .map(|bytes| {
+                if bytes == 0 {
+                    return Err(BudgetFailure::InvalidClaim);
+                }
+                // The independently selected future Worker sender has its own
+                // original permit. It must outlive the Import producer's join.
+                original.reserve_ipc_owned(bytes)
+            })
+            .transpose()?;
         let debt = AccountArc::new(ProducerDebt {
             original: original.clone(),
             state: Some(std::sync::Mutex::new(ProducerState {
                 phase: Phase::Local,
                 task: Some(task),
                 future_control: Some(future_control),
+                future_worker_control,
                 native_binding: None,
                 work_debt: None,
                 fault: false,
@@ -242,11 +259,24 @@ impl OriginalFormatProducer {
         original: &OperationAccount,
         selected: &SelectedNativeStartupQualification,
     ) -> BudgetResult<ProducerControlTransfer<'a>> {
-        self.control_transfer_inner(
+        let transfer = self.control_transfer_inner(
             original,
             selected.settlement_bytes(),
             selected.settlement_ipc_bytes(),
-        )
+        )?;
+        if transfer
+            .state
+            .future_worker_control
+            .as_ref()
+            .is_none_or(|control| {
+                !control.belongs_to(original)
+                    || control.claim().bytes < selected.worker_format_retirement_bytes()
+                    || control.claim().ipc_bytes < selected.worker_format_retirement_bytes()
+            })
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        Ok(transfer)
     }
     fn control_transfer_inner<'a>(
         &'a self,
@@ -301,13 +331,21 @@ impl ProducerWorkTransfer<'_> {
 pub(super) struct ProducerControlTransfer<'a> {
     state: std::sync::MutexGuard<'a, ProducerState>,
 }
+pub(super) struct ProducerControl {
+    pub(super) host: Permit,
+    pub(super) worker: Option<Permit>,
+}
 impl ProducerControlTransfer<'_> {
-    pub(super) fn commit(mut self, correlation: Correlation) -> Permit {
+    pub(super) fn commit(mut self, correlation: Correlation) -> ProducerControl {
         self.state.native_binding = Some(correlation);
-        self.state
-            .future_control
-            .take()
-            .expect("validated same original future Format control")
+        ProducerControl {
+            host: self
+                .state
+                .future_control
+                .take()
+                .expect("validated same original future Format control"),
+            worker: self.state.future_worker_control.take(),
+        }
     }
 }
 
