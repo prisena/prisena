@@ -92,3 +92,6 @@ spikes/hdfs-pure-rust-client/host-working-proof/stored/checks/adapter/src/lib.rs
 spikes/hdfs-pure-rust-client/host-working-proof/stored/checks/core/Cargo.toml whitespace=-blank-at-eof
 spikes/hdfs-pure-rust-client/host-working-proof/stored/checks/core/src/connection_registry.rs.patch whitespace=-blank-at-eol
 spikes/hdfs-pure-rust-client/host-working-proof/stored/nn/v1-to-v2.patch whitespace=-blank-at-eol
+
+# Preserve exact unified-diff blank context in the inventoried bytes source patch.
+third_party/bytes/native-funding.patch whitespace=-blank-at-eol
