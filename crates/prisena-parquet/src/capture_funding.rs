@@ -384,6 +384,7 @@ mod tests;
 mod arena_pages;
 mod arena_summaries;
 mod arrow_capture;
+mod arrow_hint;
 mod covered_subject;
 mod inspection_limits;
 mod metadata_layouts;

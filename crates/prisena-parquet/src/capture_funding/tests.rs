@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 struct Ledger {
     used: AtomicUsize,
+    peak: AtomicUsize,
     maximum: usize,
     live: AtomicBool,
     reservations: AtomicUsize,
@@ -25,6 +26,7 @@ impl Funding {
     fn new(maximum: usize) -> Self {
         Self(Arc::new(Ledger {
             used: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
             maximum,
             live: AtomicBool::new(true),
             reservations: AtomicUsize::new(0),
@@ -44,6 +46,7 @@ impl Funding {
             })
             .map_err(|_| "original account limit")?;
         self.0.reservations.fetch_add(1, Ordering::SeqCst);
+        self.0.peak.fetch_max(self.used(), Ordering::SeqCst);
         Ok(Loan {
             ledger: Arc::clone(&self.0),
             bytes: layout.size(),
@@ -521,6 +524,154 @@ fn arrow_reservation_refusal_precedes_the_actual_reader_metadata_constructor() {
     ));
     super::arrow_capture::CONSTRUCTORS.with(|count| assert_eq!(count.get(), 0));
     assert_eq!(funding.used(), 0);
+}
+
+fn metadata_with_hint(value: String) -> Arc<datafusion::parquet::file::metadata::ParquetMetaData> {
+    use datafusion::parquet::file::metadata::{FileMetaData, KeyValue, ParquetMetaData};
+    let metadata = trusted_metadata();
+    let file = metadata.file_metadata();
+    Arc::new(ParquetMetaData::new(
+        FileMetaData::new(
+            file.version(),
+            file.num_rows(),
+            file.created_by().map(str::to_owned),
+            Some(vec![KeyValue::new("ARROW:schema".into(), Some(value))]),
+            file.schema_descr_ptr(),
+            file.column_orders().cloned(),
+        ),
+        metadata.row_groups().to_vec(),
+    ))
+}
+
+#[test]
+fn bounded_hint_capture_preserves_the_canonical_fixture_schema_without_replacing_its_hint() {
+    use datafusion::parquet::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions};
+    let metadata = Arc::new(trusted_metadata());
+    assert!(
+        metadata
+            .file_metadata()
+            .key_value_metadata()
+            .unwrap()
+            .iter()
+            .any(|kv| kv.key == "ARROW:schema")
+    );
+    let expected =
+        ArrowReaderMetadata::try_new(metadata.clone(), ArrowReaderOptions::new()).unwrap();
+    let funding = Funding::new(128 * 1024 * 1024);
+    let mut journal = CaptureAllocations::new(&funding);
+    let (actual, calls, requested) = crate::funded_allocation_probe::measure_requested(|| {
+        super::arrow_capture::construct(metadata, &funding, &mut journal)
+    });
+    let actual = actual.unwrap();
+    assert!(
+        calls > 0 && requested > 0,
+        "observe the actual selected constructors"
+    );
+    assert!(
+        requested <= funding.0.peak.load(Ordering::SeqCst),
+        "fixture observation cannot exceed its original prior-payment envelope"
+    );
+    assert_eq!(actual.schema(), expected.schema());
+    assert_eq!(actual.schema().metadata(), expected.schema().metadata());
+    drop(actual);
+    drop(journal);
+    assert_eq!(funding.used(), 0);
+}
+
+#[test]
+fn hint_constructor_census_one_byte_short_refuses_before_the_actual_constructor() {
+    let metadata = Arc::new(trusted_metadata());
+    let first = Funding::new(128 * 1024 * 1024);
+    let mut journal = CaptureAllocations::new(&first);
+    let value = super::arrow_capture::construct(metadata.clone(), &first, &mut journal).unwrap();
+    let peak = first.0.peak.load(Ordering::SeqCst);
+    drop(value);
+    drop(journal);
+    assert_eq!(first.used(), 0);
+    let funding = Funding::new(peak - 1);
+    let mut journal = CaptureAllocations::new(&funding);
+    super::arrow_capture::CONSTRUCTORS.with(|count| count.set(0));
+    assert!(matches!(
+        super::arrow_capture::construct(metadata, &funding, &mut journal),
+        Err(CaptureFundingError::Owner("original account limit"))
+    ));
+    super::arrow_capture::CONSTRUCTORS.with(|count| assert_eq!(count.get(), 0));
+    drop(journal);
+    assert_eq!(funding.used(), 0);
+}
+
+#[test]
+fn malformed_and_unadmitted_hint_branches_refuse_before_arrow_conversion() {
+    use datafusion::arrow::datatypes::{DataType, Field, Schema};
+    fn encode_arrow_schema(schema: &Schema) -> String {
+        use datafusion::arrow::ipc::writer::{
+            DictionaryTracker, IpcDataGenerator, IpcWriteOptions,
+        };
+        let encoded = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(
+            schema,
+            &mut DictionaryTracker::new(true),
+            &IpcWriteOptions::default(),
+        );
+        let mut bytes = vec![255; 4];
+        bytes.extend_from_slice(
+            &u32::try_from(encoded.ipc_message.len())
+                .unwrap()
+                .to_le_bytes(),
+        );
+        bytes.extend_from_slice(&encoded.ipc_message);
+        const ALPHABET: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut output = String::new();
+        for chunk in bytes.chunks(3) {
+            let a = chunk[0];
+            let b = chunk.get(1).copied().unwrap_or(0);
+            let c = chunk.get(2).copied().unwrap_or(0);
+            output.push(char::from(ALPHABET[usize::from(a >> 2)]));
+            output.push(char::from(ALPHABET[usize::from(((a & 3) << 4) | (b >> 4))]));
+            output.push(if chunk.len() > 1 {
+                char::from(ALPHABET[usize::from(((b & 15) << 2) | (c >> 6))])
+            } else {
+                '='
+            });
+            output.push(if chunk.len() > 2 {
+                char::from(ALPHABET[usize::from(c & 63)])
+            } else {
+                '='
+            });
+        }
+        output
+    }
+    let invalid_decimal = encode_arrow_schema(&Schema::new(vec![Field::new(
+        "n",
+        DataType::Decimal128(0, 0),
+        false,
+    )]));
+    let deep = (0..34).fold(Field::new("leaf", DataType::Int64, false), |field, _| {
+        Field::new(
+            "nested",
+            DataType::Struct(vec![Arc::new(field)].into()),
+            false,
+        )
+    });
+    let deep = encode_arrow_schema(&Schema::new(vec![deep]));
+    for hint in [
+        "invalid!".to_owned(),
+        "AAAA".to_owned(),
+        invalid_decimal,
+        deep,
+    ] {
+        let metadata = metadata_with_hint(hint);
+        let funding = Funding::new(128 * 1024 * 1024);
+        let mut journal = CaptureAllocations::new(&funding);
+        super::arrow_capture::CONSTRUCTORS.with(|count| count.set(0));
+        assert!(matches!(
+            super::arrow_capture::construct(metadata, &funding, &mut journal),
+            Err(CaptureFundingError::Invalid(_))
+        ));
+        super::arrow_capture::CONSTRUCTORS.with(|count| assert_eq!(count.get(), 0));
+        drop(journal);
+        assert_eq!(funding.used(), 0);
+    }
 }
 
 #[test]

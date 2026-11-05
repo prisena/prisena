@@ -1,4 +1,4 @@
-//! The selected no-hint Arrow59.3 constructor, on the SAME captured metadata.
+//! The selected bounded-hint Arrow59.3 constructor, on the SAME captured metadata.
 //!
 //! This is not the physical helper's scalar reader or a second footer loader.
 //! Every constructor request below is covered before try_new; no raw Arrow
@@ -150,7 +150,7 @@ pub(super) fn construct<C: ParquetCaptureFunding>(
         funding,
     )?;
     // Exact selected schema/{mod,complex,primitive}.rs source bytes total
-    //179989. No hint/virtual/extension branch runs. Each dynamic error has at
+    //179989. No virtual/extension branch runs. Each dynamic error has at
     // most three scalar/name arguments; include UTF8 debug expansion and
     // formatter old/new capacity overlap before entering any constructor.
     let error_bytes = counts
@@ -164,6 +164,18 @@ pub(super) fn construct<C: ParquetCaptureFunding>(
     let _errors = funding
         .reserve_working(array::<u8, C>(error_bytes)?)
         .map_err(CaptureFundingError::Owner)?;
+    // Pay the verifier's bounded error/trace workspace before its first
+    // borrowed pass. Expanded hint fields/maps/names are then counted before
+    // the allocating selected constructor sees the SAME immutable metadata.
+    let verifier_errors = funding
+        .reserve_working(super::arrow_hint::HintCounts::default().error_workspace::<C>()?)
+        .map_err(CaptureFundingError::Owner)?;
+    let hints = super::arrow_hint::preflight(&metadata, funding, journal)?;
+    drop(verifier_errors);
+    let _hint_errors = funding
+        .reserve_working(hints.error_workspace::<C>()?)
+        .map_err(CaptureFundingError::Owner)?;
+    super::arrow_hint::reserve(&hints, journal)?;
     for layout in layouts::<C>(&counts)? {
         journal.retained(layout)?;
     }
@@ -171,11 +183,9 @@ pub(super) fn construct<C: ParquetCaptureFunding>(
     #[cfg(test)]
     CONSTRUCTORS.with(|n| n.set(n.get() + 1));
     // try_new does not read/parse a footer, load PageIndex or create a reader.
-    // No embedded hint, supplied SchemaRef or virtual column is accepted.
-    let result = ArrowReaderMetadata::try_new(
-        metadata,
-        ArrowReaderOptions::new().with_skip_arrow_metadata(true),
-    );
+    // Embedded hints follow the bounded SAME-input admission above. No
+    // supplied SchemaRef, virtual column or unchecked hint fallback is used.
+    let result = ArrowReaderMetadata::try_new(metadata, ArrowReaderOptions::new());
     let result = result.map_err(|_| CaptureFundingError::Invalid("arrow-metadata-constructor"))?;
     funding.check_live().map_err(CaptureFundingError::Owner)?;
     Ok(result)
