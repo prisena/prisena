@@ -83,6 +83,56 @@ interpretation of older research wording was corrected; no runtime fix was
 made. The research clarification preserves accepted ADR bodies and all Binding,
 activation and fresh-background-acquisition fences.
 
+## Nonempty Local delivery reload, 2026-11-05
+
+The test App's own Native Inspector symbolic breakpoint was configured and
+read back before use. An initial Complete snapshot with zero rows was retained
+as preparation only. Continuing to the actual listing-result Patch paused
+`runCallback` before application: lease `lease-35628`, epoch1, sequence2,
+six upserts and six ordered rows; the visible Root still showed zero rows.
+No application function was replaced or monkeypatched.
+
+While that actual delivery was paused, the owned marker was renamed from
+`inflight-before-reload-20261105.txt` to `inflight-renamed-20261105.txt`, and
+`inflight-after-pause-20261105.txt` was created. The temporary breakpoint was
+deleted before real Inspector CmdR. Read-only navigation evidence reported
+`reload`, with document time origin changing from approximately
+`1793793864693` to `1793844351294`. The new document displayed seven current
+entries, including the renamed and newly created markers; the old name did not
+return. That state remained stable through the subsequent appearance/keyboard
+checks. The Inspector was closed and no temporary breakpoint remains.
+
+This is an actual nonempty listing-result **delivery-in-flight** reload. It does
+not claim an underlying filesystem syscall was held pending. The earlier status
+pause and empty activation snapshot do not supply this positive result.
+
+## Appearance and retained minimum-window module evidence
+
+On D4, the Local seven-entry view was actually checked at the large native
+Window in System, Light and Dark. Keyboard Tab traversal reached the roving
+entry; ArrowDown moved focus from the renamed marker to the after-pause marker.
+Dark and restored-System screenshots showed a visible row focus ring. An AX
+click that merely selected a row was not counted as keyboard-focus success.
+The final appearance is System.
+
+The [module comparison](storage-browser-default-ui-module-comparison-20261105.json)
+records Git blob identities for30 Explorer/style/semantic-mark modules: every
+listed module is identical between the natively checked9665 source and D4.
+The complete `src` difference is also inventoried. Its production changes are
+the generated scalar mode validator/native protocol selection and Connections
+availability, plus HDFS-only copy; the mock calibration change is not native.
+The earlier d78→9665 Tree/controller hunks add diagnostics only, while the CSS
+change is scoped to the Connections definition rows.
+
+The earlier actual System/Light/Dark and human-resized400×270 observations keep
+their original d78/9665 source/artifact bindings in the
+[owner record](storage-browser-layout-owner-native-acceptance-20261103.md) and
+[Connections record](connections-narrow-native-verification-20261104.md).
+This retains unchanged UI-module evidence; it does not claim a fresh D4 minimum-
+window run or broader whole-app/backend/native qualification. New protocol
+behavior and the remaining process/lifecycle gates cannot inherit acceptance
+from these Git identities.
+
 ## Explicitly unclosed observations
 
 The owner clarified that the reported wake was only lock/display-off recovery.
@@ -112,8 +162,9 @@ closing its Root retained the File and Run with the result cell. After Root
 close the controlled `meta/a.csv` fixture was restored to ten bytes; its modified
 time changed as part of the test. The Parquet oracle was unchanged.
 
-Delivery-in-flight Local reload, other native process modes, actual sleep/wake,
+The nonempty Local delivery case above has been performed; stronger pending-IO
+scope is not claimed. Other native process modes, actual sleep/wake,
 source-specific appearance gaps, HDFS calibration counters/retirement and all
 Reader/release gates remain open. A debugger preparation pause on a real status
-delivery is not a snapshot/listing-in-flight pass. The current record grants no
+delivery or the empty activation shell is not the nonempty delivery result. The current record grants no
 HDFS file Open/Preview/SQL or broader cohort.
