@@ -1,5 +1,7 @@
 # Native Host HDFS resource account
 
+[ADR-0259](decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
+
 [ADR-0258](decisions/0258-assign-reader-range-and-ipc-stream-admission-from-original-operation.md) selects a versioned original-operation range/IPC stream admission policy: the existing 20,000-request ceiling and chosen 64 MiB cumulative range-plus-terminal IPC ceiling, including the existing 1,640-byte terminal reserve. These cumulative admissions grant no IPC-live memory, HDFS traffic, new account or Source qualification; implementation and native gates remain separate.
 
 [ADR-0257](decisions/0257-adopt-selected-existing-backing-before-hdfs-ownership.md) selects source-checked adoption of the closed transport and native adapter/base families before their first HDFS-owned use. The SAME original reading account pays full actual backing/control and disjoint output IPC; new allocations remain payment-before-construction. Independent physical retirement and complete pinned-source/caller/native qualification remain closed gates.
@@ -30,6 +32,11 @@ Source correlation epoch, alongside the full actual opaque registry revision.
 The tuple's copies and controller are paid by the original Source/Open owner
 before construction. Neither that epoch, a matching wire amount, nor a received
 partition digest creates payment or refreshes the original account/deadline.
+
+The fixed 136-byte pregrant codec and the Host's borrowed/inline native Open
+expectation are internal implementation. They do not yet supply the before-decode
+private imported account, selected transport hooks, bootstrap live/IPC permit
+closure or native qualification; those gates remain open.
 
 ## Owning API
 

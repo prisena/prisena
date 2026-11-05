@@ -1,5 +1,7 @@
 # ADR-0249: Bind Reader service-only source and predebited private supply
 
+> [ADR-0259](0259-import-reader-pregrant-before-control-decoding.md) refines original pregrant timing before control decoding. This navigation preface changes no accepted body or qualification status.
+
 > [ADR-0258](0258-assign-reader-range-and-ipc-stream-admission-from-original-operation.md) selects the original-operation range/IPC stream admission policy. This navigation preface changes no accepted body or qualification status.
 
 - **Date:** 2026-11-02

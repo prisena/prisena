@@ -39,6 +39,8 @@ open and no application source is enabled.
 
 [ADR-0257](docs/decisions/0257-adopt-selected-existing-backing-before-hdfs-ownership.md) selects source-checked adoption of the closed transport and native adapter/base families before their first HDFS-owned use. The SAME original reading account pays full actual backing/control and disjoint output IPC; new allocations remain payment-before-construction. Independent physical retirement and complete pinned-source/caller/native qualification remain closed gates.
 
+[ADR-0259](docs/decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
+
 ## Current contract entry points
 
 | Area | Current contract | Governing decisions |
@@ -659,7 +661,7 @@ original Source/import/Format payments and actual sender/receiver destruction.
 [ADR-0256](docs/decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md)
 selects authoritative non-secret header delivery in the same sealed metadata FD.
 Their implementation and native qualification remain separate. The next
-provisional unreserved record is **ADR-0257**. Coordinate against current main
+provisional unreserved record is **ADR-0260**. Coordinate against current main
 and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work

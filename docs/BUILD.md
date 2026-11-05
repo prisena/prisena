@@ -18,6 +18,8 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 
 ### HDFS pure Rust client route — staged implementation
 
+[ADR-0259](decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
+
 The staged service-only Reader capsule adds Core→Auth and Auth→FormatContract/
 zeroize edges while preserving all 834 locked package identities/checksums.
 The exact maintained provider v8 adds checked borrowed export/preflight and ten

@@ -69,6 +69,8 @@ use tower::service_fn;
 mod job_channel;
 mod reader_delivery;
 mod reader_description;
+mod reader_expectation;
+pub use reader_expectation::{NativeReaderImportLayouts, NativeReaderOpenExpectation};
 mod reader_metadata;
 pub use reader_delivery::{
     NativeFormatRegistration, NativeReaderCompletionAuthority, NativeReaderDelivery,
