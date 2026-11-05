@@ -868,6 +868,11 @@ pub struct HdfsExecutionHandle {
     account: AccountRef,
 }
 impl HdfsExecutionHandle {
+    pub(crate) fn poison_account(&self) {
+        let _ = self
+            .account
+            .update::<()>(|_| Err(HdfsExecutionError::Invariant));
+    }
     pub fn retain_original_value<T: crate::OriginalValueRetirement>(
         &self,
         value: T,
@@ -1355,6 +1360,14 @@ pub struct HdfsAllocationLoan {
     ipc_bytes: usize,
 }
 impl HdfsAllocationLoan {
+    pub(crate) fn poison_original(&self) {
+        let _ = self
+            .account
+            .update::<()>(|_| Err(HdfsExecutionError::Invariant));
+    }
+    pub(crate) fn belongs_to_original(&self, execution: &HdfsExecutionHandle) -> bool {
+        AccountRef::ptr_eq(&self.account, &execution.account)
+    }
     pub(crate) fn clear_control_identity(
         &self,
         identity: *const crate::hdfs_control::ScopeState,
@@ -1383,6 +1396,12 @@ impl HdfsAllocationLoan {
 }
 impl Drop for HdfsAllocationLoan {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.account
+                .update::<()>(|_| Err(HdfsExecutionError::Invariant))
+                .ok();
+            return;
+        }
         let _ = self.account.update(|state| {
             let next = state.used[self.domain.index()]
                 .checked_sub(self.bytes)

@@ -79,6 +79,8 @@ pub(crate) struct PayloadMemoryLedger {
     max_operations: usize,
     shutdown: CancellationToken,
     changed: Arc<Notify>,
+    #[cfg(test)]
+    test_release: Mutex<Option<fn()>>,
 }
 impl PayloadMemoryLedger {
     pub(crate) fn new(
@@ -101,6 +103,8 @@ impl PayloadMemoryLedger {
             max_operations,
             shutdown,
             changed,
+            #[cfg(test)]
+            test_release: Mutex::new(None),
         })
     }
     fn update<T>(
@@ -246,6 +250,16 @@ impl PayloadMemoryLedger {
         self.changed.notify_waiters();
     }
     fn release(&self, operation: u64, bytes: u64) {
+        #[cfg(test)]
+        {
+            let observe = *self.test_release.lock().unwrap();
+            if let Some(observe) = observe
+                && let Err(panic) = std::panic::catch_unwind(observe)
+            {
+                let _ = self.update::<()>(|_| Err(PayloadMemoryError::Invariant));
+                std::panic::resume_unwind(panic);
+            }
+        }
         // Releasing an original lease remains valid after stop/close/fault.
         // Compute every subtraction before committing any counter mutation.
         let _ = self.update(|state| {
@@ -438,6 +452,26 @@ pub struct RetainedProjectionContext {
     operation: PayloadOperation,
 }
 impl RetainedProjectionContext {
+    pub(crate) fn poison_original(&self) {
+        let _ = self
+            .operation
+            .ledger
+            .update::<()>(|_| Err(PayloadMemoryError::Invariant));
+    }
+    #[cfg(test)]
+    pub(crate) fn test_release_observer(&self, observer: Option<fn()>) {
+        *self.operation.ledger.test_release.lock().unwrap() = observer;
+    }
+    pub fn is_same_operation(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.operation.ledger, &other.operation.ledger)
+            && self.operation.operation == other.operation.operation
+    }
+    pub(crate) fn issued_permit(&self, permit: &RetainedProjectionPermit) -> bool {
+        Arc::ptr_eq(&self.operation.ledger, &permit.inner.ledger)
+            && self.operation.operation == permit.inner.operation
+            && self.operation.kind == permit.inner.kind
+    }
+
     pub fn checkpoint(&self) -> Result<(), PayloadMemoryError> {
         self.operation.checkpoint()
     }
@@ -461,6 +495,12 @@ pub struct RetainedProjectionPermit {
     inner: PayloadPermit,
 }
 impl RetainedProjectionPermit {
+    pub(crate) fn poison_original(&self) {
+        let _ = self
+            .inner
+            .ledger
+            .update::<()>(|_| Err(PayloadMemoryError::Invariant));
+    }
     pub fn bytes(&self) -> u64 {
         self.inner.bytes()
     }

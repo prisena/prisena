@@ -9,13 +9,188 @@ const MIB: u64 = 1024 * 1024;
 
 #[derive(Default)]
 pub struct SessionAdmission {
-    sessions: Mutex<BTreeMap<String, AdmissionRecord>>,
+    sessions: Mutex<AdmissionState>,
+    native_base: prisena_format_worker_runtime::NativeHdfsBaseTracker,
+}
+
+// One existing policy-wide index, not another Session allowance. HDFS uses
+// this inline source-enumerated index and cached totals without touching old
+// legacy BTree nodes. The actual enclosing Arc/control is separately funded.
+const INDEX_CAPACITY: usize = prisena_format_plugin_contract::MAX_PROCESS_SESSIONS as usize;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SessionId {
+    bytes: [u8; 128],
+    len: u8,
+}
+impl SessionId {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        if !prisena_format_plugin_contract::grpc::valid_wire_id(value, 128) {
+            return None;
+        }
+        let mut bytes = [0; 128];
+        bytes[..value.len()].copy_from_slice(value.as_bytes());
+        Some(Self {
+            bytes,
+            len: value.len() as u8,
+        })
+    }
+    pub(crate) fn new(value: &str) -> Result<Self, AdapterFailure> {
+        if !prisena_format_plugin_contract::grpc::valid_wire_id(value, 128) {
+            return Err(AdapterFailure::new("sessionIdentity", "session"));
+        }
+        let mut bytes = [0; 128];
+        bytes[..value.len()].copy_from_slice(value.as_bytes());
+        Ok(Self {
+            bytes,
+            len: value.len() as u8,
+        })
+    }
+    pub(crate) fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)])
+            .expect("validated native Session ID")
+    }
+}
+#[derive(Clone, Copy)]
+struct IndexRecord {
+    id: SessionId,
+    retained: u64,
+    ownership: AdmissionOwnership,
+    generation: u64,
+}
+struct AdmissionState {
+    legacy: BTreeMap<String, AdmissionRecord>,
+    index: [Option<IndexRecord>; INDEX_CAPACITY],
+    retained: u64,
+    count: usize,
+    next_generation: u64,
+}
+impl Default for AdmissionState {
+    fn default() -> Self {
+        Self {
+            legacy: BTreeMap::new(),
+            index: [None; INDEX_CAPACITY],
+            retained: 0,
+            count: 0,
+            next_generation: 1,
+        }
+    }
+}
+impl std::ops::Deref for AdmissionState {
+    type Target = BTreeMap<String, AdmissionRecord>;
+    fn deref(&self) -> &Self::Target {
+        &self.legacy
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HdfsAdmissionError {
+    Duplicate,
+    Overflow,
+    SessionLimit,
+    ProcessCount,
+    ProcessBytes,
+    Generation,
+    Authority,
+    Invariant,
+}
+impl HdfsAdmissionError {
+    fn adapter(self) -> AdapterFailure {
+        let (code, subject) = match self {
+            Self::Duplicate => ("duplicateSession", "session"),
+            Self::Overflow => ("openBudgetOverflow", "session"),
+            Self::SessionLimit => ("sessionRetentionLimit", "open"),
+            Self::ProcessCount => ("workerSessionLimit", "open"),
+            Self::ProcessBytes => ("workerRetentionLimit", "open"),
+            Self::Generation => ("sessionGenerationExhausted", "session"),
+            Self::Authority => ("readerAuthorityEnded", "session"),
+            Self::Invariant => ("adapterState", "session"),
+        };
+        AdapterFailure::new(code, subject)
+    }
+}
+impl AdmissionState {
+    fn reserve_index(
+        &mut self,
+        id: SessionId,
+        retained: u64,
+        ownership: AdmissionOwnership,
+        policy: AdapterReadPolicy,
+    ) -> Result<u64, HdfsAdmissionError> {
+        if self.index.iter().flatten().any(|record| record.id == id) {
+            return Err(HdfsAdmissionError::Duplicate);
+        }
+        let session_limit = policy
+            .session_retained_mib
+            .checked_mul(MIB)
+            .ok_or(HdfsAdmissionError::Overflow)?;
+        let limit = policy
+            .process_retained_mib
+            .checked_mul(MIB)
+            .ok_or(HdfsAdmissionError::Overflow)?;
+        if retained > session_limit {
+            return Err(HdfsAdmissionError::SessionLimit);
+        }
+        if self.count as u64 >= policy.process_sessions {
+            return Err(HdfsAdmissionError::ProcessCount);
+        }
+        let total = self
+            .retained
+            .checked_add(retained)
+            .filter(|total| *total <= limit)
+            .ok_or(HdfsAdmissionError::ProcessBytes)?;
+        let generation = self.next_generation;
+        let next = generation
+            .checked_add(1)
+            .ok_or(HdfsAdmissionError::Generation)?;
+        let slot = self
+            .index
+            .iter_mut()
+            .find(|slot| slot.is_none())
+            .ok_or(HdfsAdmissionError::ProcessCount)?;
+        *slot = Some(IndexRecord {
+            id,
+            retained,
+            ownership,
+            generation,
+        });
+        self.retained = total;
+        self.count += 1;
+        self.next_generation = next;
+        Ok(generation)
+    }
+    fn release_index(
+        &mut self,
+        id: &SessionId,
+        ownership: AdmissionOwnership,
+        generation: Option<u64>,
+    ) -> bool {
+        let Some(slot) = self.index.iter().position(|slot| {
+            slot.is_some_and(|record| {
+                record.id == *id
+                    && record.ownership == ownership
+                    && generation.is_none_or(|expected| expected == record.generation)
+            })
+        }) else {
+            return false;
+        };
+        let record = self.index[slot].expect("selected actual admission record");
+        let Some(retained) = self.retained.checked_sub(record.retained) else {
+            return false;
+        };
+        let Some(count) = self.count.checked_sub(1) else {
+            return false;
+        };
+        self.index[slot] = None;
+        self.retained = retained;
+        self.count = count;
+        true
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AdmissionOwnership {
     Legacy,
     Owned,
+    Hdfs,
 }
 
 #[derive(Debug)]
@@ -56,7 +231,7 @@ impl SessionAdmission {
             .sessions
             .lock()
             .map_err(|_| AdapterFailure::new("adapterState", "session"))?;
-        let retained = retained_total(&sessions)?;
+        let retained = sessions.retained;
         Ok(process_limit.saturating_sub(retained))
     }
 
@@ -98,34 +273,22 @@ impl SessionAdmission {
         retained_bytes: u64,
         policy: AdapterReadPolicy,
     ) -> Result<SessionReservation, AdapterFailure> {
-        let session_limit = policy
-            .session_retained_mib
-            .checked_mul(MIB)
-            .ok_or_else(|| AdapterFailure::new("openBudgetOverflow", "session"))?;
-        let process_limit = process_limit(policy)?;
+        let id = SessionId::new(keys.id())?;
         let mut sessions = self
             .sessions
             .lock()
             .map_err(|_| AdapterFailure::new("adapterState", "session"))?;
-        if retained_bytes > session_limit {
-            return Err(AdapterFailure::new("sessionRetentionLimit", "open"));
-        }
-        if sessions.contains_key(keys.id()) {
-            return Err(AdapterFailure::new("duplicateSession", "session"));
-        }
-        if sessions.len() as u64 >= policy.process_sessions {
-            return Err(AdapterFailure::new("workerSessionLimit", "open"));
-        }
-        if retained_total(&sessions)?
-            .checked_add(retained_bytes)
-            .is_none_or(|total| total > process_limit)
-        {
-            return Err(AdapterFailure::new("workerRetentionLimit", "open"));
-        }
+        let ownership = match &keys {
+            ReservationKeys::Legacy(_) => AdmissionOwnership::Legacy,
+            ReservationKeys::Owned { .. } => AdmissionOwnership::Owned,
+        };
+        sessions
+            .reserve_index(id, retained_bytes, ownership, policy)
+            .map_err(HdfsAdmissionError::adapter)?;
         let (record_key, token_key, ownership) = keys.into_owned();
         // Existing epoch-map node/split bookkeeping is shared SDK framework
         // storage. New source-owned key payloads arrive prepaid from the Open.
-        sessions.insert(
+        sessions.legacy.insert(
             record_key,
             AdmissionRecord {
                 retained_bytes,
@@ -152,8 +315,10 @@ impl SessionAdmission {
             && sessions
                 .get(session_id)
                 .is_some_and(|record| record.ownership == ownership)
+            && let Ok(id) = SessionId::new(session_id)
+            && sessions.release_index(&id, ownership, None)
         {
-            sessions.remove(session_id);
+            sessions.legacy.remove(session_id);
         }
     }
 
@@ -253,12 +418,66 @@ fn process_limit(policy: AdapterReadPolicy) -> Result<u64, AdapterFailure> {
         .ok_or_else(|| AdapterFailure::new("openBudgetOverflow", "worker"))
 }
 
-fn retained_total(sessions: &BTreeMap<String, AdmissionRecord>) -> Result<u64, AdapterFailure> {
-    sessions.values().try_fold(0_u64, |total, retained| {
-        total
-            .checked_add(retained.retained_bytes)
-            .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "worker"))
-    })
+impl prisena_format_worker_runtime::NativeHdfsBaseRoot for SessionAdmission {
+    fn native_hdfs_tracker(&self) -> &prisena_format_worker_runtime::NativeHdfsBaseTracker {
+        &self.native_base
+    }
+    fn native_hdfs_tracker_mut(
+        &mut self,
+    ) -> &mut prisena_format_worker_runtime::NativeHdfsBaseTracker {
+        &mut self.native_base
+    }
+    fn native_hdfs_components(
+        &self,
+        census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus,
+    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
+        census.eager_or_lazy_native_mutex(&self.sessions)
+    }
+}
+
+/// Private current-source publication admission. It inserts no BTree node,
+/// creates no String/Arc/native mutex and shares the exact existing policy caps.
+pub(crate) struct HdfsSessionAdmission {
+    admission: Arc<SessionAdmission>,
+    id: SessionId,
+    generation: u64,
+}
+impl SessionAdmission {
+    pub(crate) fn reserve_hdfs(
+        self: &Arc<Self>,
+        execution: &prisena_format_worker_runtime::HdfsExecutionHandle,
+        base: &prisena_format_worker_runtime::NativeHdfsBaseUse,
+        id: SessionId,
+        retained: u64,
+        policy: AdapterReadPolicy,
+    ) -> Result<HdfsSessionAdmission, HdfsAdmissionError> {
+        base.validate_root(execution, self.as_ref())
+            .map_err(|_| HdfsAdmissionError::Authority)?;
+        base.validate_mutex(execution, &self.sessions)
+            .map_err(|_| HdfsAdmissionError::Authority)?;
+        let generation = self
+            .sessions
+            .lock()
+            .map_err(|_| HdfsAdmissionError::Invariant)?
+            .reserve_index(id, retained, AdmissionOwnership::Hdfs, policy)?;
+        Ok(HdfsSessionAdmission {
+            admission: self.clone(),
+            id,
+            generation,
+        })
+    }
+}
+impl Drop for HdfsSessionAdmission {
+    fn drop(&mut self) {
+        // A concrete value destructor interrupted by unwind proves no physical
+        // retirement and cannot return shared logical Session capacity.
+        if std::thread::panicking() {
+            return;
+        }
+        if let Ok(mut state) = self.admission.sessions.lock() {
+            state.release_index(&self.id, AdmissionOwnership::Hdfs, Some(self.generation));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -275,6 +494,87 @@ mod tests {
         }
     }
 
+    #[test]
+    fn one_cached_index_preserves_legacy_owned_hdfs_caps_duplicates_and_generation_aba() {
+        let admission = Arc::new(SessionAdmission::default());
+        admission
+            .reserve("legacy", 101, policy(4))
+            .unwrap()
+            .commit();
+        let owned = admission
+            .reserve_owned("owned".into(), "owned".into(), 202, policy(4))
+            .unwrap()
+            .commit_owned();
+        let id = SessionId::parse("hdfs").unwrap();
+        let generation = {
+            let mut state = admission.sessions.lock().unwrap();
+            assert_eq!(
+                state.reserve_index(
+                    SessionId::parse("legacy").unwrap(),
+                    1,
+                    AdmissionOwnership::Hdfs,
+                    policy(4)
+                ),
+                Err(HdfsAdmissionError::Duplicate)
+            );
+            assert_eq!(
+                state.reserve_index(
+                    SessionId::parse("owned").unwrap(),
+                    1,
+                    AdmissionOwnership::Hdfs,
+                    policy(4)
+                ),
+                Err(HdfsAdmissionError::Duplicate)
+            );
+            state
+                .reserve_index(id, 303, AdmissionOwnership::Hdfs, policy(4))
+                .unwrap()
+        };
+        assert_eq!(
+            admission.retained_headroom(policy(4)).unwrap(),
+            2 * MIB - 606
+        );
+        assert_eq!(
+            admission.reserve("hdfs", 1, policy(4)).err().unwrap().code,
+            "duplicateSession"
+        );
+        assert_eq!(
+            admission
+                .reserve("lowered", 1, policy(2))
+                .err()
+                .unwrap()
+                .code,
+            "workerSessionLimit"
+        );
+        let mut lowered = policy(4);
+        lowered.process_retained_mib = 0;
+        assert_eq!(admission.retained_headroom(lowered).unwrap(), 0);
+        assert_eq!(
+            admission.reserve("lowered", 1, lowered).err().unwrap().code,
+            "workerRetentionLimit"
+        );
+        let next = {
+            let mut state = admission.sessions.lock().unwrap();
+            assert!(state.release_index(&id, AdmissionOwnership::Hdfs, Some(generation)));
+            let next = state
+                .reserve_index(id, 404, AdmissionOwnership::Hdfs, policy(4))
+                .unwrap();
+            assert!(!state.release_index(&id, AdmissionOwnership::Hdfs, Some(generation)));
+            assert_eq!(state.retained, 707);
+            assert_eq!(state.count, 3);
+            next
+        };
+        admission.release("legacy");
+        drop(owned);
+        {
+            let mut state = admission.sessions.lock().unwrap();
+            assert_eq!(state.retained, 404);
+            assert_eq!(state.count, 1);
+            assert!(state.release_index(&id, AdmissionOwnership::Hdfs, Some(next)));
+            assert_eq!(state.retained, 0);
+            assert_eq!(state.count, 0);
+        }
+    }
     #[test]
     fn reservations_share_one_worker_epoch_and_roll_back_uncommitted_slots() {
         let admission = Arc::new(SessionAdmission::default());
@@ -379,7 +679,10 @@ mod tests {
         drop(token);
         admission.release("held");
         assert!(admission.retained_headroom(policy(1)).is_err());
-        let records = admission.sessions.lock().unwrap_err().into_inner();
+        let records = match admission.sessions.lock() {
+            Err(poisoned) => poisoned.into_inner(),
+            Ok(_) => panic!("the injected admission poison must remain"),
+        };
         assert_eq!(records.get("held").unwrap().retained_bytes, 777);
     }
 

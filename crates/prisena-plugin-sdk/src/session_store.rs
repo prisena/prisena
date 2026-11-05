@@ -163,7 +163,7 @@ impl<S> SessionStore<S> {
         drop(sessions);
         for (id, session, ownership) in removed {
             match ownership {
-                AdmissionOwnership::Owned => {
+                AdmissionOwnership::Owned | AdmissionOwnership::Hdfs => {
                     // The Session-owner branch moved the ORIGINAL paid key;
                     // the process branch holds only its framework copy. Both
                     // can die before the last covered value/token is dropped.
@@ -182,7 +182,7 @@ impl<S> SessionStore<S> {
         // No format destructor runs under the store lock. An owned original
         // store-key is itself paid payload and must die before token refund.
         match retained.ownership {
-            AdmissionOwnership::Owned => {
+            AdmissionOwnership::Owned | AdmissionOwnership::Hdfs => {
                 drop(id);
                 drop(retained);
             }
