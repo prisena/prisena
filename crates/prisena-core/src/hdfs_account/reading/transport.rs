@@ -14,7 +14,7 @@ use prisena_format_plugin_contract::hdfs_reader_source::LegacyNnShares;
 use prisena_hdfs_nn::ConnectionAllowance;
 use std::sync::Arc;
 mod range_ipc;
-pub(crate) use range_ipc::{ReaderRangeIpcAllocation, ReaderRangeIpcPlan};
+pub(crate) use range_ipc::ReaderRangeIpcAllocation;
 
 /// Upper admissions, not observed work or a new source/transport capability.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

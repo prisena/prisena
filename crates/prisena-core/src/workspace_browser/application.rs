@@ -185,6 +185,7 @@ pub use open::{BrowserOpenSource, open_refusal_code};
 // After `with_engine!`: macros are textually scoped.
 mod ftps_source;
 mod hdfs_source;
+pub(crate) use hdfs_source::activation::HdfsFileOpenSeed;
 pub(crate) use hdfs_source::{BoundHdfsActivationSeed, HdfsSeedContext};
 pub use hdfs_source::{HdfsRootActivationSeed, HdfsRootCheckReply, check_hdfs_mounted_root};
 mod sftp_source;

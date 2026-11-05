@@ -14,7 +14,7 @@ use prisena_format_plugin_contract::{
     reader_open_requirements::ImportQuote,
 };
 use prisena_format_plugin_host::{
-    HdfsOpenDescription, HostJobRequest, NativeReaderMetadataOwner, ReaderRetirementSource,
+    HostJobRequest, NativeReaderMetadataOwner, ReaderRetirementSource,
     native_reader_custody_layouts,
 };
 use std::fs::File;

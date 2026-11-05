@@ -150,6 +150,14 @@ pub struct HdfsObservationTarget<'a> {
     pub path: &'a HdfsAbsolutePath,
 }
 impl HdfsFileObservationOperation {
+    pub(super) fn bind_mount_scope(self, scope: super::HdfsMountScope) -> Result<Self> {
+        self.operation
+            .control
+            .mount_scope
+            .set(scope)
+            .map_err(|_| HdfsAccessFailure::Authority)?;
+        Ok(self)
+    }
     pub fn cancel_handle(&self) -> HdfsCancelHandle {
         self.operation.cancel_handle()
     }

@@ -18,7 +18,8 @@ pub(crate) use hdfs_open_funding::NativeAckProbe;
 pub(crate) use hdfs_open_funding::selected_metadata_layouts;
 pub(crate) use hdfs_open_funding::{HdfsOpenFundingOwner, OriginalHdfsSourceCustody};
 pub use hdfs_open_funding::{
-    HdfsOpenMetadataFrame, HdfsSourceCorrelation, PreparedNativeHdfsSource,
+    HdfsOpenMetadataFrame, HdfsSourceCorrelation, PreparedBrowserHdfsSource,
+    PreparedNativeHdfsSource,
 };
 pub(crate) use hdfs_open_funding::{NativeReaderDispatchAck, NativeReaderIntentionCapture};
 use job_hold::HostJobHold;

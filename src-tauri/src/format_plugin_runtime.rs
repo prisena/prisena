@@ -238,6 +238,17 @@ impl FormatPluginRuntime {
             })
             .unwrap_or_default()
     }
+    pub(crate) fn reader_recognition(&self) -> RemoteRecognition {
+        self.supervisor()
+            .map(|supervisor| {
+                RemoteRecognition::new(
+                    supervisor
+                        .recognition_catalog()
+                        .extensions_for_source_mode(SourceMode::ReaderRange),
+                )
+            })
+            .unwrap_or_default()
+    }
 
     pub(crate) fn install_directory_events<R: Runtime>(&self, app: AppHandle<R>) {
         if let Some(supervisor) = self.supervisor() {

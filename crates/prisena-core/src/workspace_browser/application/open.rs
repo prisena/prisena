@@ -12,9 +12,16 @@ pub struct BrowserOpenSource {
     local: Option<Arc<RootHandle>>,
     remote: Option<Arc<AccessLease>>,
     capture: Option<super::captured_open::CaptureSeed>,
+    hdfs: Option<super::hdfs_source::activation::HdfsFileOpenSeed>,
     _preparation: Reservation,
 }
 impl BrowserOpenSource {
+    pub fn is_hdfs(&self) -> bool {
+        self.hdfs.is_some()
+    }
+    pub(crate) fn hdfs_seed(&self) -> Option<&super::hdfs_source::activation::HdfsFileOpenSeed> {
+        self.hdfs.as_ref()
+    }
     pub fn is_captured_copy(&self) -> bool {
         self.capture.is_some()
     }
@@ -132,6 +139,7 @@ impl ApplicationBrowser {
         document: &BrowserDocument,
         selection: &BrowserOpenSelection,
     ) -> Result<BrowserOpenSource, BrowserCommandRefusal> {
+        let started_at = std::time::Instant::now();
         selection.validate()?;
         let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         current(&state, document)?;
@@ -166,7 +174,16 @@ impl ApplicationBrowser {
         {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
-        let capture = if state.remote_root.is_some() {
+        let hdfs = state
+            .hdfs_scope
+            .as_ref()
+            .map(|_| {
+                super::hdfs_source::activation::HdfsFileOpenSeed::from_entry(
+                    &state, &entry, selection, started_at,
+                )
+            })
+            .transpose()?;
+        let capture = if state.remote_root.is_some() && hdfs.is_none() {
             if !matches!(selection, BrowserOpenSelection::CurrentNameBinding { .. }) {
                 return Err(unavailable(BrowserErrorCode::UnsupportedPath));
             }
@@ -174,7 +191,11 @@ impl ApplicationBrowser {
         } else {
             None
         };
-        if capture.is_none() && state.local_handle.is_none() && state.mounted_lease.is_none() {
+        if capture.is_none()
+            && hdfs.is_none()
+            && state.local_handle.is_none()
+            && state.mounted_lease.is_none()
+        {
             return Err(BrowserCommandRefusal::StaleDirectoryBinding);
         }
         let policy = self.runtime.scheduler.policy();
@@ -201,6 +222,7 @@ impl ApplicationBrowser {
             local: state.local_handle.clone(),
             remote: state.mounted_lease.clone(),
             capture,
+            hdfs,
             _preparation: preparation,
         })
     }
@@ -212,6 +234,13 @@ impl ApplicationBrowser {
     ) -> Result<T, SelectedHostError> {
         let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         current(&state, &source.document).map_err(open_error)?;
+        if source
+            .hdfs
+            .as_ref()
+            .is_some_and(|seed| !seed.current(&state))
+        {
+            return Err(open_error(BrowserCommandRefusal::StaleDirectoryBinding));
+        }
         let engine = state
             .engine
             .as_ref()

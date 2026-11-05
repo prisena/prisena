@@ -1621,6 +1621,15 @@ fn browser_refusal(
 impl prisena_core::workspace_browser::application::BrowserMountAccess
     for connection_runtime::ApplicationRegistryState
 {
+    fn activate_hdfs_file(
+        &self,
+        request:prisena_core::connection_registry::hdfs_access::file_activation::HdfsFileActivationRequest,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::file_activation::HdfsFileActivationWait,
+        prisena_core::connection_registry::hdfs_access::HdfsAccessFailure,
+    > {
+        self.activate_hdfs_browser_file(request)
+    }
     async fn hdfs_mount_scope(
         &self,
         mount: &str,
@@ -1991,6 +2000,24 @@ async fn accept_browser_entry_source<R: Runtime>(
     source
         .validate_copy_consent(request.copy)
         .map_err(|_| "storageBrowserInvalidRequest".to_owned())?;
+    if source.is_hdfs() {
+        format_plugins.validate_reader_range_source(&selected)?;
+        let prepared = workbench
+            .prepare_browser_hdfs_source_qualified(
+                &selected,
+                &request.open_request_id,
+                source,
+                request.intent,
+                registry.inner(),
+            )
+            .await
+            .map_err(command_error)?;
+        return guard.accept_source(|| {
+            workbench
+                .accept_browser_hdfs_source(prepared)
+                .map_err(command_error)
+        });
+    }
     if source.is_captured_copy() {
         format_plugins.validate_captured_copy_source(&selected)?;
         let prepared = workbench
