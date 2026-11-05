@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { createOpenRequestId, inspectorApi, isTauri } from "../api";
-import { nativeStorageBrowserEnabled, subscribeNativeBrowserRoot } from "../api/nativeInspectorApi";
+import { subscribeNativeBrowserRoot } from "../api/nativeInspectorApi";
 import {
   enabledPluginPerformanceContext,
   observePluginPerformance,
@@ -19,10 +19,9 @@ import type {
   StorageBrowserOpenOptions,
   SourceOpenResult,
   TargetKind,
-  WorkspaceEntryActivationOptions,
 } from "../types";
 import type { PickResult } from "../api/types";
-import { targetKindOfFormat, type FormatId } from "../formats/frontend/catalog";
+import { type FormatId } from "../formats/frontend/catalog";
 import { openableFormatManifests } from "../formats/frontend/targetPresentation";
 import { overviewFileRoute, routeForLatestRevision } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
@@ -31,7 +30,6 @@ import {
   waitForOpenAttemptPoll,
 } from "./openAttemptMonitor";
 import {
-  findRunOnlyActivationSession,
   findTabPaneId,
   findWorkspaceActivationSession,
   getSessionState,
@@ -48,13 +46,10 @@ import {
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import {
   cancelSessionQuery,
-  executeSessionQuery,
   releaseSessionQuery,
-  SELECT_ALL_SQL,
   sessionQuerySettled,
 } from "./queryExecution";
 import { runStateIsPending } from "./runRecords";
-import { notePriorSqlDraft } from "../components/sql-editor/sqlDraftHistory";
 import { browserOpenFailureKey, openCopyFailureKey } from "../components/explorer/storageBrowserRows";
 import { FormatJobFailure, hostRefusalCode } from "../api/formatOperation";
 import { openCopyFailureCode } from "../api/openCopyFailure";
@@ -76,7 +71,6 @@ export function useWorkspaceSources({
   const formatCapabilities = useFormatCapabilities();
   const workspaceRootRemovalSequenceRef = useRef(0);
   const sessionCloseSequenceRef = useRef(0);
-  const workspaceEntryRequestSequenceRef = useRef(0);
   const nativeRootSyncSequenceRef = useRef(0);
   const pendingOpenCancellationRef = useRef(new Map<string, Promise<boolean>>());
   const unregisteredOpenCancellationRef = useRef(new Set<string>());
@@ -94,35 +88,6 @@ export function useWorkspaceSources({
    * delegates it calls are free to grow new ones.
    */
   const retryTabRef = useRef<string | undefined>(undefined);
-
-  const recognizeWorkspaceEntries = useCallback(async (
-    rootId: string,
-    generation: number,
-  ) => {
-    try {
-      let remaining = 1;
-      while (remaining > 0) {
-        const current = workspaceRef.current.workspaceRoot;
-        if (
-          !current
-          || current.root.rootId !== rootId
-          || (current.generation !== null && current.generation !== generation)
-        ) return;
-        const batch = await inspectorApi.recognizeWorkspaceEntries(rootId, generation);
-        dispatch({ type: "workspace-entry/recognition-succeeded", batch });
-        remaining = batch.remaining;
-        if (batch.items.length === 0 && remaining > 0) return;
-      }
-    } catch (error) {
-      const current = workspaceRef.current.workspaceRoot;
-      if (current?.root.rootId !== rootId || current.generation !== generation) return;
-      dispatch({
-        type: "workspace/set-error",
-        error: errorMessage(error),
-        category: "workspaceDiscovery",
-      });
-    }
-  }, [dispatch, workspaceRef]);
 
   const sendCancellation = useCallback(async (openRequestId: string) => {
     const outcome = inspectorApi.cancelOpenRequest(openRequestId).then((outcome) => {
@@ -277,52 +242,6 @@ export function useWorkspaceSources({
     unregisteredOpenCancellationRef.current.delete(openRequestId);
   }, [dispatch, workspaceRef]);
 
-  const loadWorkspaceEntries = useCallback(async (
-    rootId: string,
-    parentEntryId?: string,
-    cursor?: string,
-  ) => {
-    try {
-      if (await nativeStorageBrowserEnabled()) return;
-    } catch {
-      dispatch({ type: "workspace/set-error", error: t("storageBrowser.failure.transport"), category: "workspaceDiscovery" });
-      return;
-    }
-    workspaceEntryRequestSequenceRef.current += 1;
-    const requestId = `workspace-entry-${workspaceEntryRequestSequenceRef.current}`;
-    if (!dispatch({
-      type: "workspace-entry/load-started",
-      rootId,
-      parentEntryId,
-      cursor,
-      requestId,
-    })) return;
-    try {
-      const page = await inspectorApi.listWorkspaceEntries(
-        rootId,
-        parentEntryId,
-        cursor,
-      );
-      dispatch({
-        type: "workspace-entry/load-succeeded",
-        rootId,
-        parentEntryId,
-        cursor,
-        requestId,
-        page,
-      });
-      void recognizeWorkspaceEntries(rootId, page.generation);
-    } catch (error) {
-      dispatch({
-        type: "workspace-entry/load-failed",
-        rootId,
-        parentEntryId,
-        requestId,
-        error: errorMessage(error),
-      });
-    }
-  }, [dispatch, recognizeWorkspaceEntries, t]);
-
   const pickWorkspaceRoot = useCallback(async () => {
     nativeRootSyncSequenceRef.current += 1;
     if (!dispatch({ type: "workspace-root/selection-started" })) return;
@@ -333,11 +252,10 @@ export function useWorkspaceSources({
         return;
       }
       dispatch({ type: "workspace-root/added", root: picked.root });
-      void loadWorkspaceEntries(picked.root.rootId);
     } catch (error) {
       dispatch({ type: "workspace-root/selection-failed", error: errorMessage(error) });
     }
-  }, [dispatch, loadWorkspaceEntries]);
+  }, [dispatch]);
 
   const openMountedRoot = useCallback(async (
     mountId: string,
@@ -352,11 +270,10 @@ export function useWorkspaceSources({
         return;
       }
       dispatch({ type: "workspace-root/added", root: opened.root });
-      void loadWorkspaceEntries(opened.root.rootId);
     } catch (error) {
       dispatch({ type: "workspace-root/selection-failed", error: errorMessage(error) });
     }
-  }, [dispatch, loadWorkspaceEntries]);
+  }, [dispatch]);
 
   const synchronizeWindowWorkspaceRoot = useCallback(async () => {
     nativeRootSyncSequenceRef.current += 1;
@@ -364,14 +281,10 @@ export function useWorkspaceSources({
     try {
       const root = await inspectorApi.getWindowWorkspaceRoot();
       if (nativeRootSyncSequenceRef.current !== sequence) return;
-      const previousRootId = workspaceRef.current.workspaceRoot?.root.rootId ?? null;
-      const changed = dispatch({
+      dispatch({
         type: "workspace-root/native-synchronized",
         root,
       });
-      if (changed && root && root.rootId !== previousRootId) {
-        void loadWorkspaceEntries(root.rootId);
-      }
     } catch (error) {
       if (nativeRootSyncSequenceRef.current !== sequence) return;
       dispatch({
@@ -380,7 +293,7 @@ export function useWorkspaceSources({
         category: "workspaceDiscovery",
       });
     }
-  }, [dispatch, loadWorkspaceEntries, workspaceRef]);
+  }, [dispatch]);
 
   useEffect(() => {
     let admitted = true;
@@ -444,164 +357,6 @@ export function useWorkspaceSources({
       return false;
     }
   }, [dispatch]);
-
-  /**
-   * Query Current File goes through the editor (ADR-0180 decision 4): its
-   * draft becomes `SELECT * FROM data` as one undoable edit, then it starts
-   * a Run as Run does. A Session whose Run is still going keeps its draft.
-   */
-  const queryOpenedEntry = useCallback(async (sessionId: string, tabId: string) => {
-    const current = workspaceRef.current;
-    if (current.sessions[sessionId]?.inFlight || current.runningSessionIds.includes(sessionId)) {
-      dispatch({ type: "workspace/set-error", category: "query", error: t("query.quickRunBusy") });
-      return;
-    }
-    // One undoable edit of the draft; the editor page shows only when this
-    // File Tab is the one in front, so a reader who moved on keeps their Tab.
-    notePriorSqlDraft(sessionId, current.sessions[sessionId]?.queryDraft ?? "");
-    dispatch({ type: "session/set-query-draft", sessionId, sql: SELECT_ALL_SQL });
-    const presented = workspaceRef.current.panes[workspaceRef.current.activePaneId]?.activeTabId === tabId;
-    if (presented) dispatch({ type: "tab/navigate", sourceTabId: tabId, route: { root: "query" } });
-    const outcome = await executeSessionQuery(
-      workspaceRef,
-      dispatch,
-      sessionId,
-      tabId,
-      SELECT_ALL_SQL,
-      formatCapabilities,
-    );
-    if (outcome === "busy" || outcome === "unavailable") {
-      dispatch({ type: "workspace/set-error", category: "query",
-        error: t(outcome === "busy" ? "query.quickRunBusy" : "query.quickRunUnavailable") });
-    }
-  }, [formatCapabilities, dispatch, t, workspaceRef]);
-
-  const activateWorkspaceEntry = useCallback(async (
-    rootId: string,
-    entryId: string,
-    options: WorkspaceEntryActivationOptions,
-  ): Promise<void> => {
-    const snapshot = workspaceRef.current;
-    if (options.query && (snapshot.rootSelectionInFlight
-      || Object.keys(snapshot.openAttempts).length > 0)) {
-      dispatch({ type: "workspace/set-error", category: "query", error: t("query.quickRunBusy") });
-      return;
-    }
-    const entry = snapshot.workspaceRoot?.root.rootId === rootId
-      ? Object.values(snapshot.workspaceRoot.collections).flatMap((page) => page.items)
-        .find((entry) => entry.entryId === entryId)
-      : undefined;
-    if (entry?.structuralKind === "file" && options.mode === "focusOrOpen" && !options.openToSide) {
-      const pending = Object.values(snapshot.tabs).find((tab) => tab.kind === "opening" && tab.failure === null
-        && tab.target.replay?.kind === "workspaceEntry" && tab.target.replay.rootId === rootId && tab.target.replay.entryId === entryId);
-      const paneId = pending ? findTabPaneId(snapshot, pending.id) : null;
-      if (pending && paneId) { dispatch({ type: "tab/activate", paneId, tabId: pending.id }); return; }
-    }
-
-    const { targetPaneId, placement } = resolveWorkspaceEntryPlacement(
-      snapshot,
-      options.targetPaneId,
-      Boolean(options.openToSide),
-    );
-    const requestedMode = options.openToSide ? "fresh" : options.mode;
-
-    const candidate = entry?.recognition.status === "candidate" ? entry.recognition.targetKind : null;
-    const openRequestId = startTrackedOpen({
-      sourceName: entry?.name ?? null,
-      sourcePath: entry?.relativeDisplayPath ?? null,
-      targetKind: candidate ? targetKindOfFormat(candidate) ?? null : null,
-      remote: snapshot.workspaceRoot?.root.kind === "objectStore",
-      replay: {
-        kind: "workspaceEntry",
-        rootId,
-        entryId,
-        mode: options.mode,
-        openToSide: Boolean(options.openToSide),
-        ...(options.query ? { query: options.query } : {}),
-      },
-    }, placement);
-    if (!openRequestId) return;
-    try {
-      let activation = await inspectorApi.activateWorkspaceEntry(
-        rootId,
-        entryId,
-        requestedMode,
-        openRequestId,
-      );
-      const request = workspaceRef.current.openAttempts[openRequestId];
-      const shouldQuery = options.query && request?.cancelRequest === "idle" && !request.closeRequested;
-      if (activation.kind === "existing") {
-        if (requestedMode === "fresh") {
-          throw new Error("Fresh Workspace activation did not open a Session");
-        }
-        const current = workspaceRef.current;
-        const activeId = current.panes[targetPaneId]?.activeTabId;
-        const activeTab = activeId ? current.tabs[activeId] : null;
-        // The temporary Tab must not erase the preference for the File Tab
-        // that was active when ordinary Explorer activation began.
-        const selection = activeTab?.kind === "opening" ? snapshot : current;
-        const target = findWorkspaceActivationSession(
-          selection, activation.sessionIds, activation.sourceRevision, targetPaneId,
-        );
-        const currentPaneId = target ? findTabPaneId(current, target.tabId) : null;
-        if (target && currentPaneId) {
-          const resolved = dispatch({ type: "workspace/open-resolved-existing", openRequestId, targetTabId: target.tabId });
-          if (resolved && shouldQuery) await queryOpenedEntry(target.sessionId, target.tabId);
-          return;
-        }
-        // A live Session that only Run Tabs still reference gets its File Tab
-        // back, in the Pane the Open was asked for, rather than a second
-        // Session for the same source (ADR-0180 decision 4).
-        const runOnly = findRunOnlyActivationSession(current, activation.sessionIds, activation.sourceRevision);
-        if (runOnly && dispatch({
-          type: "workspace/open-resolved-run-only", openRequestId, sessionId: runOnly,
-          route: shouldQuery ? { root: "query" } : overviewRoute(current.sessions[runOnly]!.overview),
-        })) {
-          const reopened = workspaceRef.current.tabs[runOnly];
-          if (reopened?.kind === "file" && shouldQuery) await queryOpenedEntry(runOnly, reopened.id);
-          return;
-        }
-        throw new Error("The matching Session was closed; retry opening this source.");
-      }
-      if (activation.kind !== "opened") {
-        throw new Error("Fresh Workspace activation did not open a Session");
-      }
-      // The Route has to match what was opened: the target's own landing page,
-      // or Query when the Explorer asked to run one.
-      const route: InspectionRoute = options.query ? { root: "query" } : overviewRoute(activation.overview);
-      if (!await publishOpened({
-        type: "session/opened", openRequestId,
-        placement,
-        session: {
-          overview: activation.overview,
-          openedAt: new Date().toISOString(),
-          route,
-          ...(options.query ? { queryDraft: SELECT_ALL_SQL } : {}),
-        },
-      })) return;
-      if (shouldQuery) {
-        await initializeSession(activation.overview.sessionId, route);
-        // Publication may replace a moved Opening Tab. Resolve the exact new
-        // Session's File Tab, never whichever Tab became active while awaiting Open.
-        const sessionId = activation.overview.sessionId;
-        const tab = Object.values(workspaceRef.current.tabs).find((tab) => (
-          tab.kind === "file" && tab.sessionId === sessionId
-        ));
-        if (tab) await queryOpenedEntry(activation.overview.sessionId, tab.id);
-      } else void initializeSession(activation.overview.sessionId, route);
-    } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, error);
-    }
-  }, [
-    dispatch,
-    finishTrackedOpenFailure,
-    initializeSession,
-    publishOpened,
-    queryOpenedEntry,
-    startTrackedOpen,
-    workspaceRef,
-    t,
-  ]);
 
   const activateBrowserSelection = useCallback(async (
     selection: import("../generated/wire/types").BrowserOpenSelection,
@@ -820,14 +575,6 @@ export function useWorkspaceSources({
         dispatch({ type: "pane/activate", paneId, navigationOrigin: "automatic" });
       }
       switch (replay.kind) {
-        case "workspaceEntry":
-          await activateWorkspaceEntry(replay.rootId, replay.entryId, {
-            mode: replay.mode,
-            targetPaneId: paneId,
-            openToSide: false,
-            ...(replay.query ? { query: replay.query } : {}),
-          });
-          return;
         case "latestRevision":
           await openLatestRevision(replay.sourceTabId, "current");
           return;
@@ -845,7 +592,6 @@ export function useWorkspaceSources({
       retryTabRef.current = undefined;
     }
   }, [
-    activateWorkspaceEntry,
     activateBrowserSelection,
     dispatch,
     openGeneratedTarget,
@@ -974,12 +720,10 @@ export function useWorkspaceSources({
   }, [closeTab, dispatch, workspaceRef]);
 
   return {
-    loadWorkspaceEntries,
     pickWorkspaceRoot,
     openMountedRoot,
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
-    activateWorkspaceEntry,
     activateBrowserSelection,
     openFormat,
     openFile,

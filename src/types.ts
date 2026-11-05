@@ -46,7 +46,6 @@ import type {
   ObservedEngineOption,
   DocumentRowsAnnotation,
   WorkerPresentationBinding,
-  WorkspaceEntry,
   WorkspaceRootSummary,
   RemoteRootFacts,
   SelectedGenerationDestination,
@@ -136,12 +135,7 @@ export type {
   SummaryRuleV1 as SummaryRule,
   SummaryValueV1 as SummaryValue,
   WorkerPresentationBinding,
-  WorkspaceEntry,
-  WorkspaceEntryPage,
-  WorkspaceEntryRecognition,
-  WorkspaceEntryRecognitionBatch,
   WorkspaceRootKind,
-  WorkspaceStructuralKind,
   RemoteRootFacts as WorkspaceRootRemoteFacts,
   WorkspaceRootSummary as WorkspaceRoot,
   SelectedGenerationDestination as GenerationDestination,
@@ -431,14 +425,6 @@ export interface WorkspaceOpenAttempt {
  * would silently reopen the picker on a different file.
  */
 export type OpeningReplay =
-  | {
-      kind: "workspaceEntry";
-      rootId: string;
-      entryId: string;
-      mode: WorkspaceEntryActivationOptions["mode"];
-      openToSide: boolean;
-      query?: "selectAll";
-    }
   | { kind: "latestRevision"; sourceTabId: string; placement: "current" | "other-column" }
   | { kind: "browserSelection"; selection: BrowserOpenSelection; options: StorageBrowserOpenOptions }
   | { kind: "generatedTarget"; jobId: string; outputId: string };
@@ -950,49 +936,8 @@ export interface GenerationSnapshot {
   error: GenerationFailure | null;
 }
 
-/** A recognized Workspace entry names the format a selected plugin recognized it as. */
-export type WorkspaceCandidateKind = FormatId;
-
-export type WorkspaceActivation =
-  | {
-      kind: "existing";
-      sessionIds: string[];
-      sourceRevision: string;
-    }
-  | { kind: "opened"; overview: DocumentOverview };
-
-export type WorkspaceEntryLoadStatus =
-  | "idle"
-  | "loading"
-  | "loaded"
-  | "error";
-
-export interface WorkspaceEntryCollectionBinding {
-  status: WorkspaceEntryLoadStatus;
-  items: WorkspaceEntryBinding[];
-  nextCursor?: string;
-  truncated: boolean;
-  error: string | null;
-}
-
-export interface WorkspaceEntryBinding extends WorkspaceEntry {
-  /** Direct children for any directory. */
-  children: WorkspaceEntryCollectionBinding | null;
-}
-
 export interface WorkspaceRootBinding extends WorkspaceRootSummary {
   removing: boolean;
-  entries: WorkspaceEntryCollectionBinding;
-}
-
-export interface WorkspaceEntryActivationOptions {
-  mode: "focusOrOpen" | "fresh";
-  /** Captured when the action starts so an async completion cannot drift panes. */
-  targetPaneId: PaneId;
-  /** Opening to the other column always performs a fresh native read. */
-  openToSide?: boolean;
-  /** Execute one SELECT * Run after this exact source has opened or been resolved. */
-  query?: "selectAll";
 }
 
 /** The document's landing page, whatever its id. */
@@ -1314,7 +1259,7 @@ export interface InspectorWorkspaceActions {
   /** One drag transaction owner shared by this Workspace's presentation windows. */
   nativeTabDrag?: NativeWorkspaceTabDrag;
   openFormat(formatId: FormatId, options?: SourceOpenPresentation): Promise<void>;
-  /** The picker entry point; the Explorer's is `activateWorkspaceEntry`. */
+  /** The picker entry point; the Explorer's is `activateBrowserSelection`. */
   openFile(options?: SourceOpenPresentation): Promise<void>;
   openGeneratedTarget(jobId: string, outputId: string): Promise<void>;
   /**
@@ -1323,17 +1268,7 @@ export interface InspectorWorkspaceActions {
    */
   openGenerationTab(snapshot: GenerationSnapshot): void;
   pickWorkspaceRoot(): Promise<void>;
-  loadWorkspaceEntries(
-    rootId: string,
-    parentEntryId?: string,
-    cursor?: string,
-  ): Promise<void>;
   activateBrowserSelection?(selection: BrowserOpenSelection, options?: StorageBrowserOpenOptions): Promise<void>;
-  activateWorkspaceEntry(
-    rootId: string,
-    entryId: string,
-    options: WorkspaceEntryActivationOptions,
-  ): Promise<void>;
   removeWorkspaceRoot(rootId: string): Promise<boolean>;
   openMountedRoot(
     mountId: string,

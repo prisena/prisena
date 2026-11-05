@@ -1,5 +1,10 @@
 # 通用存储浏览器：默认切换前的性能与 parity 证据（WP-P）
 
+> **WP-L harness retirement, 2026-11-05:** the published values and original
+> source/result identities below remain unchanged. The current harness runs
+> Browser cohorts only; reproduce dual-path comparisons from the exact historical
+> checkpoint in the [retirement record](storage-browser-legacy-harness-retirement-20261105.md).
+
 日期：2026-10-31 至 2026-11-01。
 
 **状态**：测试环境的性能证据与 parity 对照，**不是原生应用验收**，也不授权切换默认路径。所有时延都在 Host 进程内测到“核心已发布、测试 sink 已应用”为止；Tauri Channel 传输与 WebView 渲染不在其中（第 2.8 节）。D8 数值已于 2026-10-31 由 owner 授权委托采纳，可由测量修正；本文给出依据测量的修正建议与已做的调整。

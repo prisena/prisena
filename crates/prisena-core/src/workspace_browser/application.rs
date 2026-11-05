@@ -29,7 +29,7 @@ mod wake;
 use wake::WakeDriver;
 
 mod path;
-pub use path::{enabled, opt_in_enabled};
+pub use path::opt_in_enabled;
 
 pub fn unavailable(code: BrowserErrorCode) -> BrowserCommandRefusal {
     refusal(failure(code))

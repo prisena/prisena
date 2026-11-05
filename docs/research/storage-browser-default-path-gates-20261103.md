@@ -1,5 +1,14 @@
 # WP-F default-path candidate — gate inventory and native run-sheet
 
+> **WP-L implementation, 2026-11-05:** the old Explorer and fallback selection
+> are retired. The mode matrices below retain their original WP-F source and
+> observations; they are not commands for selecting a current legacy path.
+> Local/S3 always use Browser. Exact `=1` without the LEGACY marker still gates
+> optional protocols. Historical dual-path measurement source/results are
+> preserved by the [retirement record](storage-browser-legacy-harness-retirement-20261105.md).
+> New WP-L automated/native verification is recorded separately; no earlier
+> result or the owner's Sleep/Wake exception is relabelled by this change.
+
 Date: 2026-11-03. Base: main `f0f65c4c19f418ed1a57767e98ec7a71a61e52cf`.
 This is a prepared implementation and a remaining-work inventory, not a native
 acceptance record. [ADR-0253](../decisions/0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md)

@@ -20,7 +20,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
-| Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
+| Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the selected Root and its removal state, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards; Storage Browser owns directory observations |
 | Run Tab actions | `src/workbench/runTabActions.ts` (`runTabCloseScope`, `runTabCloseTargets`, `runTabsLeftOpen`), `SessionQueryState.openRunTabs`, `closeRunTabsInTurn` with `runTabCanBulkClose`, and `tab/set-run-pinned` | Hold the one set of batch-close rules both the Run Tab menu and the Runs menu apply: select targets from a menu-opening snapshot, protect queued/running and pinned Run Tabs, name the Runs a batch leaves open, recheck current close eligibility, and keep the pin on the Tab through Pane and Editor Window moves |
 | Query commands | `src/workbench/queryCommands.ts` (key table, `queryCommandAvailability`, key and menu decisions), `src/workbench/runEvidenceViews.ts`, one `installQueryCommandInput` per window and `src-tauri/src/query_menu.rs` (#658) | Decide ⌘↩, ⌘., ⌘1–⌘3, ⌘F and `/` and the native Query menu's entries from the window's active Tab, through that Tab's own Session actions and the Workspace's `selectRunView`; yield to IME composition, handled keys and open overlays (⌘. as Escape); keep one owner per key press (the WebView prevents its keys' default, so no accelerator repeats one); keys and the menu meet the Run views only through `runEvidenceViews.ts`, which offers them where `runAddresses.delivered` |
 | Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, `restoreWorkbenchLayout`, `transitionMaskedWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own eight fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, stacked Views' shares and every sash's range, snap line and reset (ADR-0174), responsive suppression, transient maximize/occlusion, reset defaults, which remembered layout it accepts, and the startup Welcome's mask; never own active-Tab policy, Workspace, Editor subroutes, evidence state, or the I/O that remembers a layout (`src/workbenchState.ts`, ADR-0173) |
@@ -28,7 +28,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Opening Tab state | Correlation-bound `opening` Tab and source Open transitions under `src/workbench/` (ADR-0116) | Own the pending source's Tab placement, progress projection, cancellability and failure surface without a Session; replace that exact moved/reordered slot on successful publication, release the placeholder on every terminal path, and remove canceled Tabs only after native drain. Carry name, path, remoteness and a replayable origin as request-time display hints, never derived from progress. Display requested local metadata bytes separately from received remote bytes; only the latter supports average download speed |
 | Inspection Session state | The one typed Document state (`src/workbench/documentState.ts`) under Workbench-owned bindings | Own one Revision, the Inspection Document and the pages, deferred-page descriptors and outline listings projected from it, SQL draft, metrics checkbox, Run Records (ADR-0180), and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api/index.ts`, the Job client `src/api/formatOperation.ts`, the generated validators behind `src/api/wire.ts`, and the Document, rows and Run decoders | Decode Tauri command replies, Job Channel events and framed responses, or Browser Mock replays of recorded Worker payloads |
-| Native Workspace Root registry | `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or prepared S3 Mount Root per native Window, bounded lazy enumeration, opaque references, generation invalidation of subsequent discovery, candidate activation guarded **at acceptance**, and discovery-only removal. ADR-0117 makes the wait between acceptance and capture unbounded, so an accepted request carries its own native source grant and is no longer re-checked against the Root's generation; refreshing or removing a Root affects later discovery, not a request already accepted |
+| Native Workspace Root registry | `crates/prisena-core/src/workspace_root.rs` | Retain one selected Root per native Window and its native handoff: the original Local RootHandle, volume facts and bound recognizer, or exact mounted S3 AccessLease, plus protocol facts and HDFS activation seed. Storage Browser owns observations, scheduling, cancellation/drain and native row witnesses. Root removal uses its Browser fences; accepted Session and Run source owners remain independent of the Root |
 | Workbench host | The `Workbench`, `FormatWorkerRegistry` and `ProcessWorkbenchRuntime` in `crates/prisena-core/src/host.rs` | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state, submission retirement and background release; the Host performs no structure or cross-Worker resource admission |
 | Native command façade | The generic entries in the `tauri::generate_handler!` list in `src-tauri/src/host.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose the generic Job/Session/generation, Workspace, discovery, Settings/Connection and Window lifecycle commands, and own native pickers/credential presentation; hold no per-format command, format writer, inspection, evidence, execution, or object-body S3 transport implementation |
 | Presentation | The one Document renderer (`src/components/document/`), the shared Run page and `src/components/` primitives; a plugin's frontend module adds only its `custom` block renderers | Every document page is an Account Grid of one account per block, drawn as a spec sheet (ADR-0156), with typed identity, coverage and provenance; absent values state their reason and nothing fabricates absent evidence. Each reading is stated once and nothing explains itself; a table draws one reading per cell between column rules, and no row, fact or rail reading grows past one line (ADR-0175). Every layer page opens with its figures, then one picture of its parts (a Structure overview, or a `bars` or `series` block), then its details (ADR-0177). A page's one `bytes` block is a preview on the page and is browsed whole on its Bytes page (`DocumentBytesPage`, ADR-0178), which fills its pane as the Query editor does and whose grid alone scrolls |
@@ -85,36 +85,31 @@ registry, or detached window.
   The dedicated generator picker grants separate new-output authority without
   binding a Root. A remote path may enter only through `open_mounted_root` for
   a committed application-wide Mounted Root Specification resolved by native
-  authority. The WebView may enumerate or activate through opaque
-  process-local Root, Entry, and Cursor references; never add an arbitrary
+  authority. The WebView observes or activates through generated Storage
+  Browser lease/view/entry selections; never add an arbitrary
   local path, bucket, prefix, or object-key read command as a shortcut.
-- Root-level listing without a Cursor is refresh: it starts a new generation and
-  invalidates that Root's prior entries and cursors. Removing a Root releases
-  discovery only and never closes a Tab or Session.
+- WP-L removes the former list/recognize/entry Open APIs and their opaque
+  Workspace Entry/cursor cache. Browser Refresh creates bounded new observation
+  work and keeps its native identity, coverage and publication fences. Removing
+  a Root releases discovery only and never closes a Tab or Session.
 - Ordinary Explorer activation is `focusOrOpen` for an exact canonical path and
   file stamp. Explicit fresh, fresh-to-side, and Explorer drag-to-Pane actions
   always read a new Session. Existing Tab drag remains layout-only with no read.
-- The Explorer follows the active editor (Code-OSS `explorer.autoReveal`,
-  `src/components/explorer/explorerReveal.ts`): its selection is the active
-  Pane's active File or Run Tab's source alone — another Pane's source keeps
-  the open-elsewhere dot — and a newly active Pane or Tab opens the Root and
-  every directory on that source's display path, scrolls its row to the middle
-  of the tree unless it is wholly in view and makes it the roving owner
-  without moving DOM focus. A directory never listed lists its first page, as
-  opening it by hand does; a reveal never follows a Load more, so it reads at
-  most one page per directory on the path, and a source outside the Root
-  reveals nothing. It runs only while the Explorer has layout, and reader
-  input in the tree ends one still waiting on a listing.
+- Explorer presentation follows the Storage Browser projection and its bounded
+  resident selections. Display paths and old Entry references cannot reconstruct
+  native locators or obtain another page/source. Keep the Browser reducer and
+  native witness as the owners of observation identity and entry intentions;
+  [Architecture](../ARCHITECTURE.md#storage-browser) owns current reveal/Open limits.
 - Preserve native Workspace bounds: exactly zero or one open Root per native
   Window. A duplicate path focuses its owner; a new path selected from an
   occupied Window opens another Window rather than replacing or appending.
-  Page default is 100 and maximum 500; 10,000 raw scan entries and 5,000
-  retained entries per directory; 256 cached directories, 20,000 cached
-  entries, and 1,024 active cursors per Root.
-- Current Workspace containment and stamp checks are path-based. Do not claim
-  descriptor-bound or TOCTOU-safe containment; concurrent path replacement is
-  a documented current limitation and release blocker until the native layer
-  uses descriptor-relative no-follow traversal/opening.
+  Preserve the separate source scan, resident row/byte, view, delivery and
+  resource limits from BrowserPolicy and its source Drivers; the removed
+  registry's cache/cursor limits are historical baselines, not extra budgets.
+- Native Local selection, recognition and Browser Open share the original
+  RootHandle and held candidate witnesses with descriptor-relative no-follow
+  admission. Preserve ancestry/identity revalidation and original FD ownership;
+  do not infer an atomic directory snapshot or whole-application race freedom.
 
 ## Sessions, Tabs and Runs
 
@@ -129,7 +124,7 @@ registry, or detached window.
   Session Handle, which resolves the Worker and its epoch-scoped native
   Session. Tauri derives the Workbench from the invoking WebviewWindow; the
   WebView never chooses a Window, Worker or Session by path.
-- `pick_local_open_source` or `accept_workspace_entry_source` accepts only a
+- `pick_local_open_source` or `accept_browser_entry_source` accepts only a
   recognized format selected in the build and returns a delegated source
   reference; `dispatch_format_operation` opens a new Worker Session as a Job.
   Explicit Reopen or Latest Revision uses the retained authorized source and

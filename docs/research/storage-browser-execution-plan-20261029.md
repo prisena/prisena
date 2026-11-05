@@ -627,6 +627,14 @@ WP-F merge or native-completion claim; WP-L remains later.
 
 ### WP-L 删除旧 RootSource 路径与开关（波次 4 A 线；M–L）
 
+> Implementation checkpoint (2026-11-05): WP-F merged as #982. WP-L removes
+> the legacy commands, listing/cursor cache and fallback selector while retaining
+> original native RootHandle/S3 AccessLease handoff and independent Session/Run
+> ownership. HDFS/SFTP/FTPS protocol opt-in remains separate. The
+> [historical harness record](storage-browser-legacy-harness-retirement-20261105.md)
+> retains dual-path source and result identities; current harnesses keep Browser
+> cohorts. Final automated/native verification and publication remain separate.
+
 - **目标**：删除旧的 RootSource 路径、它的 native 命令与前端调用，以及 WP-F 留下的回退开关。
 - **门槛**：
   - WP-F 已合并；

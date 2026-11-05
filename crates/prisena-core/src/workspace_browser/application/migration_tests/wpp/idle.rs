@@ -64,20 +64,12 @@ async fn settle(client: &Client, view: &BrowserViewRef, rows: usize, local: bool
             "progress": s.coverage.progress, "reason": s.navigation.qualification.reason})))})
 }
 
-/// The legacy Explorer's first display: one 50-row page, then recognition.
-fn legacy_first_display(registry: &SelectedWorkspaceRegistry, root: &str) {
-    let page = registry.list(root, None, None, Some(ROWS)).unwrap();
-    loop {
-        let batch = registry.recognize(root, page.generation, Some(16)).unwrap();
-        if batch.remaining == 0 || batch.items.is_empty() {
-            break;
-        }
-    }
-}
-
 pub(super) async fn idle_child() -> Value {
     let source = env("PRISENA_WPP_IDLE_SOURCE");
     let mode = std::env::var("PRISENA_WPP_MODE").unwrap_or_default();
+    if source != "baseline" {
+        require_browser_mode(&mode);
+    }
     let seconds = env_usize("PRISENA_WPP_IDLE_SECONDS", 60) as u64;
     let entries = env_usize("PRISENA_WPP_N", 0);
     let mut keep: Vec<Box<dyn std::any::Any>> = Vec::new();
@@ -86,42 +78,6 @@ pub(super) async fn idle_child() -> Value {
     let recognize = std::env::var_os("PRISENA_WPP_NO_RECOGNIZER").is_none();
     match (source.as_str(), mode.as_str()) {
         ("baseline", _) => {}
-        ("local", "legacy") | ("s3", "legacy") => {
-            let registry = Arc::new(SelectedWorkspaceRegistry::default());
-            let r = registry.clone();
-            if source == "local" {
-                let path = PathBuf::from(env("PRISENA_WPP_PATH")).join("items");
-                tokio::task::spawn_blocking(move || {
-                    let root = r.bind_local(path, &MagicFormats).unwrap();
-                    legacy_first_display(&r, &root.root_id);
-                })
-                .await
-                .unwrap();
-            } else {
-                let (settings, authority, lease, facts) =
-                    access(&env("PRISENA_WPP_ENDPOINT")).await;
-                tokio::task::spawn_blocking(move || {
-                    let client = Arc::new(
-                        crate::remote_discovery::S3DiscoveryClient::from_access_lease(lease)
-                            .unwrap(),
-                    );
-                    let root = r
-                        .bind_remote(
-                            facts,
-                            "WPP".into(),
-                            "s3://bucket/".into(),
-                            client,
-                            s3_recognition(),
-                        )
-                        .unwrap();
-                    legacy_first_display(&r, &root.root_id);
-                })
-                .await
-                .unwrap();
-                keep.push(Box::new((settings, authority)));
-            }
-            keep.push(Box::new(registry));
-        }
         ("local", "new") => {
             let path = PathBuf::from(env("PRISENA_WPP_PATH")).join("items");
             let browser = service();
@@ -240,28 +196,24 @@ async fn wpp_idle() {
     run(child("idle", common("baseline", "", 0)).await);
     for &entries in &local_sizes {
         let parent = local_fixture(entries);
-        for mode in ["legacy", "new"] {
-            let mut envs = common("local", mode, entries);
-            envs.push(("PRISENA_WPP_PATH", parent.display().to_string()));
-            run(child("idle", envs).await);
-        }
+        let mut envs = common("local", "new", entries);
+        envs.push(("PRISENA_WPP_PATH", parent.display().to_string()));
+        run(child("idle", envs).await);
     }
     let bucket = FakeBucket::new(s3_keys).await;
-    for mode in ["legacy", "new"] {
-        let mut envs = common("s3", mode, s3_keys);
-        envs.push(("PRISENA_WPP_ENDPOINT", bucket.endpoint.clone()));
-        let mut record = child("idle", envs).await;
-        let idle = bucket.between(
-            record["from_us"].as_u64().unwrap(),
-            record["to_us"].as_u64().unwrap(),
-        );
-        record["idle_requests"] = idle.len().into();
-        record["idle_returned_entries"] = idle.iter().map(|r| r.returned).sum::<usize>().into();
-        run(record);
-    }
+    let mut envs = common("s3", "new", s3_keys);
+    envs.push(("PRISENA_WPP_ENDPOINT", bucket.endpoint.clone()));
+    let mut record = child("idle", envs).await;
+    let idle = bucket.between(
+        record["from_us"].as_u64().unwrap(),
+        record["to_us"].as_u64().unwrap(),
+    );
+    record["idle_requests"] = idle.len().into();
+    record["idle_returned_entries"] = idle.iter().map(|r| r.returned).sum::<usize>().into();
+    run(record);
     let load_after = machine_load();
     let mut all = vec![json!({"meta": {"test": "wpp_idle", "profile": profile(),
-        "heap_feature": heap_feature(), "seconds": seconds, "load_before": load_before,
+        "heap_feature": heap_feature(), "measurement_scope": "current Browser and empty-process baseline; no fresh legacy comparison", "seconds": seconds, "load_before": load_before,
         "load_after": load_after}})];
     all.extend(records.iter().cloned());
     write_raw("idle", &all);

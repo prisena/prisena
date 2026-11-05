@@ -990,10 +990,10 @@ async fn open_ftps_mounted_root<R: Runtime>(
 }
 
 /// Opening an FTPS Mount without the opt-in Storage Browser is refused like
-/// an SFTP or HDFS one: the legacy path has no FTPS Driver (WP11b). A pure
-/// function of the frozen process mode, so the refusal is testable.
-fn ftps_open_gate(browser_enabled: bool) -> Result<(), String> {
-    if browser_enabled {
+/// an SFTP or HDFS one: default Local/S3 grants no protocol authority. A pure
+/// function of the frozen protocol opt-in, so the refusal is testable.
+fn ftps_open_gate(protocol_opt_in: bool) -> Result<(), String> {
+    if protocol_opt_in {
         Ok(())
     } else {
         Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned())

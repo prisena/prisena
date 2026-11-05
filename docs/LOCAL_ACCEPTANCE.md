@@ -1,5 +1,18 @@
 # Local Acceptance
 
+> **WP-L implementation, 2026-11-05:** Local/S3 now use Storage Browser
+> exclusively. Legacy-mode instructions and comparisons below describe their
+> original source cohorts; `=0` no longer selects an old Explorer. The
+> [historical harness record](research/storage-browser-legacy-harness-retirement-20261105.md)
+> preserves the dual-path source/ref and reproduction commands. Optional
+> protocols still require exact `=1` without the old LEGACY marker. This edit
+> performs no new native acceptance. The owner's Sleep/Wake check exception
+> remains unrun and unpassed; do not request it again for this task.
+> The [sole-path verification](research/storage-browser-sole-path-verification-20261105.md)
+> records final automated checks and exact-source Local/S3/protocol-entry native
+> observations. Earlier acceptance retains its own source and scope.
+
+
 Last scoped update: 2026-10-27 (finite local Paimon Preview/Query and lifecycle accepted at4719);
 earlier records retain their own source/evidence dates. Acceptance binds to a Git
 commit, not a receipt

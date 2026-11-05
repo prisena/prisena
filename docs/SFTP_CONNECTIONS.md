@@ -4,7 +4,8 @@
 the Mounted Root Check, Storage Browser listing and Open Copy are implemented
 on the opt-in path (`PRISENA_STORAGE_BROWSER=1`); native acceptance is
 pending.**
-The default (legacy) path has no SFTP Driver. **Owner-accepted** (2026-10-31,
+The Local/S3 default keeps SFTP disabled; WP-L removes the old Explorer
+fallback without changing protocol opt-in. **Owner-accepted** (2026-10-31,
 [#912](https://github.com/prisena/prisena/issues/912)): existing and imported
 SFTP rows stay as read-only, non-secret settings (an import never carries a
 trust record), shown with an explanation and with every change control

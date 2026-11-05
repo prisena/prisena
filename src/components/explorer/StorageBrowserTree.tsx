@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -60,6 +61,8 @@ export interface StorageBrowserTreePresentation {
 }
 
 const OVERSCAN_PX = 224;
+// Preserve the previous Explorer's trailing icon/control allowance.
+const ROW_TRAILING_RESERVE_PX = 76;
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -272,6 +275,29 @@ function StorageBrowserTree({
     }
     return indexes;
   }, [activeIndex, end, start]);
+  const widestRef = useRef(0);
+  const measuredRootRef = useRef(root.rootId);
+  const [contentWidth, setContentWidth] = useState(0);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const rootChanged = measuredRootRef.current !== root.rootId;
+    measuredRootRef.current = root.rootId;
+    const contentLeft = viewport.getBoundingClientRect().left - viewport.scrollLeft;
+    const range = document.createRange();
+    let widest = rootChanged ? 0 : widestRef.current;
+    // Only mounted rows are measured. A Range reads the text's intrinsic
+    // geometry even while clipped, without growing from its stretched label.
+    for (const label of viewport.querySelectorAll<HTMLElement>(".workspace-explorer-entry__name")) {
+      range.selectNodeContents(label);
+      const right = range.getBoundingClientRect().right;
+      if (right === 0) continue;
+      widest = Math.max(widest, Math.ceil(right - contentLeft + ROW_TRAILING_RESERVE_PX));
+    }
+    if (!rootChanged && widest === widestRef.current) return;
+    widestRef.current = widest;
+    setContentWidth(widest);
+  }, [root.rootId, rows, visibleIndexes, viewportHeight]);
   const firstWindowProjection = snapshot.directories.get(STORAGE_BROWSER_ROOT)?.projection;
   const firstWindowView = firstWindowProjection?.view;
   const firstWindowReady = firstWindowProjection?.status?.root.kind === "active"
@@ -530,7 +556,7 @@ function StorageBrowserTree({
       }}
     >
       <span className="visually-hidden" id={helpId}>{t("storageBrowser.keyboardHelp")}</span>
-      <div className="workspace-explorer-tree__spacer" role="presentation" style={{ height: geometry.totalHeight }}>
+      <div className="workspace-explorer-tree__spacer" role="presentation" style={{ height: geometry.totalHeight, width: "100%", minWidth: contentWidth }}>
         {visibleIndexes.map((index) => {
           const row = rows[index];
           const style = {

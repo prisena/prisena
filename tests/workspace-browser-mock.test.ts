@@ -61,8 +61,8 @@ function idOf(controller: StorageBrowserController, name: string, key = STORAGE_
 }
 
 describe("the Browser Mock's Storage Browser", () => {
-  test("is off unless the development page asks for it", () => {
-    expect(storageBrowserPreviewPort()).toBeNull();
+  test("is the default development presentation port", () => {
+    expect(storageBrowserPreviewPort()).not.toBeNull();
   });
 
   test("lists the Root in source order with generated, valid events and earns no refusal", async () => {

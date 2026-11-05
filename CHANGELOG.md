@@ -6,12 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Prepare WP-F's default Local/S3 Storage Browser with explicit `=0`/legacy
-  fallback. Existing HDFS/SFTP/FTPS operations still require explicit `=1`,
-  with separate native admission and Connections availability. Default-mode
-  native validation and merge gates remain in the
-  [gate inventory](docs/research/storage-browser-default-path-gates-20261103.md);
-  the legacy implementation is retained.
+- Retire the old Workspace Root listing, recognition and entry Open path
+  (WP-L), its native commands and the Explorer fallback selection. Local/S3
+  always use Storage Browser. The original native Root descriptor and mounted
+  S3 AccessLease remain shared with Browser handoff; accepted Sessions and Runs
+  retain independent source ownership. HDFS/SFTP/FTPS still require explicit
+  `=1`; the old `PRISENA_STORAGE_BROWSER_LEGACY` marker continues to deny that
+  protocol opt-in without selecting another Explorer. Existing source-bound
+  native records and the owner's unrun Sleep/Wake exception remain in the
+  [gate inventory](docs/research/storage-browser-default-path-gates-20261103.md).
 
 - Stack Connection detail labels above their values in narrow panes, including
   HDFS authentication and Root Check proofs. At the 400×270 minimum Window,
