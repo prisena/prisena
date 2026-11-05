@@ -250,6 +250,37 @@ fn require_hdfs_browser_opt_in() -> Result<(), HdfsAccessFailure> {
 }
 
 impl ApplicationRegistryState {
+    pub(crate) fn activate_hdfs_browser_file(
+        &self,
+        request:prisena_core::connection_registry::hdfs_access::file_activation::HdfsFileActivationRequest,
+    ) -> Result<
+        prisena_core::connection_registry::hdfs_access::file_activation::HdfsFileActivationWait,
+        HdfsAccessFailure,
+    > {
+        require_hdfs_browser_opt_in()?;
+        let registry = self.clone();
+        request.prepare(move |request| async move {
+            let submitter = {
+                let state = HDFS_CHECK_RUNTIME
+                    .lock()
+                    .map_err(|_| HdfsAccessFailure::TaskFailed)?;
+                match &*state {
+                    HdfsCheckRuntimeState::Running(runtime) => runtime.submitter()?,
+                    _ => return Err(HdfsAccessFailure::Authority),
+                }
+            };
+            let work = {
+                let mut runtime = registry.runtime.lock().await;
+                request.begin_native(
+                    ready_authority(&mut runtime).map_err(|_| HdfsAccessFailure::Authority)?,
+                )?
+            };
+            let completed = work.run(&submitter).await?;
+            let runtime = registry.runtime.lock().await;
+            completed
+                .publish(ready_authority_ref(&runtime).map_err(|_| HdfsAccessFailure::Authority)?)
+        })
+    }
     pub(crate) fn hdfs_reader_runners(
         &self,
     ) -> Result<prisena_core::connection_registry::hdfs_access::HdfsReaderRunners, HdfsAccessFailure>

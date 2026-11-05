@@ -8,6 +8,7 @@ mod classification;
 mod codegen_tests;
 mod discovery;
 mod dispatch;
+pub mod file_activation;
 mod kdc;
 mod mount;
 mod namenode;

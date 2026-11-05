@@ -197,8 +197,16 @@ pub(crate) struct SelectedNativeStartupQualification {
     transport: crate::hdfs_account::reading::transport::ReaderTransportPlan,
     legacy_namenode: prisena_format_plugin_contract::hdfs_reader_source::LegacyNnShares,
     capsule_maximum_bytes: usize,
+    reading_request: prisena_format_plugin_contract::hdfs_reader::Budget,
 }
 impl SelectedNativeStartupQualification {
+    pub(crate) fn freeze_reading_intent(
+        &self,
+        started_at: std::time::Instant,
+    ) -> crate::hdfs_account::BudgetResult<crate::hdfs_account::reading::FrozenReadingOperation>
+    {
+        freeze_reading_intent(started_at, self.reading_request)
+    }
     pub(crate) fn reader_transport(
         &self,
     ) -> crate::hdfs_account::reading::transport::ReaderTransportPlan {
@@ -236,6 +244,18 @@ impl SelectedNativeStartupQualification {
     pub(crate) fn worker_format_retirement_bytes(&self) -> usize {
         self.open.import_layouts.format_retirement.size()
     }
+}
+
+fn freeze_reading_intent(
+    started_at: std::time::Instant,
+    request: prisena_format_plugin_contract::hdfs_reader::Budget,
+) -> crate::hdfs_account::BudgetResult<crate::hdfs_account::reading::FrozenReadingOperation> {
+    let deadline = started_at
+        .checked_add(std::time::Duration::from_nanos(
+            request.operation.wall_nanos(),
+        ))
+        .ok_or(crate::hdfs_account::BudgetFailure::Deadline)?;
+    crate::hdfs_account::reading::FrozenReadingOperation::freeze(started_at, deadline, request)
 }
 
 #[cfg(test)]

@@ -8,6 +8,38 @@ use prisena_format_plugin_contract::hdfs_reader::{Budget, Operation};
 use std::time::{Duration, Instant};
 
 #[test]
+fn queued_activation_never_refreshes_the_original_intent_deadline() {
+    // A bounded request fixture is not an admitted account or qualification.
+    let request = Budget {
+        operation: Operation::Open,
+        live_bytes: 8 * 1024 * 1024,
+        kerberos_bytes: 1024 * 1024,
+        decoded_dn_bytes: 1024,
+        socket_stream_bytes: 4096,
+        final_control_stream_bytes: 1024,
+        ipc_live_bytes: 1024 * 1024,
+        logical_calls_and_segments: 4,
+        physical_attempts: 4,
+        namenode_channels: 1,
+        datanode_attempts: 1,
+        queued_operations: 2,
+        owned_tasks: 2,
+        final_control_calls: 1,
+        final_control_attempts: 1,
+    };
+    let wall = Duration::from_nanos(request.operation.wall_nanos());
+    let original = Instant::now() - Duration::from_secs(1);
+    let frozen = freeze_reading_intent(original, request).unwrap();
+    assert_eq!(frozen.started_at(), original);
+    assert_eq!(frozen.deadline(), original + wall);
+    let expired = Instant::now() - wall - Duration::from_secs(1);
+    assert!(matches!(
+        freeze_reading_intent(expired, request),
+        Err(crate::hdfs_account::BudgetFailure::Deadline)
+    ));
+}
+
+#[test]
 fn actual_selected_missing_owners_refuse_before_original_account_or_io_admission() {
     let _serial = TEST_LOCK.blocking_lock();
     let start = Instant::now();

@@ -233,12 +233,10 @@ impl ApplicationBrowser {
         }
         permit.check()?;
         let version = self.preparation_version();
-        if !matches!(
-            workbench.workspace().browser_source(&root_id),
-            Ok(crate::workspace_root::BrowserRootSource::Hdfs)
-        ) {
-            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
-        }
+        let recognition = match workbench.workspace().browser_source(&root_id) {
+            Ok(crate::workspace_root::BrowserRootSource::Hdfs { recognition }) => recognition,
+            _ => return Err(BrowserCommandRefusal::StaleDirectoryBinding),
+        };
         let root = BrowserRootId(root_id.clone());
         let (root_generation, seed_context) = workbench
             .workspace()
@@ -425,7 +423,7 @@ impl ApplicationBrowser {
             state.mount_activation = open_activation;
             state.mounted_lease = None;
             state.local_handle = None;
-            state.recognizer = None; // HD-15 owns HDFS file recognition/Open.
+            state.recognizer = Some(super::recognition::Recognizer::Hdfs(recognition));
             state.rebinding = false;
             state.subscriptions.clear();
             state.inner_sequence = 0;

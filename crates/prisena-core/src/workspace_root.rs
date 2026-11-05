@@ -183,7 +183,7 @@ pub(crate) enum BrowserRootSource {
     /// No mounted credential exists: every FTPS operation acquires its own.
     Ftps { recognition: RemoteRecognition },
     /// Host-only namespace discovery; file reads remain a separate Reader gate.
-    Hdfs,
+    Hdfs { recognition: RemoteRecognition },
 }
 
 /// Original native Root ownership retained for Browser and source handoff.
@@ -597,10 +597,12 @@ impl SelectedWorkspaceRegistry {
                 recognition: recognition.clone(),
             },
             // The transport the Root was mounted with names its protocol.
-            RootBinding::BrowserRemote { facts, .. }
+            RootBinding::BrowserRemote { facts, recognition }
                 if facts.transport == RemoteRootTransport::HdfsGssapiPrivacy =>
             {
-                BrowserRootSource::Hdfs
+                BrowserRootSource::Hdfs {
+                    recognition: recognition.clone(),
+                }
             }
             RootBinding::BrowserRemote { facts, recognition }
                 if facts.transport == RemoteRootTransport::FtpsPinnedCertificate =>

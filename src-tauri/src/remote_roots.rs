@@ -718,7 +718,7 @@ async fn open_hdfs_mounted_root<R: Runtime>(
             },
             display_name: mounted.display_name,
             display_path,
-            recognition: format_plugins.remote_recognition(),
+            recognition: format_plugins.reader_recognition(),
             hdfs_activation: Some(activation),
         },
     )

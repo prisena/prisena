@@ -7,6 +7,17 @@ use crate::connection_registry::{
 };
 
 pub trait BrowserMountAccess: Clone + Send + Sync + 'static {
+    fn activate_hdfs_file(
+        &self,
+        request: crate::connection_registry::hdfs_access::file_activation::HdfsFileActivationRequest,
+    ) -> Result<
+        crate::connection_registry::hdfs_access::file_activation::HdfsFileActivationWait,
+        crate::connection_registry::hdfs_access::HdfsAccessFailure,
+    > {
+        request.prepare(|_| async {
+            Err(crate::connection_registry::hdfs_access::HdfsAccessFailure::Authority)
+        })
+    }
     fn hdfs_mount_scope(
         &self,
         _mount: &str,
