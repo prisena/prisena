@@ -42,6 +42,7 @@ struct ChannelState {
     /// The view of each unsettled Job, by Worker Job id.
     jobs: BTreeMap<String, watch::Sender<JobView>>,
     ended: Option<WorkerConnectionError>,
+    physically_reaped: bool,
     // Independent of Job views/Pending; settlement and ordinary map removal
     // cannot discard original Source/WORK/VALUES notification ownership.
     retirements: super::retirement::Registry,
@@ -181,6 +182,9 @@ impl JobChannel {
         if let Some(error) = state.ended {
             return Err(error);
         }
+        if state.physically_reaped {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
         let result = state.retirements.install(node, prepared);
         drop(state);
         if result.is_ok() {
@@ -200,10 +204,38 @@ impl JobChannel {
         if let Some(error) = state.ended {
             return Err(error);
         }
+        if state.physically_reaped {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
         state.retirements.install_format(node, job)?;
         drop(state);
         self.retirement_changed.notify_one();
         Ok(())
+    }
+    pub(super) fn actual_reap(
+        &self,
+        actual: &WorkerConnection,
+    ) -> Result<(), WorkerConnectionError> {
+        let failure = WorkerConnectionError::ProtocolFailure;
+        let mut state = self.state.lock().map_err(|_| failure)?;
+        state.physically_reaped = true;
+        state.retirements.reaped(actual)?;
+        let mut failed = false;
+        while let Some(mut delivery) = state.retirements.take_delivery() {
+            drop(state);
+            failed |= delivery.deliver().is_err();
+            state = self.state.lock().map_err(|_| failure)?;
+            state.retirements.restore(delivery);
+        }
+        while let Some(delivery) = state.retirements.take_complete() {
+            drop(state);
+            failed |= delivery.finish().is_err();
+            state = self.state.lock().map_err(|_| failure)?;
+        }
+        // Each original role receives its own fact even if another sink fails.
+        drop(state);
+        self.end(WorkerConnectionError::WorkerLost);
+        if failed { Err(failure) } else { Ok(()) }
     }
     fn drain_retirements(
         &self,
@@ -233,8 +265,13 @@ impl JobChannel {
             drop(state);
             let result = delivery.deliver();
             state = self.state.lock().map_err(|_| failure)?;
+            if state.physically_reaped {
+                delivery.reaped()?;
+            }
             state.retirements.restore(delivery);
-            result?;
+            if result.is_err() && !state.physically_reaped {
+                result?;
+            }
         }
         while let Some(delivery) = state.retirements.take_complete() {
             drop(state);
@@ -345,6 +382,9 @@ impl JobChannel {
         if let Some(error) = state.ended {
             return Err(error);
         }
+        if state.physically_reaped {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
         let request = state
             .next_request
             .checked_add(1)
@@ -373,6 +413,9 @@ impl JobChannel {
     ) -> Result<bool, WorkerConnectionError> {
         let failure = WorkerConnectionError::ProtocolFailure;
         let mut state = self.state.lock().map_err(|_| failure)?;
+        if state.physically_reaped {
+            return Err(WorkerConnectionError::WorkerLost);
+        }
         match event.event.ok_or(failure)? {
             job_event::Event::Ack(acknowledgement) => {
                 // Answers arrive in request order. The request stays pending

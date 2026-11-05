@@ -495,6 +495,7 @@ struct Identity {
     fault: bool,
     early: [[u8; RETIREMENT_FRAME_BYTES]; 3],
     early_len: u8,
+    physically_reaped: bool,
 }
 impl Identity {
     fn matches(&self, message: &Message<'_>) -> bool {
@@ -710,6 +711,7 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
                 fault: false,
                 early: [[0; RETIREMENT_FRAME_BYTES]; 3],
                 early_len: 0,
+                physically_reaped: false,
             },
             next: None,
             sink: Some(sink),
@@ -744,6 +746,7 @@ trait ErasedNode: Send {
     fn pending(&self) -> bool;
     fn deliver(&mut self) -> Result<()>;
     fn finish(self: Box<Self>) -> Result<()>;
+    fn reaped(&mut self) -> Result<()>;
 }
 impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
     fn identity(&self) -> &Identity {
@@ -792,14 +795,53 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
             .iter_mut()
             .find_map(Option::take)
             .ok_or(FAILURE)?;
+        let epoch = matches!(fact, RetirementFact::EpochReaped(_));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.sink.as_mut().ok_or(FAILURE)?.observed(fact)
         }))
         .unwrap_or(Err(FAILURE));
         if result.is_err() {
             self.identity.fault = true;
+        } else if epoch && self.identity.physically_reaped {
+            // The concrete ledger accepted the real physical alternative;
+            // accounting poison itself remains that ledger's independent fault.
+            self.identity.fault = false;
         }
         result
+    }
+    fn reaped(&mut self) -> Result<()> {
+        if self.identity.physically_reaped {
+            return Ok(());
+        }
+        self.identity.physically_reaped = true;
+        self.identity.early = [[0; RETIREMENT_FRAME_BYTES]; 3];
+        self.identity.early_len = 0;
+        let complete = if self.identity.role == Role::Format {
+            3
+        } else {
+            1
+        };
+        if self.identity.facts != complete || self.identity.fault || self.pending() {
+            // A pending ordinary notification is superseded by the stronger
+            // actual epoch fact, without requiring another pending slot.
+            self.pending = [None, None];
+            // This exact Box backing was included in the original role quote
+            // before installation; the actual waiter is its sole constructor.
+            let proof = AuthenticatedSubscriptionEpochReaped {
+                role: self.identity.role,
+                source: self.identity.source.source,
+                epoch: self.identity.source.epoch,
+                pregrant: self.identity.source.pregrant,
+                job: match self.identity.binding {
+                    Binding::Accepted(job) => Some(job),
+                    _ => None,
+                },
+                partition: self.identity.partition,
+            };
+            self.queue_fact(Some(RetirementFact::EpochReaped(Box::new(proof))))?;
+        }
+        self.identity.control = true;
+        Ok(())
     }
     fn finish(mut self: Box<Self>) -> Result<()> {
         if !self.identity.control || self.identity.fault || self.pending() || self.next.is_some() {
@@ -832,6 +874,9 @@ pub(super) struct Delivery {
     node: Box<dyn ErasedNode>,
 }
 impl Delivery {
+    pub(super) fn reaped(&mut self) -> Result<()> {
+        self.node.reaped()
+    }
     pub(super) fn deliver(&mut self) -> Result<()> {
         self.node.deliver()
     }
@@ -947,6 +992,18 @@ impl Registry {
     // With all facts on the native reverse lane, even the first fact can
     // arrive without another gRPC event. One existing-driver timer is active
     // only while independently prepaid subscriptions are actually pending.
+    pub(super) fn reaped(&mut self, actual: &super::WorkerConnection) -> Result<()> {
+        let native = Arc::downgrade(&actual.inner);
+        let mut cursor = &mut self.head;
+        while let Some(node) = cursor {
+            if !Weak::ptr_eq(&node.identity().source.connection, &native) {
+                return Err(FAILURE);
+            }
+            node.reaped()?;
+            cursor = node.next();
+        }
+        Ok(())
+    }
     pub(super) fn control_wait(&self) -> bool {
         self.head.is_some()
     }
@@ -1384,5 +1441,90 @@ mod tests {
         );
         WATCH.store(0, Ordering::Release);
         assert_eq!(small.worker_epoch(), "native-epoch");
+    }
+    #[test]
+    fn actual_epoch_supersedes_full_pending_facts_without_inventing_an_ack_job() {
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut pending = node(Role::OpenImport, &seen);
+        pending.reaped().unwrap();
+        let Some(RetirementFact::EpochReaped(proof)) = pending.pending[0].as_ref() else {
+            panic!("actual waiter fact required");
+        };
+        assert!(proof.job.is_none());
+        assert!(matches!(pending.identity.binding, Binding::Pending));
+        pending.reaped().unwrap();
+        assert!(pending.pending[1].is_none());
+        let mut format = node(Role::Format, &seen);
+        format
+            .reverse(&frame(Role::Format, Kind::WorkRetired, 1, false))
+            .unwrap();
+        format
+            .reverse(&frame(Role::Format, Kind::ValuesReleased, 2, false))
+            .unwrap();
+        assert!(format.pending.iter().all(Option::is_some));
+        format.reaped().unwrap();
+        assert!(matches!(
+            format.pending[0],
+            Some(RetirementFact::EpochReaped(_))
+        ));
+        assert!(format.pending[1].is_none());
+    }
+    #[test]
+    fn in_flight_failed_callback_accepts_only_its_actual_epoch_alternative_on_restore() {
+        struct ReapSink {
+            seen: Arc<Mutex<(usize, usize, bool)>>,
+        }
+        impl NativeRetirementSink for ReapSink {
+            fn observed(&mut self, fact: RetirementFact) -> Result<()> {
+                let mut seen = self.seen.lock().unwrap();
+                match fact {
+                    RetirementFact::EpochReaped(proof) => {
+                        assert_eq!(proof.role, Role::SourceRoot);
+                        assert_eq!(proof.job.unwrap().get(), "job-actual");
+                        seen.1 += 1;
+                        // A real original ledger's accounting poison remains
+                        // separate; accepting epoch does not clear that bit.
+                        seen.2 = true;
+                        Ok(())
+                    }
+                    _ => {
+                        seen.0 += 1;
+                        seen.2 = true;
+                        Err(FAILURE)
+                    }
+                }
+            }
+            fn receiver_retired(self, _: NativeReceiverRetired) -> Result<()> {
+                assert!(self.seen.lock().unwrap().2);
+                Ok(())
+            }
+            fn unresolved(&mut self) {}
+        }
+        let seen = Arc::new(Mutex::new((0, 0, false)));
+        let key = source();
+        let mut node = Box::new(RetirementNode::new(
+            key,
+            Role::SourceRoot,
+            [3; 32],
+            Binding::Accepted(NativeId::new("job-actual").unwrap()),
+            77,
+            None,
+            ReapSink { seen: seen.clone() },
+        ));
+        node.reverse(&frame(Role::SourceRoot, Kind::SourceReleased, 1, false))
+            .unwrap();
+        let mut registry = Registry { head: Some(node) };
+        let mut delivery = registry.take_delivery().unwrap();
+        assert!(registry.head.is_none());
+        assert!(delivery.deliver().is_err());
+        // This mirrors ChannelState's restore branch after the actual waiter
+        // set physically_reaped while the concrete callback was out of lock.
+        delivery.reaped().unwrap();
+        registry.restore(delivery);
+        let mut epoch = registry.take_delivery().unwrap();
+        epoch.deliver().unwrap();
+        registry.restore(epoch);
+        registry.take_complete().unwrap().finish().unwrap();
+        assert_eq!(*seen.lock().unwrap(), (1, 1, true));
     }
 }

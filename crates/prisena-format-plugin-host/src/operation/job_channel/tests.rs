@@ -1646,3 +1646,60 @@ fn runtime_probe_job_channel_pressure() {
         })
     );
 }
+
+#[test]
+fn actual_reap_flag_blocks_new_requests_and_buffered_ack_before_channel_end() {
+    use super::{ChannelState, JobChannel};
+    use crate::contract::grpc_wire::{
+        CallContext, ControlAck, JobAck, JobEvent, JobReference, job_ack, job_event, job_request,
+    };
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let (requests, mut delivered) = tokio::sync::mpsc::unbounded_channel();
+    let channel = JobChannel {
+        runtime,
+        requests,
+        state: Mutex::new(ChannelState::default()),
+        retirement_changed: tokio::sync::Notify::new(),
+    };
+    let body = || {
+        job_request::Body::Release(JobReference {
+            job_id: Some("job-actual".into()),
+        })
+    };
+    let pending = channel.request(body(), None).unwrap();
+    assert_eq!(delivered.try_recv().unwrap().request, 1);
+    // Unit fixture of the private state set only by the native waiter. It is
+    // deliberately before end(), while an earlier request/ACK can still race.
+    channel.state.lock().unwrap().physically_reaped = true;
+    assert!(matches!(
+        channel.request(body(), None),
+        Err(WorkerConnectionError::WorkerLost)
+    ));
+    assert!(delivered.try_recv().is_err());
+    let event = JobEvent {
+        event: Some(job_event::Event::Ack(JobAck {
+            request: 1,
+            job: Some(JobReference {
+                job_id: Some("job-buffered".into()),
+            }),
+            outcome: Some(job_ack::Outcome::Accepted(ControlAck {
+                disposition: AckDisposition::Accepted as i32,
+                ..Default::default()
+            })),
+        })),
+    };
+    assert_eq!(
+        channel.deliver(event, &CallContext::default()),
+        Err(WorkerConnectionError::WorkerLost)
+    );
+    let state = channel.state.lock().unwrap();
+    assert_eq!(
+        state.pending.len(),
+        1,
+        "late ACK cannot bind or consume its request"
+    );
+    assert!(state.jobs.is_empty(), "late ACK cannot publish a Job view");
+    drop(state);
+    channel.end(WorkerConnectionError::WorkerLost);
+    assert!(pending.blocking_recv().is_err());
+}

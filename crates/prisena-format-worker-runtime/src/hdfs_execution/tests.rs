@@ -689,4 +689,211 @@ mod sender_deallocation {
             std::io::ErrorKind::WouldBlock
         );
     }
+    #[test]
+    fn original_value_keeper_is_once_only_and_frees_actual_box_before_its_values_loan() {
+        struct Value {
+            execution: HdfsExecutionHandle,
+            released: Arc<AtomicBool>,
+        }
+        impl crate::OriginalValueRetirement for Value {
+            fn try_retire(&mut self) -> bool {
+                if !self.released.load(Ordering::Acquire) {
+                    return false;
+                }
+                WATCH.store(self as *mut Self as usize, Ordering::Release);
+                FREED.store(false, Ordering::Release);
+                true
+            }
+        }
+        impl Drop for Value {
+            fn drop(&mut self) {
+                assert!(self.execution.usage().values_bytes >= size_of::<Self>());
+            }
+        }
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let (original, handle) = executing(&info);
+        let actor = original
+            .take_prepared_retirement(
+                prisena_format_plugin_contract::reader_retirement::Role::Format,
+            )
+            .unwrap()
+            .unwrap();
+        let released = Arc::new(AtomicBool::new(false));
+        handle
+            .retain_original_value(Value {
+                execution: handle.clone(),
+                released: released.clone(),
+            })
+            .unwrap();
+        assert!(handle.usage().values_bytes >= size_of::<Value>());
+        assert!(actor.reap_value().unwrap());
+        released.store(true, Ordering::Release);
+        assert!(!actor.reap_value().unwrap());
+        assert!(
+            FREED.load(Ordering::Acquire),
+            "actual keeper Box must be destroyed"
+        );
+        WATCH.store(0, Ordering::Release);
+        assert_eq!(handle.usage().values_bytes, 0);
+        struct Empty;
+        impl crate::OriginalValueRetirement for Empty {
+            fn try_retire(&mut self) -> bool {
+                true
+            }
+        }
+        assert!(handle.retain_original_value(Empty).is_err());
+        original.close_after_actual_join().unwrap();
+        original.producer_joined().unwrap();
+    }
+    #[test]
+    fn actual_keeper_destructor_panic_preserves_its_original_values_backing_debt() {
+        struct Panics(Arc<AtomicUsize>);
+        impl crate::OriginalValueRetirement for Panics {
+            fn try_retire(&mut self) -> bool {
+                WATCH.store(self as *mut Self as usize, Ordering::Release);
+                FREED.store(false, Ordering::Release);
+                true
+            }
+        }
+        impl Drop for Panics {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::AcqRel);
+                panic!("actual producer destructor panic");
+            }
+        }
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let (original, handle) = executing(&info);
+        let actor = original
+            .take_prepared_retirement(
+                prisena_format_plugin_contract::reader_retirement::Role::Format,
+            )
+            .unwrap()
+            .unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        handle.retain_original_value(Panics(drops.clone())).unwrap();
+        let original_debt = handle.usage().values_bytes;
+        assert!(original_debt > 0);
+        assert_eq!(actor.reap_value(), Err(HdfsExecutionError::Invariant));
+        assert!(
+            FREED.load(Ordering::Acquire),
+            "actual failed Box drop still frees its shell"
+        );
+        WATCH.store(0, Ordering::Release);
+        assert_eq!(drops.load(Ordering::Acquire), 1);
+        assert_eq!(
+            handle.usage().values_bytes,
+            original_debt,
+            "unknown destruction cannot return original backing debt"
+        );
+        assert!(
+            handle.usage().fault,
+            "producer Drop panic closes SAME original account"
+        );
+        // The existing poison path cancels this SAME original shutdown token.
+        // Public admission checks cancellation before the ledger, so its exact
+        // owning refusal is Authority. The ledger independently stays faulted
+        // and returns Invariant; neither path can create a new allocation.
+        assert!(handle.account.shutdown.is_cancelled());
+        assert_eq!(
+            handle.account.update(|_| Ok(())),
+            Err(HdfsExecutionError::Invariant)
+        );
+        assert!(matches!(
+            handle.reserve_retained(Layout::new::<u8>()),
+            Err(HdfsExecutionError::Authority)
+        ));
+        drop(actor);
+        assert_eq!(handle.usage().values_bytes, original_debt);
+    }
+    #[test]
+    fn actual_canonical_arc_free_precedes_custom_drop_and_panic_keeps_original_fees() {
+        struct Panics {
+            bytes: Vec<u8>,
+            drops: Arc<AtomicUsize>,
+        }
+        impl AsRef<[u8]> for Panics {
+            fn as_ref(&self) -> &[u8] {
+                &self.bytes
+            }
+        }
+        impl Drop for Panics {
+            fn drop(&mut self) {
+                assert!(
+                    FREED.load(Ordering::Acquire),
+                    "actual Arc shell must free before value Drop"
+                );
+                self.drops.fetch_add(1, Ordering::AcqRel);
+                panic!("actual encoded owner destructor panic");
+            }
+        }
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let (_original, handle) = executing(&info);
+        let changed = Arc::new(tokio::sync::Notify::new());
+        let ledger = crate::projection_memory::PayloadMemoryLedger::new(
+            4096,
+            1,
+            CancellationToken::new(),
+            changed,
+        );
+        let (_memory, receiver) = ledger
+            .open_result_receiver(
+                CancellationToken::new(),
+                Arc::new(crate::timing::WorkerStageTiming::default()),
+            )
+            .unwrap();
+        let actual = Layout::new::<[AtomicUsize; 2]>()
+            .extend(Layout::new::<Panics>())
+            .unwrap()
+            .0
+            .pad_to_align();
+        let backing = handle.reserve_retained(actual).unwrap();
+        let fee = receiver.reserve(128).unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let (payload, mut retirement, address) = crate::projection_memory::test_original_response(
+            Panics {
+                bytes: vec![1; 16],
+                drops: drops.clone(),
+            },
+            backing,
+            fee,
+        );
+        WATCH.store(address, Ordering::Release);
+        FREED.store(false, Ordering::Release);
+        assert!(!retirement.try_retire());
+        assert_eq!(drops.load(Ordering::Acquire), 0);
+        drop(payload);
+        assert!(!retirement.try_retire());
+        assert!(FREED.load(Ordering::Acquire));
+        WATCH.store(0, Ordering::Release);
+        assert_eq!(drops.load(Ordering::Acquire), 1);
+        let debt = handle.usage().values_bytes;
+        assert_eq!(debt, actual.size());
+        assert!(
+            handle.usage().fault,
+            "encoded owner Drop panic closes SAME original account"
+        );
+        // The existing poison path cancels this SAME original shutdown token.
+        // Public admission checks cancellation before the ledger, so its exact
+        // owning refusal is Authority. The ledger independently stays faulted
+        // and returns Invariant; neither path can create a new allocation.
+        assert!(handle.account.shutdown.is_cancelled());
+        assert_eq!(
+            handle.account.update(|_| Ok(())),
+            Err(HdfsExecutionError::Invariant)
+        );
+        assert!(matches!(
+            handle.reserve_retained(Layout::new::<u8>()),
+            Err(HdfsExecutionError::Authority)
+        ));
+        drop(retirement);
+        assert_eq!(handle.usage().values_bytes, debt);
+        assert_eq!(
+            ledger.usage().reserved,
+            128,
+            "custom Drop panic cannot refund actual receiver fees"
+        );
+    }
 }
