@@ -1,6 +1,11 @@
 //! Source-free memory leases for actual projection, Open and local LiveRead results.
-//! Framework setup/bookkeeping is separate from the native allocations which
-//! must obtain their own original prior lease. No Query/Job/source is lent.
+//! Ordinary framework setup/bookkeeping retains its existing path. Native
+//! retained-current entries debit their actual Box before construction in this
+//! SAME ledger; every value obtains its own original prior lease. No
+//! Query/Job/source or second current issuer is lent.
+mod future_scope;
+pub use future_scope::{RetainedProjectionFutureLoan, RetainedProjectionFutureScope};
+mod native_current;
 mod owned_projection;
 pub(crate) use owned_projection::ProjectionOwned;
 pub use owned_projection::ProjectionPayloadRefused;
@@ -63,6 +68,7 @@ struct Operation {
     open: bool,
     reserved: u64,
     leases: u64,
+    native: Option<native_current::Limits>,
 }
 struct State {
     next: u64,
@@ -72,6 +78,7 @@ struct State {
     closing: bool,
     fault: bool,
     operations: BTreeMap<u64, Operation>,
+    native: native_current::Entries,
 }
 pub(crate) struct PayloadMemoryLedger {
     state: Mutex<State>,
@@ -81,6 +88,8 @@ pub(crate) struct PayloadMemoryLedger {
     changed: Arc<Notify>,
     #[cfg(test)]
     test_release: Mutex<Option<fn()>>,
+    #[cfg(test)]
+    test_native_retire: Mutex<Option<fn()>>,
 }
 impl PayloadMemoryLedger {
     pub(crate) fn new(
@@ -98,6 +107,7 @@ impl PayloadMemoryLedger {
                 closing: false,
                 fault: false,
                 operations: BTreeMap::new(),
+                native: native_current::Entries::default(),
             }),
             limit,
             max_operations,
@@ -105,6 +115,8 @@ impl PayloadMemoryLedger {
             changed,
             #[cfg(test)]
             test_release: Mutex::new(None),
+            #[cfg(test)]
+            test_native_retire: Mutex::new(None),
         })
     }
     fn update<T>(
@@ -136,7 +148,16 @@ impl PayloadMemoryLedger {
         self: &Arc<Self>,
         cancellation: CancellationToken,
         kind: Kind,
+        native_limits: Option<(u64, u64)>,
     ) -> Result<PayloadMemoryOwner, PayloadMemoryError> {
+        if let Some((live, ipc)) = native_limits {
+            if kind != Kind::Projection {
+                return Err(PayloadMemoryError::Foreign);
+            }
+            return self
+                .open_native_current(cancellation, live, ipc)
+                .map(|owner| owner.inner);
+        }
         let operation = self.update(|state| {
             if state.fault {
                 return Err(PayloadMemoryError::Invariant);
@@ -147,7 +168,7 @@ impl PayloadMemoryLedger {
             if cancellation.is_cancelled() {
                 return Err(PayloadMemoryError::Canceled);
             }
-            if state.operations.len() >= self.max_operations {
+            if state.operation_count() >= self.max_operations {
                 return Err(PayloadMemoryError::Capacity);
             }
             let operation = state.next;
@@ -161,6 +182,7 @@ impl PayloadMemoryLedger {
                     open: true,
                     reserved: 0,
                     leases: 0,
+                    native: None,
                 },
             );
             state.next = next;
@@ -179,7 +201,7 @@ impl PayloadMemoryLedger {
         self: &Arc<Self>,
         cancellation: CancellationToken,
     ) -> Result<ProjectionMemoryOwner, PayloadMemoryError> {
-        self.open_kind(cancellation, Kind::Projection)
+        self.open_kind(cancellation, Kind::Projection, None)
             .map(|inner| ProjectionMemoryOwner { inner })
     }
     pub(crate) fn open_result_receiver(
@@ -187,7 +209,7 @@ impl PayloadMemoryLedger {
         cancellation: CancellationToken,
         origin: Arc<crate::timing::WorkerStageTiming>,
     ) -> Result<(OpenResultMemoryOwner, OpenResultReceiver), PayloadMemoryError> {
-        let inner = self.open_kind(cancellation, Kind::OpenResult)?;
+        let inner = self.open_kind(cancellation, Kind::OpenResult, None)?;
         let receiver = OpenResultReceiver {
             operation: inner.context.clone(),
             origin,
@@ -200,7 +222,7 @@ impl PayloadMemoryLedger {
         origin: Arc<crate::timing::WorkerStageTiming>,
         bounds: crate::AdapterResultPolicy,
     ) -> Result<(LiveReadResultMemoryOwner, LiveReadResultReceiver), PayloadMemoryError> {
-        let inner = self.open_kind(cancellation, Kind::LiveReadResult)?;
+        let inner = self.open_kind(cancellation, Kind::LiveReadResult, None)?;
         let receiver = LiveReadResultReceiver {
             operation: inner.context.clone(),
             origin,
@@ -221,7 +243,7 @@ impl PayloadMemoryLedger {
             Ok(PayloadMemoryUsage {
                 reserved: state.reserved,
                 peak: state.peak,
-                operations: state.operations.len(),
+                operations: state.operation_count(),
                 leases: state.leases,
                 closing: state.closing,
                 fault: state.fault,
@@ -230,26 +252,26 @@ impl PayloadMemoryLedger {
         .expect("usage observation returns no accounting error")
     }
     fn close(&self, operation: u64) {
-        let _ = self.update(|state| {
+        let retired = self.update(|state| {
             let current = state
-                .operations
-                .get_mut(&operation)
+                .operation_mut(operation)
                 .ok_or(PayloadMemoryError::Invariant)?;
             if !current.open {
                 return Err(PayloadMemoryError::Invariant);
             }
-            if current.leases == 0 && current.reserved != 0 {
+            let control = current.native.as_ref().map_or(0, |native| native.control);
+            if current.leases == 0 && current.reserved != control {
                 return Err(PayloadMemoryError::Invariant);
             }
             current.open = false;
-            if current.leases == 0 {
-                state.operations.remove(&operation);
-            }
-            Ok(())
+            state.unlink_closed(operation)
         });
+        if let Ok(retired) = retired {
+            self.retire_detached(retired);
+        }
         self.changed.notify_waiters();
     }
-    fn release(&self, operation: u64, bytes: u64) {
+    fn release(&self, operation: u64, bytes: u64, ipc_bytes: u64) {
         #[cfg(test)]
         {
             let observe = *self.test_release.lock().unwrap();
@@ -260,12 +282,9 @@ impl PayloadMemoryLedger {
                 std::panic::resume_unwind(panic);
             }
         }
-        // Releasing an original lease remains valid after stop/close/fault.
-        // Compute every subtraction before committing any counter mutation.
-        let _ = self.update(|state| {
+        let retired = self.update(|state| {
             let current = state
-                .operations
-                .get_mut(&operation)
+                .operation(operation)
                 .ok_or(PayloadMemoryError::Invariant)?;
             let reserved = current
                 .reserved
@@ -283,18 +302,42 @@ impl PayloadMemoryLedger {
                 .leases
                 .checked_sub(1)
                 .ok_or(PayloadMemoryError::Invariant)?;
-            if !current.open && leases == 0 && reserved != 0 {
+            let control = current.native.as_ref().map_or(0, |native| native.control);
+            let native_ipc = current
+                .native
+                .as_ref()
+                .map(|native| {
+                    native
+                        .ipc_reserved
+                        .checked_sub(ipc_bytes)
+                        .ok_or(PayloadMemoryError::Invariant)
+                })
+                .transpose()?;
+            if current.native.is_none() && ipc_bytes != 0 {
                 return Err(PayloadMemoryError::Invariant);
             }
+            if reserved < control || (!current.open && leases == 0 && reserved != control) {
+                return Err(PayloadMemoryError::Invariant);
+            }
+            let current = state
+                .operation_mut(operation)
+                .ok_or(PayloadMemoryError::Invariant)?;
             current.reserved = reserved;
             current.leases = leases;
+            if let Some(ipc) = native_ipc {
+                current
+                    .native
+                    .as_mut()
+                    .ok_or(PayloadMemoryError::Invariant)?
+                    .ipc_reserved = ipc;
+            }
             state.reserved = total;
             state.leases = lease_total;
-            if !current.open && leases == 0 {
-                state.operations.remove(&operation);
-            }
-            Ok(())
+            state.unlink_closed(operation)
         });
+        if let Ok(retired) = retired {
+            self.retire_detached(retired);
+        }
         self.changed.notify_waiters();
     }
 }
@@ -332,8 +375,7 @@ impl PayloadOperation {
                 return Err(PayloadMemoryError::Canceled);
             }
             if !state
-                .operations
-                .get(&self.operation)
+                .operation(self.operation)
                 .is_some_and(|operation| operation.open && operation.kind == self.kind)
             {
                 return Err(PayloadMemoryError::Closed);
@@ -342,6 +384,16 @@ impl PayloadOperation {
         })
     }
     fn reserve(&self, bytes: u64) -> Result<PayloadPermit, PayloadMemoryError> {
+        self.reserve_scoped(bytes, 0)
+    }
+    fn reserve_scoped(
+        &self,
+        bytes: u64,
+        ipc_bytes: u64,
+    ) -> Result<PayloadPermit, PayloadMemoryError> {
+        if ipc_bytes > bytes {
+            return Err(PayloadMemoryError::Capacity);
+        }
         self.ledger.update(|state| {
             if state.fault {
                 return Err(PayloadMemoryError::Invariant);
@@ -353,8 +405,7 @@ impl PayloadOperation {
                 return Err(PayloadMemoryError::Canceled);
             }
             let current = state
-                .operations
-                .get_mut(&self.operation)
+                .operation(self.operation)
                 .filter(|operation| operation.open && operation.kind == self.kind)
                 .ok_or(PayloadMemoryError::Closed)?;
             if bytes > self.ledger.limit.saturating_sub(state.reserved) {
@@ -376,11 +427,36 @@ impl PayloadOperation {
                 .leases
                 .checked_add(1)
                 .ok_or(PayloadMemoryError::Invariant)?;
+            let native_ipc = if let Some(native) = &current.native {
+                let ipc = native
+                    .ipc_reserved
+                    .checked_add(ipc_bytes)
+                    .ok_or(PayloadMemoryError::Invariant)?;
+                if reserved > native.live || ipc > native.ipc {
+                    return Err(PayloadMemoryError::Capacity);
+                }
+                Some(ipc)
+            } else {
+                if ipc_bytes != 0 {
+                    return Err(PayloadMemoryError::Foreign);
+                }
+                None
+            };
             if total > self.ledger.limit {
                 return Err(PayloadMemoryError::Capacity);
             }
+            let current = state
+                .operation_mut(self.operation)
+                .ok_or(PayloadMemoryError::Invariant)?;
             current.reserved = reserved;
             current.leases = leases;
+            if let Some(ipc) = native_ipc {
+                current
+                    .native
+                    .as_mut()
+                    .ok_or(PayloadMemoryError::Invariant)?
+                    .ipc_reserved = ipc;
+            }
             state.reserved = total;
             state.leases = lease_total;
             state.peak = state.peak.max(total);
@@ -391,6 +467,7 @@ impl PayloadOperation {
             operation: self.operation,
             kind: self.kind,
             bytes,
+            ipc_bytes,
         })
     }
     fn validate_permit(&self, permit: &PayloadPermit) -> Result<(), PayloadMemoryError> {
@@ -416,6 +493,7 @@ struct PayloadPermit {
     operation: u64,
     kind: Kind,
     bytes: u64,
+    ipc_bytes: u64,
 }
 impl PayloadPermit {
     fn bytes(&self) -> u64 {
@@ -432,7 +510,8 @@ impl Drop for PayloadPermit {
                 .update::<()>(|_| Err(PayloadMemoryError::Invariant));
             return;
         }
-        self.ledger.release(self.operation, self.bytes);
+        self.ledger
+            .release(self.operation, self.bytes, self.ipc_bytes);
     }
 }
 
@@ -478,6 +557,17 @@ impl RetainedProjectionContext {
     pub fn reserve(&self, bytes: u64) -> Result<RetainedProjectionPermit, PayloadMemoryError> {
         self.operation
             .reserve(bytes)
+            .map(|inner| RetainedProjectionPermit { inner })
+    }
+    /// Exact caller Layout and IPC overlap compete in the SAME current/global
+    /// ledger. An ordinary projection cannot borrow this native IPC dimension.
+    pub fn reserve_native_layout(
+        &self,
+        layout: std::alloc::Layout,
+        ipc_bytes: u64,
+    ) -> Result<RetainedProjectionPermit, PayloadMemoryError> {
+        self.operation
+            .reserve_scoped(layout.size() as u64, ipc_bytes)
             .map(|inner| RetainedProjectionPermit { inner })
     }
     pub fn validate_permit(

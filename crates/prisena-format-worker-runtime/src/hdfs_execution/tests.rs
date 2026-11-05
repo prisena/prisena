@@ -697,59 +697,264 @@ fn inadequate_disjoint_output_grant_refuses_before_future_control_or_partition_i
 pub(crate) mod sender_deallocation {
     use super::*;
     use std::alloc::{GlobalAlloc, System};
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
     static WATCH: AtomicUsize = AtomicUsize::new(0);
-    static FREED: AtomicBool = AtomicBool::new(false);
+    static FREED: AtomicU64 = AtomicU64::new(0);
     static SERIAL: Mutex<()> = Mutex::new(());
     static WATCH_SECOND: AtomicUsize = AtomicUsize::new(0);
-    static FREED_SECOND: AtomicBool = AtomicBool::new(false);
+    static FREED_SECOND: AtomicU64 = AtomicU64::new(0);
+    // Even generations are stable; odd generations only publish/reset the
+    // watch. A deallocation binds this exact generation BEFORE System.free.
+    static GENERATION: AtomicU64 = AtomicU64::new(0);
+    static PAUSE_AFTER_FREE: AtomicUsize = AtomicUsize::new(0);
+    static SYSTEM_FREED: AtomicBool = AtomicBool::new(false);
+    static RELEASE_OLD_CALLBACK: AtomicBool = AtomicBool::new(false);
+    static BLOCK_NEW_ALLOCATIONS: AtomicBool = AtomicBool::new(false);
+    static ALLOCATIONS_IN_SYSTEM: AtomicUsize = AtomicUsize::new(0);
+    static START_OLD_DROP: AtomicBool = AtomicBool::new(false);
+    struct ActualAllocation;
+    impl ActualAllocation {
+        fn enter() -> Self {
+            loop {
+                while BLOCK_NEW_ALLOCATIONS.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+                ALLOCATIONS_IN_SYSTEM.fetch_add(1, Ordering::AcqRel);
+                if !BLOCK_NEW_ALLOCATIONS.load(Ordering::Acquire) {
+                    return Self;
+                }
+                ALLOCATIONS_IN_SYSTEM.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+    }
+    impl Drop for ActualAllocation {
+        fn drop(&mut self) {
+            ALLOCATIONS_IN_SYSTEM.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+    fn advance_generation() -> u64 {
+        GENERATION
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+            .expect("physical observer generation exhausted")
+            + 1
+    }
+    fn arm(first: usize, second: usize) {
+        assert_eq!(advance_generation() % 2, 1);
+        WATCH.store(first, Ordering::Release);
+        WATCH_SECOND.store(second, Ordering::Release);
+        FREED.store(0, Ordering::Release);
+        FREED_SECOND.store(0, Ordering::Release);
+        assert_eq!(advance_generation() % 2, 0);
+    }
+    fn clear_watch() {
+        arm(0, 0);
+    }
+    #[derive(Clone, Copy)]
+    struct Observation {
+        generation: u64,
+        first: bool,
+        second: bool,
+    }
+    fn capture_before_system(pointer: usize) -> Option<Observation> {
+        let generation = GENERATION.load(Ordering::Acquire);
+        if generation == 0 || !generation.is_multiple_of(2) {
+            return None;
+        }
+        let first = pointer == WATCH.load(Ordering::Acquire);
+        let second = pointer == WATCH_SECOND.load(Ordering::Acquire);
+        if (!first && !second) || GENERATION.load(Ordering::Acquire) != generation {
+            return None;
+        }
+        Some(Observation {
+            generation,
+            first,
+            second,
+        })
+    }
+    fn record_after_system(observation: Option<Observation>) {
+        if let Some(observation) = observation {
+            // Exact generation tags prevent an old post-free callback from
+            // crediting a later owner at a reused address. fetch_max also keeps
+            // an old callback from erasing a newer genuine free observation.
+            if observation.first {
+                FREED.fetch_max(observation.generation, Ordering::AcqRel);
+            }
+            if observation.second {
+                FREED_SECOND.fetch_max(observation.generation, Ordering::AcqRel);
+            }
+        }
+    }
+    fn first_freed() -> bool {
+        let generation = GENERATION.load(Ordering::Acquire);
+        generation != 0
+            && generation.is_multiple_of(2)
+            && WATCH.load(Ordering::Acquire) != 0
+            && FREED.load(Ordering::Acquire) == generation
+            && GENERATION.load(Ordering::Acquire) == generation
+    }
     pub(crate) struct AllocationWatch {
         _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl Drop for AllocationWatch {
         fn drop(&mut self) {
-            WATCH.store(0, Ordering::Release);
-            WATCH_SECOND.store(0, Ordering::Release);
+            clear_watch();
         }
     }
     pub(crate) fn watch_two(first: usize, second: usize) -> AllocationWatch {
         let guard = SERIAL.lock().unwrap();
-        FREED.store(false, Ordering::Release);
-        FREED_SECOND.store(false, Ordering::Release);
-        WATCH.store(first, Ordering::Release);
-        WATCH_SECOND.store(second, Ordering::Release);
+        arm(first, second);
         AllocationWatch { _guard: guard }
     }
     pub(crate) fn both_freed() -> bool {
-        FREED.load(Ordering::Acquire) && FREED_SECOND.load(Ordering::Acquire)
+        let generation = GENERATION.load(Ordering::Acquire);
+        generation != 0
+            && generation.is_multiple_of(2)
+            && WATCH.load(Ordering::Acquire) != 0
+            && WATCH_SECOND.load(Ordering::Acquire) != 0
+            && FREED.load(Ordering::Acquire) == generation
+            && FREED_SECOND.load(Ordering::Acquire) == generation
+            && GENERATION.load(Ordering::Acquire) == generation
     }
     struct Observed;
     unsafe impl GlobalAlloc for Observed {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            let active = ActualAllocation::enter();
             let allocated = unsafe { System.alloc(l) };
+            drop(active);
             crate::native_hdfs_base::tests::observe_allocation(l);
             allocated
         }
         unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
-            unsafe { System.alloc_zeroed(l) }
+            let active = ActualAllocation::enter();
+            let allocated = unsafe { System.alloc_zeroed(l) };
+            drop(active);
+            allocated
         }
         unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
-            unsafe { System.realloc(p, l, n) }
+            let active = ActualAllocation::enter();
+            let allocated = unsafe { System.realloc(p, l, n) };
+            drop(active);
+            allocated
         }
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            let observation = capture_before_system(p as usize);
+            let pause = PAUSE_AFTER_FREE
+                .compare_exchange(p as usize, 0, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok();
+            if pause {
+                // Test-only isolation makes the delayed-callback regression
+                // independent of allocator address reuse and other test tasks.
+                // Every event below still comes from a real System deallocate.
+                BLOCK_NEW_ALLOCATIONS.store(true, Ordering::Release);
+                while ALLOCATIONS_IN_SYSTEM.load(Ordering::Acquire) != 0 {
+                    std::thread::yield_now();
+                }
+            }
             unsafe {
                 System.dealloc(p, l);
             }
-            if WATCH.load(Ordering::Acquire) == p as usize {
-                FREED.store(true, Ordering::Release);
+            if pause {
+                SYSTEM_FREED.store(true, Ordering::Release);
+                while !RELEASE_OLD_CALLBACK.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
             }
-            if WATCH_SECOND.load(Ordering::Acquire) == p as usize {
-                FREED_SECOND.store(true, Ordering::Release);
-            }
+            record_after_system(observation);
         }
     }
     #[global_allocator]
     static ALLOCATOR: Observed = Observed;
+    struct PausedActualFree(Option<std::thread::JoinHandle<()>>);
+    impl PausedActualFree {
+        fn begin(owner: Box<[u8; 32]>) -> Self {
+            SYSTEM_FREED.store(false, Ordering::Release);
+            RELEASE_OLD_CALLBACK.store(false, Ordering::Release);
+            START_OLD_DROP.store(false, Ordering::Release);
+            PAUSE_AFTER_FREE.store(owner.as_ptr() as usize, Ordering::Release);
+            let worker = std::thread::spawn(move || {
+                while !START_OLD_DROP.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+                drop(owner);
+            });
+            let guard = Self(Some(worker));
+            START_OLD_DROP.store(true, Ordering::Release);
+            guard
+        }
+        fn wait(&mut self) {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while !SYSTEM_FREED.load(Ordering::Acquire) {
+                if std::time::Instant::now() >= deadline {
+                    self.finish();
+                    panic!("actual System deallocation barrier timeout");
+                }
+                std::thread::yield_now();
+            }
+        }
+        fn finish(&mut self) {
+            RELEASE_OLD_CALLBACK.store(true, Ordering::Release);
+            BLOCK_NEW_ALLOCATIONS.store(false, Ordering::Release);
+            if let Some(worker) = self.0.take() {
+                worker.join().expect("actual deallocator worker");
+            }
+            PAUSE_AFTER_FREE.store(0, Ordering::Release);
+        }
+    }
+    impl Drop for PausedActualFree {
+        fn drop(&mut self) {
+            RELEASE_OLD_CALLBACK.store(true, Ordering::Release);
+            BLOCK_NEW_ALLOCATIONS.store(false, Ordering::Release);
+            if let Some(worker) = self.0.take() {
+                let _ = worker.join();
+            }
+            PAUSE_AFTER_FREE.store(0, Ordering::Release);
+        }
+    }
+    #[test]
+    fn delayed_actual_system_free_cannot_credit_a_new_watch_generation_at_same_address() {
+        let owner = Box::new([0_u8; 32]);
+        let pointer = owner.as_ptr() as usize;
+        let _watch = watch_two(pointer, pointer);
+        let mut pending = PausedActualFree::begin(owner);
+        pending.wait();
+        // Register a future generation at the identical address while the old
+        // real System.free callback is paused. No fake deallocation is invoked;
+        // test-only allocation isolation prevents unrelated address reuse.
+        arm(pointer, pointer);
+        let before = both_freed();
+        pending.finish();
+        assert!(!before);
+        assert!(
+            !both_freed(),
+            "an old real free cannot credit a later observer generation"
+        );
+        // The oracle must also observe an actual fresh Box destruction. A no-op
+        // observer cannot pass by accepting injected synthetic free events.
+        let fresh = Box::new([0_u8; 32]);
+        arm(fresh.as_ptr() as usize, fresh.as_ptr() as usize);
+        drop(fresh);
+        assert!(
+            both_freed(),
+            "fresh generation requires its real System.free"
+        );
+    }
+    #[test]
+    fn delayed_old_actual_callback_cannot_erase_newer_actual_system_free() {
+        let old = Box::new([0_u8; 32]);
+        let fresh = Box::new([0_u8; 32]);
+        let _watch = watch_two(old.as_ptr() as usize, old.as_ptr() as usize);
+        let mut pending = PausedActualFree::begin(old);
+        pending.wait();
+        arm(fresh.as_ptr() as usize, fresh.as_ptr() as usize);
+        drop(fresh); // Real System.free; no allocation occurs under the barrier.
+        let new_actual_observed = both_freed();
+        pending.finish();
+        assert!(new_actual_observed);
+        assert!(
+            both_freed(),
+            "old generation must not erase a genuine later free"
+        );
+    }
     #[test]
     fn real_reverse_backpressure_preserves_exact_frame_and_sender_free_precedes_final_control() {
         use prisena_format_plugin_contract::reader_retirement::{
@@ -816,13 +1021,12 @@ pub(crate) mod sender_deallocation {
             .extend(Layout::new::<crate::reader_retirement::ReaderRetirement>())
             .unwrap();
         let address = (Arc::as_ptr(&actor) as usize).checked_sub(offset).unwrap();
-        WATCH.store(address, Ordering::Release);
-        FREED.store(false, Ordering::Release);
+        arm(address, address);
         let actor = Arc::into_inner(actor).expect("sole sender without weak aliases");
-        assert!(FREED.load(Ordering::Acquire));
+        assert!(first_freed());
         let control = actor.finish().unwrap();
-        assert!(FREED.load(Ordering::Acquire));
-        WATCH.store(0, Ordering::Release);
+        assert!(first_freed());
+        clear_watch();
         // Arc and real native Mutex/pending/controller values have all dropped
         // before the independently prepaid fixed-stack control send.
         assert_eq!(worker.send(&control).unwrap(), RETIREMENT_FRAME_BYTES);
@@ -848,8 +1052,7 @@ pub(crate) mod sender_deallocation {
                 if !self.released.load(Ordering::Acquire) {
                     return false;
                 }
-                WATCH.store(self as *mut Self as usize, Ordering::Release);
-                FREED.store(false, Ordering::Release);
+                arm(self as *mut Self as usize, self as *mut Self as usize);
                 true
             }
         }
@@ -878,11 +1081,8 @@ pub(crate) mod sender_deallocation {
         assert!(actor.reap_value().unwrap());
         released.store(true, Ordering::Release);
         assert!(!actor.reap_value().unwrap());
-        assert!(
-            FREED.load(Ordering::Acquire),
-            "actual keeper Box must be destroyed"
-        );
-        WATCH.store(0, Ordering::Release);
+        assert!(first_freed(), "actual keeper Box must be destroyed");
+        clear_watch();
         assert_eq!(handle.usage().values_bytes, 0);
         struct Empty;
         impl crate::OriginalValueRetirement for Empty {
@@ -899,8 +1099,7 @@ pub(crate) mod sender_deallocation {
         struct Panics(Arc<AtomicUsize>);
         impl crate::OriginalValueRetirement for Panics {
             fn try_retire(&mut self) -> bool {
-                WATCH.store(self as *mut Self as usize, Ordering::Release);
-                FREED.store(false, Ordering::Release);
+                arm(self as *mut Self as usize, self as *mut Self as usize);
                 true
             }
         }
@@ -925,10 +1124,10 @@ pub(crate) mod sender_deallocation {
         assert!(original_debt > 0);
         assert_eq!(actor.reap_value(), Err(HdfsExecutionError::Invariant));
         assert!(
-            FREED.load(Ordering::Acquire),
+            first_freed(),
             "actual failed Box drop still frees its shell"
         );
-        WATCH.store(0, Ordering::Release);
+        clear_watch();
         assert_eq!(drops.load(Ordering::Acquire), 1);
         assert_eq!(
             handle.usage().values_bytes,
@@ -969,7 +1168,7 @@ pub(crate) mod sender_deallocation {
         impl Drop for Panics {
             fn drop(&mut self) {
                 assert!(
-                    FREED.load(Ordering::Acquire),
+                    first_freed(),
                     "actual Arc shell must free before value Drop"
                 );
                 self.drops.fetch_add(1, Ordering::AcqRel);
@@ -1008,14 +1207,13 @@ pub(crate) mod sender_deallocation {
             backing,
             fee,
         );
-        WATCH.store(address, Ordering::Release);
-        FREED.store(false, Ordering::Release);
+        arm(address, address);
         assert!(!retirement.try_retire());
         assert_eq!(drops.load(Ordering::Acquire), 0);
         drop(payload);
         assert!(!retirement.try_retire());
-        assert!(FREED.load(Ordering::Acquire));
-        WATCH.store(0, Ordering::Release);
+        assert!(first_freed());
+        clear_watch();
         assert_eq!(drops.load(Ordering::Acquire), 1);
         let debt = handle.usage().values_bytes;
         assert_eq!(debt, actual.size());

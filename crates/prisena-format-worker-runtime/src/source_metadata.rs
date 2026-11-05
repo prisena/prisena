@@ -13,9 +13,21 @@ use prisena_format_plugin_contract::hdfs_source_metadata::{
 
 const READ_BYTES: usize = 64 * 1024;
 
-/// Bounded descriptive fields from the private submission, not an admitted
-/// Source or original payment. Actual runtime admission checks the real
-/// Job/source and imports the genuine original shares independently.
+/// No String, Vec, tonic Status or serialized error exists before wallet
+/// import. The fixed descriptor driver may reject/close using this typed cause;
+/// it must not turn malformed pregrant input into an unfunded error payload.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NativePredecodeError {
+    Descriptor,
+    Header,
+    Identity,
+    Profile,
+    Capacity,
+    Accounting,
+    Ended,
+}
+/// Bounded descriptive fields, not an admitted Source or original payment.
+/// Runtime admission independently checks the actual native caller.
 pub(crate) trait SourceText: AsRef<str> {
     fn backing_capacity(&self) -> usize;
 }
@@ -129,6 +141,61 @@ pub(crate) struct AdmittedPlan {
     pub(crate) plan: Plan,
     pub(crate) execution: crate::hdfs_execution::HdfsExecutionOwner,
 }
+/// A compile-time function, independent of adapter calls and declaration maps.
+/// Returning a profile is still closed behind the complete source/caller gates;
+/// this function cannot create original payment or Source authority.
+pub type NativePredecodeProfile = fn(&str) -> Option<crate::HdfsOpenResourceProfile>;
+
+/// One actually claimed FD and SAME original account, created before control
+/// decoding. It is move-only: authenticated Submit consumes this value rather
+/// than importing a second original. No accepted Job or producer exists yet.
+pub(crate) struct PredecodedPlan {
+    admitted: AdmittedPlan,
+    profile: crate::HdfsOpenResourceProfile,
+    frame: prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+    operation: [u8; 128],
+    operation_len: usize,
+}
+impl PredecodedPlan {
+    pub(crate) fn original(&self) -> crate::HdfsExecutionHandle {
+        self.admitted.execution.handle()
+    }
+    pub(crate) fn cancellation(&self) -> tokio_util::sync::CancellationToken {
+        self.admitted.execution.prejob_cancellation()
+    }
+    pub(crate) fn frame(&self) -> &prisena_format_plugin_contract::reader_pregrant::PregrantFrame {
+        &self.frame
+    }
+    /// Bind only the actual authenticated caller's independently held values.
+    /// This compares the complete compiled profile, not wire amounts/echoes.
+    pub(crate) fn bind(
+        self,
+        source: &str,
+        window: &str,
+        epoch: &str,
+        operation: &str,
+        profile: crate::HdfsOpenResourceProfile,
+        actual_job: &str,
+    ) -> Result<AdmittedPlan, NativePredecodeError> {
+        let info = &self.admitted.info;
+        if info.source_reference != source
+            || info.window != window
+            || info.worker_epoch != epoch
+            || self.profile != profile
+            || std::str::from_utf8(&self.operation[..self.operation_len])
+                .map_err(|_| NativePredecodeError::Identity)?
+                != operation
+        {
+            return Err(NativePredecodeError::Identity);
+        }
+        self.admitted
+            .execution
+            .bind_actual_job(actual_job)
+            .map_err(|_| NativePredecodeError::Ended)?;
+        Ok(self.admitted)
+    }
+}
+
 impl std::ops::Deref for AdmittedPlan {
     type Target = Plan;
     fn deref(&self) -> &Plan {
@@ -141,10 +208,20 @@ pub(crate) fn claimed_header<'a>(
     descriptor: &OwnedFd,
     storage: &'a mut [u8],
 ) -> Result<prisena_format_plugin_contract::reader_metadata_header::HeaderView<'a>, tonic::Status> {
+    claimed_header_native(descriptor, storage)
+        .map_err(|_| tonic::Status::invalid_argument("Reader metadata header is invalid"))
+}
+pub(crate) fn claimed_header_native<'a>(
+    descriptor: &OwnedFd,
+    storage: &'a mut [u8],
+) -> Result<
+    prisena_format_plugin_contract::reader_metadata_header::HeaderView<'a>,
+    NativePredecodeError,
+> {
     use prisena_format_plugin_contract::reader_metadata_header::{
         HeaderPrefix, HeaderView, PREFIX_BYTES,
     };
-    let invalid = || tonic::Status::invalid_argument("Reader metadata header is invalid");
+    let invalid = || NativePredecodeError::Header;
     let flags = unsafe { libc::fcntl(descriptor.as_raw_fd(), libc::F_GETFL) };
     // SAFETY: this immutable positional-read view borrows the live descriptor.
     // ManuallyDrop never closes it; OwnedFd remains its sole ownership handle.
@@ -152,13 +229,15 @@ pub(crate) fn claimed_header<'a>(
         <File as std::os::fd::FromRawFd>::from_raw_fd(descriptor.as_raw_fd())
     });
     let file: &File = &fd;
-    let metadata = file.metadata().map_err(|_| invalid())?;
+    let metadata = file
+        .metadata()
+        .map_err(|_| NativePredecodeError::Descriptor)?;
     if flags < 0
         || flags & libc::O_ACCMODE != libc::O_RDONLY
         || !metadata.is_file()
         || metadata.nlink() != 0
     {
-        return Err(invalid());
+        return Err(NativePredecodeError::Descriptor);
     }
     // Borrow the same FD for positional reads; never duplicate a kernel right.
     file.read_exact_at(storage.get_mut(..PREFIX_BYTES).ok_or_else(invalid)?, 0)
@@ -172,7 +251,12 @@ pub(crate) fn claimed_header<'a>(
         PREFIX_BYTES as u64,
     )
     .map_err(|_| invalid())?;
-    if identity(&file.metadata().map_err(|_| invalid())?) != identity(&metadata) {
+    if identity(
+        &file
+            .metadata()
+            .map_err(|_| NativePredecodeError::Descriptor)?,
+    ) != identity(&metadata)
+    {
         return Err(invalid());
     }
     HeaderView::decode_header(&storage[..prefix.header_bytes()], metadata.len())
@@ -233,6 +317,35 @@ impl Plan {
         {
             return Err(invalid());
         }
+        Self::admit_header_native(
+            descriptor,
+            view,
+            profile,
+            Some(actual_job),
+            cancellation,
+            shutdown,
+        )
+        .map_err(|_| {
+            tonic::Status::invalid_argument("Reader original metadata expectation is invalid")
+        })
+    }
+    fn admit_header_native(
+        descriptor: OwnedFd,
+        view: prisena_format_plugin_contract::reader_metadata_header::HeaderView<'_>,
+        profile: crate::HdfsOpenResourceProfile,
+        actual_job: Option<&str>,
+        cancellation: tokio_util::sync::CancellationToken,
+        shutdown: tokio_util::sync::CancellationToken,
+    ) -> Result<AdmittedPlan, NativePredecodeError> {
+        let invalid = || NativePredecodeError::Accounting;
+        let execution_error = |error| match error {
+            crate::HdfsExecutionError::Capacity => NativePredecodeError::Capacity,
+            crate::HdfsExecutionError::Authority | crate::HdfsExecutionError::Deadline => {
+                NativePredecodeError::Ended
+            }
+            crate::HdfsExecutionError::Invariant => NativePredecodeError::Accounting,
+        };
+        let spec = view.spec();
         let info = SourceInfo {
             source_reference: spec.source.source_reference,
             connection_revision: spec.source.connection_revision,
@@ -266,14 +379,18 @@ impl Plan {
             display_name: spec.source.display_name,
             display_path: spec.source.display_path,
         };
-        let execution = crate::hdfs_execution::HdfsExecutionOwner::import_original_open(
+        let execution = crate::hdfs_execution::HdfsExecutionOwner::import_prejob_original_open(
             profile,
             &info,
-            actual_job,
             cancellation,
             shutdown,
         )
-        .map_err(|_| invalid())?;
+        .map_err(execution_error)?;
+        if let Some(actual_job) = actual_job {
+            execution
+                .bind_actual_job(actual_job)
+                .map_err(|_| invalid())?;
+        }
         let payment = execution
             .handle()
             .reserve_witness(
@@ -300,6 +417,74 @@ impl Plan {
                 info_payment: Some(payment),
             },
             execution,
+        })
+    }
+    /// Before any HDFS control-buffer copy. The Host must already own the
+    /// original header/scratch/controller/IO loan before sending this FD/frame.
+    /// Actual transport/source admission remains independently closed.
+    pub(crate) fn predecode(
+        descriptor: OwnedFd,
+        frame: prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+        actual_epoch: &str,
+        compiled: NativePredecodeProfile,
+        cancellation: tokio_util::sync::CancellationToken,
+        shutdown: tokio_util::sync::CancellationToken,
+    ) -> Result<PredecodedPlan, NativePredecodeError> {
+        use prisena_format_plugin_contract::{
+            reader_metadata_header::{MAX_HEADER_BYTES, ReadingOperation},
+            reader_pregrant::Kind,
+        };
+        use sha2::{Digest, Sha256};
+        let invalid = || NativePredecodeError::Identity;
+        let mut syntax = [0; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES];
+        frame
+            .encode(&mut syntax)
+            .map_err(|_| NativePredecodeError::Header)?;
+        if frame.kind != Kind::Metadata {
+            return Err(invalid());
+        }
+        let mut header = [0; MAX_HEADER_BYTES];
+        // End the unique read borrow before hashing the SAME initialized header.
+        // The first view is temporary; rebuilding the borrowed view performs no
+        // FD read, allocation or payload copy and observes identical stack bytes.
+        let prefix = claimed_header_native(&descriptor, &mut header)?.prefix();
+        let header_digest: [u8; 32] = Sha256::digest(&header[..prefix.header_bytes()]).into();
+        let view =
+            prisena_format_plugin_contract::reader_metadata_header::HeaderView::decode_header(
+                &header[..prefix.header_bytes()],
+                prefix.whole_input_bytes() as u64,
+            )
+            .map_err(|_| NativePredecodeError::Header)?;
+        let spec = view.spec();
+        let profile =
+            compiled(spec.operation.operation_key).ok_or(NativePredecodeError::Profile)?;
+        if spec.source.worker_epoch != actual_epoch
+            || spec.operation.operation != ReadingOperation::Open
+            || spec.operation.operation_pregrant_nonce != frame.operation_pregrant
+            || header_digest != frame.header_sha256
+            || view.prefix().whole_input_bytes() as u64 != frame.whole_input_bytes
+            || spec.operation.execution.profile_digest != profile.execution_profile_digest
+            || spec.operation.execution.planning_bytes != profile.planning_bytes as u64
+            || spec.operation.execution.working_bytes != profile.working_bytes as u64
+            || spec.operation.execution.quarantine_bytes != profile.quarantine_bytes as u64
+            || spec.operation.execution.control_bytes != profile.control_bytes as u64
+            || spec.operation.execution.control_ipc_bytes != profile.control_ipc_bytes as u64
+            || spec.operation.execution.output_ipc_bytes != profile.output_ipc_bytes as u64
+            || spec.operation.operation_key.len() > 128
+        {
+            return Err(invalid());
+        }
+        let mut operation = [0; 128];
+        let operation_len = spec.operation.operation_key.len();
+        operation[..operation_len].copy_from_slice(spec.operation.operation_key.as_bytes());
+        let admitted =
+            Self::admit_header_native(descriptor, view, profile, None, cancellation, shutdown)?;
+        Ok(PredecodedPlan {
+            admitted,
+            profile,
+            frame,
+            operation,
+            operation_len,
         })
     }
     pub(crate) fn read_into<'a>(
@@ -602,5 +787,165 @@ mod tests {
             claimed_header(&fd, &mut header).is_err(),
             "legacy witness-only extent cannot masquerade as authoritative header"
         );
+    }
+    fn pregrant_fixture() -> (
+        OwnedFd,
+        prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+    ) {
+        use prisena_format_plugin_contract::{
+            reader_metadata_header::{
+                ExecutionRequirements, HeaderSpec, OperationHeaderSpec, ReadingOperation,
+                SourceHeaderSpec,
+            },
+            reader_pregrant::{Kind, PregrantFrame},
+        };
+        use sha2::{Digest, Sha256};
+        let info = crate::hdfs_execution::tests::info();
+        let profile = crate::hdfs_execution::tests::profile();
+        let (witness, fingerprint) = frame();
+        let spec = HeaderSpec {
+            source: SourceHeaderSpec {
+                source_reference: &info.source_reference,
+                connection_revision: &info.connection_revision,
+                connection_id: &info.connection_id,
+                credential_binding_id: &info.credential_binding_id,
+                worker_epoch: &info.worker_epoch,
+                source_correlation_epoch: info.source_correlation_epoch,
+                source_readiness: info.source_readiness,
+                release_nonce: info.release_nonce,
+                initial_source_pregrant_nonce: info.initial_pregrant_nonce,
+                metadata_profile_digest: info.metadata_profile_digest,
+                witness_fingerprint: fingerprint,
+                display_name: &info.display_name,
+                display_path: &info.display_path,
+            },
+            operation: OperationHeaderSpec {
+                window_id: &info.window,
+                operation_key: "fixture.open",
+                operation: ReadingOperation::Open,
+                operation_pregrant_nonce: info.pregrant_nonce,
+                absolute_deadline_ns: info.operation_deadline_ns,
+                witness_predebited_bytes: info.witness_predebited_bytes as u64,
+                import_control_predebited_bytes: info.open_control_predebited_bytes as u64,
+                bootstrap_values_predebited_bytes: info.bootstrap_values_predebited_bytes as u64,
+                bootstrap_ipc_predebited_bytes: info.bootstrap_ipc_predebited_bytes as u64,
+                execution: ExecutionRequirements {
+                    profile_digest: profile.execution_profile_digest,
+                    planning_bytes: profile.planning_bytes as u64,
+                    working_bytes: profile.working_bytes as u64,
+                    quarantine_bytes: profile.quarantine_bytes as u64,
+                    control_bytes: profile.control_bytes as u64,
+                    control_ipc_bytes: profile.control_ipc_bytes as u64,
+                    output_ipc_bytes: profile.output_ipc_bytes as u64,
+                },
+            },
+        };
+        let n = spec.encoded_header_len().unwrap();
+        let mut bytes = vec![0; spec.whole_input_len(witness.len()).unwrap()];
+        spec.encode_header(&mut bytes[..n], witness.len()).unwrap();
+        bytes[n..].copy_from_slice(&witness);
+        let frame = PregrantFrame {
+            kind: Kind::Metadata,
+            ticket: *b"0123456789abcdef0123456789abcdef",
+            operation_pregrant: info.pregrant_nonce,
+            header_sha256: Sha256::digest(&bytes[..n]).into(),
+            whole_input_bytes: bytes.len() as u64,
+        };
+        let (fixture, fd) = fixture(&bytes);
+        std::fs::remove_file(fixture.path()).unwrap();
+        (fd, frame)
+    }
+    fn compiled_predecode(operation: &str) -> Option<crate::HdfsOpenResourceProfile> {
+        (operation == "fixture.open").then(crate::hdfs_execution::tests::profile)
+    }
+    #[test]
+    fn native_predecode_uses_static_profile_before_job_and_consumes_same_original_on_bind() {
+        use tokio_util::sync::CancellationToken;
+        let (fd, frame) = pregrant_fixture();
+        let info = crate::hdfs_execution::tests::info();
+        let cancellation = CancellationToken::new();
+        let plan = Plan::predecode(
+            fd,
+            frame,
+            &info.worker_epoch,
+            compiled_predecode,
+            cancellation.clone(),
+            CancellationToken::new(),
+        )
+        .unwrap();
+        let original = plan.original();
+        let identity = original.original_identity();
+        let bootstrap = original.bootstrap_scope().unwrap();
+        let held = bootstrap
+            .reserve(std::alloc::Layout::array::<u8>(256).unwrap(), 256)
+            .unwrap();
+        let admitted = plan
+            .bind(
+                &info.source_reference,
+                &info.window,
+                &info.worker_epoch,
+                "fixture.open",
+                crate::hdfs_execution::tests::profile(),
+                "actual-job-1",
+            )
+            .unwrap();
+        assert_eq!(admitted.execution.handle().original_identity(), identity);
+        assert!(admitted.execution.bind_actual_job("second-job").is_err());
+        assert_eq!(
+            original.usage().bootstrap_values_bytes,
+            info.bootstrap_values_predebited_bytes
+        );
+        drop(held);
+        drop(bootstrap);
+        assert_eq!(original.usage().bootstrap_values_bytes, 0);
+        assert!(original.check_current().is_ok());
+        cancellation.cancel();
+        assert!(
+            original.check_current().is_err(),
+            "same actual cancellation reaches bound account"
+        );
+    }
+    #[test]
+    fn native_predecode_refuses_mismatched_static_profile_epoch_or_frame_before_account() {
+        use tokio_util::sync::CancellationToken;
+        let info = crate::hdfs_execution::tests::info();
+        for case in 0..9 {
+            let (fd, mut frame) = pregrant_fixture();
+            match case {
+                0 => frame.header_sha256[0] ^= 1,
+                1 => frame.operation_pregrant[0] ^= 1,
+                2 => frame.whole_input_bytes += 1,
+                3 => frame.kind = prisena_format_plugin_contract::reader_pregrant::Kind::Ready,
+                7 => frame.ticket[0] = b'G',
+                8 => frame.header_sha256.fill(0),
+                _ => (),
+            }
+            let compiled: NativePredecodeProfile = if case == 4 {
+                |_: &str| None
+            } else {
+                compiled_predecode
+            };
+            let epoch = if case == 5 {
+                "foreign-epoch"
+            } else {
+                &info.worker_epoch
+            };
+            let canceled = CancellationToken::new();
+            if case == 6 {
+                canceled.cancel();
+            }
+            assert!(
+                Plan::predecode(
+                    fd,
+                    frame,
+                    epoch,
+                    compiled,
+                    canceled,
+                    CancellationToken::new()
+                )
+                .is_err(),
+                "case {case}"
+            );
+        }
     }
 }

@@ -130,6 +130,51 @@ impl DescriptorInbox {
             .ok_or(DescriptorClaimError::Unknown)
     }
 
+    /// Run on the SAME existing control reader task, before the socket poll
+    /// and again after Ready-before-copy. Native callback execution never holds
+    /// this mutex, and its FD has not passed through String/Vec allocation.
+    pub(crate) fn drain_before_control_copy(
+        &self,
+        mut native: impl FnMut(
+            prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+            OwnedFd,
+        ) -> io::Result<()>,
+    ) -> io::Result<()> {
+        loop {
+            let received = {
+                let mut state = self
+                    .state
+                    .lock()
+                    .map_err(|_| io::Error::other("descriptor state is poisoned"))?;
+                let Some(lane) = state.lane.as_ref() else {
+                    return Ok(());
+                };
+                match receive_delivery(lane) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                    Ok(None) => return Ok(()),
+                    Ok(Some(Some(Delivery::Ordinary(ticket, fd)))) => {
+                        let ticket =
+                            std::str::from_utf8(&ticket).expect("validated descriptor ticket");
+                        if state.pending.iter().any(|(existing, _)| existing == ticket) {
+                            continue;
+                        }
+                        state.pending.push_back((ticket.to_owned(), fd));
+                        while state.pending.len() > MAX_PENDING_DESCRIPTORS {
+                            state.pending.pop_front();
+                        }
+                        continue;
+                    }
+                    Ok(Some(Some(Delivery::Native(frame, fd)))) => Some((frame, fd)),
+                    Ok(Some(None)) => None,
+                }
+            };
+            if let Some((frame, descriptor)) = received {
+                native(frame, descriptor)?;
+            }
+        }
+    }
+
     /// Exact no-rights reverse frame, without a duplicate descriptor or task.
     /// WouldBlock retains the original sender's frame/ordinal; success is never
     /// retransmitted. A disconnected lane proves no physical process reap.
@@ -166,14 +211,23 @@ impl DescriptorInbox {
     }
 }
 
-/// Receive one queued datagram without waiting: `Ok(None)` when none is
-/// queued, `Ok(Some(None))` for one that is not exactly a ticket and one
-/// right, whose rights are closed.
-fn receive(lane: &UnixDatagram) -> io::Result<Option<Option<(String, OwnedFd)>>> {
-    // One byte more than a ticket, so a longer datagram reads as truncated.
-    let mut payload = [0_u8; DESCRIPTOR_TICKET_BYTES + 1];
-    // Room for several rights, so a datagram carrying more than one is seen
-    // whole and every one of them closed.
+/// Fixed stack ownership through the initial demultiplex. No String/Vec or
+/// account is constructed for a native pregrant before its actual caller pays.
+pub(crate) enum Delivery {
+    Ordinary([u8; DESCRIPTOR_TICKET_BYTES], OwnedFd),
+    Native(
+        prisena_format_plugin_contract::reader_pregrant::PregrantFrame,
+        OwnedFd,
+    ),
+}
+
+/// Receive without waiting. Every malformed/truncated/extra right physically
+/// closes here; native frames cannot masquerade as an ordinary ticket claim.
+pub(crate) fn receive_delivery(lane: &UnixDatagram) -> io::Result<Option<Option<Delivery>>> {
+    use prisena_format_plugin_contract::reader_pregrant::{
+        Kind, PREGRANT_FRAME_BYTES, PregrantFrame,
+    };
+    let mut payload = [0_u8; PREGRANT_FRAME_BYTES + 1];
     let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(4))];
     let mut control = RecvAncillaryBuffer::new(&mut space);
     let received = match recvmsg(
@@ -186,28 +240,64 @@ fn receive(lane: &UnixDatagram) -> io::Result<Option<Option<(String, OwnedFd)>>>
         Err(Errno::AGAIN) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let mut rights = Vec::new();
+    let mut first = None;
+    let mut count = 0usize;
     for message in control.drain() {
         if let RecvAncillaryMessage::ScmRights(descriptors) = message {
-            rights.extend(descriptors);
+            for descriptor in descriptors {
+                count += 1;
+                if first.is_none() {
+                    first = Some(descriptor);
+                }
+                // Every later OwnedFd drops immediately, without allocating an
+                // auxiliary rights Vec or claiming any retirement fact.
+            }
         }
     }
-    let truncated = received
+    if received
         .flags
-        .intersects(ReturnFlags::TRUNC | ReturnFlags::CTRUNC);
-    let ticket = payload
-        .get(..received.bytes)
-        .and_then(|bytes| std::str::from_utf8(bytes).ok())
-        .filter(|ticket| valid_descriptor_ticket(ticket))
-        .map(str::to_owned);
-    match (ticket, truncated, rights.len()) {
-        (Some(ticket), false, 1) => {
-            let descriptor = rights.pop().expect("one right");
-            fcntl_setfd(&descriptor, FdFlags::CLOEXEC)?;
-            Ok(Some(Some((ticket, descriptor))))
+        .intersects(ReturnFlags::TRUNC | ReturnFlags::CTRUNC)
+        || count != 1
+    {
+        return Ok(Some(None));
+    }
+    let Some(descriptor) = first else {
+        return Ok(Some(None));
+    };
+    fcntl_setfd(&descriptor, FdFlags::CLOEXEC)?;
+    let input = &payload[..received.bytes];
+    if input.len() == DESCRIPTOR_TICKET_BYTES {
+        let valid = std::str::from_utf8(input).is_ok_and(valid_descriptor_ticket);
+        if !valid {
+            return Ok(Some(None));
+        }
+        let mut ticket = [0; DESCRIPTOR_TICKET_BYTES];
+        ticket.copy_from_slice(input);
+        return Ok(Some(Some(Delivery::Ordinary(ticket, descriptor))));
+    }
+    match PregrantFrame::decode(input, count) {
+        Ok(frame) if frame.kind == Kind::Metadata => {
+            Ok(Some(Some(Delivery::Native(frame, descriptor))))
         }
         _ => Ok(Some(None)),
     }
+}
+
+/// Existing ordinary caller. Unqualified native frames close their actual FD
+/// and cannot enter its String/VecDeque path. The configured before-copy native
+/// receiver consumes them through receive_delivery instead.
+fn receive(lane: &UnixDatagram) -> io::Result<Option<Option<(String, OwnedFd)>>> {
+    receive_delivery(lane).map(|delivered| {
+        delivered.map(|delivered| match delivered {
+            Some(Delivery::Ordinary(ticket, descriptor)) => {
+                let ticket = std::str::from_utf8(&ticket)
+                    .expect("validated descriptor ticket")
+                    .to_owned();
+                Some((ticket, descriptor))
+            }
+            Some(Delivery::Native(_, _)) | None => None,
+        })
+    })
 }
 
 #[cfg(test)]
@@ -368,5 +458,92 @@ pub(crate) mod tests {
             DescriptorClaimError::Unknown
         );
         assert!(inbox.claim(&ticket(100 + MAX_PENDING_DESCRIPTORS)).is_ok());
+    }
+    fn native_frame() -> [u8; prisena_format_plugin_contract::reader_pregrant::PREGRANT_FRAME_BYTES]
+    {
+        use prisena_format_plugin_contract::reader_pregrant::{
+            Kind, PREGRANT_FRAME_BYTES, PregrantFrame,
+        };
+        let mut bytes = [0; PREGRANT_FRAME_BYTES];
+        PregrantFrame {
+            kind: Kind::Metadata,
+            ticket: *b"0123456789abcdef0123456789abcdef",
+            operation_pregrant: [1; 32],
+            header_sha256: [2; 32],
+            whole_input_bytes: 4096,
+        }
+        .encode(&mut bytes)
+        .unwrap();
+        bytes
+    }
+    #[test]
+    fn native_demux_keeps_actual_right_outside_ordinary_ticket_queue_and_unlocks_before_import() {
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        let inbox = DescriptorInbox::new(worker).unwrap();
+        let (mut observer, right) = observed_right();
+        let ordinary = manifest();
+        send(&host, ticket(7).as_bytes(), &[ordinary.as_fd()]);
+        send(&host, &native_frame(), &[right.as_fd()]);
+        drop(right);
+        let mut actual = None;
+        inbox
+            .drain_before_control_copy(|frame, fd| {
+                assert!(
+                    inbox.state.try_lock().is_ok(),
+                    "no payer/caller callback may run under inbox mutex"
+                );
+                assert_eq!(frame.ticket, *b"0123456789abcdef0123456789abcdef");
+                assert!(actual.is_none());
+                actual = Some(fd);
+                Ok(())
+            })
+            .unwrap();
+        assert_held(&mut observer);
+        assert!(inbox.claim(&ticket(7)).is_ok());
+        assert_eq!(
+            inbox.claim("0123456789abcdef0123456789abcdef").unwrap_err(),
+            DescriptorClaimError::Unknown
+        );
+        drop(actual);
+        assert_closed(&mut observer);
+    }
+    #[test]
+    fn native_demux_malformed_extra_rights_and_reverse_kind_close_every_actual_right() {
+        use prisena_format_plugin_contract::reader_pregrant::Kind;
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        let inbox = DescriptorInbox::new(worker).unwrap();
+        let (mut first_observer, first) = observed_right();
+        let (mut second_observer, second) = observed_right();
+        send(&host, &native_frame(), &[first.as_fd(), second.as_fd()]);
+        drop((first, second));
+        let (mut wrong_observer, wrong) = observed_right();
+        let mut reverse = native_frame();
+        reverse[14] = Kind::Ready as u8;
+        send(&host, &reverse, &[wrong.as_fd()]);
+        drop(wrong);
+        let mut called = false;
+        inbox
+            .drain_before_control_copy(|_, _| {
+                called = true;
+                Ok(())
+            })
+            .unwrap();
+        assert!(!called);
+        assert_closed(&mut first_observer);
+        assert_closed(&mut second_observer);
+        assert_closed(&mut wrong_observer);
+    }
+    #[test]
+    fn unqualified_ordinary_claim_cannot_consume_native_metadata_or_leave_its_right_queued() {
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        let inbox = DescriptorInbox::new(worker).unwrap();
+        let (mut observer, right) = observed_right();
+        send(&host, &native_frame(), &[right.as_fd()]);
+        drop(right);
+        assert_eq!(
+            inbox.claim("0123456789abcdef0123456789abcdef").unwrap_err(),
+            DescriptorClaimError::Unknown
+        );
+        assert_closed(&mut observer);
     }
 }

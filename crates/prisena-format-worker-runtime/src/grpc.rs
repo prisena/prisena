@@ -84,6 +84,9 @@ pub struct GrpcWorkerRuntime {
 struct ObservedUnixStream {
     stream: UnixStream,
     shutdown: CancellationToken,
+    // SAME existing control task and existing runtime; no extra native queue,
+    // task, FD, lane or startup HDFS-only heap allocation.
+    control_read: Option<Arc<JobRuntime>>,
 }
 
 impl AsyncRead for ObservedUnixStream {
@@ -94,7 +97,14 @@ impl AsyncRead for ObservedUnixStream {
     ) -> Poll<io::Result<()>> {
         let filled = buffer.filled().len();
         let shutdown = self.shutdown.clone();
-        let result = Pin::new(&mut self.stream).poll_read(context, buffer);
+        let admission = self.control_read.as_ref().map(Arc::clone);
+        let result = if let Some(admission) = admission {
+            crate::control_read::poll_before_copy(&mut self.stream, context, buffer, || {
+                admission.before_control_copy()
+            })
+        } else {
+            Pin::new(&mut self.stream).poll_read(context, buffer)
+        };
         if matches!(&result, Poll::Ready(Err(_)))
             || matches!(&result, Poll::Ready(Ok(()))) && buffer.filled().len() == filled
         {
@@ -309,11 +319,13 @@ impl GrpcWorkerRuntime {
         let control_incoming = stream::iter([Ok::<_, io::Error>(ObservedUnixStream {
             stream: control,
             shutdown: shutdown.clone(),
+            control_read: Some(Arc::clone(&shared.jobs)),
         })])
         .chain(stream::pending());
         let bulk_incoming = stream::iter([Ok::<_, io::Error>(ObservedUnixStream {
             stream: bulk,
             shutdown: shutdown.clone(),
+            control_read: None,
         })])
         .chain(stream::pending());
         let control_server = Server::builder()

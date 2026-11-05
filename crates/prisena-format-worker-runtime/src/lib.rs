@@ -3,6 +3,7 @@
 //! This crate owns the exact inherited-lane server, common message bounds,
 //! submission and result lifecycle, scheduling and private adapter dispatch.
 
+mod control_read;
 mod descriptor_lane;
 mod evidence;
 mod generation;
@@ -50,6 +51,7 @@ mod source;
 #[allow(dead_code)]
 mod source_metadata;
 pub mod source_range;
+pub use source_metadata::NativePredecodeProfile;
 mod timing;
 
 pub use hdfs_bootstrap::{HdfsBootstrapLoan, HdfsBootstrapScope};
@@ -106,7 +108,8 @@ pub use timing::WorkerTimingStage;
 
 pub use projection_memory::{
     ProjectionMemoryError, ProjectionMemoryUsage, ProjectionPayloadRefused,
-    RetainedProjectionContext, RetainedProjectionPermit,
+    RetainedProjectionContext, RetainedProjectionFutureLoan, RetainedProjectionFutureScope,
+    RetainedProjectionPermit,
 };
 
 pub use projection_memory::{
