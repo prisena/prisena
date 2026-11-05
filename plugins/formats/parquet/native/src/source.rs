@@ -15,6 +15,12 @@ mod reader_range;
 mod hdfs_capture;
 #[cfg(feature = "hdfs-funded-capture")]
 #[allow(dead_code)]
+mod hdfs_capture_inputs;
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+pub(crate) mod hdfs_job_open;
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
 mod hdfs_open_request;
 
 use std::fmt;

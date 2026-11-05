@@ -101,3 +101,27 @@ strict all-target Clippy and formatting passed. Source binding is
 reader-parquet-physical-page-checkpoint-20261106.json and command records are
 reader-parquet-physical-page-20261106 in the same directory. Native callback/
 Session/transport/source qualification remains unfinished.
+
+
+The actual native AdapterJob entry validates its genuine input, same original
+execution and current Context before native provenance/Session-ID allocations.
+It calls the real range-backed funded capture, privately prepares Document and
+receiver output under one capture/response keeper, attempts finite Finish after
+capture/parser/model outcomes, validates actual Host completion/raw range/current
+and consumes the same original completion fence before returning Completed.
+Current pure projection output verifies every original current-request permit
+and uses the verified opaque current carrier. Internal failures stay static
+inline descriptors, with no unowned AdapterFailure String conversion.
+
+Early default-request/provenance/control/Reader-construction refusals can occur
+before an admitted Finish. Their Runtime/SDK physical close and Host stop/drain/
+reap proof remains required; this checkpoint makes no every-failure-Finish claim.
+Actual adapter store publication/lookup, external error/header/IPC ownership,
+complete source hooks and native qualification remain closed gates.
+
+All-target compilation, full native57/0, strict all-target Clippy and formatting
+passed in reader-parquet-actual-entry-current-r2-20261106. A prior narrow sibling
+visibility compile failure was corrected to crate::source visibility only.
+The seven-file hash binding is
+reader-parquet-actual-entry-current-mint-checkpoint-20261106.json. No native
+Source/profile registration or end-to-end application acceptance is inferred.

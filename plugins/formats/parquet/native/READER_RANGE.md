@@ -78,6 +78,25 @@ separate unfinished work.
 
 ## Initial Stage F request and inspection components
 
+The internal `source::hdfs_job_open::capture_from_job` entry consumes the actual
+`AdapterJob` input and validates its original execution against both the input
+and actual `JobExecutionContext` before any native provenance allocation. It
+derives the witness-labelled provenance and actual Session ID from that same
+Job, then calls the original-funded capture kernel. The captured value and real
+Open receiver payload remain private in `PendingHdfsOpen`; one original keeper
+independently observes their retirement. Metadata/model refusal still attempts
+the same admitted channel's Finish, actual Host completion, range retirement
+and current checks. Only the genuine matching completion fence exposes a
+`CompletedHdfsOpen`; failure never publishes a partial Session.
+
+Every native internal refusal is an inline static `HdfsOpenFailure`, including
+cancellation, closed context and known owner-registration refusal. This path
+constructs no naked `AdapterFailure` strings. Its external failure/result-header
+and copied-library delivery owners, original-funded opaque Store/base admission
+and actual adapter publication/lookup remain separate closed integration gates.
+The current retained payload handoff validates every real current permit and
+uses Runtime's owner-preserving canonical carrier without rebilling data heaps.
+
 The selected initial HDFS Open request profile accepts only an empty JSON
 object, with JSON whitespace allowed. `source/hdfs_open_request.rs` checks this
 without allocating a JSON value or parser scratch. The actual frozen Worker's

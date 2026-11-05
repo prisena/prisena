@@ -1,7 +1,7 @@
 //! Named current-callback invoices for retained Parquet presentation.
 //! No Source/Job/Task/Reader account is made or historical Open is charged.
 use prisena_format_worker_runtime::{
-    PayloadMemoryError, RetainedProjectionContext, RetainedProjectionPermit,
+    AdapterPayload, PayloadMemoryError, RetainedProjectionContext, RetainedProjectionPermit,
 };
 use prisena_model::document::{
     Breadcrumb, DOCUMENT_OUTLINE_SCHEMA_V1, DocumentOutlineResultV1, MAX_TEXT_BYTES, OutlineNode,
@@ -457,6 +457,28 @@ impl EncodedProjection {
                 std::mem::size_of::<RetainedProjectionPermit>(),
             )?,
         )
+    }
+}
+
+/// The real callback's final typed handoff. Existing data/journal heaps KEEP
+/// their original current permits; Runtime pays only its NEW actual Box/Arc/
+/// control shells from the same current context. The heap invoice is an audit,
+/// never a second data debit or a new credit. Copied IPC remains independent.
+pub(crate) fn mint_current_payload(
+    memory: &RetainedProjectionContext,
+    owner: EncodedProjection,
+) -> Result<AdapterPayload> {
+    owner.validate_current_memory(memory)?;
+    let heaps = owner.owned_heap_capacity_bytes()?;
+    match memory.retain_owned_payload(owner, heaps) {
+        Ok(payload) => Ok(payload),
+        Err(refused) => {
+            let error = refused.error;
+            // Known failure returns this exact owned value inline. Physically
+            // destroy bytes and journal before emitting the bare failure code.
+            drop(refused.owner);
+            Err(Failure::Memory(error))
+        }
     }
 }
 
