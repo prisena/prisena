@@ -68,6 +68,45 @@ pub const METADATA_TABLES: [ParquetMetadataTable; 3] = [
     },
 ];
 
+/// Allocation-free names from the SAME static metadata declarations used by
+/// the real providers. A funded Open can describe these tables without building
+/// a legacy Subject, a provider or a temporary unowned Arrow schema.
+pub fn metadata_column_names(table: &str) -> Option<MetadataColumnNames> {
+    let (kind, end) = match table {
+        ROW_GROUPS_TABLE => (0, ROW_GROUP_COLUMNS.len()),
+        COLUMN_CHUNKS_TABLE => (1, COLUMN_CHUNK_COLUMNS.len()),
+        PAGES_TABLE => (2, PAGE_COLUMNS.len()),
+        _ => return None,
+    };
+    Some(MetadataColumnNames { kind, next: 0, end })
+}
+#[derive(Clone)]
+pub struct MetadataColumnNames {
+    kind: u8,
+    next: usize,
+    end: usize,
+}
+impl Iterator for MetadataColumnNames {
+    type Item = &'static str;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.next == self.end {
+            return None;
+        }
+        let column = self.next;
+        self.next += 1;
+        Some(match self.kind {
+            0 => ROW_GROUP_COLUMNS[column].name,
+            1 => COLUMN_CHUNK_COLUMNS[column].name,
+            _ => PAGE_COLUMNS[column].name,
+        })
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let count = self.end - self.next;
+        (count, Some(count))
+    }
+}
+impl ExactSizeIterator for MetadataColumnNames {}
+
 /// One column of a metadata table: its SQL field, and the function that
 /// builds it from the table's rows, in their order.
 struct Column<R> {
