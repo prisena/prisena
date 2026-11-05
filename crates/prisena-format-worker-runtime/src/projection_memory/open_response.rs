@@ -128,7 +128,13 @@ impl OpenResultReceiver {
             Err(error) => return Err(OpenResponseRefused { error, owner }),
         };
         let original = Arc::new(owner);
-        let payload = AdapterPayload::from_shared_owner(original.clone());
+        let payload = AdapterPayload::from_native_hdfs_open(
+            original.clone(),
+            crate::payload::OpenPayloadIdentity {
+                original: execution.original_identity(),
+                receiver: self.native_identity(),
+            },
+        );
         Ok((
             payload,
             OpenResponseRetirement {

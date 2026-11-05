@@ -195,3 +195,23 @@ reader-cp8-native-context-gates-20261106. Seven source hashes are recorded in
 reader-cp8-native-context-r1-20261106.json. Only ordinary fixture literals gain
 None fields. Factory adoption, genuine HDFS Store publication and early-abort/
 header/transport/native source qualification remain separate unfinished gates.
+
+
+The native owned Open/projection outcomes now carry canonical actual-payer
+payloads, fixed inline Session IDs or bounded static failures, and genuine
+original/current identities. Success is minted only after same-account completion
+and exact actual Session-ID validation; arbitrary Vec/Shared bytes cannot spoof
+the canonical Open body. Store publication may borrow the same ID/fence before
+returning that outcome. No raw AdapterResult/String/Prost conversion is provided;
+its real header and transport owner remains a separate closed gate.
+
+The completion fence now holds only the original execution handle and borrows
+its full immutable correlation from the same prepaid Account. Successful
+partition import initializes that inline OnceLock exactly once before execution;
+failed/duplicate import cannot replace it. Actual ReaderDone/Host receipt/current
+and full partition/correlation validation remain mandatory. No new Box or payer
+was introduced to satisfy layout lints. All-target Runtime/SDK compilation,
+complete Runtime tests, strict Runtime/SDK and formatting passed in
+reader-cp9-owned-outcome-r2-20261106. Ten exact source hashes are recorded in its
+checkpoint JSON. Actual trait routing, genuine Store race tests, header/codec/
+transport source hooks and native qualification remain unfinished.

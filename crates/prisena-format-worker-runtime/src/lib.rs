@@ -9,8 +9,15 @@ mod generation;
 mod grpc;
 mod hdfs_control;
 mod hdfs_execution;
+mod hdfs_owned_outcome;
 mod hdfs_reader_serve;
 mod hdfs_reader_startup;
+pub use hdfs_owned_outcome::{
+    HdfsOwnedOutcomeLayouts, OwnedHdfsOpenFailure, OwnedHdfsOpenOutcome, OwnedHdfsOpenSuccess,
+    OwnedHdfsOpenSuccessRefused, OwnedHdfsProjectionFailure, OwnedHdfsProjectionOutcome,
+    OwnedHdfsProjectionSuccess, OwnedHdfsProjectionSuccessRefused, OwnedHdfsSessionId,
+    hdfs_owned_outcome_layouts,
+};
 mod hdfs_value_retirement;
 mod job;
 mod local_execution;
