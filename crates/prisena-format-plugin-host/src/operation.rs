@@ -70,7 +70,9 @@ mod job_channel;
 mod reader_delivery;
 mod reader_description;
 mod reader_expectation;
-pub use reader_expectation::{NativeReaderImportLayouts, NativeReaderOpenExpectation};
+pub use reader_expectation::{
+    NativeReaderBootstrapRequirements, NativeReaderImportLayouts, NativeReaderOpenExpectation,
+};
 mod reader_metadata;
 pub use reader_delivery::{
     NativeFormatRegistration, NativeReaderCompletionAuthority, NativeReaderDelivery,
@@ -81,11 +83,11 @@ pub use reader_metadata::{
 };
 pub(crate) mod retirement;
 pub use retirement::{
-    AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportWorkRetired,
-    AuthenticatedReaderAliasesReleased, AuthenticatedReaderWorkRetired,
-    AuthenticatedSubscriptionEpochReaped, HostReaderReadiness, NativeReaderReadinessWaiter,
-    NativeReceiverRetired, NativeRetirementSink, ReaderRetirementSource, RetirementFact,
-    RetirementNode, RetirementRole,
+    AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportBootstrapValuesRetired,
+    AuthenticatedOpenImportWorkRetired, AuthenticatedReaderAliasesReleased,
+    AuthenticatedReaderWorkRetired, AuthenticatedSubscriptionEpochReaped, HostReaderReadiness,
+    NativeReaderReadinessWaiter, NativeReceiverRetired, NativeRetirementSink,
+    ReaderRetirementSource, RetirementFact, RetirementNode, RetirementRole,
 };
 
 pub use job_channel::HostChannelJob;

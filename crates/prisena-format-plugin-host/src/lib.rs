@@ -49,17 +49,17 @@ pub use file_read_lease::{
     FileReadLeasePolicy,
 };
 pub use operation::{
-    AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportWorkRetired,
-    AuthenticatedReaderAliasesReleased, AuthenticatedReaderWorkRetired,
-    AuthenticatedSubscriptionEpochReaped, FrozenHostJobPolicy, HdfsDescriptionLayouts,
-    HdfsOpenDescription, HostChannelJob, HostJobRequest, HostJobResult, HostReaderReadiness,
-    HostResultStream, NativeFormatRegistration, NativePreparedNeverAttempted,
-    NativeReaderCompletionAuthority, NativeReaderDelivery, NativeReaderImportLayouts,
-    NativeReaderMetadataOwner, NativeReaderOpenExpectation, NativeReaderReadinessWaiter,
-    NativeReceiverRetired, NativeRetirementSink, PreparedHostJob, ReaderRetirementSource,
-    RetainedProjectionError, RetirementFact, RetirementNode, RetirementRole, WorkerConnection,
-    WorkerConnectionConfig, WorkerConnectionError, WorkerWireCounts, native_reader_custody_layouts,
-    set_wire_counting,
+    AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportBootstrapValuesRetired,
+    AuthenticatedOpenImportWorkRetired, AuthenticatedReaderAliasesReleased,
+    AuthenticatedReaderWorkRetired, AuthenticatedSubscriptionEpochReaped, FrozenHostJobPolicy,
+    HdfsDescriptionLayouts, HdfsOpenDescription, HostChannelJob, HostJobRequest, HostJobResult,
+    HostReaderReadiness, HostResultStream, NativeFormatRegistration, NativePreparedNeverAttempted,
+    NativeReaderBootstrapRequirements, NativeReaderCompletionAuthority, NativeReaderDelivery,
+    NativeReaderImportLayouts, NativeReaderMetadataOwner, NativeReaderOpenExpectation,
+    NativeReaderReadinessWaiter, NativeReceiverRetired, NativeRetirementSink, PreparedHostJob,
+    ReaderRetirementSource, RetainedProjectionError, RetirementFact, RetirementNode,
+    RetirementRole, WorkerConnection, WorkerConnectionConfig, WorkerConnectionError,
+    WorkerWireCounts, native_reader_custody_layouts, set_wire_counting,
 };
 pub use recognition::{
     DirectoryLayoutRule, RecognitionCatalog, RecognitionOutcome, RecognitionRejection,

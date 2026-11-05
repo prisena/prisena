@@ -85,10 +85,10 @@ impl RejectedRole {
         let mut frame = [0; RETIREMENT_FRAME_BYTES];
         Message {
             role: self.role,
-            kind: if self.stage == 0 {
-                Kind::NoAcceptedJobRetired
-            } else {
-                Kind::ControlRetired
+            kind: match (self.role, self.stage) {
+                (_, 0) => Kind::NoAcceptedJobRetired,
+                (Role::OpenImport, 1) => Kind::BootstrapValuesRetired,
+                _ => Kind::ControlRetired,
             },
             ordinal: self.stage + 1,
             job: JobBinding::NoAcceptedJob,
@@ -107,10 +107,10 @@ impl RejectedRole {
         Ok(frame)
     }
     pub(crate) fn fact_sent(&mut self) {
-        self.stage = 1;
+        self.stage += 1;
     }
     pub(crate) fn control(&self) -> bool {
-        self.stage == 1
+        self.stage == if self.role == Role::OpenImport { 2 } else { 1 }
     }
 }
 impl JobRuntime {

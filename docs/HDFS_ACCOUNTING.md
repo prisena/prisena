@@ -599,3 +599,23 @@ candidate functions and runtime/native gates. Actual registry/current authority,
 owned vault acquisition/drain, bounded DNS, Root/discovery/idle publication,
 Reader startup/resource quote, Host-controlled cross-role debits, DN/range/final
 source fences and native Parquet/Preview/SQL integration remain unfinished.
+
+### Separate original Open bootstrap VALUES/control retention
+
+ADR-0259's bootstrap live and IPC reservations are named independent subdivisions
+of the SAME original reading. They are not spare import-control/WORK capacity,
+Q, output or the cumulative ADR-0258 stream allowance. The compiled selected
+expectations and sealed authoritative header must agree before the imported
+account or bootstrap controls are constructed; descriptors create no payment.
+The unchanged operation live/IPC caps include these simultaneous shares.
+
+The Runtime retains a full original bootstrap escrow through private strong
+scope aliases. Actual producer end seals new original scope creation, while
+previously reserved bounded future escrow can outlive join. Import/Format WORK
+retirement never waits for bootstrap VALUES. The independent Open-import
+`BootstrapValuesRetired` ordinal follows WORK/no-published-Job and precedes
+control; the Host's known original permit retires only on that separately
+correlated physical fact or genuine sole Format-Worker reap. Arc/Box/control
+backings must physically free before original credit. Fault, panic, unjoined
+work, ACK, Ready/Rejected, EOF, layout counts or matching amounts supply no such
+fact. Actual transport source hooks and paired native qualification remain open.

@@ -368,3 +368,39 @@ debt; late aliases do not retain an already retired Reader-count slot. These
 criteria still require source/layout, refusal and all-outcome lifecycle
 tests, and preserve the separate native confinement, private supply, source and
 final-publication gates. Missing source/platform/child shapes remain unavailable.
+
+### Original bootstrap VALUES implementation (ADR-0259)
+
+The imported original account has an explicit pre-Job state with no Job or
+registered producer. Its inline one-time binding accepts only the actual
+Runtime-created Job; it never fabricates a pending ID. The current Submit
+caller still creates this state after ordinary control decoding. The same-task
+pre-read descriptor hook, Ready-before-Submit ordering and selected transport
+source hooks remain open; this increment alone does not implement that timing.
+
+The independently compiled Runtime profile and native Host expectation include
+separate bootstrap live/IPC requirements. The authoritative metadata header
+carries their explicit original predebit descriptors. They are checked before
+account construction and remain disjoint from import WORK, Format WORK, Q and
+output. The original operation caps and floors are unchanged. The old diagnostic
+layout subtotal supplies no bootstrap capacity.
+
+`HdfsBootstrapScope` consumes that same original share once before its actual
+Arc/native-mutex constructor. Private strong aliases and move-only subloans keep
+all original debt through physical control/backing retirement. Producer end seals
+creation of new original bootstrap scopes; an already reserved bounded scope can
+serve its own prior future escrow after join without reviving `check_current`.
+Bootstrap use does not gate import/Format WORK join. Final private Arc destruction,
+then actual state/mutex destruction, precede the original loan return; panic or
+unknown ownership retains debt and faults the account.
+
+The existing reverse Open-import lane now carries independent ordinal 1 WORK
+(or NoAcceptedJob), ordinal 2 `BootstrapValuesRetired`, and ordinal 3 control.
+SourceRoot and Format ordinals retain their existing meaning. Only the actual
+installed native subscription can mint the opaque bootstrap fact, bound to its
+known Prepared/original source/pregrant, connected peer, build, epoch and actual
+ACK Job binding. WORK/ACK/Ready/Rejected cannot stand for bootstrap retirement.
+A known unpublished cleanup sends bootstrap retirement only after every actual
+unpublished owner has gone; sole Format-process reap remains the Worker-only
+alternative. Component tests and layout arithmetic confer no source, profile or
+native acceptance. Before-decode transport/caller closure remains mandatory.

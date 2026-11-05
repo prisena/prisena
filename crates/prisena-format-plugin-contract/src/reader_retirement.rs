@@ -27,6 +27,8 @@ pub enum Kind {
     ImportWorkRetired = 6,
     ControlRetired = 7,
     NoAcceptedJobRetired = 8,
+    /// Physical bootstrap VALUES/backings/shells retired, independently of WORK.
+    BootstrapValuesRetired = 9,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum JobBinding<'a> {
@@ -123,7 +125,9 @@ impl Message<'_> {
                 Kind::NoAcceptedJobRetired,
                 JobBinding::NoAcceptedJob,
             ) => (0, 1..=1),
-            (Role::SourceRoot | Role::OpenImport, Kind::ControlRetired, _) => (0, 2..=2),
+            (Role::OpenImport, Kind::BootstrapValuesRetired, _) => (0, 2..=2),
+            (Role::SourceRoot, Kind::ControlRetired, _) => (0, 2..=2),
+            (Role::OpenImport, Kind::ControlRetired, _) => (0, 3..=3),
             (Role::Format, Kind::ControlRetired, JobBinding::Accepted(_)) => (0, 3..=3),
             _ => return Err(Error::Kind),
         };
@@ -173,6 +177,7 @@ impl<'a> Message<'a> {
             6 => Kind::ImportWorkRetired,
             7 => Kind::ControlRetired,
             8 => Kind::NoAcceptedJobRetired,
+            9 => Kind::BootstrapValuesRetired,
             _ => return Err(Error::Kind),
         };
         let mut position = 36;
@@ -300,10 +305,43 @@ mod tests {
         assert_eq!(Message::decode(&bytes).unwrap(), value);
         let value = Message {
             kind: Kind::ControlRetired,
-            ordinal: 2,
+            ordinal: 3,
             ..value
         };
         value.encode(&mut bytes).unwrap();
         assert_eq!(Message::decode(&bytes).unwrap(), value);
+    }
+    #[test]
+    fn bootstrap_values_fact_is_only_open_import_second_fact_and_never_control() {
+        let mut bytes = [0; RETIREMENT_FRAME_BYTES];
+        for job in [
+            JobBinding::Accepted("actual-job"),
+            JobBinding::NoAcceptedJob,
+        ] {
+            let value = Message {
+                role: Role::OpenImport,
+                kind: Kind::BootstrapValuesRetired,
+                ordinal: 2,
+                job,
+                payload: &[],
+                ..message()
+            };
+            value.encode(&mut bytes).unwrap();
+            assert_eq!(Message::decode(&bytes).unwrap(), value);
+            for role in [Role::SourceRoot, Role::Format] {
+                assert!(Message { role, ..value }.encode(&mut bytes).is_err());
+            }
+            for ordinal in [0, 1, 3] {
+                assert!(Message { ordinal, ..value }.encode(&mut bytes).is_err());
+            }
+            assert!(
+                Message {
+                    payload: &[1],
+                    ..value
+                }
+                .encode(&mut bytes)
+                .is_err()
+            );
+        }
     }
 }

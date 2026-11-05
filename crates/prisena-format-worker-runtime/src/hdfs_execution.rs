@@ -55,6 +55,8 @@ pub enum HdfsExecutionError {
 /// a 192 MiB semantic policy does not prepay or enlarge a 128 MiB operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HdfsOpenResourceProfile {
+    /// Independently compiled selected original bootstrap requirements.
+    pub bootstrap: prisena_format_plugin_contract::reader_open_requirements::BootstrapRequirements,
     pub metadata_profile_digest: [u8; 32],
     pub execution_profile_digest: [u8; 32],
     pub planning_bytes: usize,
@@ -67,11 +69,15 @@ pub struct HdfsOpenResourceProfile {
 }
 impl HdfsOpenResourceProfile {
     pub(crate) fn validate(self) -> Result<(), HdfsExecutionError> {
+        self.bootstrap
+            .validate()
+            .map_err(|_| HdfsExecutionError::Capacity)?;
         let values = self
             .planning_bytes
             .checked_add(self.working_bytes)
             .and_then(|value| value.checked_add(self.quarantine_bytes))
             .and_then(|value| value.checked_add(self.control_bytes))
+            .and_then(|value| value.checked_add(self.bootstrap.live_bytes))
             .ok_or(HdfsExecutionError::Capacity)?;
         if self.metadata_profile_digest == [0; 32]
             || self.execution_profile_digest == [0; 32]
@@ -86,6 +92,7 @@ impl HdfsOpenResourceProfile {
                 .control_ipc_bytes
                 .checked_add(self.quarantine_bytes)
                 .and_then(|n| n.checked_add(self.output_ipc_bytes))
+                .and_then(|n| n.checked_add(self.bootstrap.ipc_bytes))
                 .is_none_or(|n| n > MAX_OPERATION_BYTES)
             || values > MAX_OPERATION_BYTES
         {
@@ -108,6 +115,7 @@ impl HdfsOpenResourceProfile {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
+    PreJob,
     Admitted,
     Importing,
     Ready,
@@ -133,6 +141,7 @@ enum Domain {
     Work,
     Values,
     Quarantine,
+    BootstrapValues,
 }
 impl Domain {
     fn index(self) -> usize {
@@ -147,6 +156,10 @@ pub struct HdfsExecutionUsage {
     pub work_bytes: usize,
     pub values_bytes: usize,
     pub quarantine_bytes: usize,
+    pub bootstrap_values_bytes: usize,
+    pub bootstrap_ipc_bytes: usize,
+    pub bootstrap_sealed: bool,
+    pub has_accepted_job: bool,
     pub peak_bytes: usize,
     pub ipc_live_bytes: usize,
     pub metadata_received_bytes: u64,
@@ -166,8 +179,13 @@ enum NativePublication {
 struct State {
     native_publication: NativePublication,
     phase: Phase,
-    capacity: [usize; 5],
-    used: [usize; 5],
+    capacity: [usize; 6],
+    used: [usize; 6],
+    bootstrap_ipc_capacity: usize,
+    bootstrap_ipc_used: usize,
+    bootstrap_created: bool,
+    bootstrap_sealed: bool,
+    bootstrap_retired: bool,
     peak: usize,
     ipc_sent: u64,
     ipc_received: u64,
@@ -190,7 +208,7 @@ struct Account {
     state: Mutex<State>,
     imported_correlation: OnceLock<prisena_format_plugin_contract::hdfs_reader::Correlation>,
     profile: HdfsOpenResourceProfile,
-    job: String,
+    job: OnceLock<OriginalJob>,
     worker_epoch: String,
     source: String,
     connection: [u8; 32],
@@ -205,6 +223,30 @@ struct Account {
     shutdown: CancellationToken,
     retirement: Mutex<RetirementLinks>,
     control_scope: Mutex<Weak<crate::hdfs_control::ScopeState>>,
+}
+/// Inline actual Runtime-created Job binding; no fabricated pending ID or
+/// String constructor runs while the original wallet is in its pre-Job state.
+struct OriginalJob {
+    bytes: [u8; 128],
+    len: u8,
+}
+impl OriginalJob {
+    fn new(job: &str) -> Result<Self, HdfsExecutionError> {
+        native_identity_fingerprint(NativeIdentity::Job, job)
+            .map_err(|_| HdfsExecutionError::Authority)?;
+        if job.len() > 128 {
+            return Err(HdfsExecutionError::Authority);
+        }
+        let mut bytes = [0; 128];
+        bytes[..job.len()].copy_from_slice(job.as_bytes());
+        Ok(Self {
+            bytes,
+            len: job.len() as u8,
+        })
+    }
+    fn get(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).expect("admitted Runtime Job")
+    }
 }
 /// Only private strong wrappers exist. Last-drop first frees ArcInner, then
 /// all actual account/mutex/identity backing, then emits the Source fact.
@@ -289,6 +331,12 @@ impl ImportedSettlementControl {
 }
 
 impl Account {
+    fn bound_job(&self) -> Result<&str, HdfsExecutionError> {
+        self.job
+            .get()
+            .map(OriginalJob::get)
+            .ok_or(HdfsExecutionError::Authority)
+    }
     fn update<T>(
         &self,
         f: impl FnOnce(&mut State) -> Result<T, HdfsExecutionError>,
@@ -366,14 +414,32 @@ impl HdfsExecutionOwner {
         cancellation: CancellationToken,
         shutdown: CancellationToken,
     ) -> Result<Self, HdfsExecutionError> {
+        let original = Self::import_prejob_original_open(profile, info, cancellation, shutdown)?;
+        original.bind_actual_job(actual_job)?;
+        Ok(original)
+    }
+    /// Same original account before any accepted Job or registered producer.
+    /// Only independently checked borrowed native-header/static-profile input
+    /// may reach this constructor. Descriptors never qualify a source or payer.
+    pub(crate) fn import_prejob_original_open<T: crate::source_metadata::SourceText>(
+        profile: HdfsOpenResourceProfile,
+        info: &SourceInfo<T>,
+        cancellation: CancellationToken,
+        shutdown: CancellationToken,
+    ) -> Result<Self, HdfsExecutionError> {
         profile.validate()?;
         info.validate_capacities()
             .map_err(|_| HdfsExecutionError::Capacity)?;
-        let import_quote = prisena_format_plugin_contract::reader_open_requirements::import_quote(
-            &crate::reader_description::import_layouts()?,
-            info.metadata_bytes,
-        )
-        .map_err(|_| HdfsExecutionError::Capacity)?;
+        let import_quote =
+            prisena_format_plugin_contract::reader_open_requirements::import_quote_with_bootstrap(
+                &crate::reader_description::import_layouts()?,
+                info.metadata_bytes,
+                prisena_format_plugin_contract::reader_open_requirements::BootstrapRequirements {
+                    live_bytes: profile.bootstrap.live_bytes,
+                    ipc_bytes: profile.bootstrap.ipc_bytes,
+                },
+            )
+            .map_err(|_| HdfsExecutionError::Capacity)?;
         if info.source_correlation_epoch == 0 {
             return Err(HdfsExecutionError::Authority);
         }
@@ -394,13 +460,13 @@ impl HdfsExecutionOwner {
             || info.witness_predebited_bytes < import_quote.witness_bytes
             || info.open_control_predebited_bytes < import_quote.open_control_bytes
             || info.open_control_predebited_bytes > MAX_OPERATION_BYTES
+            || info.bootstrap_values_predebited_bytes != import_quote.bootstrap_values_bytes
+            || info.bootstrap_ipc_predebited_bytes != import_quote.bootstrap_ipc_bytes
         {
             return Err(HdfsExecutionError::Capacity);
         }
         // Validate actual identity before any account Arc allocation. These
         // fingerprints never come from the received partition/descriptor frame.
-        native_identity_fingerprint(NativeIdentity::Job, actual_job)
-            .map_err(|_| HdfsExecutionError::Authority)?;
         native_identity_fingerprint(
             NativeIdentity::FormatWorkerEpoch,
             info.worker_epoch.as_ref(),
@@ -422,18 +488,24 @@ impl HdfsExecutionOwner {
             account: AccountRef::new(Account {
                 state: Mutex::new(State {
                     native_publication: NativePublication::NotAttempted,
-                    phase: Phase::Admitted,
+                    phase: Phase::PreJob,
                     capacity: [
                         info.witness_predebited_bytes,
                         info.open_control_predebited_bytes,
                         0,
                         0,
                         0,
+                        info.bootstrap_values_predebited_bytes,
                     ],
+                    bootstrap_ipc_capacity: info.bootstrap_ipc_predebited_bytes,
+                    bootstrap_ipc_used: 0,
+                    bootstrap_created: false,
+                    bootstrap_sealed: false,
+                    bootstrap_retired: false,
                     // Complete account/control is part of the ORIGINAL
                     // SourceRoot witness invoice, before its Arc allocation.
                     // It survives every alias that still needs this account.
-                    used: [account_control, 0, 0, 0, 0],
+                    used: [account_control, 0, 0, 0, 0, 0],
                     peak: account_control,
                     ipc_sent: 0,
                     ipc_received: 0,
@@ -454,7 +526,7 @@ impl HdfsExecutionOwner {
                 }),
                 imported_correlation: OnceLock::new(),
                 profile,
-                job: actual_job.into(),
+                job: OnceLock::new(),
                 worker_epoch: info.worker_epoch.as_ref().to_owned(),
                 source: info.source_reference.as_ref().to_owned(),
                 connection: native_identity_fingerprint(
@@ -480,6 +552,23 @@ impl HdfsExecutionOwner {
             }),
         })
     }
+    /// The genuine authenticated Submit calls this once with the actual new
+    /// Runtime Job, before publication/ACK. Failed/repeated binding is closed.
+    pub(crate) fn bind_actual_job(&self, actual_job: &str) -> Result<(), HdfsExecutionError> {
+        let job = OriginalJob::new(actual_job)?;
+        self.account.current()?;
+        self.account.update(|state| {
+            if state.phase != Phase::PreJob || state.producer != ProducerPhase::Unlaunched {
+                return Err(HdfsExecutionError::Authority);
+            }
+            self.account
+                .job
+                .set(job)
+                .map_err(|_| HdfsExecutionError::Invariant)?;
+            state.phase = Phase::Admitted;
+            Ok(())
+        })
+    }
     pub(crate) fn control_quote<T: crate::source_metadata::SourceText>(
         info: &SourceInfo<T>,
     ) -> Result<usize, HdfsExecutionError> {
@@ -491,7 +580,6 @@ impl HdfsExecutionOwner {
             .as_ref()
             .len()
             .checked_add(info.worker_epoch.as_ref().len())
-            .and_then(|value| value.checked_add(128))
             .ok_or(HdfsExecutionError::Capacity)?;
         Self::fixed_control_layout()?
             .size()
@@ -561,7 +649,7 @@ impl HdfsExecutionOwner {
             let actor = Arc::new(crate::reader_retirement::ReaderRetirement::new(
                 role,
                 channel,
-                &self.account.job,
+                self.account.bound_job()?,
                 info,
                 Arc::clone(changed),
                 control,
@@ -651,6 +739,7 @@ impl HdfsExecutionOwner {
         }
     }
     pub(crate) fn begin_import(&self) -> Result<HdfsExecutionHandle, HdfsExecutionError> {
+        self.account.bound_job()?;
         self.account.current()?;
         self.account.update(|state| {
             if state.phase != Phase::Admitted || state.producer != ProducerPhase::Unlaunched {
@@ -683,7 +772,7 @@ impl HdfsExecutionOwner {
         self.account.current()?;
         let c = &grant.source.correlation;
         if c.job
-            != native_identity_fingerprint(NativeIdentity::Job, &self.account.job)
+            != native_identity_fingerprint(NativeIdentity::Job, self.account.bound_job()?)
                 .map_err(|_| HdfsExecutionError::Authority)?
             || c.format_worker_epoch
                 != native_identity_fingerprint(
@@ -724,7 +813,8 @@ impl HdfsExecutionOwner {
             .ok_or(HdfsExecutionError::Capacity)?;
         let original_control = self.account.update(|state| {
             state.capacity[Domain::OpenControl.index()]
-                .checked_add(state.detached_control[role_index(Role::OpenImport)])
+                .checked_add(state.capacity[Domain::BootstrapValues.index()])
+                .and_then(|n| n.checked_add(state.detached_control[role_index(Role::OpenImport)]))
                 .and_then(|n| n.checked_add(state.detached_control[role_index(Role::Format)]))
                 .ok_or(HdfsExecutionError::Invariant)
         })?;
@@ -806,7 +896,7 @@ impl HdfsExecutionOwner {
     /// Joined or manufactures a task witness; registered work cannot use it.
     pub(crate) fn begin_unlaunched_retirement(&self) -> Result<(), HdfsExecutionError> {
         self.account.update(|state| {
-            if state.phase != Phase::Admitted
+            if !matches!(state.phase, Phase::PreJob | Phase::Admitted)
                 || state.producer != ProducerPhase::Unlaunched
                 || state.partition.is_some()
             {
@@ -838,18 +928,19 @@ impl HdfsExecutionOwner {
             Ok(())
         })?;
         self.notify_work_retired(ImportEnd::NeverRegisteredDestroyed)?;
+        self.handle().seal_bootstrap_after_producer_end()?;
         Ok(())
     }
 
     fn notify_work_retired(&self, end: ImportEnd) -> Result<(), HdfsExecutionError> {
         let (import, format) = {
-            let mut links = self
+            let links = self
                 .account
                 .retirement
                 .lock()
                 .map_err(|_| HdfsExecutionError::Invariant)?;
             (
-                std::mem::take(&mut links.weak[role_index(Role::OpenImport)]),
+                links.weak[role_index(Role::OpenImport)].clone(),
                 links.weak[role_index(Role::Format)].clone(),
             )
         };
@@ -877,6 +968,7 @@ impl HdfsExecutionOwner {
             Ok(())
         })?;
         self.notify_work_retired(ImportEnd::Joined)?;
+        self.handle().seal_bootstrap_after_producer_end()?;
         self.handle().emit_alias_retirement()?;
         Ok(())
     }
@@ -993,7 +1085,9 @@ impl HdfsExecutionHandle {
         Arc::as_ptr(self.account.0.as_ref().expect("live original account")) as usize
     }
     pub(crate) fn matches_actual_session_id(&self, id: &str) -> bool {
-        id.strip_prefix("session-") == Some(self.account.job.as_str())
+        self.account
+            .bound_job()
+            .is_ok_and(|job| id.strip_prefix("session-") == Some(job))
     }
     pub(crate) fn poison_account(&self) {
         let _ = self
@@ -1157,6 +1251,80 @@ impl HdfsExecutionHandle {
         drop(target);
         owner.reserve(layout)
     }
+    /// Consume the separately prepaid bootstrap VALUES/IPC share once before
+    /// construction. A returned scope may service only its prior sealed escrow
+    /// after producer end; it never consults current to reserve new original debt.
+    pub fn bootstrap_scope(&self) -> Result<crate::HdfsBootstrapScope, HdfsExecutionError> {
+        self.account.current()?;
+        let (bytes, ipc) = self.account.update(|state| {
+            if state.bootstrap_created || state.bootstrap_sealed || state.phase == Phase::Burned {
+                return Err(HdfsExecutionError::Authority);
+            }
+            let bytes = state.capacity[Domain::BootstrapValues.index()];
+            let ipc = state.bootstrap_ipc_capacity;
+            if bytes < crate::HdfsBootstrapScope::requested_layout()?.size() {
+                return Err(HdfsExecutionError::Capacity);
+            }
+            let total = state
+                .used
+                .iter()
+                .try_fold(bytes, |n, v| n.checked_add(*v))
+                .ok_or(HdfsExecutionError::Capacity)?;
+            state.used[Domain::BootstrapValues.index()] = bytes;
+            state.bootstrap_ipc_used = ipc;
+            state.bootstrap_created = true;
+            state.peak = state.peak.max(total);
+            Ok((bytes, ipc))
+        })?;
+        let original = HdfsAllocationLoan {
+            account: self.account.clone(),
+            domain: Domain::BootstrapValues,
+            bytes,
+            ipc_bytes: ipc,
+        };
+        crate::HdfsBootstrapScope::new(original, bytes, ipc)
+    }
+    fn seal_bootstrap_after_producer_end(&self) -> Result<(), HdfsExecutionError> {
+        self.account.update(|state| {
+            if !matches!(
+                state.producer,
+                ProducerPhase::Joined | ProducerPhase::RetiredUnlaunched
+            ) {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            state.bootstrap_sealed = true;
+            Ok(())
+        })?;
+        self.emit_bootstrap_retirement()
+    }
+    fn emit_bootstrap_retirement(&self) -> Result<(), HdfsExecutionError> {
+        let ready = self.account.update(|state| {
+            if !state.bootstrap_sealed
+                || state.bootstrap_retired
+                || state.used[Domain::BootstrapValues.index()] != 0
+                || state.bootstrap_ipc_used != 0
+            {
+                return Ok(false);
+            }
+            state.bootstrap_retired = true;
+            Ok(true)
+        })?;
+        if ready {
+            let weak = {
+                let mut links = self
+                    .account
+                    .retirement
+                    .lock()
+                    .map_err(|_| HdfsExecutionError::Invariant)?;
+                std::mem::take(&mut links.weak[role_index(Role::OpenImport)])
+            };
+            if let Some(actor) = weak.upgrade() {
+                actor.bootstrap_values_retired()?;
+            }
+            drop(weak);
+        }
+        Ok(())
+    }
     pub fn reserve_working(
         &self,
         layout: Layout,
@@ -1271,6 +1439,7 @@ impl HdfsExecutionHandle {
                         | Phase::AwaitDescriptor
                         | Phase::Executing
                 ),
+                Domain::BootstrapValues => false,
                 Domain::Values => matches!(
                     state.phase,
                     Phase::Executing | Phase::AwaitHostCompletion | Phase::Completed
@@ -1458,8 +1627,15 @@ impl HdfsExecutionHandle {
             work_bytes: state.used[2],
             values_bytes: state.used[3],
             quarantine_bytes: state.used[4],
+            bootstrap_values_bytes: state.used[Domain::BootstrapValues.index()],
+            bootstrap_ipc_bytes: state.bootstrap_ipc_used,
+            bootstrap_sealed: state.bootstrap_sealed,
+            has_accepted_job: self.account.job.get().is_some(),
             peak_bytes: state.peak,
-            ipc_live_bytes: state.work_ipc_used + state.quarantine_ipc_used + state.output_ipc_used,
+            ipc_live_bytes: state.work_ipc_used
+                + state.quarantine_ipc_used
+                + state.output_ipc_used
+                + state.bootstrap_ipc_used,
             metadata_received_bytes: state.metadata_received,
             ipc_sent: state.ipc_sent,
             ipc_received: state.ipc_received,
@@ -1539,6 +1715,7 @@ impl Drop for HdfsAllocationLoan {
                 Domain::Work => state.work_ipc_used.checked_sub(self.ipc_bytes),
                 Domain::Quarantine => state.quarantine_ipc_used.checked_sub(self.ipc_bytes),
                 Domain::Values => state.output_ipc_used.checked_sub(self.ipc_bytes),
+                Domain::BootstrapValues => state.bootstrap_ipc_used.checked_sub(self.ipc_bytes),
                 _ => Some(0),
             }
             .ok_or(HdfsExecutionError::Invariant)?;
@@ -1547,6 +1724,7 @@ impl Drop for HdfsAllocationLoan {
                 Domain::Work => state.work_ipc_used = ipc_next,
                 Domain::Quarantine => state.quarantine_ipc_used = ipc_next,
                 Domain::Values => state.output_ipc_used = ipc_next,
+                Domain::BootstrapValues => state.bootstrap_ipc_used = ipc_next,
                 _ => {}
             }
             Ok(())
@@ -1555,6 +1733,7 @@ impl Drop for HdfsAllocationLoan {
             account: self.account.clone(),
         };
         let _ = handle.emit_alias_retirement();
+        let _ = handle.emit_bootstrap_retirement();
     }
 }
 

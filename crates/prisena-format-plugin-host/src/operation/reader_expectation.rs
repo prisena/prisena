@@ -6,6 +6,7 @@ use prisena_format_plugin_contract::{
     reader_metadata_header::ExecutionRequirements,
     reader_open_requirements::{self, ImportQuote, requested_layout},
 };
+pub use reader_open_requirements::BootstrapRequirements as NativeReaderBootstrapRequirements;
 use std::alloc::Layout;
 #[derive(Clone, Copy, Debug)]
 pub struct NativeReaderImportLayouts {
@@ -37,6 +38,7 @@ pub struct NativeReaderOpenExpectation<'a> {
     pub metadata_profile_digest: [u8; 32],
     pub execution: ExecutionRequirements,
     pub import_layouts: NativeReaderImportLayouts,
+    pub bootstrap: NativeReaderBootstrapRequirements,
 }
 impl NativeReaderOpenExpectation<'_> {
     pub fn requested_layout() -> Layout {
@@ -52,8 +54,12 @@ impl NativeReaderOpenExpectation<'_> {
         {
             return Err(WorkerConnectionError::InvalidRequest);
         }
-        reader_open_requirements::import_quote(&self.import_layouts.descriptive(), metadata_bytes)
-            .map_err(|_| WorkerConnectionError::CapacityExceeded)
+        reader_open_requirements::import_quote_with_bootstrap(
+            &self.import_layouts.descriptive(),
+            metadata_bytes,
+            self.bootstrap,
+        )
+        .map_err(|_| WorkerConnectionError::CapacityExceeded)
     }
 }
 
@@ -65,6 +71,10 @@ mod tests {
         let value = |n| Layout::from_size_align(n, 8).unwrap();
         let expected = NativeReaderOpenExpectation {
             operation_key: "selected.open",
+            bootstrap: NativeReaderBootstrapRequirements {
+                live_bytes: 32768,
+                ipc_bytes: 16384,
+            },
             metadata_profile_digest: [1; 32],
             execution: ExecutionRequirements {
                 profile_digest: [2; 32],

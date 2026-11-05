@@ -496,6 +496,29 @@ impl AuthenticatedOpenImportWorkRetired {
         self.end
     }
 }
+/// Minted only by the actual independently installed Open-import subscription.
+/// The known Host permit/Prepared binding, full native peer/build/epoch and
+/// original source/pregrant are checked before this opaque fact exists.
+pub struct AuthenticatedOpenImportBootstrapValuesRetired {
+    source: NativeId,
+    epoch: NativeId,
+    job: Option<NativeId>,
+    pregrant: [u8; 32],
+}
+impl AuthenticatedOpenImportBootstrapValuesRetired {
+    pub fn source_reference(&self) -> &str {
+        self.source.get()
+    }
+    pub fn worker_epoch(&self) -> &str {
+        self.epoch.get()
+    }
+    pub fn accepted_job(&self) -> Option<&str> {
+        self.job.as_ref().map(NativeId::get)
+    }
+    pub fn pregrant_nonce(&self) -> &[u8; 32] {
+        &self.pregrant
+    }
+}
 pub struct AuthenticatedNoAcceptedJobRetired {
     source: NativeId,
     epoch: NativeId,
@@ -575,6 +598,7 @@ pub enum RetirementFact {
     Values(AuthenticatedReaderAliasesReleased),
     Work(AuthenticatedReaderWorkRetired),
     ImportWork(AuthenticatedOpenImportWorkRetired),
+    ImportBootstrapValues(AuthenticatedOpenImportBootstrapValuesRetired),
     NoAcceptedJob(AuthenticatedNoAcceptedJobRetired),
     EpochReaped(Box<AuthenticatedSubscriptionEpochReaped>),
 }
@@ -740,6 +764,21 @@ impl Identity {
                     },
                 ))
             }
+            Kind::BootstrapValuesRetired if self.role == Role::OpenImport && self.facts == 1 => {
+                self.facts |= 2;
+                Some(RetirementFact::ImportBootstrapValues(
+                    AuthenticatedOpenImportBootstrapValuesRetired {
+                        source: self.source.source,
+                        epoch: self.source.epoch,
+                        job: match self.binding {
+                            Binding::Accepted(job) => Some(job),
+                            Binding::Rejected => None,
+                            Binding::Pending => return Err(FAILURE),
+                        },
+                        pregrant: self.source.pregrant,
+                    },
+                ))
+            }
             Kind::WorkRetired if self.facts & 1 == 0 => {
                 let original = self.partition.as_ref().ok_or(FAILURE)?;
                 let retired =
@@ -758,7 +797,9 @@ impl Identity {
                     AuthenticatedReaderAliasesReleased::from_native_channel(retired),
                 ))
             }
-            Kind::ControlRetired if self.facts == if self.role == Role::Format { 3 } else { 1 } => {
+            Kind::ControlRetired
+                if self.facts == if self.role == Role::SourceRoot { 1 } else { 3 } =>
+            {
                 self.control = true;
                 None
             }
@@ -1017,10 +1058,10 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
         self.identity.physically_reaped = true;
         self.identity.early = [[0; RETIREMENT_FRAME_BYTES]; 3];
         self.identity.early_len = 0;
-        let complete = if self.identity.role == Role::Format {
-            3
-        } else {
+        let complete = if self.identity.role == Role::SourceRoot {
             1
+        } else {
+            3
         };
         if self.identity.facts != complete || self.identity.fault || self.pending() {
             // A pending ordinary notification is superseded by the stronger
@@ -1354,6 +1395,7 @@ pub(super) mod tests {
             let kind = match fact {
                 RetirementFact::Source(_) => Kind::SourceReleased,
                 RetirementFact::ImportWork(_) => Kind::ImportWorkRetired,
+                RetirementFact::ImportBootstrapValues(_) => Kind::BootstrapValuesRetired,
                 RetirementFact::Work(_) => Kind::WorkRetired,
                 RetirementFact::Values(_) => Kind::ValuesReleased,
                 RetirementFact::NoAcceptedJob(_) => Kind::NoAcceptedJobRetired,
@@ -1587,8 +1629,22 @@ pub(super) mod tests {
             .unwrap();
         deliver(&mut registry).unwrap();
         assert!(registry.take_complete().is_none());
+        assert!(
+            registry
+                .reverse(&frame(Role::OpenImport, Kind::ControlRetired, 3, false))
+                .is_err()
+        );
         registry
-            .reverse(&frame(Role::OpenImport, Kind::ControlRetired, 2, false))
+            .reverse(&frame(
+                Role::OpenImport,
+                Kind::BootstrapValuesRetired,
+                2,
+                false,
+            ))
+            .unwrap();
+        deliver(&mut registry).unwrap();
+        registry
+            .reverse(&frame(Role::OpenImport, Kind::ControlRetired, 3, false))
             .unwrap();
         registry.take_complete().unwrap().finish().unwrap();
         assert!(registry.head.is_none());
@@ -1640,7 +1696,19 @@ pub(super) mod tests {
         .unwrap();
         deliver(&mut r).unwrap();
         assert!(r.take_complete().is_none());
-        r.reverse(&frame(Role::OpenImport, Kind::ControlRetired, 2, true))
+        assert!(
+            r.reverse(&frame(Role::OpenImport, Kind::ControlRetired, 3, true))
+                .is_err()
+        );
+        r.reverse(&frame(
+            Role::OpenImport,
+            Kind::BootstrapValuesRetired,
+            2,
+            true,
+        ))
+        .unwrap();
+        deliver(&mut r).unwrap();
+        r.reverse(&frame(Role::OpenImport, Kind::ControlRetired, 3, true))
             .unwrap();
         r.take_complete().unwrap().finish().unwrap();
         let mut r = Registry::default();
@@ -1881,5 +1949,64 @@ pub(super) mod tests {
         }
         snapshot.execution_profile[0] ^= 1;
         assert!(!snapshot.matches_execution_requirements(&expected));
+    }
+    /// Component observer of the real independent node's callbacks. This is
+    /// not a Core account, source qualifier or positive native authority.
+    pub(in crate::operation) struct PendingDebtSpy {
+        observed: Arc<std::sync::atomic::AtomicUsize>,
+        receiver: Arc<std::sync::atomic::AtomicUsize>,
+        unresolved: Arc<std::sync::atomic::AtomicUsize>,
+    }
+    impl PendingDebtSpy {
+        pub(in crate::operation) fn assert_untouched(&self) {
+            assert_eq!(self.observed.load(Ordering::Acquire), 0);
+            assert_eq!(self.receiver.load(Ordering::Acquire), 0);
+            assert_eq!(self.unresolved.load(Ordering::Acquire), 0);
+        }
+    }
+    pub(in crate::operation) fn pending_drain_debt_fixture() -> (Registry, PendingDebtSpy) {
+        struct PendingSink {
+            observed: Arc<std::sync::atomic::AtomicUsize>,
+            receiver: Arc<std::sync::atomic::AtomicUsize>,
+            unresolved: Arc<std::sync::atomic::AtomicUsize>,
+        }
+        impl NativeRetirementSink for PendingSink {
+            fn observed(&mut self, _: RetirementFact) -> Result<()> {
+                self.observed.fetch_add(1, Ordering::AcqRel);
+                Ok(())
+            }
+            fn unresolved(&mut self) {
+                self.unresolved.fetch_add(1, Ordering::AcqRel);
+            }
+            fn receiver_retired(self, _: NativeReceiverRetired) -> Result<()> {
+                self.receiver.fetch_add(1, Ordering::AcqRel);
+                Ok(())
+            }
+        }
+        let spy = PendingDebtSpy {
+            observed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            receiver: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            unresolved: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        };
+        let sink = PendingSink {
+            observed: Arc::clone(&spy.observed),
+            receiver: Arc::clone(&spy.receiver),
+            unresolved: Arc::clone(&spy.unresolved),
+        };
+        let node = RetirementNode::new(
+            source(),
+            Role::OpenImport,
+            [4; 32],
+            Binding::Pending,
+            77,
+            None,
+            sink,
+        );
+        (
+            Registry {
+                head: Some(Box::new(node)),
+            },
+            spy,
+        )
     }
 }

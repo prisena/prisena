@@ -166,6 +166,9 @@ impl super::WorkerConnection {
         let quote = profile.import_quote(prefix.witness_bytes())?;
         if expected.operation.witness_predebited_bytes < quote.witness_bytes as u64
             || expected.operation.import_control_predebited_bytes < quote.open_control_bytes as u64
+            || expected.operation.bootstrap_values_predebited_bytes
+                != quote.bootstrap_values_bytes as u64
+            || expected.operation.bootstrap_ipc_predebited_bytes != quote.bootstrap_ipc_bytes as u64
         {
             return Err(E::CapacityExceeded);
         }
@@ -290,6 +293,8 @@ mod tests {
                         absolute_deadline_ns: 91,
                         witness_predebited_bytes: 32768,
                         import_control_predebited_bytes: 16384,
+                        bootstrap_values_predebited_bytes: 32 * 1024,
+                        bootstrap_ipc_predebited_bytes: 16 * 1024,
                         execution: ExecutionRequirements {
                             profile_digest: [7; 32],
                             planning_bytes: 1024,
