@@ -76,6 +76,7 @@ pub(super) async fn serve(
         events,
         reported: BTreeMap::new(),
         last_request: 0,
+        rejected: [None, None],
     };
     let end = served.run(requests).await;
     let unsettled = std::mem::take(&mut served.reported)
@@ -100,6 +101,7 @@ struct Channel {
     /// The channel's unsettled Jobs and the snapshot last sent of each.
     reported: BTreeMap<String, Option<JobSnapshot>>,
     last_request: u64,
+    rejected: [Option<crate::job::RejectedRole>; 2],
 }
 
 impl Channel {
@@ -130,7 +132,7 @@ impl Channel {
                     return End::Failed(Status::unavailable("Worker is shutting down"));
                 }
                 () = self.events.closed() => return End::Closed,
-                request = requests.next() => match request {
+                request = requests.next(), if self.rejected.iter().all(Option::is_none) => match request {
                     Some(Ok(request)) => {
                         let acknowledgement = match self.answer(request).await {
                             Ok(acknowledgement) => acknowledgement,
@@ -155,14 +157,13 @@ impl Channel {
     /// reporting each that settled. Returns when an available result may
     /// expire next.
     async fn report(&mut self) -> Result<Option<Instant>, End> {
-        while let Some(event) = self
-            .shared
-            .jobs
-            .channel_retirement_event(self.channel)
-            .map_err(End::Failed)?
-        {
-            self.send(event).await?;
-        }
+        let rejection_pending = self.reap_rejected()?;
+        let retirement_pending = rejection_pending
+            || self
+                .shared
+                .jobs
+                .drive_retirements(self.channel)
+                .map_err(End::Failed)?;
         let job_ids = self.reported.keys().cloned().collect::<Vec<_>>();
         let (snapshots, recheck_at) = self
             .shared
@@ -186,7 +187,40 @@ impl Channel {
                 self.reported.insert(job_id, Some(snapshot));
             }
         }
+        let recheck_at = if retirement_pending {
+            let at = Instant::now() + std::time::Duration::from_millis(25);
+            Some(recheck_at.map_or(at, |other| other.min(at)))
+        } else {
+            recheck_at
+        };
         Ok(recheck_at)
+    }
+
+    /// A fixed native epilogue only, after actual unpublished owners retired.
+    /// Take its original slot before Control send; restore on WouldBlock.
+    fn reap_rejected(&mut self) -> Result<bool, End> {
+        for index in 0..self.rejected.len() {
+            let Some(mut role) = self.rejected[index].take() else {
+                continue;
+            };
+            let frame = role.frame().map_err(End::Failed)?;
+            match self.shared.jobs.send_native_retirement(&frame) {
+                Ok(true) if role.control() => {}
+                Ok(true) => {
+                    role.fact_sent();
+                    self.rejected[index] = Some(role);
+                }
+                Ok(false) => {
+                    self.rejected[index] = Some(role);
+                    return Ok(true);
+                }
+                Err(status) => {
+                    self.rejected[index] = Some(role);
+                    return Err(End::Failed(status));
+                }
+            }
+        }
+        Ok(self.rejected.iter().any(Option::is_some))
     }
 
     /// Apply one request and say how it went. A request that breaks the
@@ -221,11 +255,24 @@ impl Channel {
         let jobs = Arc::clone(&self.shared.jobs);
         let (job, outcome) = match body {
             job_request::Body::Submit(submit) => {
-                let admitted = descriptors
+                let admitted = match descriptors
                     .expect("an authenticated Submit claimed its descriptors")
-                    .and_then(|descriptors| {
-                        jobs.submit_claimed_on_channel(self.channel, *submit, descriptors)
-                    });
+                {
+                    Ok(descriptors) => {
+                        let (outcome, rejected) =
+                            jobs.submit_claimed_with_retirement(self.channel, *submit, descriptors);
+                        if let Some([source, import]) = rejected {
+                            if self.rejected.iter().any(Option::is_some) {
+                                return Err(End::Failed(Status::internal(
+                                    "original rejected-source epilogue is occupied",
+                                )));
+                            }
+                            self.rejected = [Some(source), Some(import)];
+                        }
+                        outcome
+                    }
+                    Err(status) => Err(status), // Unknown claim cannot mint cleanup
+                };
                 match admitted {
                     Ok(job_id) => {
                         self.reported.insert(job_id.clone(), None);

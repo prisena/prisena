@@ -397,6 +397,14 @@ impl AuthenticatedSubscriptionEpochReaped {
             crate::source_retirement::ActualFormatWorkerEpochReaped::from_native_subscription(epoch)
         })
     }
+    /// The same actual Format-process waiter fact, limited to the original
+    /// Open-import subscription. Free this proof Box before ledger settlement.
+    pub fn into_import_epoch(self: Box<Self>) -> Option<crate::ActualFormatWorkerEpochReaped> {
+        let Self { role, epoch, .. } = *self;
+        (role == Role::OpenImport).then(|| {
+            crate::source_retirement::ActualFormatWorkerEpochReaped::from_native_subscription(epoch)
+        })
+    }
     pub fn into_format_epoch(
         self: Box<Self>,
     ) -> Option<crate::hdfs_reader_startup::AuthenticatedReaderFormatEpochReaped> {
@@ -1348,5 +1356,33 @@ mod tests {
         assert!(FREED.load(Ordering::Acquire));
         WATCH.store(0, Ordering::Release);
         assert_eq!(seen.lock().unwrap().lost, 0);
+    }
+    #[test]
+    fn import_epoch_conversion_is_role_sealed_and_frees_actual_proof_box_before_return() {
+        let _serial = SERIAL.lock().unwrap();
+        let proof = |role| {
+            Box::new(AuthenticatedSubscriptionEpochReaped {
+                role,
+                source: NativeId::new("source-original").unwrap(),
+                epoch: NativeId::new("native-epoch").unwrap(),
+                pregrant: [4; 32],
+                job: Some(NativeId::new("job-actual").unwrap()),
+                partition: None,
+            })
+        };
+        for role in [Role::SourceRoot, Role::Format] {
+            assert!(proof(role).into_import_epoch().is_none());
+        }
+        let original = proof(Role::OpenImport);
+        let address = &*original as *const AuthenticatedSubscriptionEpochReaped as usize;
+        FREED.store(false, Ordering::Release);
+        WATCH.store(address, Ordering::Release);
+        let small = original.into_import_epoch().unwrap();
+        assert!(
+            FREED.load(Ordering::Acquire),
+            "actual System::dealloc must precede yielding the ledger proof"
+        );
+        WATCH.store(0, Ordering::Release);
+        assert_eq!(small.worker_epoch(), "native-epoch");
     }
 }

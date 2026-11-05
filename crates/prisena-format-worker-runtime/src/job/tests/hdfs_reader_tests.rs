@@ -3,7 +3,7 @@
 //! census, Host qualification or native HDFS acceptance.
 use super::*;
 use prisena_format_plugin_contract::grpc_wire::{
-    ReaderRangeSourceAuthority, SupplyReaderPartitionRequest, job_event,
+    ReaderRangeSourceAuthority, SupplyReaderPartitionRequest,
 };
 use prisena_format_plugin_contract::hdfs_reader_source::Block;
 use prisena_format_plugin_contract::hdfs_source_metadata::MetadataSpec;
@@ -158,35 +158,43 @@ async fn real_open_callback_imports_full_original_witness_before_distinct_readin
     assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
     wait_for_state(&runtime, &job, JobState::Failed).await;
     assert_eq!(adapter.executions.load(Ordering::Acquire), 0);
-    assert!(matches!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .unwrap()
-            .event,
-        Some(job_event::Event::OpenImportWorkRetired(_))
-    ));
-    assert!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .is_none()
+    let facts = native_retirements(&runtime);
+    assert_eq!(
+        facts
+            .iter()
+            .map(|(role, kind, _)| (*role, *kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::ImportWorkRetired
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::ControlRetired
+            ),
+        ]
     );
+    assert!(native_retirements(&runtime).is_empty());
     runtime.close_channel_job(&job);
-    assert!(matches!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .unwrap()
-            .event,
-        Some(job_event::Event::SourceReleased(_))
-    ));
-    assert!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .is_none()
+    let facts = native_retirements(&runtime);
+    assert_eq!(
+        facts
+            .iter()
+            .map(|(role, kind, _)| (*role, *kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                prisena_format_plugin_contract::reader_retirement::Kind::SourceReleased
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                prisena_format_plugin_contract::reader_retirement::Kind::ControlRetired
+            ),
+        ]
     );
+    assert!(native_retirements(&runtime).is_empty());
     assert!(
         runtime
             .lock()
@@ -272,14 +280,23 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
         assert!(!state.queue.iter().any(|id| id == &queued));
         assert!(!record.slot_reserved);
     }
-    assert!(matches!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .unwrap()
-            .event,
-        Some(job_event::Event::OpenImportWorkRetired(_))
-    ));
+    let facts = native_retirements(&runtime);
+    assert_eq!(
+        facts
+            .iter()
+            .map(|(role, kind, _)| (*role, *kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::ImportWorkRetired
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                prisena_format_plugin_contract::reader_retirement::Kind::ControlRetired
+            ),
+        ]
+    );
     assert!(
         runtime
             .supply_reader_partition(SupplyReaderPartitionRequest {
@@ -293,14 +310,23 @@ async fn queued_open_cancel_retires_real_unlaunched_controls_without_fabricating
             .is_err()
     );
     runtime.close_channel_job(&queued);
-    assert!(matches!(
-        runtime
-            .channel_retirement_event(TEST_CHANNEL)
-            .unwrap()
-            .unwrap()
-            .event,
-        Some(job_event::Event::SourceReleased(_))
-    ));
+    let facts = native_retirements(&runtime);
+    assert_eq!(
+        facts
+            .iter()
+            .map(|(role, kind, _)| (*role, *kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                prisena_format_plugin_contract::reader_retirement::Kind::SourceReleased
+            ),
+            (
+                prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                prisena_format_plugin_contract::reader_retirement::Kind::ControlRetired
+            ),
+        ]
+    );
     assert!(
         runtime
             .lock()
@@ -372,4 +398,35 @@ fn hdfs_readonly_description_is_startup_frozen_and_creates_no_original_job_or_so
             .code(),
         tonic::Code::FailedPrecondition
     );
+}
+
+// Existing fixture socket only; no credential, second lane, descriptor, task,
+// Core account or source qualification is created by this component observer.
+fn native_retirements(
+    runtime: &Arc<JobRuntime>,
+) -> Vec<(
+    prisena_format_plugin_contract::reader_retirement::Role,
+    prisena_format_plugin_contract::reader_retirement::Kind,
+    Vec<u8>,
+)> {
+    use prisena_format_plugin_contract::reader_retirement::{Message, RETIREMENT_FRAME_BYTES};
+    runtime.drive_retirements(TEST_CHANNEL).unwrap();
+    HOST_LANE.with(|lane| {
+        let lane = lane.borrow();
+        let lane = lane.as_ref().unwrap();
+        lane.set_nonblocking(true).unwrap();
+        let mut result = Vec::new();
+        loop {
+            let mut bytes = [0; RETIREMENT_FRAME_BYTES + 1];
+            match lane.recv(&mut bytes) {
+                Ok(extent) => {
+                    let value = Message::decode(&bytes[..extent]).unwrap();
+                    result.push((value.role, value.kind, value.payload.to_vec()));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("native fixture retirement receive: {error}"),
+            }
+        }
+        result
+    })
 }
