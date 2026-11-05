@@ -88,6 +88,7 @@ pub(crate) struct NativeMetadataPreparation {
     pub(super) import: NativeSourceImport,
     pub(super) owner: NativeMetadataOwner,
     pub(super) qualification: SelectedNativeStartupQualification,
+    description: super::source_import::NativeHdfsDescription,
     _transition: RootReservation,
 }
 impl NativeMetadataPreparation {
@@ -96,6 +97,7 @@ impl NativeMetadataPreparation {
         metadata: HdfsOpenMetadataFrame,
         qualification: SelectedNativeStartupQualification,
         operation_key: String,
+        description: super::source_import::NativeHdfsDescription,
         control: RootReservation,
     ) -> Result<Self, SelectedHostError> {
         let funding = &metadata._funding;
@@ -206,6 +208,7 @@ impl NativeMetadataPreparation {
             import,
             owner,
             qualification,
+            description,
             _transition: transition,
         })
     }
@@ -262,7 +265,32 @@ pub(crate) struct SealedNativeMetadata {
     pub(crate) descriptor: File,
     pub(super) preparation: NativeMetadataPreparation,
 }
+pub(super) struct UnusedPrepared(Option<PreparedHostJob>);
+impl UnusedPrepared {
+    pub(super) fn new(prepared: PreparedHostJob) -> Self {
+        Self(Some(prepared))
+    }
+    pub(super) fn take(mut self) -> PreparedHostJob {
+        self.0.take().expect("one native preparation")
+    }
+}
+impl std::ops::Deref for UnusedPrepared {
+    type Target = PreparedHostJob;
+    fn deref(&self) -> &Self::Target {
+        self.0.as_ref().expect("one native preparation")
+    }
+}
+impl Drop for UnusedPrepared {
+    fn drop(&mut self) {
+        if let Some(prepared) = self.0.take() {
+            let _ = prepared.retire_never_attempted();
+        }
+    }
+}
 impl SealedNativeMetadata {
+    pub(super) fn source_reference(&self) -> &str {
+        self.preparation.owner.source.source_reference()
+    }
     /// Native preparation only. No descriptor or full grant DTO is placed on
     /// ordinary gRPC. Both original receivers are installed before this returns.
     pub(crate) fn prepare(
@@ -270,7 +298,6 @@ impl SealedNativeMetadata {
         request: HostJobRequest,
         policy: FrozenHostJobPolicy,
         connection: &Arc<WorkerConnection>,
-        description: &HdfsOpenDescription,
         context: &crate::connection_registry::hdfs_access::reader_runner::ReaderRunnerContext<'_>,
     ) -> Result<NativePreparedReaderJob, SelectedHostError> {
         context
@@ -285,16 +312,17 @@ impl SealedNativeMetadata {
             import,
             owner,
             qualification,
+            description,
             _transition,
         } = preparation;
         let funding = owner.metadata._funding.clone();
-        let prepared = connection.prepare_native_reader_job_with_policy(
+        let prepared = UnusedPrepared::new(connection.prepare_native_reader_job_with_policy(
             request,
             policy,
             descriptor,
             owner,
-            description,
-        )?;
+            &description.description,
+        )?);
         let retirement_source = ReaderRetirementSource::from_prepared(&prepared)?;
         let (source, retirement, reading, control) = import.into_parts();
         let transfer =
@@ -304,7 +332,7 @@ impl SealedNativeMetadata {
             .check_original(reading.preparation_account())
             .map_err(|_| funding_error(SelectedHostErrorCode::OwnerMismatch))?;
         Ok(NativePreparedReaderJob {
-            prepared,
+            prepared: Some(prepared.take()),
             source,
             reading,
             control,
@@ -312,6 +340,7 @@ impl SealedNativeMetadata {
             retirement_source,
             qualification,
             funding,
+            _description: description,
             _transition,
         })
     }
@@ -319,7 +348,7 @@ impl SealedNativeMetadata {
 /// One actual preparation and all its original source/operation owners. Native
 /// frontend handoff moves this once; it must not split off an unowned FD/Job.
 pub(crate) struct NativePreparedReaderJob {
-    pub(super) prepared: PreparedHostJob,
+    pub(super) prepared: Option<PreparedHostJob>,
     pub(super) source: HdfsRetainedSourceOwner,
     pub(super) reading: ReadingOperationAccount,
     pub(super) control: SourceImportControl,
@@ -327,5 +356,6 @@ pub(crate) struct NativePreparedReaderJob {
     pub(super) retirement_source: ReaderRetirementSource,
     pub(super) qualification: SelectedNativeStartupQualification,
     pub(super) funding: HdfsOpenFundingOwner,
+    _description: super::source_import::NativeHdfsDescription,
     _transition: RootReservation,
 }

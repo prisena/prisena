@@ -111,6 +111,11 @@ test("reader range is a file Open declaration with a separate compiled backend h
     expect(native).toMatch(/source_authorities: &\[\s*OperationAuthorityKindV1::LocalFileRead,\s*OperationAuthorityKindV1::ReaderRangeRead,?\s*\]/);
     expect(native).toContain("fn hdfs_open_resource_profile(");
     expect(native).toContain("self.0.hdfs_open_resource_profile(operation_key)");
+    expect(native).toContain("pub fn create_native_owned(");
+    expect(native).toContain("NativeHdfsBaseOwner::new_non_hdfs");
+    expect(native).toContain("retirement: owner.into_retirement()");
+    expect(native).toContain("NativeHdfsBaseRoot for CsvProbePlugin");
+    expect(native).toContain("self.0.native_hdfs_components(census)");
     expect(native).toContain("None");
   } finally { repository.close(); }
 });

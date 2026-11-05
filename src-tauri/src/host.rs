@@ -833,6 +833,9 @@ async fn dispatch_format_operation<R: Runtime>(
     let captured_copy = workbench
         .is_captured_copy_target(&target)
         .map_err(command_error)?;
+    let hdfs = workbench
+        .is_pending_hdfs_target(&target)
+        .map_err(command_error)?;
     struct CopyAcceptanceGuard(Option<(Arc<Workbench>, String)>);
     impl Drop for CopyAcceptanceGuard {
         fn drop(&mut self) {
@@ -914,8 +917,13 @@ async fn dispatch_format_operation<R: Runtime>(
     if captured_copy {
         format_plugins.validate_captured_copy_source(&selection)?;
     }
-    let ready = tauri::async_runtime::spawn_blocking(move || {
-        availability.acquire_operation(&selection, &owner)
+    if hdfs {
+        format_plugins.validate_reader_range_source(&selection)?;
+    }
+    let (ready, native_selection) = tauri::async_runtime::spawn_blocking(move || {
+        availability
+            .acquire_operation(&selection, &owner)
+            .map(|ready| (ready, hdfs.then_some(selection)))
     })
     .await
     .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
@@ -927,6 +935,28 @@ async fn dispatch_format_operation<R: Runtime>(
             ready.connection,
         )])
         .await?;
+    if let Some(selection) = native_selection {
+        let FormatJobTarget::Opening { open_request_id } = target else {
+            return Err("storageBrowserInvalidRequest".into());
+        };
+        let runners = settings
+            .hdfs_reader_runners()
+            .map_err(|_| "hdfsNativeUnavailable".to_owned())?;
+        let id = workbench
+            .dispatch_native_hdfs_open(
+                selection,
+                open_request_id,
+                payload,
+                policy,
+                runners,
+                settings.inner().clone(),
+            )
+            .await
+            .map_err(command_error)?;
+        let response = FormatDispatchResponse { job_id: id };
+        state.watch_job(workbench, &response, on_event, &settings);
+        return Ok(response);
+    }
     if captured_copy {
         let progress_channel = on_event.clone();
         let sink: prisena_core::workspace_browser::application::OpenCopyEventSink =

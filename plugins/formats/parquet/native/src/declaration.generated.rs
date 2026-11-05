@@ -135,6 +135,14 @@ pub(crate) trait ParquetFunctions: PluginSessions {
         None
     }
 
+    /// Exact actual native components; an unqualified default refuses adoption.
+    fn native_hdfs_components(
+        &self,
+        _census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus,
+    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
+        Err(prisena_format_worker_runtime::HdfsExecutionError::Authority)
+    }
+
     /// `parquet.column-chunks`: a projection of one retained Session; no source read.
     fn column_chunks(
         &self,
@@ -205,11 +213,51 @@ pub(crate) trait ParquetFunctions: PluginSessions {
 }
 
 /// Serves a [`ParquetFunctions`] implementation as the declared operations.
-pub(crate) struct ParquetPlugin<T>(pub(crate) T);
+pub(crate) struct ParquetPlugin<T>(
+    pub(crate) T,
+    prisena_format_worker_runtime::NativeHdfsBaseTracker,
+);
 
 /// The adapter the Worker serves for this plugin.
 pub fn create(admission: Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter> {
-    Arc::new(ParquetPlugin(crate::ParquetAdapter::new(admission)))
+    Arc::new(ParquetPlugin(
+        crate::ParquetAdapter::new(admission),
+        Default::default(),
+    ))
+}
+
+impl<T: ParquetFunctions> prisena_format_worker_runtime::NativeHdfsBaseRoot for ParquetPlugin<T> {
+    fn native_hdfs_tracker(&self) -> &prisena_format_worker_runtime::NativeHdfsBaseTracker {
+        &self.1
+    }
+    fn native_hdfs_tracker_mut(
+        &mut self,
+    ) -> &mut prisena_format_worker_runtime::NativeHdfsBaseTracker {
+        &mut self.1
+    }
+    fn native_hdfs_components(
+        &self,
+        census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus,
+    ) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> {
+        self.0.native_hdfs_components(census)
+    }
+}
+
+/// Capture the actual typed root before trait erasure; no tracking heap is created.
+pub fn create_native_owned(
+    admission: Arc<SessionAdmission>,
+) -> Result<
+    prisena_plugin_sdk::plugin::NativeAdapterFactoryBundle,
+    prisena_format_worker_runtime::HdfsExecutionError,
+> {
+    let owner = prisena_format_worker_runtime::NativeHdfsBaseOwner::new_non_hdfs(ParquetPlugin(
+        crate::ParquetAdapter::new(admission),
+        Default::default(),
+    ))?;
+    Ok(prisena_plugin_sdk::plugin::NativeAdapterFactoryBundle {
+        adapter: owner.alias(),
+        retirement: owner.into_retirement(),
+    })
 }
 
 impl<T: ParquetFunctions> DefaultFormatAdapter for ParquetPlugin<T> {
@@ -231,6 +279,32 @@ impl<T: ParquetFunctions> DefaultFormatAdapter for ParquetPlugin<T> {
         operation_key: &str,
     ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
         self.0.hdfs_open_resource_profile(operation_key)
+    }
+
+    fn adopt_hdfs_native_base(
+        &self,
+        context: &JobExecutionContext,
+        execution: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<
+        prisena_format_worker_runtime::NativeHdfsBaseUse,
+        prisena_format_worker_runtime::HdfsExecutionError,
+    > {
+        context.validate_original_hdfs_execution(execution)?;
+        prisena_format_worker_runtime::NativeHdfsBaseRoot::adopt_current_native_base(
+            self, execution,
+        )
+    }
+
+    fn adopt_hdfs_projection_base(
+        &self,
+        current: &prisena_format_worker_runtime::RetainedProjectionContext,
+    ) -> Result<
+        prisena_format_worker_runtime::NativeProjectionBaseUse,
+        prisena_format_worker_runtime::HdfsExecutionError,
+    > {
+        prisena_format_worker_runtime::NativeHdfsBaseRoot::adopt_current_projection_base(
+            self, current,
+        )
     }
 
     fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {

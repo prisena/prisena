@@ -564,7 +564,7 @@ const FIXED_CLASSES: ReadonlyMap<string, FunctionClass> = new Map([
 const METADATA_CLASSES: readonly FunctionClass[] = ["retainedProjection", "liveRead"];
 /** Names a Function's Rust method may not take: keywords and the Session methods every plugin implements. */
 const RESERVED_METHODS = new Set([
-  "hdfs_open_resource_profile",
+  "hdfs_open_resource_profile", "native_hdfs_components",
   "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn",
   "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro",
   "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct",
@@ -1102,6 +1102,7 @@ function renderDeclaration(manifest: PluginManifest): string {
   const engine = ofClass("engineExecution")[0];
   const queryType = manifest.queryTableLayout === "schemaQualified" ? "QueryBinding" : "QueryTable";
   const { magic } = manifest.recognition;
+  const reader = manifest.sources.includes("readerRange");
   const optional = (value: string | null) => (value === null ? "None" : `Some(${rustString(magicHex(value))})`);
   let output = `${HEADER}//\n// The \`${manifest.id}\` plugin's declaration, which \`${manifest.native.adapter}\` implements.\n\n`;
   output += "use std::sync::Arc;\n\n";
@@ -1149,7 +1150,9 @@ function renderDeclaration(manifest: PluginManifest): string {
     + "let _ = (job, context, actual);\nErr(AdapterFailure::new(\"unsupported\", \"local-live-read\"))\n}\n\n";
   if (manifest.sources.includes("readerRange")) {
     output += "/// Optional original-funded Reader Open backend, independent of its declaration.\n"
-      + "fn hdfs_open_resource_profile(&self, _operation_key: &str) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> { None }\n\n";
+      + "fn hdfs_open_resource_profile(&self, _operation_key: &str) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> { None }\n\n"
+      + "/// Exact actual native components; an unqualified default refuses adoption.\n"
+      + "fn native_hdfs_components(&self, _census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> { Err(prisena_format_worker_runtime::HdfsExecutionError::Authority) }\n\n";
   }
   if (engine === undefined) {
     // This is the existing SDK hook, not a declaration or a second executor.
@@ -1164,10 +1167,20 @@ function renderDeclaration(manifest: PluginManifest): string {
     .join("\n\n");
   output += "\n}\n\n";
   output += `/// Serves a [\`${names.functions}\`] implementation as the declared operations.\n`;
-  output += `pub(crate) struct ${names.plugin}<T>(pub(crate) T);\n\n`;
+  output += `pub(crate) struct ${names.plugin}<T>(pub(crate) T${reader ? ", prisena_format_worker_runtime::NativeHdfsBaseTracker" : ""});\n\n`;
   output += "/// The adapter the Worker serves for this plugin.\n";
   output += "pub fn create(admission: Arc<SessionAdmission>) -> Arc<dyn DefaultFormatAdapter> {\n"
-    + `Arc::new(${names.plugin}(crate::${manifest.native.adapter}::new(admission)))\n}\n\n`;
+    + `Arc::new(${names.plugin}(crate::${manifest.native.adapter}::new(admission)${reader ? ", Default::default()" : ""}))\n}\n\n`;
+  if (reader) {
+    output += `impl<T: ${names.functions}> prisena_format_worker_runtime::NativeHdfsBaseRoot for ${names.plugin}<T> {\n`
+      + "fn native_hdfs_tracker(&self) -> &prisena_format_worker_runtime::NativeHdfsBaseTracker { &self.1 }\n"
+      + "fn native_hdfs_tracker_mut(&mut self) -> &mut prisena_format_worker_runtime::NativeHdfsBaseTracker { &mut self.1 }\n"
+      + "fn native_hdfs_components(&self, census: &mut prisena_format_worker_runtime::NativeHdfsBaseCensus) -> Result<(), prisena_format_worker_runtime::HdfsExecutionError> { self.0.native_hdfs_components(census) }\n}\n\n"
+      + "/// Capture the actual typed root before trait erasure; no tracking heap is created.\n"
+      + "pub fn create_native_owned(admission: Arc<SessionAdmission>) -> Result<prisena_plugin_sdk::plugin::NativeAdapterFactoryBundle, prisena_format_worker_runtime::HdfsExecutionError> {\n"
+      + `let owner = prisena_format_worker_runtime::NativeHdfsBaseOwner::new_non_hdfs(${names.plugin}(crate::${manifest.native.adapter}::new(admission), Default::default()))?;\n`
+      + "Ok(prisena_plugin_sdk::plugin::NativeAdapterFactoryBundle { adapter: owner.alias(), retirement: owner.into_retirement() })\n}\n\n";
+  }
   output += `impl<T: ${names.functions}> DefaultFormatAdapter for ${names.plugin}<T> {\n`;
   output += "fn local_live_read_profile(&self, operation_key: &str) -> Option<LocalLiveReadProfile> {\n"
     + "self.0.local_live_read_profile(operation_key)\n}\n\n";
@@ -1176,6 +1189,13 @@ function renderDeclaration(manifest: PluginManifest): string {
   if (manifest.sources.includes("readerRange")) {
     output += "fn hdfs_open_resource_profile(&self, operation_key: &str) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {\n"
       + "self.0.hdfs_open_resource_profile(operation_key)\n}\n\n";
+  }
+  if (reader) {
+    output += "fn adopt_hdfs_native_base(&self, context: &JobExecutionContext, execution: &prisena_format_worker_runtime::HdfsExecutionHandle) -> Result<prisena_format_worker_runtime::NativeHdfsBaseUse, prisena_format_worker_runtime::HdfsExecutionError> {\n"
+      + "context.validate_original_hdfs_execution(execution)?;\n"
+      + "prisena_format_worker_runtime::NativeHdfsBaseRoot::adopt_current_native_base(self, execution)\n}\n\n"
+      + "fn adopt_hdfs_projection_base(&self, current: &prisena_format_worker_runtime::RetainedProjectionContext) -> Result<prisena_format_worker_runtime::NativeProjectionBaseUse, prisena_format_worker_runtime::HdfsExecutionError> {\n"
+      + "prisena_format_worker_runtime::NativeHdfsBaseRoot::adopt_current_projection_base(self, current)\n}\n\n";
   }
   output += "fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {\n"
     + "declared_contribution(&MANIFEST)\n}\n\n";
@@ -1218,7 +1238,7 @@ function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
   for (const manifest of ordered) {
     const { crate } = rustNames(manifest);
     output += `#[cfg(feature = ${rustString(`plugin-${manifest.id}`)})]\ncrate::plugin::CompiledPlugin {\n`
-      + `manifest: ${crate}::MANIFEST,\ncreate: ${crate}::create,\n},\n`;
+      + `manifest: ${crate}::MANIFEST,\ncreate: ${crate}::create,\ncreate_native_owned: ${manifest.sources.includes("readerRange") ? `Some(${crate}::create_native_owned)` : "None"},\n},\n`;
   }
   output += "];\n";
   return rustfmt(output, OUTPUTS.workerFactories);

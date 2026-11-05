@@ -322,14 +322,16 @@ impl<A: RangeAuthority> AwaitHostCompletion<A> {
 
 /// Actual same-source final fence, obtained only after ReaderDone, local lane
 /// close and consumption of the independently authenticated Host receipt. It
-/// contains no source authority, credentials, task, account or constructor.
+/// retains only its genuine original execution. It creates no source authority,
+/// credentials, task, account or constructor.
 pub struct HdfsCompletionFence {
-    correlation: Correlation,
     execution: crate::HdfsExecutionHandle,
 }
 impl HdfsCompletionFence {
     pub fn correlation(&self) -> &Correlation {
-        &self.correlation
+        self.execution
+            .imported_correlation()
+            .expect("genuine completed original partition")
     }
     pub(crate) fn original_execution(&self) -> &crate::HdfsExecutionHandle {
         &self.execution
@@ -348,13 +350,16 @@ impl AwaitHostCompletion<HdfsRangeAuthority> {
             .gate
             .require_completion(&self._authority.execution)
             .map_err(|_| Error::Authority)?;
-        let correlation = self.correlation;
         let execution = self._authority.execution.clone();
+        if execution
+            .imported_correlation()
+            .map_err(|_| Error::Authority)?
+            != &self.correlation
+        {
+            return Err(Error::Authority);
+        }
         drop(self);
-        Ok(HdfsCompletionFence {
-            correlation,
-            execution,
-        })
+        Ok(HdfsCompletionFence { execution })
     }
 }
 

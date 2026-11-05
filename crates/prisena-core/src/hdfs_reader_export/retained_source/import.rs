@@ -195,6 +195,19 @@ impl SourceImportControl {
             return Err(failure);
         }
         let mut state = self.0.state();
+        if proof.never_attempted() {
+            if state.fault || state.supervision_lost || state.receiver_retired || state.work_retired
+            {
+                return Err(failure);
+            }
+            state
+                .producer
+                .prepared_never_attempted(&proof)
+                .map_err(|_| failure)?;
+            state.attempted = false;
+            state.receiver_retired = true;
+            return Ok(());
+        }
         if state.fault
             || !state.work_retired
             || state.receiver_retired

@@ -14,8 +14,12 @@ use std::alloc::Layout;
 
 mod identity;
 pub use identity::HdfsSourceCorrelation;
+mod native_dispatch;
 mod native_metadata;
 mod source_import;
+#[cfg(test)]
+pub(crate) use native_dispatch::NativeAckProbe;
+pub(crate) use native_dispatch::{NativeReaderDispatchAck, NativeReaderIntentionCapture};
 pub(crate) use native_metadata::selected_metadata_layouts;
 pub(crate) use native_metadata::{NativeMetadataPreparation, SealedNativeMetadata};
 pub(crate) use source_import::OriginalHdfsSourceCustody;

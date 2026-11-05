@@ -295,6 +295,15 @@ impl FormatPluginRuntime {
                 })
             })
     }
+    pub(crate) fn validate_reader_range_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<(), String> {
+        self.supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
+            .validate_reader_range_source(selection)
+            .map_err(availability_error)
+    }
 
     /// A whole-plugin default names a described plugin that opens `format_id`.
     pub(crate) fn validate_plugin_default(

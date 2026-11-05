@@ -422,6 +422,24 @@ pub struct RetainedProjectionRequest {
 }
 
 pub trait FormatWorkerAdapter: Send + Sync + 'static {
+    fn execute_hdfs_open(
+        &self,
+        _job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> crate::OwnedHdfsOpenOutcome {
+        crate::OwnedHdfsOpenOutcome::Failure(
+            context.owned_hdfs_open_failure("unsupported", "reader"),
+        )
+    }
+    fn project_hdfs_retained(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> crate::OwnedHdfsProjectionOutcome {
+        crate::OwnedHdfsProjectionOutcome::Failure(
+            request.owned_hdfs_projection_failure("unsupported", "reader"),
+        )
+    }
+
     /// Native compiled opt-in, frozen at Worker startup. Requirements alone
     /// create no account/source/qualification; current declarations do not yet
     /// register ReaderRange sources and every existing adapter returns None.
@@ -517,6 +535,9 @@ pub struct JobExecutionContext {
 }
 
 impl JobExecutionContext {
+    pub(crate) fn original_hdfs_execution(&self) -> Option<&crate::HdfsExecutionHandle> {
+        self.hdfs_execution.as_ref()
+    }
     pub(crate) fn validate_bound_native_base(
         &self,
         base: &crate::NativeHdfsBaseUse,

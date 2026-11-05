@@ -6,8 +6,9 @@ use std::sync::Arc;
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1, PlatformIdentity};
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, JobExecutionContext,
-    QueryMemoryLedger, RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, HdfsExecutionError,
+    JobExecutionContext, NativeHdfsBaseCensus, NativeHdfsBaseOwner, NativeHdfsBaseRetirement,
+    NativeHdfsBaseRoot, NativeHdfsBaseTracker, QueryMemoryLedger, RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
 use prisena_plugin_sdk::plugin::{DeclaredQuerySetting, PluginManifest};
@@ -19,6 +20,36 @@ use crate::catalog::{
 pub struct WorkerAssembly {
     catalog: ValidatedDefaultWorkerCatalog,
     adapter: Arc<AssembledAdapter>,
+    roots: Option<NativeWorkerRoots>,
+}
+
+struct NativeWorkerRoots {
+    outer: NativeHdfsBaseRetirement,
+    native: NativeHdfsBaseRetirement,
+    admission: NativeHdfsBaseRetirement,
+}
+
+impl NativeWorkerRoots {
+    fn retire_joined(self) -> Result<(), HdfsExecutionError> {
+        let Self {
+            outer,
+            native,
+            admission,
+        } = self;
+        let mut pending = [outer, native, admission].into_iter();
+        while let Some(root) = pending.next() {
+            if let Err(refused) = root.retire_after_join() {
+                if let Some(owner) = refused.owner {
+                    std::mem::forget(owner);
+                }
+                for owner in pending {
+                    std::mem::forget(owner);
+                }
+                return Err(refused.error);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl WorkerAssembly {
@@ -29,6 +60,28 @@ impl WorkerAssembly {
     pub fn runtime_adapter(&self) -> Arc<dyn FormatWorkerAdapter> {
         self.adapter.clone()
     }
+
+    /// Called only after the actual native runtime's successful joined return.
+    pub(crate) fn retire_joined(self) -> Result<(), HdfsExecutionError> {
+        let Self {
+            catalog,
+            adapter,
+            roots,
+        } = self;
+        drop(adapter);
+        drop(catalog);
+        if let Some(roots) = roots {
+            roots.retire_joined()?;
+        }
+        Ok(())
+    }
+
+    /// An error return is not proof that a spawned runtime joined.
+    pub(crate) fn retain_unresolved_roots(self) {
+        if self.roots.is_some() {
+            std::mem::forget(self);
+        }
+    }
 }
 
 /// Assemble the one adapter a process serves. A repository plugin's
@@ -38,6 +91,36 @@ pub fn assemble_worker(
     platform: &PlatformIdentity,
     adapter: Arc<dyn DefaultFormatAdapter>,
     manifest: Option<&PluginManifest>,
+) -> Result<WorkerAssembly, CatalogError> {
+    assemble_worker_parts(platform, adapter, manifest, None)
+}
+
+pub(crate) fn assemble_worker_native_owned(
+    platform: &PlatformIdentity,
+    bundle: prisena_plugin_sdk::plugin::NativeAdapterFactoryBundle,
+    manifest: &PluginManifest,
+    admission: NativeHdfsBaseOwner<prisena_plugin_sdk::session_admission::SessionAdmission>,
+) -> Result<WorkerAssembly, CatalogError> {
+    let native = bundle.retirement;
+    let admission_alias = admission.alias();
+    let admission_retirement = admission.into_retirement();
+    assemble_worker_parts(
+        platform,
+        bundle.adapter,
+        Some(manifest),
+        Some((native, admission_retirement, admission_alias)),
+    )
+}
+
+fn assemble_worker_parts(
+    platform: &PlatformIdentity,
+    adapter: Arc<dyn DefaultFormatAdapter>,
+    manifest: Option<&PluginManifest>,
+    native: Option<(
+        NativeHdfsBaseRetirement,
+        NativeHdfsBaseRetirement,
+        Arc<prisena_plugin_sdk::session_admission::SessionAdmission>,
+    )>,
 ) -> Result<WorkerAssembly, CatalogError> {
     let mut contribution = adapter.contribution(platform);
     if let Some(manifest) = manifest {
@@ -64,14 +147,35 @@ pub fn assemble_worker(
             ))
         })
         .collect::<Result<BTreeMap<_, _>, CatalogError>>()?;
+    let admission = native.as_ref().map(|(_, _, admission)| admission.clone());
+    let assembled = AssembledAdapter {
+        adapter,
+        declarations,
+        query_settings: manifest.map_or(&[], |manifest| manifest.query_settings),
+        query_resources: Arc::new(QueryMemoryLedger::default()),
+        native_tracker: NativeHdfsBaseTracker::default(),
+        hdfs_admission: admission,
+    };
+    let (adapter, roots) = if let Some((native, admission, _)) = native {
+        let outer = NativeHdfsBaseOwner::new_non_hdfs(assembled).map_err(|_| CatalogError {
+            code: crate::catalog::CatalogErrorCode::InvalidOperationCatalog,
+            subject: "native-base-root".into(),
+        })?;
+        (
+            outer.alias(),
+            Some(NativeWorkerRoots {
+                outer: outer.into_retirement(),
+                native,
+                admission,
+            }),
+        )
+    } else {
+        (Arc::new(assembled), None)
+    };
     Ok(WorkerAssembly {
         catalog,
-        adapter: Arc::new(AssembledAdapter {
-            adapter,
-            declarations,
-            query_settings: manifest.map_or(&[], |manifest| manifest.query_settings),
-            query_resources: Arc::new(QueryMemoryLedger::default()),
-        }),
+        adapter,
+        roots,
     })
 }
 
@@ -84,11 +188,29 @@ struct AssembledAdapter {
     /// The plugin's declared Query settings, which the shared executor applies.
     query_settings: &'static [DeclaredQuerySetting],
     query_resources: Arc<QueryMemoryLedger>,
+    native_tracker: NativeHdfsBaseTracker,
+    hdfs_admission: Option<Arc<prisena_plugin_sdk::session_admission::SessionAdmission>>,
 }
 
 struct ResolvedDeclaration {
     declaration: OperationDeclarationV1,
     local: Option<crate::local_live_read::PreparedLocalProfile>,
+}
+
+impl NativeHdfsBaseRoot for AssembledAdapter {
+    fn native_hdfs_tracker(&self) -> &NativeHdfsBaseTracker {
+        &self.native_tracker
+    }
+    fn native_hdfs_tracker_mut(&mut self) -> &mut NativeHdfsBaseTracker {
+        &mut self.native_tracker
+    }
+    fn native_hdfs_components(
+        &self,
+        _census: &mut NativeHdfsBaseCensus,
+    ) -> Result<(), HdfsExecutionError> {
+        // HDFS Open never reads the preexisting declarations BTree or Query ledger.
+        Ok(())
+    }
 }
 
 impl AssembledAdapter {
@@ -150,9 +272,37 @@ impl FormatWorkerAdapter for AssembledAdapter {
 
     fn execute(
         &self,
-        job: AdapterJob,
+        mut job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
+        if let Some(execution) = job.hdfs_execution.as_ref() {
+            context
+                .validate_original_hdfs_execution(execution)
+                .map_err(|_| AdapterFailure::new("readerNativeBase", "context"))?;
+            if job.hdfs_native_bases.is_some() || job.reader_input.is_none() {
+                return Err(AdapterFailure::new("readerNativeBase", "input"));
+            }
+            let outer = self
+                .adopt_current_native_base(execution)
+                .map_err(|_| AdapterFailure::new("readerNativeBase", "outer"))?;
+            let native = self
+                .adapter
+                .adopt_hdfs_native_base(&context, execution)
+                .map_err(|_| AdapterFailure::new("readerNativeBase", "adapter"))?;
+            let admission = self
+                .hdfs_admission
+                .as_ref()
+                .ok_or_else(|| AdapterFailure::new("readerNativeBase", "admission"))?
+                .adopt_current_native_base(execution)
+                .map_err(|_| AdapterFailure::new("readerNativeBase", "admission"))?;
+            let bases = context
+                .bind_hdfs_session_bases(outer, native, admission)
+                .map_err(|_| AdapterFailure::new("readerNativeBase", "binding"))?;
+            job.hdfs_native_bases = Some(bases);
+            // Runtime already validated this exact original Open before dispatch.
+            // This branch touches no legacy declaration BTree or Query owner.
+            return self.adapter.execute(job, context);
+        }
         let declaration = self.declaration(&job.operation_key)?;
         if declaration.class == OperationClassV1::EngineExecution {
             if let Some(account) = &job.local_execution {
@@ -183,8 +333,29 @@ impl FormatWorkerAdapter for AssembledAdapter {
 
     fn project_retained(
         &self,
-        request: RetainedProjectionRequest,
+        mut request: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
+        if let Some(marker) = request.hdfs_session.as_ref() {
+            marker
+                .validate(&request)
+                .map_err(|_| AdapterFailure::new("readerProjectionBase", "context"))?;
+            let current = request
+                .memory
+                .as_ref()
+                .ok_or_else(|| AdapterFailure::new("readerProjectionBase", "issuer"))?;
+            let outer = self
+                .adopt_current_projection_base(current)
+                .map_err(|_| AdapterFailure::new("readerProjectionBase", "outer"))?;
+            let native = self
+                .adapter
+                .adopt_hdfs_projection_base(current)
+                .map_err(|_| AdapterFailure::new("readerProjectionBase", "adapter"))?;
+            request.native_base = Some(native);
+            let result = self.adapter.project_retained(request);
+            drop(outer);
+            return result;
+        }
+
         self.declaration(&request.operation_key)?;
         self.adapter.project_retained(request)
     }
@@ -293,6 +464,85 @@ mod tests {
         }
     }
 
+    struct OwnershipRoot {
+        tracker: NativeHdfsBaseTracker,
+        child: Option<Arc<OwnershipRoot>>,
+        dropped: Arc<AtomicUsize>,
+        order: usize,
+    }
+    impl NativeHdfsBaseRoot for OwnershipRoot {
+        fn native_hdfs_tracker(&self) -> &NativeHdfsBaseTracker {
+            &self.tracker
+        }
+        fn native_hdfs_tracker_mut(&mut self) -> &mut NativeHdfsBaseTracker {
+            &mut self.tracker
+        }
+        fn native_hdfs_components(
+            &self,
+            _census: &mut NativeHdfsBaseCensus,
+        ) -> Result<(), HdfsExecutionError> {
+            Ok(())
+        }
+    }
+    impl Drop for OwnershipRoot {
+        fn drop(&mut self) {
+            assert_eq!(self.dropped.fetch_add(1, Ordering::AcqRel), self.order);
+            drop(self.child.take());
+        }
+    }
+    fn ownership_chain() -> (NativeWorkerRoots, Arc<AtomicUsize>, Arc<OwnershipRoot>) {
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let admission = NativeHdfsBaseOwner::new_non_hdfs(OwnershipRoot {
+            tracker: Default::default(),
+            child: None,
+            dropped: dropped.clone(),
+            order: 2,
+        })
+        .unwrap();
+        let native = NativeHdfsBaseOwner::new_non_hdfs(OwnershipRoot {
+            tracker: Default::default(),
+            child: Some(admission.alias()),
+            dropped: dropped.clone(),
+            order: 1,
+        })
+        .unwrap();
+        let outer = NativeHdfsBaseOwner::new_non_hdfs(OwnershipRoot {
+            tracker: Default::default(),
+            child: Some(native.alias()),
+            dropped: dropped.clone(),
+            order: 0,
+        })
+        .unwrap();
+        let live = outer.alias();
+        (
+            NativeWorkerRoots {
+                outer: outer.into_retirement(),
+                native: native.into_retirement(),
+                admission: admission.into_retirement(),
+            },
+            dropped,
+            live,
+        )
+    }
+    #[test]
+    fn actual_factory_roots_retire_outer_native_admission_only_after_last_runtime_alias() {
+        let (roots, dropped, runtime_alias) = ownership_chain();
+        assert_eq!(dropped.load(Ordering::Acquire), 0);
+        drop(runtime_alias);
+        roots.retire_joined().unwrap();
+        assert_eq!(dropped.load(Ordering::Acquire), 3);
+    }
+    #[test]
+    fn unresolved_factory_alias_preserves_all_later_root_owners() {
+        let (roots, dropped, runtime_alias) = ownership_chain();
+        assert_eq!(roots.retire_joined(), Err(HdfsExecutionError::Authority));
+        assert_eq!(dropped.load(Ordering::Acquire), 0);
+        drop(runtime_alias);
+        // The process-level fallback owns all unresolved roots; dropping an
+        // unrelated alias cannot manufacture successful joined retirement.
+        assert_eq!(dropped.load(Ordering::Acquire), 0);
+    }
+
     #[test]
     fn the_one_adapter_serves_its_declared_operations_and_every_release() {
         let counting = Arc::new(CountingAdapter::default());
@@ -304,6 +554,8 @@ mod tests {
             )]),
             query_settings: &[],
             query_resources: Arc::new(QueryMemoryLedger::default()),
+            native_tracker: NativeHdfsBaseTracker::default(),
+            hdfs_admission: None,
         };
         assert!(assembled.declaration("first.preview.v1").is_ok());
         assert_eq!(
@@ -339,6 +591,8 @@ mod tests {
             ]),
             query_settings: &[],
             query_resources: Arc::new(QueryMemoryLedger::default()),
+            native_tracker: NativeHdfsBaseTracker::default(),
+            hdfs_admission: None,
         };
         for key in ["unselected.open.v1", "first.open.v1", "later.preview.v1"] {
             assert_eq!(assembled.hdfs_open_resource_profile(key), None);
@@ -360,6 +614,8 @@ mod tests {
             )]),
             query_settings: &[],
             query_resources: Arc::new(QueryMemoryLedger::default()),
+            native_tracker: NativeHdfsBaseTracker::default(),
+            hdfs_admission: None,
         };
         assert_eq!(
             assembled.local_live_read_profile("unselected.preview.v1"),
@@ -376,6 +632,8 @@ mod tests {
             declarations: BTreeMap::from([("first.preview.v1".into(), declaration)]),
             query_settings: &[],
             query_resources: Arc::new(QueryMemoryLedger::default()),
+            native_tracker: NativeHdfsBaseTracker::default(),
+            hdfs_admission: None,
         };
         for _ in 0..2 {
             assert_eq!(

@@ -10,45 +10,54 @@ pub(crate) const COMPILED: &[crate::plugin::CompiledPlugin] = &[
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_avro::MANIFEST,
         create: prisena_plugin_avro::create,
+        create_native_owned: None,
     },
     #[cfg(feature = "plugin-csv")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_csv::MANIFEST,
         create: prisena_plugin_csv::create,
+        create_native_owned: None,
     },
     #[cfg(feature = "plugin-delta")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_delta::MANIFEST,
         create: prisena_plugin_delta::create,
+        create_native_owned: None,
     },
     #[cfg(feature = "plugin-duckdb")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_duckdb::MANIFEST,
         create: prisena_plugin_duckdb::create,
+        create_native_owned: None,
     },
     #[cfg(feature = "plugin-hudi")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_hudi::MANIFEST,
         create: prisena_plugin_hudi::create,
+        create_native_owned: None,
     },
     #[cfg(feature = "plugin-iceberg")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_iceberg::MANIFEST,
         create: prisena_plugin_iceberg::create,
+        create_native_owned: None,
     },
     #[cfg(feature = "plugin-orc")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_orc::MANIFEST,
         create: prisena_plugin_orc::create,
+        create_native_owned: None,
     },
     #[cfg(feature = "plugin-paimon")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_paimon::MANIFEST,
         create: prisena_plugin_paimon::create,
+        create_native_owned: None,
     },
     #[cfg(feature = "plugin-parquet")]
     crate::plugin::CompiledPlugin {
         manifest: prisena_plugin_parquet::MANIFEST,
         create: prisena_plugin_parquet::create,
+        create_native_owned: Some(prisena_plugin_parquet::create_native_owned),
     },
 ];

@@ -107,6 +107,9 @@ impl ReaderRunnerUnsubmitted {
 )]
 enum Work {
     Native(NativeReaderJobCapture),
+    Intention(crate::host::NativeReaderIntentionCapture),
+    #[cfg(test)]
+    AckProbe(crate::host::NativeAckProbe),
     #[cfg(test)]
     Probe(tests::Probe),
     #[cfg(test)]
@@ -324,6 +327,24 @@ impl Drop for Registry {
 #[derive(Clone)]
 pub struct HdfsReaderRunners(ControlArc<Registry>);
 impl HdfsReaderRunners {
+    #[cfg(test)]
+    pub(crate) fn dispatch_ack_probe(
+        &self,
+        capture: crate::host::NativeAckProbe,
+    ) -> Result<ReaderRunnerRequest> {
+        self.submit_work(Work::AckProbe(capture), None, tests::SubmitFault::None)
+    }
+    pub(crate) fn dispatch_intention(
+        &self,
+        capture: crate::host::NativeReaderIntentionCapture,
+    ) -> Result<ReaderRunnerRequest> {
+        self.submit_work(
+            Work::Intention(capture),
+            None,
+            #[cfg(test)]
+            tests::SubmitFault::None,
+        )
+    }
     pub(in crate::connection_registry::hdfs_access) fn new(handle: &Handle) -> super::Result<Self> {
         if handle.runtime_flavor() != RuntimeFlavor::CurrentThread {
             return Err(HdfsAccessFailure::Funding);
@@ -403,6 +424,9 @@ impl HdfsReaderRunners {
         let bytes = selected_runner_bytes().map_err(|_| ReaderRunnerFailure::Funding)?;
         let startup = match &work {
             Work::Native(capture) => Some(&capture.startup),
+            Work::Intention(_) => None,
+            #[cfg(test)]
+            Work::AckProbe(_) => None,
             #[cfg(test)]
             Work::Probe(probe) => Some(&probe.startup),
             #[cfg(test)]
@@ -423,6 +447,27 @@ impl HdfsReaderRunners {
             .position(Option::is_none)
             .ok_or(ReaderRunnerFailure::Funding)?;
         let payment = match &work {
+            #[cfg(test)]
+            Work::AckProbe(probe) => {
+                if correlation.is_some() {
+                    return Err(ReaderRunnerFailure::Funding);
+                }
+                probe
+                    .task
+                    .begin(bytes)
+                    .map_err(|_| ReaderRunnerFailure::Funding)?;
+                RunnerPayment::Intention(probe.task.retain())
+            }
+            Work::Intention(capture) => {
+                if correlation.is_some() {
+                    return Err(ReaderRunnerFailure::Funding);
+                }
+                capture
+                    .task
+                    .begin(bytes)
+                    .map_err(|_| ReaderRunnerFailure::Funding)?;
+                RunnerPayment::Intention(capture.task.retain())
+            }
             #[cfg(test)]
             Work::IntentionProbe(probe) => {
                 if correlation.is_some() {
@@ -623,6 +668,17 @@ pub struct ReaderRunnerRequest {
     control: Option<ControlArc<RunnerControl>>,
 }
 impl ReaderRunnerRequest {
+    pub(crate) fn handoff(mut self, ack: &crate::host::NativeReaderDispatchAck) -> Result<()> {
+        let control = self.control.as_ref().ok_or(ReaderRunnerFailure::Runtime)?;
+        if !matches!(control.payment.as_ref(), Some(RunnerPayment::Intention(task)) if ack.belongs_to(task.original()))
+        {
+            return Err(ReaderRunnerFailure::Funding);
+        }
+        // The SAME registry still owns its real JoinHandle and control. Only a
+        // genuine already-recorded native ACK disarms requester cancellation.
+        drop(self.control.take());
+        Ok(())
+    }
     pub async fn finish(self) -> Result<()> {
         let control = self.control.as_ref().expect("live runner request");
         loop {
@@ -663,6 +719,10 @@ pub(crate) struct ReaderRunnerContext<'a> {
     _thread_affinity: PhantomData<*mut ()>,
 }
 impl ReaderRunnerContext<'_> {
+    #[cfg(test)]
+    pub(crate) fn test_wait<F: Future>(&self, future: F) -> F::Output {
+        self.handle.block_on(future)
+    }
     pub(crate) fn check_original(&self, original: &ledger::OperationAccount) -> Result<()> {
         self.checkpoint()?;
         if !self
@@ -705,6 +765,15 @@ impl ReaderRunnerContext<'_> {
         self.checkpoint()?;
         value
     }
+    fn run(&self, work: Work) -> Result<()> {
+        self.checkpoint()?;
+        match work {
+            Work::Intention(capture) => capture.run(self).map_err(|_| ReaderRunnerFailure::Runtime),
+            #[cfg(test)]
+            Work::AckProbe(probe) => probe.run(self).map_err(|_| ReaderRunnerFailure::Runtime),
+            other => self.bridge(&other),
+        }
+    }
 }
 
 async fn bridge_request(work: &Work, control: &RunnerControl) -> Result<()> {
@@ -740,6 +809,9 @@ async fn bridge_body(work: &Work, control: &RunnerControl) -> Result<()> {
             // A completed infrastructure task never claims Reader/read success.
             Err(ReaderRunnerFailure::Unavailable)
         }
+        Work::Intention(_) => Err(ReaderRunnerFailure::Runtime),
+        #[cfg(test)]
+        Work::AckProbe(_) => Err(ReaderRunnerFailure::Runtime),
         #[cfg(test)]
         Work::Probe(probe) => probe.run_async(control).await,
         #[cfg(test)]
@@ -774,7 +846,8 @@ fn run_owned(control: ControlArc<RunnerControl>) {
         control: control.clone(),
     };
     let outcome = {
-        let state = owned.boxed.as_ref().expect("one claimed runner Box");
+        let state = owned.boxed.as_mut().expect("one claimed runner Box");
+        let work = state.work.take().expect("one actual work capture");
         let context = ReaderRunnerContext {
             handle: &state.handle,
             runtime: state.handle.id(),
@@ -784,7 +857,7 @@ fn run_owned(control: ControlArc<RunnerControl>) {
         };
         match context.checkpoint() {
             Err(error) => Err(error),
-            Ok(()) => context.bridge(state.work.as_ref().expect("one actual work capture")),
+            Ok(()) => context.run(work),
         }
     };
     drop(owned.boxed.take());
@@ -823,7 +896,7 @@ pub(crate) fn selected_runner_bytes() -> super::Result<usize> {
         .ok_or(HdfsAccessFailure::Funding)
 }
 
-fn notification_backing() -> super::Result<usize> {
+pub(crate) fn notification_backing() -> super::Result<usize> {
     match (
         std::mem::size_of::<Notify>(),
         std::mem::size_of::<tokio::sync::Semaphore>(),

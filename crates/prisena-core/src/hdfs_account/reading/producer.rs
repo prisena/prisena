@@ -77,6 +77,31 @@ impl Drop for ProducerDebt {
 /// permit, wire amount, constructor callback or replacement account exists.
 pub(crate) struct OriginalFormatProducer(AccountArc<ProducerDebt>);
 impl OriginalFormatProducer {
+    pub(crate) fn prepared_never_attempted(
+        &self,
+        proof: &prisena_format_plugin_host::NativeReceiverRetired,
+    ) -> BudgetResult<()> {
+        if !proof.never_attempted()
+            || proof.role() != prisena_format_plugin_host::RetirementRole::OpenImport
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let mut state = self.0.state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if state.supervision_lost
+            || state.native_binding.is_some()
+            || !matches!(state.phase, Phase::Local | Phase::PossibleRemote)
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        // The actual private Host proof establishes no FD/request was ever
+        // published. This releases unused prepayment, never calls it a join.
+        state.phase = Phase::Retired;
+        drop(state.task.take());
+        Ok(())
+    }
     pub(super) fn reserve_inner(
         original: &OperationAccount,
         future: Live,
