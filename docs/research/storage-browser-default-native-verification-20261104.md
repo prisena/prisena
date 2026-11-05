@@ -133,10 +133,47 @@ window run or broader whole-app/backend/native qualification. New protocol
 behavior and the remaining process/lifecycle gates cannot inherit acceptance
 from these Git identities.
 
+## Explicit legacy process controls, 2026-11-05
+
+The [native process record](storage-browser-default-process-modes-20261105.json)
+keeps controlled launch environments, independently checked Host/Worker hashes
+and separate external observer windows. Each process used the same preserved D4
+pair and isolated identifier; Info.plist injected neither Browser variable.
+
+- `=0`, with no legacy marker: actual old row-based Explorer listed seven files.
+  Tab/Down/Enter opened the fixed Parquet as6,000 rows/12 RG with Preview0–49.
+  Root close retained the File and Preview. The vault stayed protectedLocked,
+  without an unlock sheet. HDFS Check/three Mount Open buttons and SFTP/FTPS
+  Check/Edit/Add Path/Open were disabled; five Connections/eleven Mounts and
+  existing trust remained. The801,460ms window recorded zero external KDC/NN/DN
+  activity and zero namespace/atime changes;267 internal heartbeats are excluded.
+- `=1` with `LEGACY=0`: the legacy marker won. The same old seven-entry row
+  projection and protocol refusal controls were actually observed while the
+  vault stayed Locked. Its452,102ms window had zero external HDFS activity and
+  zero namespace/atime changes;151 internal heartbeats are excluded.
+
+Both exited through native CmdQ with exit0; the next launch verified that the
+same-pair Host and Worker had actually stopped. The durations are quiet windows,
+not request latencies. Offscreen AX row clicks and name-only Quick Access were
+preparation limitations; the actual legacy File Open used real keyboard input.
+No new legacy S3 or forced-IPC success is inferred from these Local observations.
+
+The explicit `=1`, legacy-absent process was then launched with the same checked
+pair. HDFS/SFTP/FTPS entry controls were available. The owner unlocked the original native sheet,
+and the actual HDFS Check verified NameNode authentication/protection. Explicit
+Alice Root Open (whose saved scope is `/acceptance/alice/large`) displayed
+fifty rows and More with fresh-per-listing Kerberos, NN-reported names and no
+file-Open disclosure. This establishes the opt-in selection/continuation case;
+its automatic timing, permission/auth pauses, retirement and Reader gates stay
+separate.
+
 ## Explicitly unclosed observations
 
 The owner clarified that the reported wake was only lock/display-off recovery.
-No actual system Sleep/Wake event was observed; it is not marked passed. A file
+The requested system Sleep/Wake case was not executed. On2026-11-05 the owner
+explicitly instructed “不用检测这个能力了，跳过吧” (skip this verification).
+It is excluded from this task's completion gate and remains **not run/not passed**;
+no implementation or qualification is changed by that instruction. A file
 created after that report automatically appeared (four→five) while S3 stayed
 locked. Power-log display-wake assertions are not system-sleep proof.
 
@@ -163,8 +200,8 @@ close the controlled `meta/a.csv` fixture was restored to ten bytes; its modifie
 time changed as part of the test. The Parquet oracle was unchanged.
 
 The nonempty Local delivery case above has been performed; stronger pending-IO
-scope is not claimed. Other native process modes, actual sleep/wake,
-source-specific appearance gaps, HDFS calibration counters/retirement and all
+scope is not claimed. Final default-gate/source-specific scope review, HDFS
+calibration counters/retirement and all
 Reader/release gates remain open. A debugger preparation pause on a real status
 delivery or the empty activation shell is not the nonempty delivery result. The current record grants no
 HDFS file Open/Preview/SQL or broader cohort.

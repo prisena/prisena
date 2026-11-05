@@ -1,0 +1,64 @@
+{
+  "utc": "2026-11-05T03:04:02.457438+00:00",
+  "scope": "Actual fixed D4 native legacy controls; quiet duration is not latency or forced-IPC evidence",
+  "modes": [
+    {
+      "mode": "legacy0",
+      "environment": {
+        "PRISENA_STORAGE_BROWSER": "0",
+        "PRISENA_STORAGE_BROWSER_LEGACY": null
+      },
+      "source": "d4b671757d327be30cb78147e9e5e2b5664b6cb2",
+      "hostPid": 93188,
+      "launchUtc": "2026-11-05T02:34:35.649126+00:00",
+      "plistBrowserEnvironment": {},
+      "hashes": {
+        "prisena": "8291274bed50f04d729bc54a794f9dbd7a996d5480a898bf55491c58765adf57",
+        "prisena-default-worker": "f53315ed633a9387b8afe3e34bff2e87606e094fd85432ade33d837f0cc238f0"
+      },
+      "quietWindowMillis": 801460,
+      "externalKdcNnDnActivity": 0,
+      "namespaceOrAtimeChanges": 0,
+      "internalHeartbeatCountExcluded": 267,
+      "rawQuietSha256": "960dd76f2f351e9cc147ab0d70544827afd0516ddd93a0a0cf37e5a19328eafe",
+      "native": "Master protectedLocked,5 Connections/11 Mounts; HDFS Check/3Open disabled, SFTP/FTPS Check/Edit/AddPath/Open disabled; actual legacy7-entry row projection.",
+      "extraLocalLegacy0": "Keyboard Tab/Down/Enter opened6000-row/12RG fixed Parquet,Preview0–49;Rootclose retainedFile/Preview.",
+      "quit": "Normal native CmdQ; exit0 observed, next launch verified no same-pair Host/Worker."
+    },
+    {
+      "mode": "legacy-wins",
+      "environment": {
+        "PRISENA_STORAGE_BROWSER": "1",
+        "PRISENA_STORAGE_BROWSER_LEGACY": "0"
+      },
+      "source": "d4b671757d327be30cb78147e9e5e2b5664b6cb2",
+      "hostPid": 97701,
+      "launchUtc": "2026-11-05T02:47:58.323804+00:00",
+      "plistBrowserEnvironment": {},
+      "hashes": {
+        "prisena": "8291274bed50f04d729bc54a794f9dbd7a996d5480a898bf55491c58765adf57",
+        "prisena-default-worker": "f53315ed633a9387b8afe3e34bff2e87606e094fd85432ade33d837f0cc238f0"
+      },
+      "quietWindowMillis": 452102,
+      "externalKdcNnDnActivity": 0,
+      "namespaceOrAtimeChanges": 0,
+      "internalHeartbeatCountExcluded": 151,
+      "rawQuietSha256": "0cf1bbdf054e023bbb2add171a2a314afe9b9d60a5dc4182965fe4154eaca056",
+      "native": "Master protectedLocked,5 Connections/11 Mounts; HDFS Check/3Open disabled, SFTP/FTPS Check/Edit/AddPath/Open disabled; actual legacy7-entry row projection.",
+      "extraLocalLegacy0": null,
+      "quit": "Normal native CmdQ; exit0 observed, next launch verified no same-pair Host/Worker."
+    }
+  ],
+  "optIn": {
+    "environment": {
+      "PRISENA_STORAGE_BROWSER": "1",
+      "PRISENA_STORAGE_BROWSER_LEGACY": null
+    },
+    "source": "d4b671757d327be30cb78147e9e5e2b5664b6cb2",
+    "hostPid": 346,
+    "vault": "Owner unlocked original native sheet; protectedUnlocked actually observed. Saved credentials/keytabs retained.",
+    "native": "Allthree protocol entrygroups available. Explicit HDFS Check verified NameNode authentication/protection. Alice root actually maps to /acceptance/alice/large: first50+More, freshKerberos/NNreported/noFileOpen disclosures.",
+    "limits": "Automatic300/900 timing, permission/auth/retirement and Reader acceptance remain separate; this record does not qualify them."
+  },
+  "sleep": "Owner explicitly requested skipping systemSleep/Wake on2026-11-05. Not run/not passed; excluded only from this task completion gate."
+}

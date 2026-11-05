@@ -77,37 +77,52 @@ WP8 step 6's mounted-network-volume case was not applicable to that recorded
 machine state. It does not require provisioning a new network volume to finish
 this run; if the current machine now has one, use the existing checklist.
 
+## Owner-directed verification exception, 2026-11-05
+
+The owner explicitly instructed “不用检测这个能力了，跳过吧” for the requested
+system Sleep/Wake check. Do not request that scene again for this task or count
+it as passed. It is excluded from this task's completion gate; the implemented
+behavior and its unverified native scope remain unchanged. No other Must,
+protocol, Reader or release gate is waived. Accepted decision bodies are not
+rewritten by this task-specific instruction.
+
 ## Remaining WP-F merge gates
 
-1. Complete Local reload with a listing/delivery in flight. A real paused status
-   callback is preparation only, not a snapshot/listing-in-flight pass. Keep the
-   actual WebView reload and old-document retirement evidence distinct from a
-   process restart. The D4 partial record now supplies the other positive
-   lifecycle cases from this original inventory: S3 locked document reload,
-   committed access A→B→A and reload with zero requests until explicit
-   activation, and approved ordinary WP3 Connection cleanup. Reuse those source-
-   bound records instead of repeating them; slow S3 Window-close/revocation
-   repeats retain their Extended category.
-2. Complete actual Local system sleep/wake and remaining source-specific
-   appearance/focus recovery required by the Local/S3 Must blocks. The owner
-   explicitly clarified that the earlier action only locked the screen or
-   display; it does not complete Sleep/Wake. Reuse prior native observations
-   where the exact UI module/source relationship is established.
+1. The actual nonempty Local delivery-in-flight reload now has a positive D4
+   record: real Patch6 paused before application (GUI0), mutation while paused,
+   temporary-breakpoint deletion, actual CmdR/new document and stable seven
+   current rows with no old marker. The independent Spec review found no extra
+   syscall-barrier requirement in WP7. Earlier empty/status preparations are
+   excluded. The record also supplies S3 locked document reload, committed
+   access A→B→A and reload with zero requests until explicit activation, and
+   approved ordinary WP3 cleanup. Slow S3 Window-close/revocation repeats keep
+   their Extended category. Final whole-change review remains below.
+2. Retain the owner-directed Sleep/Wake exception above as not run/not passed.
+   Review the remaining Local/S3 appearance/focus scope against the actual D4
+   checks and explicit unchanged-module comparison in the partial record. Prior
+   native observations keep their original source/artifact identities; no fresh
+   whole-app or minimum-window run is inferred from a Git identity.
 3. The actual Local and remote ≥100,000-entry owner feedback is now received:
    both finite workflows were acceptable, and Local coverage disclosure was
    clear. The [index-demand checkpoint](storage-browser-index-demand-decision-20261104.md)
    records the current no-go without permanently ruling out future demand.
-   Keep the complete WP-P/parity/D8 and measurement conclusion separate; ring
-   CPU improvement remains source-bound component evidence, not default-native
-   first-frame qualification or unconditional index authority.
+   Published WP-P comparison records Local reach5,000→10,000 with the same
+   APFS unordered sequence, and S3 reach100,001 versus the old20,000 cap; the
+   compatible prefix/object defect was repaired by PS-B (#950). The coordinator
+   retains the published parity conclusion and production D8 policy, with no
+   unresolved Local/S3 parity regression identified. Ring CPU remains source-
+   bound component evidence, not native first-frame qualification or index
+   authority; broader WP13-M measurement/qualification remains separate.
 4. Integrated D4 full preflight passed: 4,580 reported Rust passes/zero failures,
    91 ignored; strict Clippy, wire125 schemas/3 outputs, Host graphs and format,
    plus the unchanged frontend's 2,823 Bun passes and checked native build.
    The #975 integration guard gap was reproduced and repaired as recorded below.
-   Default-mode UI and external quiet counters were actually observed. Complete
-   the remaining integrated native `=0`, `=1` and legacy-wins process cases and
-   final independent review after closing the functional gates. Passing preflight
-   does not close WP-F; HDFS keeps explicit `=1` and C1/C2 role gates.
+   Default-mode UI and external quiet counters were actually observed. The
+   linked process record now supplies actual `=0`, `=1` and legacy-wins cases:
+   legacy Local Open/Preview and protocol refusals, plus opt-in NN verification
+   and first HDFS window. Final independent whole-change review remains. These
+   selection cases do not qualify HD-7 timers or Reader behavior; HDFS keeps
+   explicit `=1` and separate role gates.
 
 ### HD-6 integration audit before WP-F merge
 
