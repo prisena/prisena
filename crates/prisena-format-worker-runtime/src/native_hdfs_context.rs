@@ -98,6 +98,12 @@ impl RetainedHdfsProjection {
             current,
         })
     }
+    pub(crate) fn matches_issuer(&self, request: &crate::RetainedProjectionRequest) -> bool {
+        request.memory.as_ref().is_some_and(|current| {
+            request.session_id.as_bytes() == &self.session[..usize::from(self.len)]
+                && self.current.is_same_operation(current)
+        })
+    }
     pub fn validate(
         &self,
         request: &crate::RetainedProjectionRequest,

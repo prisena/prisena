@@ -517,6 +517,12 @@ pub struct OpenResultReceiver {
     origin: Arc<crate::timing::WorkerStageTiming>,
 }
 impl OpenResultReceiver {
+    pub(crate) fn native_identity(&self) -> (usize, u64) {
+        (
+            Arc::as_ptr(&self.operation.ledger) as usize,
+            self.operation.operation,
+        )
+    }
     pub(crate) fn same_execution(&self, timing: &Arc<crate::timing::WorkerStageTiming>) -> bool {
         Arc::ptr_eq(&self.origin, timing)
     }

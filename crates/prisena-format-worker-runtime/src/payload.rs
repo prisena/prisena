@@ -7,12 +7,26 @@ use std::sync::Arc;
 pub(crate) trait PayloadOwner: AsRef<[u8]> + Send + Sync {}
 impl<T: AsRef<[u8]> + Send + Sync> PayloadOwner for T {}
 
+/// Only the genuine original Open receiver constructs this nominal identity.
+/// Its canonical retirement owner keeps ledger/account alive through every
+/// private payload/transfer alias, so these read-only keys cannot be reused.
+#[derive(Clone, Copy)]
+pub(crate) struct OpenPayloadIdentity {
+    pub(crate) original: usize,
+    pub(crate) receiver: (usize, u64),
+}
+#[derive(Clone)]
+pub(crate) struct CanonicalHdfsOpen {
+    owner: Arc<dyn PayloadOwner>,
+    identity: OpenPayloadIdentity,
+}
 #[derive(Clone)]
 enum Storage {
     Bytes(Vec<u8>),
     Shared(Arc<dyn PayloadOwner>),
     LiveRead(Arc<crate::projection_memory::LiveReadResultPayload>),
     CurrentProjection(crate::projection_memory::ProjectionOwned),
+    HdfsOpen(CanonicalHdfsOpen),
 }
 
 /// Exact adapter bytes, optionally inseparable from their original owner.
@@ -37,6 +51,39 @@ impl AdapterPayload {
         Self(Storage::LiveRead(owner))
     }
 
+    pub(crate) fn from_native_hdfs_open<T: AsRef<[u8]> + Send + Sync + 'static>(
+        owner: Arc<T>,
+        identity: OpenPayloadIdentity,
+    ) -> Self {
+        Self(Storage::HdfsOpen(CanonicalHdfsOpen { owner, identity }))
+    }
+    pub(crate) fn validate_native_hdfs_open(
+        &self,
+        context: &crate::JobExecutionContext,
+        execution: &crate::HdfsExecutionHandle,
+    ) -> Result<(), crate::PayloadMemoryError> {
+        let Storage::HdfsOpen(owner) = &self.0 else {
+            return Err(crate::PayloadMemoryError::Foreign);
+        };
+        let receiver = context
+            .open_result_receiver()
+            .ok_or(crate::PayloadMemoryError::Foreign)?;
+        if owner.identity.original != execution.original_identity()
+            || owner.identity.receiver != receiver.native_identity()
+        {
+            return Err(crate::PayloadMemoryError::Foreign);
+        }
+        Ok(())
+    }
+    pub(crate) fn validate_owned_current_projection(
+        &self,
+        current: &crate::RetainedProjectionContext,
+    ) -> Result<(), crate::PayloadMemoryError> {
+        let Storage::CurrentProjection(owner) = &self.0 else {
+            return Err(crate::PayloadMemoryError::Foreign);
+        };
+        owner.validate_current(current)
+    }
     pub(crate) fn from_current_projection(
         owner: crate::projection_memory::ProjectionOwned,
     ) -> Self {
@@ -73,6 +120,7 @@ impl AdapterPayload {
             Storage::Shared(owner) => owner.as_ref().as_ref(),
             Storage::LiveRead(owner) => owner.as_ref().as_ref(),
             Storage::CurrentProjection(owner) => owner.as_ref(),
+            Storage::HdfsOpen(owner) => owner.owner.as_ref().as_ref(),
         }
     }
 
@@ -82,6 +130,7 @@ impl AdapterPayload {
             Storage::Shared(owner) => SharedResultBytes::Owned(owner),
             Storage::LiveRead(owner) => SharedResultBytes::Owned(owner),
             Storage::CurrentProjection(owner) => SharedResultBytes::CurrentProjection(owner),
+            Storage::HdfsOpen(owner) => SharedResultBytes::HdfsOpen(owner),
         }
     }
 }
@@ -122,6 +171,7 @@ pub(crate) enum SharedResultBytes {
     Bytes(Arc<Vec<u8>>),
     Owned(Arc<dyn PayloadOwner>),
     CurrentProjection(crate::projection_memory::ProjectionOwned),
+    HdfsOpen(CanonicalHdfsOpen),
 }
 impl SharedResultBytes {
     pub(crate) fn as_slice(&self) -> &[u8] {
@@ -129,6 +179,7 @@ impl SharedResultBytes {
             Self::Bytes(bytes) => bytes,
             Self::Owned(owner) => owner.as_ref().as_ref(),
             Self::CurrentProjection(owner) => owner.as_ref(),
+            Self::HdfsOpen(owner) => owner.owner.as_ref().as_ref(),
         }
     }
 }

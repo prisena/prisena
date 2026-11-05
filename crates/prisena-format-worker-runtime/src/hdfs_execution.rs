@@ -8,7 +8,7 @@
 //! no Drop sends a Host refund or manufactures another operation/global pool.
 
 use std::alloc::Layout;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio_util::sync::CancellationToken;
 
 use prisena_format_plugin_contract::grpc_wire::ReaderFormatRequirements;
@@ -180,6 +180,7 @@ struct State {
 }
 struct Account {
     state: Mutex<State>,
+    imported_correlation: OnceLock<prisena_format_plugin_contract::hdfs_reader::Correlation>,
     profile: HdfsOpenResourceProfile,
     job: String,
     worker_epoch: String,
@@ -436,6 +437,7 @@ impl HdfsExecutionOwner {
                     retirement_attached: [false; 3],
                     fault: false,
                 }),
+                imported_correlation: OnceLock::new(),
                 profile,
                 job: actual_job.into(),
                 worker_epoch: info.worker_epoch.as_ref().to_owned(),
@@ -745,6 +747,10 @@ impl HdfsExecutionOwner {
             state.work_ipc_capacity = work_ipc;
             state.quarantine_ipc_capacity = quarantine;
             state.output_ipc_capacity = output_ipc;
+            self.account
+                .imported_correlation
+                .set(grant.source.correlation)
+                .map_err(|_| HdfsExecutionError::Invariant)?;
             state.partition = Some(grant);
             state.phase = Phase::AwaitDescriptor;
             Ok(())
@@ -868,6 +874,20 @@ pub struct HdfsExecutionHandle {
     account: AccountRef,
 }
 impl HdfsExecutionHandle {
+    pub(crate) fn imported_correlation(
+        &self,
+    ) -> Result<&prisena_format_plugin_contract::hdfs_reader::Correlation, HdfsExecutionError> {
+        self.account
+            .imported_correlation
+            .get()
+            .ok_or(HdfsExecutionError::Invariant)
+    }
+    pub(crate) fn original_identity(&self) -> usize {
+        Arc::as_ptr(self.account.0.as_ref().expect("live original account")) as usize
+    }
+    pub(crate) fn matches_actual_session_id(&self, id: &str) -> bool {
+        id.strip_prefix("session-") == Some(self.account.job.as_str())
+    }
     pub(crate) fn poison_account(&self) {
         let _ = self
             .account
@@ -937,7 +957,9 @@ impl HdfsExecutionHandle {
         self.check_completed_current()?;
         self.account.update(|state| {
             let original = state.partition.ok_or(HdfsExecutionError::Invariant)?;
-            if &original.source.correlation != fence.correlation() {
+            if self.imported_correlation()? != &original.source.correlation
+                || &original.source.correlation != fence.correlation()
+            {
                 return Err(HdfsExecutionError::Authority);
             }
             Ok(())

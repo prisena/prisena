@@ -1166,3 +1166,45 @@ pub(crate) mod sender_deallocation {
         )
     }
 }
+
+#[test]
+fn immutable_completed_correlation_is_original_prepaid_inline_and_imported_once() {
+    let info = info();
+    let original = original(&info);
+    let handle = original.begin_import().unwrap();
+    original.witness_ready().unwrap();
+    assert!(handle.imported_correlation().is_err());
+    let mut refused = partition(&info, [12; 32]);
+    refused.ipc_live_bytes = 1;
+    assert_eq!(
+        original.import_partition(refused, &[12; 32], 8),
+        Err(HdfsExecutionError::Capacity)
+    );
+    assert!(handle.imported_correlation().is_err());
+    let grant = partition(&info, [12; 32]);
+    original.import_partition(grant, &[12; 32], 8).unwrap();
+    assert_eq!(
+        handle.imported_correlation().unwrap(),
+        &grant.source.correlation
+    );
+    let pointer = handle.imported_correlation().unwrap() as *const Correlation;
+    let mut duplicate = grant;
+    duplicate.source.correlation.reader_epoch = [99; 32];
+    assert!(original.import_partition(duplicate, &[12; 32], 8).is_err());
+    assert_eq!(
+        handle.imported_correlation().unwrap() as *const Correlation,
+        pointer
+    );
+    assert_eq!(
+        handle.imported_correlation().unwrap(),
+        &grant.source.correlation
+    );
+    assert!(
+        HdfsExecutionOwner::fixed_control_layout().unwrap().size()
+            >= std::mem::size_of::<Account>() + 2 * std::mem::size_of::<usize>()
+    );
+    assert_eq!(
+        std::mem::size_of::<crate::source_range::HdfsCompletionFence>(),
+        std::mem::size_of::<HdfsExecutionHandle>()
+    );
+}
