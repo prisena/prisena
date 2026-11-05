@@ -15,6 +15,7 @@ use std::alloc::Layout;
 mod identity;
 pub use identity::HdfsSourceCorrelation;
 mod native_dispatch;
+mod native_execution;
 mod native_metadata;
 mod source_import;
 #[cfg(test)]

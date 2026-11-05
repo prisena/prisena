@@ -13,6 +13,8 @@ use prisena_format_plugin_contract::hdfs_reader::{Budget, Operation};
 use prisena_format_plugin_contract::hdfs_reader_source::LegacyNnShares;
 use prisena_hdfs_nn::ConnectionAllowance;
 use std::sync::Arc;
+mod range_ipc;
+pub(crate) use range_ipc::{ReaderRangeIpcAllocation, ReaderRangeIpcPlan};
 
 /// Upper admissions, not observed work or a new source/transport capability.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -127,6 +129,7 @@ pub(in crate::hdfs_account) struct ReadingTransportState {
     host_nn: RpcClaims,
     reader: Option<ReaderTransportPlan>,
     native_startup_reserved: bool,
+    range_ipc: range_ipc::RangeIpcState,
 }
 impl ReadingTransportState {
     pub(in crate::hdfs_account) fn new(class: Operation) -> Self {
@@ -135,6 +138,7 @@ impl ReadingTransportState {
             host_nn: RpcClaims::default(),
             reader: None,
             native_startup_reserved: false,
+            range_ipc: range_ipc::RangeIpcState::new(),
         }
     }
     /// One physical Reader attempt per original Job. This admission remains
@@ -421,7 +425,7 @@ mod normal_tests {
             final_control_attempts: 1,
         }
     }
-    fn reading() -> ReadingOperationAccount {
+    pub(super) fn reading() -> ReadingOperationAccount {
         let start = Instant::now();
         let frozen =
             FrozenReadingOperation::freeze(start, start + Duration::from_secs(60), request())

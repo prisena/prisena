@@ -719,6 +719,26 @@ pub(crate) struct ReaderRunnerContext<'a> {
     _thread_affinity: PhantomData<*mut ()>,
 }
 impl ReaderRunnerContext<'_> {
+    pub(crate) fn reserve_reader(
+        &self,
+        registry: &super::reader_registry::ReaderRegistry,
+        request: super::reader_registry::ReaderReservationRequest,
+    ) -> super::Result<super::reader_registry::ReaderReservationReady> {
+        self.checkpoint().map_err(|_| HdfsAccessFailure::Canceled)?;
+        let result = self.handle.block_on(registry.reserve(request)?);
+        self.checkpoint().map_err(|_| HdfsAccessFailure::Canceled)?;
+        result
+    }
+    pub(crate) fn prepare_reader(
+        &self,
+        registry: &super::reader_registry::ReaderRegistry,
+        request: super::reader_registry::ReaderPreparationRequest,
+    ) -> super::Result<super::reader_registry::ReaderPreparationReady> {
+        self.checkpoint().map_err(|_| HdfsAccessFailure::Canceled)?;
+        let result = self.handle.block_on(registry.prepare(request)?);
+        self.checkpoint().map_err(|_| HdfsAccessFailure::Canceled)?;
+        result
+    }
     #[cfg(test)]
     pub(crate) fn test_wait<F: Future>(&self, future: F) -> F::Output {
         self.handle.block_on(future)

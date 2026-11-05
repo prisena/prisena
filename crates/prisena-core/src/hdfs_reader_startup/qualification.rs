@@ -48,8 +48,9 @@ impl KnownLayout {
     }
 }
 
-/// Source-selected implementations that do not exist yet. No public setter,
-/// numeric descriptor, test Adapter or current Unavailable body can fill one.
+/// Whole native obligations not yet qualified. Concrete component code does
+/// not close its caller/source/ownership/native cohort by existing or passing
+/// isolated tests. No setter, descriptor or test Adapter can fill these gates.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Missing {
     NativeAuthority,
@@ -193,8 +194,24 @@ pub(crate) struct SelectedNativeStartupQualification {
     runner_ipc_bytes: usize,
     settlement_bytes: usize,
     settlement_ipc_bytes: usize,
+    transport: crate::hdfs_account::reading::transport::ReaderTransportPlan,
+    legacy_namenode: prisena_format_plugin_contract::hdfs_reader_source::LegacyNnShares,
+    capsule_maximum_bytes: usize,
 }
 impl SelectedNativeStartupQualification {
+    pub(crate) fn reader_transport(
+        &self,
+    ) -> crate::hdfs_account::reading::transport::ReaderTransportPlan {
+        self.transport
+    }
+    pub(crate) fn legacy_namenode(
+        &self,
+    ) -> prisena_format_plugin_contract::hdfs_reader_source::LegacyNnShares {
+        self.legacy_namenode
+    }
+    pub(crate) fn capsule_maximum_bytes(&self) -> usize {
+        self.capsule_maximum_bytes
+    }
     pub(crate) fn process_payment_layout(&self) -> Layout {
         self.process_payment_layout
     }

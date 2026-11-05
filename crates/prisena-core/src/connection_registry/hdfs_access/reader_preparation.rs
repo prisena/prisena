@@ -24,6 +24,15 @@ pub(crate) struct ReservedReaderPreparation {
     budget: Budget,
     _payment: ledger::Permit,
 }
+pub(crate) struct ReaderPreparationFence(ControlArc<AuthorityControl>);
+impl ReaderPreparationFence {
+    pub(crate) fn check(&self) -> Result<()> {
+        self.0.publication_current().map(|_| ())
+    }
+    pub(crate) fn deadline(&self) -> Instant {
+        self.0.deadline
+    }
+}
 pub(crate) struct BoundReaderPreparation {
     pub(super) operation: HdfsCheckOperation,
     pub(super) request: ReaderPreparationRequest,
@@ -94,6 +103,9 @@ impl ConnectionAuthority {
     }
 }
 impl ReservedReaderPreparation {
+    pub(crate) fn fence(&self) -> ReaderPreparationFence {
+        ReaderPreparationFence(self.operation.control.clone())
+    }
     /// Correlates this unique planned acquisition, never the earlier Activation
     /// observation. No keytab read, AS/TGS, credential cache or refresh occurs.
     pub(crate) fn credential_generation(&self) -> [u8; 32] {

@@ -80,6 +80,7 @@ fn plan() -> ReadEscrowPlan {
         format_work_bytes: 1024,
         format_work_ipc_bytes: 512,
         quarantine_bytes: 64 * 1024,
+        quarantine_ipc_bytes: 0,
         control_bytes: 8192,
         reader_ipc_bytes: 1024 * 1024,
         format_ipc_bytes: 32 * 1024,
@@ -102,6 +103,76 @@ fn assert_baseline(account: &OperationAccount, baseline: Live) {
     assert_eq!(account.snapshot().live, baseline);
     assert!(!account.snapshot().accounting_fault);
     assert!(!HdfsAggregate::global().snapshot().accounting_fault);
+}
+
+#[test]
+fn native_q_ipc_and_work_output_ipc_remain_disjoint_until_their_real_domains_retire() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let reading = reading();
+    let original = reading.preparation_account().clone();
+    let baseline = original.snapshot().live;
+    let hold = hold(&reading);
+    let runner = hold.begin_runner().unwrap();
+    let process = hold.begin_process().unwrap();
+    let mut requested = plan();
+    requested.quarantine_ipc_bytes = requested.quarantine_bytes;
+    let budget = reading.frozen().requested_reader_budget();
+    let escrow = reading
+        .into_escrow_after_startup(correlation(), requested, hold.debit())
+        .unwrap();
+    let values = hold.begin_values_delivery().unwrap();
+    {
+        let state = hold.native().state();
+        assert_eq!(
+            state.domains[WORK].payments[0]
+                .as_ref()
+                .unwrap()
+                .claim()
+                .ipc_bytes,
+            requested.format_work_ipc_bytes
+        );
+        assert_eq!(
+            state.domains[VALUES].payments[0]
+                .as_ref()
+                .unwrap()
+                .claim()
+                .ipc_bytes,
+            requested.format_ipc_bytes - requested.format_work_ipc_bytes
+        );
+        assert_eq!(
+            state.domains[VALUES].payments[1]
+                .as_ref()
+                .unwrap()
+                .claim()
+                .ipc_bytes,
+            requested.quarantine_ipc_bytes
+        );
+    }
+    retire(&values.debit, WORK, &correlation()).unwrap();
+    hold.retire(PROCESS, &correlation()).unwrap();
+    retire(&runner.debit, RUNNER, &correlation()).unwrap();
+    let late = original.snapshot().live;
+    assert!(
+        late.ipc_bytes
+            >= requested.quarantine_ipc_bytes + requested.format_ipc_bytes
+                - requested.format_work_ipc_bytes
+    );
+    retire(&values.debit, VALUES, &correlation()).unwrap();
+    let released = original.snapshot().live;
+    assert_eq!(
+        late.ipc_bytes - released.ipc_bytes,
+        requested.quarantine_ipc_bytes + requested.format_ipc_bytes
+            - requested.format_work_ipc_bytes
+    );
+    values.retire_control(&correlation()).unwrap();
+    drop((values, escrow, process, runner, hold));
+    assert_baseline(&original, baseline);
+    let mut invalid = requested;
+    invalid.format_ipc_bytes = invalid.format_bytes + 1;
+    assert!(matches!(
+        invalid.claims(budget),
+        Err(BudgetFailure::InvalidClaim)
+    ));
 }
 
 #[test]
