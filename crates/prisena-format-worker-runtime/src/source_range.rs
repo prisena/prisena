@@ -325,10 +325,14 @@ impl<A: RangeAuthority> AwaitHostCompletion<A> {
 /// contains no source authority, credentials, task, account or constructor.
 pub struct HdfsCompletionFence {
     correlation: Correlation,
+    execution: crate::HdfsExecutionHandle,
 }
 impl HdfsCompletionFence {
     pub fn correlation(&self) -> &Correlation {
         &self.correlation
+    }
+    pub(crate) fn original_execution(&self) -> &crate::HdfsExecutionHandle {
+        &self.execution
     }
 }
 impl AwaitHostCompletion<HdfsRangeAuthority> {
@@ -345,8 +349,12 @@ impl AwaitHostCompletion<HdfsRangeAuthority> {
             .require_completion(&self._authority.execution)
             .map_err(|_| Error::Authority)?;
         let correlation = self.correlation;
+        let execution = self._authority.execution.clone();
         drop(self);
-        Ok(HdfsCompletionFence { correlation })
+        Ok(HdfsCompletionFence {
+            correlation,
+            execution,
+        })
     }
 }
 

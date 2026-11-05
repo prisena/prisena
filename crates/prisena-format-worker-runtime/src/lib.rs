@@ -85,8 +85,8 @@ pub use source::{
 pub use timing::WorkerTimingStage;
 
 pub use projection_memory::{
-    ProjectionMemoryError, ProjectionMemoryUsage, RetainedProjectionContext,
-    RetainedProjectionPermit,
+    ProjectionMemoryError, ProjectionMemoryUsage, ProjectionPayloadRefused,
+    RetainedProjectionContext, RetainedProjectionPermit,
 };
 
 pub use projection_memory::{

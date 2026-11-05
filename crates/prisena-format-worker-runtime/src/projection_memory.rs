@@ -1,6 +1,9 @@
 //! Source-free memory leases for actual projection, Open and local LiveRead results.
 //! Framework setup/bookkeeping is separate from the native allocations which
 //! must obtain their own original prior lease. No Query/Job/source is lent.
+mod owned_projection;
+pub(crate) use owned_projection::ProjectionOwned;
+pub use owned_projection::ProjectionPayloadRefused;
 mod open_response;
 #[cfg(test)]
 pub(crate) use open_response::test_original_response;
@@ -407,6 +410,14 @@ impl PayloadPermit {
 }
 impl Drop for PayloadPermit {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            // An interrupted producer destructor cannot establish physical
+            // retirement of its original data/journal owner. Retain real debt.
+            let _ = self
+                .ledger
+                .update::<()>(|_| Err(PayloadMemoryError::Invariant));
+            return;
+        }
         self.ledger.release(self.operation, self.bytes);
     }
 }

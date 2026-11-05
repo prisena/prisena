@@ -102,3 +102,31 @@ its hooks or qualify original funding from an amount or retrospective allocation
 claim. Complete source inventories/pinned hooks, actual caller/Session/transport
 ownership and paired native acceptance remain closed gates before Some/source
 activation.
+
+
+## Concrete Host/current-projection interfaces
+
+The actual Host path now exposes named pre-Describe request/accepted-reply
+layouts with independently bounded capacities, consuming never-attempted
+Prepared cleanup, one-use installed Format registration, typed readiness wait,
+partition/right/range delivery and completion consuming the genuine Reader reap
+plus Core current-source fence. Supply repeats actual readiness and current
+source checks at its real side-effect boundaries. These interfaces still require
+their original caller and source-qualified transport prepayments; accepted
+capacity checks alone do not price decoder peaks or copied HTTP buffers.
+
+The current projection carrier preserves exact issuer identity and returns the
+original owner on known refusal. Independent System allocator tests observe
+both real private Arc and concrete Box shells free before data/journal payments;
+custom producer panic preserves original permits and shell debt and faults the
+ledger. Real Prepared/FD/custody/installed-receiver cleanup tests distinguish
+local never-attempted destruction from remote receipts and joins. Any actual
+Submit attempt burns that local cleanup path. The fixed readiness waiter shares
+only the existing pushed-watch state, not a new Job or RPC polling loop.
+
+Full Host/Runtime tests and strict all-target checks plus format passed in
+reader-cp6-interfaces-r2-gates-20261106. The source binding is
+reader-cp6-interfaces-r2-20261106.json in the verification directory. The first
+module-order lint failure remains separate. Actual native store/admission,
+complete original caller/transport ownership and Source/profile/native gates
+remain unfinished; these APIs do not activate a Source or claim Reader acceptance.

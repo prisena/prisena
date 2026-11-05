@@ -77,6 +77,17 @@ impl JobView {
     pub(super) fn loss(&self) -> Option<WorkerConnectionError> {
         self.lost
     }
+    pub(super) fn reader_cannot_become_ready(&self) -> bool {
+        self.snapshot.as_ref().is_some_and(|snapshot| {
+            matches!(
+                JobState::try_from(snapshot.state),
+                Ok(JobState::Succeeded
+                    | JobState::Failed
+                    | JobState::Canceled
+                    | JobState::Canceling)
+            )
+        })
+    }
     pub(super) fn reader_readiness(
         &self,
     ) -> Option<&prisena_format_plugin_contract::grpc_wire::ReaderReadiness> {
@@ -196,7 +207,7 @@ impl JobChannel {
         &self,
         job: &HostChannelJob,
         node: Box<super::retirement::RetirementNode<S>>,
-    ) -> Result<(), WorkerConnectionError> {
+    ) -> Result<super::NativeFormatRegistration, WorkerConnectionError> {
         let mut state = self
             .state
             .lock()
@@ -207,10 +218,25 @@ impl JobChannel {
         if state.physically_reaped {
             return Err(WorkerConnectionError::WorkerLost);
         }
-        state.retirements.install_format(node, job)?;
+        let registration = state.retirements.install_format(node, job)?;
         drop(state);
         self.retirement_changed.notify_one();
-        Ok(())
+        Ok(registration)
+    }
+    pub(super) fn retire_never_attempted(
+        &self,
+        prepared: u64,
+    ) -> Result<(), WorkerConnectionError> {
+        let failure = WorkerConnectionError::ProtocolFailure;
+        let mut state = self.state.lock().map_err(|_| failure)?;
+        state.retirements.check_never_attempted(prepared)?;
+        let mut failed = false;
+        while let Some(delivery) = state.retirements.take_never_attempted(prepared)? {
+            drop(state);
+            failed |= delivery.finish().is_err();
+            state = self.state.lock().map_err(|_| failure)?;
+        }
+        if failed { Err(failure) } else { Ok(()) }
     }
     pub(super) fn actual_reap(
         &self,
@@ -529,6 +555,7 @@ pub struct HostChannelJob {
     pub(super) released: bool,
     // Native Host preparation identity, never an id echoed by the Worker.
     pub(super) prepared_sequence: u64,
+    pub(super) reader_supply_attempted: std::sync::atomic::AtomicBool,
 }
 
 impl HostChannelJob {
@@ -702,7 +729,7 @@ impl HostChannelJob {
         }
     }
 
-    fn call(
+    pub(super) fn call(
         &self,
         body: job_request::Body,
         timeout: Duration,

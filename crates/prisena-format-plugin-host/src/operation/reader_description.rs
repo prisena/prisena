@@ -5,7 +5,7 @@ use prisena_format_plugin_contract::grpc_wire::{
     DescribeHdfsOpenReply, DescribeHdfsOpenRequest, ReaderFormatRequirements,
 };
 use prisena_format_plugin_contract::reader_open_requirements::{self, ImportQuote};
-use std::sync::Weak;
+use std::{alloc::Layout, sync::Weak};
 
 /// Bound to the actual connection that supplied this descriptive reply. The
 /// concrete Core source factory still needs its independently selected complete
@@ -60,7 +60,118 @@ impl HdfsOpenDescription {
     }
 }
 
+/// Named native Rust layouts which the original Core caller obtains and pays
+/// BEFORE invoking Describe. Raw codec/HTTP transport storage is a separate
+/// source-qualified invoice; a 64 KiB wire ceiling is never a heap quote.
+#[derive(Clone, Copy, Debug)]
+pub struct HdfsDescriptionLayouts {
+    pub request_object: Layout,
+    pub request_owned_heap: Layout,
+    pub accepted_description_object: Layout,
+    pub accepted_reply_owned_heap: Layout,
+}
+fn described_heap_lengths(
+    operation: &str,
+    context: &CallContext,
+    contract: &ContractIdentity,
+    catalog: &str,
+) -> Result<(usize, usize), WorkerConnectionError> {
+    let epoch = context.worker_epoch.as_ref().map_or(0, String::len);
+    let request = epoch
+        .checked_add(operation.len())
+        .ok_or(WorkerConnectionError::CapacityExceeded)?;
+    let reply = [
+        request,
+        prisena_format_plugin_contract::BUILD_ID.len(),
+        contract.version.as_ref().map_or(0, String::len),
+        contract.descriptor_sha256.as_ref().map_or(0, String::len),
+        contract.semantic_sha256.as_ref().map_or(0, String::len),
+        contract.contract_sha256.as_ref().map_or(0, String::len),
+        catalog.len(),
+        std::env::consts::OS.len(),
+        std::env::consts::ARCH.len(),
+        32,
+        32,
+    ]
+    .into_iter()
+    .try_fold(0usize, usize::checked_add)
+    .ok_or(WorkerConnectionError::CapacityExceeded)?;
+    Ok((request, reply))
+}
+fn capacity_fits(value: &Option<String>, expected: &Option<String>) -> bool {
+    value.as_ref().map_or(0, String::capacity) <= expected.as_ref().map_or(0, String::len)
+}
+fn accepted_capacity_fits(
+    reply: &DescribeHdfsOpenReply,
+    operation: &str,
+    context: &CallContext,
+    contract: &ContractIdentity,
+    catalog: &str,
+) -> bool {
+    let Some(actual_context) = reply.context.as_ref() else {
+        return false;
+    };
+    let Some(actual_contract) = reply.contract.as_ref() else {
+        return false;
+    };
+    let Some(requirements) = reply.requirements.as_ref() else {
+        return false;
+    };
+    capacity_fits(&actual_context.worker_epoch, &context.worker_epoch)
+        && capacity_fits(&actual_contract.version, &contract.version)
+        && capacity_fits(
+            &actual_contract.descriptor_sha256,
+            &contract.descriptor_sha256,
+        )
+        && capacity_fits(&actual_contract.semantic_sha256, &contract.semantic_sha256)
+        && capacity_fits(&actual_contract.contract_sha256, &contract.contract_sha256)
+        && reply.operation_key.as_ref().map_or(0, String::capacity) <= operation.len()
+        && reply.build_id.as_ref().map_or(0, String::capacity)
+            <= prisena_format_plugin_contract::BUILD_ID.len()
+        && reply.catalog_sha256.as_ref().map_or(0, String::capacity) <= catalog.len()
+        && reply
+            .target_operating_system
+            .as_ref()
+            .map_or(0, String::capacity)
+            <= std::env::consts::OS.len()
+        && reply
+            .target_architecture
+            .as_ref()
+            .map_or(0, String::capacity)
+            <= std::env::consts::ARCH.len()
+        && reply.metadata_profile_digest.capacity() <= 32
+        && requirements.execution_profile_digest.capacity() <= 32
+}
+
 impl WorkerConnection {
+    pub fn hdfs_description_layouts(
+        &self,
+        operation_key: &str,
+    ) -> Result<HdfsDescriptionLayouts, WorkerConnectionError> {
+        let declaration = self
+            .inner
+            .declarations
+            .get(operation_key)
+            .ok_or(WorkerConnectionError::InvalidRequest)?;
+        if declaration.class != OperationClassV1::Open {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        let (request, reply) = described_heap_lengths(
+            operation_key,
+            &self.inner.call_context,
+            &self.inner.description_contract,
+            &self.inner.description_catalog_sha256,
+        )?;
+        Ok(HdfsDescriptionLayouts {
+            request_object: Layout::new::<DescribeHdfsOpenRequest>(),
+            request_owned_heap: Layout::array::<u8>(request)
+                .map_err(|_| WorkerConnectionError::CapacityExceeded)?,
+            accepted_description_object: Layout::new::<HdfsOpenDescription>(),
+            accepted_reply_owned_heap: Layout::array::<u8>(reply)
+                .map_err(|_| WorkerConnectionError::CapacityExceeded)?,
+        })
+    }
+
     /// Query a selected native Open only. It creates no Job/account/Source/FD;
     /// unavailable profiles remain ordinary failed preconditions, not defaults.
     pub fn describe_hdfs_open(
@@ -83,7 +194,13 @@ impl WorkerConnection {
             request.set_timeout(timeout);
             async move { client.describe_hdfs_open(request).await }
         })?;
-        if !valid_description(
+        if !accepted_capacity_fits(
+            &reply,
+            operation_key,
+            &self.inner.call_context,
+            &self.inner.description_contract,
+            &self.inner.description_catalog_sha256,
+        ) || !valid_description(
             &reply,
             operation_key,
             &self.inner.call_context,
@@ -198,6 +315,66 @@ mod tests {
                 format_retirement: layout,
             }),
         }
+    }
+    #[test]
+    fn accepted_heap_capacity_is_independent_of_value_and_wire_length() {
+        let original = reply();
+        let fits = |candidate: &DescribeHdfsOpenReply| {
+            accepted_capacity_fits(
+                candidate,
+                "parquet.open",
+                original.context.as_ref().unwrap(),
+                original.contract.as_ref().unwrap(),
+                "native-catalog",
+            )
+        };
+        assert!(fits(&original));
+        for case in 0..4 {
+            let mut over = original.clone();
+            match case {
+                0 => over.operation_key.as_mut().unwrap().reserve(1024),
+                1 => over.metadata_profile_digest.reserve(1024),
+                2 => over
+                    .requirements
+                    .as_mut()
+                    .unwrap()
+                    .execution_profile_digest
+                    .reserve(1024),
+                _ => over
+                    .context
+                    .as_mut()
+                    .unwrap()
+                    .worker_epoch
+                    .as_mut()
+                    .unwrap()
+                    .reserve(1024),
+            }
+            assert!(valid_description(
+                &over,
+                "parquet.open",
+                original.context.as_ref().unwrap(),
+                original.contract.as_ref().unwrap(),
+                "native-catalog"
+            ));
+            assert!(!fits(&over));
+        }
+        let (request, accepted) = described_heap_lengths(
+            "parquet.open",
+            original.context.as_ref().unwrap(),
+            original.contract.as_ref().unwrap(),
+            "native-catalog",
+        )
+        .unwrap();
+        assert_eq!(request, "parquet.open".len() + "actual-native-worker".len());
+        assert_eq!(
+            accepted,
+            request
+                + prisena_format_plugin_contract::BUILD_ID.len()
+                + "native-catalog".len()
+                + std::env::consts::OS.len()
+                + std::env::consts::ARCH.len()
+                + 64
+        );
     }
     #[test]
     fn description_is_bound_to_original_native_context_catalog_and_cohort() {

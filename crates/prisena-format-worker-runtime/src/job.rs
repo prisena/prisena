@@ -3006,6 +3006,11 @@ impl JobRuntime {
             })
         }))
         .unwrap_or_else(|_| Err(AdapterFailure::new("adapterPanic", "projection")));
+        let payload_identity = outcome.as_ref().map_or(Ok(()), |result| {
+            result
+                .private_result
+                .validate_current_projection(&memory_owner.context())
+        });
         // The actual native callback has ended. No escaped context may grow
         // while runtime validation/framing retains its already paid values.
         drop(memory_owner);
@@ -3013,6 +3018,7 @@ impl JobRuntime {
         state.retained_projection_active = state.retained_projection_active.saturating_sub(1);
         drop(state);
         self.state_changed.notify_waiters();
+        payload_identity.map_err(projection_memory_status)?;
         let result = outcome.map_err(adapter_status)?;
         if result.published_session_id.is_some() {
             self.worker_shutdown.cancel();

@@ -107,6 +107,19 @@ impl super::WorkerConnection {
             fd::AsRawFd,
             unix::fs::{FileExt, MetadataExt},
         };
+        let declaration = self
+            .inner
+            .declarations
+            .get(&request.operation_key)
+            .ok_or(E::InvalidRequest)?;
+        if declaration.class != prisena_format_plugin_contract::OperationClassV1::Open
+            || declaration.opened_target_kind.is_none()
+            || !declaration.required_authority.contains(
+                &prisena_format_plugin_contract::OperationAuthorityKindV1::ReaderRangeRead,
+            )
+        {
+            return Err(E::PermissionDenied);
+        }
         let expected = owner.header();
         let requirements = description.requirements();
         if !description.belongs_to_connection(self)
@@ -195,10 +208,207 @@ impl super::WorkerConnection {
     }
 }
 
+/// Local proof issued only after the owned never-attempted Prepared's actual
+/// request, rights, mutex and custody have all been physically destroyed.
+/// It carries no remote receipt, accepted Job, join or Source-release fact.
+pub struct NativePreparedNeverAttempted {
+    source: super::ReaderRetirementSource,
+}
+impl NativePreparedNeverAttempted {
+    pub fn source_reference(&self) -> &str {
+        self.source.source_reference()
+    }
+    pub fn worker_epoch(&self) -> &str {
+        self.source.worker_epoch()
+    }
+    pub fn pregrant_nonce(&self) -> &[u8; 32] {
+        self.source.pregrant_nonce()
+    }
+    pub fn requested_layout() -> Layout {
+        Layout::new::<Self>()
+    }
+}
+impl super::PreparedHostJob {
+    pub fn retire_never_attempted(
+        self,
+    ) -> Result<NativePreparedNeverAttempted, super::WorkerConnectionError> {
+        use super::WorkerConnectionError as E;
+        use std::sync::atomic::Ordering;
+        self.attempted
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| E::Conflict)?;
+        let source = super::ReaderRetirementSource::from_prepared(&self)?;
+        let connection = self.connection.upgrade().ok_or(E::WorkerLost)?;
+        let channel = connection
+            .job_channel
+            .lock()
+            .map_err(|_| E::ProtocolFailure)?
+            .clone();
+        let sequence = self.sequence;
+        // No public Clone/Weak of Prepared exists; consuming the actual owned
+        // value destroys all member storage before any receiver is removed.
+        drop(self);
+        if let Some(channel) = channel {
+            channel.retire_never_attempted(sequence)?;
+        }
+        Ok(NativePreparedNeverAttempted { source })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    #[test]
+    fn consumed_prepared_closes_actual_fd_request_and_custody_before_local_receiver_callbacks() {
+        use super::super::{
+            HostJobRequest, NativeReceiverRetired, NativeRetirementSink, RetirementFact,
+            RetirementNode, WorkerConnectionError,
+        };
+        use prisena_format_plugin_contract::{
+            grpc_wire::{OwnerKind, OwnerReference},
+            reader_metadata_header::*,
+        };
+        use std::{os::fd::AsRawFd, sync::atomic::AtomicBool};
+        struct Owner(Arc<AtomicBool>);
+        impl NativeReaderMetadataOwner for Owner {
+            fn header(&self) -> HeaderSpec<'_> {
+                HeaderSpec {
+                    source: SourceHeaderSpec {
+                        source_reference: "source-original",
+                        connection_revision: "opaque-revision",
+                        connection_id: "connection-original",
+                        credential_binding_id: "binding-original",
+                        worker_epoch: "native-cleanup-epoch",
+                        source_correlation_epoch: 17,
+                        source_readiness: [1; 32],
+                        release_nonce: [2; 32],
+                        initial_source_pregrant_nonce: [3; 32],
+                        metadata_profile_digest: [4; 32],
+                        witness_fingerprint: [5; 32],
+                        display_name: "original.parquet",
+                        display_path: "/original.parquet",
+                    },
+                    operation: OperationHeaderSpec {
+                        window_id: "window-original",
+                        operation_key: "lifecycle.open",
+                        operation: ReadingOperation::Open,
+                        operation_pregrant_nonce: [6; 32],
+                        absolute_deadline_ns: 91,
+                        witness_predebited_bytes: 32768,
+                        import_control_predebited_bytes: 16384,
+                        execution: ExecutionRequirements {
+                            profile_digest: [7; 32],
+                            planning_bytes: 1024,
+                            working_bytes: 2048,
+                            quarantine_bytes: 1024,
+                            control_bytes: 4096,
+                            control_ipc_bytes: 512,
+                            output_ipc_bytes: 256,
+                        },
+                    },
+                }
+            }
+        }
+        impl Drop for Owner {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        struct Sink {
+            fd: i32,
+            budget: Arc<AtomicUsize>,
+            original_gone: Arc<AtomicBool>,
+            called: Arc<AtomicUsize>,
+        }
+        impl NativeRetirementSink for Sink {
+            fn observed(&mut self, _: RetirementFact) -> Result<(), WorkerConnectionError> {
+                panic!("local cleanup cannot mint any remote fact");
+            }
+            fn unresolved(&mut self) {
+                panic!("known local cleanup retains no lost receiver");
+            }
+            fn receiver_retired(
+                self,
+                proof: NativeReceiverRetired,
+            ) -> Result<(), WorkerConnectionError> {
+                assert!(proof.never_attempted());
+                assert!(proof.accepted_job().is_none());
+                assert!(self.original_gone.load(Ordering::Acquire));
+                assert_eq!(self.budget.load(Ordering::Acquire), 0);
+                assert_eq!(
+                    unsafe { libc::fcntl(self.fd, libc::F_GETFD) },
+                    -1,
+                    "actual source FD closed first"
+                );
+                self.called.fetch_add(1, Ordering::AcqRel);
+                Ok(())
+            }
+        }
+        let connection = super::super::tests::reader_cleanup_test_connection();
+        let mut prepared = connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: OwnerReference {
+                    kind: OwnerKind::Open as i32,
+                    window_id: Some("window-original".into()),
+                    owner_id: Some("open-original".into()),
+                },
+                session_id: None,
+                private_request: b"{}".to_vec(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: None,
+                output_authority: None,
+            })
+            .unwrap();
+        // A synthetic component owner exercises the actual Prepared/registry
+        // destruction transition, granting no native Source/profile admission.
+        prepared.request.source_reference = Some("source-original".into());
+        let gone = Arc::new(AtomicBool::new(false));
+        let called = Arc::new(AtomicUsize::new(0));
+        let custody = MetadataCustody::new(Owner(gone.clone()));
+        prepared.native_reader = Some(custody.clone());
+        let file = tempfile::tempfile().unwrap();
+        let fd = file.as_raw_fd();
+        prepared
+            .descriptors
+            .get_mut()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .source = Some(
+            super::super::PreparedDescriptor::reserve(
+                super::super::PreparedFile::Reader {
+                    file,
+                    _custody: custody,
+                },
+                &prepared.rights_budget,
+            )
+            .unwrap(),
+        );
+        let sink = || Sink {
+            fd,
+            budget: prepared.rights_budget.clone(),
+            original_gone: gone.clone(),
+            called: called.clone(),
+        };
+        connection
+            .install_reader_retirement(
+                &prepared,
+                Box::new(RetirementNode::for_prepared_source(&prepared, sink()).unwrap()),
+            )
+            .unwrap();
+        connection
+            .install_reader_retirement(
+                &prepared,
+                Box::new(RetirementNode::for_prepared_import(&prepared, sink()).unwrap()),
+            )
+            .unwrap();
+        let proof = prepared.retire_never_attempted().unwrap();
+        assert_eq!(proof.source_reference(), "source-original");
+        assert_eq!(called.load(Ordering::Acquire), 2);
+    }
     #[test]
     fn last_custody_clone_frees_actual_arc_and_erased_box_before_original_owner_drop() {
         struct Owner(Arc<AtomicUsize>);

@@ -684,13 +684,35 @@ fn inadequate_disjoint_output_grant_refuses_before_future_control_or_partition_i
 
 // Allocation observer is test-only and uses the actual System deallocator. It
 // observes the original role Arc backing rather than interpreting an ACK/count.
-mod sender_deallocation {
+pub(crate) mod sender_deallocation {
     use super::*;
     use std::alloc::{GlobalAlloc, System};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     static WATCH: AtomicUsize = AtomicUsize::new(0);
     static FREED: AtomicBool = AtomicBool::new(false);
     static SERIAL: Mutex<()> = Mutex::new(());
+    static WATCH_SECOND: AtomicUsize = AtomicUsize::new(0);
+    static FREED_SECOND: AtomicBool = AtomicBool::new(false);
+    pub(crate) struct AllocationWatch {
+        _guard: std::sync::MutexGuard<'static, ()>,
+    }
+    impl Drop for AllocationWatch {
+        fn drop(&mut self) {
+            WATCH.store(0, Ordering::Release);
+            WATCH_SECOND.store(0, Ordering::Release);
+        }
+    }
+    pub(crate) fn watch_two(first: usize, second: usize) -> AllocationWatch {
+        let guard = SERIAL.lock().unwrap();
+        FREED.store(false, Ordering::Release);
+        FREED_SECOND.store(false, Ordering::Release);
+        WATCH.store(first, Ordering::Release);
+        WATCH_SECOND.store(second, Ordering::Release);
+        AllocationWatch { _guard: guard }
+    }
+    pub(crate) fn both_freed() -> bool {
+        FREED.load(Ordering::Acquire) && FREED_SECOND.load(Ordering::Acquire)
+    }
     struct Observed;
     unsafe impl GlobalAlloc for Observed {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
@@ -708,6 +730,9 @@ mod sender_deallocation {
             }
             if WATCH.load(Ordering::Acquire) == p as usize {
                 FREED.store(true, Ordering::Release);
+            }
+            if WATCH_SECOND.load(Ordering::Acquire) == p as usize {
+                FREED_SECOND.store(true, Ordering::Release);
             }
         }
     }
