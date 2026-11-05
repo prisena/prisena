@@ -156,7 +156,15 @@ pub struct HdfsExecutionUsage {
     pub never_started_retired: bool,
     pub fault: bool,
 }
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum NativePublication {
+    NotAttempted,
+    Publishing,
+    Published,
+    Blocked,
+}
 struct State {
+    native_publication: NativePublication,
     phase: Phase,
     capacity: [usize; 5],
     used: [usize; 5],
@@ -342,6 +350,12 @@ pub(crate) struct HdfsExecutionOwner {
     account: AccountRef,
 }
 impl HdfsExecutionOwner {
+    pub(crate) fn block_native_publication(&self) {
+        let _ = self.account.update(|state| {
+            state.native_publication = NativePublication::Blocked;
+            Ok(())
+        });
+    }
     /// Authenticated native admission only, after checking the compiled profile
     /// and real Job/Window/epoch. Both predebits remain separate original shares.
     /// The Host must retain their actual original Permits before sending Submit.
@@ -407,6 +421,7 @@ impl HdfsExecutionOwner {
         Ok(Self {
             account: AccountRef::new(Account {
                 state: Mutex::new(State {
+                    native_publication: NativePublication::NotAttempted,
                     phase: Phase::Admitted,
                     capacity: [
                         info.witness_predebited_bytes,
@@ -867,6 +882,60 @@ impl HdfsExecutionOwner {
     }
 }
 
+/// One borrowed same-account publication transaction. It adds no allocator,
+/// account, task, Source, admission record or copied correlation. No original
+/// loan may be dropped while this guard holds the Account mutex.
+pub struct NativeHdfsSessionCommit<'a> {
+    state: Option<std::sync::MutexGuard<'a, State>>,
+    account: &'a Account,
+    committed: bool,
+}
+impl NativeHdfsSessionCommit<'_> {
+    pub fn check_current(&self) -> Result<(), HdfsExecutionError> {
+        let state = self.state.as_ref().ok_or(HdfsExecutionError::Invariant)?;
+        let now = crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?;
+        if state.fault {
+            return Err(HdfsExecutionError::Invariant);
+        }
+        if state.native_publication != NativePublication::Publishing
+            || self.account.cancellation.is_cancelled()
+            || self.account.shutdown.is_cancelled()
+            || state
+                .partition
+                .is_none_or(|partition| partition.source.validate(now).is_err())
+        {
+            return Err(HdfsExecutionError::Authority);
+        }
+        Ok(())
+    }
+
+    pub fn mark_published(mut self) {
+        self.state
+            .as_mut()
+            .expect("live native commit")
+            .native_publication = NativePublication::Published;
+        self.committed = true;
+    }
+    pub fn requested_layout() -> Layout {
+        Layout::new::<Self>()
+    }
+}
+impl Drop for NativeHdfsSessionCommit<'_> {
+    fn drop(&mut self) {
+        let mut state = self.state.take().expect("one native commit guard");
+        if !self.committed {
+            state.native_publication = NativePublication::Blocked;
+        }
+        if std::thread::panicking() {
+            state.fault = true;
+        }
+        let fault = state.fault;
+        drop(state);
+        if fault {
+            self.account.shutdown.cancel();
+        }
+    }
+}
 /// Sealed capability to borrow the genuine original HDFS Format share. Cloning
 /// retains that actual account; it creates no new capacity or retirement right.
 #[derive(Clone)]
@@ -874,6 +943,44 @@ pub struct HdfsExecutionHandle {
     account: AccountRef,
 }
 impl HdfsExecutionHandle {
+    pub fn begin_native_session_commit<'a>(
+        &'a self,
+        fence: &crate::source_range::HdfsCompletionFence,
+    ) -> Result<NativeHdfsSessionCommit<'a>, HdfsExecutionError> {
+        self.validate_completion_fence(fence)?;
+        let mut state = match self.account.state.lock() {
+            Ok(state) => state,
+            Err(poisoned) => {
+                let mut state = poisoned.into_inner();
+                state.fault = true;
+                drop(state);
+                self.account.shutdown.cancel();
+                return Err(HdfsExecutionError::Invariant);
+            }
+        };
+        let now = crate::source_range::monotonic_ns().map_err(|_| HdfsExecutionError::Invariant)?;
+        if state.fault {
+            return Err(HdfsExecutionError::Invariant);
+        }
+        if state.phase != Phase::Completed
+            || state.producer != ProducerPhase::Registered
+            || state.native_publication != NativePublication::NotAttempted
+            || self.account.cancellation.is_cancelled()
+            || self.account.shutdown.is_cancelled()
+            || state
+                .partition
+                .is_none_or(|partition| partition.source.validate(now).is_err())
+        {
+            return Err(HdfsExecutionError::Authority);
+        }
+        state.native_publication = NativePublication::Publishing;
+        Ok(NativeHdfsSessionCommit {
+            state: Some(state),
+            account: &self.account,
+            committed: false,
+        })
+    }
+
     pub(crate) fn imported_correlation(
         &self,
     ) -> Result<&prisena_format_plugin_contract::hdfs_reader::Correlation, HdfsExecutionError> {

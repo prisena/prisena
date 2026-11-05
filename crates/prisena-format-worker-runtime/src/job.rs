@@ -1067,6 +1067,12 @@ struct AcceptedCallPolicy {
 }
 
 impl JobRecord {
+    fn cancel_native_owner(&self) {
+        if let Some(reader) = &self.reader {
+            reader.execution.block_native_publication();
+        }
+        self.cancellation.cancel();
+    }
     fn terminal(&self) -> bool {
         matches!(
             self.state,
@@ -2286,7 +2292,7 @@ impl JobRuntime {
             }
             let active_execution = job.state == JobState::Running;
             let cancel_drain = Duration::from_secs(job.policy.values.cancel_drain_seconds);
-            job.cancellation.cancel();
+            job.cancel_native_owner();
             job.cancel_cause = Some(CancelCause::Requested);
             job.state = JobState::Canceling;
             job.credential_request = None;
@@ -2838,7 +2844,7 @@ impl JobRuntime {
                     continue;
                 }
                 let running = matches!(job.state, JobState::Running | JobState::Canceling);
-                job.cancellation.cancel();
+                job.cancel_native_owner();
                 job.credential_request = None;
                 if job.cancel_cause != Some(CancelCause::Released) {
                     job.cancel_cause = Some(CancelCause::Revoked);
@@ -3099,6 +3105,9 @@ impl JobRuntime {
                 session.source.release();
             }
             for job in state.jobs.values() {
+                if let Some(reader) = &job.reader {
+                    reader.execution.block_native_publication();
+                }
                 if let Some(source) = &job.source {
                     source.release();
                 }
@@ -4922,7 +4931,7 @@ impl JobRuntime {
             }
             let active_execution = matches!(job.state, JobState::Running | JobState::Canceling);
             job.owner_released = true;
-            job.cancellation.cancel();
+            job.cancel_native_owner();
             job.cancel_cause = Some(CancelCause::Released);
             job.state = JobState::Canceling;
             job.credential_request = None;
