@@ -680,9 +680,35 @@ fn encode_outline(
     invoice: Invoice<'_>,
     payload_limit: u64,
 ) -> Result<EncodedProjection> {
+    encode_outline_with_validation(
+        nodes,
+        more,
+        invoice,
+        payload_limit,
+        OutlineValidation::Integer,
+    )
+}
+enum OutlineValidation {
+    Integer,
+    Schema,
+}
+fn encode_outline_with_validation(
+    nodes: Vec<OutlineNode>,
+    more: Option<prisena_model::document::OperationRef>,
+    invoice: Invoice<'_>,
+    payload_limit: u64,
+    profile: OutlineValidation,
+) -> Result<EncodedProjection> {
     let value = DocumentOutlineResultV1::new(nodes, more);
     let mut projection = Projection { value, invoice };
-    outline_validation(&mut projection.invoice, &projection.value)?;
+    match profile {
+        OutlineValidation::Integer => {
+            outline_validation(&mut projection.invoice, &projection.value)?
+        }
+        OutlineValidation::Schema => {
+            schema_outline::validation(&mut projection.invoice, &projection.value)?
+        }
+    }
     projection.value.validate().map_err(|error| {
         drop(error);
         Failure::Model
@@ -976,3 +1002,6 @@ mod tests {
         }
     }
 }
+
+#[path = "hdfs_retained/schema_outline.rs"]
+pub(crate) mod schema_outline;

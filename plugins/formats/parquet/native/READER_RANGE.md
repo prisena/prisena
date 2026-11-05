@@ -90,7 +90,10 @@ The original-funded Open Document omits live Rows, Preview actions and SQL
 hints and states that live reads and SQL are unavailable for this source.
 `document/hdfs_retained.rs` separately prices the named Row Group, Column
 Chunk and physical Page Outline constructors from the genuine **current**
-`RetainedProjectionContext`. The census includes model strings and vectors,
+`RetainedProjectionContext`. Its separate Schema Outline census covers parent
+selection, path/descriptor success and refusal, breadcrumb elision, and both
+backings when the next request serializes an existing JSON value. The census
+includes model strings and vectors,
 their growth overlaps, JSON maps/numbers, validation workspace, encoded bytes
 and its own permit-journal backing. These source-free metadata projections
 borrow the sealed capture's plain evidence; they acquire no Reader, expired

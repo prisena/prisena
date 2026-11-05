@@ -73,3 +73,18 @@ reader-parquet-retained3-default-request-checkpoint-20261105.json and
 reader-parquet-retained3-default-20261106 status/log records under the same
 verification directory. Current-request payload carrier/routing, other retained
 pages, SessionStore, actual caller and transport qualification remain unfinished.
+
+
+The retained Schema Outline constructor now has a separate complete named
+preconstructor/validator census: bounded ancestor paths and32-depth elision,
+String/Vec growth and clones, descriptors and refusal/fallback branches,
+UTF-8/JSON escaping and the full nested next-link value clone. It reuses the
+same borrowed ordinary builder. An independent actual allocator-request oracle
+covers ordinary/nested/next and malformed or oversized paths. Full native54/0
+passed; strict all-target Clippy and formatting passed after moving the unchanged
+test module behind its production items. Source binding is
+reader-parquet-schema-outline-checkpoint-20261106.json; command records are
+reader-parquet-schema-outline-20261106 and
+reader-parquet-schema-outline-strict-r2-20261106 in the verification directory.
+The original ordering lint failure remains separate. Actual callback routing,
+current payload/Session ownership and native qualification are still required.
