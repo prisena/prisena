@@ -85,6 +85,12 @@ use prisena_plugin_sdk::document_support::{
 };
 use serde_json::json;
 
+// The named original-funded HDFS consumer stays separate from the ordinary
+// Local/S3/captured-copy builders and exports no raw Arrow schema or Subject.
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+pub(crate) mod hdfs_funded;
+
 /// The window every listing asks for, as the UI asked for it before.
 pub(crate) const WINDOW_ROWS: usize = 100;
 
