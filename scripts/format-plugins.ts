@@ -4,7 +4,7 @@
  *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
  *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
  *
- * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v11`) is the
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v12`) is the
  * only declaration of a plugin. This script validates every declaration and
  * renders the frontend manifest facts and registration, the build-selection
  * constants, the Generator registration, the Worker factory table and, into
@@ -19,7 +19,7 @@ import { Buffer } from "node:buffer";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v11";
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v12";
 export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 export const TARGET_SHAPES = ["file", "directory"] as const;
@@ -37,9 +37,10 @@ export type QueryTableLayout = (typeof QUERY_TABLE_LAYOUTS)[number];
  * The sources a plugin's Open, live reads and Query may read, in canonical
  * order. `capturedCopy` is a Host-captured copy of one SFTP or FTPS file,
  * read through its delivered read-only descriptor (ADR-0242); only a file
- * target may declare it.
+ * target may declare it. `readerRange` is a source-neutral Reader range
+ * backend for file Open. Later live reads and Query need separate admission.
  */
-export const SOURCE_KINDS = ["localFile", "localDirectory", "remote", "capturedCopy"] as const;
+export const SOURCE_KINDS = ["localFile", "localDirectory", "remote", "capturedCopy", "readerRange"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export interface EntryPoint {
@@ -496,6 +497,13 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   if (targetShape !== "file" && sources.includes("capturedCopy")) {
     fail(`${id} capturedCopy requires a file target: a captured copy is one regular file`);
   }
+  if (targetShape !== "file" && sources.includes("readerRange")) {
+    fail(`${id} readerRange requires a file target`);
+  }
+  if (sources.every((source) => source === "readerRange")
+    && Object.values(functionClasses).some((kind) => kind === "liveRead" || kind === "engineExecution")) {
+    fail(`${id} readerRange alone cannot admit live reads or Query`);
+  }
   const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"], ["fileReadLease"]);
   let fileReadLease: PluginFileReadLease | null = null;
   if (nativeRaw.fileReadLease !== undefined) {
@@ -556,6 +564,7 @@ const FIXED_CLASSES: ReadonlyMap<string, FunctionClass> = new Map([
 const METADATA_CLASSES: readonly FunctionClass[] = ["retainedProjection", "liveRead"];
 /** Names a Function's Rust method may not take: keywords and the Session methods every plugin implements. */
 const RESERVED_METHODS = new Set([
+  "hdfs_open_resource_profile",
   "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn",
   "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro",
   "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct",
@@ -1038,6 +1047,7 @@ const SOURCE_AUTHORITIES: Readonly<Record<SourceKind, string>> = {
   localDirectory: "LocalDirectoryRead",
   remote: "RemoteRead",
   capturedCopy: "CapturedCopyRead",
+  readerRange: "ReaderRangeRead",
 };
 
 /** The Rust names of one plugin's native crate, Functions trait and wrapper. */
@@ -1137,6 +1147,10 @@ function renderDeclaration(manifest: PluginManifest): string {
     + "fn local_live_read_profile(&self, _operation_key: &str) -> Option<LocalLiveReadProfile> { None }\n\n"
     + "fn execute_local_live_read(&self, job: AdapterJob, context: JobExecutionContext, actual: LocalLiveReadContext<'_>) -> Result<AdapterResult, AdapterFailure> {\n"
     + "let _ = (job, context, actual);\nErr(AdapterFailure::new(\"unsupported\", \"local-live-read\"))\n}\n\n";
+  if (manifest.sources.includes("readerRange")) {
+    output += "/// Optional original-funded Reader Open backend, independent of its declaration.\n"
+      + "fn hdfs_open_resource_profile(&self, _operation_key: &str) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> { None }\n\n";
+  }
   if (engine === undefined) {
     // This is the existing SDK hook, not a declaration or a second executor.
     // Catalog admission still refuses Engine Jobs absent from plugin.json.
@@ -1159,6 +1173,10 @@ function renderDeclaration(manifest: PluginManifest): string {
     + "self.0.local_live_read_profile(operation_key)\n}\n\n";
   output += "fn execute_local_live_read(&self, job: AdapterJob, context: JobExecutionContext, actual: LocalLiveReadContext<'_>) -> Result<AdapterResult, AdapterFailure> {\n"
     + "self.0.execute_local_live_read(job, context, actual)\n}\n\n";
+  if (manifest.sources.includes("readerRange")) {
+    output += "fn hdfs_open_resource_profile(&self, operation_key: &str) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {\n"
+      + "self.0.hdfs_open_resource_profile(operation_key)\n}\n\n";
+  }
   output += "fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {\n"
     + "declared_contribution(&MANIFEST)\n}\n\n";
   const arm = (item: (typeof declared)[number], call: string) => (

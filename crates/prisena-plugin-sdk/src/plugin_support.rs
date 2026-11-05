@@ -84,9 +84,9 @@ pub fn source_access_failure(error: AdapterSourceAccessError) -> AdapterFailure 
 
 /// The catalog contribution a repository plugin's declaration implies: one
 /// `<function>.v1` operation per declared Function, of its declared class.
-/// An Open, live read or Query requires the declared source authorities and
-/// a generation the output transaction; a projection or control requires
-/// none. The runtime narrows it to what the build compiles.
+/// Open requires the declared source authorities. Stage F Reader ranges do
+/// not grant later live reads or Query; other sources retain those authorities.
+/// A generation requires output authority; a projection or control requires none. The runtime narrows it to what the build compiles.
 pub fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
     let target = manifest.target_kind();
     let mut profiles = Vec::new();
@@ -95,9 +95,13 @@ pub fn declared_contribution(manifest: &PluginManifest) -> AdapterContribution {
         .iter()
         .map(|function| {
             let required_authority = match function.class {
-                OperationClassV1::Open
-                | OperationClassV1::LiveRead
-                | OperationClassV1::EngineExecution => manifest.source_authorities.to_vec(),
+                OperationClassV1::Open => manifest.source_authorities.to_vec(),
+                OperationClassV1::LiveRead | OperationClassV1::EngineExecution => manifest
+                    .source_authorities
+                    .iter()
+                    .copied()
+                    .filter(|authority| *authority != OperationAuthorityKindV1::ReaderRangeRead)
+                    .collect(),
                 OperationClassV1::Generation => vec![OperationAuthorityKindV1::OutputTransaction],
                 OperationClassV1::RetainedProjection | OperationClassV1::Control => Vec::new(),
             };
@@ -561,6 +565,37 @@ mod tests {
             join.join().unwrap();
             assert_eq!(tasks.load(Ordering::SeqCst), 0);
             assert_eq!(threads.load(Ordering::SeqCst), 0);
+        }
+    }
+
+    #[test]
+    fn declared_reader_range_is_open_only_while_other_source_authorities_remain() {
+        let manifest = PluginManifest {
+            source_authorities: &[
+                OperationAuthorityKindV1::LocalFileRead,
+                OperationAuthorityKindV1::ReaderRangeRead,
+            ],
+            ..MANIFEST
+        };
+        let contribution = declared_contribution(&manifest);
+        for declaration in contribution.operations {
+            let operation = declaration.operation;
+            match operation.class {
+                OperationClassV1::Open => {
+                    assert_eq!(operation.required_authority, manifest.source_authorities)
+                }
+                OperationClassV1::LiveRead | OperationClassV1::EngineExecution => {
+                    assert_eq!(
+                        operation.required_authority,
+                        [OperationAuthorityKindV1::LocalFileRead]
+                    );
+                }
+                _ => assert!(
+                    !operation
+                        .required_authority
+                        .contains(&OperationAuthorityKindV1::ReaderRangeRead)
+                ),
+            }
         }
     }
 

@@ -101,6 +101,22 @@ impl AssembledAdapter {
 }
 
 impl FormatWorkerAdapter for AssembledAdapter {
+    fn hdfs_open_resource_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
+        let declaration = self.declarations.get(operation_key)?;
+        if declaration.declaration.class != OperationClassV1::Open
+            || !declaration.declaration.required_authority.contains(
+                &prisena_format_plugin_contract::OperationAuthorityKindV1::ReaderRangeRead,
+            )
+        {
+            return None;
+        }
+        // The actual runtime freezes this compiled value once at startup.
+        self.adapter.hdfs_open_resource_profile(operation_key)
+    }
+
     fn local_live_read_profile(
         &self,
         operation_key: &str,
@@ -200,9 +216,18 @@ mod tests {
         released_owners: AtomicUsize,
         revocations: AtomicUsize,
         profile_requests: AtomicUsize,
+        reader_profile_requests: AtomicUsize,
     }
 
     impl DefaultFormatAdapter for CountingAdapter {
+        fn hdfs_open_resource_profile(
+            &self,
+            _operation_key: &str,
+        ) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {
+            self.reader_profile_requests.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+
         fn local_live_read_profile(
             &self,
             _operation_key: &str,
@@ -292,6 +317,36 @@ mod tests {
         assert_eq!(counting.released_sessions.load(Ordering::Relaxed), 1);
         assert_eq!(counting.released_owners.load(Ordering::Relaxed), 1);
         assert_eq!(counting.revocations.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn compiled_reader_profile_hook_needs_a_selected_declared_reader_open() {
+        let counting = Arc::new(CountingAdapter::default());
+        let mut plain = declaration("first.open.v1");
+        plain.declaration.class = OperationClassV1::Open;
+        let mut reader = declaration("reader.open.v1");
+        reader.declaration.class = OperationClassV1::Open;
+        reader.declaration.required_authority =
+            vec![prisena_format_plugin_contract::OperationAuthorityKindV1::ReaderRangeRead];
+        let mut later = declaration("later.preview.v1");
+        later.declaration.required_authority = reader.declaration.required_authority.clone();
+        let assembled = AssembledAdapter {
+            adapter: counting.clone(),
+            declarations: BTreeMap::from([
+                ("first.open.v1".into(), plain),
+                ("reader.open.v1".into(), reader),
+                ("later.preview.v1".into(), later),
+            ]),
+            query_settings: &[],
+            query_resources: Arc::new(QueryMemoryLedger::default()),
+        };
+        for key in ["unselected.open.v1", "first.open.v1", "later.preview.v1"] {
+            assert_eq!(assembled.hdfs_open_resource_profile(key), None);
+            assert_eq!(counting.reader_profile_requests.load(Ordering::Relaxed), 0);
+        }
+        // A declaration reaches the concrete hook but cannot manufacture Some.
+        assert_eq!(assembled.hdfs_open_resource_profile("reader.open.v1"), None);
+        assert_eq!(counting.reader_profile_requests.load(Ordering::Relaxed), 1);
     }
 
     #[test]

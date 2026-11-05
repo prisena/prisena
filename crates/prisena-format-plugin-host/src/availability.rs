@@ -510,7 +510,33 @@ impl FormatCapabilitySupervisor {
         &self,
         selection: &ValidatedOperationSelection,
     ) -> Result<(), AvailabilityError> {
-        use prisena_format_plugin_contract::OperationAuthorityKindV1;
+        self.validate_file_open_authority(
+            selection,
+            prisena_format_plugin_contract::OperationAuthorityKindV1::CapturedCopyRead,
+            "captured-copy-source",
+        )
+    }
+
+    /// Check the exact file Open's Reader declaration without starting a Worker.
+    /// Actual compiled backend, original funding and native qualification remain
+    /// independent requirements at Prepared/dispatch.
+    pub fn validate_reader_range_source(
+        &self,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<(), AvailabilityError> {
+        self.validate_file_open_authority(
+            selection,
+            prisena_format_plugin_contract::OperationAuthorityKindV1::ReaderRangeRead,
+            "reader-range-source",
+        )
+    }
+
+    fn validate_file_open_authority(
+        &self,
+        selection: &ValidatedOperationSelection,
+        authority: prisena_format_plugin_contract::OperationAuthorityKindV1,
+        subject: &'static str,
+    ) -> Result<(), AvailabilityError> {
         let state = lock(&self.inner.state);
         if state.stream_id != selection.stream_id
             || state.stopping
@@ -541,14 +567,12 @@ impl FormatCapabilitySupervisor {
             || !plugin.operation_catalog.operations.iter().any(|operation| {
                 operation.operation_key == selection.operation_key()
                     && operation.class == OperationClassV1::Open
-                    && operation
-                        .required_authority
-                        .contains(&OperationAuthorityKindV1::CapturedCopyRead)
+                    && operation.required_authority.contains(&authority)
             })
         {
             return Err(AvailabilityError::new(
                 AvailabilityErrorCode::SelectionMismatch,
-                "captured-copy-source",
+                subject,
             ));
         }
         Ok(())
@@ -1534,6 +1558,50 @@ mod tests {
                 .validate_captured_copy_source(&selection)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_reader_range_belongs_to_a_declaring_open_selection_only() {
+        use prisena_format_plugin_contract::OperationAuthorityKindV1;
+        let undeclared = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let selection = undeclared
+            .resolve_operation_for_provider(PARQUET, "lifecycle.open")
+            .unwrap();
+        let refused = undeclared
+            .validate_reader_range_source(&selection)
+            .unwrap_err();
+        assert_eq!(refused.code, AvailabilityErrorCode::SelectionMismatch);
+        assert_eq!(refused.subject, "reader-range-source");
+        let mut declaring = plugin_description("parquet");
+        for operation in &mut declaring.operation_catalog.operations {
+            if operation.class == OperationClassV1::Open {
+                operation
+                    .required_authority
+                    .push(OperationAuthorityKindV1::ReaderRangeRead);
+            }
+        }
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![declaring],
+            BUILD_ID,
+        );
+        let selection = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.open")
+            .unwrap();
+        supervisor.validate_reader_range_source(&selection).unwrap();
+        // Reader declaration does not replace the plugin's other sources.
+        supervisor
+            .validate_local_source_shape(&selection, InspectionTargetShapeV1::File)
+            .unwrap();
+        let query = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.query")
+            .unwrap();
+        assert!(supervisor.validate_reader_range_source(&query).is_err());
+        assert!(undeclared.validate_reader_range_source(&selection).is_err());
     }
 
     #[test]
