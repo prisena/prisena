@@ -25,56 +25,50 @@ pub(super) async fn comparison() {
         } else {
             None
         };
-        let mut results = Vec::new();
-        for mode in ["legacy", "new"] {
-            let executable = std::env::current_exe().unwrap();
-            let path = directory.path().canonicalize().unwrap();
-            let endpoint = server
+        let executable = std::env::current_exe().unwrap();
+        let path = directory.path().canonicalize().unwrap();
+        let endpoint = server
+            .as_ref()
+            .map(|s| s.endpoint.clone())
+            .unwrap_or_default();
+        let output = tokio::task::spawn_blocking(move || std::process::Command::new(executable)
+            .args(["--exact", "workspace_browser::application::migration_tests::measurements::measurement_child", "--ignored", "--nocapture"])
+            .env("PRISENA_WP7_MEASURE_MODE", "new").env("PRISENA_WP7_MEASURE_KEYS", keys.to_string())
+            .env("PRISENA_WP7_MEASURE_PATH", path).env("PRISENA_WP7_MEASURE_ENDPOINT", endpoint)
+            .output().unwrap()).await.unwrap();
+        assert!(
+            output.status.success(),
+            "child failed: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let mut new: Value = stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("WP7_MEASURE "))
+            .map(|line| serde_json::from_str(line).unwrap())
+            .expect("measurement record");
+        new["http_requests"] = json!(
+            server
                 .as_ref()
-                .map(|s| s.endpoint.clone())
-                .unwrap_or_default();
-            let output = tokio::task::spawn_blocking(move || std::process::Command::new(executable)
-                .args(["--exact", "workspace_browser::application::migration_tests::measurements::measurement_child", "--ignored", "--nocapture"])
-                .env("PRISENA_WP7_MEASURE_MODE", mode).env("PRISENA_WP7_MEASURE_KEYS", keys.to_string())
-                .env("PRISENA_WP7_MEASURE_PATH", path).env("PRISENA_WP7_MEASURE_ENDPOINT", endpoint)
-                .output().unwrap()).await.unwrap();
-            assert!(
-                output.status.success(),
-                "child failed: {}\n{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            let stdout = String::from_utf8(output.stdout).unwrap();
-            let mut result: Value = stdout
-                .lines()
-                .find_map(|line| line.strip_prefix("WP7_MEASURE "))
-                .map(|line| serde_json::from_str(line).unwrap())
-                .expect("measurement record");
-            result["http_requests"] = json!(
-                server
-                    .as_ref()
-                    .map_or(0, |s| s.requests.swap(0, Ordering::AcqRel))
-            );
-            assert_eq!(result["rows"], baseline::UI_DEFAULT_ROWS);
-            assert!(
-                result["peak_heap_bytes"]
-                    .as_u64()
-                    .is_some_and(|bytes| bytes > 0)
-            );
-            results.push(result);
-        }
-        let old = &results[0];
-        let new = &results[1];
+                .map_or(0, |s| s.requests.swap(0, Ordering::AcqRel))
+        );
+        assert_eq!(new["rows"], baseline::UI_DEFAULT_ROWS);
+        assert!(
+            new["peak_heap_bytes"]
+                .as_u64()
+                .is_some_and(|bytes| bytes > 0)
+        );
         println!(
             "{}",
             json!({"source":if keys==0 {"Local"} else {"S3 loopback"}, "items":if keys==0 {10_000} else {keys},
-            "legacy_first_ms":old["first_ms"], "new_first_ms":new["first_ms"], "new_browse_ms":new["browse_ms"],
-            "legacy_rows":old["rows"], "new_rows":new["rows"], "new_pump":"start",
-            "legacy_baseline_heap_bytes":old["baseline_heap_bytes"], "new_baseline_heap_bytes":new["baseline_heap_bytes"],
-            "legacy_peak_heap_bytes":old["peak_heap_bytes"], "new_peak_heap_bytes":new["peak_heap_bytes"],
+            "measurement_scope":"current Browser only; no fresh legacy comparison",
+            "new_first_ms":new["first_ms"], "new_browse_ms":new["browse_ms"],
+            "new_rows":new["rows"], "new_pump":"start",
+            "new_baseline_heap_bytes":new["baseline_heap_bytes"],
+            "new_peak_heap_bytes":new["peak_heap_bytes"],
             "new_paid_reservation_peak_bytes":new["paid_reservation_peak_bytes"],
-            "legacy_local_ops":old["local_ops"], "new_local_ops":new["local_ops"],
-            "legacy_network_requests":old["http_requests"], "new_network_requests":new["http_requests"]})
+            "new_local_ops":new["local_ops"], "new_network_requests":new["http_requests"]})
         );
     }
 }
@@ -85,6 +79,10 @@ async fn measurement_child() {
     let Ok(mode) = std::env::var("PRISENA_WP7_MEASURE_MODE") else {
         return;
     };
+    assert_eq!(
+        mode, "new",
+        "WP-L retired legacy execution; use Git 4671f7e157893caea2ba7e879b6092d8d5e0fd39 and docs/research/storage-browser-legacy-harness-retirement-20261105.md for a dual-path comparison"
+    );
     let keys: usize = std::env::var("PRISENA_WP7_MEASURE_KEYS")
         .unwrap()
         .parse()
@@ -97,43 +95,11 @@ async fn measurement_child() {
         None
     };
     // Credential setup and fixture creation are outside the measured interval.
-    // Both modes include cold Root/client construction and first display.
+    // Current Browser includes cold Root/client construction and first display.
     let baseline_heap = heap::start();
     io::start();
     let started = std::time::Instant::now();
-    let (rows, paid, browse_ms, browser) = if mode == "legacy" {
-        let registry = Arc::new(SelectedWorkspaceRegistry::default());
-        let root = if let Some((_, _, lease, facts)) = &remote {
-            let client = Arc::new(
-                crate::remote_discovery::S3DiscoveryClient::from_access_lease(lease.clone())
-                    .unwrap(),
-            );
-            registry
-                .bind_remote(
-                    facts.clone(),
-                    "WP7".into(),
-                    "s3://bucket/".into(),
-                    client,
-                    RemoteRecognition::default(),
-                )
-                .unwrap()
-        } else {
-            registry.bind_local(path, &NoFormats).unwrap()
-        };
-        let before_list = std::time::Instant::now();
-        let page = tokio::task::spawn_blocking(move || {
-            registry.list(&root.root_id, None, None, Some(baseline::UI_DEFAULT_ROWS))
-        })
-        .await
-        .unwrap()
-        .unwrap();
-        (
-            page.items.len(),
-            0,
-            before_list.elapsed().as_secs_f64() * 1000.0,
-            None,
-        )
-    } else {
+    let (rows, paid, browse_ms, browser) = {
         let browser = service();
         let doc = browser.document();
         browser.select_root(&doc, "root-test").unwrap();

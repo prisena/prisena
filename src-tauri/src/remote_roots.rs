@@ -643,7 +643,7 @@ async fn open_hdfs_mounted_root<R: Runtime>(
     connection: prisena_core::connection_registry::ConnectionProjection,
     capture: prisena_core::connection_registry::hdfs_access::HdfsMountedRootCapture,
 ) -> Result<PickWorkspaceRootResponse, String> {
-    if !prisena_core::workspace_browser::application::enabled() {
+    if !prisena_core::workspace_browser::application::opt_in_enabled() {
         return Err(r#"{"code":"unsupportedProtocol","subject":"hdfs"}"#.to_owned());
     }
     let (
@@ -760,7 +760,7 @@ pub(crate) async fn check_hdfs_mounted_root<R: Runtime>(
     request: prisena_core::host_api::HdfsMountedRootCheckRequest,
 ) -> Result<prisena_core::workspace_browser::application::HdfsRootCheckReply, String> {
     use prisena_core::connection_registry::hdfs_access::HdfsAccessFailure as Failure;
-    if !prisena_core::workspace_browser::application::enabled() {
+    if !prisena_core::workspace_browser::application::opt_in_enabled() {
         return Err("unsupportedConnectionProtocol".to_owned());
     }
     if !request.valid() {
@@ -836,7 +836,7 @@ async fn open_sftp_mounted_root<R: Runtime>(
     mounted: prisena_core::connection_registry::MountedRootProjection,
     connection: prisena_core::connection_registry::ConnectionProjection,
 ) -> Result<PickWorkspaceRootResponse, String> {
-    if !prisena_core::workspace_browser::application::enabled() {
+    if !prisena_core::workspace_browser::application::opt_in_enabled() {
         return Err(r#"{"code":"unsupportedProtocol","subject":"sftp"}"#.to_owned());
     }
     let (Some(access), Some(root)) = (connection.access.sftp(), mounted.root.sftp()) else {
@@ -890,7 +890,7 @@ pub(crate) async fn check_sftp_mounted_root<R: Runtime>(
     request_id: String,
 ) -> Result<SftpMountedRootCheckResponse, String> {
     crate::connection_runtime::sftp_gate(
-        prisena_core::workspace_browser::application::enabled(),
+        prisena_core::workspace_browser::application::opt_in_enabled(),
         true,
     )?;
     if !validate_request_id(&request_id) || mount_id.is_empty() || connection_revision.is_empty() {
@@ -946,7 +946,7 @@ async fn open_ftps_mounted_root<R: Runtime>(
     mounted: prisena_core::connection_registry::MountedRootProjection,
     connection: prisena_core::connection_registry::ConnectionProjection,
 ) -> Result<PickWorkspaceRootResponse, String> {
-    ftps_open_gate(prisena_core::workspace_browser::application::enabled())?;
+    ftps_open_gate(prisena_core::workspace_browser::application::opt_in_enabled())?;
     let (Some(access), Some(root)) = (connection.access.ftps(), mounted.root.ftps()) else {
         return Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned());
     };
@@ -990,10 +990,10 @@ async fn open_ftps_mounted_root<R: Runtime>(
 }
 
 /// Opening an FTPS Mount without the opt-in Storage Browser is refused like
-/// an SFTP or HDFS one: the legacy path has no FTPS Driver (WP11b). A pure
-/// function of the frozen process mode, so the refusal is testable.
-fn ftps_open_gate(browser_enabled: bool) -> Result<(), String> {
-    if browser_enabled {
+/// an SFTP or HDFS one: default Local/S3 grants no protocol authority. A pure
+/// function of the frozen protocol opt-in, so the refusal is testable.
+fn ftps_open_gate(protocol_opt_in: bool) -> Result<(), String> {
+    if protocol_opt_in {
         Ok(())
     } else {
         Err(r#"{"code":"unsupportedProtocol","subject":"ftps"}"#.to_owned())
@@ -1014,7 +1014,7 @@ pub(crate) async fn check_ftps_mounted_root<R: Runtime>(
     request_id: String,
 ) -> Result<FtpsMountedRootCheckResponse, String> {
     crate::connection_runtime::ftps_gate(
-        prisena_core::workspace_browser::application::enabled(),
+        prisena_core::workspace_browser::application::opt_in_enabled(),
         true,
     )?;
     if !validate_request_id(&request_id) || mount_id.is_empty() || connection_revision.is_empty() {

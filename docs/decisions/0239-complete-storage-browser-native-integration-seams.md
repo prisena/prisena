@@ -1,5 +1,7 @@
 # ADR-0239: Complete Storage Browser native integration seams (CR-2)
 
+> **WP-F implementation candidate, 2026-11-03:** [ADR-0253](0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md) refines the legacy-default choice for Local/S3 while retaining an explicit legacy fallback. Its merge/native gates remain open. The original decision body below is unchanged.
+
 - **Date:** 2026-10-30
 - **Status:** Accepted by the coordinator's explicit WP7 recovery instruction,
   under the owner-authorized execution plan §5.2 contract change process. This

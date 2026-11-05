@@ -19,8 +19,6 @@ import type {
   SessionBusy,
   SessionQueryState,
   SessionUiState,
-  WorkspaceEntryBinding,
-  WorkspaceEntryCollectionBinding,
   WorkspacePaneBinding,
   WorkspaceRootBinding,
   WorkspaceTabBinding,
@@ -33,11 +31,9 @@ import { offeredRunAddresses } from "./runPages";
 import { runStateIsPending } from "./runRecords";
 import { canBulkCloseRunTab } from "./runTabActions";
 import {
-  createEmptyWorkspaceEntryCollection,
   isSessionTab,
   sessionIsLive,
   tabSessionId,
-  workspaceCollectionKey,
   type GenerationTabState,
   type InspectionSessionState,
   type InspectionSessionTabState,
@@ -100,7 +96,6 @@ export function projectWorkspaceRootBinding(
   return {
     ...root.root,
     removing: root.removalRequestId !== null,
-    entries: projectWorkspaceEntryCollection(root, undefined, new Set()),
   };
 }
 
@@ -604,39 +599,6 @@ export function projectInspectionTab(
         producer: tab.producer,
         closeHeld,
       };
-}
-
-function projectWorkspaceEntryCollection(
-  root: WorkspaceRootState,
-  parentEntryId: string | undefined,
-  ancestry: ReadonlySet<string>,
-): WorkspaceEntryCollectionBinding {
-  const collection = root.collections[workspaceCollectionKey(parentEntryId)]
-    ?? createEmptyWorkspaceEntryCollection();
-  return {
-    status: collection.status,
-    items: collection.items.map((entry) => {
-      const entryAncestry = new Set(ancestry);
-      entryAncestry.add(entry.entryId);
-      // Structural containment is independent of target recognition. A
-      // checking directory remains expandable; a file never owns children.
-      let children: WorkspaceEntryCollectionBinding | null = null;
-      if (entry.structuralKind === "directory") {
-        children = ancestry.has(entry.entryId)
-          ? {
-              status: "error",
-              items: [],
-              truncated: false,
-              error: "Workspace entry cycle was rejected",
-            }
-          : projectWorkspaceEntryCollection(root, entry.entryId, entryAncestry);
-      }
-      return { ...entry, children } satisfies WorkspaceEntryBinding;
-    }),
-    nextCursor: collection.nextCursor ?? undefined,
-    truncated: collection.truncated,
-    error: collection.error,
-  };
 }
 
 const EMPTY_SESSION_ID_SET: ReadonlySet<string> = new Set();

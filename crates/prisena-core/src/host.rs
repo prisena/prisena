@@ -353,21 +353,6 @@ pub enum FormatJobTarget {
     },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub enum WorkspaceSourceSelection {
-    #[serde(rename_all = "camelCase")]
-    StandaloneFile { root_id: String, entry_id: String },
-    #[serde(rename_all = "camelCase")]
-    TableRoot { root_id: String, entry_id: String },
-    #[serde(rename_all = "camelCase")]
-    TableRootWithMetadata {
-        root_id: String,
-        root_entry_id: String,
-        metadata_entry_id: String,
-    },
-}
-
 #[derive(Clone)]
 pub struct PendingCredentialResolution {
     job_id: String,
@@ -1782,20 +1767,6 @@ impl Workbench {
     ) -> Option<Arc<crate::workspace_browser::application::ApplicationBrowser>> {
         self.storage_browser.get().cloned()
     }
-    pub fn storage_browser_for_mode(
-        &self,
-        enabled: bool,
-    ) -> Result<
-        Arc<crate::workspace_browser::application::ApplicationBrowser>,
-        crate::workspace_browser::wire::BrowserCommandRefusal,
-    > {
-        if !enabled {
-            return Err(crate::workspace_browser::application::unavailable(
-                crate::workspace_browser::wire::BrowserErrorCode::UnsupportedPath,
-            ));
-        }
-        self.storage_browser()
-    }
     pub fn browser_registry_unavailable(&self, root: &str) {
         if let Some(browser) = self.storage_browser.get() {
             browser.registry_unavailable(root);
@@ -2380,21 +2351,6 @@ impl Workbench {
         let source = DelegatedSource::local(reference.clone(), selection)?;
         self.install_source(open_request_id, route, source)?;
         Ok(reference)
-    }
-
-    /// Accept one Explorer entry as an Open source. A local Root resolves the
-    /// entry to its canonical path; an object-store Root needs the Session
-    /// Source Authority the caller bound for the Root's Mount, and resolves
-    /// the entry to a key or prefix relative to the mounted prefix.
-    pub fn accept_workspace_source(
-        &self,
-        operation_key: &str,
-        open_request_id: &str,
-        selection: WorkspaceSourceSelection,
-        remote_authority: Option<Arc<SessionSourceAuthority>>,
-    ) -> Result<String, SelectedHostError> {
-        let route = self.process.workers.opening_route(operation_key)?;
-        self.accept_workspace_source_routed(route, open_request_id, selection, remote_authority)
     }
 
     pub fn accept_browser_source_qualified(
@@ -3018,135 +2974,6 @@ impl Workbench {
             && let Some(Ok(service)) = self.process.captures.get()
         {
             service.settled(job.job_id());
-        }
-    }
-
-    pub fn accept_workspace_source_qualified(
-        &self,
-        selection_binding: &ValidatedOperationSelection,
-        open_request_id: &str,
-        selection: WorkspaceSourceSelection,
-        remote_authority: Option<Arc<SessionSourceAuthority>>,
-    ) -> Result<String, SelectedHostError> {
-        let route = self
-            .process
-            .workers
-            .opening_route_provider(ProviderOperation::verified(selection_binding))?;
-        self.accept_workspace_source_routed(route, open_request_id, selection, remote_authority)
-    }
-
-    fn accept_workspace_source_routed(
-        &self,
-        route: OpeningRoute,
-        open_request_id: &str,
-        selection: WorkspaceSourceSelection,
-        remote_authority: Option<Arc<SessionSourceAuthority>>,
-    ) -> Result<String, SelectedHostError> {
-        let root_id = match &selection {
-            WorkspaceSourceSelection::StandaloneFile { root_id, .. }
-            | WorkspaceSourceSelection::TableRoot { root_id, .. }
-            | WorkspaceSourceSelection::TableRootWithMetadata { root_id, .. } => root_id.clone(),
-        };
-        if self.workspace.remote_root(&root_id)?.is_some() {
-            let authority = remote_authority.ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "remote-authority")
-            })?;
-            let (entry_id, expected_kind) = match &selection {
-                WorkspaceSourceSelection::StandaloneFile { entry_id, .. } => (
-                    entry_id.clone(),
-                    crate::workspace_root::WorkspaceStructuralKind::File,
-                ),
-                WorkspaceSourceSelection::TableRoot { entry_id, .. }
-                | WorkspaceSourceSelection::TableRootWithMetadata {
-                    root_entry_id: entry_id,
-                    ..
-                } => (
-                    entry_id.clone(),
-                    crate::workspace_root::WorkspaceStructuralKind::Directory,
-                ),
-            };
-            let entry = self.workspace.resolve_remote_entry(&root_id, &entry_id)?;
-            if entry.structural_kind != expected_kind {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::InvalidAuthority,
-                    "workspace-remote-entry",
-                ));
-            }
-            let remote = match expected_kind {
-                crate::workspace_root::WorkspaceStructuralKind::File => {
-                    RemoteSourceSelection::Object {
-                        relative_key: entry.relative_path,
-                    }
-                }
-                crate::workspace_root::WorkspaceStructuralKind::Directory => {
-                    RemoteSourceSelection::Table {
-                        relative_root: entry.relative_path,
-                    }
-                }
-            };
-            return self.accept_remote_source_routed(
-                route.clone(),
-                open_request_id,
-                authority,
-                remote,
-            );
-        }
-        match selection {
-            WorkspaceSourceSelection::StandaloneFile { root_id, entry_id } => {
-                let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
-                if entry.structural_kind != crate::workspace_root::WorkspaceStructuralKind::File {
-                    return Err(SelectedHostError::new(
-                        SelectedHostErrorCode::InvalidAuthority,
-                        "workspace-file",
-                    ));
-                }
-                self.accept_local_source_routed(
-                    route.clone(),
-                    open_request_id,
-                    LocalSourceSelection::StandaloneFile(&entry.path),
-                )
-            }
-            WorkspaceSourceSelection::TableRoot { root_id, entry_id } => {
-                let entry = self.workspace.resolve_entry(&root_id, &entry_id)?;
-                if entry.structural_kind
-                    != crate::workspace_root::WorkspaceStructuralKind::Directory
-                {
-                    return Err(SelectedHostError::new(
-                        SelectedHostErrorCode::InvalidAuthority,
-                        "workspace-table",
-                    ));
-                }
-                self.accept_local_source_routed(
-                    route.clone(),
-                    open_request_id,
-                    LocalSourceSelection::TableRoot(&entry.path),
-                )
-            }
-            WorkspaceSourceSelection::TableRootWithMetadata {
-                root_id,
-                root_entry_id,
-                metadata_entry_id,
-            } => {
-                let root = self.workspace.resolve_entry(&root_id, &root_entry_id)?;
-                let metadata = self.workspace.resolve_entry(&root_id, &metadata_entry_id)?;
-                if root.structural_kind != crate::workspace_root::WorkspaceStructuralKind::Directory
-                    || metadata.structural_kind
-                        != crate::workspace_root::WorkspaceStructuralKind::File
-                {
-                    return Err(SelectedHostError::new(
-                        SelectedHostErrorCode::InvalidAuthority,
-                        "workspace-metadata",
-                    ));
-                }
-                self.accept_local_source_routed(
-                    route.clone(),
-                    open_request_id,
-                    LocalSourceSelection::TableRootWithMetadata {
-                        root: &root.path,
-                        metadata: &metadata.path,
-                    },
-                )
-            }
         }
     }
 
@@ -6833,12 +6660,16 @@ pub(crate) mod tests {
     };
 
     #[test]
-    fn review_disabled_browser_mode_keeps_service_uninitialized() {
+    fn browser_service_is_lazy_and_shared_by_its_workbench() {
         let process = Arc::new(ProcessWorkbenchRuntime::default());
-        let workbench = process.create_workbench("review-disabled-browser").unwrap();
-        assert!(workbench.storage_browser_for_mode(false).is_err());
+        let workbench = process.create_workbench("browser-owner").unwrap();
         assert!(workbench.existing_storage_browser().is_none());
-        assert!(workbench.storage_browser_for_mode(true).is_ok());
+        let browser = workbench.storage_browser().unwrap();
+        assert!(Arc::ptr_eq(&browser, &workbench.storage_browser().unwrap()));
+        assert!(Arc::ptr_eq(
+            &browser,
+            &workbench.existing_storage_browser().unwrap()
+        ));
     }
 
     #[test]
@@ -8492,7 +8323,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn accepted_workspace_source_survives_refresh_and_remove_but_not_another_window() {
+    fn accepted_local_source_survives_root_remove_but_not_another_window() {
         let registry = Arc::new(FormatWorkerRegistry::default());
         let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
         let workbench = process.create_workbench("window-source").unwrap();
@@ -8503,33 +8334,14 @@ pub(crate) mod tests {
             .workspace()
             .bind_local(directory.path().to_path_buf(), &WorkspaceRecognizer)
             .unwrap();
-        let first = workbench
-            .workspace()
-            .list(&root.root_id, None, None, None)
-            .unwrap();
-        let entry_id = first
-            .items
-            .iter()
-            .find(|entry| entry.name == "selected.test")
-            .unwrap()
-            .entry_id
-            .clone();
         workbench
-            .accept_workspace_source(
+            .accept_local_source(
                 "lifecycle.open",
                 "open-source",
-                WorkspaceSourceSelection::StandaloneFile {
-                    root_id: root.root_id.clone(),
-                    entry_id,
-                },
-                None,
+                LocalSourceSelection::StandaloneFile(&directory.path().join("selected.test")),
             )
             .unwrap();
 
-        workbench
-            .workspace()
-            .list(&root.root_id, None, None, None)
-            .unwrap();
         assert!(workbench.workspace().remove(&root.root_id).unwrap());
         let (worker, runtime) = connected_worker("worker-source", 1);
         registry

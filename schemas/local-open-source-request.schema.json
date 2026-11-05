@@ -2,30 +2,6 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
-    "LocalMetadataWorkspaceEntry": {
-      "additionalProperties": false,
-      "description": "An existing local directory Entry, resolved natively before and after the chooser.",
-      "properties": {
-        "entryId": {
-          "type": "string"
-        },
-        "generation": {
-          "format": "uint64",
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "rootId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "entryId",
-        "generation",
-        "rootId"
-      ],
-      "type": "object"
-    },
     "LocalPickKind": {
       "description": "What the native picker shows.",
       "enum": [
@@ -61,14 +37,6 @@
       },
       "description": "The Worker group of each named format's chosen Open, by format.",
       "type": "object"
-    },
-    "workspaceEntry": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/LocalMetadataWorkspaceEntry"
-        }
-      ],
-      "description": "Only tableWithMetadata may use an opaque live directory Entry as its root."
     }
   },
   "required": [

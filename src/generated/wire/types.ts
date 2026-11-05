@@ -2295,6 +2295,7 @@ export type SourceAcceptance = ({
  * via the `definition` "StartupAdmissionDiagnosticCode".
  */
 export type StartupAdmissionDiagnosticCode = ("invalidIdentifier" | "descriptionBoundsExceeded" | "missingWorkerArtifact" | "platformMismatch" | "functionOwnerMismatch" | "functionNotProvided" | "incompleteFunctionClosure" | "invalidRecognitionRule" | "recognitionBoundsExceeded" | "missingRecognitionRule" | "workerLaunchFailed" | "workerHelloTimeout" | "workerProtocolFailure" | "workerIdentityMismatch" | "workerShutdownFailure");
+export type StorageBrowserModeResponse = boolean;
 /**
  * The rule a summary merged its sources by (DataFusion 55.1.0 `MetricValue::aggregate`, over the frozen values).
  *
@@ -2400,34 +2401,7 @@ export type WorkerJobSettingKindV1 = ("unsignedInteger" | "optionalUnsignedInteg
 export type WorkerJobSettingScopeV1 = ("openJobs" | "queryJobs" | "generateJobs" | "liveReadJobs" | "allJobs" | "workerAdmission" | "controlCalls" | "bulkCalls");
 export type WorkerJobSettingUnitV1 = ("count" | "mib" | "seconds" | "rows" | "characters");
 export type WorkerRecoveryStateV1 = ("none" | "cleanupPending" | "retryable" | "repairRequired");
-export type WorkspaceEntryRecognition = ({
-    readonly status: "checking";
-} | {
-    readonly status: "candidate";
-    readonly targetKind: string;
-} | {
-    readonly status: "notTarget";
-} | {
-    readonly code: string;
-    readonly retryable: boolean;
-    readonly status: "unavailable";
-});
 export type WorkspaceRootKind = (("localDirectory" | "objectStore") | "remoteDirectory");
-export type WorkspaceSourceSelection = ({
-    readonly entryId: string;
-    readonly kind: "standaloneFile";
-    readonly rootId: string;
-} | {
-    readonly entryId: string;
-    readonly kind: "tableRoot";
-    readonly rootId: string;
-} | {
-    readonly kind: "tableRootWithMetadata";
-    readonly metadataEntryId: string;
-    readonly rootEntryId: string;
-    readonly rootId: string;
-});
-export type WorkspaceStructuralKind = ("directory" | "file");
 export type WorkspaceWindowEventKind = ("focused" | "closed");
 /**
  * Every root type that crosses the WebView boundary, by name.
@@ -2549,12 +2523,10 @@ export interface WireRoots {
     readonly SftpHostKeyConfirmationOutcome: SftpHostKeyConfirmationOutcome;
     readonly SftpMountedRootCheckResponse: SftpMountedRootCheckResponse;
     readonly SourceAcceptance: SourceAcceptance;
+    readonly StorageBrowserModeResponse: StorageBrowserModeResponse;
     readonly WorkbenchStateView: WorkbenchStateView;
     readonly WorkerDescriptionV1: WorkerDescriptionV1;
-    readonly WorkspaceEntryPage: WorkspaceEntryPage;
-    readonly WorkspaceEntryRecognitionBatch: WorkspaceEntryRecognitionBatch;
     readonly WorkspaceRootSummary: WorkspaceRootSummary;
-    readonly WorkspaceSourceRequest: WorkspaceSourceRequest;
     readonly WorkspaceWindowEvent: WorkspaceWindowEvent;
     readonly WorkspaceWindowGeometry: WorkspaceWindowGeometry;
 }
@@ -4341,17 +4313,6 @@ export interface LocalFileReadLeasePolicyV1 {
     readonly mode: LocalFileReadLeaseModeV1;
 }
 /**
- * An existing local directory Entry, resolved natively before and after the chooser.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "LocalMetadataWorkspaceEntry".
- */
-export interface LocalMetadataWorkspaceEntry {
-    readonly entryId: string;
-    readonly generation: number;
-    readonly rootId: string;
-}
-/**
  * Cancel one Window-owned native chooser or dispose its un-dispatched source.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -4385,10 +4346,6 @@ export interface LocalOpenSourceRequest {
     readonly workerGroupIds: {
         readonly [k: string]: string;
     };
-    /**
-     * Only tableWithMetadata may use an opaque live directory Entry as its root.
-     */
-    readonly workspaceEntry?: LocalMetadataWorkspaceEntry;
 }
 /**
  * The narrow read-only plugin defaults of a second application process: the effective whole-plugin default of every format the Worker described, keyed by format identity.
@@ -6592,28 +6549,6 @@ export interface WorkerQueryResourceProjection {
     readonly status: (QueryResourceStatusV1 | null);
     readonly worker: WorkerPresentationBinding;
 }
-export interface WorkspaceEntry {
-    readonly entryId: string;
-    readonly name: string;
-    readonly parentEntryId?: string;
-    readonly recognition: WorkspaceEntryRecognition;
-    readonly relativeDisplayPath: string;
-    readonly structuralKind: WorkspaceStructuralKind;
-}
-export interface WorkspaceEntryPage {
-    readonly generation: number;
-    readonly items: readonly WorkspaceEntry[];
-    readonly nextCursor?: string;
-    readonly parentEntryId?: string;
-    readonly rootId: string;
-    readonly truncated: boolean;
-}
-export interface WorkspaceEntryRecognitionBatch {
-    readonly generation: number;
-    readonly items: readonly WorkspaceEntry[];
-    readonly remaining: number;
-    readonly rootId: string;
-}
 export interface WorkspacePointer {
     readonly primaryButtonDown: boolean;
     readonly screenX: number;
@@ -6628,18 +6563,6 @@ export interface WorkspaceRootSummary {
      */
     readonly remote?: RemoteRootFacts;
     readonly rootId: string;
-}
-/**
- * `accept_workspace_entry_source`: one listed entry as an Opening's source.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "WorkspaceSourceRequest".
- */
-export interface WorkspaceSourceRequest {
-    readonly openRequestId: string;
-    readonly operationKey: string;
-    readonly selection: WorkspaceSourceSelection;
-    readonly workerGroupId?: string;
 }
 /**
  * A Workspace presentation window was focused or closed.

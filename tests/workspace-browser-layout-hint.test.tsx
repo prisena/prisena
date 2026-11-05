@@ -22,7 +22,7 @@ const ROOT: WorkspaceRootBinding = {
   kind: "objectStore", rootId: "root-1", displayName: "warehouse", displayPath: "s3://warehouse/",
   remote: { mountId: "mount-1", connectionId: "connection-1", connectionName: "Warehouse",
     connectionRevision: "revision-1", transport: "httpsSystemTrust", fileOpen: { kind: "direct" } },
-  removing: false, entries: { status: "idle", items: [], truncated: false, error: null },
+  removing: false,
 };
 const SINGLE: BrowserLayoutHint = { formats: [{ formatId: "delta", callability: "unsupported" }] };
 const AMBIGUOUS: BrowserLayoutHint = { formats: [

@@ -4,7 +4,7 @@ import { createFormatCapabilitiesFromDirectory } from "../src/formats/frontend";
 import { PARQUET_FUNCTION_IDS, directoryWire, implementationWire } from "./formatCapabilityFixtures";
 import { tableFromArrays } from "apache-arrow";
 import { documentRowsFrame, queryFrame } from "./tabularFixtures";
-import type { WorkspaceEntry } from "../src/types";
+import type { BrowserOpenSelection } from "../src/generated/wire/types";
 import { completeNativeCapabilities, createFakeHost, functionClass, generationResultEnvelope, parquetOpenResult, queryRunEnvelope, type FakeHostScript } from "./nativeHostFake";
 import { runInput } from "./runFixtures";
 import { entry as browserEntry } from "./workspace-browser-fixtures";
@@ -12,23 +12,25 @@ import { entry as browserEntry } from "./workspace-browser-fixtures";
 const capabilities = completeNativeCapabilities();
 
 const root = { kind: "localDirectory", rootId: "root-1", displayName: "workspace", displayPath: "/workspace" } as const;
-const entries: WorkspaceEntry[] = [
-  { entryId: "entry-1", structuralKind: "file", recognition: { status: "candidate", targetKind: "parquet" }, name: "orders.parquet", relativeDisplayPath: "orders.parquet" },
-];
-
+function selection(displayId = "entry-1"): BrowserOpenSelection {
+  return { kind: "currentNameBinding", view: { lease: "lease-1", epoch: 1 }, displayId };
+}
 function workspaceCommands(command: string, args: Record<string, unknown> | undefined): unknown {
   if (command === "get_window_workspace_root") return root;
-  if (command === "list_workspace_entries") {
-    const parent = typeof args?.parentEntryId === "string" ? args.parentEntryId : undefined;
-    return {
-      rootId: "root-1",
-      generation: 1,
-      items: entries.filter((entry) => entry.parentEntryId === parent),
-      truncated: false,
-      ...(parent === undefined ? {} : { parentEntryId: parent }),
-    };
+  if (command === "describe_browser_selection") {
+    const requested = args?.selection as BrowserOpenSelection;
+    if (requested.displayId !== "entry-1") throw new Error("storageBrowserEntryChanged");
+    return { root: root.rootId, entry: browserEntry("entry-1", "orders.parquet", {
+      recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] },
+    }) };
   }
   throw new Error(`unexpected command ${command}`);
+}
+
+function focusReply() {
+  return { kind: "focusSession", attachment: { sessionHandle: "session-handle-0001", sourceReference: "source-0001",
+    worker: { workerGroupId: "prisena.plugin.parquet.v1", entryReference: "worker-entry-test", epochReference: "worker-entry-test:1" },
+    sourceAccess: { kind: "direct" } } } as const;
 }
 
 function api(script: FakeHostScript, suppliedCapabilities = capabilities) {
@@ -44,7 +46,6 @@ function api(script: FakeHostScript, suppliedCapabilities = capabilities) {
 
 async function listWorkspace(native: ReturnType<typeof api>["native"]) {
   await native.getWindowWorkspaceRoot();
-  await native.listWorkspaceEntries("root-1", undefined, undefined, 100);
 }
 
 describe("native inspector data layer", () => {
@@ -114,23 +115,24 @@ describe("native inspector data layer", () => {
   });
 
   test("a picked Root is immediately usable and removal releases only discovery", async () => {
+    let removed = false;
     const { host, native } = api({
       job: () => ({ privatePayload: parquetOpenResult() }),
       command: (command, args) => {
         if (command === "pick_local_workspace_root") return { kind: "boundCaller", root };
-        if (command === "remove_workspace_root") return true;
+        if (command === "remove_workspace_root") { removed = true; return true; }
+        if (removed && command === "describe_browser_selection") throw new Error("storageBrowserEntryChanged");
         return workspaceCommands(command, args);
       },
     });
     expect(await native.pickWorkspaceRoot()).toEqual({ kind: "boundCaller", root });
-    await native.listWorkspaceEntries(root.rootId, undefined, undefined, 100);
-    const opened = await native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-picked");
+    const opened = await native.activateBrowserSelection(selection("entry-1"), "open-picked");
     if (opened.kind !== "opened") throw new Error("expected a new Session");
-    expect(host.commands()).not.toContain("get_window_workspace_root");
+    expect(host.commands()).toContain("describe_browser_selection");
     expect(await native.removeWorkspaceRoot(root.rootId)).toBe(true);
     expect(native.hasSession(opened.overview.sessionId)).toBe(true);
-    await expect(native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-removed"))
-      .rejects.toThrow("not listed in this Window");
+    await expect(native.activateBrowserSelection(selection("entry-1"), "open-removed"))
+      .rejects.toThrow("storageBrowserEntryChanged");
     expect(host.commands()).not.toContain("close_format_session");
   });
 
@@ -146,9 +148,6 @@ describe("native inspector data layer", () => {
               ? { kind, windowId: "window-other", root: foreignRoot }
               : { kind, windowId: "window-other" };
           }
-          if (command === "list_workspace_entries" && args?.rootId === foreignRoot.rootId) {
-            return { rootId: foreignRoot.rootId, generation: 1, truncated: false, items: [entries[0]] };
-          }
           return workspaceCommands(command, args);
         },
       });
@@ -157,11 +156,10 @@ describe("native inspector data layer", () => {
         ? await native.pickWorkspaceRoot()
         : await native.openMountedRoot("mount-other", "newWindow");
       expect(result).toEqual({ kind, windowId: "window-other" });
-      await native.listWorkspaceEntries(foreignRoot.rootId, undefined, undefined, 100);
-      await expect(native.activateWorkspaceEntry(foreignRoot.rootId, "entry-1", "fresh", "open-foreign"))
-        .rejects.toThrow("not listed in this Window");
-      expect(host.commands()).not.toContain("accept_workspace_entry_source");
-      const own = await native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-own");
+      await expect(native.activateBrowserSelection(selection("entry-foreign"), "open-foreign"))
+        .rejects.toThrow("storageBrowserEntryChanged");
+      expect(host.commands()).not.toContain("accept_browser_entry_source");
+      const own = await native.activateBrowserSelection(selection("entry-1"), "open-own");
       expect(own.kind).toBe("opened");
     });
   }
@@ -171,6 +169,7 @@ describe("native inspector data layer", () => {
     const { host, native } = api({
       job: () => ({ privatePayload: parquetOpenResult() }),
       command: (command, args) => {
+        if (command === "describe_browser_selection" && fail) throw new Error("storageBrowserEntryChanged");
         if (command === "open_mounted_root") {
           if (fail) throw new Error("Connection unavailable");
           return { kind: "boundCaller", root };
@@ -181,22 +180,20 @@ describe("native inspector data layer", () => {
     await expect(native.openMountedRoot("")).rejects.toThrow("identity is required");
     expect(host.commands()).toEqual([]);
     await expect(native.openMountedRoot("mount-1")).rejects.toThrow("Connection unavailable");
-    await native.listWorkspaceEntries(root.rootId, undefined, undefined, 100);
-    await expect(native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-failed"))
-      .rejects.toThrow("not listed in this Window");
+    await expect(native.activateBrowserSelection(selection("entry-1"), "open-failed"))
+      .rejects.toThrow("storageBrowserEntryChanged");
     fail = false;
     await native.openMountedRoot("mount-1");
-    await native.listWorkspaceEntries(root.rootId, undefined, undefined, 100);
-    expect((await native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "open-retried")).kind).toBe("opened");
+    expect((await native.activateBrowserSelection(selection("entry-1"), "open-retried")).kind).toBe("opened");
   });
 
-  test("opens a Workspace entry through source acceptance and the Job protocol, folding the attachment into the Overview", async () => {
+  test("opens a Browser selection through source acceptance and the Job protocol, folding the attachment into the Overview", async () => {
     const readings: string[] = [];
     const { host, native } = api({
       job: () => ({ privatePayload: parquetOpenResult(), progress: [{ state: "queued" }, { state: "running", phase: "capture", completed: "0" }] }),
     });
     await listWorkspace(native);
-    const pending = native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    const pending = native.activateBrowserSelection(selection("entry-1"), "open-1");
     // The monitor reads the same Opening the flow is driving; no second poll is issued for it.
     const early = await native.getOpenRequests(["open-1", "open-unknown"]);
     readings.push(...early.map((snapshot) => snapshot.status));
@@ -213,50 +210,52 @@ describe("native inspector data layer", () => {
     expect((await native.getOpenRequests(["open-1"]))[0]?.plugin).toEqual({
       pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1",
     });
-    expect(readings).toEqual(["selecting"]);
+    expect(readings).toEqual([]); // Native describes the held Browser reference before registering this Open.
     // Progress arrives on the dispatch's Channel: no command reads the Job.
-    expect(host.commands().slice(2)).toEqual([
+    expect(host.commands().slice(3)).toEqual([
       "resolve_new_plugin_operation",
-      "accept_workspace_entry_source",
+      "accept_browser_entry_source",
       "dispatch_format_operation",
       "fetch_format_job_result",
       "acknowledge_format_job_result",
     ]);
     expect(host.lastJob().events.map((event) => (event as { kind: string }).kind))
       .toEqual(["submitted", "progress", "progress", "completed"]);
-    expect(host.calls[3]?.args).toEqual({
+    expect(host.calls.find((call) => call.command === "accept_browser_entry_source")?.args).toEqual({
       request: {
         operationKey: "parquet.open.v1",
         workerGroupId: "prisena.plugin.parquet.v1",
         openRequestId: "open-1",
-        selection: { kind: "standaloneFile", rootId: "root-1", entryId: "entry-1" },
+        selection: selection("entry-1"),
       },
     });
-    expect(host.calls[4]?.args).toEqual({
+    expect(host.calls.find((call) => call.command === "dispatch_format_operation")?.args).toEqual({
       request: { operationKey: "parquet.open.v1", target: { kind: "opening", openRequestId: "open-1" }, privatePayload: {} },
       onEvent: expect.objectContaining({ onmessage: expect.any(Function) }),
     });
-    expect(host.calls[5]?.args).toEqual({ request: { jobId: "job-1", payloadKind: "json" } });
+    expect(host.calls.find((call) => call.command === "fetch_format_job_result")?.args).toEqual({ request: { jobId: "job-1", payloadKind: "json" } });
     const [settled] = await native.getOpenRequests(["open-1"]);
     expect(settled?.status).toBe("succeeded");
     expect(settled?.sourceName).toBe("orders.parquet");
   });
 
-  test("refuses an entry this Window never listed", async () => {
+  test("refuses a Browser reference native no longer retains", async () => {
     const { native } = api({ job: () => ({ failureCode: "unreached" }) });
     await listWorkspace(native);
-    await expect(native.activateWorkspaceEntry("root-1", "entry-missing", "fresh", "open-2")).rejects.toThrow("not listed");
+    await expect(native.activateBrowserSelection(selection("entry-missing"), "open-2")).rejects.toThrow("storageBrowserEntryChanged");
   });
 
-  test("focusOrOpen answers an existing live Session for the same source and never opens twice", async () => {
-    const { host, native } = api({ job: () => ({ privatePayload: parquetOpenResult() }) });
+  test("native Browser focus answers an existing live Session and never opens twice", async () => {
+    const { host, native } = api({ job: () => ({ privatePayload: parquetOpenResult() }),
+      sourceAcceptance: (_command, request) => request.openRequestId === "open-2" ? focusReply() : undefined,
+    });
     await listWorkspace(native);
-    const first = await native.activateWorkspaceEntry("root-1", "entry-1", "focusOrOpen", "open-1");
-    const again = await native.activateWorkspaceEntry("root-1", "entry-1", "focusOrOpen", "open-2");
+    const first = await native.activateBrowserSelection(selection("entry-1"), "open-1");
+    const again = await native.activateBrowserSelection(selection("entry-1"), "open-2");
     expect(first.kind).toBe("opened");
-    expect(again).toEqual({ kind: "existing", sessionIds: ["session-handle-0001"], sourceRevision: "mtime·1" });
+    expect(again.kind).toBe("focusSession");
     expect(host.commands().filter((command) => command === "dispatch_format_operation")).toHaveLength(1);
-    expect(host.commands().at(-1)).toBe("read_session_presentation");
+    expect(host.commands().at(-1)).toBe("accept_browser_entry_source");
   });
 
   test("routes retained projections synchronously and live reads through a Session Job", async () => {
@@ -283,7 +282,7 @@ describe("native inspector data layer", () => {
       },
     });
     await listWorkspace(native);
-    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    await native.activateBrowserSelection(selection("entry-1"), "open-1");
     const rowGroups = { functionId: "parquet.row-groups", request: { offset: 0, limit: 100 } };
     // A retained projection answers synchronously and never dispatches a Job.
     expect(await native.readDocumentOperation("session-handle-0001", rowGroups, "retainedProjection"))
@@ -329,7 +328,7 @@ describe("native inspector data layer", () => {
       },
     });
     await listWorkspace(native);
-    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    await native.activateBrowserSelection(selection("entry-1"), "open-1");
     const before = host.commands().length;
     const window = await native.readDocumentBytes("session-handle-0001", view, 1, 16_387);
     expect(window.hex).toBe("0a0b0c");
@@ -374,7 +373,7 @@ describe("native inspector data layer", () => {
       },
     }, retainedBytes);
     await listWorkspace(native);
-    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    await native.activateBrowserSelection(selection("entry-1"), "open-1");
     const before = host.commands().length;
     expect((await native.readDocumentBytes("session-handle-0001", view, 1, 16_387)).hex).toBe("0a0b0c");
     expect(host.commands().slice(before)).toEqual(["project_retained_format_evidence"]);
@@ -410,7 +409,7 @@ describe("native inspector data layer", () => {
       },
     });
     await listWorkspace(native);
-    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    await native.activateBrowserSelection(selection("entry-1"), "open-1");
     const result = await native.runQuery("session-handle-0001", runInput("select 1"));
     expect(result.providerId).toBe("prisena.plugin.parquet.v1");
     expect(result.runId).toBe("job-2");
@@ -440,7 +439,7 @@ describe("native inspector data layer", () => {
       now: () => 1_000,
     });
     await listWorkspace(native);
-    const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-for-query-cancel");
+    const opened = await native.activateBrowserSelection(selection("entry-1"), "open-for-query-cancel");
     if (opened.kind !== "opened") throw new Error("expected a Session");
     const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
     const readings: unknown[] = [];
@@ -485,7 +484,7 @@ describe("native inspector data layer", () => {
       now: () => 1_000,
     });
     await listWorkspace(native);
-    const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-before-query-cancel");
+    const opened = await native.activateBrowserSelection(selection("entry-1"), "open-before-query-cancel");
     if (opened.kind !== "opened") throw new Error("expected a Session");
     const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
     const running = native.runQuery(opened.overview.sessionId, runInput("SELECT 1"), {
@@ -524,7 +523,7 @@ describe("native inspector data layer", () => {
       now: () => 1_000,
     });
     await listWorkspace(native);
-    const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-query-too-late");
+    const opened = await native.activateBrowserSelection(selection("entry-1"), "open-query-too-late");
     if (opened.kind !== "opened") throw new Error("expected a Session");
     const held = host.held();
     const running = native.runQuery(opened.overview.sessionId, runInput("SELECT 1"), {
@@ -540,7 +539,7 @@ describe("native inspector data layer", () => {
   test("discards an Open result its decoder refuses and reports the failed Opening", async () => {
     const { host, native } = api({ job: () => ({ privatePayload: { schemaVersion: "prisena-unknown-open-result-v1", overview: {} } }) });
     await listWorkspace(native);
-    await expect(native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1")).rejects.toThrow();
+    await expect(native.activateBrowserSelection(selection("entry-1"), "open-1")).rejects.toThrow();
     expect(host.commands().slice(-2)).toEqual(["fetch_format_job_result", "discard_format_job_result"]);
     const [snapshot] = await native.getOpenRequests(["open-1"]);
     expect(snapshot?.status).toBe("failed");
@@ -557,7 +556,7 @@ describe("native inspector data layer", () => {
     });
     await listWorkspace(native);
     const held = host.held();
-    const opening = native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    const opening = native.activateBrowserSelection(selection("entry-1"), "open-1");
     await held;
     expect((await native.getOpenRequests(["open-1"]))[0]?.status).toBe("running");
     expect(await native.cancelOpenRequest("open-1")).toBe("accepted");
@@ -574,7 +573,7 @@ describe("native inspector data layer", () => {
   test("closes a Session by handle and forgets it", async () => {
     const { host, native } = api({ job: () => ({ privatePayload: parquetOpenResult() }) });
     await listWorkspace(native);
-    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    await native.activateBrowserSelection(selection("entry-1"), "open-1");
     expect(await native.closeInspectionSession("session-handle-0001")).toBe(true);
     expect(host.calls.at(-1)).toEqual({ command: "close_format_session", args: { sessionHandle: "session-handle-0001" } });
     expect(native.hasSession("session-handle-0001")).toBe(false);
@@ -583,7 +582,7 @@ describe("native inspector data layer", () => {
   test("reopens a Session's source for Open Latest Revision under a fresh Opening", async () => {
     const { host, native } = api({ job: () => ({ privatePayload: parquetOpenResult({ sourceRevision: "mtime·2" }) }) });
     await listWorkspace(native);
-    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    await native.activateBrowserSelection(selection("entry-1"), "open-1");
     const latest = await native.openLatestRevision("session-handle-0001", "open-2");
     expect(latest.kind).toBe("opened");
     if (latest.kind !== "opened") throw new Error("Expected a new Session");
@@ -601,7 +600,7 @@ describe("native inspector data layer", () => {
       const accepted = new Promise<void>((resolve) => { received = resolve; });
       const delayed = new Promise<void>((resolve) => { release = resolve; });
       const id = `cancel-${source}-${reply}`;
-      const command = source === "workspace" ? "accept_workspace_entry_source" : "reopen_session_source";
+      const command = source === "workspace" ? "accept_browser_entry_source" : "reopen_session_source";
       const { host, native } = api({
         job: () => ({ privatePayload: parquetOpenResult() }),
         afterSourceAccepted: async (actual, requestId) => {
@@ -612,10 +611,10 @@ describe("native inspector data layer", () => {
         },
       });
       await listWorkspace(native);
-      if (source === "reopen") await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "seed-reopen");
+      if (source === "reopen") await native.activateBrowserSelection(selection("entry-1"), "seed-reopen");
       const priorJobs = host.jobs.size;
       const pending = source === "workspace"
-        ? native.activateWorkspaceEntry("root-1", "entry-1", "fresh", id)
+        ? native.activateBrowserSelection(selection("entry-1"), id)
         : native.openLatestRevision("session-handle-0001", id);
       await accepted;
       expect(host.hasPendingSource(id)).toBe(true);
@@ -639,10 +638,10 @@ describe("native inspector data layer", () => {
         },
       });
       await listWorkspace(native);
-      if (source === "reopen") await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "seed-lost-reopen");
+      if (source === "reopen") await native.activateBrowserSelection(selection("entry-1"), "seed-lost-reopen");
       const priorJobs = host.jobs.size;
       const pending = source === "workspace"
-        ? native.activateWorkspaceEntry("root-1", "entry-1", "fresh", id)
+        ? native.activateBrowserSelection(selection("entry-1"), id)
         : native.openLatestRevision("session-handle-0001", id);
       await expect(pending).rejects.toThrow("Native acceptance reply lost");
       expect(host.hasPendingSource(id)).toBe(false);
@@ -655,7 +654,7 @@ describe("native inspector data layer", () => {
   test("cancel before a reopened source acquisition starts leaves no unused native fence", async () => {
     const { host, native } = api({ job: () => ({ privatePayload: parquetOpenResult() }) });
     await listWorkspace(native);
-    await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "selection-seed");
+    await native.activateBrowserSelection(selection("entry-1"), "selection-seed");
     // The producer choice awaits an implementation before acquiring the source.
     const pending = native.openLatestRevision("session-handle-0001", "cancel-selection");
     expect(await native.cancelOpenRequest("cancel-selection")).toBe("accepted");
@@ -727,18 +726,6 @@ describe("native inspector data layer", () => {
     expect(host.commands()).toContain("cancel_local_open_source");
     expect(host.commands()).not.toContain("dispatch_format_operation");
     expect(await host.transport<boolean>("cancel_local_open_source", { request: { openRequestId: "metadata-refused" } })).toBe(false);
-  });
-
-  test("a changed Workspace listing generation removes stale entries before activation", async () => {
-    let generation = 1;
-    const { host, native } = api({ job: () => ({ privatePayload: parquetOpenResult() }), command: (command, args) => {
-      if (command === "list_workspace_entries") return { rootId: root.rootId, generation, items: generation === 1 ? entries : [], truncated: false };
-      return workspaceCommands(command, args);
-    } });
-    await listWorkspace(native); generation = 2;
-    await native.listWorkspaceEntries(root.rootId, undefined, undefined, 100);
-    await expect(native.activateWorkspaceEntry(root.rootId, "entry-1", "fresh", "stale-entry")).rejects.toThrow("not listed");
-    expect(host.commands()).not.toContain("accept_workspace_entry_source");
   });
 
   test("rejects a malformed generation request before it reaches the Host", async () => {
@@ -919,25 +906,15 @@ describe("native inspector data layer on an object-store Root", () => {
     fileOpen: { kind: "direct" as const },
   };
   const mountedRoot = { kind: "objectStore", rootId: "root-2", displayName: "tables", displayPath: "s3://warehouse/tables/", remote };
-  const remoteEntries: WorkspaceEntry[] = [
-    { entryId: "entry-10", structuralKind: "file", recognition: { status: "candidate", targetKind: "parquet" }, name: "orders.parquet", relativeDisplayPath: "orders.parquet" },
-  ];
-
   function remoteApi(job: FakeHostScript["job"]) {
     const host = createFakeHost({
       job,
+      sourceAcceptance: (_command, request) => request.openRequestId === "open-remote-2" ? focusReply() : undefined,
       command: (command, args) => {
         if (command === "get_window_workspace_root") return mountedRoot;
-        if (command === "list_workspace_entries") {
-          const parent = typeof args?.parentEntryId === "string" ? args.parentEntryId : undefined;
-          return {
-            rootId: "root-2",
-            generation: 1,
-            items: remoteEntries.filter((entry) => entry.parentEntryId === parent),
-            truncated: false,
-            ...(parent === undefined ? {} : { parentEntryId: parent }),
-          };
-        }
+        if (command === "describe_browser_selection") return { root: mountedRoot.rootId, entry: browserEntry("entry-10", "orders.parquet", {
+          recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] },
+        }) };
         throw new Error(`unexpected command ${command}`);
       },
     });
@@ -951,8 +928,7 @@ describe("native inspector data layer on an object-store Root", () => {
     }));
     const root = await native.getWindowWorkspaceRoot();
     expect(root?.remote).toEqual(remote);
-    await native.listWorkspaceEntries("root-2", undefined, undefined, 100);
-    const activation = await native.activateWorkspaceEntry("root-2", "entry-10", "fresh", "open-remote");
+    const activation = await native.activateBrowserSelection(selection("entry-10"), "open-remote");
     if (activation.kind !== "opened") throw new Error("expected an opened activation");
     expect(activation.overview.sourceAccess).toEqual({
       kind: "remote",
@@ -965,10 +941,10 @@ describe("native inspector data layer on an object-store Root", () => {
       httpWarning: false,
       targetRevisionId: "etag-0123456789abcdef01234567",
     });
-    expect(host.calls.find((call) => call.command === "accept_workspace_entry_source")?.args).toEqual({
-      request: { operationKey: "parquet.open.v1", workerGroupId: "prisena.plugin.parquet.v1", openRequestId: "open-remote", selection: { kind: "standaloneFile", rootId: "root-2", entryId: "entry-10" } },
+    expect(host.calls.find((call) => call.command === "accept_browser_entry_source")?.args).toEqual({
+      request: { operationKey: "parquet.open.v1", workerGroupId: "prisena.plugin.parquet.v1", openRequestId: "open-remote", selection: selection("entry-10") },
     });
-    const again = await native.activateWorkspaceEntry("root-2", "entry-10", "focusOrOpen", "open-remote-2");
-    expect(again.kind).toBe("existing");
+    const again = await native.activateBrowserSelection(selection("entry-10"), "open-remote-2");
+    expect(again.kind).toBe("focusSession");
   });
 });

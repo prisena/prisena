@@ -23,8 +23,6 @@ import type {
   SessionLiveness,
   SessionResourceReportState,
   WorkerPresentationBinding,
-  WorkspaceEntry,
-  WorkspaceEntryLoadStatus,
   WorkspaceRoot,
   WorkspaceOpenAttempt,
   WorkspaceSplitNode,
@@ -33,7 +31,6 @@ import type {
 import type { DocumentSessionState } from "./documentState";
 import type { RunPageChoice } from "./runPages";
 
-const ROOT_COLLECTION_KEY = "@root";
 
 export interface ScrollPosition {
   top: number;
@@ -234,22 +231,9 @@ export interface InspectorPaneState {
   activeTabId: string | null;
 }
 
-export interface WorkspaceEntryCollectionState {
-  status: WorkspaceEntryLoadStatus;
-  items: WorkspaceEntry[];
-  nextCursor: string | null;
-  truncated: boolean;
-  error: string | null;
-  requestId: string | null;
-  requestedCursor: string | null;
-  generation: number | null;
-}
-
 export interface WorkspaceRootState {
   root: WorkspaceRoot;
   removalRequestId: string | null;
-  generation: number | null;
-  collections: Record<string, WorkspaceEntryCollectionState>;
 }
 
 export interface InspectorWorkspaceState {
@@ -306,27 +290,6 @@ export type SessionOpenPlacement =
   | "other-column"
   | { kind: "pane"; paneId: PaneId }
   | { kind: "other-column"; originPaneId: PaneId };
-
-export function workspaceCollectionKey(
-  parentEntryId: string | undefined,
-): string {
-  return parentEntryId === undefined
-    ? ROOT_COLLECTION_KEY
-    : `@entry:${parentEntryId}`;
-}
-
-export function createEmptyWorkspaceEntryCollection(): WorkspaceEntryCollectionState {
-  return {
-    status: "idle",
-    items: [],
-    nextCursor: null,
-    truncated: false,
-    error: null,
-    requestId: null,
-    requestedCursor: null,
-    generation: null,
-  };
-}
 
 export function getSessionState(
   state: InspectorWorkspaceState,

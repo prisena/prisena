@@ -20,7 +20,7 @@ function opening(tabId: string, sourcePath: string | null): OpeningTabBinding {
     kind: "opening", tabId, openRequestId: tabId,
     target: {
       sourceName: "orders.parquet", sourcePath, targetKind: "parquetFile", remote: false,
-      replay: { kind: "workspaceEntry", rootId: "root-1", entryId: tabId, mode: "focusOrOpen", openToSide: false },
+      replay: { kind: "browserSelection", selection: { kind: "currentNameBinding", view: { lease: "lease-1", epoch: 1 }, displayId: tabId }, options: {} },
     },
     attempt: null, deadlineSeconds: null, heldPhaseUnits: null,
     cancellable: true, failure: null, hasError: false, closing: false,

@@ -643,10 +643,22 @@ separate native acceptance.
 records finite selected Reader-startup accounting criteria and explicit system
 residuals accepted by the coordinator under the standing delegation. It changes
 no authority or role-activation boundary and opens no startup qualification
-constructor. The next provisional unreserved record is **ADR-0256**; ADR-0253
-belongs to the active default-path work, ADR-0254 binds Source epochs, and
-[ADR-0255](docs/decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md) accepts the single reverse descriptor-lane notification design, with independent original Source/import/Format payments and actual sender/receiver destruction; implementation/native qualification remain separate. Coordinate against
-current main and active work before allocation. Archived numbers remain reserved.
+constructor.
+[ADR-0253](docs/decisions/0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md)
+records WP-F's Local/S3 default and retained HDFS/SFTP/FTPS opt-in, refining
+ADR-0245 D-H11's HDFS activation timing. WP-L later retires its legacy fallback;
+[exact-source verification](docs/research/storage-browser-sole-path-verification-20261105.md)
+retains the separate native scope.
+[ADR-0254](docs/decisions/0254-bind-reader-correlation-epochs-to-original-hdfs-sources.md)
+binds immutable Reader Source epochs.
+[ADR-0255](docs/decisions/0255-retire-hdfs-notification-control-on-the-original-native-lane.md)
+accepts the single reverse descriptor-lane notification design with independent
+original Source/import/Format payments and actual sender/receiver destruction.
+[ADR-0256](docs/decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md)
+selects authoritative non-secret header delivery in the same sealed metadata FD.
+Their implementation and native qualification remain separate. The next
+provisional unreserved record is **ADR-0257**. Coordinate against current main
+and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
 (owner-accepted D1 of the storage browser execution plan). It enables no

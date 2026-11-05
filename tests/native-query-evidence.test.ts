@@ -3,7 +3,7 @@ import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { QueryCanceledError, QueryFailedWithEvidence, QueryReleasedError } from "../src/api/queryOperation";
 import { queryFailureFromError } from "../src/workbench/queryFailure";
 import type { FormatJobResultEnvelope, RunEvidenceRecordV1 } from "../src/generated/wire/types";
-import type { WorkspaceEntry } from "../src/types";
+import { entry } from "./workspace-browser-fixtures";
 import { parquetDocument } from "./documentFixtures";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult, type FakeHostScript, type FakeJobOutcome } from "./nativeHostFake";
 import { runInput } from "./runFixtures";
@@ -17,13 +17,9 @@ import { runInput } from "./runFixtures";
 
 const capabilities = completeNativeCapabilities();
 const root = { kind: "localDirectory", rootId: "root-1", displayName: "workspace", displayPath: "/workspace" } as const;
-const entries: WorkspaceEntry[] = [
-  { entryId: "entry-1", structuralKind: "file", recognition: { status: "candidate", targetKind: "parquet" }, name: "orders.parquet", relativeDisplayPath: "orders.parquet" },
-];
-
 function workspaceCommands(command: string): unknown {
   if (command === "get_window_workspace_root") return root;
-  if (command === "list_workspace_entries") return { rootId: "root-1", generation: 1, items: entries, truncated: false };
+  if (command === "describe_browser_selection") return { root: root.rootId, entry: entry("entry-1", "orders.parquet", { recognition: { kind: "candidates", candidates: [{ formatId: "parquet", callability: "unknown" }] } }) };
   throw new Error(`unexpected command ${command}`);
 }
 
@@ -62,8 +58,7 @@ async function session(query: () => FakeJobOutcome, run: Recorded = recorded(), 
   });
   const native = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, channel: host.channel, now: () => 1_000 });
   await native.getWindowWorkspaceRoot();
-  await native.listWorkspaceEntries("root-1", undefined, undefined, 100);
-  const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+  const opened = await native.activateBrowserSelection({ kind: "currentNameBinding", view: { lease: "lease-1", epoch: 1 }, displayId: "entry-1" }, "open-1");
   if (opened.kind !== "opened") throw new Error("expected a Session");
   return { host, native, sessionId: opened.overview.sessionId, run };
 }

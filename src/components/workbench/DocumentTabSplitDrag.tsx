@@ -2,7 +2,7 @@ import type {
   DragEvent as ReactDragEvent,
   ReactNode,
 } from "react";
-import type { InspectorWorkspaceActions, PaneId, StorageBrowserOpenOptions, WorkspaceEntryActivationOptions } from "../../types";
+import type { InspectorWorkspaceActions, PaneId, StorageBrowserOpenOptions } from "../../types";
 import type { BrowserOpenSelection } from "../../generated/wire/types";
 import { cx } from "../../shared/classNames";
 
@@ -18,19 +18,18 @@ export interface WorkspaceEntryDragPayload {
   rootId: string;
   entryId: string;
   /** A Browser view reference is an intention, never a legacy Entry grant. */
-  storageOpen?: { selection: BrowserOpenSelection; options: StorageBrowserOpenOptions };
+  storageOpen: { selection: BrowserOpenSelection; options: StorageBrowserOpenOptions };
 }
 
 /** Every Pane drop uses the same source-admission seam as the row gesture. */
 export function openDroppedWorkspaceEntry(
   payload: WorkspaceEntryDragPayload,
-  actions: Pick<InspectorWorkspaceActions, "activateWorkspaceEntry" | "activateBrowserSelection">,
-  options: WorkspaceEntryActivationOptions,
+  actions: Pick<InspectorWorkspaceActions, "activateBrowserSelection">,
+  options: { targetPaneId: PaneId; openToSide?: boolean },
 ): Promise<void> | undefined {
-  if (payload.storageOpen) return actions.activateBrowserSelection?.(payload.storageOpen.selection, {
+  return actions.activateBrowserSelection?.(payload.storageOpen.selection, {
     ...payload.storageOpen.options, targetPaneId: options.targetPaneId, openToSide: options.openToSide,
   });
-  return actions.activateWorkspaceEntry(payload.rootId, payload.entryId, options);
 }
 
 export function beginDocumentTabDrag(
@@ -74,7 +73,7 @@ export function beginWorkspaceEntryDrag(
 
 export function readWorkspaceEntryDrag(
   event: ReactDragEvent<HTMLElement>,
-): WorkspaceEntryDragPayload | null {
+): Pick<WorkspaceEntryDragPayload, "rootId" | "entryId"> | null {
   const encoded = event.dataTransfer.getData(WORKSPACE_ENTRY_MIME);
   if (!encoded) return null;
   try {
@@ -143,8 +142,8 @@ export function DocumentTabDropTarget({
           return;
         }
         const workspaceEntry = readWorkspaceEntryDrag(event);
-        if (workspaceEntry) onDropWorkspaceEntry?.(draggingEntry?.rootId === workspaceEntry.rootId
-          && draggingEntry.entryId === workspaceEntry.entryId ? draggingEntry : workspaceEntry);
+        if (workspaceEntry && draggingEntry?.rootId === workspaceEntry.rootId
+          && draggingEntry.entryId === workspaceEntry.entryId) onDropWorkspaceEntry?.(draggingEntry);
       }}
     >
       {children}

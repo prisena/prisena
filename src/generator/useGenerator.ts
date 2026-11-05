@@ -9,10 +9,9 @@ import { useI18n } from "../i18n";
 import { BUILD_GENERATOR } from "../buildSelection";
 
 /** Mounted once, by the Workspace owner; every window it presents follows it. */
-function useGeneratorEnabled({ root, openTarget, refreshRoot, showJob, api = inspectorApi }: {
+function useGeneratorEnabled({ root, openTarget, showJob, api = inspectorApi }: {
   root: WorkspaceRootBinding | null;
   openTarget(jobId: string, outputId: string): Promise<void>;
-  refreshRoot(rootId: string): Promise<void>;
   /** Show one job as a Workbench Tab (ADR-0092); the Workspace decides where. */
   showJob(snapshot: GenerationSnapshot): void;
   api?: GeneratorApi;
@@ -26,10 +25,8 @@ function useGeneratorEnabled({ root, openTarget, refreshRoot, showJob, api = ins
   const snapshotRef = useRef(snapshot);
   const busyRef = useRef(busy);
   const lifetime = useRef(0);
-  const bindingRef = useRef<{ jobId: string; rootId: string } | null>(null);
-  const refreshedRef = useRef<string | null>(null);
-  const latest = useRef({ root, openTarget, refreshRoot, showJob });
-  latest.current = { root, openTarget, refreshRoot, showJob };
+  const latest = useRef({ root, openTarget, showJob });
+  latest.current = { root, openTarget, showJob };
 
   const setBusy = useCallback((next: typeof busy) => {
     busyRef.current = next; updateBusy(next);
@@ -72,15 +69,6 @@ function useGeneratorEnabled({ root, openTarget, refreshRoot, showJob, api = ins
     return () => { current = false; };
   }, [active, api, jobId, monitorRestart, publish]);
 
-  useEffect(() => {
-    if (snapshot?.phase !== "completed" || refreshedRef.current === snapshot.jobId) return;
-    refreshedRef.current = snapshot.jobId;
-    const binding = bindingRef.current;
-    if (binding?.jobId === snapshot.jobId && latest.current.root?.rootId === binding.rootId) {
-      void latest.current.refreshRoot(binding.rootId);
-    }
-  }, [snapshot]);
-
   const edit = useCallback((change: (current: GenerationDraft) => GenerationDraft) => {
     if (busyRef.current !== null || (snapshotRef.current && generationIsActive(snapshotRef.current.phase))) return;
     updateDraft(change);
@@ -105,12 +93,10 @@ function useGeneratorEnabled({ root, openTarget, refreshRoot, showJob, api = ins
     const request = generationRequest(draft, latest.current.root);
     if (!request) return;
     const owner = lifetime.current;
-    const boundRootId = request.destination.kind === "workspace" ? request.destination.rootId : null;
     setBusy("starting"); setFailure(null);
     try {
       const next = await api.startGeneration(request);
       if (lifetime.current !== owner) return;
-      bindingRef.current = boundRootId ? { jobId: next.jobId, rootId: boundRootId } : null;
       replaceSnapshot(next);
       // The accepted attempt is the flow's hand-off: from here the batch is
       // read in its own Tab, and the sidebar only points at it.

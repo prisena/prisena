@@ -49,7 +49,7 @@ describe("Generator Activity", () => {
     };
     let current!: GeneratorController;
     function Sidebar() {
-      current = useGenerator({ root: null, openTarget: async () => {}, refreshRoot: async () => {}, showJob() {}, api });
+      current = useGenerator({ root: null, openTarget: async () => {}, showJob() {}, api });
       return <I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(completeNativeCapabilities())}>
         <GeneratorSidebar controller={current} root={null} visible />
       </FormatFrontendProvider></I18nProvider>;

@@ -91,9 +91,8 @@ describe("Open Copy admission in the Explorer (B-R23 presentation)", () => {
     const calls: { selection: BrowserOpenSelection; options?: StorageBrowserOpenOptions }[] = [];
     const options: StorageBrowserOpenOptions = { copy: { limitBytes: limit }, sourceName: "example.parquet", copyServer: "server.example.test:22" };
     await openDroppedWorkspaceEntry({ rootId: "root", entryId: "file", storageOpen: { selection, options } }, {
-      activateWorkspaceEntry: async () => { throw new Error("A Browser intention cannot enter legacy Open"); },
       activateBrowserSelection: async (selection, options) => { calls.push({ selection, options }); },
-    }, { mode: "fresh", targetPaneId: "pane-2", openToSide: true });
+    }, { targetPaneId: "pane-2", openToSide: true });
     expect(calls).toEqual([{ selection, options: { ...options, targetPaneId: "pane-2", openToSide: true } }]);
   });
 });

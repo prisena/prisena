@@ -239,6 +239,16 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
     });
 }
 
+/// Protocol admission is narrower than the Local/S3 browser selection and is
+/// frozen for the process. It supplies no source, credentials or funding.
+fn require_hdfs_browser_opt_in() -> Result<(), HdfsAccessFailure> {
+    if prisena_core::workspace_browser::application::opt_in_enabled() {
+        Ok(())
+    } else {
+        Err(HdfsAccessFailure::Authority)
+    }
+}
+
 impl ApplicationRegistryState {
     /// The original action snapshot and paid scope are indivisible. A later
     /// native unlock may only validate this capture, never mint a replacement.
@@ -270,6 +280,8 @@ impl ApplicationRegistryState {
             &connection.access,
             prisena_core::application_settings::ConnectionAccessV1::Hdfs(_)
         ) {
+            require_hdfs_browser_opt_in()
+                .map_err(|_| "unsupportedConnectionProtocol".to_owned())?;
             Some(
                 authority
                     .capture_hdfs_mounted_root(mount_id, &connection.connection_revision)
@@ -288,6 +300,7 @@ impl ApplicationRegistryState {
         account: &prisena_core::hdfs_account::RootAccount,
     ) -> Result<prisena_core::connection_registry::hdfs_access::HdfsMountScope, HdfsAccessFailure>
     {
+        require_hdfs_browser_opt_in()?;
         let mut runtime = self.runtime.lock().await;
         ready_authority(&mut runtime)
             .map_err(|_| HdfsAccessFailure::Authority)?
@@ -296,6 +309,7 @@ impl ApplicationRegistryState {
     pub(crate) async fn hdfs_browser_runtime(
         &self,
     ) -> Result<prisena_core::connection_registry::HdfsDiscoveryRuntime, HdfsAccessFailure> {
+        require_hdfs_browser_opt_in()?;
         // The same bounded pre-operation queue pays this native startup wait.
         // Startup itself creates only the already-qualified process service.
         prisena_core::connection_registry::HdfsCheckUnlock::reserve(
@@ -320,6 +334,7 @@ impl ApplicationRegistryState {
         prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBudget,
         HdfsAccessFailure,
     > {
+        require_hdfs_browser_opt_in()?;
         let mut runtime = self.runtime.lock().await;
         ready_authority(&mut runtime)
             .map_err(|_| HdfsAccessFailure::Authority)?
@@ -330,8 +345,10 @@ impl ApplicationRegistryState {
         request: prisena_core::connection_registry::hdfs_access::HdfsDiscoveryRequest,
     ) -> Result<prisena_core::connection_registry::hdfs_access::HdfsDiscoveryBegin, HdfsAccessFailure>
     {
+        require_hdfs_browser_opt_in()?;
         let registry = self.clone();
         request.prepare(move |request| async move {
+            require_hdfs_browser_opt_in()?;
             let mut runtime = registry.runtime.lock().await;
             request.begin_native(
                 ready_authority(&mut runtime).map_err(|_| HdfsAccessFailure::Authority)?,
@@ -343,6 +360,7 @@ impl ApplicationRegistryState {
         connection: &str,
         revision: &str,
     ) -> Result<HdfsKdcBudgetSnapshot, HdfsAccessFailure> {
+        require_hdfs_browser_opt_in()?;
         let runtime = self.runtime.lock().await;
         ready_authority_ref(&runtime)
             .map_err(|_| HdfsAccessFailure::Authority)?
@@ -379,7 +397,7 @@ impl ApplicationRegistryState {
         &self,
         target: SftpTarget<'_>,
     ) -> Result<(), String> {
-        let enabled = prisena_core::workspace_browser::application::enabled();
+        let enabled = prisena_core::workspace_browser::application::opt_in_enabled();
         if enabled {
             return Ok(());
         }
@@ -393,7 +411,7 @@ impl ApplicationRegistryState {
         &self,
         target: FtpsTarget<'_>,
     ) -> Result<(), String> {
-        let enabled = prisena_core::workspace_browser::application::enabled();
+        let enabled = prisena_core::workspace_browser::application::opt_in_enabled();
         if enabled {
             return Ok(());
         }
@@ -418,10 +436,10 @@ impl ApplicationRegistryState {
                 .ok_or_else(|| "unknownConnection".to_owned())?;
             // SFTP (opt-in Browser only) is always vault-static (D6).
             let sftp = connection.access.sftp().is_some()
-                && prisena_core::workspace_browser::application::enabled();
+                && prisena_core::workspace_browser::application::opt_in_enabled();
             // So is FTPS (opt-in Browser only, D7).
             let ftps = connection.access.ftps().is_some()
-                && prisena_core::workspace_browser::application::enabled();
+                && prisena_core::workspace_browser::application::opt_in_enabled();
             if connection.access.s3().is_none() && !sftp && !ftps {
                 return Err("unsupportedConnectionProtocol".to_owned());
             }
@@ -710,6 +728,11 @@ impl ApplicationRegistryState {
         prisena_core::connection_registry::sftp_access::SftpAcquisitionError,
     > {
         use prisena_core::connection_registry::sftp_access::SftpAcquisitionError;
+        if !prisena_core::workspace_browser::application::opt_in_enabled() {
+            return Err(SftpAcquisitionError::CredentialUnavailable(
+                prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+            ));
+        }
         let resolution = {
             let runtime = self.runtime.lock().await;
             let authority = ready_authority_ref(&runtime).map_err(|_| {
@@ -743,6 +766,11 @@ impl ApplicationRegistryState {
         prisena_core::connection_registry::ftps_access::FtpsAcquisitionError,
     > {
         use prisena_core::connection_registry::ftps_access::FtpsAcquisitionError;
+        if !prisena_core::workspace_browser::application::opt_in_enabled() {
+            return Err(FtpsAcquisitionError::CredentialUnavailable(
+                prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+            ));
+        }
         let resolution = {
             let runtime = self.runtime.lock().await;
             let authority = ready_authority_ref(&runtime).map_err(|_| {
@@ -761,6 +789,13 @@ impl ApplicationRegistryState {
         &self,
         request: prisena_core::connection_registry::ftps_access::FtpsBindingRequest,
     ) -> Result<(), prisena_core::connection_registry::ftps_access::FtpsAcquisitionError> {
+        if !prisena_core::workspace_browser::application::opt_in_enabled() {
+            return Err(
+                prisena_core::connection_registry::ftps_access::FtpsAcquisitionError::CredentialUnavailable(
+                    prisena_core::connection_registry::ConnectionAvailability::Unavailable,
+                ),
+            );
+        }
         let runtime = self.runtime.lock().await;
         ready_authority_ref(&runtime)
             .map_err(|_| {
@@ -1189,7 +1224,7 @@ pub(crate) async fn confirm_sftp_host_key<R: Runtime>(
     observation_id: String,
 ) -> Result<SftpHostKeyConfirmationOutcome, String> {
     sftp_gate(
-        prisena_core::workspace_browser::application::enabled(),
+        prisena_core::workspace_browser::application::opt_in_enabled(),
         true,
     )?;
     let prepared = {
@@ -1240,7 +1275,7 @@ pub(crate) async fn clear_sftp_host_key_observation(
     observation_id: String,
 ) -> Result<(), String> {
     sftp_gate(
-        prisena_core::workspace_browser::application::enabled(),
+        prisena_core::workspace_browser::application::opt_in_enabled(),
         true,
     )?;
     {
@@ -1268,7 +1303,7 @@ pub(crate) async fn confirm_ftps_certificate<R: Runtime>(
     observation_id: String,
 ) -> Result<FtpsCertificateConfirmationOutcome, String> {
     ftps_gate(
-        prisena_core::workspace_browser::application::enabled(),
+        prisena_core::workspace_browser::application::opt_in_enabled(),
         true,
     )?;
     let prepared = {
@@ -1321,7 +1356,7 @@ pub(crate) async fn clear_ftps_certificate_observation(
     observation_id: String,
 ) -> Result<(), String> {
     ftps_gate(
-        prisena_core::workspace_browser::application::enabled(),
+        prisena_core::workspace_browser::application::opt_in_enabled(),
         true,
     )?;
     {
@@ -1483,7 +1518,7 @@ pub(crate) async fn check_connection<R: Runtime>(
             .hdfs_connection_check_target(
                 &connection_id,
                 &connection_revision,
-                prisena_core::workspace_browser::application::enabled(),
+                prisena_core::workspace_browser::application::opt_in_enabled(),
             )
             .map_err(|error| match error {
                 ConnectionAuthorityError::UnsupportedProtocol => "unsupportedConnectionProtocol",
@@ -1547,7 +1582,11 @@ pub(crate) async fn check_connection<R: Runtime>(
                 drop(unlock);
                 let operation = authority.begin_hdfs_check(&connection_id, &connection_revision)?;
                 let config = authority
-                    .hdfs_connection_check_target(&connection_id, &connection_revision, true)
+                    .hdfs_connection_check_target(
+                        &connection_id,
+                        &connection_revision,
+                        prisena_core::workspace_browser::application::opt_in_enabled(),
+                    )
                     .map_err(|_| HdfsAccessFailure::Authority)?
                     .ok_or(HdfsAccessFailure::Authority)?
                     .config();
@@ -1588,7 +1627,11 @@ pub(crate) async fn check_connection<R: Runtime>(
         let authority = ready_authority_ref(&runtime)?;
         // Failures also describe only their original committed Revision.
         let config = authority
-            .hdfs_connection_check_target(&connection_id, &connection_revision, true)
+            .hdfs_connection_check_target(
+                &connection_id,
+                &connection_revision,
+                prisena_core::workspace_browser::application::opt_in_enabled(),
+            )
             .map_err(|_| "connectionCheckFailed".to_owned())?
             .ok_or_else(|| "connectionCheckFailed".to_owned())?;
         let result = result.and_then(|completion| {
@@ -2116,6 +2159,154 @@ mod tests {
     use super::*;
     use prisena_core::application_preferences::WorkerJobSetting;
     use prisena_core::connection_registry::PreferenceMutation;
+
+    #[tokio::test]
+    async fn native_browser_selection_keeps_protocol_guards_separate() {
+        const CASE: &str = "PRISENA_WPF_SELECTION_CASE";
+        let Ok(case) = std::env::var(CASE) else {
+            // Each child freezes its actual production selection once. This
+            // avoids mutating process environment in a concurrent test suite.
+            for (case, browser, legacy) in [
+                ("default", None, None),
+                ("zero", Some("0"), None),
+                ("opt-in", Some("1"), None),
+                ("legacy-wins", Some("1"), Some("0")),
+            ] {
+                let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+                child
+                    .arg("--exact")
+                    .arg("connection_runtime::tests::native_browser_selection_keeps_protocol_guards_separate")
+                    .arg("--nocapture")
+                    .env(CASE, case)
+                    .env_remove("PRISENA_STORAGE_BROWSER")
+                    .env_remove("PRISENA_STORAGE_BROWSER_LEGACY");
+                if let Some(value) = browser {
+                    child.env("PRISENA_STORAGE_BROWSER", value);
+                }
+                if let Some(value) = legacy {
+                    child.env("PRISENA_STORAGE_BROWSER_LEGACY", value);
+                }
+                assert!(child.status().unwrap().success(), "{case}");
+            }
+            return;
+        };
+        let expected_opt_in = case == "opt-in";
+        assert_eq!(
+            prisena_core::workspace_browser::application::opt_in_enabled(),
+            expected_opt_in
+        );
+        assert_eq!(sftp_gate(expected_opt_in, true).is_ok(), expected_opt_in);
+        assert_eq!(ftps_gate(expected_opt_in, true).is_ok(), expected_opt_in);
+
+        let (_directory, hdfs_registry, keytab_reads) = super::hdfs_root_unlock_tests::fixture();
+        let mount_id = {
+            let runtime = hdfs_registry.runtime.lock().await;
+            ready_authority_ref(&runtime)
+                .unwrap()
+                .snapshot()
+                .mounted_roots[0]
+                .mount_id
+                .clone()
+        };
+        let captured = hdfs_registry.mounted_root_action(&mount_id).await;
+        if expected_opt_in {
+            assert!(captured.unwrap().2.is_some());
+        } else {
+            assert!(matches!(captured, Err(error) if error == "unsupportedConnectionProtocol"));
+        }
+        assert_eq!(keytab_reads.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        let state = ApplicationRegistryState {
+            runtime: Arc::new(Mutex::new(ApplicationRegistryRuntime::Unavailable)),
+        };
+        // Holding the registry proves the actual production acquisition guard
+        // refuses before registry/vault access when protocol opt-in is absent.
+        // In opt-in mode it proceeds to the existing lock; timeout cancels it
+        // before any authority or credential acquisition can occur.
+        let _held = state.runtime.lock().await;
+        let wait = std::time::Duration::from_millis(25);
+        let sftp = state.acquire_sftp_material(
+            prisena_core::connection_registry::sftp_access::SftpBindingRequest {
+                connection_id: "connection.fixture".into(),
+                connection_revision: "revision.fixture".into(),
+                credential_binding_id: "binding.fixture".into(),
+                trust_epoch: 1,
+            },
+        );
+        let ftps_request = prisena_core::connection_registry::ftps_access::FtpsBindingRequest {
+            connection_id: "connection.fixture".into(),
+            connection_revision: "revision.fixture".into(),
+            credential_binding_id: "binding.fixture".into(),
+            trust_epoch: 1,
+        };
+        let ftps = state.acquire_ftps_material(ftps_request.clone());
+        let first_contact = state.admit_ftps_first_contact(ftps_request);
+        let hdfs = state.hdfs_browser_preflight("connection.fixture", "revision.fixture");
+        let account = prisena_core::hdfs_account::HdfsAggregate::global()
+            .begin_root()
+            .unwrap();
+        let scope = state.hdfs_mount_scope("mount.fixture", "revision.fixture", &account);
+        let budget = state.hdfs_browser_budget(
+            "connection.fixture",
+            "revision.fixture",
+            "binding.fixture",
+            &account,
+        );
+        assert_eq!(require_hdfs_browser_opt_in().is_ok(), expected_opt_in);
+        if expected_opt_in {
+            assert!(tokio::time::timeout(wait, scope).await.is_err());
+            assert!(tokio::time::timeout(wait, budget).await.is_err());
+            assert!(tokio::time::timeout(wait, hdfs).await.is_err());
+            assert!(tokio::time::timeout(wait, sftp).await.is_err());
+            assert!(tokio::time::timeout(wait, ftps).await.is_err());
+            assert!(tokio::time::timeout(wait, first_contact).await.is_err());
+        } else {
+            assert!(matches!(
+                tokio::time::timeout(wait, scope).await.unwrap(),
+                Err(HdfsAccessFailure::Authority)
+            ));
+            assert!(matches!(
+                tokio::time::timeout(wait, budget).await.unwrap(),
+                Err(HdfsAccessFailure::Authority)
+            ));
+            assert!(matches!(
+                tokio::time::timeout(wait, state.hdfs_browser_runtime())
+                    .await
+                    .unwrap(),
+                Err(HdfsAccessFailure::Authority)
+            ));
+            assert!(matches!(
+                *HDFS_CHECK_RUNTIME.lock().unwrap(),
+                HdfsCheckRuntimeState::Dormant
+            ));
+            assert!(matches!(
+                tokio::time::timeout(wait, hdfs).await.unwrap(),
+                Err(HdfsAccessFailure::Authority)
+            ));
+            use prisena_core::connection_registry::{
+                ConnectionAvailability, ftps_access::FtpsAcquisitionError,
+                sftp_access::SftpAcquisitionError,
+            };
+            assert!(matches!(
+                tokio::time::timeout(wait, sftp).await.unwrap(),
+                Err(SftpAcquisitionError::CredentialUnavailable(
+                    ConnectionAvailability::Unavailable
+                ))
+            ));
+            assert!(matches!(
+                tokio::time::timeout(wait, ftps).await.unwrap(),
+                Err(FtpsAcquisitionError::CredentialUnavailable(
+                    ConnectionAvailability::Unavailable
+                ))
+            ));
+            assert_eq!(
+                tokio::time::timeout(wait, first_contact).await.unwrap(),
+                Err(FtpsAcquisitionError::CredentialUnavailable(
+                    ConnectionAvailability::Unavailable
+                ))
+            );
+        }
+    }
 
     #[test]
     fn hdfs_check_auth_pause_reports_the_host_retry_time_and_fixed_failure_only() {
