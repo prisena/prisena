@@ -878,6 +878,18 @@ impl<L> EncodedOpen<L> {
     pub(crate) fn allocated_capacity(&self) -> usize {
         self.bytes.capacity()
     }
+    /// Every heap backing OWNED by this encoded value: the exact byte Vec
+    /// capacity and the exact original-loan journal Vec capacity. The loans'
+    /// original shared Account controls are Runtime-owned and separately paid;
+    /// there is no nested model, Arc, String, map or foreign payload backing.
+    /// This describes ownership for the real receiver's independent invoice;
+    /// it grants no credit and never exposes either Vec or an owner alias.
+    pub(crate) fn owned_heap_capacity_bytes(&self) -> Result<usize> {
+        add(
+            self.bytes.capacity(),
+            mul(self._original._loans.capacity(), std::mem::size_of::<L>())?,
+        )
+    }
 }
 impl<'a, C: ParquetCaptureFunding> OpenModel<'a, C> {
     pub(crate) fn encode(mut self, payload_limit: u64) -> Result<EncodedOpen<C::Loan>> {
@@ -1093,6 +1105,18 @@ mod tests {
         assert_eq!(retained, expected);
         let encoded = model.encode(16 * 1024 * 1024).unwrap();
         assert_eq!(encoded.allocated_capacity(), encoded.as_ref().len());
+        let heap = encoded.owned_heap_capacity_bytes().unwrap();
+        assert_eq!(
+            heap,
+            encoded.allocated_capacity()
+                + Layout::array::<Loan>(encoded._original._loans.capacity())
+                    .unwrap()
+                    .size()
+        );
+        assert!(
+            heap > encoded.allocated_capacity(),
+            "receiver must include the real loan-journal backing"
+        );
         assert_eq!(
             serde_json::from_slice::<OpenDocumentResultV1>(encoded.as_ref()).unwrap(),
             expected_full

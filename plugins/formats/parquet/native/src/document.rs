@@ -91,6 +91,10 @@ use serde_json::json;
 #[allow(dead_code)]
 pub(crate) mod hdfs_funded;
 
+#[cfg(feature = "hdfs-funded-capture")]
+#[allow(dead_code)]
+pub(crate) mod hdfs_retained;
+
 /// The window every listing asks for, as the UI asked for it before.
 pub(crate) const WINDOW_ROWS: usize = 100;
 
@@ -2675,8 +2679,17 @@ pub(crate) fn row_groups_page(page: &RowGroupPage, groups: &[RowGroup]) -> Page 
 
 /// Lazily listed Row Groups: one window, each listing its Column Chunks.
 pub(crate) fn row_group_outline(page: &RowGroupPage) -> (Vec<OutlineNode>, Option<OperationRef>) {
-    let nodes = page
-        .items
+    row_group_outline_view(page.offset, page.limit, page.total, &page.items)
+}
+/// Borrow only retained plain evidence; the HDFS caller prepays the complete
+/// named constructor census before invoking this same presentation grammar.
+pub(super) fn row_group_outline_view(
+    offset: usize,
+    limit: usize,
+    total: usize,
+    groups: &[RowGroup],
+) -> (Vec<OutlineNode>, Option<OperationRef>) {
+    let nodes = groups
         .iter()
         .map(|group| OutlineNode {
             id: row_group_page_id(group.ordinal),
@@ -2693,11 +2706,11 @@ pub(crate) fn row_group_outline(page: &RowGroupPage) -> (Vec<OutlineNode>, Optio
             ..OutlineNode::default()
         })
         .collect::<Vec<_>>();
-    let end = page.offset + nodes.len();
-    let more = (end < page.total).then(|| {
+    let end = offset + nodes.len();
+    let more = (end < total).then(|| {
         operation(
             "parquet.row-groups",
-            json!({ "offset": end, "limit": page.limit.max(1), "outline": true }),
+            json!({ "offset": end, "limit": limit.max(1), "outline": true }),
         )
     });
     (nodes, more)
@@ -2883,9 +2896,22 @@ pub(crate) fn row_group_page(
 pub(crate) fn column_chunk_outline(
     chunks: &ColumnChunkPage,
 ) -> (Vec<OutlineNode>, Option<OperationRef>) {
-    let row_group = chunks.row_group;
+    column_chunk_outline_view(
+        chunks.row_group,
+        chunks.offset,
+        chunks.limit,
+        chunks.total,
+        &chunks.items,
+    )
+}
+pub(crate) fn column_chunk_outline_view(
+    row_group: usize,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    chunks: &[ColumnChunk],
+) -> (Vec<OutlineNode>, Option<OperationRef>) {
     let nodes = chunks
-        .items
         .iter()
         .map(|chunk| OutlineNode {
             id: column_chunk_page_id(row_group, chunk.ordinal),
@@ -2899,11 +2925,11 @@ pub(crate) fn column_chunk_outline(
             ..OutlineNode::default()
         })
         .collect::<Vec<_>>();
-    let end = chunks.offset + nodes.len();
-    let more = (end < chunks.total).then(|| {
+    let end = offset + nodes.len();
+    let more = (end < total).then(|| {
         operation(
             "parquet.column-chunks",
-            json!({ "rowGroup": row_group, "offset": end, "limit": chunks.limit.max(1), "outline": true }),
+            json!({ "rowGroup": row_group, "offset": end, "limit": limit.max(1), "outline": true }),
         )
     });
     (nodes, more)
@@ -3109,9 +3135,17 @@ pub(crate) fn page_outline(
     chunk: &ColumnChunk,
     pages: &ParquetPagePage,
 ) -> (Vec<OutlineNode>, Option<OperationRef>) {
+    page_outline_view(chunk, pages.offset, pages.limit, pages.total, &pages.items)
+}
+pub(crate) fn page_outline_view(
+    chunk: &ColumnChunk,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    pages: &[ParquetPage],
+) -> (Vec<OutlineNode>, Option<OperationRef>) {
     let (row_group, column_ordinal) = (chunk.row_group, chunk.ordinal);
     let nodes = pages
-        .items
         .iter()
         .map(|page| OutlineNode {
             id: physical_page_id(row_group, column_ordinal, page.ordinal),
@@ -3127,11 +3161,11 @@ pub(crate) fn page_outline(
             ..OutlineNode::default()
         })
         .collect::<Vec<_>>();
-    let end = pages.offset + nodes.len();
-    let more = (end < pages.total).then(|| {
+    let end = offset + nodes.len();
+    let more = (end < total).then(|| {
         operation(
             "parquet.pages",
-            json!({ "rowGroup": row_group, "column": column_ordinal, "offset": end, "limit": pages.limit.max(1), "outline": true }),
+            json!({ "rowGroup": row_group, "column": column_ordinal, "offset": end, "limit": limit.max(1), "outline": true }),
         )
     });
     (nodes, more)

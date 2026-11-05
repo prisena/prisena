@@ -77,6 +77,8 @@ mod declaration;
 mod document;
 #[cfg(test)]
 mod metadata_query_tests;
+#[cfg(all(test, feature = "hdfs-funded-capture"))]
+mod retained_allocation_probe;
 mod source;
 mod support;
 pub use declaration::{MANIFEST, create};

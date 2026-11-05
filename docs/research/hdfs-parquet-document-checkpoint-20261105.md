@@ -48,3 +48,28 @@ The command/source record is
 `/private/tmp/prisena-storage-completion/reader-parquet-stagef-doc-session-20261105-status.json`.
 Actual native callback/SessionStore/current projection and transport qualification
 remain separate; the profile is still unregistered.
+
+
+The next native component checkpoint factors the existing row-group, column and
+physical-page Outline constructors behind tiny borrowed facades. Its HDFS
+preconstructor census pays the exact named selected Rust format/String/Vec/JSON
+and validator allocations before those audited constructors, including growth
+and overlap. Independent allocator-request tests and complete ordinary model
+oracles cover their outputs; no guessed aggregate invoice is used. The encoded
+owner reports its actual byte and journal heap capacities without a raw getter.
+
+The initial Stage F native request profile accepts allocation-free whitespace
+plus `{}` only, with default Parquet policy narrowed by actual frozen worker
+Session/evidence limits. Custom capture budgets and tableMember requests are
+explicitly unsupported for this narrow profile; ordinary Local/S3 parsing is
+unchanged. No backend/profile or original source authority is created by it.
+
+On the reviewed v12 declaration/API base, all four retained-constructor tests,
+four funded Document tests and the full53 native tests passed, including both
+actual hdfs_open_request tests. The separate mistyped focused default-request
+filter matched zero tests and is not counted as coverage. Strict all-target
+native Clippy and formatting passed. Source hashes and command results are in
+reader-parquet-retained3-default-request-checkpoint-20261105.json and
+reader-parquet-retained3-default-20261106 status/log records under the same
+verification directory. Current-request payload carrier/routing, other retained
+pages, SessionStore, actual caller and transport qualification remain unfinished.
