@@ -286,6 +286,9 @@ impl Sessions {
             let schema = super::hdfs_schema_request::decode(&request.private_request, &current)
                 .map_err(Failure::TextRequest)?;
             match (&schema.value.field_path, &schema.value.outline) {
+                (None, None) if schema.value.offset.is_none() && schema.value.limit.is_none() => {
+                    hdfs_retained::schema_page::project(&session.capture, &current, output_limit)
+                }
                 (None, Some(listing))
                     if schema.value.offset.is_none() && schema.value.limit.is_none() =>
                 {
@@ -298,7 +301,7 @@ impl Sessions {
                         output_limit,
                     )
                 }
-                // The complete Page/field constructor census is a separate
+                // Schema field's constructor census remains a separate
                 // unfinished route; no legacy Subject or unpaid fallback.
                 _ => return Err(Failure::Request),
             }

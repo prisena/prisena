@@ -117,8 +117,8 @@ allocation-free syntax/UTF-8 count pass, then reserves each exact decoded String
 backing from the genuine current context before construction. The text owner
 keeps its DTO before its permits, including partial-failure cleanup. Escaped
 keys, Unicode and surrogate pairs, duplicate/unknown fields, nulls and numeric
-rules retain the existing DTO grammar. Whole Schema Page/field and Quick Look
-dispatch remain separate unfinished routes.
+rules retain the existing DTO grammar. The whole Schema Page now routes through its own current-paid constructor.
+Schema field and Quick Look dispatch remain separate unfinished routes.
 
 The monotonic successful-publication history bit is solely a no-op cleanup
 hint: ordinary release before any HDFS publication must not initialize an
@@ -147,6 +147,16 @@ their growth overlaps, JSON maps/numbers, validation workspace, encoded bytes
 and its own permit-journal backing. These source-free metadata projections
 borrow the sealed capture's plain evidence; they acquire no Reader, expired
 Open control, Query task or new memory account.
+
+The whole Schema Page pays the original node/trail/segment builders and each
+ordinary SchemaRow's complete declaration, stored token unions, descriptor and
+vector constructors before that row is built. It counts only that already paid
+immutable row's serialization to reserve the next bounded serde/vector requests;
+this preserves the ordinary row/depth/byte cutoff. Its separate body census pays
+ranked leaf bars, stable-sort scratch, overflow folding, figure/column/warning
+constructors and complete TreeTable validation. Exact typed route inventory
+retains every metadata field link; the same current-paid Source capabilities
+card explains the unsupported live operations. No raw schema or old Open escapes.
 
 The named physical metadata Page path separately prepays the complete ordinary
 `physical_page_page(chunk, page, None)` constructor before calling it on borrowed
