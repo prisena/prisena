@@ -130,3 +130,68 @@ reader-cp6-interfaces-r2-20261106.json in the verification directory. The first
 module-order lint failure remains separate. Actual native store/admission,
 complete original caller/transport ownership and Source/profile/native gates
 remain unfinished; these APIs do not activate a Source or claim Reader acceptance.
+
+
+## Lazy typed base ownership and opaque Store component
+
+Typed ordinary factory roots now retain an inline, initially empty tracker;
+there is no startup HDFS registry/Watch/retirement Box/Mutex allocation.
+Tracking controls are lazily constructed only below the genuine original
+prepayment. Independent originals pay their complete own invoice. Ready reuse
+by the same original does not require extra headroom. Exact source-enumerated
+native mutex initialization is serialized and remains paid before construction.
+The Admission root has its own actual owner, independently of adapter teardown.
+
+The HDFS Store uses original-paid intrusive nodes and private strong Session
+owners, with a named publication request, genuine same-operation completion
+check and independently matched base uses. Shared admission uses the canonical
+existing64 maximum, one cached identity/count/byte index, policy lowering and
+HDFS generation guards; it does not guess old BTree node allocation. Current
+projection lookup uses its actual current issuer. Genuine HDFS completion/store
+publication and full native callback tests remain separate required gates.
+
+Physical tests found a real late Fee Box deallocation and a raw-pointer unwind
+ownership defect. Exact failed binaries/logs remain preserved. An explicit
+consuming unbox boundary now frees Fee and Store-node shells before their own
+funded values. Retirement takes raw ownership before the consumed attempt and
+restores it only on a pre-consumption Busy result. Unchanged System oracles now
+observe Root/Registry and Root/Fee physical free before fee return. A safe spy
+mutation of the old pointer pattern fails deterministically; exact source was
+restored and the repaired whole base suite passes. No crash or observer was
+ignored or relaxed to manufacture cleanup.
+
+Verification: base physical1/0, unwind1/0 and complete base5/0; full Runtime287/0
+with5ignored plus two1/0 helpers, full SDK191/0, strict all-target Host/Runtime/
+SDK and formatting passed. Records are reader-cp7-base-r4-physical,
+reader-cp7-retire-mutant-red, reader-cp7-base-store-r4-full and
+reader-cp7-base-store-r5-strict-20261106 under the verification directory.
+The twelve-file binding is reader-cp7-base-store-r5-20261106.json. Factory root
+integration, genuine HDFS Store publication/Joined refusals, complete output and
+transport source hooks, original Source qualification and paired native
+acceptance remain unfinished; component tests do not enable Some/profile entry.
+
+
+A separate Host-only increment adds settled-waiting on the existing pushed
+readiness watch and explicit local retirement of a never-installed node. Its
+proof distinguishes uninstalled from never-attempted Prepared destruction;
+neither is a remote fact or join. Full Host tests, strict all-target Clippy and
+formatting passed in reader-host-waiter-node-gates-20261106. The two-file source
+hash binding is reader-host-waiter-node-only-20261106.json. This increment was
+isolated from the still-unverified base/store physical-retirement work and
+introduces no Source/profile qualification.
+
+
+The actual Runtime Context now binds three independent original native base
+uses to one genuine HDFS execution before moving them through AdapterJob.
+Known refusal returns all owners. A retained HDFS marker comes only from the
+actual Runtime Session source and binds its exact current projection issuer
+and Session echo; ordinary sources retain None. Private take methods validate
+before consumption. Named handoff layouts describe actual owners without
+creating money or source admission.
+
+All-target Runtime/SDK/affected Avro, ORC and Iceberg fixture compilation, full
+Runtime and affected plugin tests, strict Runtime/SDK and formatting passed in
+reader-cp8-native-context-gates-20261106. Seven source hashes are recorded in
+reader-cp8-native-context-r1-20261106.json. Only ordinary fixture literals gain
+None fields. Factory adoption, genuine HDFS Store publication and early-abort/
+header/transport/native source qualification remain separate unfinished gates.

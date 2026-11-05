@@ -32,6 +32,7 @@ pub mod document_support;
 pub mod encoding_scope;
 #[cfg(test)]
 mod funding_test_alloc;
+pub mod hdfs_session_store;
 pub mod local_context;
 pub mod local_source;
 pub mod local_table;

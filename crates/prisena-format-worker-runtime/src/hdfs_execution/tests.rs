@@ -716,7 +716,9 @@ pub(crate) mod sender_deallocation {
     struct Observed;
     unsafe impl GlobalAlloc for Observed {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-            unsafe { System.alloc(l) }
+            let allocated = unsafe { System.alloc(l) };
+            crate::native_hdfs_base::tests::observe_allocation(l);
+            allocated
         }
         unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
             unsafe { System.alloc_zeroed(l) }

@@ -16,6 +16,17 @@ mod job;
 mod local_execution;
 mod local_tree;
 mod native;
+mod native_hdfs_context;
+pub use native_hdfs_context::{
+    HdfsNativeHandoffLayouts, HdfsSessionNativeBases, HdfsSessionNativeBasesRefused,
+    RetainedHdfsProjection, hdfs_native_handoff_layouts,
+};
+mod native_hdfs_base;
+pub use native_hdfs_base::{
+    NativeHdfsBaseCensus, NativeHdfsBaseOwner, NativeHdfsBaseRetireRefused,
+    NativeHdfsBaseRetirement, NativeHdfsBaseRoot, NativeHdfsBaseTracker, NativeHdfsBaseUse,
+    NativeProjectionBaseUse,
+};
 mod payload;
 mod projection_memory;
 mod query_policy;
