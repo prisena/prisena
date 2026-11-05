@@ -163,3 +163,10 @@ pub trait PluginSessions: Send + Sync + 'static {
         Ok(())
     }
 }
+
+/// Actual typed native adapter root captured by the generated factory before
+/// erasure. This inline bundle creates no HDFS tracking allocation or authority.
+pub struct NativeAdapterFactoryBundle {
+    pub adapter: std::sync::Arc<dyn crate::adapter::DefaultFormatAdapter>,
+    pub retirement: prisena_format_worker_runtime::NativeHdfsBaseRetirement,
+}

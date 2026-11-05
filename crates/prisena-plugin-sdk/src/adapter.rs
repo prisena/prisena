@@ -384,6 +384,28 @@ pub struct LocalLiveReadContext<'a> {
 /// `<Plugin>Plugin` wrapper over its `<Plugin>Functions` implementation, or
 /// the Worker's non-shipping lifecycle adapter.
 pub trait DefaultFormatAdapter: Send + Sync + 'static {
+    /// Adopt only the actual generated typed native root under this exact Job.
+    fn adopt_hdfs_native_base(
+        &self,
+        _context: &JobExecutionContext,
+        _execution: &prisena_format_worker_runtime::HdfsExecutionHandle,
+    ) -> Result<
+        prisena_format_worker_runtime::NativeHdfsBaseUse,
+        prisena_format_worker_runtime::HdfsExecutionError,
+    > {
+        Err(prisena_format_worker_runtime::HdfsExecutionError::Authority)
+    }
+
+    fn adopt_hdfs_projection_base(
+        &self,
+        _current: &prisena_format_worker_runtime::RetainedProjectionContext,
+    ) -> Result<
+        prisena_format_worker_runtime::NativeProjectionBaseUse,
+        prisena_format_worker_runtime::HdfsExecutionError,
+    > {
+        Err(prisena_format_worker_runtime::HdfsExecutionError::Authority)
+    }
+
     /// Independently compiled original-funded Reader Open backend. The
     /// declaration alone creates no profile, source, account or native admission.
     fn hdfs_open_resource_profile(

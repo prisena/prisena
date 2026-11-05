@@ -81,7 +81,7 @@ mod metadata_query_tests;
 mod retained_allocation_probe;
 mod source;
 mod support;
-pub use declaration::{MANIFEST, create};
+pub use declaration::{MANIFEST, create, create_native_owned};
 
 const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
 

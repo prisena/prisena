@@ -51,3 +51,30 @@ passed2,764 tests with43,281 assertions on clean7903947b. Results are in
 reader-v12-full-bun-20261106.json/log and
 reader-v12-independent-review-20261106.json in the same verification directory.
 These checks preserve the explicit unfinished native/source/caller gates above.
+
+
+## Actual typed factory ownership
+
+Reader declarations now generate an additional owned factory that captures the
+actual typed wrapper Arc before trait erasure. Ordinary create remains unchanged.
+The inline bundle retains independent native, Admission and outer Worker roots;
+new HDFS tracking stays lazy and original-paid. The real Worker selects that
+owned factory from its declaration. Only successful native runtime join permits
+ordered outer/native/Admission retirement; error return is not a join and Busy
+keeps all later owners conservative. Actual typed root-chain tests cover joined
+ordering and outstanding aliases. Generated component census defaults refuse
+unqualified adoption; no format ID switch or Source authority is added.
+
+Actual Runtime Context validation precedes original base adoption and nominal
+handoff. The HDFS execution path bypasses preexisting declaration/Query map
+storage; retained routing requires the actual Runtime HDFS Session marker and
+current issuer. Native public failure/header conversion and transport/source
+hooks remain incomplete original-funding gates; no profile Some is enabled.
+
+Generator20/0, selected plugin-parquet all-target compilation, two actual Worker
+root-chain tests, production Worker/SDK/Parquet strict Clippy and formatting pass.
+Records are reader-owned-factory-* under the same verification directory. An
+initial known Core dependency lacked its sixth output IPC field until the
+verified Core dispatch checkpoint was integrated; a function-pointer complexity
+lint was fixed with a named type. Full all-target integration/native acceptance
+and the actual genuine HDFS branch remain separate required gates.

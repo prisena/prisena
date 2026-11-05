@@ -134,8 +134,25 @@ impl ServedPlugin {
     fn assemble(self, platform: &PlatformIdentity) -> Result<WorkerAssembly, NativeWorkerError> {
         match self {
             Self::Declared(plugin) => {
-                let adapter = (plugin.create)(Arc::new(SessionAdmission::default()));
-                assemble_worker(platform, adapter, Some(&plugin.manifest)).map_err(Into::into)
+                if let Some(create_owned) = plugin.create_native_owned {
+                    let admission =
+                        prisena_format_worker_runtime::NativeHdfsBaseOwner::new_non_hdfs(
+                            SessionAdmission::default(),
+                        )
+                        .map_err(|_| NativeWorkerError::new("nativeBase", "admission"))?;
+                    let bundle = create_owned(admission.alias())
+                        .map_err(|_| NativeWorkerError::new("nativeBase", "adapter"))?;
+                    adapter::assemble_worker_native_owned(
+                        platform,
+                        bundle,
+                        &plugin.manifest,
+                        admission,
+                    )
+                    .map_err(Into::into)
+                } else {
+                    let adapter = (plugin.create)(Arc::new(SessionAdmission::default()));
+                    assemble_worker(platform, adapter, Some(&plugin.manifest)).map_err(Into::into)
+                }
             }
             #[cfg(feature = "lifecycle-test-adapter")]
             Self::LifecycleTest => {

@@ -27,6 +27,13 @@ pub(crate) fn run(
     // The process is confined before it reads a request (ADR-0167); load
     // what it can no longer reach then.
     prisena_plugin_sdk::prepare_confined_process();
-    run_native_worker_process(config, assembly.runtime_adapter(), descriptor_arguments)
-        .map_err(|error| NativeWorkerError::new(error.code(), error.subject()))
+    match run_native_worker_process(config, assembly.runtime_adapter(), descriptor_arguments) {
+        Ok(()) => assembly
+            .retire_joined()
+            .map_err(|_| NativeWorkerError::new("nativeBaseRetirement", "joined")),
+        Err(error) => {
+            assembly.retain_unresolved_roots();
+            Err(NativeWorkerError::new(error.code(), error.subject()))
+        }
+    }
 }
