@@ -87,14 +87,15 @@ impl std::fmt::Debug for MetadataCustody {
 impl super::WorkerConnection {
     /// The concrete original caller prepays custody/header/file/validation
     /// storage before entering. No Source, account or money comes from a wire
-    /// amount. The independent compiled native description must already match.
+    /// amount. The independent source-qualified expected profile is read-only;
+    /// an unqualified diagnostic Describe reply cannot supply it.
     pub fn prepare_native_reader_job_with_policy<T: NativeReaderMetadataOwner>(
         &self,
         mut request: super::HostJobRequest,
         frozen: super::FrozenHostJobPolicy,
         descriptor: std::fs::File,
         owner: T,
-        description: &super::HdfsOpenDescription,
+        profile: &super::NativeReaderOpenExpectation<'_>,
     ) -> Result<super::PreparedHostJob, super::WorkerConnectionError> {
         use super::WorkerConnectionError as E;
         use prisena_format_plugin_contract::{
@@ -121,9 +122,7 @@ impl super::WorkerConnection {
             return Err(E::PermissionDenied);
         }
         let expected = owner.header();
-        let requirements = description.requirements();
-        if !description.belongs_to_connection(self)
-            || description.operation_key() != request.operation_key
+        if profile.operation_key != request.operation_key
             || expected.operation.operation != ReadingOperation::Open
             || expected.operation.operation_key != request.operation_key
             || expected.source.worker_epoch != self.process_epoch().ok_or(E::WorkerLost)?
@@ -133,14 +132,8 @@ impl super::WorkerConnection {
             || request.connection_revision.is_some()
             || request.output_authority.is_some()
             || request.source_reference.as_deref() != Some(expected.source.source_reference)
-            || description.metadata_profile_digest() != expected.source.metadata_profile_digest
-            || requirements.execution_profile_digest != expected.operation.execution.profile_digest
-            || requirements.planning_bytes != expected.operation.execution.planning_bytes
-            || requirements.working_bytes != expected.operation.execution.working_bytes
-            || requirements.quarantine_bytes != expected.operation.execution.quarantine_bytes
-            || requirements.control_bytes != expected.operation.execution.control_bytes
-            || requirements.control_ipc_bytes != expected.operation.execution.control_ipc_bytes
-            || requirements.output_ipc_bytes != expected.operation.execution.output_ipc_bytes
+            || profile.metadata_profile_digest != expected.source.metadata_profile_digest
+            || profile.execution != expected.operation.execution
         {
             return Err(E::InvalidRequest);
         }
@@ -170,7 +163,7 @@ impl super::WorkerConnection {
         if view.spec() != &expected {
             return Err(E::InvalidRequest);
         }
-        let quote = description.import_quote(prefix.witness_bytes())?;
+        let quote = profile.import_quote(prefix.witness_bytes())?;
         if expected.operation.witness_predebited_bytes < quote.witness_bytes as u64
             || expected.operation.import_control_predebited_bytes < quote.open_control_bytes as u64
         {

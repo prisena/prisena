@@ -1,5 +1,7 @@
 # HDFS Reader role and private handoff
 
+[ADR-0259](decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
+
 [ADR-0257](decisions/0257-adopt-selected-existing-backing-before-hdfs-ownership.md) selects source-checked adoption of the closed transport and native adapter/base families before their first HDFS-owned use. The SAME original reading account pays full actual backing/control and disjoint output IPC; new allocations remain payment-before-construction. Independent physical retirement and complete pinned-source/caller/native qualification remain closed gates.
 
 
@@ -38,6 +40,11 @@ native range authority nor payment for Bytes/Arrow control deallocation. Its
 separates leaf behavior from unfinished application source integration.
 
 **Selected contract with internal startup/range foundations; application composition and native acceptance remain unfinished.** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) selects this recommendation under standing owner delegation, not a separate literal human process-design answer. Current application remote reads remain S3. [HDFS remote reading](HDFS_REMOTE_READING.md), [HDFS Connections](HDFS_CONNECTIONS.md) and [the implementation plan](HDFS_IMPLEMENTATION_PLAN.md) own source/I/O, configuration/activation and execution status. Component profiles, borrowed wire preflight and the historical finite helper are not actual Reader-role or application evidence.
+
+The fixed 136-byte pregrant codec and the Host's borrowed/inline native Open
+expectation are internal implementation. They do not yet supply the before-decode
+private imported account, selected transport hooks, bootstrap live/IPC permit
+closure or native qualification; those gates remain open.
 
 ## Implemented internal foundation
 

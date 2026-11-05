@@ -1,5 +1,7 @@
 # Carry the authoritative Reader header in the original sealed metadata FD
 
+> [ADR-0259](0259-import-reader-pregrant-before-control-decoding.md) refines original pregrant timing before control decoding. This navigation preface changes no accepted body or qualification status.
+
 **Status:** Accepted design, 2026-11-05, by the coordinator under the owner's
 2026-10-31 standing recommendation delegation and current instruction to finish
 Reader integration. This is not completed implementation, original-payer native
