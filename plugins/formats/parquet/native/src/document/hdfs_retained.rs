@@ -1030,3 +1030,6 @@ pub(crate) mod schema_outline;
 
 #[path = "hdfs_retained/physical_page.rs"]
 pub(crate) mod physical_page;
+
+#[path = "hdfs_retained/row_groups_page.rs"]
+pub(crate) mod row_groups_page;

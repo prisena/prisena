@@ -125,3 +125,16 @@ visibility compile failure was corrected to crate::source visibility only.
 The seven-file hash binding is
 reader-parquet-actual-entry-current-mint-checkpoint-20261106.json. No native
 Source/profile registration or end-to-end application acceptance is inferred.
+
+
+The retained Row Groups metadata Page body now reuses its ordinary borrowed
+window builder under a complete named preconstructor invoice. It covers median
+scratch, descriptor/bar branches including folded-away values, large series and
+caption growth, sorting text, cells/columns/paging and typed validator storage.
+All metadata routes remain. Independent actual allocator and ordinary model
+oracles cover empty/single/windowed and256/257/513-group boundaries plus long
+and control text. Full native59/0, strict all-target Clippy and formatting passed
+in reader-parquet-row-groups-page-20261106. The five-file source binding is
+reader-parquet-row-groups-page-checkpoint-20261106.json. Actual Session lookup,
+callback routing, complete original transport/caller and native qualification
+remain independent unfinished gates.

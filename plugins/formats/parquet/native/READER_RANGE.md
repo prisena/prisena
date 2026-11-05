@@ -126,6 +126,13 @@ metadata Rows routes. A complete route inventory rejects unexpected block
 grammar; it does not normalize arbitrary JSON. Its Source capabilities card and
 any new vector growth are paid by that same current context before construction.
 
+The Row Groups Page likewise uses one borrowed window and the full retained
+group population for its exact ordinary figures and series. Its named census
+includes temporary median vectors, every privately built bar/descriptor,
+folded runs, sorting text, table cells/columns and metadata paging/validation.
+It preserves all retained metadata routes and adds the same current-paid source
+capabilities. The ordinary Local/S3 wrapper keeps the same body and model.
+
 The encoded Open owner reports its actual byte-Vec and original-loan-journal
 Vec capacities to the real Open receiver; the receiver's own controls and
 disjoint output IPC remain independent obligations. The retained projection

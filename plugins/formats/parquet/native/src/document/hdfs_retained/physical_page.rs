@@ -7,13 +7,13 @@ use prisena_model::document::{
 };
 use prisena_parquet::{ColumnChunk, ParquetPage, ParquetPageKind};
 
-fn copies(invoice: &mut impl NamedOutlineInvoice, items: &[&str]) -> Result<()> {
+pub(super) fn copies(invoice: &mut impl NamedOutlineInvoice, items: &[&str]) -> Result<()> {
     for item in items {
         invoice.text(item.len())?;
     }
     Ok(())
 }
-fn count(invoice: &mut impl NamedOutlineInvoice, value: u64) -> Result<()> {
+pub(super) fn count(invoice: &mut impl NamedOutlineInvoice, value: u64) -> Result<()> {
     if value > MAX_EXACT_INTEGER {
         invoice.text(digits(
             usize::try_from(value).map_err(|_| Failure::Arithmetic)?,
@@ -328,7 +328,7 @@ fn unsupported_live(id: &str) -> bool {
         "parquet.preview" | "parquet.page-introspect" | "parquet.page-bytes" | "parquet.query"
     )
 }
-fn pure_operation(id: &str) -> bool {
+pub(super) fn pure_operation(id: &str) -> bool {
     matches!(
         id,
         "parquet.schema"
@@ -350,14 +350,14 @@ fn retire_live_links(page: &mut Page) {
     page.actions.retain(|value|!matches!(value,prisena_model::document::Value::Link{target:LinkTarget::Rows{operation},..} if unsupported_live(&operation.function_id)));
     page.blocks.retain(|block|!matches!(block,Block::Rows{operation,..} if unsupported_live(&operation.function_id)));
 }
-fn link_is_retained(link: &LinkTarget) -> bool {
+pub(super) fn link_is_retained(link: &LinkTarget) -> bool {
     match link {
         LinkTarget::Page { .. } => true,
         LinkTarget::DeferredPage { page } => pure_operation(&page.load.function_id),
         LinkTarget::Rows { operation } => pure_operation(&operation.function_id),
     }
 }
-fn value_is_retained(value: &prisena_model::document::Value) -> bool {
+pub(super) fn value_is_retained(value: &prisena_model::document::Value) -> bool {
     match value {
         prisena_model::document::Value::Link { target, .. } => link_is_retained(target),
         prisena_model::document::Value::List { items, .. } => items.iter().all(value_is_retained),
@@ -386,7 +386,7 @@ fn routes_retained(page: &Page) -> bool {
             _ => false,
         })
 }
-fn source_capabilities(invoice: &mut Invoice<'_>, page: &mut Page) -> Result<()> {
+pub(super) fn source_capabilities(invoice: &mut Invoice<'_>, page: &mut Page) -> Result<()> {
     const LIVE: &str = "Preview, Page detail and bytes are not available for this HDFS source";
     const QUERY: &str = "SQL is not available for this HDFS source";
     invoice.pay(array::<KeyValueRow>(2)?)?;
@@ -423,13 +423,18 @@ fn source_capabilities(invoice: &mut Invoice<'_>, page: &mut Page) -> Result<()>
     Ok(())
 }
 
-fn encode_page(page: Page, invoice: Invoice<'_>, payload_limit: u64) -> Result<EncodedProjection> {
+pub(super) fn encode_page(
+    page: Page,
+    invoice: Invoice<'_>,
+    payload_limit: u64,
+) -> Result<EncodedProjection> {
     let mut invoice = invoice;
     invoice.text(DOCUMENT_PAGE_SCHEMA_V1.len())?;
     let value = DocumentPageResultV1::new(page);
-    // This named retained physical Page has KeyValues and no remaining live
-    // operation; its successful Page/Block/Value validation allocates nothing.
-    // The original model/serde error workspace was paid by projection_invoice.
+    // Each named caller prepays its complete typed validation family before
+    // reaching this encoder. The physical KeyValues-only page allocates none;
+    // table callers retain their own column/descriptor/request validation fees.
+    // Model/serde error workspace is paid by projection_invoice.
     let mut projection = Projection { value, invoice };
     projection.value.validate().map_err(|e| {
         drop(e);

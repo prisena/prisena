@@ -2609,8 +2609,16 @@ fn row_group_sizes(groups: &[RowGroup]) -> Option<Block> {
 /// the file's Row Groups (`groups`, every one in file order) are sized, a
 /// picture of them, and one window of them.
 pub(crate) fn row_groups_page(page: &RowGroupPage, groups: &[RowGroup]) -> Page {
-    let rows = page
-        .items
+    row_groups_page_view(page.offset, page.limit, page.total, &page.items, groups)
+}
+pub(crate) fn row_groups_page_view(
+    offset: usize,
+    limit: usize,
+    total: usize,
+    window: &[RowGroup],
+    groups: &[RowGroup],
+) -> Page {
+    let rows = window
         .iter()
         .map(|group| {
             vec![
@@ -2632,10 +2640,10 @@ pub(crate) fn row_groups_page(page: &RowGroupPage, groups: &[RowGroup]) -> Page 
     let (more, previous) = paging(
         "parquet.row-groups",
         json!({}),
-        page.offset,
+        offset,
         rows.len(),
-        page.limit.max(1),
-        page.total,
+        limit.max(1),
+        total,
     );
     Page {
         id: ROW_GROUPS.into(),
@@ -2659,8 +2667,8 @@ pub(crate) fn row_groups_page(page: &RowGroupPage, groups: &[RowGroup]) -> Page 
                     column("bloom", "Bloom filters", ValueKind::Coverage),
                     column("sorting", "Sorting", ValueKind::SortOrder),
                 ],
-                offset: Some(page.offset as u64),
-                total: Some(page.total as u64),
+                offset: Some(offset as u64),
+                total: Some(total as u64),
                 rows,
                 more,
                 previous,
