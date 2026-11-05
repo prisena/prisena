@@ -281,7 +281,7 @@ getListing 的特殊返回须按下表映射，不能当成名字为空的子项
 
 owner从native调用方取得，不能信任WebView传入Window ID。每个owner文档代次的控制命令按单调request sequence提交；native在短临界区接受命令后立即回执，后续I/O异步执行。保留有限回执窗口及常数空间high-water mark：相同sequence/相同请求在窗口内重放既有结果；不同payload拒绝；已淘汰的旧sequence返回`RetryWindowExpired`，绝不重新创建lease。乱序新命令请求对齐，文档重载更换owner代次；必要时通过有界当前lease投影恢复，不能为幂等保存无限历史。
 
-第一阶段明确选择**文档重载即退役旧代次全部Browser lease**：native在文档替换时阻断旧命令/晚投影，释放其兴趣并让原操作按既定取消/清理规则退出；旧引用返回`OwnerEpochGone`。新文档在当前Window合法Root范围内重新observe，不能透明继承旧lease或凭证。前述lease投影恢复只用于同一仍活着的文档代次的传输重连，不跨文档代次。旧清理任务仍由独立资源owner计费，不因新文档出现就丢弃。这个Browser规则不改变独立Session/Run既有恢复与保留契约。文档重载不是配置恢复：本进程中已激活的 Root 可以重新 observe（对 HDFS 而言，这仍属于用户已开始的浏览）；只从配置恢复的 Root 仍为 NotActivated。
+第一阶段明确选择**文档重载即退役旧代次全部Browser lease**：native在文档替换时阻断旧命令/晚投影，释放其兴趣并让原操作按既定取消/清理规则退出；旧引用返回`OwnerEpochGone`。新文档在当前Window合法Root范围内重新observe，不能透明继承旧Browser lease。凭证按已接受的[ADR-0235第7条](../decisions/0235-freeze-storage-browser-observation-contract.md)与[ADR-0239第4条](../decisions/0239-complete-storage-browser-native-integration-seams.md)的原Root有限操作政策处理：S3的`MountedRootGeneration`由native Window Root继续持有原已发行AccessLease，前台浏览和重载可交接该挂载代次；这不是从旧WebView继承秘密，也不把Browser lease退役当作凭证撤销。WP9后台校准的`FreshPerOperation`仍须重新获取，vault锁定时暂停且不弹解锁窗口。HDFS及其他来源保留各自的每操作获取、Binding与角色门。前述lease投影恢复只用于同一仍活着的文档代次的传输重连，不跨文档代次。旧清理任务仍由独立资源owner计费，不因新文档出现就丢弃。这个Browser规则不改变独立Session/Run既有恢复与保留契约。文档重载不是配置恢复：本进程中已激活的Root可以重新observe（对HDFS而言，这仍属于用户已开始的浏览）；只从配置恢复的Root仍为NotActivated。
 
 事件为有界 `Snapshot`、`Patch`、`Status`、`ResetRequired`，每个带 lease/epoch/sequence，Patch 声明精确 base。前端只应用同 epoch、base 匹配的更新；重复确认幂等，缺口请求重新投影。
 

@@ -2295,6 +2295,7 @@ export type SourceAcceptance = ({
  * via the `definition` "StartupAdmissionDiagnosticCode".
  */
 export type StartupAdmissionDiagnosticCode = ("invalidIdentifier" | "descriptionBoundsExceeded" | "missingWorkerArtifact" | "platformMismatch" | "functionOwnerMismatch" | "functionNotProvided" | "incompleteFunctionClosure" | "invalidRecognitionRule" | "recognitionBoundsExceeded" | "missingRecognitionRule" | "workerLaunchFailed" | "workerHelloTimeout" | "workerProtocolFailure" | "workerIdentityMismatch" | "workerShutdownFailure");
+export type StorageBrowserModeResponse = boolean;
 /**
  * The rule a summary merged its sources by (DataFusion 55.1.0 `MetricValue::aggregate`, over the frozen values).
  *
@@ -2549,6 +2550,7 @@ export interface WireRoots {
     readonly SftpHostKeyConfirmationOutcome: SftpHostKeyConfirmationOutcome;
     readonly SftpMountedRootCheckResponse: SftpMountedRootCheckResponse;
     readonly SourceAcceptance: SourceAcceptance;
+    readonly StorageBrowserModeResponse: StorageBrowserModeResponse;
     readonly WorkbenchStateView: WorkbenchStateView;
     readonly WorkerDescriptionV1: WorkerDescriptionV1;
     readonly WorkspaceEntryPage: WorkspaceEntryPage;

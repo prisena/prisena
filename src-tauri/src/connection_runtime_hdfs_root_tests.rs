@@ -7,7 +7,34 @@ use prisena_core::workspace_browser::application::HdfsRootActivationSeed;
 use prisena_core::workspace_browser::wire::BrowserCommandRefusal;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-fn fixture() -> (
+// The actual production selection is process-frozen. Keep the original unlock
+// assertions in explicit opt-in child processes instead of adding a test bypass.
+fn run_in_opt_in_child(name: &str) -> bool {
+    const CASE: &str = "PRISENA_HDFS_ROOT_OPT_IN_CASE";
+    if std::env::var(CASE).as_deref() == Ok(name) {
+        return false;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg(format!(
+            "connection_runtime::hdfs_root_unlock_tests::{name}"
+        ))
+        .arg("--nocapture")
+        .env(CASE, name)
+        .env("PRISENA_STORAGE_BROWSER", "1")
+        .env_remove("PRISENA_STORAGE_BROWSER_LEGACY")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{name}\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
+
+pub(super) fn fixture() -> (
     tempfile::TempDir,
     ApplicationRegistryState,
     Arc<AtomicUsize>,
@@ -80,6 +107,11 @@ async fn edit(registry: &ApplicationRegistryState, mount: &str, path: &str) {
 
 #[tokio::test]
 async fn tauri_hdfs_root_open_accepts_native_unlock_without_the_other_protocol_gate() {
+    if run_in_opt_in_child(
+        "tauri_hdfs_root_open_accepts_native_unlock_without_the_other_protocol_gate",
+    ) {
+        return;
+    }
     let (_directory, registry, reads) = fixture();
     let mount_id = {
         let runtime = registry.runtime.lock().await;
@@ -133,6 +165,11 @@ async fn tauri_hdfs_root_open_accepts_native_unlock_without_the_other_protocol_g
 
 #[tokio::test]
 async fn tauri_hdfs_root_unlock_keeps_original_scope_for_open_and_check_through_a_b_and_aba() {
+    if run_in_opt_in_child(
+        "tauri_hdfs_root_unlock_keeps_original_scope_for_open_and_check_through_a_b_and_aba",
+    ) {
+        return;
+    }
     for check in [false, true] {
         for aba in [false, true] {
             let (_directory, registry, reads) = fixture();

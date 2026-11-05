@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare WP-F's default Local/S3 Storage Browser with explicit `=0`/legacy
+  fallback. Existing HDFS/SFTP/FTPS operations still require explicit `=1`,
+  with separate native admission and Connections availability. Default-mode
+  native validation and merge gates remain in the
+  [gate inventory](docs/research/storage-browser-default-path-gates-20261103.md);
+  the legacy implementation is retained.
+
 - Stack Connection detail labels above their values in narrow panes, including
   HDFS authentication and Root Check proofs. At the 400×270 minimum Window,
   status text uses the available width instead of a tiny fixed second column.

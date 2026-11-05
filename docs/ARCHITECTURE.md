@@ -1342,9 +1342,9 @@ adds coordinator-approved CR-2 integration seams. [ADR-0246](decisions/0246-reta
 adds CR-4's native rejection ownership hook; wire and resource limits are unchanged.
 [ADR-0247](decisions/0247-carry-passive-layout-hints-in-browser-status.md) adds
 CR-5's optional layout-hint status contract, without enabling its producer or UI.
-WP7's Local/S3 application
-path is opt-in pending full UI/Open parity and native acceptance; the old
-RootSource remains the default through the native switch.
+WP-F's candidate defaults WP7's Local/S3 application path while retaining the
+old RootSource as an explicit fallback. Its [merge/default-native gates](research/storage-browser-default-path-gates-20261103.md)
+remain open; HDFS/SFTP/FTPS keep their separate explicit protocol opt-in.
 
 WP1's deterministic `sim::properties` suite now drives the real observation
 core for B01/B02/B04/B05/B07–B13/B21/B22/B25/B30, judging fake-source observations
@@ -1619,14 +1619,22 @@ replacement document, a removed Root or a canceled preparation version.
 Root removal and Window destruction fence Browser work independently of
 Inspection Session/Run source ownership.
 
-Native freezes the switch once per process. **Legacy is the default** when
-`PRISENA_STORAGE_BROWSER` is unset. Start a fresh process with
-`PRISENA_STORAGE_BROWSER=1 bun run dev` to select the new path. The presence of
-`PRISENA_STORAGE_BROWSER_LEGACY`, even `0`, overrides that opt-in and selects
-legacy. `storage_browser_enabled` reports this native decision; a renderer
-flag cannot select it. The old list/recognize commands refuse in new-path mode.
-Deleting legacy remains a separate PR after owner acceptance. Browser Mock's
-`?storageBrowser=mock` is presentation-only and cannot choose the native switch.
+Native freezes one path selection per process ([ADR-0253](decisions/0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md)).
+An unset `PRISENA_STORAGE_BROWSER` selects the **Local/S3 Storage Browser by
+default**. `PRISENA_STORAGE_BROWSER=0`, or the presence of
+`PRISENA_STORAGE_BROWSER_LEGACY` with any value (including `0`), selects legacy.
+Explicit `PRISENA_STORAGE_BROWSER=1` selects the existing protocol opt-in;
+empty or other values select the Local/S3 default. `storage_browser_enabled`
+reports Browser selection, while `storage_browser_opt_in_enabled` separately
+reports HDFS/SFTP/FTPS opt-in. Both commands use the Rust-defined scalar
+`StorageBrowserModeResponse` and its generated validator. SFTP/FTPS mutation,
+trust, credential, Check and Mounted Root guards, and the existing HDFS Check,
+enforce opt-in independently of the Connections UI.
+The old list/recognize commands refuse in either Browser mode. WP-F's
+[merge and default-native gates](research/storage-browser-default-path-gates-20261103.md)
+remain open for this candidate; deleting legacy remains a separate WP-L PR.
+Browser Mock's `?storageBrowser=mock` is presentation-only and cannot choose the
+native switch.
 
 Observe, gesture-observe, advance, release, ack and reset use the existing
 wire roots and their validate methods. The facade receives Tauri's JSON value,
@@ -1958,7 +1966,7 @@ configuration NotFound, and explicit revocation Revoked. Credential acquisition
 and internal settings failures remain distinct. Open preserves capacity,
 revocation and changed-row codes for translated frontend recovery.
 
-The default legacy path's recognition uses the selected descriptor across Root
+The explicit legacy fallback's recognition uses the selected descriptor across Root
 rename; its initial lstat/open identity comparison is restored. Browser Open
 still validates the observed ancestry. Native mode transport errors do not stay
 cached: the next caller can retry, and success updates mounted Explorer path
@@ -1970,7 +1978,9 @@ folder disclosure.
 #### Remaining parity and acceptance gates
 
 The four approved CR-2 seams are implemented, but **full Explorer/Open parity
-is not claimed**, so legacy remains default. Browser Open currently creates a
+is not claimed**. WP-F's default-path candidate retains the explicit legacy
+fallback and its [merge/native gates](research/storage-browser-default-path-gates-20261103.md).
+Browser Open currently creates a
 fresh Opening; ordinary focus-or-open matching, Open-to-side, replay of failed
 Browser Opens, explicit Open Latest after a Browser source changes, directory
 metadata-file pickers, drag/reveal and the legacy
@@ -1980,8 +1990,8 @@ an additional metadata-file picker is conservatively refused with translated
 UI text. Recognition is a hint, not source authority or native qualification.
 
 D8 numbers are adopted under the owner's delegated authorization (2026-10-31), revisable by measurement. WP8 enables Local automatic
-calibration and WP9 the S3 behavior below, both only on the opt-in path.
-HDFS/SFTP/FTPS application scope is unchanged. Owner native B20
+calibration and WP9 the S3 behavior below on the Local/S3 Browser path.
+HDFS/SFTP/FTPS application scope remains behind explicit protocol opt-in. Owner native B20
 and the Local/S3 smoke in LOCAL_ACCEPTANCE are pending. Browser Mock and Rust
 component tests cannot establish that acceptance.
 
@@ -2379,8 +2389,8 @@ The retained legacy `RootSource::Remote` holds `S3DiscoveryClient` and its
 mounted-root AccessLease. WP5 implements the separate, native-only
 [`driver/s3`](../crates/prisena-core/src/workspace_browser/driver/s3/mod.rs)
 `NamespaceDriver`; WP7 wires the candidate path with the compatibility gaps
-above. WP9 adds window calibration to that opt-in path; legacy and the default
-selection retain their mounted-root lease behavior.
+above. WP9 adds window calibration to the default Browser path; the explicit
+legacy fallback retains its mounted-root lease behavior.
 The existing listing/recognition APIs, WP3 stop seams and completion closure
 are preserved. The shared SigV4 query canonicalizer now retains raw percent
 decoded bytes instead of substituting UTF-8 replacement characters.
@@ -3256,16 +3266,17 @@ What exists, and where:
 
 Everything above runs only on the opt-in Storage Browser path
 (`PRISENA_STORAGE_BROWSER=1`), where the native Host creates the copy store at
-startup; the legacy default has no SFTP/FTPS Root to copy from. Evidence so
+startup; the default Local/S3 mode and legacy fallback have no SFTP/FTPS Root to copy from. Evidence so
 far is design correctness (unit and in-process command tests), protocol
 library (the SFTP and FTPS container harnesses) and the M1 fixture
 measurement, recorded in the
 [WP12 verification record](research/storage-browser-sftp-ftps-reading-verification-20261101.md).
 Owner native acceptance has not been run; its checklist is
 [SFTP/FTPS Open Copy](LOCAL_ACCEPTANCE.md#sftpftps-open-copy-wp12--owner-smoke-pending).
-The default switch (WP-F) is not merged and waits for the owner's native
-acceptance; its plan keeps SFTP/FTPS, and Open Copy with them, off the default
-path until their own native acceptance passes.
+WP-F's default-path candidate and its merge/native gates are recorded in
+[the gate inventory](research/storage-browser-default-path-gates-20261103.md).
+SFTP/FTPS, and Open Copy with them, stay behind explicit protocol opt-in until
+their own native acceptance passes.
 
 #### Explorer and Tabs (WP12g)
 

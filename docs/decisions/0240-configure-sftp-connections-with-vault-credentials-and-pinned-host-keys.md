@@ -1,5 +1,7 @@
 # ADR-0240: Configure SFTP Connections with vault credentials and pinned host keys
 
+> **WP-F implementation candidate, 2026-11-03:** [ADR-0253](0253-default-to-local-and-s3-storage-browser-with-explicit-protocol-opt-in.md) preserves SFTP behind explicit `PRISENA_STORAGE_BROWSER=1` when Local/S3 become default. Its merge/native gates remain open. The original decision body below is unchanged.
+
 - **Date:** 2026-10-31
 - **Status:** Accepted. On 2026-10-29 the owner decided D6 on the
   [Storage Browser map #912](https://github.com/prisena/prisena/issues/912):

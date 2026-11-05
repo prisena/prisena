@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Channel } from "@tauri-apps/api/core";
-import { nativeStorageBrowserPort, nativeStorageBrowserEnabled } from "../src/api/nativeInspectorApi";
+import { nativeStorageBrowserPort, nativeStorageBrowserEnabled, nativeStorageBrowserOptInEnabled } from "../src/api/nativeInspectorApi";
 import type { BrowserObserveRequest } from "../src/generated/wire/types";
 import { complete, entry, event } from "./workspace-browser-fixtures";
 
@@ -72,6 +72,26 @@ test("a failed native mode read is retried by the next caller", async () => {
     expect(await nativeStorageBrowserEnabled()).toBe(false);
     expect(calls).toBe(2);
   } finally { if (original) Object.defineProperty(globalThis, "window", original); else Reflect.deleteProperty(globalThis, "window"); }
+});
+
+test("protocol opt-in is read separately, validated and retried after failure", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let calls = 0;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { __TAURI_INTERNALS__: {
+    async invoke(command: string) {
+      expect(command).toBe("storage_browser_opt_in_enabled");
+      return ++calls === 1 ? "true" : false;
+    },
+  } } });
+  try {
+    await expect(nativeStorageBrowserOptInEnabled()).rejects.toThrow("Storage Browser protocol selection must be boolean");
+    expect(await nativeStorageBrowserOptInEnabled()).toBe(false);
+    expect(await nativeStorageBrowserOptInEnabled()).toBe(false);
+    expect(calls).toBe(2);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 test("two lost confirmations expose Retry on that lease and preserve release", async () => {

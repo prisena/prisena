@@ -64,6 +64,7 @@ import {
   validatePickWorkspaceRootResponse,
   validateSessionPresentationResponse,
   validateSourceAcceptance,
+  validateStorageBrowserModeResponse,
 } from "../generated/wire/validators";
 import type {
   DocumentBytesRequestV1,
@@ -106,14 +107,30 @@ export function nativeStorageBrowserEnabled(): Promise<boolean> {
   if (!isTauri()) return Promise.resolve(false);
   if (browserEnabled) return browserEnabled;
   const pending = invoke<unknown>("storage_browser_enabled").then((value) => {
-    if (typeof value !== "boolean") throw new Error("Invalid Storage Browser selection");
-    for (const listener of browserModeListeners) listener(value);
-    return value;
+    const enabled = validateWire(value, validateStorageBrowserModeResponse, "Storage Browser selection");
+    for (const listener of browserModeListeners) listener(enabled);
+    return enabled;
   }).catch((error: unknown) => {
     if (browserEnabled === pending) browserEnabled = null;
     throw error;
   });
   browserEnabled = pending;
+  return pending;
+}
+
+// Protocol availability is a separate native decision: a default Local/S3
+// Browser does not enable the existing HDFS/SFTP/FTPS development paths.
+let browserOptInEnabled: Promise<boolean> | null = null;
+export function nativeStorageBrowserOptInEnabled(): Promise<boolean> {
+  if (!isTauri()) return Promise.resolve(false);
+  if (browserOptInEnabled) return browserOptInEnabled;
+  const pending = invoke<unknown>("storage_browser_opt_in_enabled").then((value) =>
+    validateWire(value, validateStorageBrowserModeResponse, "Storage Browser protocol selection"),
+  ).catch((error: unknown) => {
+    if (browserOptInEnabled === pending) browserOptInEnabled = null;
+    throw error;
+  });
+  browserOptInEnabled = pending;
   return pending;
 }
 
