@@ -270,7 +270,18 @@ impl ApplicationBrowser {
                 .view(&document.0, &source.entry.view)?
                 .0
                 .by_id(&source.entry.display)
-                .map(|row| (source.entry.directory.root.clone(), row.wire.clone()))
+                .map(|row| {
+                    let mut entry = row.wire.clone();
+                    if source.hdfs.is_some()
+                        && let Some(hint) = super::recognition::explicit_hdfs_file_hint(
+                            state.recognizer.as_ref(),
+                            &source.entry,
+                        )
+                    {
+                        entry.recognition = hint;
+                    }
+                    (source.entry.directory.root.clone(), entry)
+                })
                 .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)
         })
     }

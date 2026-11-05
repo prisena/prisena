@@ -372,7 +372,10 @@ export function useWorkspaceSources({
     }, placement);
     if (!openRequestId) return;
     try {
-      const result = await inspectorApi.activateBrowserSelection(selection, openRequestId, options.copy);
+      const result = await inspectorApi.activateBrowserSelection(selection, openRequestId, options.copy, {
+        ...(options.intent || options.openToSide ? { intent: options.intent ?? "fresh" } : {}),
+        ...(options.formatId ? { formatId: options.formatId } : {}),
+      });
       if (result.kind === "focusSession") { await resolveFocusedOpen(openRequestId, result); return; }
       const overview = result.overview;
       const route = overviewRoute(overview);

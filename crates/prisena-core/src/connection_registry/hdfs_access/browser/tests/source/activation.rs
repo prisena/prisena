@@ -20,6 +20,7 @@ struct Scene {
     root: String,
     browser: Arc<ApplicationBrowser>,
     sequence: u64,
+    entries: Vec<crate::workspace_browser::wire::BrowserEntry>,
 }
 impl Scene {
     async fn new(host: &supervisor::process::HdfsHostRuntime, explicit_open: bool) -> Self {
@@ -61,7 +62,10 @@ impl Scene {
             },
             "Alice".into(),
             "hdfs://127.0.0.1:18020/acceptance/alice".into(),
-            RemoteRecognition::default(),
+            RemoteRecognition::new(std::collections::BTreeMap::from([(
+                "parquet".into(),
+                std::collections::BTreeSet::from(["parquet".into()]),
+            )])),
         );
         let prepared = if let Some(seed) = seed {
             prepared.with_hdfs_activation(seed).unwrap()
@@ -77,6 +81,7 @@ impl Scene {
             root,
             browser,
             sequence: 0,
+            entries: Vec::new(),
         }
     }
     async fn reads(&self) -> usize {
@@ -199,6 +204,18 @@ impl Scene {
             self.browser.pump();
             tokio::task::yield_now().await;
         }
+        self.entries = events
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|event| match &event.body {
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Complete { window },
+                } => window.entries.clone(),
+                BrowserEventBody::Patch { patch } => patch.upserts.clone(),
+                _ => Vec::new(),
+            })
+            .collect();
         view
     }
     async fn close(self) {
@@ -209,6 +226,28 @@ impl Scene {
         }
         live_accounts_retired(&self.registry);
     }
+}
+
+#[test]
+fn explicit_file_hint_uses_only_the_selected_native_path_and_keeps_background_hdfs_disabled() {
+    use crate::workspace_browser::wire::{BrowserOpenSelection, BrowserRecognition};
+    let host = supervisor::process::HdfsHostRuntime::new().unwrap();
+    host.block_on(async {
+        let _serial=TEST_LOCK.lock().await;
+        let mut scene=Scene::new(&host,true).await;
+        let view=scene.observe(false,true).await.unwrap();
+        let original=scene.entries.iter().find(|entry|entry.name.display=="a.parquet").unwrap();
+        assert!(matches!(original.recognition,BrowserRecognition::Unknown));
+        let selection=BrowserOpenSelection::CurrentNameBinding {view,display_id:original.display_id.clone()};
+        let before=scene.reads().await;
+        let (_,entry)=scene.browser.selected_entry(&scene.browser.document(),&selection).unwrap();
+        assert!(matches!(entry.recognition,BrowserRecognition::Candidates {ref candidates} if candidates.len()==1 && candidates[0].format_id=="parquet"));
+        assert_eq!(scene.reads().await,before,"offline hint must not acquire credentials or read metadata");
+        scene.edit("/acceptance/bob").await;
+        scene.edit("/acceptance/alice").await;
+        assert!(scene.browser.selected_entry(&scene.browser.document(),&selection).is_err());
+        scene.close().await;
+    }).unwrap();
 }
 
 #[test]

@@ -29,9 +29,13 @@ fn queued_activation_never_refreshes_the_original_intent_deadline() {
     };
     let wall = Duration::from_nanos(request.operation.wall_nanos());
     let original = Instant::now() - Duration::from_secs(1);
-    let frozen = freeze_reading_intent(original, request).unwrap();
-    assert_eq!(frozen.started_at(), original);
-    assert_eq!(frozen.deadline(), original + wall);
+    let intention = freeze_reading_intent(original, request).unwrap();
+    assert_eq!(intention.expires_at(), original + wall);
+    let activation_accepted = Instant::now();
+    let reading = intention.begin_after_activation().unwrap();
+    assert!(reading.started_at() >= activation_accepted);
+    assert_eq!(reading.deadline(), original + wall);
+    assert!(reading.deadline() < reading.started_at() + wall);
     let expired = Instant::now() - wall - Duration::from_secs(1);
     assert!(matches!(
         freeze_reading_intent(expired, request),

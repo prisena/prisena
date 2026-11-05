@@ -44,13 +44,20 @@ pub(crate) fn retained_source_metadata_fixture() -> (HdfsFileObservation, ledger
 pub(in crate::connection_registry::hdfs_access) fn retained_source_metadata_for(
     fixture: &mut Fixture,
 ) -> (HdfsFileObservation, ledger::OperationAccount) {
+    retained_source_metadata_blocks(fixture, 2)
+}
+
+pub(in crate::connection_registry::hdfs_access) fn retained_source_metadata_blocks(
+    fixture: &mut Fixture,
+    blocks: usize,
+) -> (HdfsFileObservation, ledger::OperationAccount) {
     let operation = fixture.operation("alice");
     let account = operation.account();
     let Decoded {
         outcome,
         datanodes,
         owner,
-    } = decode_case(&operation, &response(2, 1, TokenShape::Empty, false)).unwrap();
+    } = decode_case(&operation, &response(blocks, 1, TokenShape::Empty, false)).unwrap();
     let configuration_payment = account.reserve_kerberos_owned(256 * 1024).unwrap();
     let observation = HdfsFileObservation {
         identity: operation.identity.clone(),

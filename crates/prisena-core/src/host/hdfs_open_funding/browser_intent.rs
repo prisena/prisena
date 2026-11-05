@@ -8,7 +8,7 @@ use crate::workspace_browser::application::{BrowserMountAccess, BrowserOpenSourc
 pub struct PreparedBrowserHdfsSource {
     source: BrowserOpenSource,
     observation: HdfsFileObservation,
-    frozen: FrozenReadingOperation,
+    intention: crate::hdfs_reader_startup::NativeReadingIntent,
     route: OpeningRoute,
     open: String,
     intent: BrowserSourceIntent,
@@ -37,7 +37,7 @@ impl Workbench {
         if source.is_directory() {
             return Err(funding_error(SelectedHostErrorCode::InvalidAuthority));
         }
-        let frozen = qualified
+        let intention = qualified
             .freeze_reading_intent(seed.started_at())
             .map_err(|_| funding_error(SelectedHostErrorCode::InvalidState))?;
         let facts = self
@@ -74,7 +74,7 @@ impl Workbench {
         Ok(PreparedBrowserHdfsSource {
             source,
             observation: observed,
-            frozen,
+            intention,
             route,
             open: open.into(),
             intent: intent.unwrap_or_default(),
@@ -87,7 +87,7 @@ impl Workbench {
         let PreparedBrowserHdfsSource {
             source,
             observation,
-            frozen,
+            intention,
             route,
             open,
             intent,
@@ -100,7 +100,7 @@ impl Workbench {
         let mut state = lock(&self.state)?;
         browser.accept_open(&source, || {
             if self.closed.load(Ordering::Acquire)
-                || std::time::Instant::now() >= frozen.deadline()
+                || std::time::Instant::now() >= intention.expires_at()
                 || state.openings.contains_key(&open)
                 || state
                     .revoked_connection_revisions
@@ -123,6 +123,9 @@ impl Workbench {
                     });
                 }
             }
+            let frozen = intention
+                .begin_after_activation()
+                .map_err(|_| funding_error(SelectedHostErrorCode::InvalidState))?;
             let reference = mint_private_identity("source")?;
             let funding = HdfsOpenFundingOwner::reserve_accepted(
                 &self.window_id,
@@ -173,4 +176,25 @@ fn same_activation(old: &HdfsFileObservation, fresh: &HdfsFileObservation) -> bo
             .flatten()
             .zip(fresh.content().ok().flatten())
             .is_some_and(|(a, b)| a.same_content(b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fresh_activation_reuse_compares_complete_content_and_exact_binding() {
+        let _serial = crate::connection_registry::hdfs_access::tests::TEST_LOCK.blocking_lock();
+        crate::connection_registry::hdfs_access::file_activation::with_file_activation_comparison_fixture(|old,fresh,changed,foreign| {
+            assert!(same_activation(&old,&fresh));
+            // Same Root/path/fileId is insufficient: length/full block vector
+            // changed in the independently decoded fresh observation.
+            assert_eq!(old.path(),changed.path());
+            assert_eq!(old.content().unwrap().unwrap().file_id(),changed.content().unwrap().unwrap().file_id());
+            assert!(!same_activation(&old,&changed));
+            // Equal content under another immutable native Binding cannot reuse.
+            assert!(old.content().unwrap().unwrap().same_content(foreign.content().unwrap().unwrap()));
+            assert_ne!(old.identity().credential_binding_id,foreign.identity().credential_binding_id);
+            assert!(!same_activation(&old,&foreign));
+        });
+    }
 }

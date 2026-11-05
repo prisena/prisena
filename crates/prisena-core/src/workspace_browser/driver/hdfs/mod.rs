@@ -616,6 +616,45 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
         )
     }
 
+    /// A native file intent uses the admitted raw name, never its display text.
+    /// Directory expansion keeps child_locator's separate kind restriction.
+    /// This performs no NN request, credential acquisition or body read.
+    fn entry_locator(
+        &self,
+        parent: &DirectoryBinding,
+        entry: &NativeEntry,
+    ) -> Result<BoundedLocator, BrowserFailure> {
+        if entry.kind != BrowserEntryKind::File {
+            return self.child_locator(parent, entry);
+        }
+        self.validate_directory(parent)?;
+        let name = std::str::from_utf8(entry.key.name.bytes())
+            .map_err(|_| failure(BrowserErrorCode::UnsupportedPath))?;
+        if entry.key.facet != BrowserFacet::Name
+            || entry.key.comparator != BrowserComparator::JavaSignedBytes
+            || matches!(name, "." | ".." | ".snapshot" | ".reserved")
+            || name.contains('/')
+            || name.chars().any(char::is_control)
+        {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        BoundedLocator::joined(
+            &parent.locator,
+            if parent.locator.ends_with(b"/") {
+                b""
+            } else {
+                b"/"
+            },
+            name.as_bytes(),
+            LocatorLimits {
+                raw_name_bytes: 255,
+                locator_bytes: 4096,
+                metadata_bytes: 4096,
+                depth: 128,
+            },
+        )
+    }
+
     fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
         self.validate_directory(directory)?;
         fn capability<T>(value: T) -> Capability<T> {

@@ -1202,13 +1202,16 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return raw;
     },
 
-    async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceRequest["copy"]): Promise<SourceOpenResult> {
+    async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceRequest["copy"], options: { intent?: BrowserSourceRequest["intent"]; formatId?: FormatId } = {}): Promise<SourceOpenResult> {
       if (copy && selection.kind !== "currentNameBinding") throw new Error("unsupportedPath");
       const target = validateWire(await host<unknown>("describe_browser_selection", { selection }), validateBrowserOpenTarget, "Browser Open target");
-      if (target.entry.recognition.kind !== "candidates" || target.entry.recognition.candidates.length !== 1) {
+      if (!options.formatId && (target.entry.recognition.kind !== "candidates" || target.entry.recognition.candidates.length !== 1)) {
         throw new Error("storageBrowserOpenUnavailable");
       }
-      const formatId = builtFormat(target.entry.recognition.candidates[0].formatId, "Browser entry");
+      const requestedFormat = options.formatId ?? (target.entry.recognition.kind === "candidates" ? target.entry.recognition.candidates[0]?.formatId : undefined);
+      if (!requestedFormat) throw new Error("storageBrowserOpenUnavailable");
+      const formatId = builtFormat(requestedFormat, "Browser entry");
+      if (options.formatId && target.entry.kind !== "file") throw new Error("storageBrowserOpenUnavailable");
       const root = decodeWorkspaceRoot(await host<unknown>("get_window_workspace_root"));
       if (root.rootId !== target.root) throw new Error("storageBrowserEntryChanged");
       const opening = trackOpening(openRequestId, target.entry.name.display);
@@ -1219,10 +1222,10 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const descriptor = dependencies.capabilities().forProvider(chosen).frontendModule(requiredTargetKind(formatId)).descriptor;
         const manifest = selectedManifestForPlugin(descriptor.pluginId);
         // Metadata-file pickers need an additional held-entry selection seam.
-        if (!manifest || manifest.open.picker === "tableWithMetadata") throw new Error("storageBrowserOpenUnavailable");
+        if (!manifest || manifest.open.picker === "tableWithMetadata" || (options.formatId && manifest.open.picker !== "file")) throw new Error("storageBrowserOpenUnavailable");
         await acceptTypedNativeSource(opening, () => host("accept_browser_entry_source", {
           request: { workerGroupId: chosen.workerGroupId, operationKey: chosen.operationKey, openRequestId, selection,
-            ...(copy ? { copy } : {}),
+            ...(copy ? { copy } : {}), ...(options.intent ? { intent: options.intent } : {}),
           } satisfies BrowserSourceRequest,
         }));
       } catch (error) { settleOpening(opening, error); }
