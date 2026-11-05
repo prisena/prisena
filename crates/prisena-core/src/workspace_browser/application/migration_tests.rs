@@ -926,7 +926,7 @@ async fn cr2_s3_open_retains_current_binding_and_refuses_rebound_observation() {
         delegated.connection_revision(),
         Some(session.remote_binding().connection_revision.as_str())
     );
-    let wire = delegated.wire();
+    let wire = delegated.wire().unwrap();
     let Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Remote(remote)) =
         wire.scope
     else {

@@ -3635,7 +3635,7 @@ impl Workbench {
                         let (wire, descriptor) = prepared.into_parts();
                         (wire, Some(descriptor))
                     }
-                    None => (source.wire(), None),
+                    None => (source.wire()?, None),
                 },
             ),
             _ => None,

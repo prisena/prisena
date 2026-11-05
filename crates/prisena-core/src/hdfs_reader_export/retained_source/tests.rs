@@ -79,6 +79,45 @@ fn assert_returned(fixture: &Fixture) {
 }
 
 #[test]
+fn canonical_reader_source_aliases_share_the_original_witness_without_a_wire_grant() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let (fixture, source, retirement) = setup();
+    let expected_witness = std::ptr::from_ref(source.observation());
+    let delegated = crate::source_authority::DelegatedSource::reader(source);
+    let paid = fixture.source_account.retained();
+    let open_paid = fixture.open_account.snapshot().live;
+    let alias = delegated.clone();
+    assert_eq!(fixture.source_account.retained(), paid);
+    assert_eq!(fixture.open_account.snapshot().live, open_paid);
+    assert_eq!(alias.source_reference(), "source.native.1");
+    assert_eq!(
+        std::ptr::from_ref(alias.retained_reader().unwrap().observation()),
+        expected_witness,
+        "a Session alias retains the exact paid immutable observation"
+    );
+    assert!(
+        alias.wire().is_err(),
+        "each Job needs its own original grant"
+    );
+    assert!(alias.prepare_local_grant().is_err());
+    assert!(
+        alias
+            .clone()
+            .with_reference("source.replacement".into())
+            .is_err()
+    );
+    drop(delegated);
+    assert_eq!(fixture.source_account.retained(), paid);
+    assert_eq!(
+        std::ptr::from_ref(alias.retained_reader().unwrap().observation()),
+        expected_witness
+    );
+    drop(alias);
+    drop(retirement);
+    assert_returned(&fixture);
+}
+
+#[test]
 fn source_admission_refuses_foreign_or_incomplete_original_payments() {
     let _serial = TEST_LOCK.blocking_lock();
     for case in 0..8 {

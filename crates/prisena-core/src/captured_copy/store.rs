@@ -196,6 +196,43 @@ impl CaptureStore {
         self.create_file_with(|_| Ok(()))
     }
 
+    /// Only the private unlinked-file primitive, with no copy/source authority
+    /// or runtime. The native metadata caller must prepay its File/Arc and FD
+    /// overlap, then call this on its actual registered owned blocking worker.
+    pub(crate) fn seal_metadata_input(
+        &self,
+        bytes: &[u8],
+        mut checkpoint: impl FnMut() -> Result<(), CaptureFailure>,
+    ) -> Result<File, CaptureFailure> {
+        if bytes.is_empty()
+            || bytes.len()
+                > prisena_format_plugin_contract::hdfs_source_metadata::MAX_METADATA_BYTES
+        {
+            return Err(refused("metadata.extent"));
+        }
+        checkpoint()?;
+        let input = self.create_file()?;
+        {
+            let writer = input.writer();
+            let mut offset = 0u64;
+            for chunk in bytes.chunks(64 * 1024) {
+                checkpoint()?;
+                writer
+                    .write_all_at(chunk, offset)
+                    .map_err(|error| storage("metadata.write", error))?;
+                offset = offset
+                    .checked_add(chunk.len() as u64)
+                    .ok_or_else(|| refused("metadata.offset"))?;
+            }
+        }
+        checkpoint()?;
+        // The temporary writer alias retired above; seal closes the sole
+        // writable FD and verifies the read-only twin's exact unlinked extent.
+        let sealed = input.seal(bytes.len() as u64)?;
+        checkpoint()?;
+        Ok(File::from(sealed.into_descriptor()))
+    }
+
     /// `create_file` with a checkpoint after each stage (tests stop a child
     /// process there to model a crash).
     pub(super) fn create_file_with(
