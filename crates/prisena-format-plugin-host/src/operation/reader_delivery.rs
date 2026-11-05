@@ -22,6 +22,99 @@ use std::{
     sync::{Arc, Weak, atomic::Ordering},
 };
 type Result<T> = std::result::Result<T, E>;
+pub(super) const SUPPLY_UNUSED: u8 = 0;
+const SUPPLY_DISPATCH: u8 = 1;
+const SUPPLY_RETIRED_UNUSED: u8 = 2;
+/// Opaque ownership of the exact registration and still-local endpoint before
+/// any partition RPC/right attempt. It grants no WORK/VALUES or producer fact.
+pub struct NativeReaderUnusedSupply {
+    registration: NativeFormatRegistration,
+    endpoint: ReaderRangeEndpoint,
+}
+/// Small status only; it is not a native unused/retirement proof.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeReaderSupplyStatus {
+    Delivered,
+    Refused(E),
+    Consumed,
+}
+/// The actual common registration/endpoint resources stay in this one caller
+/// carrier. No variant padding, extra Box or duplicated owning handle exists.
+#[must_use = "consume the delivered owner or the exact known-unused owners"]
+pub struct NativeReaderSupplyOutcome {
+    registration: Option<NativeFormatRegistration>,
+    endpoint: Option<ReaderRangeEndpoint>,
+    status: NativeReaderSupplyStatus,
+    known_unused: bool,
+}
+impl NativeReaderSupplyOutcome {
+    pub fn requested_layout() -> Layout {
+        Layout::new::<Self>()
+    }
+    pub fn status(&self) -> NativeReaderSupplyStatus {
+        self.status
+    }
+    fn refused(
+        registration: NativeFormatRegistration,
+        endpoint: Option<ReaderRangeEndpoint>,
+        error: E,
+        known_unused: bool,
+    ) -> Self {
+        Self {
+            registration: Some(registration),
+            endpoint,
+            status: NativeReaderSupplyStatus::Refused(error),
+            known_unused,
+        }
+    }
+    fn delivered(registration: NativeFormatRegistration) -> Self {
+        Self {
+            registration: Some(registration),
+            endpoint: None,
+            status: NativeReaderSupplyStatus::Delivered,
+            known_unused: false,
+        }
+    }
+    /// Move the genuine completed delivery once; no negative resource or
+    /// current/receipt authority can be manufactured from a status alone.
+    pub fn take_delivered(&mut self) -> Option<NativeReaderDelivery> {
+        if self.status != NativeReaderSupplyStatus::Delivered {
+            return None;
+        }
+        let registration = self.registration.take()?;
+        self.status = NativeReaderSupplyStatus::Consumed;
+        Some(NativeReaderDelivery { registration })
+    }
+    /// Move the exact still-local original owners once. Only the consuming
+    /// Host cleanup may later mint its physical never-supplied node proof.
+    pub fn take_unused(&mut self) -> Option<NativeReaderUnusedSupply> {
+        if !matches!(self.status, NativeReaderSupplyStatus::Refused(_))
+            || !self.known_unused
+            || self.registration.is_none()
+            || self.endpoint.is_none()
+        {
+            return None;
+        }
+        let registration = self
+            .registration
+            .take()
+            .expect("checked private registration");
+        let endpoint = self.endpoint.take().expect("checked private endpoint");
+        self.known_unused = false;
+        self.status = NativeReaderSupplyStatus::Consumed;
+        Some(NativeReaderUnusedSupply {
+            registration,
+            endpoint,
+        })
+    }
+}
+impl std::fmt::Debug for NativeReaderSupplyOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NativeReaderSupplyOutcome")
+            .field("status", &self.status)
+            .finish_non_exhaustive()
+    }
+}
 fn now() -> Result<u64> {
     let now = crate::diagnostic_monotonic_ns();
     if now == 0 {
@@ -100,24 +193,43 @@ impl HostChannelJob {
         registration: NativeFormatRegistration,
         endpoint: ReaderRangeEndpoint,
         current: &A,
-    ) -> Result<NativeReaderDelivery> {
-        if !registration.matches_job(self)
-            || endpoint.source() != &registration.original.source
-            || current.expected_source() != &registration.original.source
-        {
-            return Err(E::PermissionDenied);
+    ) -> NativeReaderSupplyOutcome {
+        let preflight = (|| {
+            if !registration.matches_job(self)
+                || endpoint.source() != &registration.original.source
+                || current.expected_source() != &registration.original.source
+            {
+                return Err(E::PermissionDenied);
+            }
+            registration.validate_live_job(self)?;
+            current.validate_current()?;
+            registration
+                .original
+                .validate(now()?)
+                .map_err(|_| E::InvalidRequest)
+        })();
+        if let Err(error) = preflight {
+            return NativeReaderSupplyOutcome::refused(registration, Some(endpoint), error, true);
         }
-        registration.validate_live_job(self)?;
-        current.validate_current()?;
-        registration
-            .original
-            .validate(now()?)
-            .map_err(|_| E::InvalidRequest)?;
-        // Irreversible before the first partition RPC, descriptor send or
-        // transient allocation. Failed/unknown attempts cannot be retried.
-        self.reader_supply_attempted
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| E::Conflict)?;
+        // Distinct dispatch versus local-unused terminal states; both are
+        // irreversible and neither permits a retry or remints original shares.
+        if self
+            .reader_supply_state
+            .compare_exchange(
+                SUPPLY_UNUSED,
+                SUPPLY_DISPATCH,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+        {
+            return NativeReaderSupplyOutcome::refused(
+                registration,
+                Some(endpoint),
+                E::Conflict,
+                false,
+            );
+        }
         let result = (|| {
             let mut partition = [0; PARTITION_GRANT_BYTES];
             registration
@@ -203,9 +315,33 @@ impl HostChannelJob {
         })();
         if let Err(error) = result {
             self.connection.fail_protocol();
-            return Err(error);
+            return NativeReaderSupplyOutcome::refused(registration, None, error, false);
         }
-        Ok(NativeReaderDelivery { registration })
+        NativeReaderSupplyOutcome::delivered(registration)
+    }
+
+    /// Consume the genuine pre-dispatch refusal's exact local owners. Their
+    /// actual endpoint/registration backing dies before the independent node
+    /// emits local never-supplied receiver cleanup. No remote fact is minted.
+    pub fn retire_never_supplied(&self, unused: NativeReaderUnusedSupply) -> Result<()> {
+        if !unused.registration.matches_job(self)
+            || unused.endpoint.source() != &unused.registration.original.source
+        {
+            return Err(E::PermissionDenied);
+        }
+        self.reader_supply_state
+            .compare_exchange(
+                SUPPLY_UNUSED,
+                SUPPLY_RETIRED_UNUSED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .map_err(|_| E::Conflict)?;
+        let delivery = self
+            .channel
+            .take_never_supplied(self, &unused.registration.original)?;
+        drop(unused);
+        delivery.finish()
     }
 
     /// Consume the actual sole Reader waiter's proof and the unique delivery.

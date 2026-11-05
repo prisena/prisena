@@ -619,12 +619,18 @@ pub struct NativeReceiverRetired {
     partition: Option<FormatPartitionGrant>,
     never_attempted: bool,
     uninstalled: bool,
+    never_supplied: bool,
 }
 impl NativeReceiverRetired {
     /// Local destruction of an owned Prepared before any FD/Submit attempt.
     /// This is neither a remote NoAcceptedJob receipt nor producer join.
     pub fn never_attempted(&self) -> bool {
         self.never_attempted
+    }
+    /// Only unused local Format registration/endpoint and observer retired.
+    /// This is not a remote WORK/VALUES/join fact.
+    pub fn never_supplied(&self) -> bool {
+        self.never_supplied
     }
     pub fn uninstalled(&self) -> bool {
         self.uninstalled
@@ -683,6 +689,7 @@ struct Identity {
     physically_reaped: bool,
     never_attempted: bool,
     uninstalled: bool,
+    never_supplied: bool,
 }
 impl Identity {
     fn matches(&self, message: &Message<'_>) -> bool {
@@ -810,6 +817,20 @@ impl Identity {
     }
 }
 
+/// Every rejection returns the SAME concrete unused node. Dropping an error
+/// cannot establish physical cleanup; consume node.discard_uninstalled() only
+/// after the caller has retained its original independent debt.
+pub struct NativeRetirementInstallRefused<S: NativeRetirementSink> {
+    pub error: WorkerConnectionError,
+    pub node: Box<RetirementNode<S>>,
+}
+impl<S: NativeRetirementSink> std::fmt::Debug for NativeRetirementInstallRefused<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NativeRetirementInstallRefused")
+            .field("error", &self.error)
+            .finish_non_exhaustive()
+    }
+}
 /// Every simultaneous node, keeper and retained-native backing is quoted and
 /// prepaid by its role's original Core owner before Box allocation/installation.
 pub struct RetirementNode<S: NativeRetirementSink> {
@@ -937,6 +958,7 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
                 physically_reaped: false,
                 never_attempted: false,
                 uninstalled: false,
+                never_supplied: false,
             },
             next: None,
             sink: Some(sink),
@@ -973,6 +995,7 @@ trait ErasedNode: Send {
     fn finish(self: Box<Self>) -> Result<()>;
     fn reaped(&mut self) -> Result<()>;
     fn never_attempted(&mut self) -> Result<()>;
+    fn never_supplied(&mut self) -> Result<()>;
 }
 impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
     fn identity(&self) -> &Identity {
@@ -1051,6 +1074,25 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
         id.control = true;
         Ok(())
     }
+    fn never_supplied(&mut self) -> Result<()> {
+        let id = &mut self.identity;
+        if id.role != Role::Format
+            || !matches!(id.binding, Binding::Accepted(_))
+            || id.partition.is_none()
+            || id.request.is_some()
+            || id.fault
+            || id.control
+            || id.facts != 0
+            || id.early_len != 0
+            || self.pending()
+        {
+            return Err(FAILURE);
+        }
+        let id = &mut self.identity;
+        id.never_supplied = true;
+        id.control = true;
+        Ok(())
+    }
     fn reaped(&mut self) -> Result<()> {
         if self.identity.physically_reaped {
             return Ok(());
@@ -1101,6 +1143,7 @@ impl<S: NativeRetirementSink> ErasedNode for RetirementNode<S> {
             partition: self.identity.partition,
             never_attempted: self.identity.never_attempted,
             uninstalled: self.identity.uninstalled,
+            never_supplied: self.identity.never_supplied,
         };
         let sink = self.sink.take().ok_or(FAILURE)?;
         drop(self); // actual Box/native Weak/frame storage before keeper callback
@@ -1129,6 +1172,46 @@ impl Delivery {
     }
 }
 impl Registry {
+    pub(super) fn take_never_supplied(
+        &mut self,
+        job: &HostChannelJob,
+        original: &FormatPartitionGrant,
+    ) -> Result<Delivery> {
+        let mut cursor = &mut self.head;
+        loop {
+            let matches = cursor.as_ref().is_some_and(|node| {
+                let id = node.identity();
+                id.role == Role::Format
+                    && id.prepared == job.prepared_sequence
+                    && matches!(id.binding, Binding::Accepted(actual) if actual.get() == job.job_id)
+                    && Weak::ptr_eq(
+                        &id.source.connection,
+                        &Arc::downgrade(&job.connection.inner),
+                    )
+                    && id.partition.as_ref() == Some(original)
+            });
+            if matches {
+                let id = cursor.as_ref().ok_or(FAILURE)?.identity();
+                if id.request.is_some()
+                    || id.fault
+                    || id.control
+                    || id.facts != 0
+                    || id.early_len != 0
+                    || cursor.as_ref().ok_or(FAILURE)?.pending()
+                {
+                    return Err(FAILURE);
+                }
+                let mut node = cursor.take().ok_or(FAILURE)?;
+                *cursor = node.next().take();
+                node.never_supplied()?;
+                return Ok(Delivery { node });
+            }
+            match cursor {
+                Some(node) => cursor = node.next(),
+                None => return Err(FAILURE),
+            }
+        }
+    }
     pub(super) fn check_never_attempted(&self, prepared: u64) -> Result<()> {
         let mut cursor = self.head.as_deref();
         while let Some(node) = cursor {
@@ -1170,14 +1253,22 @@ impl Registry {
         &mut self,
         mut node: Box<RetirementNode<S>>,
         prepared: &PreparedHostJob,
-    ) -> Result<()> {
-        if node.identity.role == Role::Format
-            || node.identity.prepared != prepared.sequence
-            || !Weak::ptr_eq(&node.identity.source.connection, &prepared.connection)
-        {
-            return Err(WorkerConnectionError::InvalidRequest);
+    ) -> std::result::Result<(), NativeRetirementInstallRefused<S>> {
+        let preflight = (|| {
+            if prepared
+                .attempted
+                .load(std::sync::atomic::Ordering::Acquire)
+                || node.identity.role == Role::Format
+                || node.identity.prepared != prepared.sequence
+                || !Weak::ptr_eq(&node.identity.source.connection, &prepared.connection)
+            {
+                return Err(WorkerConnectionError::InvalidRequest);
+            }
+            self.unique(&node.identity)
+        })();
+        if let Err(error) = preflight {
+            return Err(NativeRetirementInstallRefused { error, node });
         }
-        self.unique(&node.identity)?;
         node.next = self.head.take();
         self.head = Some(node);
         Ok(())
@@ -1186,22 +1277,29 @@ impl Registry {
         &mut self,
         mut node: Box<RetirementNode<S>>,
         job: &HostChannelJob,
-    ) -> Result<super::NativeFormatRegistration> {
-        if node.identity.role != Role::Format
-            || !matches!(node.identity.binding, Binding::Accepted(id) if id.get() == job.job_id)
-            || !Weak::ptr_eq(
-                &node.identity.source.connection,
-                &Arc::downgrade(&job.connection.inner),
+    ) -> std::result::Result<super::NativeFormatRegistration, NativeRetirementInstallRefused<S>>
+    {
+        let preflight = (|| {
+            if node.identity.role != Role::Format
+                || !matches!(node.identity.binding, Binding::Accepted(id) if id.get() == job.job_id)
+                || !Weak::ptr_eq(
+                    &node.identity.source.connection,
+                    &Arc::downgrade(&job.connection.inner),
+                )
+            {
+                return Err(WorkerConnectionError::InvalidRequest);
+            }
+            self.unique(&node.identity)?;
+            super::NativeFormatRegistration::installed(
+                job,
+                node.identity.partition.ok_or(FAILURE)?,
+                &node.identity.source,
             )
-        {
-            return Err(WorkerConnectionError::InvalidRequest);
-        }
-        self.unique(&node.identity)?;
-        let registration = super::NativeFormatRegistration::installed(
-            job,
-            node.identity.partition.ok_or(FAILURE)?,
-            &node.identity.source,
-        )?;
+        })();
+        let registration = match preflight {
+            Ok(registration) => registration,
+            Err(error) => return Err(NativeRetirementInstallRefused { error, node }),
+        };
         node.next = self.head.take();
         self.head = Some(node);
         Ok(registration)
@@ -1211,8 +1309,9 @@ impl Registry {
         while let Some(node) = cursor {
             let other = node.identity();
             if other.role == identity.role
-                && other.role_nonce == identity.role_nonce
-                && other.source.source == identity.source.source
+                && ((identity.role == Role::Format && other.prepared == identity.prepared)
+                    || (other.role_nonce == identity.role_nonce
+                        && other.source.source == identity.source.source))
             {
                 return Err(WorkerConnectionError::Conflict);
             }
@@ -1378,6 +1477,7 @@ pub(super) mod tests {
     struct Seen {
         facts: Vec<(Role, Kind)>,
         local: Vec<Role>,
+        local_flags: Vec<(bool, bool, bool)>,
         lost: usize,
         panic: bool,
     }
@@ -1415,6 +1515,11 @@ pub(super) mod tests {
                     "actual node deallocation must precede original keeper"
                 );
             }
+            self.seen.lock().unwrap().local_flags.push((
+                proof.never_attempted(),
+                proof.uninstalled(),
+                proof.never_supplied(),
+            ));
             self.seen.lock().unwrap().local.push(proof.role());
             Ok(())
         }
@@ -2008,5 +2113,79 @@ pub(super) mod tests {
             },
             spy,
         )
+    }
+    #[test]
+    fn rejected_install_returns_same_actual_box_and_node_only_cleanup_frees_before_callback() {
+        use crate::operation::HostJobRequest;
+        use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
+        let _serial = SERIAL.lock().unwrap();
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let connection = super::super::tests::reader_cleanup_test_connection();
+        let prepared = connection
+            .prepare_job(HostJobRequest {
+                operation_key: "lifecycle.open".into(),
+                owner: OwnerReference {
+                    kind: OwnerKind::Open as i32,
+                    window_id: Some("window-unused-node".into()),
+                    owner_id: Some("open-unused-node".into()),
+                },
+                session_id: None,
+                private_request: b"{}".to_vec(),
+                source_reference: None,
+                connection_revision: None,
+                source_authority: None,
+                output_authority: None,
+            })
+            .unwrap();
+        let mut unpaid_for_dispatch = node(Role::Format, &seen);
+        unpaid_for_dispatch
+            .sink
+            .as_mut()
+            .unwrap()
+            .watch_deallocation = true;
+        let address = (&*unpaid_for_dispatch) as *const RetirementNode<Sink> as usize;
+        WATCH.store(address, Ordering::Release);
+        FREED.store(false, Ordering::Release);
+        let mut registry = Registry::default();
+        let refusal = registry
+            .install(unpaid_for_dispatch, &prepared)
+            .unwrap_err();
+        assert_eq!(refusal.error, WorkerConnectionError::InvalidRequest);
+        assert_eq!(
+            (&*refusal.node) as *const RetirementNode<Sink> as usize,
+            address
+        );
+        assert!(!FREED.load(Ordering::Acquire));
+        assert!(registry.head.is_none());
+        assert_eq!(seen.lock().unwrap().lost, 0);
+        // It was never installed: only actual local observer backing retirement
+        // is proven, not Prepared no-send, remote no-Job, WORK, VALUES or join.
+        refusal.node.discard_uninstalled().unwrap();
+        assert!(FREED.load(Ordering::Acquire));
+        WATCH.store(0, Ordering::Release);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.local, [Role::Format]);
+        assert_eq!(seen.local_flags, [(false, true, false)]);
+        assert!(seen.facts.is_empty());
+        assert_eq!(seen.lost, 0);
+    }
+
+    #[test]
+    fn native_format_local_unused_cleanup_refuses_any_observed_or_ambiguous_dispatch_state() {
+        for case in 0..5 {
+            let seen = Arc::new(Mutex::new(Seen::default()));
+            let mut original = node(Role::Format, &seen);
+            match case {
+                0 => original.identity.facts = 1,
+                1 => original.identity.early_len = 1,
+                2 => original.identity.fault = true,
+                3 => original.identity.request = Some(1),
+                _ => original.identity.control = true,
+            }
+            assert!(original.never_supplied().is_err());
+            assert!(!original.identity.never_supplied);
+            assert!(seen.lock().unwrap().local.is_empty());
+            assert!(seen.lock().unwrap().facts.is_empty());
+        }
     }
 }
