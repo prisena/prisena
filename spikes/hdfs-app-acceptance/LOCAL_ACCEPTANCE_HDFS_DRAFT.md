@@ -173,9 +173,18 @@ restart/observer traffic from external application traffic.
 
 ## HDFS Open WP-H3 / Stage F — owner smoke pending (profile `read`)
 
-Start with `down`, then `up --profile read` (add `--publish-stock-dn` for
-B-HD33 only). `verify` must report `controlledDataNodeClassesEqualQualified`
-and `hostReachesGssPort`.
+The 2026-11-06 coordinator run verified only the separate tooling: Java
+compile/install and all five disposable mutation/restore/next-case transitions.
+See [STAGE_F.md](STAGE_F.md) for reports and the log-rotation boundary. All 15
+barrier cases and Reader/native qualification remain PENDING, nativeAccepted:false.
+
+Use the existing owned `read` fixture when one is already running. Installing
+the separate [Stage F tools](STAGE_F.md) requires no service restart, rekey or
+native keytab re-import. For a new independently authorized session, select
+`up --profile read` (add `--publish-stock-dn` for B-HD33 only). `verify` must
+report `controlledDataNodeClassesEqualQualified` and `hostReachesGssPort`.
+Do not restart a current fixture merely to publish the stock DN; record B-HD33
+pending if its outside-Reader reachability prerequisite is absent.
 
 1. **Reader isolation (B-HD33).** With `--publish-stock-dn`, run the Reader
    isolation probe (test feature): the NameNode and `127.0.0.1:19868` tuples
@@ -194,9 +203,13 @@ and `hostReachesGssPort`.
    (audited as `getfileinfo`, D-H12).
 5. **Open As (B-HD38).** Open As Parquet on `oracle-copy` succeeds; on
    `not-parquet.txt` the Worker refuses by magic [HD-16].
-6. **Drift at a barrier (B-HD39, native subset).** Pending: the fixture does
-   not yet provide file mutations (append, truncate+regrow, overwrite,
-   concat); add them to `mutate` with HD-16.
+6. **Drift at a barrier (B-HD39, native subset).** The separate `stage_f.py`
+   executor supplies append, truncate+regrow, overwrite, recreate ABA and
+   concat on its recorded disposable oracle only. Follow [STAGE_F.md](STAGE_F.md)
+   to prepare, record paired observation windows, mutate once and restore.
+   The three Runtime barriers remain unimplemented: all 15 cases stay pending
+   until actual test-feature hooks, the complete source/artifact/cohort and
+   original-account gates, and native no-publication outcomes are verified.
 7. **Retained Session (B-HD40).** Focus the already-open Tab: the window has
    no `external` entry in `audit`, `rpc`, `kdc` or `dataNode`. Ordinary
    activation first compares a fresh witness (one `getLocatedFileInfo`).

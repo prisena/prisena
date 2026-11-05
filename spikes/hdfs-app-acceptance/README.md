@@ -271,5 +271,10 @@ controlled DataNode.
 - No GSS READ_BLOCK through 19868 has been run against this fixture; the first
   client is the Rust DataNode transport (HD-11/HD-12). The `read` profile so
   far proves the listener role, its publication and the class identity.
-- B-HD39 file mutations (append, truncate, overwrite, concat at a barrier)
-  are not provided yet; add them to `mutate` when Stage F needs them.
+- The separate [Stage F tools](STAGE_F.md) implement owned disposable-file
+  append, truncate+regrow, overwrite, recreate ABA and concat with restoration.
+  Java compile/install and all five mutation/restore/next-case transitions ran
+  successfully on 2026-11-06; this is tooling evidence, nativeAccepted:false.
+  application barriers, B-HD33 Reader isolation, B-HD39 native drift handling
+  and B-HD44 measurements remain pending. Existing `mutate` remains the browse
+  transition interface.
