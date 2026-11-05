@@ -132,9 +132,11 @@ impl StartedWorker {
                 let connection = self.connection.alias();
                 let deadline = Instant::now() + timeout;
                 let (finished, completion) = std::sync::mpsc::sync_channel(1);
-                std::thread::spawn(move || {
-                    let _ = finished.send(connection.shutdown_until(deadline));
-                });
+                self.connection
+                    .start_host_shutdown_thread(move || {
+                        let _ = finished.send(connection.shutdown_until(deadline));
+                    })
+                    .ok()?;
                 completion
                     .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                     .ok()

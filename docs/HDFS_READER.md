@@ -51,8 +51,8 @@ The Host now has an internal original-paid connection **body** keeper under
 quotes the actual outer/inner Arc bodies and headers, eight native mutex
 backends and original-paid Registry/fee Boxes. Physical consuming Arc and final
 Weak-shell destruction, followed by actual Box deallocation, precede its loan
-release. The existing control/bulk/Job threads retain and join their real
-handles; late Session/Job/result aliases remain with the same original keeper
+release. The existing control/bulk/Job threads and shutdown-RPC helper retain
+and join their real handles; late Session/Job/result aliases remain with the same original keeper
 and are retried by the existing availability monitor without another task or
 account. Receiver cleanup or Format process reap supplies no Host body receipt.
 
@@ -60,8 +60,9 @@ That body mechanism is not the complete native caller. Core original-payer
 binding and each actual caller adoption are separate integration gates.
 Declaration/collection backing, diagnostic/JobChannel/control roots, native
 thread packets/stacks and runtime/Tonic/h2 scheduled heaps still require their
-own source-qualified original payment and physical retirement. The existing
-shutdown-RPC helper reply still does not prove actual helper join. Component
+own source-qualified original payment and physical retirement. A shutdown-RPC
+helper reply does not prove its actual join; the native keeper consumes its
+real handle separately without creating a replacement task. Component
 Host tests and strict checks do not enable Source/Some profiles or establish
 whole-pipeline account-zero or paired native acceptance.
 
