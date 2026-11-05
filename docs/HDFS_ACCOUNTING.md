@@ -76,8 +76,10 @@ allocator oracle detected that early-return bug and verifies the repaired
 boundary; owner Drop or reference counts alone are not its proof. Receiver
 retirement, ACK, EOF, process reap and runtime-scope end cannot retire Host debt.
 
-The existing control/bulk monitors and Job reader keep their actual JoinHandles
-and join during native cleanup. Late ordinary Session/Job/result aliases keep
+The existing control/bulk monitors, Job reader and shutdown-RPC helper keep
+their actual JoinHandles and join during native cleanup. The helper's channel
+reply can precede its connection alias and thread teardown; it is not a join.
+Late ordinary Session/Job/result aliases keep
 the same original debt in a typed chain using the already-paid Registry links.
 The existing per-plugin availability monitor drives physical retry without a
 new task, pool, account or epoch restriction, and its actual handle is joined on
@@ -88,13 +90,14 @@ an original source or admission to remain live.
 This invoice does **not** cover declaration tree nodes, string/vector backing,
 connector/prepared-rights/watch Arcs, JobChannel, diagnostic roots,
 CancellationToken, runtime/Tonic/h2 scheduled heaps, native thread packets or OS
-stacks. The existing shutdown-RPC helper is still detached in this slice; its
-channel reply is not a task join. Original task funding, full source/caller
-census, deep physical retirement, complete native caller integration and paired native acceptance
+stacks. Retaining and joining the same four existing threads adds no task,
+funding, pool or allowance. Original task funding, full source/caller census,
+deep physical retirement, complete native caller integration and paired native acceptance
 remain open. Source and Some profiles stay closed. Scoped Host checks passed:
-14 keeper tests, the three availability lifetime tests through the full Host
-suite (208 passed, 12 ignored), strict Clippy and formatting. These are component
-checks and do not establish application account-zero, a heap/RSS bound or native
+16 body/deferred/shutdown keeper tests and three availability lifetime tests
+through the full Host suite (210 passed, 12 ignored), strict Clippy, formatting
+and the source guard. These component checks do not establish
+application account-zero, a heap/RSS bound or native
 HDFS acceptance.
 
 Native retirement nodes now price only their own Box, fixed keeper/frames and

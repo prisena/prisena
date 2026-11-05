@@ -107,15 +107,15 @@ impl Drop for Registry {
         }
     }
 }
-/// Ownership of the three ALREADY EXISTING native threads. Retaining their
+/// Ownership of the four ALREADY EXISTING native threads. Retaining their
 /// JoinHandles adds neither a thread nor another channel/pool. Thread packet,
 /// platform stack and scheduler backing remain separate named census obligations.
 pub(super) struct NativeHostThreads {
     state: std::sync::Mutex<HostThreadState>,
 }
 struct HostThreadState {
-    handles: [Option<std::thread::JoinHandle<()>>; 3],
-    started: [bool; 3],
+    handles: [Option<std::thread::JoinHandle<()>>; 4],
+    started: [bool; 4],
     closed: bool,
     fault: bool,
     joining: usize,
@@ -125,13 +125,14 @@ pub(super) enum HostThreadRole {
     Control,
     Bulk,
     Jobs,
+    Shutdown,
 }
 impl Default for NativeHostThreads {
     fn default() -> Self {
         Self {
             state: std::sync::Mutex::new(HostThreadState {
-                handles: [None, None, None],
-                started: [false; 3],
+                handles: [None, None, None, None],
+                started: [false; 4],
                 closed: false,
                 fault: false,
                 joining: 0,
@@ -150,6 +151,7 @@ impl NativeHostThreads {
             HostThreadRole::Control => 0,
             HostThreadRole::Bulk => 1,
             HostThreadRole::Jobs => 2,
+            HostThreadRole::Shutdown => 3,
         };
         if state.closed || state.fault || state.started[slot] {
             return Err(Error::Conflict);
@@ -165,7 +167,7 @@ impl NativeHostThreads {
         Ok(())
     }
     fn join_finished(&self) -> Result<bool> {
-        let mut ready: [Option<std::thread::JoinHandle<()>>; 3] = [None, None, None];
+        let mut ready: [Option<std::thread::JoinHandle<()>>; 4] = [None, None, None, None];
         let pending = {
             let mut state = self.state.lock().map_err(|_| FAILURE)?;
             if state.fault {
@@ -214,6 +216,16 @@ impl NativeHostThreads {
     }
 }
 impl WorkerConnection {
+    /// Retain the already-existing shutdown RPC helper's actual handle. A
+    /// sync_channel reply can precede its connection alias and thread teardown.
+    pub(crate) fn start_host_shutdown_thread(
+        &self,
+        work: impl FnOnce() + Send + 'static,
+    ) -> Result<()> {
+        self.inner
+            .native_host_threads
+            .start(HostThreadRole::Shutdown, work)
+    }
     /// Called only by the real supervisor during its existing shutdown deadline,
     /// after stop cancellation/socket shutdown. It joins the actual native work;
     /// a process receipt, EOF or an empty handle count cannot substitute.

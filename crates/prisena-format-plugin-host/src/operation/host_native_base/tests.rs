@@ -530,3 +530,67 @@ fn deferred_consumed_callback_panic_preserves_later_roots_without_pointer_replay
     assert_eq!(second_original.released.load(Ordering::Acquire), 1);
     assert_eq!(first_original.live_body_loans(), 0);
 }
+
+#[test]
+fn shutdown_helper_channel_reply_precedes_real_join_and_cannot_refund_connection_body() {
+    let _serial = serial();
+    let mut owner = owner();
+    let original = Arc::new(Original::default());
+    owner.adopt_host_native_base(&original).unwrap();
+    let connection = owner.alias();
+    let (reply, replied) = std::sync::mpsc::sync_channel(1);
+    let (finish, wait) = std::sync::mpsc::sync_channel(0);
+    owner
+        .start_host_shutdown_thread(move || {
+            // Same original helper shape: reply may be observed while its actual
+            // connection alias and native thread still exist.
+            reply.send(()).unwrap();
+            wait.recv().unwrap();
+            drop(connection);
+        })
+        .unwrap();
+    replied.recv().unwrap();
+    owner.abort();
+    assert_eq!(
+        owner.close_host_threads_until(std::time::Instant::now()),
+        Err(Error::Conflict)
+    );
+    assert_eq!(owner.try_retire(), Err(Error::Conflict));
+    assert_eq!(original.live.load(Ordering::Acquire), 1);
+    finish.send(()).unwrap();
+    owner
+        .close_host_threads_until(std::time::Instant::now() + std::time::Duration::from_secs(1))
+        .unwrap();
+    assert!(
+        owner
+            .inner
+            .native_host_threads
+            .state
+            .lock()
+            .unwrap()
+            .handles
+            .iter()
+            .all(Option::is_none)
+    );
+    owner.try_retire().unwrap();
+    assert_eq!(original.released.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn actual_shutdown_helper_role_is_consumed_once_without_a_replacement_task() {
+    let _serial = serial();
+    let mut owner = owner();
+    let original = Arc::new(Original::default());
+    owner.adopt_host_native_base(&original).unwrap();
+    owner.start_host_shutdown_thread(|| {}).unwrap();
+    owner.abort();
+    owner
+        .close_host_threads_until(std::time::Instant::now() + std::time::Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(
+        owner.start_host_shutdown_thread(|| {}),
+        Err(Error::Conflict)
+    );
+    owner.try_retire().unwrap();
+    assert_eq!(original.released.load(Ordering::Acquire), 1);
+}
