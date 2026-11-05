@@ -46,6 +46,7 @@ pub(crate) enum Failure {
     Model(hdfs_retained::Failure),
     Request,
     TextRequest(super::hdfs_schema_request::Failure),
+    QuickLookRequest(super::hdfs_quicklook_request::Failure),
     MissingWindow,
     Identity,
 }
@@ -115,6 +116,21 @@ impl Failure {
                     }
                 },
                 "schema",
+            ),
+            Self::QuickLookRequest(error) => (
+                match error {
+                    super::hdfs_quicklook_request::Failure::Memory(error) => {
+                        return current_descriptor(error);
+                    }
+                    super::hdfs_quicklook_request::Failure::Syntax => "hdfsProjectionRequest",
+                    super::hdfs_quicklook_request::Failure::Arithmetic => {
+                        "hdfsProjectionArithmetic"
+                    }
+                    super::hdfs_quicklook_request::Failure::Allocation => {
+                        "hdfsProjectionAllocation"
+                    }
+                },
+                "quick-look",
             ),
             Self::Request => ("hdfsProjectionRequest", "projection"),
             Self::MissingWindow => ("hdfsOwnerWindowMissing", "open"),
@@ -311,6 +327,16 @@ impl Sessions {
                 ),
                 _ => return Err(Failure::Request),
             }
+        } else if request.operation_key == "parquet.quick-look.v1" {
+            let quick_look =
+                super::hdfs_quicklook_request::decode(&request.private_request, &current)
+                    .map_err(Failure::QuickLookRequest)?;
+            hdfs_retained::quick_look::project(
+                &session.capture,
+                &quick_look.value,
+                &current,
+                output_limit,
+            )
         } else {
             let decoded = super::hdfs_numeric_projection::decode(
                 &request.operation_key,
@@ -451,6 +477,11 @@ mod tests {
             super::super::hdfs_schema_request::Failure::Allocation,
             super::super::hdfs_schema_request::Failure::Capacity,
         ];
+        let quick = [
+            super::super::hdfs_quicklook_request::Failure::Syntax,
+            super::super::hdfs_quicklook_request::Failure::Arithmetic,
+            super::super::hdfs_quicklook_request::Failure::Allocation,
+        ];
         let (_, calls) = crate::retained_allocation_probe::measure(|| {
             for failure in originals
                 .into_iter()
@@ -458,6 +489,7 @@ mod tests {
                 .chain(stores.into_iter().map(Failure::Store))
                 .chain(models.into_iter().map(Failure::Model))
                 .chain(texts.into_iter().map(Failure::TextRequest))
+                .chain(quick.into_iter().map(Failure::QuickLookRequest))
                 .chain([
                     Failure::Capture {
                         code: "capture",
@@ -475,6 +507,13 @@ mod tests {
                 let expected = Failure::Current(error).descriptor();
                 assert_eq!(
                     Failure::Model(hdfs_retained::Failure::Memory(error)).descriptor(),
+                    expected
+                );
+                assert_eq!(
+                    Failure::QuickLookRequest(
+                        super::super::hdfs_quicklook_request::Failure::Memory(error)
+                    )
+                    .descriptor(),
                     expected
                 );
                 assert_eq!(

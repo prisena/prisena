@@ -119,7 +119,8 @@ keeps its DTO before its permits, including partial-failure cleanup. Escaped
 keys, Unicode and surrogate pairs, duplicate/unknown fields, nulls and numeric
 rules retain the existing DTO grammar. The whole Schema Page now routes through its own current-paid constructor.
 Schema field now uses the same current-owned route and its separate named
-constructor. Quick Look dispatch remains an unfinished route.
+constructor. Quick Look now routes through the same actual opaque Session and
+current issuer, using the sealed leaf's named funded projection and wire assembly.
 
 The monotonic successful-publication history bit is solely a no-op cleanup
 hint: ordinary release before any HDFS publication must not initialize an
@@ -168,6 +169,29 @@ Vec/Strings before construction. Table totals keep the original file population;
 an unavailable retained whole population omits only the picture. The current
 path retires only unsupported live Rows, preserves every metadata link and
 pays the complete typed validator and current output carrier.
+
+Quick Look separates its ordinary leaf Projection constructor from its ordinary
+wire filter/finish assembly without changing the account. The sealed capture
+borrows its private Subject only inside that named leaf seam; it exposes no raw
+Subject, metadata/schema/Field Arc, reader or callback. Its current invoice covers
+all axes/cells/flags, path/label/identity copies, spans/layout sorting/regions/
+folding and notes. The separate wire invoice covers filter syntax, original
+case-insensitive matching, source scale, group/index/accumulator/flag trees,
+folded heads, bounds, identity copies and every note/error constructor. The
+selected Rust1.98.1 lowercase and in-place collection sources are explicit:
+reused backing keeps its old current payment without a second debit. The opaque
+model retains both journals, including the moved layout, through physical free;
+fixed output encoding independently pays its actual current Vec.
+
+The Quick Look DTO decoder preserves the existing ignored unknown fields,
+internally tagged variant-last/map/sequence forms, defaults/nulls and Unicode.
+Its two named Serde visitor passes avoid a Content tree: the first preserves
+Subject syntax/depth while scouting the tag, and the second constructs the same
+existing DTO with current-prepaid row-filter text. Both passes reserve the pinned
+serde_json1.0.151 scratch/enclosing stack, numeric-lexeme String and complete
+error Box/message families before creating a Deserializer. The actual fixed SDK
+request cap is checked first. Source/allocation/model oracles are component
+proofs; the source/profile and original transport/native gates remain closed.
 
 The named physical metadata Page path separately prepays the complete ordinary
 `physical_page_page(chunk, page, None)` constructor before calling it on borrowed

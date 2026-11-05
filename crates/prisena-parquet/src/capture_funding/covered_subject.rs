@@ -35,6 +35,22 @@ impl<L> Clone for FundedParquetSubject<L> {
     }
 }
 impl<L> FundedParquetSubject<L> {
+    /// Named pure Quick Look constructor. It borrows the private Subject only
+    /// inside the leaf; the caller supplies its genuine current-callback payer.
+    /// No source/reader, raw Subject, metadata/Schema/Field Arc or callback escapes.
+    pub fn funded_quick_look<
+        F: prisena_plugin_parquet_wire::quick_look::funded::QuickLookProjectionFunding,
+    >(
+        &self,
+        request: &prisena_plugin_parquet_wire::quick_look::QuickLookRequest,
+        funding: &F,
+    ) -> std::result::Result<
+        crate::quick_look::FundedParquetQuickLook<F::Loan>,
+        prisena_plugin_parquet_wire::quick_look::funded::QuickLookProjectionFailure<F::Error>,
+    > {
+        crate::quick_look::funded_projection(&self.capture.value().subject, request, funding)
+    }
+
     /// Pure retained evidence, prepared and paid by the original capture.
     /// Visiting Schema after Open/Source retirement creates no lazy debit.
     pub fn column_storage(&self) -> &[crate::LeafColumnStorage] {
