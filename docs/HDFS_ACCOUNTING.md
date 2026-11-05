@@ -90,12 +90,29 @@ connector/prepared-rights/watch Arcs, JobChannel, diagnostic roots,
 CancellationToken, runtime/Tonic/h2 scheduled heaps, native thread packets or OS
 stacks. The existing shutdown-RPC helper is still detached in this slice; its
 channel reply is not a task join. Original task funding, full source/caller
-census, deep physical retirement, Core integration and paired native acceptance
+census, deep physical retirement, complete native caller integration and paired native acceptance
 remain open. Source and Some profiles stay closed. Scoped Host checks passed:
 14 keeper tests, the three availability lifetime tests through the full Host
 suite (208 passed, 12 ignored), strict Clippy and formatting. These are component
 checks and do not establish application account-zero, a heap/RSS bound or native
 HDFS acceptance.
+
+Native retirement nodes now price only their own Box, fixed keeper/frames and
+native Weak handle obligations. The complete Host connection body/header and
+native mutex obligations use a separate keeper and actual original
+`RootReservation`/`Permit` loans. Each distinct original pays its own requested
+invoice; repeated adoption checks the exact original pointer. Node receiver,
+uninstalled-node and never-supplied endpoint facts cannot return these Host
+fees, and Worker reap cannot replace physical Host destruction. The keeper's
+body/header hook does not qualify the separate runtime, collection or deep
+Tonic/h2/codec owners.
+
+The consumed native supply outcome retains its exact registration and endpoint
+on a known pre-dispatch refusal. Core consumes those owners once for local
+unused-observer/VALUES/future-control retirement while the existing imported
+producer still needs its independent WORK join. Ambiguous/post-dispatch failures
+supply no unused owner and retain debt. Actual original task/source/publication
+fences and all positive source/profile/native qualification gates remain separate.
 
 ## Owning API
 

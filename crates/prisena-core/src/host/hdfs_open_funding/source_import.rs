@@ -266,6 +266,14 @@ impl Workbench {
         context
             .check_original(funding.0.original_job())
             .map_err(|_| funding_error(SelectedHostErrorCode::OwnerMismatch))?;
+        // Each actual original pays the persistent Host body/header/mutex
+        // overlap independently. Native receiver cleanup never retires this fee.
+        route.connection.adopt_host_native_base(
+            &crate::hdfs_account::OriginalHostBasePayer::Source(funding.0.source_account()),
+        )?;
+        route.connection.adopt_host_native_base(
+            &crate::hdfs_account::OriginalHostBasePayer::Operation(funding.0.original_job()),
+        )?;
         let metadata = funding.encode_metadata()?;
         let selected = qualified
             .bind_source_import(

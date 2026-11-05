@@ -754,6 +754,11 @@ impl NativeReaderRunnerPayment {
 /// WORK retires only from its authenticated execution join; VALUES can outlive
 /// it with zero Reader/task/queue slots. The separate local settlement-control
 /// domain keeps its original queue until the actual receiver storage retires.
+#[derive(Clone, Copy)]
+enum LocalUnusedReceiver {
+    Uninstalled,
+    NeverSupplied,
+}
 pub struct NativeReaderValueSettlement {
     debit: ReaderStartupDebit,
 }
@@ -784,6 +789,13 @@ impl NativeReaderValueSettlement {
     /// nor a matching tuple constructs another settlement or credit.
     pub(crate) fn correlation(&self) -> &Correlation {
         self.debit.correlation()
+    }
+    /// Same original debt only. Native node construction can validate its
+    /// fallible fixed binding before marking this receiver physically live.
+    pub(crate) fn retain_for_receiver(&self) -> Self {
+        Self {
+            debit: self.debit.retain(),
+        }
     }
     pub(crate) fn belongs_to(&self, original: &OperationAccount) -> bool {
         self.debit.matches(original, self.debit.correlation())
@@ -866,6 +878,62 @@ impl NativeReaderValueSettlement {
         // domain already. The physical epoch fact itself is still once-only.
         state.format_epoch_reaped = true;
         Ok(())
+    }
+    pub(crate) fn local_unused_receiver_retired(
+        &self,
+        proof: prisena_format_plugin_host::NativeReceiverRetired,
+    ) -> BudgetResult<()> {
+        if proof.role() != prisena_format_plugin_host::RetirementRole::Format
+            || proof.format_correlation() != Some(self.correlation())
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let kind = if proof.uninstalled() {
+            LocalUnusedReceiver::Uninstalled
+        } else if proof.never_supplied() {
+            LocalUnusedReceiver::NeverSupplied
+        } else {
+            return Err(BudgetFailure::InvalidClaim);
+        };
+        self.retire_local_unused_receiver(self.correlation(), kind)
+    }
+    fn retire_local_unused_receiver(
+        &self,
+        correlation: &Correlation,
+        kind: LocalUnusedReceiver,
+    ) -> BudgetResult<()> {
+        if correlation != self.correlation() {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let mut state = self
+            .debit
+            .0
+            .native
+            .as_ref()
+            .expect("native startup")
+            .state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if state.domains[VALUES].retired
+            || state.domains[SETTLEMENT_CONTROL].retired
+            || !state.domains[SETTLEMENT_CONTROL].attempted
+            || match kind {
+                // The original Core possibility marker may precede native
+                // install. This exact node never yielded a registration.
+                LocalUnusedReceiver::Uninstalled => false,
+                LocalUnusedReceiver::NeverSupplied => !state.domains[VALUES].attempted,
+            }
+        {
+            return Err(BudgetFailure::Closed);
+        }
+        // The sealed local fact destroys only this observer/token/endpoint.
+        // VALUES and future Format control never reached the Worker; WORK's
+        // actual imported producer still requires its independent join/reap.
+        // Persistent Host backing is owned by the separate native base keeper.
+        state.domains[VALUES].attempted = false;
+        state.domains[VALUES].retire_unused()?;
+        state.domains[SETTLEMENT_CONTROL].retire()
     }
     pub fn local_control_retired(&self, proof: ReaderSettlementControlRetired) -> BudgetResult<()> {
         self.retire_control(proof.correlation())

@@ -22,13 +22,6 @@ fn node_bytes<S: NativeRetirementSink>() -> std::result::Result<usize, WorkerCon
         // that actual backing from this SAME role before FD/Submit, and keep
         // it covered through proof consumption and physical deallocation.
         .and_then(|n| n.checked_add(RetirementNode::<S>::epoch_proof_layout().size()))
-        .and_then(|n| {
-            n.checked_add(
-                RetirementNode::<S>::retained_connection_layout()
-                    .ok()?
-                    .size(),
-            )
-        })
         .ok_or(WorkerConnectionError::CapacityExceeded)
 }
 fn same_source(identity: &Identity, source: &str, worker: &str, pregrant: &[u8; 32]) -> bool {
@@ -135,8 +128,19 @@ impl SourceRetirementSink {
         )?;
         let import =
             RetirementNode::for_prepared_import(prepared, ImportRetirementSink { control })?;
-        connection.install_reader_retirement(prepared, Box::new(source))?;
-        connection.install_reader_retirement(prepared, Box::new(import))?;
+        let source = Box::new(source);
+        let import = Box::new(import);
+        if let Err(refusal) = connection.install_reader_retirement(prepared, source) {
+            let error = refusal.error;
+            let _ = refusal.node.discard_uninstalled();
+            let _ = import.discard_uninstalled();
+            return Err(error);
+        }
+        if let Err(refusal) = connection.install_reader_retirement(prepared, import) {
+            let error = refusal.error;
+            let _ = refusal.node.discard_uninstalled();
+            return Err(error);
+        }
         Ok(controller)
     }
 }
@@ -191,6 +195,28 @@ impl NativeRetirementSink for SourceRetirementSink {
     ) -> std::result::Result<(), WorkerConnectionError> {
         if proof.role() != RetirementRole::SourceRoot {
             return Err(FAILURE);
+        }
+        if proof.uninstalled() {
+            let identity = &self.retirement.debt.identity;
+            if !same_source(
+                identity,
+                proof.source_reference(),
+                proof.worker_epoch(),
+                proof.pregrant_nonce(),
+            ) {
+                return Err(FAILURE);
+            }
+            let mut state = self.retirement.debt.state();
+            if state.fault
+                || state.supervision_lost
+                || state.remote.attempted
+                || state.remote.receiver_retired
+            {
+                return Err(FAILURE);
+            }
+            state.remote.receiver_retired = true;
+            self.receiver_known = true;
+            return Ok(());
         }
         if proof.never_attempted() {
             let identity = &self.retirement.debt.identity;
@@ -280,15 +306,22 @@ impl FormatRetirementSink {
             return Err(WorkerConnectionError::InvalidRequest);
         }
         let bytes = Self::requested_control_bytes()?;
-        settlement
-            .begin_receiver(bytes, 0)
-            .map_err(|_| WorkerConnectionError::CapacityExceeded)?;
         let ready = job.reader_readiness(readonly)?;
         source.check_readiness(&ready, job)?;
         source
             .check_reader_correlation(original, settlement.correlation())
             .map_err(|_| FAILURE)?;
-        let node = RetirementNode::for_format_job(readonly, job, partition, Self { settlement })?;
+        let node = RetirementNode::for_format_job(
+            readonly,
+            job,
+            partition,
+            Self {
+                settlement: settlement.retain_for_receiver(),
+            },
+        )?;
+        settlement
+            .begin_receiver(bytes, 0)
+            .map_err(|_| WorkerConnectionError::CapacityExceeded)?;
         Ok(Box::new(node))
     }
 }
@@ -318,6 +351,12 @@ impl NativeRetirementSink for FormatRetirementSink {
             || proof.format_correlation() != Some(self.settlement.correlation())
         {
             return Err(FAILURE);
+        }
+        if proof.uninstalled() || proof.never_supplied() {
+            return self
+                .settlement
+                .local_unused_receiver_retired(proof)
+                .map_err(|_| FAILURE);
         }
         self.settlement
             .local_control_retired(proof.into_format_control().ok_or(FAILURE)?)

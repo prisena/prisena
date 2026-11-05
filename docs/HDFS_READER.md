@@ -65,6 +65,14 @@ shutdown-RPC helper reply still does not prove actual helper join. Component
 Host tests and strict checks do not enable Source/Some profiles or establish
 whole-pipeline account-zero or paired native acceptance.
 
+The Core caller consumes the actual native supply carrier once and distinguishes
+its known-unused registration/endpoint cleanup from remote WORK/VALUES facts.
+Persistent Host connection loans are held by a separate native physical keeper;
+local node cleanup cannot return them. The current body/header/mutex keeper is
+only part of the required Host source census. Deep runtime/transport ownership,
+Tauri response custody, complete source qualification and native acceptance stay
+open; no Source or Some profile is enabled by these mechanisms.
+
 ## Implemented internal foundation
 
 The source-only [`prisena-hdfs-dn`](../crates/prisena-hdfs-dn/README.md)

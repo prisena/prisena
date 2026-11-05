@@ -783,3 +783,72 @@ fn unknown_started_domains_retain_original_debts_in_an_isolated_process() {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[test]
+fn local_unused_format_observer_retires_only_unused_values_and_control_before_actual_work_join() {
+    let _serial = TEST_LOCK.blocking_lock();
+    for (dispatched, kind) in [
+        (false, LocalUnusedReceiver::Uninstalled),
+        (true, LocalUnusedReceiver::Uninstalled),
+        (true, LocalUnusedReceiver::NeverSupplied),
+    ] {
+        let mut reading = reading();
+        let original = reading.preparation_account().clone();
+        let baseline = original.snapshot().live;
+        let producer = reading
+            .prepay_format_producer_with_worker(fixture_claims()[STARTUP_SETTLEMENT], Some(1024))
+            .unwrap();
+        producer.dispatch_possible().unwrap();
+        let transfer = producer
+            .test_control_transfer(&original, 4096, 1024)
+            .unwrap();
+        let hold = reading
+            .reserve_native_domains_prepaid(correlation(), fixture_claims(), Some(transfer))
+            .unwrap();
+        let runner = hold.begin_runner().unwrap();
+        let process = hold.begin_process().unwrap();
+        let mut requested = plan();
+        requested.format_tasks = 1;
+        let escrow = reading
+            .into_escrow_with_prepaid_producer(correlation(), requested, hold.debit(), &producer)
+            .unwrap();
+        let values = hold.prepare_values_settlement().unwrap();
+        values.begin_receiver(512, 128).unwrap();
+        if dispatched {
+            hold.format_dispatch_possible().unwrap();
+        }
+        let before = original.snapshot().live;
+        let mut wrong = correlation();
+        wrong.source[0] ^= 1;
+        assert_eq!(
+            values.retire_local_unused_receiver(&wrong, kind),
+            Err(BudgetFailure::InvalidClaim)
+        );
+        assert_eq!(original.snapshot().live, before);
+        // Private ledger transition only. Production requires the sealed
+        // native node/token/endpoint physical-retirement proof, never an ACK.
+        values
+            .retire_local_unused_receiver(&correlation(), kind)
+            .unwrap();
+        let after = original.snapshot().live;
+        assert_eq!(
+            after.tasks, before.tasks,
+            "unused observer cleanup cannot join WORK"
+        );
+        assert_eq!(after.readers, before.readers);
+        assert!(after.bytes < before.bytes);
+        assert!(hold.native().state().domains[VALUES].retired);
+        assert!(hold.native().state().domains[SETTLEMENT_CONTROL].retired);
+        assert!(!hold.native().state().domains[WORK].retired);
+        assert_eq!(
+            values.retire_local_unused_receiver(&correlation(), kind),
+            Err(BudgetFailure::Closed)
+        );
+        assert!(hold.format_dispatch_possible().is_err());
+        producer.test_record_retired().unwrap();
+        hold.retire(PROCESS, &correlation()).unwrap();
+        retire(&runner.debit, RUNNER, &correlation()).unwrap();
+        drop((values, escrow, process, runner, hold, producer));
+        assert_baseline(&original, baseline);
+    }
+}

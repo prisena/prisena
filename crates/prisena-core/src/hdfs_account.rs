@@ -4,7 +4,9 @@
 //! kernel release, source authority, or cross-process aggregate enforcement.
 #![forbid(unsafe_code)]
 
+mod host_native_base;
 pub mod reading;
+pub(crate) use host_native_base::OriginalHostBasePayer;
 
 #[cfg(test)]
 mod persistent_tests;

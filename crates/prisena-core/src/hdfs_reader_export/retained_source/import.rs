@@ -228,6 +228,16 @@ impl SourceImportControl {
             return Err(failure);
         }
         let mut state = self.0.state();
+        if proof.uninstalled() {
+            if state.fault || state.supervision_lost || state.attempted || state.receiver_retired {
+                return Err(failure);
+            }
+            // Only this unused observer is gone. No FD/producer/source proof is
+            // fabricated; their independent owners still govern their loans.
+            state.receiver_retired = true;
+            drop(state.notification.take());
+            return Ok(());
+        }
         if proof.never_attempted() {
             if state.fault || state.supervision_lost || state.receiver_retired || state.work_retired
             {

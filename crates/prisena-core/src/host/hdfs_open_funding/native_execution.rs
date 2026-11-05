@@ -26,7 +26,8 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_plugin_host::{
     NativeReaderCompletionAuthority, NativeReaderDelivery, NativeReaderReadinessWaiter,
-    ReaderRetirementSource, WorkerConnectionError,
+    NativeReaderSupplyOutcome, NativeReaderSupplyStatus, ReaderRetirementSource,
+    WorkerConnectionError,
     hdfs_reader_startup::{
         self as native, ConfinedReader, ReaderExecutionAuthority, ReaderPrivateSupply,
         ReaderStartupAuthority, ReaderStartupError,
@@ -308,6 +309,11 @@ impl ReaderExecutionAuthority for Authority<'_> {
             .startup
             .prepare_values_settlement()
             .map_err(|_| ReaderStartupError::Funding)?;
+        self.connection
+            .adopt_host_native_base(&crate::hdfs_account::OriginalHostBasePayer::Operation(
+                &self.original,
+            ))
+            .map_err(failed)?;
         let node = FormatRetirementSink::node(
             &self.source,
             &self.original,
@@ -317,16 +323,35 @@ impl ReaderExecutionAuthority for Authority<'_> {
             partition,
         )
         .map_err(failed)?;
-        let registration = self
-            .connection
-            .install_format_retirement(&self.job, node)
-            .map_err(failed)?;
-        self.startup
-            .format_dispatch_possible()
-            .map_err(|_| ReaderStartupError::Funding)?;
-        self.job
-            .supply_native_reader(registration, endpoint, self)
-            .map_err(failed)
+        if let Err(error) = self.startup.format_dispatch_possible() {
+            // The actual node is still local. No registration/right can have
+            // escaped; preserve the same owner through its physical cleanup.
+            let _ = node.discard_uninstalled();
+            return Err(failed(error));
+        }
+        let registration = match self.connection.install_format_retirement(&self.job, node) {
+            Ok(registration) => registration,
+            Err(refusal) => {
+                let error = refusal.error;
+                let _ = refusal.node.discard_uninstalled();
+                return Err(failed(error));
+            }
+        };
+        let mut outcome = self.job.supply_native_reader(registration, endpoint, self);
+        match outcome.status() {
+            NativeReaderSupplyStatus::Delivered => outcome
+                .take_delivered()
+                .ok_or(ReaderStartupError::Authority),
+            NativeReaderSupplyStatus::Refused(error) => {
+                if let Some(unused) = outcome.take_unused() {
+                    // Physical unused token/endpoint/node cleanup only. An
+                    // ambiguous/post-dispatch failure never yields this owner.
+                    let _ = self.job.retire_never_supplied(unused);
+                }
+                Err(failed(error))
+            }
+            NativeReaderSupplyStatus::Consumed => Err(ReaderStartupError::Authority),
+        }
     }
 }
 impl NativeReaderCompletionAuthority for Authority<'_> {
@@ -368,7 +393,10 @@ pub(super) fn run(
                 + std::mem::size_of::<Correlation>()
                 + std::mem::size_of::<Supply>()
                 + prisena_format_plugin_host::NativeFormatRegistration::requested_layout().size()
-                + NativeReaderDelivery::requested_layout().size(),
+                + NativeReaderDelivery::requested_layout().size()
+                + NativeReaderSupplyOutcome::requested_layout().size()
+                + std::mem::size_of::<native::ReaderRangeEndpoint>()
+                + std::mem::size_of::<prisena_format_plugin_host::NativeReaderUnusedSupply>(),
         )
         .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?;
     let waiter_payment = original
