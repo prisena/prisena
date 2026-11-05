@@ -1941,3 +1941,113 @@ fn native_retry_origin_only_admits_its_exact_foreground_initial_combination() {
     assert_eq!(h.runtime.fixture.acquisitions.load(Ordering::SeqCst), 0);
     assert!(h.runtime.fixture.calls.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn explicit_retry_without_original_native_budget_keeps_authentication_veto() {
+    use crate::workspace_browser::browser::{Command, RootRegistration, StorageBrowser};
+
+    let h = harness(vec![]);
+    let runtime = h.runtime.clone();
+    runtime
+        .fixture
+        .logins
+        .lock()
+        .unwrap()
+        .push_back(Login::Fail(AcquisitionError::Preauthentication));
+    let original = directory();
+    let mut browser = StorageBrowser::new(
+        Arc::new(h.driver),
+        runtime.clone(),
+        BrowserPolicy::proposed_v1(PolicyEpoch(1)),
+    )
+    .unwrap();
+    browser.register_owner(original.owner.clone()).unwrap();
+    browser
+        .register_root(RootRegistration {
+            window: original.owner.window,
+            root: original.root.clone(),
+            mount_epoch: original.mount_epoch,
+            locator: original.locator,
+            binding: Some(binding()),
+            acquisition: BrowserLeaseAcquisition::FreshPerOperation,
+            calibration: BrowserCalibrationMode::ExplicitAndManualOnly,
+            activated: true,
+        })
+        .unwrap();
+    let observe = |sequence, existing, freshness| {
+        Command::Observe(Box::new(BrowserObserveRequest {
+            request_sequence: sequence,
+            existing,
+            root: original.root.clone(),
+            directory: if sequence == 1 {
+                BrowserDirectoryRef::Root
+            } else {
+                BrowserDirectoryRef::ExistingObservation
+            },
+            interest: BrowserInterest::ForegroundDirect,
+            activation: BrowserActivationIntent::PreserveActivation,
+            query: BrowserQuery {
+                sort: BrowserSort::SourceOrder,
+                name_filter: None,
+            },
+            freshness,
+            window_rows: 10,
+            pins: BrowserPins {
+                focus: None,
+                selected: vec![],
+                expanded: vec![],
+                range: None,
+            },
+        }))
+    };
+    let receipt = browser.command(
+        &original.owner,
+        observe(1, None, BrowserFreshnessDemand::Reconcile),
+    );
+    let BrowserCommandReceipt::Sequenced {
+        outcome: BrowserReceiptOutcome::Observed { view },
+        ..
+    } = receipt
+    else {
+        panic!("original manual Root observation");
+    };
+    for _ in 0..100 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 1);
+    assert_eq!(runtime.fixture.accounts.lock().unwrap().len(), 1);
+    assert!(
+        browser
+            .view(&original.owner, &view)
+            .unwrap()
+            .1
+            .pass
+            .is_none()
+    );
+    browser.command(
+        &original.owner,
+        observe(2, Some(view.clone()), BrowserFreshnessDemand::ExplicitRetry),
+    );
+    assert!(
+        browser
+            .view(&original.owner, &view)
+            .unwrap()
+            .1
+            .pass
+            .is_none(),
+        "without its original native budget, the retry cannot queue a new Pass"
+    );
+    for _ in 0..100 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        runtime.fixture.accounts.lock().unwrap().len(),
+        1,
+        "the original main fixture records no second preparation reservation"
+    );
+    assert_eq!(runtime.pool.state.lock().unwrap().channels, 0);
+    assert!(runtime.fixture.calls.lock().unwrap().is_empty());
+}

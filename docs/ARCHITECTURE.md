@@ -2871,6 +2871,19 @@ start supplies the account, Driver Slice and NN attempt deadlines. `max_calls`, 
 physical assignments are clamped to the original Slice's remaining allowance;
 actual KDC/NN callbacks provide socket-byte costs, including errors and late work.
 
+A genuine foreground explicit HDFS Refresh may reconsider its retained
+Unauthorized issue only with the attached original Host budget matching the
+lease's Connection/Revision/Binding. The queued operation rereads that budget,
+and NativeRuntime still reserves/acquires under the original native gates:
+AuthPaused refuses before vault/KDC work until a successful same-Binding Check.
+Check alone does not restart the paused view; its first explicit Refresh retains
+the original lease and activation. Vault unlock, unrelated Binding success and
+a synthetic Driver without that native budget cannot recover Host AuthPaused.
+Cached Revoked/TrustChanged issues receive no exception. HDFS remains manual;
+this repair adds no automatic calibration or retry policy. The
+[manual recovery regression record](research/hdfs-manual-first-refresh-fix-20261105.md)
+separates test evidence from the new artifact's pending native smoke.
+
 Each actor owns configuration, Control and Funding and constructs its borrowed
 `NnClient` internally. Its one-slot typed command/reply exchange moves original
 Directory/ServerCursor/LeafListing owners, never raw markers. A fresh native
