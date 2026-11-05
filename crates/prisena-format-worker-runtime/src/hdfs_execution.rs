@@ -920,6 +920,25 @@ impl HdfsExecutionHandle {
     pub(crate) fn profile(&self) -> HdfsOpenResourceProfile {
         self.account.profile
     }
+    /// Validate the genuine completed fence against this exact original account
+    /// before native Session-store allocation or publication side effects.
+    pub fn validate_completion_fence(
+        &self,
+        fence: &crate::source_range::HdfsCompletionFence,
+    ) -> Result<(), HdfsExecutionError> {
+        if !self.is_same_original(fence.original_execution()) {
+            return Err(HdfsExecutionError::Authority);
+        }
+        self.check_completed_current()?;
+        self.account.update(|state| {
+            let original = state.partition.ok_or(HdfsExecutionError::Invariant)?;
+            if &original.source.correlation != fence.correlation() {
+                return Err(HdfsExecutionError::Authority);
+            }
+            Ok(())
+        })
+    }
+
     pub fn check_completed_current(&self) -> Result<(), HdfsExecutionError> {
         if self.account.cancellation.is_cancelled() || self.account.shutdown.is_cancelled() {
             return Err(HdfsExecutionError::Authority);
@@ -1392,4 +1411,4 @@ impl Drop for HdfsAllocationLoan {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

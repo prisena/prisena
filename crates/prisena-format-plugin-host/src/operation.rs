@@ -67,21 +67,28 @@ use tonic::{
 use tower::service_fn;
 
 mod job_channel;
+mod reader_delivery;
 mod reader_description;
 mod reader_metadata;
+pub use reader_delivery::{
+    NativeFormatRegistration, NativeReaderCompletionAuthority, NativeReaderDelivery,
+};
 use reader_metadata::MetadataCustody;
-pub use reader_metadata::{NativeReaderMetadataOwner, native_reader_custody_layouts};
+pub use reader_metadata::{
+    NativePreparedNeverAttempted, NativeReaderMetadataOwner, native_reader_custody_layouts,
+};
 pub(crate) mod retirement;
 pub use retirement::{
     AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportWorkRetired,
     AuthenticatedReaderAliasesReleased, AuthenticatedReaderWorkRetired,
-    AuthenticatedSubscriptionEpochReaped, HostReaderReadiness, NativeReceiverRetired,
-    NativeRetirementSink, ReaderRetirementSource, RetirementFact, RetirementNode, RetirementRole,
+    AuthenticatedSubscriptionEpochReaped, HostReaderReadiness, NativeReaderReadinessWaiter,
+    NativeReceiverRetired, NativeRetirementSink, ReaderRetirementSource, RetirementFact,
+    RetirementNode, RetirementRole,
 };
 
 pub use job_channel::HostChannelJob;
 use job_channel::JobChannel;
-pub use reader_description::HdfsOpenDescription;
+pub use reader_description::{HdfsDescriptionLayouts, HdfsOpenDescription};
 
 const NONCE_BYTES: usize = 32;
 const STAGED_INPUT_TTL: Duration = Duration::from_secs(30);
@@ -125,6 +132,7 @@ pub struct PreparedHostJob {
     source_lease_policy: Option<prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
     source_admission_deadline: Instant,
     sequence: u64,
+    attempted: AtomicBool,
     request: SubmitJobRequest,
     retryable_staged_input: Option<Arc<RetryableStagedInput>>,
     /// Local rights remain Host-owned until this one-shot Submit takes them.
@@ -1220,6 +1228,7 @@ impl WorkerConnection {
             source_lease_policy: declaration.local_file_read_lease.clone(),
             source_admission_deadline,
             sequence,
+            attempted: AtomicBool::new(false),
             request: wire,
             native_reader,
             retryable_staged_input,
@@ -1238,6 +1247,10 @@ impl WorkerConnection {
         if !std::sync::Weak::ptr_eq(&prepared.connection, &Arc::downgrade(&self.inner)) {
             return Err(WorkerConnectionError::PermissionDenied);
         }
+        prepared
+            .attempted
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| WorkerConnectionError::Conflict)?;
         let descriptors = prepared
             .descriptors
             .lock()
@@ -1362,6 +1375,7 @@ impl WorkerConnection {
             view,
             released: false,
             prepared_sequence: prepared.sequence(),
+            reader_supply_attempted: AtomicBool::new(false),
         })
     }
 
@@ -1400,7 +1414,7 @@ impl WorkerConnection {
         &self,
         job: &HostChannelJob,
         node: Box<RetirementNode<S>>,
-    ) -> Result<(), WorkerConnectionError> {
+    ) -> Result<NativeFormatRegistration, WorkerConnectionError> {
         if !job.belongs_to_connection(self) {
             return Err(WorkerConnectionError::PermissionDenied);
         }
@@ -2708,6 +2722,7 @@ mod tests {
             source_lease_policy: None,
             source_admission_deadline: Instant::now(),
             sequence: 1,
+            attempted: AtomicBool::new(false),
             request: prisena_format_plugin_contract::grpc_wire::SubmitJobRequest {
                 source_authority: request.source_authority.clone(),
                 ..Default::default()
@@ -3077,6 +3092,22 @@ mod tests {
         (connection, server)
     }
 
+    pub(super) fn reader_cleanup_test_connection() -> WorkerConnection {
+        let (mut connection, server) = fake_worker_connection();
+        let inner = Arc::get_mut(&mut connection.inner).unwrap();
+        inner.call_context.worker_epoch = Some("native-cleanup-epoch".into());
+        let open = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        })
+        .operations
+        .into_iter()
+        .find(|operation| operation.operation_key == "lifecycle.open")
+        .unwrap();
+        inner.declarations.insert(open.operation_key.clone(), open);
+        *server.job_script.lock().unwrap() = Some(Arc::new(|_| Vec::new()));
+        connection
+    }
     #[test]
     fn malformed_projection_failure_fences_its_real_connection_on_both_reply_paths() {
         for trailing in [false, true] {
@@ -4519,6 +4550,7 @@ mod tests {
             Some(WorkerConnectionError::FailedPrecondition)
         );
         assert!(!connection.is_live());
+        assert!(prepared.attempted.load(Ordering::Acquire));
         assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
         assert_eq!(
             connection.submit_on_channel(&prepared).err(),
@@ -4553,6 +4585,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn attempted_submit_burn_forbids_never_attempted_cleanup_even_after_local_refusal() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let prepared = prepared_local_right(&connection); // required descriptor is absent
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        assert!(prepared.attempted.load(Ordering::Acquire));
+        assert_eq!(
+            prepared.retire_never_attempted().err(),
+            Some(WorkerConnectionError::Conflict)
+        );
+    }
     #[test]
     fn a_job_channel_that_breaks_its_protocol_fails_the_connection() {
         let scripts: Vec<(&str, JobScript)> = vec![
