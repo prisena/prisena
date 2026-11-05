@@ -1005,3 +1005,6 @@ mod tests {
 
 #[path = "hdfs_retained/schema_outline.rs"]
 pub(crate) mod schema_outline;
+
+#[path = "hdfs_retained/physical_page.rs"]
+pub(crate) mod physical_page;

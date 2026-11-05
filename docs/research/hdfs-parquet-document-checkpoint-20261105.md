@@ -88,3 +88,16 @@ reader-parquet-schema-outline-20261106 and
 reader-parquet-schema-outline-strict-r2-20261106 in the verification directory.
 The original ordering lint failure remains separate. Actual callback routing,
 current payload/Session ownership and native qualification are still required.
+
+
+A paid retained physical metadata Page now uses the complete named ordinary
+builder census before construction, including privately constructed operation
+JSON. It then removes only unsupported live-source routes without allocating,
+retains metadata Rows and appends its current-paid capability disclosure.
+Independent allocation and full ordinary-model oracles cover five kinds,
+missing/range/preview/text/encoding and zero-byte branches, with exact typed
+route inventory and no broad JSON normalizer. The full native suite passed56/0;
+strict all-target Clippy and formatting passed. Source binding is
+reader-parquet-physical-page-checkpoint-20261106.json and command records are
+reader-parquet-physical-page-20261106 in the same directory. Native callback/
+Session/transport/source qualification remains unfinished.

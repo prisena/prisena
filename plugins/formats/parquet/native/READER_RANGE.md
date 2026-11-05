@@ -99,6 +99,14 @@ and its own permit-journal backing. These source-free metadata projections
 borrow the sealed capture's plain evidence; they acquire no Reader, expired
 Open control, Query task or new memory account.
 
+The named physical metadata Page path separately prepays the complete ordinary
+`physical_page_page(chunk, page, None)` constructor before calling it on borrowed
+retained evidence. Its typed cleanup retires only unsupported live
+Preview/detail/bytes/Query references before publication and preserves retained
+metadata Rows routes. A complete route inventory rejects unexpected block
+grammar; it does not normalize arbitrary JSON. Its Source capabilities card and
+any new vector growth are paid by that same current context before construction.
+
 The encoded Open owner reports its actual byte-Vec and original-loan-journal
 Vec capacities to the real Open receiver; the receiver's own controls and
 disjoint output IPC remain independent obligations. The retained projection
