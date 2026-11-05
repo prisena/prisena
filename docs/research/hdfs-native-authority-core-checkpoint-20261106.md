@@ -49,3 +49,14 @@ This verifies the concrete internal Authority callgraph and ledger mechanisms;
 it does not construct positive Source qualification, close complete caller
 pricing or supply paired native acceptance. HD-15 activation/intents and all
 remaining source/platform/read gates stay explicit above.
+
+
+HD-15 source intent payload increment: Rust now owns optional BrowserSourceIntent
+focusOrOpen/fresh on BrowserSourceRequest, separate from the frozen Browser
+observation contract. An omitted intent remains backward-compatible; enum and
+wrong-type round-trip rejection are unit-tested. Formal wire generation/check
+(122 schemas), frontend build and formatting passed. Generated schema and
+TypeScript export are committed with the Rust source; no hand-written DTO mirror
+or validator was added. Records are reader-hd15-source-intent-wire and
+reader-hd15-source-intent-contract-20261106. Actual Activation/Open As/reuse
+semantics, Source qualification and native acceptance remain subsequent gates.
