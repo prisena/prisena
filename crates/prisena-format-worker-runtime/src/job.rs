@@ -1545,6 +1545,18 @@ impl JobRuntime {
         Ok(SubmissionDescriptors { source, output })
     }
 
+    /// Closed-default raw reader fence. The first native frame cannot enter an
+    /// ordinary descriptor queue/codec before original pre-Job import exists.
+    /// Factory/source admission is still None: do not synthesize Ready or use a
+    /// diagnostic profile merely to make a native payload progress.
+    pub(crate) fn before_control_copy(&self) -> std::io::Result<()> {
+        self.descriptors
+            .drain_before_control_copy(|_frame, descriptor| {
+                drop(descriptor);
+                Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+            })
+    }
+
     pub(crate) fn close_descriptor_lane(&self) {
         self.descriptors.close();
     }

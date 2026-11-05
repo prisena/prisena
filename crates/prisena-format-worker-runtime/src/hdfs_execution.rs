@@ -404,9 +404,14 @@ impl HdfsExecutionOwner {
             Ok(())
         });
     }
-    /// Authenticated native admission only, after checking the compiled profile
-    /// and real Job/Window/epoch. Both predebits remain separate original shares.
-    /// The Host must retain their actual original Permits before sending Submit.
+    /// Actual pre-Job caller token; it becomes the SAME scheduler Job token.
+    /// Cloning this handle creates no Job/producer/account or capacity.
+    pub(crate) fn prejob_cancellation(&self) -> CancellationToken {
+        self.account.cancellation.clone()
+    }
+    /// Component-fixture convenience only. Production metadata admission uses
+    /// the actual pre-Job import and consumes its one authenticated Submit bind.
+    #[cfg(test)]
     pub(crate) fn import_original_open<T: crate::source_metadata::SourceText>(
         profile: HdfsOpenResourceProfile,
         info: &SourceInfo<T>,
@@ -1431,14 +1436,20 @@ impl HdfsExecutionHandle {
         let bytes = layout.size();
         self.account.update(|state| {
             let accepted = match domain {
-                Domain::Witness | Domain::OpenControl => matches!(
-                    state.phase,
-                    Phase::Admitted
-                        | Phase::Importing
-                        | Phase::Ready
-                        | Phase::AwaitDescriptor
-                        | Phase::Executing
-                ),
+                // Predecode materializes only the authoritative metadata's
+                // original Witness values. No accepted Job, OpenControl, work,
+                // readiness or Source authority is created in this phase.
+                Domain::Witness | Domain::OpenControl => {
+                    (domain == Domain::Witness && state.phase == Phase::PreJob)
+                        || matches!(
+                            state.phase,
+                            Phase::Admitted
+                                | Phase::Importing
+                                | Phase::Ready
+                                | Phase::AwaitDescriptor
+                                | Phase::Executing
+                        )
+                }
                 Domain::BootstrapValues => false,
                 Domain::Values => matches!(
                     state.phase,
