@@ -400,4 +400,4 @@ mod overview;
 pub use overview::CaptureProvenance;
 mod capture;
 mod read;
-pub use capture::capture_from_random_access;
+pub use capture::{capture_for_session_from_random_access, capture_from_random_access};

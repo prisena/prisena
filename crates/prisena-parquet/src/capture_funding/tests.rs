@@ -759,6 +759,74 @@ fn full_capture_refuses_original_resource_limit_without_creating_another_account
 }
 
 #[test]
+fn native_session_correlation_is_original_paid_before_the_capture_is_sealed() {
+    let funding = Funding::new(128 * 1024 * 1024);
+    let capture = futures::executor::block_on(super::capture_for_session_from_random_access(
+        &FixtureReader,
+        CaptureProvenance {
+            source_name: "fixture.parquet",
+            source_path: "fixture:native-session",
+            source_revision: "fixture-only",
+            modified_at: "2026-11-05T00:00:00Z",
+        },
+        "session-actual-native-job",
+        &crate::ParquetOpenBudget::default(),
+        &funding,
+    ))
+    .unwrap();
+    assert_eq!(capture.overview().session_id, "session-actual-native-job");
+    assert_eq!(capture.requested_bytes(), funding.used());
+    drop(capture);
+    assert_eq!(funding.used(), 0);
+}
+
+#[test]
+fn invalid_native_session_id_refuses_before_source_access_or_allocation() {
+    struct NoRead;
+    impl crate::ParquetRandomAccess for NoRead {
+        fn len(&self) -> u64 {
+            panic!("invalid native ID must not inspect a source");
+        }
+        fn read_range(&self, _: std::ops::Range<u64>) -> crate::ParquetRangeFuture<'_> {
+            panic!("invalid native ID must not read a source");
+        }
+    }
+    let long = "a".repeat(257);
+    for id in [
+        "",
+        "session with spaces",
+        "session:unadmitted",
+        "session\nnewline",
+        &long,
+    ] {
+        let funding = Funding::new(0);
+        let policy = crate::ParquetOpenBudget::default();
+        let mut future = std::pin::pin!(super::capture_for_session_from_random_access(
+            &NoRead,
+            CaptureProvenance {
+                source_name: "fixture.parquet",
+                source_path: "fixture:native-session",
+                source_revision: "fixture-only",
+                modified_at: "2026-11-05T00:00:00Z"
+            },
+            id,
+            &policy,
+            &funding
+        ));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        let (result, allocations) = crate::funded_allocation_probe::measure(|| {
+            std::future::Future::poll(future.as_mut(), &mut context)
+        });
+        assert!(matches!(
+            result,
+            std::task::Poll::Ready(Err(CaptureFundingError::Invalid("native-session-id")))
+        ));
+        assert_eq!(allocations, 0);
+        assert_eq!(funding.used(), 0);
+    }
+}
+
+#[test]
 fn first_tail_read_does_not_allocate_a_second_counting_future() {
     struct Tail;
     struct ReadyTail;

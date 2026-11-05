@@ -31,3 +31,20 @@ SessionStore and persistent result transport remain separate caller obligations.
 This checkpoint does not infer their destruction from an ACK, a flush or an
 encoded-value alias count. Application profile registration and native acceptance
 remain closed until those obligations and the complete Reader pipeline pass.
+
+
+The Stage F follow-up preserves the ordinary Local/S3 presentation but removes
+HDFS live Rows/Preview actions and SQL hints, with explicit Source capabilities
+stating that Preview, Page detail/bytes and SQL are unavailable. The oracle
+asserts each intentional difference before comparing every retained model field;
+no broad normalizer hides missing evidence. The funded leaf accepts the actual
+bounded native Session ID before I/O and sealing, without a mutable/raw setter.
+Malformed IDs refuse before source access or allocation. Existing u64-ID callers
+retain their original behavior through the same private capture implementation.
+
+Whole six-file verification passed: leaf funded capture36/0, native focused4/0,
+complete funded native47/0, both strict all-target Clippy gates and formatting0.
+The command/source record is
+`/private/tmp/prisena-storage-completion/reader-parquet-stagef-doc-session-20261105-status.json`.
+Actual native callback/SessionStore/current projection and transport qualification
+remain separate; the profile is still unregistered.

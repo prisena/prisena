@@ -5,9 +5,13 @@ use super::{
     ParquetCaptureFunding, Result, arc_layout,
 };
 use super::{
-    arena_pages::capture_pages, arena_summaries::capture_summaries,
-    covered_subject::finish_capture, inspection_limits::inspection_limits, materializer,
-    overview::overview, read::CaptureReader,
+    arena_pages::capture_pages,
+    arena_summaries::capture_summaries,
+    covered_subject::finish_capture,
+    inspection_limits::inspection_limits,
+    materializer,
+    overview::{CaptureSession, overview},
+    read::CaptureReader,
 };
 use crate::{
     FileStamp, ParquetOpenBudget, ParquetRandomAccess, ParquetStructureArena, ParquetSubject,
@@ -100,6 +104,47 @@ pub async fn capture_from_random_access<
     policy: &ParquetOpenBudget,
     funding: &C,
 ) -> Result<FundedParquetSubject<C::Loan>, C> {
+    capture_impl(
+        reader,
+        source,
+        CaptureSession::Generated(session_number),
+        policy,
+        funding,
+    )
+    .await
+}
+/// Capture the native runtime's actual Session correlation before sealing. This
+/// ID creates no Source, Job, epoch, account or allocation permission. The real
+/// composing caller independently authenticates it and its original funding.
+pub async fn capture_for_session_from_random_access<
+    R: ParquetRandomAccess + ?Sized,
+    C: ParquetCaptureFunding,
+>(
+    reader: &R,
+    source: CaptureProvenance<'_>,
+    session_id: &str,
+    policy: &ParquetOpenBudget,
+    funding: &C,
+) -> Result<FundedParquetSubject<C::Loan>, C> {
+    capture_impl(
+        reader,
+        source,
+        CaptureSession::Native(session_id),
+        policy,
+        funding,
+    )
+    .await
+}
+async fn capture_impl<R: ParquetRandomAccess + ?Sized, C: ParquetCaptureFunding>(
+    reader: &R,
+    source: CaptureProvenance<'_>,
+    session: CaptureSession<'_>,
+    policy: &ParquetOpenBudget,
+    funding: &C,
+) -> Result<FundedParquetSubject<C::Loan>, C> {
+    if !session.valid() {
+        return Err(CaptureFundingError::Invalid("native-session-id"));
+    }
     // Validate policy/provenance BEFORE any source request. This creates no
     // owned provenance String or replacement metadata/Task resource context.
     inspection_limits(policy).map_err(|_| CaptureFundingError::Invalid("open-policy"))?;
@@ -146,7 +191,7 @@ pub async fn capture_from_random_access<
         counted.len(),
         footer_size,
         source,
-        session_number,
+        session,
         &mut journal,
     )?;
     journal.retained(

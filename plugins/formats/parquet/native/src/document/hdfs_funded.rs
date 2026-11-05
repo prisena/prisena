@@ -5,16 +5,13 @@ use super::{OVERVIEW, OpenAccount, QUICK_LOOK_KIND, ROW_GROUPS, SCHEMA, WINDOW_R
 use prisena_model::document::*;
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
 use prisena_parquet::ParquetOverview;
-use prisena_parquet::capture_funding::{CapturedArrowField, CapturedArrowSchema};
 use prisena_parquet::capture_funding::{FundedParquetSubject, ParquetCaptureFunding};
-use prisena_parquet::metadata_tables::{METADATA_TABLES, metadata_column_names};
 use serde_json::Value as Json;
 use std::alloc::Layout;
-use std::collections::BTreeSet;
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Failure {
+pub(crate) enum Failure {
     Original,
     Arithmetic,
     Allocation,
@@ -28,10 +25,6 @@ struct Journal<'a, C: ParquetCaptureFunding> {
     funding: &'a C,
     loans: Vec<C::Loan>,
     backing: Option<C::Loan>,
-}
-struct TemporaryString<L> {
-    value: String,
-    _loan: L,
 }
 impl<'a, C: ParquetCaptureFunding> Journal<'a, C> {
     fn new(funding: &'a C) -> Self {
@@ -148,66 +141,6 @@ impl<'a, C: ParquetCaptureFunding> Journal<'a, C> {
     fn label(&mut self, input: &str) -> Result<String> {
         self.clean(input, MAX_LABEL_BYTES, true)
     }
-    fn temporary_label(&self, input: &str) -> Result<TemporaryString<C::Loan>> {
-        // Duplicate-name comparison owns this actual scratch only until the
-        // comparison ends. It cannot accumulate one historical fee per pair.
-        let mut bytes = 0usize;
-        for (i, c) in input.chars().enumerate() {
-            if i.is_multiple_of(1024) {
-                self.live()?;
-            }
-            bytes = add(
-                bytes,
-                if c.is_control() {
-                    '\u{FFFD}'.len_utf8()
-                } else {
-                    c.len_utf8()
-                },
-            )?;
-        }
-        let truncated = bytes > MAX_LABEL_BYTES;
-        let maximum = if truncated {
-            MAX_LABEL_BYTES - '…'.len_utf8()
-        } else {
-            bytes
-        };
-        let mut prefix = 0usize;
-        for c in input.chars() {
-            let c = if c.is_control() { '\u{FFFD}' } else { c };
-            if prefix + c.len_utf8() > maximum {
-                break;
-            }
-            prefix += c.len_utf8();
-        }
-        let capacity = if input.is_empty() {
-            '—'.len_utf8()
-        } else {
-            add(prefix, if truncated { '…'.len_utf8() } else { 0 })?
-        };
-        let loan = self
-            .funding
-            .reserve_working(Layout::array::<u8>(capacity).map_err(|_| Failure::Arithmetic)?)
-            .map_err(|_| Failure::Original)?;
-        let mut value = String::new();
-        value
-            .try_reserve_exact(capacity)
-            .map_err(|_| Failure::Allocation)?;
-        if input.is_empty() {
-            value.push('—');
-        } else {
-            for c in input.chars() {
-                let c = if c.is_control() { '\u{FFFD}' } else { c };
-                if value.len() + c.len_utf8() > prefix {
-                    break;
-                }
-                value.push(c);
-            }
-            if truncated {
-                value.push('…');
-            }
-        }
-        Ok(TemporaryString { value, _loan: loan })
-    }
     fn text(&mut self, input: &str) -> Result<String> {
         self.clean(input, MAX_TEXT_BYTES, false)
     }
@@ -307,15 +240,6 @@ fn operation<C: ParquetCaptureFunding>(
 ) -> Result<OperationRef> {
     Ok(OperationRef::with_request(j.string(id)?, request))
 }
-fn scope<C: ParquetCaptureFunding>(j: &mut Journal<'_, C>) -> Result<Json> {
-    let kind = j.json_string("file")?;
-    j.map([("kind", kind)])
-}
-fn preview<C: ParquetCaptureFunding>(j: &mut Journal<'_, C>) -> Result<OperationRef> {
-    let scope = scope(j)?;
-    let request = j.map([("scope", scope)])?;
-    operation(j, "parquet.preview", request)
-}
 fn row<C: ParquetCaptureFunding>(
     j: &mut Journal<'_, C>,
     label: &str,
@@ -374,7 +298,7 @@ fn properties<C: ParquetCaptureFunding>(
 
 /// Model and all its original prior payments. Actual typed values are first;
 /// journal Vec backing/payment order is likewise physical-before-refund.
-pub(super) struct OpenModel<'a, C: ParquetCaptureFunding> {
+pub(crate) struct OpenModel<'a, C: ParquetCaptureFunding> {
     value: OpenDocumentResultV1,
     journal: Journal<'a, C>,
 }
@@ -384,111 +308,6 @@ pub(super) struct OpenModel<'a, C: ParquetCaptureFunding> {
 // supplied to them. The final interface consumes this OpenModel into the fixed
 // JSON writer only after its original validation/receiver handshakes.
 
-fn query_hints<C: ParquetCaptureFunding>(
-    j: &mut Journal<'_, C>,
-    schema: CapturedArrowSchema<'_>,
-) -> Result<Vec<String>> {
-    fn walk<C: ParquetCaptureFunding>(
-        j: &mut Journal<'_, C>,
-        prefix: Option<&str>,
-        field: CapturedArrowField<'_>,
-        names: &mut Vec<String>,
-        seen: &mut BTreeSet<String>,
-    ) -> Result<()> {
-        if names.len() == MAX_COLUMNS_HINT {
-            return Ok(());
-        }
-        let length = match prefix {
-            Some(prefix) => add(add(prefix.len(), 1)?, field.name().len())?,
-            None => field.name().len(),
-        };
-        if length == 0 || length > MAX_LABEL_BYTES || field.name().chars().any(char::is_control) {
-            return Ok(());
-        }
-        let name = match prefix {
-            Some(prefix) => j.formatted(format_args!("{prefix}.{}", field.name()))?,
-            None => j.string(field.name())?,
-        };
-        if !seen.contains(&name) {
-            j.reserve(tree_node::<String, ()>()?)?;
-            seen.insert(j.string(&name)?);
-            if names.len() == names.capacity() {
-                let capacity = names
-                    .capacity()
-                    .max(2)
-                    .checked_mul(2)
-                    .ok_or(Failure::Arithmetic)?
-                    .min(MAX_COLUMNS_HINT);
-                j.reserve(Layout::array::<String>(capacity).map_err(|_| Failure::Arithmetic)?)?;
-                names
-                    .try_reserve_exact(capacity - names.len())
-                    .map_err(|_| Failure::Allocation)?;
-            }
-            names.push(j.string(&name)?);
-        }
-        for child in field.struct_fields() {
-            walk(j, Some(&name), child, names, seen)?;
-        }
-        Ok(())
-    }
-    let mut names = Vec::new();
-    let mut seen = BTreeSet::new();
-    for field in schema.fields() {
-        walk(j, None, field, &mut names, &mut seen)?;
-    }
-    Ok(names)
-}
-fn table_hints<C: ParquetCaptureFunding>(
-    j: &mut Journal<'_, C>,
-) -> Result<Vec<DocumentQueryTableV1>> {
-    let mut tables = j.vec(METADATA_TABLES.len())?;
-    for table in &METADATA_TABLES {
-        let names = metadata_column_names(table.name).ok_or(Failure::Model)?;
-        let mut columns = j.vec(names.len())?;
-        for name in names {
-            columns.push(j.string(name)?);
-        }
-        tables.push(DocumentQueryTableV1 {
-            name: j.string(table.name)?,
-            columns,
-        });
-    }
-    Ok(tables)
-}
-fn columns_hint<C: ParquetCaptureFunding>(
-    j: &mut Journal<'_, C>,
-    schema: CapturedArrowSchema<'_>,
-) -> Result<Vec<TableColumn>> {
-    let mut columns = j.vec(schema.fields().len().min(MAX_COLUMNS_HINT))?;
-    for (index, field) in schema.fields().take(MAX_COLUMNS_HINT).enumerate() {
-        let name = j.label(field.name())?;
-        let mut duplicate = false;
-        for earlier in schema.fields().take(index) {
-            if j.temporary_label(earlier.name())?.value == name {
-                duplicate = true;
-                break;
-            }
-        }
-        let id = if duplicate {
-            j.formatted(format_args!("{name}#{index}"))?
-        } else {
-            j.string(&name)?
-        };
-        let kind = match field.family() {
-            prisena_model::DataTypeFamily::Number => ValueKind::Number,
-            prisena_model::DataTypeFamily::Boolean => ValueKind::Boolean,
-            _ => ValueKind::Text,
-        };
-        columns.push(TableColumn {
-            id: j.clean(&id, MAX_LABEL_BYTES, false)?,
-            label: name,
-            kind,
-            tone: None,
-            level: None,
-        });
-    }
-    Ok(columns)
-}
 fn warnings<C: ParquetCaptureFunding>(
     j: &mut Journal<'_, C>,
     overview: &ParquetOverview,
@@ -709,10 +528,19 @@ fn account<C: ParquetCaptureFunding>(j: &mut Journal<'_, C>, a: &OpenAccount) ->
     rows.push(row(j, "Retained account", Value::bytes(a.retained_bytes))?);
     properties(j, "Open account", icon::EVIDENCE, rows, false)
 }
+fn source_capabilities<C: ParquetCaptureFunding>(j: &mut Journal<'_, C>) -> Result<Block> {
+    let mut rows = j.vec(2)?;
+    let value = Value::absent(
+        j.string("Preview, Page detail and bytes are not available for this HDFS source")?,
+    );
+    rows.push(row(j, "Live reads", value)?);
+    let value = Value::absent(j.string("SQL is not available for this HDFS source")?);
+    rows.push(row(j, "Query", value)?);
+    properties(j, "Source capabilities", icon::EVIDENCE, rows, false)
+}
 fn overview_page<C: ParquetCaptureFunding>(
     j: &mut Journal<'_, C>,
     o: &ParquetOverview,
-    schema: CapturedArrowSchema<'_>,
     a: &OpenAccount,
 ) -> Result<Page> {
     let mut blocks = j.vec(9)?;
@@ -734,24 +562,7 @@ fn overview_page<C: ParquetCaptureFunding>(
             provenance: None,
         });
     }
-    let columns = columns_hint(j, schema)?;
-    let operation = preview(j)?;
-    blocks.push(Block::Rows {
-        title: Some(j.string("Logical rows of the file")?),
-        operation,
-        columns_hint: Some(columns),
-        tool: None,
-        icon: Some(j.string(icon::PREVIEW)?),
-        tone: None,
-        provenance: None,
-    });
-    let mut actions = j.vec(1)?;
-    let operation = preview(j)?;
-    actions.push(Value::icon_link(
-        j.string("Preview data")?,
-        LinkTarget::rows(operation),
-        j.string(icon::PREVIEW)?,
-    ));
+    blocks.push(source_capabilities(j)?);
     Ok(Page {
         id: j.string(OVERVIEW)?,
         title: j.string("Overview")?,
@@ -762,7 +573,7 @@ fn overview_page<C: ParquetCaptureFunding>(
         load: None,
         detail: None,
         kind: Some(j.string(kind::FILE)?),
-        actions,
+        actions: Vec::new(),
     })
 }
 fn window<C: ParquetCaptureFunding>(j: &mut Journal<'_, C>, outline: bool) -> Result<Json> {
@@ -781,7 +592,6 @@ fn window<C: ParquetCaptureFunding>(j: &mut Journal<'_, C>, outline: bool) -> Re
 fn document<C: ParquetCaptureFunding>(
     j: &mut Journal<'_, C>,
     o: &ParquetOverview,
-    schema: CapturedArrowSchema<'_>,
     a: &OpenAccount,
 ) -> Result<InspectionDocumentV1> {
     let mut children = j.vec(2)?;
@@ -828,7 +638,7 @@ fn document<C: ParquetCaptureFunding>(
         ..OutlineNode::default()
     });
     let mut pages = j.vec(3)?;
-    pages.push(overview_page(j, o, schema, a)?);
+    pages.push(overview_page(j, o, a)?);
     let mut breadcrumbs = j.vec(1)?;
     breadcrumbs.push(Breadcrumb {
         label: j.string("Schema")?,
@@ -874,7 +684,7 @@ fn document<C: ParquetCaptureFunding>(
         pages,
     })
 }
-pub(super) fn build<'a, C: ParquetCaptureFunding>(
+pub(crate) fn build<'a, C: ParquetCaptureFunding>(
     capture: &FundedParquetSubject<C::Loan>,
     funding: &'a C,
     a: &OpenAccount,
@@ -901,9 +711,6 @@ pub(super) fn build<'a, C: ParquetCaptureFunding>(
     )?;
     journal.reserve(Layout::array::<u8>(error).map_err(|_| Failure::Arithmetic)?)?;
     let o = capture.overview();
-    let schema = capture.arrow_schema();
-    let query_columns = query_hints(&mut journal, schema)?;
-    let query_tables = table_hints(&mut journal)?;
     let overview = DocumentOverviewV1 {
         session_id: journal.string(&o.session_id)?,
         source_name: journal.text(&o.source_name)?,
@@ -912,11 +719,11 @@ pub(super) fn build<'a, C: ParquetCaptureFunding>(
         file_size: Some(o.file_size),
         modified_at: Some(journal.text(&o.modified_at)?),
         warnings: warnings(&mut journal, o, false)?,
-        query_columns,
-        query_tables,
+        query_columns: Vec::new(),
+        query_tables: Vec::new(),
         query_catalog: None,
     };
-    let document = document(&mut journal, o, schema, a)?;
+    let document = document(&mut journal, o, a)?;
     let value = OpenDocumentResultV1 {
         schema_version: journal.string(OPEN_DOCUMENT_SCHEMA_V1)?,
         overview,
@@ -1057,7 +864,7 @@ pub(super) struct OriginalDocumentLoans<L> {
     _loans: Vec<L>,
     _backing: Option<L>,
 }
-pub(super) struct EncodedOpen<L> {
+pub(crate) struct EncodedOpen<L> {
     bytes: Vec<u8>,
     _original: OriginalDocumentLoans<L>,
 }
@@ -1068,12 +875,12 @@ impl<L> AsRef<[u8]> for EncodedOpen<L> {
 }
 impl<L> EncodedOpen<L> {
     /// Actual allocation extent, not a caller hint or serialized invoice.
-    pub(super) fn allocated_capacity(&self) -> usize {
+    pub(crate) fn allocated_capacity(&self) -> usize {
         self.bytes.capacity()
     }
 }
 impl<'a, C: ParquetCaptureFunding> OpenModel<'a, C> {
-    pub(super) fn encode(mut self, payload_limit: u64) -> Result<EncodedOpen<C::Loan>> {
+    pub(crate) fn encode(mut self, payload_limit: u64) -> Result<EncodedOpen<C::Loan>> {
         validation_workspace(&self.value, &mut self.journal)?;
         self.value.validate().map_err(|error| {
             drop(error);
@@ -1220,7 +1027,7 @@ mod tests {
         }
     }
     #[test]
-    fn named_paid_hdfs_document_matches_the_real_ordinary_models_without_raw_schema_extraction() {
+    fn named_paid_hdfs_document_preserves_retained_models_without_promising_live_source_reads() {
         let funding = Funding::new();
         let capture = capture(&funding);
         let a = account(&capture);
@@ -1235,7 +1042,7 @@ mod tests {
         )
         .unwrap();
         let schema = prisena_parquet::parquet_arrow_schema(&ordinary).unwrap();
-        let expected = OpenDocumentResultV1::new(
+        let mut expected = OpenDocumentResultV1::new(
             super::super::document_overview(
                 capture.overview(),
                 &schema,
@@ -1243,12 +1050,52 @@ mod tests {
             ),
             super::super::open_document(capture.overview(), &schema, &a, None),
         );
-        assert_eq!(model.value, expected);
+        let expected_full = model.value.clone();
+        assert!(model.value.overview.query_columns.is_empty());
+        assert!(model.value.overview.query_tables.is_empty());
+        let mut retained = model.value.clone();
+        let landing = &mut retained.document.pages[0];
+        assert!(landing.actions.is_empty());
+        assert!(
+            !landing
+                .blocks
+                .iter()
+                .any(|b| matches!(b, Block::Rows { .. }))
+        );
+        assert!(
+            matches!(landing.blocks.last(),Some(Block::KeyValues{title:Some(title),rows,..}) if title=="Source capabilities" &&rows.len()==2&&rows[0].label=="Live reads"&&rows[1].label=="Query"
+                &&matches!(&rows[0].value,Value::Absent{reason} if reason=="Preview, Page detail and bytes are not available for this HDFS source")
+                &&matches!(&rows[1].value,Value::Absent{reason} if reason=="SQL is not available for this HDFS source"))
+        );
+        landing.blocks.pop();
+        expected.overview.query_columns.clear();
+        expected.overview.query_tables.clear();
+        assert_eq!(expected.document.pages[0].actions.len(), 1);
+        assert!(matches!(
+            &expected.document.pages[0].actions[0],
+            Value::Link {
+                target: LinkTarget::Rows { .. },
+                ..
+            }
+        ));
+        expected.document.pages[0].actions.clear();
+        assert_eq!(
+            expected.document.pages[0]
+                .blocks
+                .iter()
+                .filter(|b| matches!(b, Block::Rows { .. }))
+                .count(),
+            1
+        );
+        expected.document.pages[0]
+            .blocks
+            .retain(|b| !matches!(b, Block::Rows { .. }));
+        assert_eq!(retained, expected);
         let encoded = model.encode(16 * 1024 * 1024).unwrap();
         assert_eq!(encoded.allocated_capacity(), encoded.as_ref().len());
         assert_eq!(
             serde_json::from_slice::<OpenDocumentResultV1>(encoded.as_ref()).unwrap(),
-            expected
+            expected_full
         );
         assert!(funding.used() > before);
         drop(encoded);
