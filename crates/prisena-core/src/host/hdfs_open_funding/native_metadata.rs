@@ -316,6 +316,7 @@ impl SealedNativeMetadata {
             _transition,
         } = preparation;
         let funding = owner.metadata._funding.clone();
+        let deadline_ns = owner.operation.deadline_ns;
         let prepared = UnusedPrepared::new(connection.prepare_native_reader_job_with_policy(
             request,
             policy,
@@ -340,6 +341,7 @@ impl SealedNativeMetadata {
             retirement_source,
             qualification,
             funding,
+            deadline_ns,
             _description: description,
             _transition,
         })
@@ -356,6 +358,7 @@ pub(crate) struct NativePreparedReaderJob {
     pub(super) retirement_source: ReaderRetirementSource,
     pub(super) qualification: SelectedNativeStartupQualification,
     pub(super) funding: HdfsOpenFundingOwner,
+    pub(super) deadline_ns: u64,
     _description: super::source_import::NativeHdfsDescription,
     _transition: RootReservation,
 }

@@ -354,6 +354,9 @@ pub struct ReadEscrowPlan {
     /// Simultaneous IPC subset of format_ipc_bytes for that work storage.
     pub format_work_ipc_bytes: usize,
     pub quarantine_bytes: usize,
+    /// Disjoint IPC-live backing on Q itself. Native profiles supply its full
+    /// floor; WORK/control and output IPC cannot borrow this share.
+    pub quarantine_ipc_bytes: usize,
     pub control_bytes: usize,
     pub reader_ipc_bytes: usize,
     pub format_ipc_bytes: usize,
@@ -392,11 +395,16 @@ impl ReadEscrowPlan {
             || self.format_work_ipc_bytes > self.format_work_bytes
             || self.format_work_ipc_bytes > self.format_ipc_bytes
             || self.quarantine_bytes == 0
+            || self.quarantine_ipc_bytes > self.quarantine_bytes
             || self.control_bytes < std::mem::size_of::<HostReadEscrow>()
             || self.reader_ipc_bytes == 0
             || self.reader_ipc_bytes > reader_bytes
             || self.format_ipc_bytes == 0
-            || self.format_ipc_bytes > format_bytes
+            || self.format_ipc_bytes > self.format_bytes
+            || self
+                .format_ipc_bytes
+                .checked_add(self.quarantine_ipc_bytes)
+                .is_none_or(|total| total > format_bytes)
             || u64::try_from(self.reader_ipc_bytes).map_err(|_| BudgetFailure::Limit)?
                 > requested_reader_budget.ipc_live_bytes
             || u64::try_from(reader_bytes).map_err(|_| BudgetFailure::Limit)?
@@ -434,6 +442,7 @@ impl ReadEscrowPlan {
             },
             Live {
                 bytes: self.quarantine_bytes,
+                ipc_bytes: self.quarantine_ipc_bytes,
                 ..Live::default()
             },
             Live {
@@ -616,6 +625,7 @@ mod tests {
             format_work_bytes: 1024,
             format_work_ipc_bytes: 512,
             quarantine_bytes: 128 * 1024,
+            quarantine_ipc_bytes: 0,
             control_bytes: 64 * 1024,
             reader_ipc_bytes: 32 * 1024,
             format_ipc_bytes: 32 * 1024,
