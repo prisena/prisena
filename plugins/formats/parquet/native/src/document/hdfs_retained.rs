@@ -1033,3 +1033,6 @@ pub(crate) mod physical_page;
 
 #[path = "hdfs_retained/row_groups_page.rs"]
 pub(crate) mod row_groups_page;
+
+#[path = "hdfs_retained/row_group_page.rs"]
+pub(crate) mod row_group_page;

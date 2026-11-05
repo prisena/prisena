@@ -2818,9 +2818,25 @@ pub(crate) fn row_group_page(
     chunks: &ColumnChunkPage,
     pages: Option<PageCount>,
 ) -> Page {
+    row_group_page_view(
+        group,
+        chunks.offset,
+        chunks.limit,
+        chunks.total,
+        &chunks.items,
+        pages,
+    )
+}
+pub(crate) fn row_group_page_view(
+    group: &RowGroup,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    chunks: &[ColumnChunk],
+    pages: Option<PageCount>,
+) -> Page {
     let ordinal = group.ordinal;
     let rows = chunks
-        .items
         .iter()
         .map(|chunk| {
             vec![
@@ -2852,10 +2868,10 @@ pub(crate) fn row_group_page(
     let (more, previous) = paging(
         "parquet.column-chunks",
         json!({ "rowGroup": ordinal }),
-        chunks.offset,
+        offset,
         rows.len(),
-        chunks.limit.max(1),
-        chunks.total,
+        limit.max(1),
+        total,
     );
     let mut blocks = vec![
         row_group_metrics(group, pages),
@@ -2878,8 +2894,8 @@ pub(crate) fn row_group_page(
             column("index", "Column index", ValueKind::Status),
             column("dataOffset", "Data offset", ValueKind::Bytes),
         ],
-        offset: Some(chunks.offset as u64),
-        total: Some(chunks.total as u64),
+        offset: Some(offset as u64),
+        total: Some(total as u64),
         rows,
         more,
         previous,

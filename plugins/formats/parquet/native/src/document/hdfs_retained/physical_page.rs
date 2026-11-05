@@ -31,7 +31,7 @@ fn optional_count(
         None => invoice.text(reason.len()),
     }
 }
-fn text_constructor(invoice: &mut impl NamedOutlineInvoice, input: &str) -> Result<()> {
+pub(super) fn text_constructor(invoice: &mut impl NamedOutlineInvoice, input: &str) -> Result<()> {
     let lower = input.chars().size_hint().0;
     let mut clean = StringRequests::new(invoice, if lower > 0 { lower.max(8) } else { 0 })?;
     let mut prefix = 0;
@@ -65,7 +65,10 @@ fn kind_value(invoice: &mut impl NamedOutlineInvoice, kind: ParquetPageKind) -> 
         ],
     )
 }
-fn compressed_detail(invoice: &mut impl NamedOutlineInvoice, compressed: u64) -> Result<()> {
+pub(super) fn compressed_detail(
+    invoice: &mut impl NamedOutlineInvoice,
+    compressed: u64,
+) -> Result<()> {
     invoice.pay(array::<DetailPart>(3)?)?;
     copies(invoice, &["of ", " uncompressed"])?;
     if compressed > 0 {
@@ -339,7 +342,7 @@ pub(super) fn pure_operation(id: &str) -> bool {
     )
 }
 /// Remove ONLY genuine live operations; a retained metadata Rows route stays.
-fn retire_live_links(page: &mut Page) {
+pub(super) fn retire_live_links(page: &mut Page) {
     if page
         .detail
         .as_ref()

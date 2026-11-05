@@ -8,7 +8,7 @@ use prisena_model::document::{
     MAX_SORT_KEYS, Page, PageDescriptor, SortKey, TableColumn, Value,
 };
 use prisena_parquet::{RowGroup, SortingKey};
-fn descriptor(invoice: &mut impl NamedOutlineInvoice, ordinal: usize) -> Result<()> {
+pub(super) fn descriptor(invoice: &mut impl NamedOutlineInvoice, ordinal: usize) -> Result<()> {
     invoice.row_integer_format("row-group:", ordinal)?;
     invoice.row_integer_format("Row Group #", ordinal)?;
     copies(invoice, &["rowGroup", "Row group", "parquet.column-chunks"])?;
@@ -73,7 +73,10 @@ fn text_parts(
         named_format(invoice, '…'.len_utf8(), true, &[prefix, '…'.len_utf8()])
     }
 }
-fn sorting(invoice: &mut impl NamedOutlineInvoice, keys: Option<&[SortingKey]>) -> Result<()> {
+pub(super) fn sorting(
+    invoice: &mut impl NamedOutlineInvoice,
+    keys: Option<&[SortingKey]>,
+) -> Result<()> {
     match keys {
         None => invoice.text("not reported".len()),
         Some([]) => invoice.text("declares no keys".len()),
@@ -119,7 +122,11 @@ fn sorting(invoice: &mut impl NamedOutlineInvoice, keys: Option<&[SortingKey]>) 
         }
     }
 }
-fn caption(invoice: &mut impl NamedOutlineInvoice, noun: &str, whole: bool) -> Result<()> {
+pub(super) fn caption(
+    invoice: &mut impl NamedOutlineInvoice,
+    noun: &str,
+    whole: bool,
+) -> Result<()> {
     invoice.pay(array::<DetailPart>(if whole { 3 } else { 2 })?)?;
     if whole {
         invoice.text("of ".len())?;
@@ -326,7 +333,10 @@ fn constructors(
     invoice.pay(array::<Block>(if groups.is_empty() { 1 } else { 3 })?)
 }
 
-fn value_validation(invoice: &mut impl NamedOutlineInvoice, value: &Value) -> Result<()> {
+pub(super) fn value_validation(
+    invoice: &mut impl NamedOutlineInvoice,
+    value: &Value,
+) -> Result<()> {
     match value {
         Value::Link { target, .. } => link_validation(invoice, target),
         Value::List { items, .. } => {
@@ -338,7 +348,10 @@ fn value_validation(invoice: &mut impl NamedOutlineInvoice, value: &Value) -> Re
         _ => Ok(()),
     }
 }
-fn link_validation(invoice: &mut impl NamedOutlineInvoice, target: &LinkTarget) -> Result<()> {
+pub(super) fn link_validation(
+    invoice: &mut impl NamedOutlineInvoice,
+    target: &LinkTarget,
+) -> Result<()> {
     match target {
         LinkTarget::DeferredPage { page } => {
             integer_request_validation(invoice, &page.load.request)

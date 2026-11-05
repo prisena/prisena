@@ -133,6 +133,13 @@ folded runs, sorting text, table cells/columns and metadata paging/validation.
 It preserves all retained metadata routes and adds the same current-paid source
 capabilities. The ordinary Local/S3 wrapper keeps the same body and model.
 
+The Row Group's Column Chunks Page has its own current source census, including
+all type/codec/statistic text, descriptor boxes, complete paging clones, figure
+and layout growth, and privately built Preview routes. Its Quick Look custom
+payload is checked as the exact subject-only seed schema, with no hidden
+operation references or JSON rewriting. Live Preview routes retire before
+publication; all table/descriptor/paging metadata routes remain intact.
+
 The encoded Open owner reports its actual byte-Vec and original-loan-journal
 Vec capacities to the real Open receiver; the receiver's own controls and
 disjoint output IPC remain independent obligations. The retained projection

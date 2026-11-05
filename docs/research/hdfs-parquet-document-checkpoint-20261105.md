@@ -138,3 +138,17 @@ in reader-parquet-row-groups-page-20261106. The five-file source binding is
 reader-parquet-row-groups-page-checkpoint-20261106.json. Actual Session lookup,
 callback routing, complete original transport/caller and native qualification
 remain independent unfinished gates.
+
+
+The retained RowGroup/ColumnChunks metadata Page now has a complete current
+preconstructor/validation census over its same ordinary borrowed facade,
+including descriptors, type/codec/statistic and sorting text, layout/paging
+copies and privately constructed live references. Its exact QuickLook subject
+seed carries no hidden operation reference. Only unsupported live routes are
+removed; metadata tables, paging and links remain. Independent allocator and
+ordinary-model tests cover three PageCount families and long/control/zero,
+negative/index branches. Full native61/0 passed; strict all-target Clippy and
+formatting passed after removing two unused imports only. The six-file binding
+is reader-parquet-row-group-page-checkpoint-20261106.json; records are
+reader-parquet-row-group-page-20261106 and its strict-r2 run. Callback/Store/
+transport/source/native gates remain unfinished.
