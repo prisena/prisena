@@ -247,6 +247,7 @@ pub struct AdapterJob {
     /// Optional compiled LiveRead resource core; minted only by this real Job.
     pub local_execution: Option<LocalExecutionHandle>,
     pub hdfs_execution: Option<crate::HdfsExecutionHandle>,
+    pub hdfs_native_bases: Option<crate::HdfsSessionNativeBases>,
     pub reader_input: Option<crate::source_range::HdfsReaderInput>,
     pub policy_revision: String,
     pub job_policy: WorkerJobPolicyV1,
@@ -416,6 +417,8 @@ pub struct RetainedProjectionRequest {
     /// Minted for the actual Worker callback, with no source/Query/Job authority.
     /// Direct legacy adapter unit fixtures may omit it; funded paths must refuse None.
     pub memory: Option<RetainedProjectionContext>,
+    pub hdfs_session: Option<crate::RetainedHdfsProjection>,
+    pub native_base: Option<crate::NativeProjectionBaseUse>,
 }
 
 pub trait FormatWorkerAdapter: Send + Sync + 'static {
@@ -514,6 +517,20 @@ pub struct JobExecutionContext {
 }
 
 impl JobExecutionContext {
+    pub(crate) fn validate_bound_native_base(
+        &self,
+        base: &crate::NativeHdfsBaseUse,
+    ) -> Result<(), crate::HdfsExecutionError> {
+        let actual = self
+            .hdfs_execution
+            .as_ref()
+            .ok_or(crate::HdfsExecutionError::Authority)?;
+        if !base.is_same_original(actual) {
+            return Err(crate::HdfsExecutionError::Authority);
+        }
+        actual.check_current()
+    }
+
     /// Allocation identity of this real execution and its borrowed/cloned
     /// contexts. The runtime creates one timing owner per dispatched Job;
     /// retaining either context prevents allocation-address reuse.
@@ -2961,7 +2978,7 @@ impl JobRuntime {
         {
             return Err(Status::invalid_argument("invalid projection request"));
         }
-        let (private_request, memory_owner) = {
+        let (private_request, memory_owner, reader_retained) = {
             let mut state = self.lock()?;
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
@@ -2990,19 +3007,36 @@ impl JobRuntime {
             } else {
                 request.inline_private_json
             };
+            let reader_retained = state
+                .session_owners
+                .get(&session_id)
+                .is_some_and(|session| session.source.is_reader_range());
             let memory_owner = self
                 .payload_memory
                 .open(cancellation)
                 .map_err(projection_memory_status)?;
             state.retained_projection_active += 1;
-            (private_request, memory_owner)
+            (private_request, memory_owner, reader_retained)
         };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let hdfs_session = if reader_retained {
+                Some(
+                    crate::RetainedHdfsProjection::for_actual_retained_session(
+                        &session_id,
+                        memory_owner.context(),
+                    )
+                    .map_err(|_| AdapterFailure::new("readerAuthorityEnded", "projection"))?,
+                )
+            } else {
+                None
+            };
             self.adapter.project_retained(RetainedProjectionRequest {
                 operation_key,
                 session_id,
                 private_request,
                 memory: Some(memory_owner.context()),
+                hdfs_session,
+                native_base: None,
             })
         }))
         .unwrap_or_else(|_| Err(AdapterFailure::new("adapterPanic", "projection")));
@@ -5531,6 +5565,7 @@ fn take_execution_locked(
                 .transpose()
                 .map_err(|_| Status::unavailable("localExecutionAccountingFault"))?,
             hdfs_execution: job.reader.as_ref().map(|reader| reader.execution.handle()),
+            hdfs_native_bases: None,
             reader_input: None,
             policy_revision: job.policy.revision.clone(),
             job_policy: job.policy.values,
@@ -5927,6 +5962,45 @@ fn payload_memory_failure(error: crate::PayloadMemoryError) -> AdapterFailure {
         crate::PayloadMemoryError::Invariant => "resultMemoryAccountingFault",
     };
     AdapterFailure::new(code, "result")
+}
+
+impl AdapterJob {
+    pub fn take_hdfs_native_bases(
+        &mut self,
+        context: &JobExecutionContext,
+    ) -> Result<crate::HdfsSessionNativeBases, crate::HdfsExecutionError> {
+        let actual = self
+            .hdfs_execution
+            .as_ref()
+            .ok_or(crate::HdfsExecutionError::Authority)?;
+        context.validate_original_hdfs_execution(actual)?;
+        self.hdfs_native_bases
+            .as_ref()
+            .ok_or(crate::HdfsExecutionError::Authority)?
+            .validate(context)?;
+        self.hdfs_native_bases
+            .take()
+            .ok_or(crate::HdfsExecutionError::Authority)
+    }
+}
+impl RetainedProjectionRequest {
+    pub fn take_native_hdfs_base(
+        &mut self,
+    ) -> Result<crate::NativeProjectionBaseUse, crate::PayloadMemoryError> {
+        self.hdfs_session
+            .as_ref()
+            .ok_or(crate::PayloadMemoryError::Foreign)?
+            .validate(self)?;
+        crate::native_hdfs_context::validate_projection_base(
+            self,
+            self.native_base
+                .as_ref()
+                .ok_or(crate::PayloadMemoryError::Foreign)?,
+        )?;
+        self.native_base
+            .take()
+            .ok_or(crate::PayloadMemoryError::Foreign)
+    }
 }
 
 #[cfg(test)]

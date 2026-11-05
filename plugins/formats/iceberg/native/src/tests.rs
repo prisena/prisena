@@ -550,6 +550,8 @@ fn declarations_keep_one_readonly_query_preview_route_and_no_generate() {
 fn json_compatibility_route_explicitly_refuses_complete_without_selecting_a_session() {
     let adapter = IcebergAdapter::new(Arc::new(SessionAdmission::default()));
     let projection = |bytes: &[u8]| RetainedProjectionRequest {
+        hdfs_session: None,
+        native_base: None,
         operation_key: "iceberg.metadata.v1".into(),
         session_id: "no-installed-session".into(),
         private_request: bytes.to_vec(),
