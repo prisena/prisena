@@ -179,7 +179,7 @@ pub struct HostReaderReadiness {
     witness: [u8; 32],
     metadata_profile: [u8; 32],
     execution_profile: [u8; 32],
-    requirements: [u64; 5],
+    requirements: [u64; 6],
 }
 impl HostReaderReadiness {
     pub fn requested_layout() -> Layout {
@@ -235,6 +235,38 @@ impl HostReaderReadiness {
     pub fn control_ipc_bytes(&self) -> u64 {
         self.requirements[4]
     }
+    pub fn output_ipc_bytes(&self) -> u64 {
+        self.requirements[5]
+    }
+    /// Pure equality against the caller's independently selected expectation;
+    /// neither side of this comparison is Source, payment or qualification.
+    pub fn matches_execution_requirements(
+        &self,
+        expected: &prisena_format_plugin_contract::reader_metadata_header::ExecutionRequirements,
+    ) -> bool {
+        self.execution_profile == expected.profile_digest
+            && self.requirements
+                == [
+                    expected.planning_bytes,
+                    expected.working_bytes,
+                    expected.quarantine_bytes,
+                    expected.control_bytes,
+                    expected.control_ipc_bytes,
+                    expected.output_ipc_bytes,
+                ]
+    }
+}
+fn readiness_requirements(
+    requirements: &prisena_format_plugin_contract::grpc_wire::ReaderFormatRequirements,
+) -> [u64; 6] {
+    [
+        requirements.planning_bytes,
+        requirements.working_bytes,
+        requirements.quarantine_bytes,
+        requirements.control_bytes,
+        requirements.control_ipc_bytes,
+        requirements.output_ipc_bytes,
+    ]
 }
 impl HostChannelJob {
     pub fn reader_readiness(&self, source: &ReaderRetirementSource) -> Result<HostReaderReadiness> {
@@ -290,13 +322,7 @@ impl HostChannelJob {
             witness: source.witness,
             metadata_profile: source.metadata_profile,
             execution_profile,
-            requirements: [
-                requirements.planning_bytes,
-                requirements.working_bytes,
-                requirements.quarantine_bytes,
-                requirements.control_bytes,
-                requirements.control_ipc_bytes,
-            ],
+            requirements: readiness_requirements(requirements),
         })
     }
 }
@@ -1531,5 +1557,59 @@ pub(super) mod tests {
         registry.restore(epoch);
         registry.take_complete().unwrap().finish().unwrap();
         assert_eq!(*seen.lock().unwrap(), (1, 1, true));
+    }
+    #[test]
+    fn readiness_snapshot_keeps_output_ipc_and_matches_all_independent_requirements_exactly() {
+        use prisena_format_plugin_contract::{
+            grpc_wire::ReaderFormatRequirements, reader_metadata_header::ExecutionRequirements,
+        };
+        let expected = ExecutionRequirements {
+            profile_digest: [9; 32],
+            planning_bytes: 1024,
+            working_bytes: 2048,
+            quarantine_bytes: 4096,
+            control_bytes: 8192,
+            control_ipc_bytes: 512,
+            output_ipc_bytes: 256,
+        };
+        let wire = ReaderFormatRequirements {
+            execution_profile_digest: expected.profile_digest.to_vec(),
+            planning_bytes: 1024,
+            working_bytes: 2048,
+            quarantine_bytes: 4096,
+            control_bytes: 8192,
+            control_ipc_bytes: 512,
+            output_ipc_bytes: 256,
+        };
+        let source = source();
+        let mut snapshot = HostReaderReadiness {
+            connection: Weak::new(),
+            prepared: 77,
+            job: NativeId::new("job-actual").unwrap(),
+            source: source.source,
+            epoch: source.epoch,
+            revision: source.revision,
+            nonce: [1; 32],
+            source_readiness: source.readiness,
+            pregrant: source.pregrant,
+            witness: source.witness,
+            metadata_profile: source.metadata_profile,
+            execution_profile: [9; 32],
+            requirements: readiness_requirements(&wire),
+        };
+        assert_eq!(snapshot.output_ipc_bytes(), 256);
+        assert_eq!(snapshot.control_ipc_bytes(), 512);
+        assert_eq!(snapshot.quarantine_bytes(), 4096);
+        assert!(snapshot.matches_execution_requirements(&expected));
+        for index in 0..6 {
+            snapshot.requirements[index] += 1;
+            assert!(
+                !snapshot.matches_execution_requirements(&expected),
+                "independent scalar {index} must not be replaced by digest equality"
+            );
+            snapshot.requirements[index] -= 1;
+        }
+        snapshot.execution_profile[0] ^= 1;
+        assert!(!snapshot.matches_execution_requirements(&expected));
     }
 }

@@ -131,6 +131,12 @@ fn valid_description(
         || requirements.quarantine_bytes == 0
         || requirements.control_bytes == 0
         || requirements.control_ipc_bytes > requirements.control_bytes
+        || requirements.output_ipc_bytes == 0
+        || requirements
+            .control_ipc_bytes
+            .checked_add(requirements.quarantine_bytes)
+            .and_then(|n| n.checked_add(requirements.output_ipc_bytes))
+            .is_none_or(|n| n > 128 * 1024 * 1024)
         || requirements.control_ipc_bytes
             < prisena_format_plugin_contract::reader_range::HEADER_BYTES as u64
         || [
@@ -180,6 +186,7 @@ mod tests {
                 quarantine_bytes: 1024,
                 control_bytes: 1024,
                 control_ipc_bytes: 468,
+                output_ipc_bytes: 256,
             }),
             import_layouts: Some(ReaderImportLayouts {
                 account_fixed: layout,

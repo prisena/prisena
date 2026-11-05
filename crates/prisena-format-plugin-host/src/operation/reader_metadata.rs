@@ -127,6 +127,7 @@ impl super::WorkerConnection {
             || requirements.quarantine_bytes != expected.operation.execution.quarantine_bytes
             || requirements.control_bytes != expected.operation.execution.control_bytes
             || requirements.control_ipc_bytes != expected.operation.execution.control_ipc_bytes
+            || requirements.output_ipc_bytes != expected.operation.execution.output_ipc_bytes
         {
             return Err(E::InvalidRequest);
         }

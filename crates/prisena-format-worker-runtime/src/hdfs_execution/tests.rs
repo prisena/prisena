@@ -34,6 +34,7 @@ fn profile() -> HdfsOpenResourceProfile {
         quarantine_bytes: 512,
         control_bytes: 512,
         control_ipc_bytes: 512,
+        output_ipc_bytes: 256,
     }
 }
 fn original(info: &SourceInfo) -> HdfsExecutionOwner {
@@ -110,7 +111,7 @@ fn partition(info: &SourceInfo, readiness: [u8; 32]) -> FormatPartitionGrant {
         partition_nonce: [11; 32],
         format_bytes: 4096,
         quarantine_bytes: 2048,
-        ipc_live_bytes: 2048 + 512,
+        ipc_live_bytes: 2048 + 512 + 256,
         owned_tasks: 1,
         queued_operations: 1,
     }
@@ -389,7 +390,20 @@ fn ipc_subshares_are_disjoint_and_late_quarantine_cannot_borrow_the_work_floor()
     let handle = original.begin_import().unwrap();
     original.witness_ready().unwrap();
     let mut grant = partition(&info, [12; 32]);
-    grant.ipc_live_bytes = 512 + 512;
+    let original_ipc_cap = grant.ipc_live_bytes;
+    let mut underfunded = grant;
+    underfunded.ipc_live_bytes = 512 + 512;
+    assert_eq!(
+        original.import_partition(underfunded, &[12; 32], 8),
+        Err(HdfsExecutionError::Capacity),
+        "old implicit remainder has no independently reserved output share"
+    );
+    // This fixture tests a 512-byte Q floor, not the helper's larger optional
+    // 2048-byte Q grant. Tighten the live grant to its exact tested floor and
+    // state the output share explicitly INSIDE the existing original IPC cap.
+    grant.quarantine_bytes = 512;
+    grant.ipc_live_bytes = 512 + 512 + profile().output_ipc_bytes as u64;
+    assert!(grant.ipc_live_bytes <= original_ipc_cap);
     original.import_partition(grant, &[12; 32], 8).unwrap();
     original.descriptor_ready().unwrap();
     let work = handle
@@ -582,6 +596,90 @@ fn hdfs_readonly_import_quote_covers_actual_components_and_refuses_oversized_bac
         ),
         Err(HdfsExecutionError::Capacity)
     ));
+}
+
+#[test]
+fn output_ipc_cannot_borrow_quarantine_or_work_and_each_real_backing_competes_in_original_values() {
+    let info = info();
+    let (_original, handle) = executing(&info);
+    let output = handle
+        .reserve_output_backing(Layout::array::<u8>(256).unwrap())
+        .unwrap();
+    let quarantine = handle
+        .reserve_range_quarantine(Layout::array::<u8>(2048).unwrap())
+        .unwrap();
+    let work = handle
+        .reserve_driver(Layout::array::<u8>(512).unwrap())
+        .unwrap();
+    assert_eq!(handle.usage().values_bytes, 256);
+    assert_eq!(handle.usage().quarantine_bytes, 2048);
+    assert_eq!(handle.usage().work_bytes, 512);
+    assert_eq!(handle.usage().ipc_live_bytes, 256 + 2048 + 512);
+    assert!(matches!(
+        handle.reserve_output_alias_ipc(1),
+        Err(HdfsExecutionError::Capacity)
+    ));
+    drop(quarantine);
+    drop(work);
+    assert_eq!(handle.usage().ipc_live_bytes, 256);
+    assert!(
+        matches!(
+            handle.reserve_output_backing(Layout::new::<u8>()),
+            Err(HdfsExecutionError::Capacity)
+        ),
+        "unused Q and WORK cannot fund output IPC"
+    );
+    drop(output);
+    assert_eq!(handle.usage().values_bytes, 0);
+    assert_eq!(handle.usage().ipc_live_bytes, 0);
+}
+#[test]
+fn output_alias_ipc_delays_values_receipt_after_original_backing_bytes_reach_zero() {
+    use prisena_format_plugin_contract::reader_retirement::{Kind, Role};
+    let info = info();
+    let (original, handle) = executing(&info);
+    let format = original.observed_retirement(Role::Format);
+    let bytes = handle
+        .reserve_retained(Layout::array::<u8>(32).unwrap())
+        .unwrap();
+    let ipc = handle.reserve_output_alias_ipc(64).unwrap();
+    original.close_after_actual_join().unwrap();
+    original.producer_joined().unwrap();
+    assert_eq!(sent_kind(&format, 1), Some(Kind::WorkRetired));
+    drop(bytes);
+    assert_eq!(handle.usage().values_bytes, 0);
+    assert_eq!(handle.usage().ipc_live_bytes, 64);
+    assert_eq!(
+        sent_kind(&format, 1),
+        None,
+        "physical IPC alias is independent debt after live bytes retire"
+    );
+    drop(ipc);
+    assert_eq!(sent_kind(&format, 1), Some(Kind::ValuesReleased));
+    assert_eq!(handle.usage().ipc_live_bytes, 0);
+}
+#[test]
+fn inadequate_disjoint_output_grant_refuses_before_future_control_or_partition_is_consumed() {
+    let info = info();
+    let original = original(&info);
+    let handle = original.begin_import().unwrap();
+    original.witness_ready().unwrap();
+    let mut bad = partition(&info, [12; 32]);
+    bad.ipc_live_bytes = bad.quarantine_bytes + profile().control_ipc_bytes as u64;
+    assert_eq!(
+        original.import_partition(bad, &[12; 32], 8),
+        Err(HdfsExecutionError::Capacity)
+    );
+    assert_eq!(handle.usage().values_bytes, 0);
+    assert_eq!(handle.usage().ipc_live_bytes, 0);
+    original
+        .import_partition(partition(&info, [12; 32]), &[12; 32], 8)
+        .unwrap();
+    original.descriptor_ready().unwrap();
+    let output = handle
+        .reserve_output_backing(Layout::array::<u8>(256).unwrap())
+        .unwrap();
+    drop(output);
 }
 
 // Allocation observer is test-only and uses the actual System deallocator. It

@@ -25,6 +25,7 @@ pub struct OpenResponseRefused<T> {
 pub struct OpenResponseRetirement<T> {
     owner: Option<Arc<T>>,
     backing: Option<HdfsAllocationLoan>,
+    ipc: Option<HdfsAllocationLoan>,
     receiver: Option<OpenResultPermit>,
     poisoned: bool,
 }
@@ -53,6 +54,7 @@ impl<T> OpenResponseRetirement<T> {
             return false;
         }
         drop(self.backing.take());
+        drop(self.ipc.take());
         drop(self.receiver.take());
         true
     }
@@ -64,12 +66,13 @@ impl<T> Drop for OpenResponseRetirement<T> {
             // and original fees rather than inventing a release on Drop.
             std::mem::forget(self.owner.take());
             std::mem::forget(self.backing.take());
+            std::mem::forget(self.ipc.take());
             std::mem::forget(self.receiver.take());
         }
     }
 }
 impl OpenResultReceiver {
-    /// The concrete producer passes its actual immutable Vec capacity. This is
+    /// The concrete producer passes its actual complete owned heap capacity. This is
     /// a receiver invoice only; it grants no original HDFS bytes. The encoded
     /// owner already retains its actual original journal through value Drop.
     pub fn retain_hdfs_owner<T>(
@@ -112,9 +115,15 @@ impl OpenResultReceiver {
             let backing = execution
                 .reserve_retained(layout)
                 .map_err(OpenResponseError::Execution)?;
-            Ok((receiver, backing))
+            let ipc = execution
+                .reserve_output_alias_ipc(
+                    usize::try_from(quote)
+                        .map_err(|_| OpenResponseError::Receiver(PayloadMemoryError::Capacity))?,
+                )
+                .map_err(OpenResponseError::Execution)?;
+            Ok((receiver, backing, ipc))
         })();
-        let (receiver, backing) = match prepared {
+        let (receiver, backing, ipc) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => return Err(OpenResponseRefused { error, owner }),
         };
@@ -125,6 +134,7 @@ impl OpenResultReceiver {
             OpenResponseRetirement {
                 owner: Some(original),
                 backing: Some(backing),
+                ipc: Some(ipc),
                 receiver: Some(receiver),
                 poisoned: false,
             },
@@ -150,6 +160,7 @@ pub(crate) fn test_original_response<T: AsRef<[u8]> + Send + Sync + 'static>(
         OpenResponseRetirement {
             owner: Some(owner),
             backing: Some(backing),
+            ipc: None,
             receiver: Some(receiver),
             poisoned: false,
         },

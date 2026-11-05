@@ -225,6 +225,7 @@ impl Plan {
             || spec.operation.execution.quarantine_bytes != profile.quarantine_bytes as u64
             || spec.operation.execution.control_bytes != profile.control_bytes as u64
             || spec.operation.execution.control_ipc_bytes != profile.control_ipc_bytes as u64
+            || spec.operation.execution.output_ipc_bytes != profile.output_ipc_bytes as u64
         {
             return Err(invalid());
         }

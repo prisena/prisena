@@ -6,6 +6,8 @@ Reader integration. This is not completed implementation, original-payer native
 qualification, plugin registration or HDFS Open acceptance. Accepted bodies of
 ADR-0228, ADR-0249 and ADR-0255 remain unchanged.
 
+**Later allocation rule:** [ADR-0257](0257-adopt-selected-existing-backing-before-hdfs-ownership.md) selects a closed source-checked adoption rule for existing transport and native adapter/base backing; this accepted body remains unchanged.
+
 The private Source header currently crosses Prepared/request/protobuf/Tonic
 owners as copied String/Vec fields. A Job ACK or flush cannot prove destruction
 of a persistent encoder or frame-slab backing. Keep the complete authoritative

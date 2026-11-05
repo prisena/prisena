@@ -74,3 +74,31 @@ The actual application pre-ACK/Submit bridge, disjoint output IPC and persistent
 transport ownership, SessionStore and complete native Parquet callers remain
 unfinished. No original Source qualification, Some backend or native acceptance
 is inferred from these passing protocol/ownership tests.
+
+
+## Disjoint original output IPC
+
+The compiled requirements/header/private protocol now name output_ipc_bytes
+separately. The same unchanged original IPC grant retains WORK, its complete
+explicit quarantine floor and output as distinct shares; unused remainder cannot
+enlarge output. Original-owned output aliases and live copied storage have
+separate loans, and late output IPC prevents VALUES retirement even after live
+bytes reach zero. The actual encoded owner plus real canonical Arc control is
+invoiced and retained through its aliases/panic. Host readiness independently
+matches all six scalar requirements and profile identity.
+
+The old undersized test grant is now explicitly refused before consuming future
+control. Its valid fixture fits WORK512+Q512+output256 inside the same original
+2816 cap; it preserves original512/513-refusal and retained/join assertions.
+No application or operation limit was enlarged. Contract100/0 and Host180/0 with
+12ignored passed; complete Runtime and strict Contract/Host/Runtime plus format
+passed in reader-cp5b-r3-gates-20261106. The regenerated protoc33.4 descriptor is
+4383897fbebf1e63f864029aaedb90a21740e1dd569839be5ad2d1edce8252f0.
+Initial missing-fixture-field and undersized-grant failure records remain separate.
+
+ADR-0257 records the explicit closed-family adoption-before-HDFS-ownership design
+for proven preexisting transport/native adapter backing. It does not implement
+its hooks or qualify original funding from an amount or retrospective allocation
+claim. Complete source inventories/pinned hooks, actual caller/Session/transport
+ownership and paired native acceptance remain closed gates before Some/source
+activation.

@@ -98,6 +98,7 @@ fn reader_open(
                 quarantine_bytes: 512,
                 control_bytes: 2048,
                 control_ipc_bytes: 512,
+                output_ipc_bytes: 256,
             },
         },
     };

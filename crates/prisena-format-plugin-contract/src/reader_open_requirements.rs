@@ -233,6 +233,7 @@ mod tests {
                 quarantine_bytes: u64::MAX,
                 control_bytes: u64::MAX,
                 control_ipc_bytes: u64::MAX,
+                output_ipc_bytes: u64::MAX,
             }),
             import_layouts: Some(layouts()),
         };

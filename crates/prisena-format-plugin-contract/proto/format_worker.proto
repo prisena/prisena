@@ -487,6 +487,8 @@ message ReaderFormatRequirements {
   uint64 control_bytes = 5;
   // Disjoint simultaneous IPC subshare of that same fixed WORK reservation.
   uint64 control_ipc_bytes = 6;
+  // Separate simultaneous output ownership, never borrowed from Q or WORK.
+  uint64 output_ipc_bytes = 7;
 }
 
 // Distinct from AWS CredentialRequest. Minted once by the actual original

@@ -6,7 +6,7 @@ pub const MAX_HEADER_BYTES: usize = 16 * 1024;
 pub const MAX_INPUT_BYTES: usize = crate::hdfs_source_metadata::MAX_METADATA_BYTES;
 pub const PREFIX_BYTES: usize = 40;
 const MAGIC: &[u8; 8] = b"PRRMD001";
-const FIXED_BYTES: usize = PREFIX_BYTES + 7 * 32 + 10 * 8 + 4;
+const FIXED_BYTES: usize = PREFIX_BYTES + 7 * 32 + 11 * 8 + 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
@@ -51,6 +51,7 @@ pub struct ExecutionRequirements {
     pub quarantine_bytes: u64,
     pub control_bytes: u64,
     pub control_ipc_bytes: u64,
+    pub output_ipc_bytes: u64,
 }
 #[derive(Debug, Eq, PartialEq)]
 pub struct OperationHeaderSpec<'a> {
@@ -175,6 +176,11 @@ impl HeaderSpec<'_> {
             || e.control_bytes == 0
             || e.control_ipc_bytes < crate::reader_range::HEADER_BYTES as u64
             || e.control_ipc_bytes > e.control_bytes
+            || e.output_ipc_bytes == 0
+            || e.control_ipc_bytes
+                .checked_add(e.quarantine_bytes)
+                .and_then(|n| n.checked_add(e.output_ipc_bytes))
+                .is_none_or(|n| n > crate::reader_open_requirements::OPERATION_BYTE_LIMIT as u64)
             || total
                 .is_none_or(|n| n > crate::reader_open_requirements::OPERATION_BYTE_LIMIT as u64)
         {
@@ -249,6 +255,7 @@ impl HeaderSpec<'_> {
             e.quarantine_bytes,
             e.control_bytes,
             e.control_ipc_bytes,
+            e.output_ipc_bytes,
             0,
         ] {
             w.put(&n.to_be_bytes())?;
@@ -299,6 +306,7 @@ impl<'a> HeaderView<'a> {
             quarantine_bytes: r.u64()?,
             control_bytes: r.u64()?,
             control_ipc_bytes: r.u64()?,
+            output_ipc_bytes: r.u64()?,
         };
         if r.u64()? != 0 {
             return Err(Error::Frame);
@@ -428,6 +436,7 @@ mod tests {
                     quarantine_bytes: 1024,
                     control_bytes: 4096,
                     control_ipc_bytes: 512,
+                    output_ipc_bytes: 256,
                 },
             },
         }
