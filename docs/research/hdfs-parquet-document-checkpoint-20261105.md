@@ -152,3 +152,15 @@ formatting passed after removing two unused imports only. The six-file binding
 is reader-parquet-row-group-page-checkpoint-20261106.json; records are
 reader-parquet-row-group-page-20261106 and its strict-r2 run. Callback/Store/
 transport/source/native gates remain unfinished.
+
+
+The retained ColumnChunk/Pages metadata Page now preserves the exact original
+paid warning window through a borrowed getter, with no new source access or
+old-execution debit. Its current constructor/validator/output census covers
+encoding lists, descriptors, layout, paging, warnings, temporary/error branches
+and typed current-paid Absent values only for unsupported live Preview cells.
+Ordinary metadata, warnings and metadata Rows routes remain oracle-equal.
+Leaf funded capture37/0 and native63/0, strict native all-target Clippy and
+formatting passed in reader-parquet-column-chunk-warnings-20261106. Eleven
+source hashes are bound in the corresponding checkpoint JSON. Actual callback/
+Store/header/transport/source/native qualification remains unfinished.

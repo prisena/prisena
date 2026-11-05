@@ -18,7 +18,7 @@ pub(super) fn descriptor(invoice: &mut impl NamedOutlineInvoice, ordinal: usize)
         &[ordinal, 0, super::super::WINDOW_ROWS],
     )
 }
-fn generated_label(invoice: &mut impl NamedOutlineInvoice, bytes: usize) -> Result<()> {
+pub(super) fn generated_label(invoice: &mut impl NamedOutlineInvoice, bytes: usize) -> Result<()> {
     // All generated labels here are ASCII plus at most one3-byte en dash.
     // RawVec starts ceil(UTF8bytes/4). Every subsequent char write<=3 and
     // capacity>=8, hence each possible growth doubles until it covers bytes.
@@ -43,7 +43,7 @@ fn deferred(invoice: &mut impl NamedOutlineInvoice, ordinal: usize) -> Result<()
     invoice.text("rowGroup".len())?; // descriptor.icon.clone
     generated_label(invoice, title_len(ordinal)?)
 }
-fn text_parts(
+pub(super) fn text_parts(
     invoice: &mut impl NamedOutlineInvoice,
     raw: usize,
     parts: impl Iterator<Item = impl AsRef<str>>,

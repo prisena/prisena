@@ -21,7 +21,7 @@ pub(super) fn count(invoice: &mut impl NamedOutlineInvoice, value: u64) -> Resul
     }
     Ok(())
 }
-fn optional_count(
+pub(super) fn optional_count(
     invoice: &mut impl NamedOutlineInvoice,
     value: Option<u64>,
     reason: &str,
@@ -56,7 +56,10 @@ pub(super) fn text_constructor(invoice: &mut impl NamedOutlineInvoice, input: &s
         named_format(invoice, '…'.len_utf8(), true, &[prefix, '…'.len_utf8()])
     }
 }
-fn kind_value(invoice: &mut impl NamedOutlineInvoice, kind: ParquetPageKind) -> Result<()> {
+pub(super) fn kind_value(
+    invoice: &mut impl NamedOutlineInvoice,
+    kind: ParquetPageKind,
+) -> Result<()> {
     copies(
         invoice,
         &[
@@ -164,7 +167,7 @@ fn preview_operation(
     invoice.pay(json_map(1)?)?;
     copies(invoice, &["scope", "parquet.preview"])
 }
-fn descriptor(
+pub(super) fn descriptor(
     invoice: &mut impl NamedOutlineInvoice,
     chunk: &ColumnChunk,
     page: &ParquetPage,
@@ -325,7 +328,7 @@ fn constructors(
     descriptor(invoice, chunk, page)
 }
 
-fn unsupported_live(id: &str) -> bool {
+pub(super) fn unsupported_live(id: &str) -> bool {
     matches!(
         id,
         "parquet.preview" | "parquet.page-introspect" | "parquet.page-bytes" | "parquet.query"

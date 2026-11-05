@@ -40,7 +40,11 @@ source/caller qualification and application registration remain separate gates.
 
 The generic keeper is leaf-private. `FundedParquetSubject` exposes only borrowed
 plain evidence and a schema-node view; it has no Deref, legacy-subject conversion,
-raw metadata/Schema/Field Arc or reader getter. Existing raw
+raw metadata/Schema/Field Arc or reader getter. Its `page_warnings(row, column)`
+borrows the exact already captured warning window from that same canonical
+owner after source retirement. It does no source I/O, lazy fold, copy or new
+debit against the expired Open. Native presentation pays its own current copies.
+Existing raw
 exports include `random_access_async_file_reader`'s metadata clones and
 `parquet_arrow_schema`. Simply putting a loan beside the legacy Subject cannot
 fund those last aliases. The native path needs an actual owning view/canonical

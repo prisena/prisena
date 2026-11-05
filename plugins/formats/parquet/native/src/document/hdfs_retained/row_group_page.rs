@@ -9,7 +9,7 @@ use super::row_groups_page::{
 use super::*;
 use prisena_model::document::{Block, KeyValueRow, Page, PageDescriptor, TableColumn, Value};
 use prisena_parquet::{ColumnChunk, RowGroup};
-fn column_descriptor(
+pub(super) fn column_descriptor(
     invoice: &mut impl NamedOutlineInvoice,
     row: usize,
     chunk: &ColumnChunk,
@@ -23,7 +23,7 @@ fn column_descriptor(
         &[row, chunk.ordinal, 0, super::super::WINDOW_ROWS],
     )
 }
-fn statistic(invoice: &mut impl NamedOutlineInvoice, value: &str) -> Result<()> {
+pub(super) fn statistic(invoice: &mut impl NamedOutlineInvoice, value: &str) -> Result<()> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "—" {
         invoice.text("not reported".len())

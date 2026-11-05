@@ -959,3 +959,42 @@ fn page_cache_keeps_the_original_range_owner_through_replacement_and_last_drop()
     assert_eq!(source.calls.load(Ordering::SeqCst), 2);
     assert_eq!(counted.source_bytes().unwrap(), (2 * BLOCK) as u64);
 }
+
+#[test]
+fn retained_page_warning_window_borrows_original_evidence_after_source_retirement() {
+    let funding = Funding::new(128 * 1024 * 1024);
+    let captured = futures::executor::block_on(super::capture_from_random_access(
+        &FixtureReader,
+        CaptureProvenance {
+            source_name: "fixture.parquet",
+            source_path: "fixture:warnings",
+            source_revision: "observed-witness:fixture-only",
+            modified_at: "2026-11-06T00:00:00Z",
+        },
+        1,
+        &crate::ParquetOpenBudget::default(),
+        &funding,
+    ))
+    .unwrap();
+    // The expected value is an independent test copy, never a production owner
+    // or proof of a new source. The getter must return the original exact window.
+    let expected = captured.page_warnings(0, 0).unwrap().to_vec();
+    let pointer = captured.page_warnings(0, 0).unwrap().as_ptr();
+    let used = funding.used();
+    let reservations = funding.0.reservations.load(Ordering::SeqCst);
+    funding.0.live.store(false, Ordering::SeqCst);
+    let ((same, count), allocations) = crate::funded_allocation_probe::measure(|| {
+        let warnings = captured.page_warnings(0, 0).unwrap();
+        (warnings == expected, warnings.len())
+    });
+    assert_eq!(allocations, 0);
+    assert!(same);
+    assert_eq!(count, expected.len());
+    assert_eq!(captured.page_warnings(0, 0).unwrap().as_ptr(), pointer);
+    assert!(captured.page_warnings(usize::MAX, 0).is_none());
+    assert!(captured.page_warnings(0, usize::MAX).is_none());
+    assert_eq!(funding.used(), used);
+    assert_eq!(funding.0.reservations.load(Ordering::SeqCst), reservations);
+    drop(captured);
+    assert_eq!(funding.used(), 0);
+}

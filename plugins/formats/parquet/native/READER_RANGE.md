@@ -140,6 +140,14 @@ payload is checked as the exact subject-only seed schema, with no hidden
 operation references or JSON rewriting. Live Preview routes retire before
 publication; all table/descriptor/paging metadata routes remain intact.
 
+The Column Chunk's physical Pages listing borrows the exact retained per-column
+warning window as well as its pages. Its current census includes every warning
+copy and the ordinary eager scope constructor even for an empty warning list.
+Only genuine live Preview links in table cells become a separately prepaid
+Absent value; metadata cell links and metadata Rows routes remain intact. The
+strict ordinary-model oracle asserts these specific changes and preserves all
+known page-metadata warnings and collection windows.
+
 The encoded Open owner reports its actual byte-Vec and original-loan-journal
 Vec capacities to the real Open receiver; the receiver's own controls and
 disjoint output IPC remain independent obligations. The retained projection

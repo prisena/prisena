@@ -106,6 +106,18 @@ impl<L> FundedParquetSubject<L> {
             .get(column)
             .map(|inventory| inventory.pages())
     }
+    /// Already captured and originally paid per-column metadata warnings.
+    /// This borrowed window performs no source read, lazy fold or old debit.
+    pub fn page_warnings(&self, row: usize, column: usize) -> Option<&[String]> {
+        self.capture
+            .value()
+            .subject
+            .structure
+            .page_inventories
+            .get(row)?
+            .get(column)
+            .map(|inventory| inventory.warnings())
+    }
     pub fn schema(&self) -> CapturedSchemaNode<'_> {
         CapturedSchemaNode {
             node: self

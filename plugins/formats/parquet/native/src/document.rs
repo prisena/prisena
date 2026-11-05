@@ -3051,10 +3051,28 @@ pub(crate) fn column_chunk_page(
     pages: &ParquetPagePage,
     dictionary: bool,
 ) -> Page {
+    column_chunk_page_view(
+        chunk,
+        pages.offset,
+        pages.limit,
+        pages.total,
+        &pages.items,
+        &pages.warnings,
+        dictionary,
+    )
+}
+pub(crate) fn column_chunk_page_view(
+    chunk: &ColumnChunk,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    pages: &[ParquetPage],
+    warnings: &[String],
+    dictionary: bool,
+) -> Page {
     let (row_group, column_ordinal) = (chunk.row_group, chunk.ordinal);
     let path = chunk.path.as_str();
     let rows = pages
-        .items
         .iter()
         .map(|page| {
             vec![
@@ -3099,13 +3117,13 @@ pub(crate) fn column_chunk_page(
     let (more, previous) = paging(
         "parquet.pages",
         json!({ "rowGroup": row_group, "column": column_ordinal }),
-        pages.offset,
+        offset,
         rows.len(),
-        pages.limit.max(1),
-        pages.total,
+        limit.max(1),
+        total,
     );
     let mut blocks = vec![
-        column_chunk_metrics(chunk, pages.total, dictionary),
+        column_chunk_metrics(chunk, total, dictionary),
         quick_look(QuickLookSubject::ParquetColumnChunk {
             row_group,
             column: column_ordinal,
@@ -3113,7 +3131,7 @@ pub(crate) fn column_chunk_page(
     ];
     blocks.extend(column_chunk_facts(chunk));
     // What reading this chunk's Page headers could not settle.
-    blocks.extend(scoped_warnings(&pages.warnings, Some("Page metadata read")));
+    blocks.extend(scoped_warnings(warnings, Some("Page metadata read")));
     blocks.push(Block::Table {
         title: Some("Physical Pages".into()),
         columns: vec![
@@ -3129,8 +3147,8 @@ pub(crate) fn column_chunk_page(
             column("offset", "File offset", ValueKind::Bytes),
             column("preview", "Preview", ValueKind::Link),
         ],
-        offset: Some(pages.offset as u64),
-        total: Some(pages.total as u64),
+        offset: Some(offset as u64),
+        total: Some(total as u64),
         rows,
         more,
         previous,

@@ -169,6 +169,10 @@ impl ParquetPageInventory {
     pub(crate) fn pages(&self) -> &[ParquetPage] {
         &self.pages
     }
+    #[cfg(feature = "funded-capture")]
+    pub(crate) fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
 
     pub(crate) fn page_facts(&self) -> impl ExactSizeIterator<Item = ParquetPageFacts> {
         self.pages.iter().map(|page| ParquetPageFacts {
