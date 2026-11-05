@@ -29,7 +29,7 @@ pub(crate) const WATCHED_DIRECTORIES: &[&str] = &[
     "../prisena-core/src/host/hdfs_open_funding",
     "../prisena-core/src/connection_registry/hdfs_access",
     "../prisena-core/src/workspace_browser/application/hdfs_source",
-    "../prisena-core/src/hdfs_account/reading",
+    "../prisena-core/src/hdfs_account",
     "../prisena-core/src/hdfs_reader_export",
     "../prisena-core/src/hdfs_reader_startup",
 ];
@@ -113,6 +113,8 @@ const REQUIRED_FILES: &[&str] = &[
 // directory collection; this list is not a second set of hash inputs.
 const REQUIRED_DIRECTORY_FILES: &[&str] = &[
     "build_support/source_identity.rs",
+    "../prisena-core/src/hdfs_account/host_native_base.rs",
+    "../prisena-format-plugin-host/src/operation/host_native_base.rs",
     "../prisena-format-worker-runtime/src/native_hdfs_base.rs",
     "../prisena-format-worker-runtime/src/native_hdfs_context.rs",
     "../prisena-format-worker-runtime/src/hdfs_owned_outcome.rs",

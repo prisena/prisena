@@ -875,6 +875,12 @@ regressions exercise missing implementations, changed contents and new modules.
 This closes a source-identity omission; it supplies no payment, positive Source
 profile or native acceptance.
 
+The original Host-base integration also watches the complete Core HDFS-account
+implementation directory and requires both the actual original-payer adapter and
+the Host connection-body keeper. Their contents and newly added account modules
+change the identity; removing either selected implementation refuses the build.
+The same source-mirror tests cover these owners without granting native authority.
+
 Contract-source changes update `BUILD_ID`; rebuild the Host and Worker together. The additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))
 changed what a local grant means, so it is `prisena-worker-protocol-v3`; the

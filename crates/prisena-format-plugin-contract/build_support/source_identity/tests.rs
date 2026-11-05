@@ -184,6 +184,8 @@ fn selected_hdfs_capture_document_and_sdk_changes_and_new_callers_change_identit
 #[test]
 fn actual_native_owner_and_factory_sources_are_required_identity_inputs() {
     for relative in [
+        "../prisena-core/src/hdfs_account/host_native_base.rs",
+        "../prisena-format-plugin-host/src/operation/host_native_base.rs",
         "../prisena-format-worker-runtime/src/native_hdfs_base.rs",
         "../prisena-format-worker-runtime/src/native_hdfs_context.rs",
         "../prisena-format-worker-runtime/src/hdfs_owned_outcome.rs",
@@ -219,6 +221,7 @@ fn actual_native_owner_and_factory_sources_are_required_identity_inputs() {
 #[test]
 fn new_native_owner_modules_are_watched_and_hashed_once() {
     for directory in [
+        "../prisena-core/src/hdfs_account",
         "../prisena-format-worker-runtime/src",
         "../prisena-format-plugin-host/src",
         "../prisena-default-worker/src",
