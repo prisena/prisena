@@ -9,7 +9,10 @@ use prisena_format_worker_runtime::{
 use std::{
     alloc::Layout,
     ops::Deref,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,13 +29,53 @@ pub enum HdfsSessionError {
 }
 pub struct HdfsSessionPublishRefused<S> {
     pub error: HdfsSessionError,
-    pub owner: S,
+    pub owner: HdfsUnpublishedSession<S>,
 }
 impl<S> std::fmt::Debug for HdfsSessionPublishRefused<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HdfsSessionPublishRefused")
             .field("error", &self.error)
             .finish_non_exhaustive()
+    }
+}
+/// An unpublished value and any logical admission acquired for it stay one
+/// owner on every refusal. No extraction can refund admission ahead of S Drop.
+pub struct HdfsUnpublishedSession<S> {
+    owner: Option<Unpublished<S>>,
+}
+enum Unpublished<S> {
+    Inline(S),
+    Prepared(Box<Node<S>>),
+}
+impl<S> HdfsUnpublishedSession<S> {
+    fn new(value: S) -> Self {
+        Self {
+            owner: Some(Unpublished::Inline(value)),
+        }
+    }
+    fn prepared(node: Box<Node<S>>) -> Self {
+        Self {
+            owner: Some(Unpublished::Prepared(node)),
+        }
+    }
+}
+impl<S> AsRef<S> for HdfsUnpublishedSession<S> {
+    fn as_ref(&self) -> &S {
+        match self.owner.as_ref().expect("live unpublished value") {
+            Unpublished::Inline(value) => value,
+            Unpublished::Prepared(node) => &node.value,
+        }
+    }
+}
+impl<S> Drop for HdfsUnpublishedSession<S> {
+    fn drop(&mut self) {
+        match self.owner.take() {
+            Some(Unpublished::Inline(value)) => {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)));
+            }
+            Some(Unpublished::Prepared(node)) => destroy_node(node),
+            None => {}
+        }
     }
 }
 pub struct HdfsSessionPublication<'a> {
@@ -97,6 +140,9 @@ struct State<S> {
 pub struct HdfsSessionStore<S> {
     state: Mutex<State<S>>,
     admission: Arc<SessionAdmission>,
+    initialized: AtomicBool,
+    closed: AtomicBool,
+    ever_published: AtomicBool,
 }
 impl<S> HdfsSessionStore<S> {
     /// Ordinary native factory construction creates only inline empty fields;
@@ -108,6 +154,9 @@ impl<S> HdfsSessionStore<S> {
                 closed: false,
             }),
             admission,
+            initialized: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            ever_published: AtomicBool::new(false),
         }
     }
     pub fn native_base_components(
@@ -144,6 +193,10 @@ impl<S> HdfsSessionStore<S> {
             admission_base
                 .validate_root(execution, self.admission.as_ref())
                 .map_err(|_| HdfsSessionError::Foreign)?;
+            self.initialized.store(true, Ordering::SeqCst);
+            if self.closed.load(Ordering::SeqCst) {
+                return Err(HdfsSessionError::Closed);
+            }
             let id = SessionId::parse(session_id).ok_or(HdfsSessionError::Identity)?;
             let window = SessionId::parse(window_id).ok_or(HdfsSessionError::Identity)?;
             let arc = Layout::new::<[usize; 2]>()
@@ -184,18 +237,20 @@ impl<S> HdfsSessionStore<S> {
                 }
                 cursor = node.next.as_deref();
             }
+            // Never hold Store while reserve_hdfs validates/locks Account.
+            drop(state);
             let admission = self
                 .admission
                 .reserve_hdfs(execution, admission_base, id, retained, policy)
                 .map_err(|_| HdfsSessionError::Admission)?;
-            Ok((state, id, window, admission, arc_payment, node_payment))
+            Ok((id, window, admission, arc_payment, node_payment))
         })();
-        let (mut state, id, window, admission, payment, node_payment) = match prepare {
+        let (id, window, admission, payment, node_payment) = match prepare {
             Ok(prepared) => prepared,
             Err(error) => {
                 return Err(HdfsSessionPublishRefused {
                     error,
-                    owner: value,
+                    owner: HdfsUnpublishedSession::new(value),
                 });
             }
         };
@@ -204,15 +259,51 @@ impl<S> HdfsSessionStore<S> {
             admission,
             payment,
         })));
-        let node = Box::new(Node {
-            next: state.head.take(),
+        let mut node = Some(Box::new(Node {
+            next: None,
             id,
             window,
             value,
             payment: node_payment,
-        });
-        state.head = Some(node);
-        Ok(())
+        }));
+        let commit = (|| {
+            // All constructors, reservations and logical admission are complete
+            // in this PRIVATE unpublished owner. Nothing is yet in a lookup.
+            let guard = execution
+                .begin_native_session_commit(fence)
+                .map_err(|_| HdfsSessionError::Authority)?;
+            let mut state = self.state.lock().map_err(|_| HdfsSessionError::Invariant)?;
+            if state.closed || self.closed.load(Ordering::SeqCst) {
+                return Err(HdfsSessionError::Closed);
+            }
+            guard
+                .check_current()
+                .map_err(|_| HdfsSessionError::Authority)?;
+            let mut cursor = state.head.as_deref();
+            while let Some(existing) = cursor {
+                if existing.id == id {
+                    return Err(HdfsSessionError::Duplicate);
+                }
+                cursor = existing.next.as_deref();
+            }
+            let mut published = node.take().ok_or(HdfsSessionError::Invariant)?;
+            published.next = state.head.take();
+            state.head = Some(published);
+            self.ever_published.store(true, Ordering::SeqCst);
+            guard.mark_published();
+            Ok(())
+        })();
+        match commit {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                // Account/Store guards have physically left scope. Only now
+                // may cleanup drop original loans or return logical admission.
+                let owner = HdfsUnpublishedSession::prepared(
+                    node.expect("no failed publication moved its node"),
+                );
+                Err(HdfsSessionPublishRefused { error, owner })
+            }
+        }
     }
     /// Already captured metadata only. The current source-free operation pays
     /// its native base use before this existing mutex or Session alias is used.
@@ -224,6 +315,10 @@ impl<S> HdfsSessionStore<S> {
     ) -> Result<HdfsSession<S>, HdfsSessionError> {
         base.validate_mutex(current, &self.state)
             .map_err(|_| HdfsSessionError::Foreign)?;
+        self.initialized.store(true, Ordering::SeqCst);
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(HdfsSessionError::Closed);
+        }
         let id = SessionId::parse(session_id).ok_or(HdfsSessionError::Identity)?;
         let state = self.state.lock().map_err(|_| HdfsSessionError::Invariant)?;
         if state.closed {
@@ -247,12 +342,19 @@ impl<S> HdfsSessionStore<S> {
         self.remove(|_, window| window.as_str() == window_id);
     }
     pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        if !self.initialized.load(Ordering::SeqCst) {
+            return;
+        }
         if let Ok(mut state) = self.state.lock() {
             state.closed = true;
         }
         self.remove(|_, _| true);
     }
     fn remove(&self, select: impl Fn(&SessionId, &SessionId) -> bool) {
+        if !self.initialized.load(Ordering::SeqCst) {
+            return;
+        }
         loop {
             let removed = {
                 let Ok(mut state) = self.state.lock() else {
@@ -312,5 +414,25 @@ impl<S> Drop for HdfsSessionStore<S> {
         }
         // Root retirement separately destroys the actual native mutex/backing
         // and outer root Arc before returning original base-adoption fees.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ordinary_cleanup_and_global_close_before_first_hdfs_use_allocate_no_lazy_native_mutex() {
+        let admission = Arc::new(SessionAdmission::default());
+        let store = HdfsSessionStore::<()>::new(admission);
+        let (_, stats) = crate::funding_test_alloc::measure(|| {
+            store.release_session("ordinary-session");
+            store.release_window("ordinary-window");
+            store.close();
+        });
+        assert_eq!(stats.calls, 0);
+        assert_eq!(stats.requested, 0);
+        assert!(!stats.overflow);
+        assert!(!store.initialized.load(Ordering::SeqCst));
+        assert!(store.closed.load(Ordering::SeqCst));
     }
 }

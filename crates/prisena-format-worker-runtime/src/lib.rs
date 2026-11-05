@@ -54,7 +54,7 @@ mod timing;
 pub use hdfs_control::HdfsControlLoan;
 pub use hdfs_execution::{
     HdfsAllocationLoan, HdfsExecutionError, HdfsExecutionHandle, HdfsExecutionUsage,
-    HdfsOpenResourceProfile,
+    HdfsOpenResourceProfile, NativeHdfsSessionCommit,
 };
 pub use hdfs_value_retirement::{OriginalValueRegistrationRefused, OriginalValueRetirement};
 

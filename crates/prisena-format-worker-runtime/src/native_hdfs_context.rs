@@ -144,6 +144,7 @@ pub struct HdfsNativeHandoffLayouts {
     pub bind_refused: Layout,
     pub retained_request: Layout,
     pub retained_marker: Layout,
+    pub session_commit_guard: Layout,
 }
 pub fn hdfs_native_handoff_layouts() -> HdfsNativeHandoffLayouts {
     HdfsNativeHandoffLayouts {
@@ -153,6 +154,7 @@ pub fn hdfs_native_handoff_layouts() -> HdfsNativeHandoffLayouts {
         bind_refused: Layout::new::<HdfsSessionNativeBasesRefused>(),
         retained_request: Layout::new::<crate::RetainedProjectionRequest>(),
         retained_marker: Layout::new::<RetainedHdfsProjection>(),
+        session_commit_guard: Layout::new::<crate::NativeHdfsSessionCommit<'static>>(),
     }
 }
 
