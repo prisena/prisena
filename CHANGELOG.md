@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add declaration schema v12 and source-neutral `readerRange` for file Open.
+  Its native backend, original funding and source qualification remain separate;
+  declaring it grants no HDFS Preview or Query reads. Parquet is the only current
+  declaration; other format capabilities stay unchanged.
+
 - Retire the old Workspace Root listing, recognition and entry Open path
   (WP-L), its native commands and the Explorer fallback selection. Local/S3
   always use Storage Browser. The original native Root descriptor and mounted

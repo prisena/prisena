@@ -1517,7 +1517,7 @@ export type OpenCopyFailureCode = ("credentialUnavailable" | "trustChanged" | "u
  * via the `definition` "OpenRootDisposition".
  */
 export type OpenRootDisposition = ("focusOrOpen" | "newWindow");
-export type OperationAuthorityKindV1 = ("localFileRead" | "localDirectoryRead" | "remoteRead" | "outputTransaction" | "capturedCopyRead");
+export type OperationAuthorityKindV1 = ("localFileRead" | "localDirectoryRead" | "remoteRead" | "outputTransaction" | "capturedCopyRead" | "readerRangeRead");
 export type OperationClassV1 = ("open" | "retainedProjection" | "liveRead" | "engineExecution" | "generation" | "control");
 export type OperationFailureStage = ("planning" | "execution" | "projection");
 /**
