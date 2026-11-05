@@ -17,6 +17,7 @@ pub(crate) use reader_preparation::{
     BoundReaderPreparation, PreparedReaderServices, ReservedReaderPreparation,
 };
 mod pins;
+pub mod reader_registry;
 pub(crate) mod reader_runner;
 pub mod supervisor;
 #[cfg(test)]

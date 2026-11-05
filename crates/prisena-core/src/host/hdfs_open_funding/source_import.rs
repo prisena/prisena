@@ -205,6 +205,7 @@ pub struct PreparedNativeHdfsSource {
     metadata: HdfsOpenMetadataFrame,
     qualification: crate::hdfs_reader_startup::SelectedNativeStartupQualification,
     operation_key: String,
+    description: NativeHdfsDescription,
     _control: RootReservation,
 }
 impl PreparedNativeHdfsSource {
@@ -220,6 +221,7 @@ impl PreparedNativeHdfsSource {
             self.metadata,
             self.qualification,
             self.operation_key,
+            self.description,
             self._control,
         )
     }
@@ -230,10 +232,12 @@ impl Workbench {
     /// ownership move when any required implementation/phase remains missing.
     /// The successful path performs all actual reservations and ownership moves;
     /// publication/descriptor delivery remain separately native and one-use.
-    pub fn prepare_native_hdfs_source(
+    pub(super) fn prepare_native_hdfs_source_qualified(
         &self,
         selection: &ValidatedOperationSelection,
         open_request_id: &str,
+        qualified: crate::hdfs_reader_startup::SelectedNativeStartupQualification,
+        context: &crate::connection_registry::hdfs_access::reader_runner::ReaderRunnerContext<'_>,
     ) -> Result<PreparedNativeHdfsSource, SelectedHostError> {
         self.ensure_open()?;
         let route = self
@@ -261,14 +265,27 @@ impl Workbench {
             funding.clone()
         };
         funding.current()?;
-        let qualified = crate::hdfs_reader_startup::inspect_selected()
-            .require_complete()
-            .map_err(|_| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::InvalidAuthority,
-                    "hdfs-native-source-unqualified",
-                )
-            })?;
+        context
+            .check_original(funding.0.original_job())
+            .map_err(|_| funding_error(SelectedHostErrorCode::OwnerMismatch))?;
+        let layouts = route
+            .connection
+            .hdfs_description_layouts(&route.declaration.operation_key)?;
+        let mut payments = [const { None }; 4];
+        for (slot, layout) in payments.iter_mut().zip([
+            layouts.request_object,
+            layouts.request_owned_heap,
+            layouts.accepted_description_object,
+            layouts.accepted_reply_owned_heap,
+        ]) {
+            *slot = Some(
+                funding
+                    .0
+                    .source_account()
+                    .reserve_owned(layout.size())
+                    .map_err(|_| funding_error(SelectedHostErrorCode::CapacityExceeded))?,
+            );
+        }
         let description = route
             .connection
             .describe_hdfs_open(&route.declaration.operation_key)?;
@@ -311,7 +328,15 @@ impl Workbench {
             metadata,
             qualification: qualified,
             operation_key: copy_id(&route.declaration.operation_key)?,
+            description: NativeHdfsDescription {
+                description,
+                _payments: payments,
+            },
             _control: control,
         })
     }
+}
+pub(super) struct NativeHdfsDescription {
+    pub(super) description: prisena_format_plugin_host::HdfsOpenDescription,
+    _payments: [Option<RootReservation>; 4],
 }

@@ -12,11 +12,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 mod hdfs_open_funding;
+mod job_hold;
+#[cfg(test)]
+pub(crate) use hdfs_open_funding::NativeAckProbe;
 pub(crate) use hdfs_open_funding::selected_metadata_layouts;
 pub(crate) use hdfs_open_funding::{HdfsOpenFundingOwner, OriginalHdfsSourceCustody};
 pub use hdfs_open_funding::{
     HdfsOpenMetadataFrame, HdfsSourceCorrelation, PreparedNativeHdfsSource,
 };
+pub(crate) use hdfs_open_funding::{NativeReaderDispatchAck, NativeReaderIntentionCapture};
+use job_hold::HostJobHold;
 
 use prisena_format_plugin_contract::grpc::{EVIDENCE_CHUNK_BYTES, valid_wire_id};
 use prisena_format_plugin_contract::grpc_wire::{
@@ -1215,7 +1220,7 @@ struct JobRecord {
     /// The Job on its connection's Job channel (ADR-0168), which pushes its
     /// snapshots and carries its requests. Dropping the last record of an
     /// unsettled Job releases it.
-    channel_job: Arc<HostChannelJob>,
+    channel_job: HostJobHold,
     /// Nothing about the Job is left to settle: it finished without a result,
     /// or its result was acknowledged, discarded or attached.
     settled: bool,
@@ -3692,7 +3697,7 @@ impl Workbench {
         // The connection's Job channel (ADR-0168) accepts or refuses the
         // submission outright, so no outcome is left to look up.
         let channel_job = match record.route.connection.submit_on_channel(&record.prepared) {
-            Ok(channel_job) => Arc::new(channel_job),
+            Ok(channel_job) => HostJobHold::ordinary(channel_job),
             Err(error) => {
                 Self::end_unfinished_generation(&mut *lock(&self.state)?, &record);
                 // A submit the Worker left unanswered failed the connection.
@@ -4361,7 +4366,7 @@ impl Workbench {
                 remove_pending_publication(&mut state, &record.route, session_id, job_id);
             }
             drop(state);
-            let channel_job = Arc::clone(&record.channel_job);
+            let channel_job = record.channel_job.clone();
             let reference = result.reference.clone();
             std::thread::spawn(move || {
                 let _ = channel_job.discard_result(reference);
@@ -5771,7 +5776,7 @@ impl Workbench {
     fn record_submission(
         state: &mut WorkbenchState,
         record: &PreparedRecord,
-        channel_job: Arc<HostChannelJob>,
+        channel_job: HostJobHold,
     ) -> Result<String, SelectedHostError> {
         let worker_job_id = channel_job
             .job()
