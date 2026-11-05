@@ -202,8 +202,8 @@ fn summarize(records: &[Value], keys: &[&str], metrics: &[&str]) -> Vec<Value> {
 
 /// A recognizer with the Parquet declaration's shape: `.parquet` plus the
 /// `PAR1` magic at both ends. The real catalog needs a described Worker; this
-/// keeps the per-candidate open/read work equal for the legacy relative-path
-/// call and the Browser's held-candidate call (plus the catalog's re-open).
+/// fixture keeps the Browser's held-candidate byte reads and catalog re-open
+/// deterministic for the measurement harness.
 pub(super) struct MagicFormats;
 pub(super) struct MagicBound(Arc<prisena_format_plugin_host::root_handle::RootHandle>);
 

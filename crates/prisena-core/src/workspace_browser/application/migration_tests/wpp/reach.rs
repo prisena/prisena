@@ -67,7 +67,7 @@ impl Order {
     }
 }
 
-/// Legacy: Show More by cursor, 500 per page, until no cursor remains.
+/// Retained rows and bytes in the current Browser projection.
 fn resident(client: &Client, view: &BrowserViewRef) -> (usize, usize) {
     let current = client.current(view);
     let state = client.browser.state.lock().unwrap();
