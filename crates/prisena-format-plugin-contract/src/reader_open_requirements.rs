@@ -39,6 +39,11 @@ pub struct ImportQuote {
     /// Original Open: import gate, retained readiness and observer. This is
     /// separate from the Format profile's WORK/VALUES/Q requirements.
     pub open_control_bytes: usize,
+    /// Distinct original shares; SourceRoot and Open/Format never reuse one
+    /// queue/control allocation or a returned balance as fresh capacity.
+    pub source_retirement_bytes: usize,
+    pub import_retirement_bytes: usize,
+    pub format_retirement_bytes: usize,
 }
 
 /// Preserve each actual requested Layout's alignment; this is not a Rust type
@@ -73,8 +78,9 @@ pub fn validate_source_capacities(capacities: [usize; 8]) -> Result<(), Descript
 }
 
 /// Shared source-bound calculation used by Host before any metadata FD/Submit.
-/// The full sender/codec/controller quote and native qualification remain
-/// separate: retirement_observer describes only that named Rust owner.
+/// Role sender layouts cover their actual fixed-frame/controller/epilogue
+/// ownership. They describe requested storage; native qualification and real
+/// original payments remain separate and cannot be created by this arithmetic.
 pub fn import_quote(
     layouts: &ReaderImportLayouts,
     metadata_bytes: usize,
@@ -86,7 +92,9 @@ pub fn import_quote(
     let source = decode_layout(layouts.source_fixed.as_ref())?;
     let gate = decode_layout(layouts.import_gate.as_ref())?;
     let readiness = decode_layout(layouts.readiness_fixed.as_ref())?;
-    let observer = decode_layout(layouts.retirement_observer.as_ref())?;
+    let source_retirement = decode_layout(layouts.source_retirement.as_ref())?;
+    let import_retirement = decode_layout(layouts.import_retirement.as_ref())?;
+    let format_retirement = decode_layout(layouts.format_retirement.as_ref())?;
     let account_strings = JOB_ID_CAPACITY_BOUND + 2 * crate::MAX_ID_BYTES;
     // SourceInfo owns all eight strings. SourceGrant additionally clones the
     // source reference; account owns separate Job/source/epoch strings above.
@@ -102,18 +110,23 @@ pub fn import_quote(
         .and_then(|v| v.checked_add(account_strings))
         .and_then(|v| v.checked_add(source.size()))
         .and_then(|v| v.checked_add(source_strings))
+        .and_then(|v| v.checked_add(source_retirement.size()))
         .filter(|v| *v <= WITNESS_BYTE_LIMIT)
         .ok_or(DescriptionError::Capacity)?;
     let open_control_bytes = gate
         .size()
         .checked_add(readiness.size())
         .and_then(|v| v.checked_add(readiness_payload))
-        .and_then(|v| v.checked_add(observer.size()))
+        .and_then(|v| v.checked_add(import_retirement.size()))
+        .and_then(|v| v.checked_add(format_retirement.size()))
         .filter(|v| *v <= OPERATION_BYTE_LIMIT)
         .ok_or(DescriptionError::Capacity)?;
     Ok(ImportQuote {
         witness_bytes,
         open_control_bytes,
+        source_retirement_bytes: source_retirement.size(),
+        import_retirement_bytes: import_retirement.size(),
+        format_retirement_bytes: format_retirement.size(),
     })
 }
 
@@ -128,7 +141,9 @@ mod tests {
             source_fixed: value(),
             import_gate: value(),
             readiness_fixed: value(),
-            retirement_observer: value(),
+            source_retirement: value(),
+            import_retirement: value(),
+            format_retirement: value(),
         }
     }
 
@@ -137,9 +152,17 @@ mod tests {
         let q = import_quote(&layouts(), 100).unwrap();
         assert_eq!(
             q.witness_bytes,
-            100 + 2 * 64 + 128 + 2 * 96 + 7 * 96 + 3 * 4096
+            100 + 3 * 64 + 128 + 2 * 96 + 7 * 96 + 3 * 4096
         );
-        assert_eq!(q.open_control_bytes, 3 * 64 + 128 + 3 * 96 + 5 * 32);
+        assert_eq!(q.open_control_bytes, 4 * 64 + 128 + 3 * 96 + 5 * 32);
+        assert_eq!(
+            (
+                q.source_retirement_bytes,
+                q.import_retirement_bytes,
+                q.format_retirement_bytes
+            ),
+            (64, 64, 64)
+        );
         assert_eq!(
             import_quote(&layouts(), 101).unwrap().witness_bytes,
             q.witness_bytes + 1

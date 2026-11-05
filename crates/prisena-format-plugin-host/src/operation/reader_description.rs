@@ -186,7 +186,9 @@ mod tests {
                 source_fixed: layout,
                 import_gate: layout,
                 readiness_fixed: layout,
-                retirement_observer: layout,
+                source_retirement: layout,
+                import_retirement: layout,
+                format_retirement: layout,
             }),
         }
     }

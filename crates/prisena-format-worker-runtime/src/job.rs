@@ -7,7 +7,7 @@ use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::sync::{
     Arc, Mutex, MutexGuard,
-    atomic::{AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -59,6 +59,13 @@ use crate::{
 
 #[path = "job/reader.rs"]
 mod reader;
+#[path = "job/rejected_retirement.rs"]
+mod rejected_retirement;
+#[path = "job/retirement_driver.rs"]
+mod retirement_driver;
+pub(crate) use rejected_retirement::RejectedRole;
+#[path = "job/retirement_group.rs"]
+mod retirement_group;
 
 #[path = "job/adapter_execution.rs"]
 mod adapter_execution;
@@ -1146,7 +1153,11 @@ struct RuntimeState {
     result_reserved_bytes: u64,
     active: ActiveCounts,
     session_owners: BTreeMap<String, SessionOwner>,
-    reader_retirements: [Option<Arc<crate::reader_retirement::ReaderRetirement>>; 64],
+    reader_retirements: [Option<retirement_group::RetirementGroup>; 64],
+    retirement_control: Option<(
+        u64,
+        [u8; prisena_format_plugin_contract::reader_retirement::RETIREMENT_FRAME_BYTES],
+    )>,
     revoked_connection_revisions: BTreeSet<String>,
     retained_projection_active: u32,
     shutting_down: bool,
@@ -1167,6 +1178,7 @@ pub(crate) struct SubmissionDescriptors {
 
 pub(crate) struct JobRuntime {
     state: Mutex<RuntimeState>,
+    retirement_pending: AtomicBool,
     diagnostics: std::sync::OnceLock<prisena_worker_diagnostics::Sampler>,
     adapter: Arc<dyn FormatWorkerAdapter>,
     query_memory: Arc<QueryMemoryLedger>,
@@ -1259,6 +1271,7 @@ impl JobRuntime {
             state_changed.clone(),
         );
         let runtime = Arc::new(Self {
+            retirement_pending: AtomicBool::new(false),
             diagnostics: std::sync::OnceLock::new(),
             state: Mutex::new(RuntimeState {
                 policy,
@@ -1279,6 +1292,7 @@ impl JobRuntime {
                 active: ActiveCounts::default(),
                 session_owners: BTreeMap::new(),
                 reader_retirements: std::array::from_fn(|_| None),
+                retirement_control: None,
                 revoked_connection_revisions: BTreeSet::new(),
                 retained_projection_active: 0,
                 shutting_down: false,
@@ -2027,29 +2041,15 @@ impl JobRuntime {
                     self.worker_shutdown.clone(),
                 )
                 .map_err(hdfs_execution_status)?;
-                if state.reader_retirements.iter().all(Option::is_some) {
-                    return Err(Status::resource_exhausted(
-                        "Reader settlement subscriptions are full",
-                    ));
-                }
-                let settlement = execution
-                    .detach_settlement_control(
-                        crate::reader_retirement::ReaderRetirement::layout()
-                            .map_err(hdfs_execution_status)?,
-                    )
-                    .map_err(hdfs_execution_status)?;
-                let retirement = Arc::new(
-                    crate::reader_retirement::ReaderRetirement::new(
-                        channel,
-                        &job_id,
-                        &plan.info,
-                        Arc::clone(&self.state_changed),
-                        settlement,
-                    )
-                    .map_err(hdfs_execution_status)?,
-                );
+                let retirement_group = state
+                    .reader_retirements
+                    .iter()
+                    .position(Option::is_none)
+                    .ok_or_else(|| {
+                        Status::resource_exhausted("Reader original retirement slots are full")
+                    })?;
                 execution
-                    .attach_retirement(&retirement)
+                    .prepare_retirements(channel, &plan.info, &self.state_changed)
                     .map_err(hdfs_execution_status)?;
                 let control = execution
                     .handle()
@@ -2058,15 +2058,27 @@ impl JobRuntime {
                             .map_err(hdfs_execution_status)?,
                     )
                     .map_err(hdfs_execution_status)?;
-                let slot = state
-                    .reader_retirements
-                    .iter_mut()
-                    .find(|slot| slot.is_none())
-                    .ok_or_else(|| {
-                        Status::resource_exhausted("Reader settlement subscriptions are full")
-                    })?;
-                *slot = Some(retirement);
+                let source = execution
+                    .take_prepared_retirement(
+                        prisena_format_plugin_contract::reader_retirement::Role::SourceRoot,
+                    )
+                    .map_err(hdfs_execution_status)?;
+                let import = execution
+                    .take_prepared_retirement(
+                        prisena_format_plugin_contract::reader_retirement::Role::OpenImport,
+                    )
+                    .map_err(hdfs_execution_status)?;
+                state.reader_retirements[retirement_group] =
+                    Some(retirement_group::RetirementGroup {
+                        channel,
+                        source,
+                        import,
+                        format: None,
+                        format_reserved: true,
+                    });
+                self.retirement_pending.store(true, Ordering::Release);
                 Ok(crate::reader_job::ReaderJob {
+                    retirement_group,
                     plan: Some(plan),
                     execution,
                     gate: Some(Arc::new(crate::reader_job::ReaderGate::new())),

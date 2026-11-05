@@ -47,3 +47,34 @@ and no-publication binding, physical sender/receiver destruction and retained
 unknown debt remain required. Schema-v12/backend registration, a genuine native
 Source factory, full original caller qualification and fresh paired Reader
 acceptance remain implementation/verification work.
+
+
+## Worker migration component checkpoint
+
+The private protocol now describes three separately measured role layouts and
+reserves the former gRPC JobEvent fields/names3–6. The selectedprotoc33.4
+include-imports/include-source-info descriptor is68,631bytes, SHA-256
+51aa860d8a7bc57e5b1a6ef6ecdfc36c9a37d92ac52cf2c5f7da43e2996cc06e.
+Root independently measured it before updating the expected descriptor pin.
+Source/import actors exist before Submit; future Format allocation consumes
+only its same-original prepaid share after an independently matched original
+partition key. Existing Job driver emits fixed datagrams and frees actual
+Arc/Weak/Mutex state before final Control. Claimed-FD rejection receipts are
+separate from published-Job cleanup; unknown/late-insert failure retains debt.
+
+Initial actual tests caught two repairs: all read-only amount/IPC checks must
+precede the ownership-moving Format-preparation step (original Capacity
+assertions preserved), and Darwin AF_UNIX ENOBUFS is atomic no-delivery
+backpressure as well as WouldBlock. The pending exact frame/ordinal is retained;
+no successful packet is retried. The real socket/backpressure and System.dealloc
+before Control assertions remain. Actual final component results: all-target
+Runtime/Hostcheck0, reader-open requirements tests0, HDFS execution16/0,
+private reader-job4/0 and Runtime/Host strictClippy0. Logs bind the frozen source
+under reader-reverse-cp3-{first,gates,repaired}-20261105 on the verification host.
+
+Actual Format sole-waiter construction/reap alternatives, full forward source
+header/metadata custody, SDK/Parquet consumer/Session/result encoding aliases,
+complete selected native qualification and application registration remain
+separate unfinished work. Reverse fact retirement does not prove ordinary
+Submit/result transport backings gone. No Source/Some profile/HD15 entry was
+enabled by this checkpoint; no new lane, task, FD, credit or ceiling was added.

@@ -1,23 +1,20 @@
-//! Independent original native settlement subscription. No source, Job, Task,
-//! runtime or allocation-loan back-reference is held. Channel loss leaves the
-//! Host's original debts Unknown; only exact release events or actual epoch
-//! reap may settle them.
+//! Original-paid role-local retirement producer. No Source/Job/Task/account
+//! back-reference is retained. Only the existing Job driver sends its fixed
+//! datagrams; actual sender Arc/Mutex/Weak destruction precedes final Control.
 use crate::hdfs_execution::{HdfsExecutionError, ImportedSettlementControl};
 use crate::source_metadata::SourceInfo;
-use prisena_format_plugin_contract::grpc_wire::{
-    JobEvent, OpenImportWorkRetiredEvent, ReaderAliasesReleasedEvent, ReaderWorkRetiredEvent,
-    SourceReleased, job_event,
-};
-use prisena_format_plugin_contract::reader_import_retired::{
-    IMPORT_WORK_RETIRED_BYTES, OpenImportWorkRetired,
-};
-use prisena_format_plugin_contract::reader_partition::{
-    ALIAS_RELEASE_BYTES, FormatPartitionGrant, ReaderAliasesReleased, ReaderWorkRetired,
-    WORK_RETIRED_BYTES,
+use prisena_format_plugin_contract::{
+    reader_partition::{
+        ALIAS_RELEASE_BYTES, FormatPartitionGrant, ReaderAliasesReleased, ReaderWorkRetired,
+        WORK_RETIRED_BYTES,
+    },
+    reader_retirement::{ImportEnd, JobBinding, Kind, Message, RETIREMENT_FRAME_BYTES, Role},
 };
 use sha2::{Digest, Sha256};
-use std::alloc::Layout;
-use std::sync::{Arc, Mutex};
+use std::{
+    alloc::Layout,
+    sync::{Arc, Mutex},
+};
 
 const ID_BYTES: usize = 128;
 #[derive(Clone, Copy)]
@@ -41,63 +38,125 @@ impl Id {
         std::str::from_utf8(&self.bytes[..self.len]).expect("admitted native ID")
     }
 }
+#[derive(Clone, Copy)]
+struct Identity {
+    job: Id,
+    epoch: Id,
+    source: Id,
+    pregrant: [u8; 32],
+    readiness: [u8; 32],
+    release: [u8; 32],
+}
 #[derive(Default)]
 struct State {
     partition: Option<FormatPartitionGrant>,
-    source_released: bool,
-    source_sent: bool,
+    source: bool,
+    import: Option<ImportEnd>,
     work: Option<[u8; WORK_RETIRED_BYTES]>,
-    import_work: Option<[u8; IMPORT_WORK_RETIRED_BYTES]>,
-    work_sent: bool,
-    aliases: Option<[u8; ALIAS_RELEASE_BYTES]>,
-    aliases_sent: bool,
+    values: Option<[u8; ALIAS_RELEASE_BYTES]>,
+    sent: u8,
+    ordinal: u8,
+    outbound: Option<[u8; RETIREMENT_FRAME_BYTES]>,
     fault: bool,
 }
 pub(crate) struct ReaderRetirement {
     channel: u64,
-    job: Id,
-    epoch: Id,
-    source: Id,
-    source_readiness: [u8; 32],
-    release_nonce: [u8; 32],
-    pregrant_nonce: [u8; 32],
+    role: Role,
+    identity: Identity,
+    role_nonce: [u8; 32],
     state: Mutex<State>,
     changed: Arc<tokio::sync::Notify>,
-    // Moved once out of the SAME original pregrant, never refunded/reserved
-    // again, and never a loan pointing back into the account being observed.
+    // Moved out of the SAME original source/Open pregrant before allocation;
+    // Drop cannot return the real Host's debit or create a replacement account.
     _control: ImportedSettlementControl,
 }
 impl ReaderRetirement {
     pub(crate) fn layout() -> Result<Layout, HdfsExecutionError> {
-        let bytes = size_of::<Self>()
-            .checked_add(2 * size_of::<usize>() + 71)
+        let (arc, _) = Layout::new::<[usize; 2]>()
+            .extend(Layout::new::<Self>())
+            .map_err(|_| HdfsExecutionError::Capacity)?;
+        let bytes = arc
+            .pad_to_align()
+            .size()
+            .checked_add(71)
+            .and_then(|n| n.checked_add(size_of::<Identity>()))
+            .and_then(|n| n.checked_add(2 * RETIREMENT_FRAME_BYTES))
             .ok_or(HdfsExecutionError::Capacity)?;
         Layout::from_size_align(bytes, align_of::<Self>()).map_err(|_| HdfsExecutionError::Capacity)
     }
     pub(crate) fn new(
+        role: Role,
         channel: u64,
         job: &str,
         info: &SourceInfo,
         changed: Arc<tokio::sync::Notify>,
         control: ImportedSettlementControl,
     ) -> Result<Self, HdfsExecutionError> {
+        if role == Role::Format || !control.matches(Self::layout()?, role, &info.pregrant_nonce) {
+            return Err(HdfsExecutionError::Authority);
+        }
         Ok(Self {
             channel,
-            job: Id::new(job)?,
-            epoch: Id::new(&info.worker_epoch)?,
-            source: Id::new(&info.source_reference)?,
-            source_readiness: info.source_readiness,
-            release_nonce: info.release_nonce,
-            pregrant_nonce: info.pregrant_nonce,
-            state: Mutex::new(State::default()),
+            role,
+            identity: Identity {
+                job: Id::new(job)?,
+                epoch: Id::new(&info.worker_epoch)?,
+                source: Id::new(&info.source_reference)?,
+                pregrant: info.pregrant_nonce,
+                readiness: info.source_readiness,
+                release: info.release_nonce,
+            },
+            role_nonce: if role == Role::SourceRoot {
+                info.release_nonce
+            } else {
+                info.pregrant_nonce
+            },
+            state: Mutex::new(State {
+                ordinal: 1,
+                ..State::default()
+            }),
             changed,
             _control: control,
         })
     }
-    fn update(
+    pub(crate) fn format(
+        source: &Self,
+        original: FormatPartitionGrant,
+        control: ImportedSettlementControl,
+    ) -> Result<Self, HdfsExecutionError> {
+        if source.role != Role::SourceRoot
+            || !control.matches(Self::layout()?, Role::Format, &source.identity.pregrant)
+        {
+            return Err(HdfsExecutionError::Authority);
+        }
+        original
+            .validate(0)
+            .map_err(|_| HdfsExecutionError::Authority)?;
+        Ok(Self {
+            channel: source.channel,
+            role: Role::Format,
+            identity: source.identity,
+            role_nonce: original.partition_nonce,
+            state: Mutex::new(State {
+                partition: Some(original),
+                ordinal: 1,
+                ..State::default()
+            }),
+            changed: Arc::clone(&source.changed),
+            _control: control,
+        })
+    }
+    pub(crate) fn warm(&self) {
+        drop(
+            self.state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+    }
+    fn update<T>(
         &self,
-        f: impl FnOnce(&mut State) -> Result<(), HdfsExecutionError>,
-    ) -> Result<(), HdfsExecutionError> {
+        f: impl FnOnce(&mut State) -> Result<T, HdfsExecutionError>,
+    ) -> Result<T, HdfsExecutionError> {
         let result = {
             let mut state = self
                 .state
@@ -115,95 +174,91 @@ impl ReaderRetirement {
         self.changed.notify_waiters();
         result
     }
-    pub(crate) fn partition(
-        &self,
-        partition: FormatPartitionGrant,
-    ) -> Result<(), HdfsExecutionError> {
-        self.update(|state| {
-            if state.partition.is_some() || state.work_sent || state.import_work.is_some() {
-                return Err(HdfsExecutionError::Invariant);
-            }
-            state.partition = Some(partition);
-            Ok(())
-        })
-    }
     fn nonce(&self, kind: &[u8], original: &FormatPartitionGrant) -> [u8; 32] {
-        let mut digest = Sha256::new();
-        digest.update(kind);
-        digest.update(self.pregrant_nonce);
-        digest.update(self.job.get().as_bytes());
-        digest.update(original.partition_nonce);
-        digest.finalize().into()
+        let mut hash = Sha256::new();
+        hash.update(kind);
+        hash.update(self.identity.pregrant);
+        hash.update(self.identity.job.get().as_bytes());
+        hash.update(original.partition_nonce);
+        hash.finalize().into()
     }
-    pub(crate) fn work_retired(&self) -> Result<(), HdfsExecutionError> {
-        self.update(|state| {
-            if state.work_sent || state.work.is_some() || state.import_work.is_some() {
+    pub(crate) fn source_retired(&self) {
+        let _ = self.update(|state| {
+            if self.role != Role::SourceRoot || state.source {
                 return Err(HdfsExecutionError::Invariant);
             }
-            if let Some(original) = state.partition {
-                let retired = ReaderWorkRetired {
-                    correlation: original.source.correlation,
-                    partition_nonce: original.partition_nonce,
-                    partition_digest: original
-                        .digest()
-                        .map_err(|_| HdfsExecutionError::Invariant)?,
-                    work_nonce: self.nonce(b"prisena-reader-work-retired-v1\0", &original),
-                };
-                let mut frame = [0; WORK_RETIRED_BYTES];
-                retired
-                    .encode(&mut frame, &original)
-                    .map_err(|_| HdfsExecutionError::Invariant)?;
-                state.work = Some(frame);
-            } else {
-                let retired = OpenImportWorkRetired {
-                    job: self.job.get(),
-                    worker_epoch: self.epoch.get(),
-                    source_reference: self.source.get(),
-                    pregrant_nonce: self.pregrant_nonce,
-                };
-                let mut frame = [0; IMPORT_WORK_RETIRED_BYTES];
-                retired
-                    .encode(&mut frame)
-                    .map_err(|_| HdfsExecutionError::Invariant)?;
-                state.import_work = Some(frame);
-                state.aliases_sent = true;
-            }
+            state.source = true;
             Ok(())
-        })
+        });
     }
-    pub(crate) fn aliases_retired(&self) -> Result<(), HdfsExecutionError> {
+    pub(crate) fn work_retired(&self, end: ImportEnd) -> Result<(), HdfsExecutionError> {
         self.update(|state| {
-            let Some(original) = state.partition else {
-                return Ok(());
-            };
-            if state.aliases_sent || state.aliases.is_some() {
+            if self.role == Role::OpenImport {
+                if state.import.is_some() || state.sent != 0 {
+                    return Err(HdfsExecutionError::Invariant);
+                }
+                state.import = Some(end);
                 return Ok(());
             }
-            let released = ReaderAliasesReleased {
+            if self.role != Role::Format
+                || end != ImportEnd::Joined
+                || state.work.is_some()
+                || state.sent & 1 != 0
+            {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            let original = state
+                .partition
+                .as_ref()
+                .ok_or(HdfsExecutionError::Invariant)?;
+            let value = ReaderWorkRetired {
                 correlation: original.source.correlation,
                 partition_nonce: original.partition_nonce,
                 partition_digest: original
                     .digest()
                     .map_err(|_| HdfsExecutionError::Invariant)?,
-                release_nonce: self.nonce(b"prisena-reader-aliases-retired-v1\0", &original),
+                work_nonce: self.nonce(b"prisena-reader-work-retired-v1\0", original),
             };
-            let mut frame = [0; ALIAS_RELEASE_BYTES];
-            released
-                .encode(&mut frame, &original)
+            let mut frame = [0; WORK_RETIRED_BYTES];
+            value
+                .encode(&mut frame, original)
                 .map_err(|_| HdfsExecutionError::Invariant)?;
-            state.aliases = Some(frame);
+            state.work = Some(frame);
             Ok(())
         })
     }
-    /// Called after actual account Arc/control/identity backing destruction,
-    /// independently of Job ACK and without a strong source/account reference.
-    pub(crate) fn source_retired(&self) {
-        let _ = self.update(|state| {
-            state.source_released = true;
+    pub(crate) fn aliases_retired(&self) -> Result<(), HdfsExecutionError> {
+        self.update(|state| {
+            if self.role != Role::Format {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            if state.values.is_some() || state.sent & 2 != 0 {
+                return Ok(());
+            }
+            let original = state
+                .partition
+                .as_ref()
+                .ok_or(HdfsExecutionError::Invariant)?;
+            let value = ReaderAliasesReleased {
+                correlation: original.source.correlation,
+                partition_nonce: original.partition_nonce,
+                partition_digest: original
+                    .digest()
+                    .map_err(|_| HdfsExecutionError::Invariant)?,
+                release_nonce: self.nonce(b"prisena-reader-aliases-retired-v1\0", original),
+            };
+            let mut frame = [0; ALIAS_RELEASE_BYTES];
+            value
+                .encode(&mut frame, original)
+                .map_err(|_| HdfsExecutionError::Invariant)?;
+            state.values = Some(frame);
             Ok(())
-        });
+        })
     }
-    pub(crate) fn take_event(&self, channel: u64) -> Result<Option<JobEvent>, HdfsExecutionError> {
+    pub(crate) fn peek_frame(
+        &self,
+        channel: u64,
+    ) -> Result<Option<[u8; RETIREMENT_FRAME_BYTES]>, HdfsExecutionError> {
         if self.channel != channel {
             return Ok(None);
         }
@@ -214,43 +269,113 @@ impl ReaderRetirement {
         if state.fault {
             return Err(HdfsExecutionError::Invariant);
         }
-        let event = if let Some(frame) = state.work.take() {
-            state.work_sent = true;
-            Some(job_event::Event::ReaderWorkRetired(
-                ReaderWorkRetiredEvent {
-                    retirement_frame: frame.to_vec(),
-                },
-            ))
-        } else if let Some(frame) = state.import_work.take() {
-            state.work_sent = true;
-            Some(job_event::Event::OpenImportWorkRetired(
-                OpenImportWorkRetiredEvent {
-                    retirement_frame: frame.to_vec(),
-                },
-            ))
-        } else if let Some(frame) = state.aliases.take() {
-            state.aliases_sent = true;
-            Some(job_event::Event::ReaderAliasesReleased(
-                ReaderAliasesReleasedEvent {
-                    release_frame: frame.to_vec(),
-                },
-            ))
-        } else if state.source_released && !state.source_sent {
-            state.source_sent = true;
-            Some(job_event::Event::SourceReleased(SourceReleased {
-                source_reference: Some(self.source.get().to_owned()),
-                worker_epoch: Some(self.epoch.get().to_owned()),
-                source_readiness: self.source_readiness.to_vec(),
-                release_nonce: self.release_nonce.to_vec(),
-            }))
-        } else {
-            None
-        };
-        Ok(event.map(|event| JobEvent { event: Some(event) }))
+        {
+            if let Some(frame) = state.outbound {
+                return Ok(Some(frame));
+            }
+            let source_payload = {
+                let mut p = [0; 64];
+                p[..32].copy_from_slice(&self.identity.readiness);
+                p[32..].copy_from_slice(&self.identity.release);
+                p
+            };
+            let import_payload = [match state.import {
+                Some(ImportEnd::Joined) => 1,
+                Some(ImportEnd::NeverRegisteredDestroyed) => 2,
+                None => 0,
+            }];
+            let (kind, payload): (Kind, &[u8]) =
+                if self.role == Role::SourceRoot && state.source && state.sent == 0 {
+                    (Kind::SourceReleased, &source_payload)
+                } else if self.role == Role::OpenImport && state.import.is_some() && state.sent == 0
+                {
+                    (Kind::ImportWorkRetired, &import_payload)
+                } else if let Some(frame) = state.work.as_ref().filter(|_| state.sent & 1 == 0) {
+                    (Kind::WorkRetired, frame)
+                } else if let Some(frame) = state.values.as_ref().filter(|_| state.sent & 2 == 0) {
+                    (Kind::ValuesReleased, frame)
+                } else {
+                    return Ok(None);
+                };
+            let mut frame = [0; RETIREMENT_FRAME_BYTES];
+            self.message(kind, state.ordinal, payload)
+                .encode(&mut frame)
+                .map_err(|_| HdfsExecutionError::Invariant)?;
+            state.outbound = Some(frame);
+            Ok(Some(frame))
+        }
     }
-    pub(crate) fn settled(&self) -> bool {
-        self.state.lock().is_ok_and(|state| {
-            !state.fault && state.source_sent && state.work_sent && state.aliases_sent
+    fn message<'a>(&'a self, kind: Kind, ordinal: u8, payload: &'a [u8]) -> Message<'a> {
+        Message {
+            role: self.role,
+            kind,
+            ordinal,
+            job: JobBinding::Accepted(self.identity.job.get()),
+            worker_epoch: self.identity.epoch.get(),
+            source_reference: self.identity.source.get(),
+            pregrant_nonce: self.identity.pregrant,
+            role_nonce: self.role_nonce,
+            payload,
+        }
+    }
+    /// Called only after a successful atomic datagram send of this exact frame.
+    /// WouldBlock leaves its original fixed frame/ordinal unchanged.
+    pub(crate) fn sent(
+        &self,
+        frame: &[u8; RETIREMENT_FRAME_BYTES],
+    ) -> Result<(), HdfsExecutionError> {
+        self.update(|state| {
+            if state.outbound.as_ref() != Some(frame) {
+                return Err(HdfsExecutionError::Invariant);
+            }
+            let value = Message::decode(frame).map_err(|_| HdfsExecutionError::Invariant)?;
+            state.sent |= if value.kind == Kind::ValuesReleased {
+                2
+            } else {
+                1
+            };
+            state.ordinal = state
+                .ordinal
+                .checked_add(1)
+                .ok_or(HdfsExecutionError::Invariant)?;
+            state.outbound = None;
+            if value.kind == Kind::WorkRetired {
+                state.work = None;
+            }
+            if value.kind == Kind::ValuesReleased {
+                state.values = None;
+            }
+            Ok(())
         })
+    }
+    pub(crate) fn ready(&self) -> bool {
+        self.state.lock().is_ok_and(|s| {
+            !s.fault
+                && s.outbound.is_none()
+                && s.sent == if self.role == Role::Format { 3 } else { 1 }
+        })
+    }
+    pub(crate) fn source_reference(&self) -> &str {
+        self.identity.source.get()
+    }
+    pub(crate) fn channel(&self) -> u64 {
+        self.channel
+    }
+    pub(crate) fn role(&self) -> Role {
+        self.role
+    }
+    pub(crate) fn finish(self) -> Result<[u8; RETIREMENT_FRAME_BYTES], HdfsExecutionError> {
+        if !self.ready() {
+            return Err(HdfsExecutionError::Invariant);
+        }
+        let ordinal = if self.role == Role::Format { 3 } else { 2 };
+        let mut frame = [0; RETIREMENT_FRAME_BYTES];
+        self.message(Kind::ControlRetired, ordinal, &[])
+            .encode(&mut frame)
+            .map_err(|_| HdfsExecutionError::Invariant)?;
+        // Caller consumed sole Arc with no Weak; its backing is already free.
+        // Actual Mutex/pending/identity/controller now die before stack notice.
+        drop(self);
+        Ok(frame)
     }
 }

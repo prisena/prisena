@@ -20,7 +20,13 @@ pub(crate) fn import_layouts() -> Result<ReaderImportLayouts, HdfsExecutionError
             crate::reader_job::ReaderGate::control_layout()?,
         )),
         readiness_fixed: Some(requested_layout(Layout::new::<ReaderReadiness>())),
-        retirement_observer: Some(requested_layout(
+        source_retirement: Some(requested_layout(
+            crate::reader_retirement::ReaderRetirement::layout()?,
+        )),
+        import_retirement: Some(requested_layout(
+            crate::reader_retirement::ReaderRetirement::layout()?,
+        )),
+        format_retirement: Some(requested_layout(
             crate::reader_retirement::ReaderRetirement::layout()?,
         )),
     })

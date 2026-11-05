@@ -354,28 +354,6 @@ impl JobRuntime {
         Ok(())
     }
 
-    pub(crate) fn channel_retirement_event(
-        &self,
-        channel: u64,
-    ) -> Result<Option<prisena_format_plugin_contract::grpc_wire::JobEvent>, Status> {
-        let mut state = self.lock()?;
-        for slot in &mut state.reader_retirements {
-            let Some(retirement) = slot else {
-                continue;
-            };
-            let event = retirement
-                .take_event(channel)
-                .map_err(hdfs_execution_status)?;
-            if retirement.settled() {
-                *slot = None;
-            }
-            if event.is_some() {
-                return Ok(event);
-            }
-        }
-        Ok(None)
-    }
-
     pub(crate) fn supply_reader_partition(
         &self,
         request: SupplyReaderPartitionRequest,
@@ -445,6 +423,19 @@ impl JobRuntime {
                 .map_err(hdfs_execution_status)?;
             Ok(ack(AckDisposition::Installed, "reader-partition"))
         })();
+        let retirement = if let Some(reader) = &job.reader {
+            Some((
+                reader.retirement_group,
+                reader
+                    .execution
+                    .take_prepared_retirement(
+                        prisena_format_plugin_contract::reader_retirement::Role::Format,
+                    )
+                    .map_err(hdfs_execution_status)?,
+            ))
+        } else {
+            None
+        };
         if result.is_err()
             && let Some(reader) = &job.reader
         {
@@ -452,6 +443,18 @@ impl JobRuntime {
             if let Some(gate) = &reader.gate {
                 gate.burn();
             }
+        }
+        if let Some((index, Some(actor))) = retirement {
+            let group = state.reader_retirements[index]
+                .as_mut()
+                .ok_or_else(|| Status::internal("original retirement group is absent"))?;
+            if group.format.is_some() {
+                return Err(Status::internal(
+                    "Format retirement controller was already installed",
+                ));
+            }
+            group.format = Some(actor);
+            group.format_reserved = false;
         }
         drop(state);
         self.state_changed.notify_waiters();

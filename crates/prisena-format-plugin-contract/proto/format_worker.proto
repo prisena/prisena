@@ -82,7 +82,9 @@ message ReaderImportLayouts {
   optional ReaderRequestedLayout source_fixed = 2;
   optional ReaderRequestedLayout import_gate = 3;
   optional ReaderRequestedLayout readiness_fixed = 4;
-  optional ReaderRequestedLayout retirement_observer = 5;
+  optional ReaderRequestedLayout source_retirement = 5;
+  optional ReaderRequestedLayout import_retirement = 6;
+  optional ReaderRequestedLayout format_retirement = 7;
 }
 message DescribeHdfsOpenReply {
   optional CallContext context = 1;
@@ -713,6 +715,10 @@ message OpenImportWorkRetiredEvent {
 }
 
 message JobEvent {
+  // ADR-0255: native retirement uses only the existing reverse descriptor
+  // lane. These former private gRPC facts have no compatibility route.
+  reserved 3, 4, 5, 6;
+  reserved "source_released", "reader_aliases_released", "reader_work_retired", "open_import_work_retired";
   oneof event {
     JobAck ack = 1;
     // A channel Job's snapshot, sent when it changes. The snapshot that
@@ -720,11 +726,6 @@ message JobEvent {
     // canceled or failed Query that kept evidence finishes with an available
     // result, so its last snapshot follows that result's claim or discard.
     JobSnapshot snapshot = 2;
-    // Independent Source subscription; not removed by a settled Job snapshot.
-    SourceReleased source_released = 3;
-    ReaderAliasesReleasedEvent reader_aliases_released = 4;
-    ReaderWorkRetiredEvent reader_work_retired = 5;
-    OpenImportWorkRetiredEvent open_import_work_retired = 6;
   }
 }
 

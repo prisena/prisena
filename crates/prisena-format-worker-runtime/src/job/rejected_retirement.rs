@@ -1,0 +1,161 @@
+//! Fixed native epilogues for actual rejected-before-publication cleanup.
+//! No task, descriptor, heap allocation, account or balance is created here.
+use super::*;
+use prisena_format_plugin_contract::{
+    grpc_wire::SubmitJobRequest,
+    reader_retirement::{JobBinding, Kind, Message, RETIREMENT_FRAME_BYTES, Role},
+};
+
+#[derive(Clone, Copy)]
+struct Id {
+    bytes: [u8; 128],
+    len: u8,
+}
+impl Id {
+    fn new(value: &str) -> Option<Self> {
+        if !valid_wire_id(value, 128) {
+            return None;
+        }
+        let mut bytes = [0; 128];
+        bytes[..value.len()].copy_from_slice(value.as_bytes());
+        Some(Self {
+            bytes,
+            len: value.len() as u8,
+        })
+    }
+    fn get(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).expect("admitted native ID")
+    }
+}
+pub(crate) struct RejectedRole {
+    role: Role,
+    epoch: Id,
+    source: Id,
+    pregrant: [u8; 32],
+    release: [u8; 32],
+    stage: u8,
+}
+impl RejectedRole {
+    fn capture(request: &SubmitJobRequest, context: &CallContext) -> Option<[Self; 2]> {
+        let authority = request.source_authority.as_ref()?;
+        let Some(source_authority::Scope::ReaderRange(range)) = authority.scope.as_ref() else {
+            return None;
+        };
+        let epoch = context.worker_epoch.as_deref()?;
+        let source = authority.source_reference.as_deref()?;
+        if range.worker_epoch.as_deref() != Some(epoch)
+            || request.source_reference.as_deref() != Some(source)
+            || request.owner.as_ref()?.window_id != range.owner_window_id
+        {
+            return None;
+        }
+        let nonce = |value: &[u8]| -> Option<[u8; 32]> {
+            let value = value.try_into().ok()?;
+            if value == [0; 32] { None } else { Some(value) }
+        };
+        let epoch = Id::new(epoch)?;
+        let source = Id::new(source)?;
+        let pregrant = nonce(&range.pregrant_nonce)?;
+        let release = nonce(&range.release_nonce)?;
+        Some([
+            Self {
+                role: Role::SourceRoot,
+                epoch,
+                source,
+                pregrant,
+                release,
+                stage: 0,
+            },
+            Self {
+                role: Role::OpenImport,
+                epoch,
+                source,
+                pregrant,
+                release,
+                stage: 0,
+            },
+        ])
+    }
+    pub(crate) fn frame(&self) -> Result<[u8; RETIREMENT_FRAME_BYTES], Status> {
+        let mut frame = [0; RETIREMENT_FRAME_BYTES];
+        Message {
+            role: self.role,
+            kind: if self.stage == 0 {
+                Kind::NoAcceptedJobRetired
+            } else {
+                Kind::ControlRetired
+            },
+            ordinal: self.stage + 1,
+            job: JobBinding::NoAcceptedJob,
+            worker_epoch: self.epoch.get(),
+            source_reference: self.source.get(),
+            pregrant_nonce: self.pregrant,
+            role_nonce: if self.role == Role::SourceRoot {
+                self.release
+            } else {
+                self.pregrant
+            },
+            payload: &[],
+        }
+        .encode(&mut frame)
+        .map_err(|_| Status::internal("invalid fixed rejected-source epilogue"))?;
+        Ok(frame)
+    }
+    pub(crate) fn fact_sent(&mut self) {
+        self.stage = 1;
+    }
+    pub(crate) fn control(&self) -> bool {
+        self.stage == 1
+    }
+}
+impl JobRuntime {
+    /// This caller already authorized the actual native request and claimed its
+    /// metadata right. A rejected ACK alone cannot enter this cleanup path.
+    pub(crate) fn submit_claimed_with_retirement(
+        self: &Arc<Self>,
+        channel: u64,
+        request: SubmitJobRequest,
+        descriptors: SubmissionDescriptors,
+    ) -> (Result<String, Status>, Option<[RejectedRole; 2]>) {
+        let candidate = RejectedRole::capture(&request, &self.context);
+        let claimed = descriptors.source.is_some();
+        let result = self.submit_claimed_on_channel(channel, request, descriptors);
+        if result.is_ok() || !claimed {
+            return (result, None);
+        }
+        let Some(candidate) = candidate else {
+            return (result, None);
+        };
+        let key = &candidate[0];
+        let Ok(state) = self.lock() else {
+            return (result, None);
+        };
+        // Before publication all partial reader/account/FD/control owners are
+        // local to submit_claimed_on_channel and have actually dropped before
+        // its Err return. No adapter/producer runs before Job insertion. A late
+        // failure after insertion, poison or a surviving sender is Unknown.
+        let published = state
+            .jobs
+            .values()
+            .any(|job| job.source_reference.as_deref() == Some(key.source.get()))
+            || state
+                .session_owners
+                .values()
+                .any(|session| session.source.source_reference() == key.source.get())
+            || state.reader_retirements.iter().flatten().any(|group| {
+                [Role::SourceRoot, Role::OpenImport, Role::Format]
+                    .into_iter()
+                    .any(|role| {
+                        group
+                            .actor(role)
+                            .is_some_and(|actor| actor.source_reference() == key.source.get())
+                    })
+            });
+        drop(state);
+        if published {
+            (result, None)
+        } else {
+            (result, Some(candidate))
+        }
+    }
+}

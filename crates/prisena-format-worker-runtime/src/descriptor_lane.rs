@@ -19,6 +19,15 @@ use prisena_format_plugin_contract::grpc::{
 use rustix::io::{Errno, FdFlags, fcntl_setfd};
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, recvmsg};
 
+/// Atomic no-delivery backpressure on the existing native datagram. Darwin
+/// can report ENOBUFS for a full UnixDatagram queue instead of WouldBlock;
+/// neither case consumed the frame. The existing driver supplies bounded
+/// pending-only retry/deadline handling, never a busy loop or success resend.
+pub(crate) fn retirement_backpressured(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::WouldBlock
+        || (cfg!(target_os = "macos") && error.raw_os_error() == Some(libc::ENOBUFS))
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DescriptorClaimError {
     /// This Worker was started without a descriptor lane.
@@ -119,6 +128,29 @@ impl DescriptorInbox {
             .remove(position)
             .map(|(_, descriptor)| descriptor)
             .ok_or(DescriptorClaimError::Unknown)
+    }
+
+    /// Exact no-rights reverse frame, without a duplicate descriptor or task.
+    /// WouldBlock retains the original sender's frame/ordinal; success is never
+    /// retransmitted. A disconnected lane proves no physical process reap.
+    pub(crate) fn send_retirement(
+        &self,
+        frame: &[u8; prisena_format_plugin_contract::reader_retirement::RETIREMENT_FRAME_BYTES],
+    ) -> io::Result<bool> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("descriptor state is poisoned"))?;
+        let lane = state
+            .lane
+            .as_ref()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotConnected))?;
+        match lane.send(frame) {
+            Ok(n) if n == frame.len() => Ok(true),
+            Err(error) if retirement_backpressured(&error) => Ok(false),
+            Err(error) => Err(error),
+            Ok(_) => Err(io::Error::from(io::ErrorKind::WriteZero)),
+        }
     }
 
     /// Retire the lane after a fatal channel failure. Closing the socket also

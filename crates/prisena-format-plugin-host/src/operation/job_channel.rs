@@ -456,13 +456,8 @@ impl JobChannel {
                     state.jobs.remove(&job_id);
                 }
                 Ok(true)
-            }
-            // Stale private gRPC retirement facts are never a second transport
-            // or a second payment path. ADR-0255 uses the native datagram only.
-            job_event::Event::SourceReleased(_)
-            | job_event::Event::ReaderAliasesReleased(_)
-            | job_event::Event::ReaderWorkRetired(_)
-            | job_event::Event::OpenImportWorkRetired(_) => Err(failure),
+            } // Reserved old3–6 fields decode with no event and are rejected by
+              // event.event.ok_or above; no compatibility/refund route exists.
         }
     }
 
