@@ -88,14 +88,25 @@ unsafe impl GlobalAlloc for Observed {
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(p, layout) };
-        // Only the CURRENT recorded generation is released, and only AFTER
-        // the real System deallocator returns. Older equal addresses cannot
-        // make a currently live generation appear physically free.
-        if let Some(a) = latest_generation(p as usize) {
-            FREED[a.generation].store(true, Ordering::SeqCst);
-        }
+        unsafe { deallocate_observed(p, layout, || {}) };
     }
+}
+fn mark_deallocation_completed(captured: Option<Allocation>) {
+    if let Some(a) = captured {
+        assert_eq!(POINTERS[a.generation].load(Ordering::SeqCst), a.pointer);
+        FREED[a.generation].store(true, Ordering::SeqCst);
+    }
+}
+// Shared by the actual GlobalAlloc path and the deterministic interleave replay.
+// Capture this exact still-live generation BEFORE System can recycle its address.
+// Only after real System.dealloc returns may that captured token be marked free.
+// The callback is a no-op for every real native gate; only the isolated recorder
+// regression inserts a synthetic concurrent allocation record at this boundary.
+unsafe fn deallocate_observed(p: *mut u8, layout: Layout, after_free: impl FnOnce()) {
+    let captured = latest_generation(p as usize);
+    unsafe { System.dealloc(p, layout) };
+    after_free();
+    mark_deallocation_completed(captured);
 }
 struct CaptureGuard;
 impl Drop for CaptureGuard {
@@ -137,6 +148,40 @@ fn address_reuse_oracle_regression() {
         "current generation did not observe real System deallocation"
     );
 }
+#[test]
+fn deallocation_interleave_marks_only_the_captured_generation() {
+    let _serial = TEST_SERIAL.lock().unwrap();
+    // This old allocation and its System.dealloc are real. The new-generation
+    // checkpoint alone is synthetic, modelling another thread recording an
+    // allocation at the recycled address between System.free and observation.
+    // Native physical gates never install this callback or synthetic record.
+    let old_box = Box::new(9876u64);
+    let p = Box::into_raw(old_box).cast::<u8>();
+    let old = record_allocation(p, Layout::new::<u64>());
+    let mut replacement = None;
+    unsafe {
+        deallocate_observed(p, Layout::new::<u64>(), || {
+            assert!(
+                !released(old),
+                "the pending old generation was marked before observation"
+            );
+            let new = record_allocation(p, Layout::new::<u64>());
+            assert!(!released(new));
+            replacement = Some(new);
+        });
+    }
+    let replacement = replacement.unwrap();
+    assert_eq!(latest_generation(p as usize), Some(replacement));
+    assert!(
+        released(old),
+        "the exact deallocated generation was not observed"
+    );
+    assert!(
+        !released(replacement),
+        "a concurrent new live generation was falsely marked freed"
+    );
+}
+
 struct State {
     deny: AtomicBool,
     panic_reserve: AtomicBool,

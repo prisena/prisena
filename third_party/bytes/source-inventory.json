@@ -41,9 +41,9 @@
       "sha256": "275ac7bc295e3cc659d28f05261645ac5bd6286476afe2ee3c1ed719f7b6df02"
     },
     "README.prisena.md": {
-      "bytes": 11181,
+      "bytes": 11950,
       "mode": "0o644",
-      "sha256": "a982b41059a50b2dd8376c885ba9505704538f09ddf94ae161af76e28779cee9"
+      "sha256": "d12cb83b4d2d43050d152f29ba418d5e74345e4df12952d3250066ae3253642d"
     },
     "SECURITY.md": {
       "bytes": 348,
@@ -71,9 +71,9 @@
       "sha256": "26e018b19abc8523b27fcd24da3ae6732d9c47663729db973d94fb93748d32a1"
     },
     "checks/tests/native_funding.rs": {
-      "bytes": 23453,
+      "bytes": 25323,
       "mode": "0o644",
-      "sha256": "f0c92fbc04f22210c14313e06da26d5bb13e946437c058ae06bdfea037f8a01d"
+      "sha256": "00d13d144792b623aa6a610518412c2193f90266deffb02ee217c62edef34419"
     },
     "clippy.toml": {
       "bytes": 14,

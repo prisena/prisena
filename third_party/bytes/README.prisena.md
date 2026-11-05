@@ -125,7 +125,10 @@ production compiler/target cohort.
 The independent locked harness uses a test-only payer and real System allocator
 observations after deallocation. Each allocation has a unique monotonic generation
 and its exact pointer/Layout; address equality with an older freed allocation is
-never release proof. Captures additionally mark the exact fixture requests-lock,
+never release proof. The observer captures the exact still-live generation before
+calling System.dealloc, then marks only that captured token after System returns;
+it never looks up a possibly recycled address after the free. Captures additionally
+mark the exact fixture requests-lock,
 fixture expected-lock, concrete payer Box, and library constructor phases. The
 selected Rust 1.98.1 Darwin fixture mutex lazily requests its own 64-byte,
 alignment-8 control on its first lock; Linux's selected futex mutex requests
@@ -148,7 +151,14 @@ completed generation at the address of a genuinely live System Box, then records
 its live generation. Only that unit replay injects a labelled historical checkpoint;
 native physical gates inject none. The live generation must stay unfreed until
 its real System.dealloc returns. This tests address-reuse handling without relying
-on malloc to choose a particular address.
+on malloc to choose a particular address. A second isolated recorder regression
+uses the exact same deallocation helper as the actual GlobalAlloc path: after a
+real System.dealloc but before completion observation, it deterministically
+inserts a labelled synthetic new allocation generation at that same address.
+Only the captured old generation may become released; the new generation must
+stay live. Real native gates use a no-op callback and inject no synthetic history.
+Thus the regression exercises the shared ordering/marking implementation rather
+than mirroring a second implementation in the test.
 The upstream gate runs the unchanged published ordinary suite in a disposable
 copy because its original manifest must remain intact. Mutation gates move the
 payment hook after allocation and move refund before byte backing destruction;
