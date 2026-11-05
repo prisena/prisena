@@ -564,7 +564,7 @@ const FIXED_CLASSES: ReadonlyMap<string, FunctionClass> = new Map([
 const METADATA_CLASSES: readonly FunctionClass[] = ["retainedProjection", "liveRead"];
 /** Names a Function's Rust method may not take: keywords and the Session methods every plugin implements. */
 const RESERVED_METHODS = new Set([
-  "hdfs_open_resource_profile", "native_hdfs_components",
+  "hdfs_open_resource_profile", "native_hdfs_components", "execute_hdfs_open", "project_hdfs_retained",
   "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn",
   "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro",
   "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct",
@@ -1148,6 +1148,10 @@ function renderDeclaration(manifest: PluginManifest): string {
     + "fn local_live_read_profile(&self, _operation_key: &str) -> Option<LocalLiveReadProfile> { None }\n\n"
     + "fn execute_local_live_read(&self, job: AdapterJob, context: JobExecutionContext, actual: LocalLiveReadContext<'_>) -> Result<AdapterResult, AdapterFailure> {\n"
     + "let _ = (job, context, actual);\nErr(AdapterFailure::new(\"unsupported\", \"local-live-read\"))\n}\n\n";
+  if (reader) {
+    output += "fn execute_hdfs_open(&self, _job: AdapterJob, context: JobExecutionContext) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome { prisena_format_worker_runtime::OwnedHdfsOpenOutcome::Failure(context.owned_hdfs_open_failure(\"unsupported\", \"reader\")) }\n\n"
+      + "fn project_hdfs_retained(&self, request: RetainedProjectionRequest) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome { prisena_format_worker_runtime::OwnedHdfsProjectionOutcome::Failure(request.owned_hdfs_projection_failure(\"unsupported\", \"reader\")) }\n\n";
+  }
   if (manifest.sources.includes("readerRange")) {
     output += "/// Optional original-funded Reader Open backend, independent of its declaration.\n"
       + "fn hdfs_open_resource_profile(&self, _operation_key: &str) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> { None }\n\n"
@@ -1189,6 +1193,10 @@ function renderDeclaration(manifest: PluginManifest): string {
   if (manifest.sources.includes("readerRange")) {
     output += "fn hdfs_open_resource_profile(&self, operation_key: &str) -> Option<prisena_format_worker_runtime::HdfsOpenResourceProfile> {\n"
       + "self.0.hdfs_open_resource_profile(operation_key)\n}\n\n";
+  }
+  if (reader) {
+    output += "fn execute_hdfs_open(&self, job: AdapterJob, context: JobExecutionContext) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome { self.0.execute_hdfs_open(job, context) }\n\n"
+      + "fn project_hdfs_retained(&self, request: RetainedProjectionRequest) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome { self.0.project_hdfs_retained(request) }\n\n";
   }
   if (reader) {
     output += "fn adopt_hdfs_native_base(&self, context: &JobExecutionContext, execution: &prisena_format_worker_runtime::HdfsExecutionHandle) -> Result<prisena_format_worker_runtime::NativeHdfsBaseUse, prisena_format_worker_runtime::HdfsExecutionError> {\n"

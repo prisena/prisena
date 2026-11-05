@@ -78,3 +78,15 @@ initial known Core dependency lacked its sixth output IPC field until the
 verified Core dispatch checkpoint was integrated; a function-pointer complexity
 lint was fixed with a named type. Full all-target integration/native acceptance
 and the actual genuine HDFS branch remain separate required gates.
+
+
+The generated native/SDK/outer Worker now expose the real owned HDFS Open and
+retained projection callbacks. Actual Context/base validation precedes the
+native call. Ordinary execute/project APIs explicitly refuse native outcome
+conversion rather than constructing a second callback or naked Session/error
+Strings. The real Runtime still must keep and encode these owned outcomes under
+its original header/transport escrow before external publication; no implicit
+AdapterResult conversion was added. Selected Parquet Worker all-target compile,
+strict production Worker/SDK/Parquet, generator20/0 and format passed in
+reader-owned-outcome-factory-first and reader-owned-outcome-generator-20261106.
+Actual genuine-HDFS branch/native/cohort qualification remains required.

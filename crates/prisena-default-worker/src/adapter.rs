@@ -223,6 +223,77 @@ impl AssembledAdapter {
 }
 
 impl FormatWorkerAdapter for AssembledAdapter {
+    fn execute_hdfs_open(
+        &self,
+        mut job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> prisena_format_worker_runtime::OwnedHdfsOpenOutcome {
+        use prisena_format_worker_runtime::OwnedHdfsOpenOutcome as Outcome;
+        let fail = |code| Outcome::Failure(context.owned_hdfs_open_failure(code, "reader"));
+        let Some(execution) = job.hdfs_execution.as_ref() else {
+            return fail("nativeOriginalMissing");
+        };
+        if context.validate_original_hdfs_execution(execution).is_err()
+            || job.reader_input.is_none()
+            || job.hdfs_native_bases.is_some()
+        {
+            return fail("nativeOriginalMismatch");
+        }
+        let outer = match self.adopt_current_native_base(execution) {
+            Ok(value) => value,
+            Err(_) => return fail("nativeOuterBaseRefused"),
+        };
+        let native = match self.adapter.adopt_hdfs_native_base(&context, execution) {
+            Ok(value) => value,
+            Err(_) => return fail("nativeAdapterBaseRefused"),
+        };
+        let Some(admission) = self.hdfs_admission.as_ref() else {
+            return fail("nativeAdmissionMissing");
+        };
+        let admission = match admission.adopt_current_native_base(execution) {
+            Ok(value) => value,
+            Err(_) => return fail("nativeAdmissionBaseRefused"),
+        };
+        job.hdfs_native_bases = Some(
+            match context.bind_hdfs_session_bases(outer, native, admission) {
+                Ok(value) => value,
+                Err(_) => return fail("nativeBaseBindingRefused"),
+            },
+        );
+        self.adapter.execute_hdfs_open(job, context)
+    }
+
+    fn project_hdfs_retained(
+        &self,
+        mut request: RetainedProjectionRequest,
+    ) -> prisena_format_worker_runtime::OwnedHdfsProjectionOutcome {
+        use prisena_format_worker_runtime::OwnedHdfsProjectionOutcome as Outcome;
+        let failure = |request: &RetainedProjectionRequest, code| {
+            Outcome::Failure(request.owned_hdfs_projection_failure(code, "reader"))
+        };
+        if request
+            .hdfs_session
+            .as_ref()
+            .is_none_or(|marker| marker.validate(&request).is_err())
+        {
+            return failure(&request, "nativeProjectionIdentityRefused");
+        }
+        let Some(current) = request.memory.as_ref() else {
+            return failure(&request, "nativeProjectionIssuerMissing");
+        };
+        let outer = match self.adopt_current_projection_base(current) {
+            Ok(value) => value,
+            Err(_) => return failure(&request, "nativeProjectionOuterRefused"),
+        };
+        request.native_base = Some(match self.adapter.adopt_hdfs_projection_base(current) {
+            Ok(value) => value,
+            Err(_) => return failure(&request, "nativeProjectionBaseRefused"),
+        });
+        let result = self.adapter.project_hdfs_retained(request);
+        drop(outer);
+        result
+    }
+
     fn hdfs_open_resource_profile(
         &self,
         operation_key: &str,
@@ -272,36 +343,11 @@ impl FormatWorkerAdapter for AssembledAdapter {
 
     fn execute(
         &self,
-        mut job: AdapterJob,
+        job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
-        if let Some(execution) = job.hdfs_execution.as_ref() {
-            context
-                .validate_original_hdfs_execution(execution)
-                .map_err(|_| AdapterFailure::new("readerNativeBase", "context"))?;
-            if job.hdfs_native_bases.is_some() || job.reader_input.is_none() {
-                return Err(AdapterFailure::new("readerNativeBase", "input"));
-            }
-            let outer = self
-                .adopt_current_native_base(execution)
-                .map_err(|_| AdapterFailure::new("readerNativeBase", "outer"))?;
-            let native = self
-                .adapter
-                .adopt_hdfs_native_base(&context, execution)
-                .map_err(|_| AdapterFailure::new("readerNativeBase", "adapter"))?;
-            let admission = self
-                .hdfs_admission
-                .as_ref()
-                .ok_or_else(|| AdapterFailure::new("readerNativeBase", "admission"))?
-                .adopt_current_native_base(execution)
-                .map_err(|_| AdapterFailure::new("readerNativeBase", "admission"))?;
-            let bases = context
-                .bind_hdfs_session_bases(outer, native, admission)
-                .map_err(|_| AdapterFailure::new("readerNativeBase", "binding"))?;
-            job.hdfs_native_bases = Some(bases);
-            // Runtime already validated this exact original Open before dispatch.
-            // This branch touches no legacy declaration BTree or Query owner.
-            return self.adapter.execute(job, context);
+        if job.hdfs_execution.is_some() {
+            return Err(AdapterFailure::new("ownedNativeOutcomeRequired", "reader"));
         }
         let declaration = self.declaration(&job.operation_key)?;
         if declaration.class == OperationClassV1::EngineExecution {
@@ -333,29 +379,11 @@ impl FormatWorkerAdapter for AssembledAdapter {
 
     fn project_retained(
         &self,
-        mut request: RetainedProjectionRequest,
+        request: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
-        if let Some(marker) = request.hdfs_session.as_ref() {
-            marker
-                .validate(&request)
-                .map_err(|_| AdapterFailure::new("readerProjectionBase", "context"))?;
-            let current = request
-                .memory
-                .as_ref()
-                .ok_or_else(|| AdapterFailure::new("readerProjectionBase", "issuer"))?;
-            let outer = self
-                .adopt_current_projection_base(current)
-                .map_err(|_| AdapterFailure::new("readerProjectionBase", "outer"))?;
-            let native = self
-                .adapter
-                .adopt_hdfs_projection_base(current)
-                .map_err(|_| AdapterFailure::new("readerProjectionBase", "adapter"))?;
-            request.native_base = Some(native);
-            let result = self.adapter.project_retained(request);
-            drop(outer);
-            return result;
+        if request.hdfs_session.is_some() {
+            return Err(AdapterFailure::new("ownedNativeOutcomeRequired", "reader"));
         }
-
         self.declaration(&request.operation_key)?;
         self.adapter.project_retained(request)
     }

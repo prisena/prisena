@@ -307,6 +307,13 @@ export type BrowserSnapshot = ({
 });
 export type BrowserSnapshotId = string;
 export type BrowserSort = ("sourceOrder" | "nameWithinRetainedWindow" | "nameWithinQualifiedIndex");
+/**
+ * Native source intention, separate from the Browser observation contract.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserSourceIntent".
+ */
+export type BrowserSourceIntent = ("focusOrOpen" | "fresh");
 export type BrowserTimePrecision = ("nanoseconds" | "milliseconds" | "seconds" | "minutes" | "unknown");
 export type BrowserTraversal = ({
     readonly kind: "notStarted";
@@ -2903,6 +2910,7 @@ export interface BrowserSourceRequest {
      * Explicit consent to the Root's displayed copy limit. Native checks the exact current profile before accepting its source.
      */
     readonly copy?: BrowserSourceCopy;
+    readonly intent?: BrowserSourceIntent;
     readonly openRequestId: string;
     readonly operationKey: string;
     readonly selection: BrowserOpenSelection;

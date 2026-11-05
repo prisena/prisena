@@ -116,6 +116,10 @@ test("reader range is a file Open declaration with a separate compiled backend h
     expect(native).toContain("retirement: owner.into_retirement()");
     expect(native).toContain("NativeHdfsBaseRoot for CsvProbePlugin");
     expect(native).toContain("self.0.native_hdfs_components(census)");
+    expect(native).toContain("self.0.execute_hdfs_open(job, context)");
+    expect(native).toContain("self.0.project_hdfs_retained(request)");
+    expect(native).toContain("OwnedHdfsOpenOutcome");
+    expect(native).toContain("OwnedHdfsProjectionOutcome");
     expect(native).toContain("None");
   } finally { repository.close(); }
 });

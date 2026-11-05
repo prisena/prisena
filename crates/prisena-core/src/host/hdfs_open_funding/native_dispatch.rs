@@ -178,12 +178,13 @@ pub(crate) struct NativeReaderIntentionCapture {
     reply: ReplySender<NativeReaderDispatchAck>,
     _capture: Permit,
 }
-struct SubmittedGuard<'a> {
+struct SubmittedGuard {
     job: HostJobHold,
-    funding: &'a HdfsOpenFundingOwner,
+    funding: HdfsOpenFundingOwner,
     waiter: Option<prisena_format_plugin_host::NativeReaderReadinessWaiter>,
     deadline: Instant,
     _waiter: Permit,
+    completed: bool,
 }
 struct PreparedGuard(Option<PreparedRecord>);
 impl std::ops::Deref for PreparedGuard {
@@ -207,8 +208,11 @@ impl Drop for PreparedGuard {
         }
     }
 }
-impl Drop for SubmittedGuard<'_> {
+impl Drop for SubmittedGuard {
     fn drop(&mut self) {
+        if self.completed {
+            return;
+        }
         self.funding.cancel();
         let _ = self.job.cancel();
         // Observe the existing pushed terminal/drain event. Deadline/loss is
@@ -307,10 +311,11 @@ impl NativeReaderIntentionCapture {
         );
         let mut submitted = SubmittedGuard {
             job: job.clone(),
-            funding: &native.funding,
+            funding: native.funding.clone(),
             waiter: None,
             deadline: self.task.deadline(),
             _waiter: waiter_payment,
+            completed: false,
         };
         submitted.waiter = Some(job.reader_readiness_waiter(&native.retirement_source)?);
         native
@@ -327,15 +332,19 @@ impl NativeReaderIntentionCapture {
             let _ = job.cancel();
             return Err(funding_error(SelectedHostErrorCode::InvalidState));
         }
-        // This compile checkpoint closes the genuine preparation/ACK handoff.
-        // A complete Reader Authority/Supply/Delivery caller is still required
-        // before Source qualification can ever be constructed. Never report a
-        // successful read from this intermediate component; the guard cancels
-        // and observes physical Worker drain while role debts remain separate.
-        Err(SelectedHostError::new(
-            SelectedHostErrorCode::InvalidAuthority,
-            "reader-execution-unqualified",
-        ))
+        // Continue on this SAME registered blocking task. Every outcome keeps
+        // the actual Reader process/Worker role drains and original payers;
+        // only real reap plus current source may permit completion.
+        let result = super::native_execution::run(
+            self.owner,
+            native,
+            job,
+            self.task,
+            self.registry,
+            context,
+        );
+        submitted.completed = result.is_ok();
+        result
     }
 }
 

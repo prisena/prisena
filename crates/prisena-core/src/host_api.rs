@@ -683,10 +683,21 @@ pub enum PickGenerationDirectoryResponse {
     },
 }
 
+/// Native source intention, separate from the Browser observation contract.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserSourceIntent {
+    #[default]
+    FocusOrOpen,
+    Fresh,
+}
+
 /// A Browser row as an Opening's source. Native revalidates its observation.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserSourceRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<BrowserSourceIntent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         skip_serializing_if = "Option::is_none",
@@ -3388,6 +3399,42 @@ mod tests {
                 "displayId": "file-1"
             }
         })
+    }
+
+    #[test]
+    fn browser_source_intent_is_optional_closed_and_native_owned() {
+        let absent = browser_source_request("hdfs-view");
+        let decoded: BrowserSourceRequest = serde_json::from_value(absent.clone()).unwrap();
+        assert_eq!(decoded.intent, None);
+        assert_eq!(
+            BrowserSourceIntent::default(),
+            BrowserSourceIntent::FocusOrOpen
+        );
+        assert!(
+            serde_json::to_value(decoded)
+                .unwrap()
+                .get("intent")
+                .is_none()
+        );
+        for (wire, expected) in [
+            ("focusOrOpen", BrowserSourceIntent::FocusOrOpen),
+            ("fresh", BrowserSourceIntent::Fresh),
+        ] {
+            let mut value = absent.clone();
+            value["intent"] = serde_json::json!(wire);
+            let decoded: BrowserSourceRequest = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(decoded.intent, Some(expected));
+            assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+        }
+        for invalid in [
+            serde_json::json!("latest"),
+            serde_json::json!(true),
+            serde_json::json!({"kind":"fresh"}),
+        ] {
+            let mut value = absent.clone();
+            value["intent"] = invalid;
+            assert!(serde_json::from_value::<BrowserSourceRequest>(value).is_err());
+        }
     }
 
     #[test]

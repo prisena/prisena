@@ -14,7 +14,7 @@ mod namenode;
 mod observation;
 mod reader_preparation;
 pub(crate) use reader_preparation::{
-    BoundReaderPreparation, PreparedReaderServices, ReservedReaderPreparation,
+    PreparedReaderCapsule, ReaderPreparationFence, ReservedReaderPreparation,
 };
 mod pins;
 pub mod reader_registry;

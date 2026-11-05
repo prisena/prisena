@@ -1,5 +1,7 @@
 # ADR-0249: Bind Reader service-only source and predebited private supply
 
+> [ADR-0258](0258-assign-reader-range-and-ipc-stream-admission-from-original-operation.md) selects the original-operation range/IPC stream admission policy. This navigation preface changes no accepted body or qualification status.
+
 - **Date:** 2026-11-02
 - **Status:** Accepted by the coordinator under the owner's 2026-10-31 standing delegation and 2026-11-02 instruction “还差什么，都统一做完吧”. This selects the cross-module HD-12 implementation boundary; it is not native acceptance or completed HD-13 Host orchestration.
 - **Refines:** [ADR-0228](0228-isolate-hdfs-credentials-in-a-job-reader-role.md), [ADR-0245](0245-activate-hdfs-roles-separately-and-gate-them-on-finite-evidence.md) D-H2. Existing bodies remain unchanged. [HDFS Reader](../HDFS_READER.md) owns current implementation and remaining gates.

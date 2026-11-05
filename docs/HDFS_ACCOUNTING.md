@@ -1,5 +1,7 @@
 # Native Host HDFS resource account
 
+[ADR-0258](decisions/0258-assign-reader-range-and-ipc-stream-admission-from-original-operation.md) selects a versioned original-operation range/IPC stream admission policy: the existing 20,000-request ceiling and chosen 64 MiB cumulative range-plus-terminal IPC ceiling, including the existing 1,640-byte terminal reserve. These cumulative admissions grant no IPC-live memory, HDFS traffic, new account or Source qualification; implementation and native gates remain separate.
+
 [ADR-0257](decisions/0257-adopt-selected-existing-backing-before-hdfs-ownership.md) selects source-checked adoption of the closed transport and native adapter/base families before their first HDFS-owned use. The SAME original reading account pays full actual backing/control and disjoint output IPC; new allocations remain payment-before-construction. Independent physical retirement and complete pinned-source/caller/native qualification remain closed gates.
 
 
