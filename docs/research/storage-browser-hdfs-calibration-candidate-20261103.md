@@ -140,3 +140,55 @@ and Root's source-bound browser presentation at `49ae17b7` retain their original
 bindings and unchanged UI-module evidence; neither proves native timers, KDC
 behavior, C1/WP-H2 or default activation. Independent narrow review and the
 original native gates remain required; this candidate is still local only.
+
+
+## Same-view Check recovery follow-up — 2026-11-05
+
+Independent narrow Spec/Standards review identified a P2 in the retained Core
+lease: native PREAUTH records Unauthorized, but a successful same-Binding
+Connection Check clears only the original Host budget's pause. The first
+explicit Refresh then hit the cached Core veto before rereading that budget.
+Repeated arbitrary gestures could replace the issue with Cancelled, so the
+finding is specifically the first explicit Refresh, not a permanent ban.
+
+A new memory-only application composition uses the real native activation,
+Core, HDFS Driver, NativeRuntime, registry and original Binding budget, with
+finite KDC/NN peers. A private KDC rejection produces the retained Unauthorized
+without injecting a Browser pause. The original failed browse debits once;
+unlock does not acquire; an actual same-Binding Check succeeds and debits once;
+Check alone does not list. The first same-view Refresh then expects exactly
+one new Slice and debit, preserving the original lease/epoch. Against unchanged
+production code at `51348a150b78e35d17006fe3a98eaef7f3982767` the regression
+failed at the intended assertion (vault reads 2 versus 3). Root retained that
+RED under `/private/tmp/prisena-storage-completion/hd7-p2-red-status-20261105.json`.
+This is design evidence, not native acceptance.
+
+The narrow fix permits only genuine foreground requalification
+InitialEnumeration on HDFS with its actual attached original Host budget
+matching Connection/Revision/Binding to reconsider cached Unauthorized. It
+neither eagerly clears the pause nor moves the late NativeExplicitRetry
+assignment. The existing queued Host snapshot, native reservation and private
+acquisition still refuse AuthPaused before new vault/KDC work. Separate controls
+cover repeated explicit retries while the original Host is still AuthPaused,
+successful Check of an unrelated Binding, no attached native budget, and the
+first explicit retry from a cached NN TrustChanged/Revoked issue. That last
+control proves those cached categories do not receive this exception; it does
+not assert a permanent Core pause across arbitrary repeated gestures. Existing
+queue-error replacement semantics are unchanged, and original native authority
+still checks every acquisition. Existing vault, placeholder, automatic-class
+and original read-count controls remain unchanged.
+No frozen contract, wire, renderer flag, source authority, credential constructor
+or budget was added.
+
+The coordinator ran the exact RED successfully as a failing regression (1 failed,
+exit 101; vault reads 2 versus 3), then the unchanged test passed with the narrow
+production fix. The complete refresh module passed **4/0** and the HD-7 suite
+passed **14/0**, both locked/offline with one test thread. Their commands, frozen
+diff hash and logs are recorded in
+`/private/tmp/prisena-storage-completion/hd7-p2-green-20261105-status.json` and
+`hd7-p2-green-20261105-{1,2}.log`; all bind to `51348a150b78e35d17006fe3a98eaef7f3982767`
+plus the recorded implementation diff. This follow-up changes no prior original
+read-count assertion. Root coordinates rebase/integration and the complete Core,
+strict Clippy and native gates; those, independent final review and source-bound
+native retest remain pending for this follow-up. No new native acceptance is
+claimed from these memory-only peers.

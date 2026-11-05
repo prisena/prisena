@@ -2920,7 +2920,16 @@ spacing now uses 60 s rather than the generic request interval.
 Native NN TrustChanged/WrongCredential/Revoked and reachability failures stop
 that Slice with their exact category; they do not mutate the KDC Binding pause
 or the old synthetic backoff. D-H5's authentication pause is driven only by the
-private KDC outcome. The candidate admits only new budgeted calibration, never
+private KDC outcome. A genuine foreground explicit HDFS Refresh may reconsider
+its retained Unauthorized issue only when the Core carries the original Host
+budget matching that lease's Connection/Revision/Binding. The queued operation
+still rereads that budget, and NativeRuntime still reserves/acquires under the
+same native gates: AuthPaused refuses before vault/KDC work until a successful
+same-Binding Connection Check. Check alone does not restart the paused view;
+its next explicit Refresh retains the original lease and native activation.
+Vault unlock, unrelated Binding success, automatic work, synthetic Drivers
+without the original budget, Revoked and TrustChanged receive no exception.
+The candidate admits only new budgeted calibration, never
 an automatic transport retry or implicit credential refresh. Native operation paths
 therefore skip synthetic failed/succeeded state and entropy sampling. NN
 permission refusal still retains its separate directory pause.

@@ -510,3 +510,48 @@ fn hd7_actual_pass_history_survives_partial_failure_and_clears_on_capability_cha
     assert!(reconcile.pass.is_none());
     assert!(reconcile.applied.is_none());
 }
+
+#[tokio::test]
+async fn hd7_explicit_retry_without_original_native_budget_keeps_authentication_veto() {
+    let (runtime, mut browser, view) = browser(vec![], true, BrowserInterest::VisibleDirectory);
+    runtime
+        .fixture
+        .logins
+        .lock()
+        .unwrap()
+        .push_back(Login::Fail(AcquisitionError::Preauthentication));
+    pump(&mut browser).await;
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 1);
+    let original = directory();
+    browser.command(
+        &original.owner,
+        Command::Observe(Box::new(BrowserObserveRequest {
+            request_sequence: 2,
+            existing: Some(view),
+            root: original.root,
+            directory: BrowserDirectoryRef::ExistingObservation,
+            interest: BrowserInterest::ForegroundDirect,
+            activation: BrowserActivationIntent::PreserveActivation,
+            query: BrowserQuery {
+                sort: BrowserSort::SourceOrder,
+                name_filter: None,
+            },
+            freshness: BrowserFreshnessDemand::ExplicitRetry,
+            window_rows: 10,
+            pins: BrowserPins {
+                focus: None,
+                selected: vec![],
+                expanded: vec![],
+                range: None,
+            },
+        })),
+    );
+    pump(&mut browser).await;
+    assert_eq!(runtime.fixture.acquisitions.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        requests(&runtime).len(),
+        1,
+        "a synthetic Driver has no original native budget to reconsider"
+    );
+    assert!(runtime.fixture.calls.lock().unwrap().is_empty());
+}
