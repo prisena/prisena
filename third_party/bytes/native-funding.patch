@@ -1,0 +1,678 @@
+--- a/src/buf/buf_mut.rs
++++ b/src/buf/buf_mut.rs
+@@ -27,6 +27,13 @@
+ ///
+ /// assert_eq!(buf, b"hello world");
+ /// ```
++///
++/// # Safety
++///
++/// Implementations must return exclusively writable, valid storage from
++/// `chunk_mut`, with a length no greater than `remaining_mut`. Advancing within
++/// that returned region after the caller initializes it must preserve valid
++/// initialized bytes and move the cursor as documented by `advance_mut`.
+ pub unsafe trait BufMut {
+     /// Returns the number of bytes that can be written from the current
+     /// position until the end of the buffer is reached.
+--- a/src/buf/uninit_slice.rs
++++ b/src/buf/uninit_slice.rs
+@@ -201,6 +201,10 @@
+     ///
+     /// assert_eq!(len, 3);
+     /// ```
++    #[expect(
++        clippy::len_without_is_empty,
++        reason = "preserve the bytes 1.12.1 upstream public API; exact pristine baseline has len without is_empty"
++    )]
+     #[inline]
+     pub fn len(&self) -> usize {
+         self.0.len()
+--- a/src/bytes.rs
++++ b/src/bytes.rs
+@@ -125,6 +125,33 @@
+ }
+ 
+ impl Bytes {
++    /// Whether this immutable alias retains native original-operation funding.
++    pub fn is_native_funded(&self) -> bool {
++        core::ptr::eq(self.vtable, BytesMut::native_shared_vtable())
++            && unsafe { BytesMut::native_bytes_is_funded(self.data.load(Ordering::Acquire)) }
++    }
++    /// Independently pay the full actual backing/header before another original
++    /// operation's first use of this already funded immutable alias.
++    pub fn try_attach_native_scope(
++        &self,
++        scope: &crate::native_funding::ScopeRef,
++    ) -> Result<(), crate::native_funding::Error> {
++        if !self.is_native_funded() {
++            return Err(crate::native_funding::Error::UnknownOwnership);
++        }
++        unsafe { BytesMut::native_bytes_attach(self.data.load(Ordering::Acquire), scope) }
++    }
++    /// Refuse raw Vec extraction while native backing has an original invoice.
++    /// The Err retains this exact alias and all original ownership.
++    pub fn try_into_native_vec(self) -> Result<Vec<u8>, Self> {
++        if core::ptr::eq(self.vtable, BytesMut::native_shared_vtable())
++            && unsafe { BytesMut::native_bytes_is_funded(self.data.load(Ordering::Acquire)) }
++        {
++            return Err(self);
++        }
++        Ok(self.into())
++    }
++
+     /// Creates a new empty `Bytes`.
+     ///
+     /// This will not allocate and the returned `Bytes` handle will be empty.
+--- a/src/bytes_mut.rs
++++ b/src/bytes_mut.rs
+@@ -16,7 +16,9 @@
+ #[allow(unused)]
+ use crate::loom::sync::atomic::AtomicMut;
+ use crate::loom::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
++use crate::native_funding::{Charge, Error as NativeError, RequestedLayout, Role, ScopeRef};
+ use crate::{Buf, BufMut, Bytes, TryGetError};
++use alloc::alloc::{alloc, dealloc, Layout};
+ 
+ /// A unique reference to a contiguous slice of memory.
+ ///
+@@ -77,6 +79,311 @@
+     vec: Vec<u8>,
+     original_capacity_repr: usize,
+     ref_count: AtomicUsize,
++    native: AtomicPtr<NativeInvoice>,
++}
++
++struct NativeInvoice {
++    scope: ScopeRef,
++    charge: Charge,
++    next: *mut NativeInvoice,
++}
++
++// Outlined ownership transfer: the Box shell is deallocated on return, not
++// during the later destruction of the moved value/its payment. Generic so the
++// same physical boundary applies to both actual Shared and Invoice layouts.
++#[expect(
++    clippy::boxed_local,
++    reason = "the physical Box shell must be freed before its moved value returns the original loan"
++)]
++#[inline(never)]
++fn native_unbox<T>(value: Box<T>) -> T {
++    *value
++}
++unsafe fn native_destroy_invoices(mut node: *mut NativeInvoice) {
++    // Each independently reserved charge names its OWN Invoice allocation;
++    // Backing and Shared are already physically free. Other invoice shells
++    // stay covered by their own original charges. Avoid input-sized recursion.
++    while !node.is_null() {
++        let NativeInvoice {
++            scope,
++            charge,
++            next,
++        } = native_unbox(Box::from_raw(node));
++        drop(scope);
++        drop(charge);
++        node = next;
++    }
++}
++fn native_layouts(capacity: usize) -> Result<[RequestedLayout; 3], NativeError> {
++    Ok([
++        RequestedLayout {
++            role: Role::Backing,
++            layout: Layout::array::<u8>(capacity).map_err(|_| NativeError::Capacity)?,
++        },
++        RequestedLayout {
++            role: Role::Shared,
++            layout: Layout::new::<Shared>(),
++        },
++        RequestedLayout {
++            role: Role::Invoice,
++            layout: Layout::new::<NativeInvoice>(),
++        },
++    ])
++}
++// A fallible raw constructor, after original payment. No hidden RawVec growth.
++unsafe fn native_alloc<T>() -> Result<*mut T, NativeError> {
++    let raw = alloc(Layout::new::<T>()).cast::<T>();
++    if raw.is_null() {
++        Err(NativeError::Allocation)
++    } else {
++        Ok(raw)
++    }
++}
++
++impl BytesMut {
++    /// Whether this backing carries original native allocation ownership.
++    pub fn is_native_funded(&self) -> bool {
++        self.kind() == KIND_ARC && unsafe { !(*self.data).native.load(Ordering::Acquire).is_null() }
++    }
++    /// Allocate the exact requested byte capacity and owning controls only after
++    /// the original scope pays all layouts. No source/profile is admitted.
++    pub fn try_with_native_capacity(
++        capacity: usize,
++        scope: &ScopeRef,
++    ) -> Result<Self, NativeError> {
++        let layouts = native_layouts(capacity)?;
++        let charge = scope.reserve(&layouts)?;
++        unsafe {
++            let invoice = native_alloc::<NativeInvoice>()?;
++            let shared = match native_alloc::<Shared>() {
++                Ok(p) => p,
++                Err(e) => {
++                    dealloc(invoice.cast(), Layout::new::<NativeInvoice>());
++                    return Err(e);
++                }
++            };
++            let backing = if capacity == 0 {
++                NonNull::<u8>::dangling().as_ptr()
++            } else {
++                alloc(layouts[0].layout)
++            };
++            if backing.is_null() {
++                dealloc(shared.cast(), Layout::new::<Shared>());
++                dealloc(invoice.cast(), Layout::new::<NativeInvoice>());
++                return Err(NativeError::Allocation);
++            }
++            invoice.write(NativeInvoice {
++                scope: scope.clone(),
++                charge,
++                next: ptr::null_mut(),
++            });
++            shared.write(Shared {
++                vec: Vec::from_raw_parts(backing, 0, capacity),
++                original_capacity_repr: original_capacity_to_repr(capacity),
++                ref_count: AtomicUsize::new(1),
++                native: AtomicPtr::new(invoice),
++            });
++            Ok(Self {
++                ptr: vptr(backing),
++                len: 0,
++                cap: capacity,
++                data: shared,
++            })
++        }
++    }
++    /// Make a separately prepaid copy for this original operation.
++    pub fn try_copy_native(source: &[u8], scope: &ScopeRef) -> Result<Self, NativeError> {
++        let mut result = Self::try_with_native_capacity(source.len(), scope)?;
++        unsafe {
++            ptr::copy_nonoverlapping(source.as_ptr(), result.ptr.as_ptr(), source.len());
++        }
++        result.len = source.len();
++        Ok(result)
++    }
++    /// Adopt proven preexisting non-HDFS storage before its first HDFS-owned use.
++    /// Refusal leaves every byte, alias, and original identity untouched.
++    ///
++    /// # Safety
++    /// The caller proves this exact backing originated outside HDFS and has had
++    /// no unpaid HDFS use. Unique ownership is checked here; unknown origin is
++    /// not established by this method and must use a prepaid copy instead.
++    pub unsafe fn try_adopt_native(&mut self, scope: &ScopeRef) -> Result<(), NativeError> {
++        if self.is_native_funded() {
++            return self.try_attach_native_scope(scope);
++        }
++        if self.kind() == KIND_ARC && !(*self.data).is_unique() {
++            return Err(NativeError::UnknownOwnership);
++        }
++        let capacity = if self.kind() == KIND_VEC {
++            self.cap
++                .checked_add(self.get_vec_pos())
++                .ok_or(NativeError::Capacity)?
++        } else {
++            (*self.data).vec.capacity()
++        };
++        let layouts = native_layouts(capacity)?;
++        let charge = scope.reserve(&layouts)?;
++        let invoice = native_alloc::<NativeInvoice>()?;
++        // Allocate promotion shell after the same payment, before mutation.
++        let promotion = if self.kind() == KIND_VEC {
++            match native_alloc::<Shared>() {
++                Ok(p) => Some(p),
++                Err(e) => {
++                    dealloc(invoice.cast(), Layout::new::<NativeInvoice>());
++                    return Err(e);
++                }
++            }
++        } else {
++            None
++        };
++        invoice.write(NativeInvoice {
++            scope: scope.clone(),
++            charge,
++            next: ptr::null_mut(),
++        });
++        if let Some(shared) = promotion {
++            let original_capacity_repr =
++                (self.data as usize & ORIGINAL_CAPACITY_MASK) >> ORIGINAL_CAPACITY_OFFSET;
++            let off = self.get_vec_pos();
++            shared.write(Shared {
++                vec: rebuild_vec(self.ptr.as_ptr(), self.len, self.cap, off),
++                original_capacity_repr,
++                ref_count: AtomicUsize::new(1),
++                native: AtomicPtr::new(invoice),
++            });
++            self.data = shared;
++        } else {
++            (*self.data).native.store(invoice, Ordering::Release);
++        }
++        Ok(())
++    }
++    /// Independently charge another original operation for the full existing
++    /// backing/header and its own invoice before that operation uses an alias.
++    /// Existing funded aliases keep their independent complete charges.
++    pub fn try_attach_native_scope(&self, scope: &ScopeRef) -> Result<(), NativeError> {
++        if !self.is_native_funded() {
++            return Err(NativeError::UnknownOwnership);
++        }
++        unsafe {
++            let shared = &*self.data;
++            let mut node = shared.native.load(Ordering::Acquire);
++            while !node.is_null() {
++                if (*node).scope.same(scope) {
++                    return Ok(());
++                }
++                node = (*node).next;
++            }
++            let charge = scope.reserve(&native_layouts(shared.vec.capacity())?)?;
++            let invoice = native_alloc::<NativeInvoice>()?;
++            invoice.write(NativeInvoice {
++                scope: scope.clone(),
++                charge,
++                next: ptr::null_mut(),
++            });
++            let mut head = shared.native.load(Ordering::Acquire);
++            loop {
++                (*invoice).next = head;
++                match shared.native.compare_exchange_weak(
++                    head,
++                    invoice,
++                    Ordering::AcqRel,
++                    Ordering::Acquire,
++                ) {
++                    Ok(_) => break,
++                    Err(actual) => head = actual,
++                }
++            }
++        }
++        Ok(())
++    }
++    /// Grow by allocating a separate fully paid backing while the complete old
++    /// backing remains live. Never calls Vec::reserve or guesses spare capacity.
++    pub fn try_reserve_native(
++        &mut self,
++        additional: usize,
++        scope: &ScopeRef,
++    ) -> Result<(), NativeError> {
++        if !self.is_native_funded() {
++            return Err(NativeError::UnknownOwnership);
++        }
++        let mut attached = false;
++        let mut invoice_count = 0usize;
++        unsafe {
++            let mut node = (*self.data).native.load(Ordering::Acquire);
++            while !node.is_null() {
++                attached |= (*node).scope.same(scope);
++                invoice_count = invoice_count.checked_add(1).ok_or(NativeError::Capacity)?;
++                node = (*node).next;
++            }
++        }
++        if !attached {
++            return Err(NativeError::ScopeMismatch);
++        }
++        let capacity = self
++            .len
++            .checked_add(additional)
++            .ok_or(NativeError::Capacity)?;
++        if capacity <= self.cap {
++            return Ok(());
++        }
++        // A populated backing carrying several originals cannot silently move
++        // A-owned values to B-only funding. Flush/drop or make a separately
++        // justified copy; this closed API refuses before allocation/mutation.
++        if invoice_count > 1 && self.len != 0 {
++            return Err(NativeError::ScopeMismatch);
++        }
++        let mut replacement = Self::try_with_native_capacity(capacity, scope)?;
++        unsafe {
++            ptr::copy_nonoverlapping(self.ptr.as_ptr(), replacement.ptr.as_ptr(), self.len);
++        }
++        replacement.len = self.len;
++        let old = mem::replace(self, replacement);
++        drop(old);
++        Ok(())
++    }
++    /// Extend using checked growth, returning original refusal before mutation.
++    pub fn try_extend_from_slice_native(
++        &mut self,
++        bytes: &[u8],
++        scope: &ScopeRef,
++    ) -> Result<(), NativeError> {
++        self.try_reserve_native(bytes.len(), scope)?;
++        unsafe {
++            ptr::copy_nonoverlapping(bytes.as_ptr(), self.ptr.as_ptr().add(self.len), bytes.len());
++        }
++        self.len += bytes.len();
++        Ok(())
++    }
++    /// Refuse raw extraction while retaining the exact funded owner on Err.
++    pub fn try_into_native_vec(self) -> Result<Vec<u8>, Self> {
++        if self.is_native_funded() {
++            Err(self)
++        } else {
++            Ok(self.into())
++        }
++    }
++    pub(crate) unsafe fn native_bytes_attach(
++        data: *mut (),
++        scope: &ScopeRef,
++    ) -> Result<(), NativeError> {
++        // Construct no alias and mutate only the atomic immutable invoice list.
++        let view = ManuallyDrop::new(Self {
++            ptr: NonNull::dangling(),
++            len: 0,
++            cap: 0,
++            data: data.cast(),
++        });
++        view.try_attach_native_scope(scope)
++    }
++    pub(crate) unsafe fn native_bytes_is_funded(data: *mut ()) -> bool {
++        !(*(data.cast::<Shared>()))
++            .native
++            .load(Ordering::Acquire)
++            .is_null()
++    }
++    pub(crate) fn native_shared_vtable() -> &'static Vtable {
++        &SHARED_VTABLE
++    }
+ }
+ 
+ impl Shared {
+@@ -521,6 +828,11 @@
+     /// modifying the data, so it is up to the caller to ensure that the data
+     /// has been initialized.
+     ///
++    /// # Safety
++    ///
++    /// `len` must not exceed this view's capacity, and every byte in the new
++    /// `0..len` range must already be initialized.
++    ///
+     /// # Examples
+     ///
+     /// ```
+@@ -626,6 +938,12 @@
+     fn reserve_inner(&mut self, additional: usize, allocate: bool) -> bool {
+         let len = self.len();
+         let kind = self.kind();
++        if self.is_native_funded() {
++            if !allocate {
++                return false;
++            }
++            panic!("funded BytesMut growth requires try_reserve_native and its original scope");
++        }
+ 
+         if kind == KIND_VEC {
+             // If there's enough free space before the start of the buffer, then
+@@ -962,12 +1280,20 @@
+     /// assert_eq!(b"aaabbbcccddd", &buf[..]);
+     /// ```
+     pub fn unsplit(&mut self, other: BytesMut) {
++        assert!(
++            !self.is_native_funded() || (other.kind() == KIND_ARC && self.data == other.data),
++            "funded unsplit replacement requires an explicitly justified original-scope copy"
++        );
+         if self.is_empty() {
+             *self = other;
+             return;
+         }
+ 
+         if let Err(other) = self.try_unsplit(other) {
++            assert!(
++                !other.is_native_funded() && !self.is_native_funded(),
++                "funded unsplit copy requires try_copy_native and its original scope"
++            );
+             self.extend_from_slice(other.as_ref());
+         }
+     }
+@@ -1131,6 +1457,7 @@
+                 vec: rebuild_vec(self.ptr.as_ptr(), self.len, self.cap, off),
+                 original_capacity_repr,
+                 ref_count: AtomicUsize::new(ref_cnt),
++                native: AtomicPtr::new(ptr::null_mut()),
+             },
+         );
+ 
+@@ -1264,6 +1591,9 @@
+ unsafe impl BufMut for BytesMut {
+     #[inline]
+     fn remaining_mut(&self) -> usize {
++        if self.is_native_funded() {
++            return self.cap - self.len;
++        }
+         // Max allocation size is isize::MAX.
+         isize::MAX as usize - self.len()
+     }
+@@ -1283,7 +1613,7 @@
+ 
+     #[inline]
+     fn chunk_mut(&mut self) -> &mut UninitSlice {
+-        if self.capacity() == self.len() {
++        if self.capacity() == self.len() && !self.is_native_funded() {
+             self.reserve(64);
+         }
+         self.spare_capacity_mut().into()
+@@ -1298,8 +1628,7 @@
+     {
+         if !src.has_remaining() {
+             // prevent calling `copy_to_bytes`->`put`->`copy_to_bytes` infintely when src is empty
+-            return;
+-        } else if self.capacity() == 0 {
++        } else if self.capacity() == 0 && !self.is_native_funded() {
+             // When capacity is zero, try reusing allocation of `src`.
+             let src_copy = src.copy_to_bytes(src.remaining());
+             drop(src);
+@@ -1454,6 +1783,9 @@
+ 
+ impl Clone for BytesMut {
+     fn clone(&self) -> BytesMut {
++        if self.is_native_funded() {
++            panic!("funded BytesMut cloning requires try_copy_native and its original scope");
++        }
+         BytesMut::from(&self[..])
+     }
+ }
+@@ -1568,8 +1900,11 @@
+     // instead.
+     (*ptr).ref_count.load(Ordering::Acquire);
+ 
+-    // Drop the data
+-    drop(Box::from_raw(ptr));
++    // Move ownership out and physically free Shared BEFORE any charge returns.
++    let shared = native_unbox(Box::from_raw(ptr));
++    let Shared { vec, native, .. } = shared;
++    drop(vec); // Frees the actual byte backing before invoice retirement.
++    native_destroy_invoices(native.load(Ordering::Relaxed));
+ }
+ 
+ impl Shared {
+@@ -1820,6 +2155,10 @@
+ 
+ impl From<BytesMut> for Vec<u8> {
+     fn from(bytes: BytesMut) -> Self {
++        assert!(
++            !bytes.is_native_funded(),
++            "funded BytesMut cannot escape as Vec; use try_into_native_vec"
++        );
+         let kind = bytes.kind();
+         let bytes = ManuallyDrop::new(bytes);
+ 
+@@ -1903,6 +2242,12 @@
+ unsafe fn shared_v_to_vec(shared: *mut (), ptr: *const u8, len: usize) -> Vec<u8> {
+     let shared: *mut Shared = shared.cast();
+ 
++    if !(*shared).native.load(Ordering::Acquire).is_null() {
++        // No allocation or mutation. The infallible standard conversion cannot
++        // express refusal; checked callers use Bytes::try_into_native_vec.
++        // Retain the owning raw reference on panic rather than return its debt.
++        panic!("funded Bytes cannot escape as Vec; use try_into_native_vec");
++    }
+     if (*shared).is_unique() {
+         let shared = &mut *shared;
+ 
+@@ -1945,6 +2290,9 @@
+             data: shared,
+         }
+     } else {
++        if !(*shared).native.load(Ordering::Acquire).is_null() {
++            panic!("funded Bytes copy requires try_copy_native and its original scope");
++        }
+         let v = slice::from_raw_parts(ptr, len).to_vec();
+         release_shared(shared);
+         BytesMut::from_vec(v)
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -78,6 +78,9 @@
+ 
+ pub mod buf;
+ pub use crate::buf::{Buf, BufMut};
++
++/// Source-neutral checked native allocation ownership.
++pub mod native_funding;
+ 
+ mod bytes;
+ mod bytes_mut;
+--- /dev/null
++++ b/src/native_funding.rs
+@@ -0,0 +1,133 @@
++//! Checked native backing ownership; no source, account, or profile authority.
++//!
++//! The unsafe constructors require real payment from the caller's original
++//! operation. A test payer or an amount alone does not satisfy that contract.
++use alloc::{boxed::Box, sync::Arc};
++use core::{alloc::Layout, fmt};
++
++/// Actual selected allocation purpose.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum Role {
++    /// Full requested byte capacity, never visible length.
++    Backing,
++    /// The actual bytes shared ownership header.
++    Shared,
++    /// The actual invoice node owned by that header.
++    Invoice,
++}
++/// One actual allocation requested before its constructor.
++#[derive(Clone, Copy, Debug)]
++pub struct RequestedLayout {
++    /// Source-enumerated purpose.
++    pub role: Role,
++    /// Exact requested allocator layout.
++    pub layout: Layout,
++}
++/// Checked refusal, with the original backing unchanged.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum Error {
++    /// The original operation refused the complete request.
++    Refused,
++    /// Capacity/layout arithmetic exceeded the platform limit.
++    Capacity,
++    /// The allocator refused a prepaid allocation.
++    Allocation,
++    /// Existing aliases or origin cannot be proven safe for adoption.
++    UnknownOwnership,
++    /// The caller must retain the funded owner instead of extracting raw memory.
++    FundedEscape,
++    /// This operation requires a scope already attached to the backing.
++    ScopeMismatch,
++}
++impl fmt::Display for Error {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.write_str(match self {
++            Self::Refused => "original native allocation payment refused",
++            Self::Capacity => "native allocation capacity/layout overflow",
++            Self::Allocation => "prepaid native allocation failed",
++            Self::UnknownOwnership => "native adoption requires proven non-HDFS origin and unique ownership; use a prepaid copy",
++            Self::FundedEscape => "funded backing cannot escape as a raw Vec; retain Bytes/BytesMut",
++            Self::ScopeMismatch => "native allocation scope is not attached to this backing",
++        })
++    }
++}
++#[cfg(feature = "std")]
++impl std::error::Error for Error {}
++
++/// A real original-operation allocation scope.
++///
++/// # Safety
++/// The implementation must debit the same original live ownership and disjoint
++/// IPC share before returning a charge, including its own actual charge-control
++/// storage. It must preserve debt on unknown/panic/poison and enforce all original
++/// limits. It must not mint a local allowance or qualify a source from amounts.
++pub unsafe trait AllocationScope: Send + Sync {
++    /// Reserve these complete actual layouts before any associated constructor.
++    fn reserve(&self, actual: &[RequestedLayout]) -> Result<Charge, Error>;
++}
++/// A move-only paid owner whose consuming finalizer observes physical release.
++///
++/// # Safety
++/// Its concrete Box/control must already be paid. `destroy` must physically free
++/// that Box and every owning controller shell before returning its original loan
++/// (use a separate unboxing function boundary). Unknown release retains debt.
++/// A `Drop` callback while its surrounding Box is live is insufficient.
++pub unsafe trait AllocationOwner: Send + Sync {
++    /// Destroy the actual owning shell before returning its original loan.
++    fn destroy(self: Box<Self>);
++}
++/// Opaque move-only payment. No original loan or Arc can be extracted.
++pub struct Charge(Option<Box<dyn AllocationOwner>>);
++impl Charge {
++    /// Wrap a genuinely prepaid concrete allocation owner.
++    ///
++    /// # Safety
++    /// The owner's actual allocation/control was paid before construction and
++    /// satisfies `AllocationOwner`'s physical-finalization requirements.
++    pub unsafe fn from_prepaid_owner(owner: Box<dyn AllocationOwner>) -> Self {
++        Self(Some(owner))
++    }
++}
++impl fmt::Debug for Charge {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("Charge").finish_non_exhaustive()
++    }
++}
++impl Drop for Charge {
++    fn drop(&mut self) {
++        if let Some(owner) = self.0.take() {
++            owner.destroy();
++        }
++    }
++}
++/// Strong-only reference to a scope that was already paid before construction.
++#[derive(Clone)]
++pub struct ScopeRef(Arc<dyn AllocationScope>);
++impl fmt::Debug for ScopeRef {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("ScopeRef").finish_non_exhaustive()
++    }
++}
++impl ScopeRef {
++    /// Import an already original-prepaid scope; does not create any credit.
++    ///
++    /// # Safety
++    /// The concrete scope, its Arc backing and controls were fully paid before
++    /// construction; only sealed original/current/future escrow may implement
++    /// production callers. No raw Arc/Weak extraction may bypass that lifetime.
++    pub unsafe fn from_prepaid_scope(scope: Arc<dyn AllocationScope>) -> Self {
++        Self(scope)
++    }
++    pub(crate) fn reserve(&self, actual: &[RequestedLayout]) -> Result<Charge, Error> {
++        self.0.reserve(actual)
++    }
++    /// Compare only opaque scope identity for checked ownership transitions.
++    /// Equal accounts or budgets do not imply equal scopes; identity grants no
++    /// account, allowance, source, or profile authority.
++    pub fn is_same_scope(&self, other: &Self) -> bool {
++        Arc::ptr_eq(&self.0, &other.0)
++    }
++    pub(crate) fn same(&self, other: &Self) -> bool {
++        self.is_same_scope(other)
++    }
++}
