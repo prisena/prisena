@@ -15,6 +15,7 @@ fn info() -> SourceInfo {
         witness_fingerprint: [1; 32],
         source_readiness: [2; 32],
         release_nonce: [3; 32],
+        initial_pregrant_nonce: [4; 32],
         pregrant_nonce: [4; 32],
         operation_deadline_ns: crate::source_range::monotonic_ns().unwrap() + 10_000_000_000,
         metadata_profile_digest: [5; 32],
@@ -895,5 +896,148 @@ mod sender_deallocation {
             128,
             "custom Drop panic cannot refund actual receiver fees"
         );
+    }
+    enum KnownRefusal {
+        Capacity,
+        Duplicate,
+        Closed,
+    }
+    fn unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+        mode: KnownRefusal,
+    ) {
+        use crate::OriginalValueRetirement;
+        struct Bytes {
+            bytes: Vec<u8>,
+            _loan: HdfsAllocationLoan,
+        }
+        impl AsRef<[u8]> for Bytes {
+            fn as_ref(&self) -> &[u8] {
+                &self.bytes
+            }
+        }
+        struct Combined(crate::OpenResponseRetirement<Bytes>);
+        impl crate::OriginalValueRetirement for Combined {
+            fn try_retire(&mut self) -> bool {
+                self.0.try_retire()
+            }
+        }
+        struct First(u8);
+        impl crate::OriginalValueRetirement for First {
+            fn try_retire(&mut self) -> bool {
+                self.0 == 7
+            }
+        }
+        let _serial = SERIAL.lock().unwrap();
+        let info = info();
+        let (original, handle) = executing(&info);
+        let actor = original
+            .take_prepared_retirement(
+                prisena_format_plugin_contract::reader_retirement::Role::Format,
+            )
+            .unwrap()
+            .unwrap();
+        if matches!(mode, KnownRefusal::Duplicate) {
+            handle.retain_original_value(First(7)).unwrap();
+            assert!(!actor.reap_value().unwrap());
+        }
+        let ledger = crate::projection_memory::PayloadMemoryLedger::new(
+            4096,
+            1,
+            CancellationToken::new(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        let (_memory, receiver) = ledger
+            .open_result_receiver(
+                CancellationToken::new(),
+                Arc::new(crate::timing::WorkerStageTiming::default()),
+            )
+            .unwrap();
+        let original_bytes = handle
+            .reserve_retained(Layout::array::<u8>(16).unwrap())
+            .unwrap();
+        let actual_arc = Layout::new::<[AtomicUsize; 2]>()
+            .extend(Layout::new::<Bytes>())
+            .unwrap()
+            .0
+            .pad_to_align();
+        let backing = handle.reserve_retained(actual_arc).unwrap();
+        let fee = receiver.reserve(128).unwrap();
+        let (payload, retirement, _) = crate::projection_memory::test_original_response(
+            Bytes {
+                bytes: vec![1; 16],
+                _loan: original_bytes,
+            },
+            backing,
+            fee,
+        );
+        let filler = if matches!(mode, KnownRefusal::Capacity) {
+            let capacity = handle.account.state.lock().unwrap().capacity[Domain::Values.index()];
+            let available = capacity - handle.usage().values_bytes;
+            Some(
+                handle
+                    .reserve_retained(Layout::array::<u8>(available).unwrap())
+                    .unwrap(),
+            )
+        } else {
+            None
+        };
+        if matches!(mode, KnownRefusal::Closed) {
+            handle.account.cancellation.cancel();
+        }
+        let before = handle.usage().values_bytes;
+        let mut refused = handle
+            .retain_original_value(Combined(retirement))
+            .unwrap_err();
+        assert_eq!(
+            refused.error,
+            if matches!(mode, KnownRefusal::Capacity) {
+                HdfsExecutionError::Capacity
+            } else {
+                HdfsExecutionError::Authority
+            }
+        );
+        assert_eq!(
+            handle.usage().values_bytes,
+            before,
+            "no dynamic keeper Box was published or left charged"
+        );
+        assert!(
+            !refused.owner.try_retire(),
+            "private unpublished payload is still an actual alias"
+        );
+        assert_eq!(ledger.usage().reserved, 128);
+        drop(payload);
+        drop(filler);
+        assert!(
+            refused.owner.try_retire(),
+            "caller can destroy private aliases before retiring returned original owner"
+        );
+        drop(refused);
+        assert_eq!(
+            handle.usage().values_bytes,
+            0,
+            "known no-publication refusal returns actual original live fees after physical cleanup"
+        );
+        assert_eq!(ledger.usage().reserved, 0);
+        assert_eq!(ledger.usage().leases, 0);
+        assert!(!handle.usage().fault);
+    }
+    #[test]
+    fn capacity_registration_refusal_returns_unpublished_owner_for_physical_cleanup() {
+        unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+            KnownRefusal::Capacity,
+        )
+    }
+    #[test]
+    fn duplicate_registration_refusal_returns_unpublished_owner_for_physical_cleanup() {
+        unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+            KnownRefusal::Duplicate,
+        )
+    }
+    #[test]
+    fn closed_registration_refusal_returns_unpublished_owner_for_physical_cleanup() {
+        unpublished_registration_refusal_preserves_owner_and_returns_actual_fees(
+            KnownRefusal::Closed,
+        )
     }
 }

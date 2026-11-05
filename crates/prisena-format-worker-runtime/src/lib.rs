@@ -38,7 +38,7 @@ pub use hdfs_execution::{
     HdfsAllocationLoan, HdfsExecutionError, HdfsExecutionHandle, HdfsExecutionUsage,
     HdfsOpenResourceProfile,
 };
-pub use hdfs_value_retirement::OriginalValueRetirement;
+pub use hdfs_value_retirement::{OriginalValueRegistrationRefused, OriginalValueRetirement};
 
 pub use local_execution::{
     LocalExecutionError, LocalExecutionHandle, LocalExecutionResourceProfile, LocalExecutionUsage,

@@ -36,3 +36,41 @@ The exact 23-file source binding, including new modules, is
 `/private/tmp/prisena-storage-completion/reader-cp4-safety-gates-20261105-status.json`
 and `reader-cp4-strict-r3-20261105-status.json`; the final strict/r3 record closes
 the earlier lint and panic-assertion runs. No native Reader acceptance is inferred.
+
+
+## Actual same-FD protocol and custody
+
+The private ReaderRange wire value now carries only its bounded descriptor
+ticket. Former full-header field names/numbers are reserved, with no dual DTO
+fallback. The authoritative borrowed header and full original witness share the
+actual read-only unnamed metadata FD and its unchanged whole-input bound.
+Host Prepared/descriptor aliases retain the native original owner and release
+the real descriptor and mutex backing before their final custody. Runtime
+checks the claimed header against actual native expectations, imports the
+original account before materializing Strings, then reads the exact witness.
+Rejection cleanup derives only from the actually claimed header/owners; an ACK
+cannot manufacture cleanup or a published Job. The protoc33.4 descriptor is
+5a71e2748efaff2e9204940dc42675bc8d6eafc569fdce4d84d4eb950d684848.
+
+Known value-registration refusal returns its original owner without allocating
+a refusal Box, so an unpublished caller can drop its own aliases and then
+physically retire the returned capture/response keeper. Unknown or panicked
+ownership still retains original debt. The source identity inventory now covers
+SDK, Parquet/admission and native caller source, including added files; mutation
+and addition tests verify that those changes invalidate the build identity.
+
+Complete Contract tests passed100/0 and Host179/0 with12ignored; Runtime
+passed275/0 with5ignored, plus two standalone1/0 helpers. Strict all-target
+Contract/Host/Runtime and formatting passed. A final forced-source rebuild
+confirmed the exact frozen23-file snapshot, including the new native custody
+module. Records are reader-cp5a-safety-r2, reader-cp5a-strict-r4 and
+reader-cp5a-source-confirmed-r5-20261105 status/log files in the same directory.
+Initial exact quote/RPC expectations, cancellation assertion/barrier hang and
+strict interface issues remain preserved as separate unsuccessful runs. The
+cancellation test now counts exact header bytes and proves no witness body read,
+with RAII blocker release and bounded diagnostic waits.
+
+The actual application pre-ACK/Submit bridge, disjoint output IPC and persistent
+transport ownership, SessionStore and complete native Parquet callers remain
+unfinished. No original Source qualification, Some backend or native acceptance
+is inferred from these passing protocol/ownership tests.

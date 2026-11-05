@@ -874,6 +874,7 @@ mod tests {
                 "ReleaseOwner",
                 "RevokeConnectionRevision",
                 "ApplyAdmissionPolicy",
+                "DescribeHdfsOpen",
                 "Shutdown",
                 "StageInput",
                 "FetchResult",
@@ -882,6 +883,7 @@ mod tests {
             .into_iter()
             .collect()
         );
+        assert_eq!(methods["DescribeHdfsOpen"], (false, false));
         assert_eq!(methods["StageInput"], (true, false));
         assert_eq!(methods["FetchResult"], (false, true));
         assert_eq!(methods["ProjectRetained"], (false, true));

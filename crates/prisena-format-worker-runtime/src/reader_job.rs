@@ -267,6 +267,7 @@ pub(crate) struct ReaderWitness {
     pub(crate) buffer: WitnessBuffer,
     pub(crate) length: u64,
     pub(crate) _control: HdfsAllocationLoan,
+    pub(crate) _info_payment: Option<HdfsAllocationLoan>,
 }
 
 pub(crate) struct MetadataControl {

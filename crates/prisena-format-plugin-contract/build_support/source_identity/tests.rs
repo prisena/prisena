@@ -156,3 +156,27 @@ fn new_core_authority_source_is_watched_collected_and_changes_identity() {
     assert!(after.relative_files.contains(&PathBuf::from(NEW_SOURCE)));
     assert_ne!(before.sha256, after.sha256);
 }
+
+#[test]
+fn selected_hdfs_capture_document_and_sdk_changes_and_new_callers_change_identity() {
+    for directory in [
+        "../prisena-plugin-sdk/src",
+        "../prisena-parquet/src",
+        "../prisena-parquet-admission/src",
+        "../../plugins/formats/parquet/native/src",
+    ] {
+        let mirror = Mirror::populated();
+        let before = collect_build_identity(&mirror.contract).unwrap();
+        let path = mirror
+            .contract
+            .join(directory)
+            .join("actual_hdfs_caller.rs");
+        fs::write(&path, "// original selected caller A\n").unwrap();
+        let added = collect_build_identity(&mirror.contract).unwrap();
+        assert_ne!(before.sha256, added.sha256);
+        fs::write(&path, "// original selected caller B\n").unwrap();
+        let changed = collect_build_identity(&mirror.contract).unwrap();
+        assert_ne!(added.sha256, changed.sha256);
+        assert_eq!(added.relative_files, changed.relative_files);
+    }
+}

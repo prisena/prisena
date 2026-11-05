@@ -68,6 +68,9 @@ use tower::service_fn;
 
 mod job_channel;
 mod reader_description;
+mod reader_metadata;
+use reader_metadata::MetadataCustody;
+pub use reader_metadata::{NativeReaderMetadataOwner, native_reader_custody_layouts};
 pub(crate) mod retirement;
 pub use retirement::{
     AuthenticatedNoAcceptedJobRetired, AuthenticatedOpenImportWorkRetired,
@@ -126,6 +129,9 @@ pub struct PreparedHostJob {
     retryable_staged_input: Option<Arc<RetryableStagedInput>>,
     /// Local rights remain Host-owned until this one-shot Submit takes them.
     descriptors: Mutex<Option<PreparedDescriptors>>,
+    // Last: request, physical rights and native descriptor mutex must retire
+    // before the final original metadata custody/loan owner.
+    native_reader: Option<MetadataCustody>,
 }
 
 #[derive(Default)]
@@ -142,6 +148,10 @@ struct PreparedDescriptor {
 
 enum PreparedFile {
     Plain(File),
+    Reader {
+        file: File,
+        _custody: MetadataCustody,
+    },
     Leased(Box<FileReadLease>),
 }
 
@@ -194,7 +204,7 @@ impl PreparedDescriptor {
             _reservation: self._reservation,
         };
         match (&ready.resource, expected) {
-            (PreparedFile::Plain(_), None) => {}
+            (PreparedFile::Plain(_) | PreparedFile::Reader { .. }, None) => {}
             (PreparedFile::Leased(lease), Some(policy)) if lease.matches_declaration(policy) => {
                 lease
                     .verify_before_delivery(deadline)
@@ -926,7 +936,7 @@ impl WorkerConnection {
             .as_ref()
             .ok_or(WorkerConnectionError::FailedPrecondition)?;
         match &descriptor.resource {
-            PreparedFile::Plain(file) => {
+            PreparedFile::Plain(file) | PreparedFile::Reader { file, .. } => {
                 crate::descriptor_lane::send(lane, ticket, std::os::fd::AsFd::as_fd(file))
                     .map_err(|_| WorkerConnectionError::ControlTimeout)
             }
@@ -974,7 +984,7 @@ impl WorkerConnection {
         request: HostJobRequest,
         frozen: FrozenHostJobPolicy,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
-        self.prepare_job_with_optional_query_settings(request, None, frozen)
+        self.prepare_job_with_optional_query_settings(request, None, frozen, None)
     }
 
     pub fn prepare_query_job_with_policy(
@@ -983,7 +993,7 @@ impl WorkerConnection {
         settings: QuerySettingsSnapshotV1,
         frozen: FrozenHostJobPolicy,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
-        self.prepare_job_with_optional_query_settings(request, Some(settings), frozen)
+        self.prepare_job_with_optional_query_settings(request, Some(settings), frozen, None)
     }
 
     fn prepare_job_with_optional_query_settings(
@@ -991,6 +1001,7 @@ impl WorkerConnection {
         mut request: HostJobRequest,
         query_settings: Option<QuerySettingsSnapshotV1>,
         frozen: FrozenHostJobPolicy,
+        native_reader: Option<MetadataCustody>,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
         let source_admission_deadline = Instant::now()
             .checked_add(Duration::from_secs(
@@ -1009,10 +1020,11 @@ impl WorkerConnection {
                 prisena_format_plugin_contract::grpc_wire::source_authority::Scope::ReaderRange(_)
             )
         ) {
-            // The ordinary descriptor path cannot turn a wire predebit into a
-            // native Source. The concrete original HDFS source/metadata and
-            // independently paid retirement importer is a separate entrance.
-            return Err(WorkerConnectionError::FailedPrecondition);
+            if native_reader.is_none() {
+                return Err(WorkerConnectionError::FailedPrecondition);
+            }
+        } else if native_reader.is_some() {
+            return Err(WorkerConnectionError::InvalidRequest);
         }
         // Ticket size is included in every preflight bound, but minting one
         // creates no Worker right. Raw pre-delivered tickets are not accepted.
@@ -1209,6 +1221,7 @@ impl WorkerConnection {
             source_admission_deadline,
             sequence,
             request: wire,
+            native_reader,
             retryable_staged_input,
             descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         })
@@ -2631,7 +2644,8 @@ fn source_descriptor_ticket(source: &SourceAuthority) -> Option<&str> {
     match source.scope.as_ref()? {
         Scope::Local(local) => local.descriptor_ticket.as_deref(),
         Scope::CapturedCopy(copy) => copy.descriptor_ticket.as_deref(),
-        Scope::Remote(_) | Scope::ReaderRange(_) => None,
+        Scope::ReaderRange(reader) => reader.metadata_descriptor_ticket.as_deref(),
+        Scope::Remote(_) => None,
     }
 }
 
@@ -2641,7 +2655,8 @@ fn source_descriptor_ticket_mut(source: &mut SourceAuthority) -> Option<&mut Opt
     match source.scope.as_mut()? {
         Scope::Local(local) => Some(&mut local.descriptor_ticket),
         Scope::CapturedCopy(copy) => Some(&mut copy.descriptor_ticket),
-        Scope::Remote(_) | Scope::ReaderRange(_) => None,
+        Scope::ReaderRange(reader) => Some(&mut reader.metadata_descriptor_ticket),
+        Scope::Remote(_) => None,
     }
 }
 
@@ -2697,6 +2712,7 @@ mod tests {
                 source_authority: request.source_authority.clone(),
                 ..Default::default()
             },
+            native_reader: None,
             retryable_staged_input: None,
             descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         };

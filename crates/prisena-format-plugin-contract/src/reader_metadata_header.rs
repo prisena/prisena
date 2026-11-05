@@ -27,6 +27,7 @@ pub enum ReadingOperation {
     Detail = 4,
 }
 
+#[derive(Debug, Eq, PartialEq)]
 pub struct SourceHeaderSpec<'a> {
     pub source_reference: &'a str,
     pub connection_revision: &'a str,
@@ -51,6 +52,7 @@ pub struct ExecutionRequirements {
     pub control_bytes: u64,
     pub control_ipc_bytes: u64,
 }
+#[derive(Debug, Eq, PartialEq)]
 pub struct OperationHeaderSpec<'a> {
     pub window_id: &'a str,
     pub operation_key: &'a str,
@@ -62,6 +64,7 @@ pub struct OperationHeaderSpec<'a> {
     pub import_control_predebited_bytes: u64,
     pub execution: ExecutionRequirements,
 }
+#[derive(Debug, Eq, PartialEq)]
 pub struct HeaderSpec<'a> {
     pub source: SourceHeaderSpec<'a>,
     pub operation: OperationHeaderSpec<'a>,

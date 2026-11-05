@@ -94,7 +94,12 @@ impl ReaderRetirement {
         changed: Arc<tokio::sync::Notify>,
         control: ImportedSettlementControl,
     ) -> Result<Self, HdfsExecutionError> {
-        if role == Role::Format || !control.matches(Self::layout()?, role, &info.pregrant_nonce) {
+        let pregrant = if role == Role::SourceRoot {
+            info.initial_pregrant_nonce
+        } else {
+            info.pregrant_nonce
+        };
+        if role == Role::Format || !control.matches(Self::layout()?, role, &pregrant) {
             return Err(HdfsExecutionError::Authority);
         }
         Ok(Self {
@@ -104,7 +109,7 @@ impl ReaderRetirement {
                 job: Id::new(job)?,
                 epoch: Id::new(&info.worker_epoch)?,
                 source: Id::new(&info.source_reference)?,
-                pregrant: info.pregrant_nonce,
+                pregrant,
                 readiness: info.source_readiness,
                 release: info.release_nonce,
             },
@@ -125,9 +130,10 @@ impl ReaderRetirement {
         source: &Self,
         original: FormatPartitionGrant,
         control: ImportedSettlementControl,
+        operation_pregrant: &[u8; 32],
     ) -> Result<Self, HdfsExecutionError> {
         if source.role != Role::SourceRoot
-            || !control.matches(Self::layout()?, Role::Format, &source.identity.pregrant)
+            || !control.matches(Self::layout()?, Role::Format, operation_pregrant)
         {
             return Err(HdfsExecutionError::Authority);
         }
@@ -137,7 +143,10 @@ impl ReaderRetirement {
         Ok(Self {
             channel: source.channel,
             role: Role::Format,
-            identity: source.identity,
+            identity: Identity {
+                pregrant: control.pregrant(),
+                ..source.identity
+            },
             role_nonce: original.partition_nonce,
             state: Mutex::new(State {
                 partition: Some(original),
@@ -362,19 +371,32 @@ impl ReaderRetirement {
         &self,
         value: T,
         backing: crate::HdfsAllocationLoan,
-    ) -> Result<(), HdfsExecutionError> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| HdfsExecutionError::Invariant)?;
+    ) -> Result<(), crate::OriginalValueRegistrationRefused<T>> {
+        let state = self.state.lock();
+        let mut state = match state {
+            Ok(state) => state,
+            Err(_) => {
+                drop(backing);
+                return Err(crate::OriginalValueRegistrationRefused {
+                    error: HdfsExecutionError::Invariant,
+                    owner: value,
+                });
+            }
+        };
         if self.role != Role::Format
             || state.fault
             || state.keeper_registered
             || state.sent & 2 != 0
         {
-            return Err(HdfsExecutionError::Authority);
+            drop(state);
+            drop(backing);
+            return Err(crate::OriginalValueRegistrationRefused {
+                error: HdfsExecutionError::Authority,
+                owner: value,
+            });
         }
-        // Backing was reserved by the actual original handle before this Box.
+        // All known refusal branches preserve value on the caller's stack.
+        // Only this success path constructs its prepaid actual concrete Box.
         state.value_keeper = Some(crate::hdfs_value_retirement::ValueKeeper::new(
             value, backing,
         ));

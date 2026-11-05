@@ -36,33 +36,38 @@ pub(crate) struct RejectedRole {
     stage: u8,
 }
 impl RejectedRole {
-    fn capture(request: &SubmitJobRequest, context: &CallContext) -> Option<[Self; 2]> {
+    fn capture(
+        request: &SubmitJobRequest,
+        context: &CallContext,
+        descriptor: &std::os::fd::OwnedFd,
+    ) -> Option<[Self; 2]> {
+        use prisena_format_plugin_contract::reader_metadata_header::MAX_HEADER_BYTES;
         let authority = request.source_authority.as_ref()?;
-        let Some(source_authority::Scope::ReaderRange(range)) = authority.scope.as_ref() else {
+        let Some(source_authority::Scope::ReaderRange(_)) = authority.scope.as_ref() else {
             return None;
         };
+        let mut header = [0; MAX_HEADER_BYTES];
+        let view = crate::source_metadata::claimed_header(descriptor, &mut header).ok()?;
+        let spec = view.spec();
         let epoch = context.worker_epoch.as_deref()?;
         let source = authority.source_reference.as_deref()?;
-        if range.worker_epoch.as_deref() != Some(epoch)
+        if spec.source.worker_epoch != epoch
+            || spec.source.source_reference != source
             || request.source_reference.as_deref() != Some(source)
-            || request.owner.as_ref()?.window_id != range.owner_window_id
+            || request.owner.as_ref()?.window_id.as_deref() != Some(spec.operation.window_id)
+            || request.operation_key.as_deref() != Some(spec.operation.operation_key)
         {
             return None;
         }
-        let nonce = |value: &[u8]| -> Option<[u8; 32]> {
-            let value = value.try_into().ok()?;
-            if value == [0; 32] { None } else { Some(value) }
-        };
         let epoch = Id::new(epoch)?;
         let source = Id::new(source)?;
-        let pregrant = nonce(&range.pregrant_nonce)?;
-        let release = nonce(&range.release_nonce)?;
+        let release = spec.source.release_nonce;
         Some([
             Self {
                 role: Role::SourceRoot,
                 epoch,
                 source,
-                pregrant,
+                pregrant: spec.source.initial_source_pregrant_nonce,
                 release,
                 stage: 0,
             },
@@ -70,7 +75,7 @@ impl RejectedRole {
                 role: Role::OpenImport,
                 epoch,
                 source,
-                pregrant,
+                pregrant: spec.operation.operation_pregrant_nonce,
                 release,
                 stage: 0,
             },
@@ -117,7 +122,10 @@ impl JobRuntime {
         request: SubmitJobRequest,
         descriptors: SubmissionDescriptors,
     ) -> (Result<String, Status>, Option<[RejectedRole; 2]>) {
-        let candidate = RejectedRole::capture(&request, &self.context);
+        let candidate = descriptors
+            .source
+            .as_ref()
+            .and_then(|descriptor| RejectedRole::capture(&request, &self.context, descriptor));
         let claimed = descriptors.source.is_some();
         let result = self.submit_claimed_on_channel(channel, request, descriptors);
         if result.is_ok() || !claimed {

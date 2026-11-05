@@ -4,7 +4,6 @@
 use super::{ConnectionInner, HostChannelJob, PreparedHostJob, WorkerConnectionError};
 use prisena_format_plugin_contract::{
     grpc::valid_wire_id,
-    grpc_wire::source_authority,
     reader_grant::{NativeIdentity, native_identity_fingerprint},
     reader_partition::{FormatPartitionGrant, ReaderAliasesReleased, ReaderWorkRetired},
     reader_retirement::{ImportEnd, JobBinding, Kind, Message, RETIREMENT_FRAME_BYTES, Role},
@@ -54,6 +53,7 @@ pub struct ReaderRetirementSource {
     epoch: NativeId,
     source: NativeId,
     pregrant: [u8; 32],
+    initial_pregrant: [u8; 32],
     revision: NativeId,
     metadata_profile: [u8; 32],
     readiness: [u8; 32],
@@ -65,14 +65,13 @@ pub struct ReaderRetirementSource {
 }
 impl ReaderRetirementSource {
     pub fn from_prepared(prepared: &PreparedHostJob) -> Result<Self> {
-        let original = prepared
-            .request
-            .source_authority
+        let native = prepared
+            .native_reader
             .as_ref()
             .ok_or(WorkerConnectionError::InvalidRequest)?;
-        let Some(source_authority::Scope::ReaderRange(range)) = original.scope.as_ref() else {
-            return Err(WorkerConnectionError::InvalidRequest);
-        };
+        let header = native.header();
+        let source = &header.source;
+        let operation = &header.operation;
         let connection = prepared
             .connection
             .upgrade()
@@ -82,62 +81,42 @@ impl ReaderRetirementSource {
             .worker_epoch
             .as_deref()
             .ok_or(WorkerConnectionError::InvalidRequest)?;
-        let source = original
-            .source_reference
-            .as_deref()
-            .ok_or(WorkerConnectionError::InvalidRequest)?;
-        if range.worker_epoch.as_deref() != Some(epoch)
-            || prepared.request.source_reference.as_deref() != Some(source)
-            || range.source_correlation_epoch == 0
-            || range.operation_deadline_ns == 0
-            || prepared.request.connection_revision != range.connection_revision
+        if source.worker_epoch != epoch
+            || prepared.request.source_reference.as_deref() != Some(source.source_reference)
+            || prepared.request.connection_revision.is_some()
             || prepared
                 .request
                 .owner
                 .as_ref()
                 .and_then(|o| o.window_id.as_deref())
-                != range.owner_window_id.as_deref()
+                != Some(operation.window_id)
+            || prepared.request.operation_key.as_deref() != Some(operation.operation_key)
         {
             return Err(WorkerConnectionError::InvalidRequest);
-        }
-        fn nonce(value: &[u8]) -> Result<[u8; 32]> {
-            let value = value
-                .try_into()
-                .map_err(|_| WorkerConnectionError::InvalidRequest)?;
-            if value == [0; 32] {
-                return Err(WorkerConnectionError::InvalidRequest);
-            }
-            Ok(value)
-        }
-        fn fingerprint(kind: NativeIdentity, value: Option<&str>) -> Result<[u8; 32]> {
-            native_identity_fingerprint(kind, value.ok_or(WorkerConnectionError::InvalidRequest)?)
-                .map_err(|_| WorkerConnectionError::InvalidRequest)
         }
         Ok(Self {
             connection: prepared.connection.clone(),
             prepared: prepared.sequence,
             epoch: NativeId::new(epoch)?,
-            source: NativeId::new(source)?,
-            pregrant: nonce(&range.pregrant_nonce)?,
-            revision: NativeId::new(
-                range
-                    .connection_revision
-                    .as_deref()
-                    .ok_or(WorkerConnectionError::InvalidRequest)?,
-            )?,
-            metadata_profile: nonce(&range.metadata_profile_digest)?,
-            readiness: nonce(&range.source_readiness)?,
-            release: nonce(&range.release_nonce)?,
-            connection_fingerprint: fingerprint(
+            source: NativeId::new(source.source_reference)?,
+            pregrant: operation.operation_pregrant_nonce,
+            initial_pregrant: source.initial_source_pregrant_nonce,
+            revision: NativeId::new(source.connection_revision)?,
+            metadata_profile: source.metadata_profile_digest,
+            readiness: source.source_readiness,
+            release: source.release_nonce,
+            connection_fingerprint: native_identity_fingerprint(
                 NativeIdentity::Connection,
-                range.connection_id.as_deref(),
-            )?,
-            binding_fingerprint: fingerprint(
+                source.connection_id,
+            )
+            .map_err(|_| WorkerConnectionError::InvalidRequest)?,
+            binding_fingerprint: native_identity_fingerprint(
                 NativeIdentity::CredentialBinding,
-                range.credential_binding_id.as_deref(),
-            )?,
-            source_epoch: range.source_correlation_epoch,
-            witness: nonce(&range.witness_fingerprint)?,
+                source.credential_binding_id,
+            )
+            .map_err(|_| WorkerConnectionError::InvalidRequest)?,
+            source_epoch: source.source_correlation_epoch,
+            witness: source.witness_fingerprint,
         })
     }
     fn duplicate(&self) -> Self {
@@ -147,6 +126,7 @@ impl ReaderRetirementSource {
             epoch: self.epoch,
             source: self.source,
             pregrant: self.pregrant,
+            initial_pregrant: self.initial_pregrant,
             revision: self.revision,
             metadata_profile: self.metadata_profile,
             readiness: self.readiness,
@@ -639,7 +619,10 @@ impl<S: NativeRetirementSink> RetirementNode<S> {
         Self::prepared(prepared, Role::OpenImport, sink)
     }
     fn prepared(prepared: &PreparedHostJob, role: Role, sink: S) -> Result<Self> {
-        let source = ReaderRetirementSource::from_prepared(prepared)?;
+        let mut source = ReaderRetirementSource::from_prepared(prepared)?;
+        if role == Role::SourceRoot {
+            source.pregrant = source.initial_pregrant;
+        }
         let role_nonce = if role == Role::SourceRoot {
             source.release
         } else {
@@ -1034,7 +1017,7 @@ impl Registry {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use prisena_format_plugin_contract::{hdfs_reader::Correlation, reader_range::FrozenSource};
     use std::alloc::{GlobalAlloc, System};
@@ -1045,6 +1028,24 @@ mod tests {
     static WATCH: AtomicUsize = AtomicUsize::new(0);
     static FREED: AtomicBool = AtomicBool::new(false);
     static SERIAL: Mutex<()> = Mutex::new(());
+    static WATCH_SECOND: AtomicUsize = AtomicUsize::new(0);
+    static FREED_SECOND: AtomicBool = AtomicBool::new(false);
+    pub(crate) fn watch_two(first: usize, second: usize) -> std::sync::MutexGuard<'static, ()> {
+        let guard = SERIAL.lock().unwrap();
+        FREED.store(false, Ordering::Release);
+        FREED_SECOND.store(false, Ordering::Release);
+        WATCH.store(first, Ordering::Release);
+        WATCH_SECOND.store(second, Ordering::Release);
+        guard
+    }
+    pub(crate) fn both_freed() -> bool {
+        FREED.load(Ordering::Acquire) && FREED_SECOND.load(Ordering::Acquire)
+    }
+    pub(crate) fn clear_two() {
+        WATCH.store(0, Ordering::Release);
+        WATCH_SECOND.store(0, Ordering::Release);
+    }
+
     struct ObservedAllocator;
     unsafe impl GlobalAlloc for ObservedAllocator {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
@@ -1062,6 +1063,9 @@ mod tests {
             }
             if WATCH.load(Ordering::Acquire) == p as usize {
                 FREED.store(true, Ordering::Release);
+            }
+            if WATCH_SECOND.load(Ordering::Acquire) == p as usize {
+                FREED_SECOND.store(true, Ordering::Release);
             }
         }
     }
@@ -1118,6 +1122,7 @@ mod tests {
             epoch: NativeId::new("native-epoch").unwrap(),
             source: NativeId::new("source-original").unwrap(),
             pregrant: [4; 32],
+            initial_pregrant: [4; 32],
             revision: NativeId::new("opaque-revision").unwrap(),
             metadata_profile: [9; 32],
             readiness: [2; 32],
