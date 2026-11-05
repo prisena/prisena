@@ -301,8 +301,14 @@ impl Sessions {
                         output_limit,
                     )
                 }
-                // Schema field's constructor census remains a separate
-                // unfinished route; no legacy Subject or unpaid fallback.
+                (Some(path), None) => hdfs_retained::schema_field::project(
+                    &session.capture,
+                    path,
+                    schema.value.offset.unwrap_or(0),
+                    session.window(schema.value.limit.unwrap_or(crate::document::WINDOW_ROWS)),
+                    &current,
+                    output_limit,
+                ),
                 _ => return Err(Failure::Request),
             }
         } else {

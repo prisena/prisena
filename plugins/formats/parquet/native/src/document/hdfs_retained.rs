@@ -1042,3 +1042,6 @@ pub(crate) mod column_chunk_page;
 
 #[path = "hdfs_retained/schema_page.rs"]
 pub(crate) mod schema_page;
+
+#[path = "hdfs_retained/schema_field.rs"]
+pub(crate) mod schema_field;
