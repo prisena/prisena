@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 mod hdfs_open_funding;
+pub(crate) use hdfs_open_funding::selected_metadata_layouts;
 pub(crate) use hdfs_open_funding::{HdfsOpenFundingOwner, OriginalHdfsSourceCustody};
 pub use hdfs_open_funding::{
     HdfsOpenMetadataFrame, HdfsSourceCorrelation, PreparedNativeHdfsSource,

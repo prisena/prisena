@@ -74,7 +74,7 @@ impl SourceImportControl {
     pub(super) fn original_account(&self) -> &OperationAccount {
         &self.0.original
     }
-    pub(super) fn retain(&self) -> Self {
+    pub(crate) fn retain(&self) -> Self {
         Self(self.0.clone())
     }
     pub(super) fn matches(&self, source: &str, worker: &str, pregrant: &[u8; 32]) -> bool {
@@ -280,6 +280,9 @@ impl NativeSourceImport {
     pub(crate) fn source(&self) -> &HdfsRetainedSourceOwner {
         &self.source
     }
+    pub(crate) fn original_deadline(&self) -> std::time::Instant {
+        self.reading.frozen().deadline()
+    }
     pub(crate) fn from_original(custody: OriginalHdfsSourceCustody<'_>) -> Result<Self> {
         custody
             .check_current()
@@ -289,6 +292,8 @@ impl NativeSourceImport {
         let readiness = parts.identity.readiness();
         let release_nonce = parts.identity.release_nonce();
         let pregrant_nonce = parts.identity.pregrant_nonce();
+        let metadata_profile_digest = parts.identity.metadata_profile_digest();
+        let witness_fingerprint = parts.identity.witness_fingerprint();
         let (source_reference, worker_epoch) = parts.identity.into_ids();
         let observation = parts.observation;
         let reading = parts.reading;
@@ -302,6 +307,8 @@ impl NativeSourceImport {
             readiness,
             release_nonce,
             pregrant_nonce,
+            metadata_profile_digest,
+            witness_fingerprint,
         };
         let host_bytes = observation
             .retained_requested_bytes()

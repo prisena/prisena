@@ -9,7 +9,10 @@ use crate::hdfs_account::{
 use prisena_format_plugin_contract::hdfs_reader::Correlation;
 use std::sync::Arc;
 
+mod intention;
 mod native;
+pub(crate) use intention::selected_intention_task_layouts;
+pub(crate) use intention::{OriginalReaderHostTask, ReaderHostTaskTransfer};
 pub use native::{
     NativeReaderProcessPayment, NativeReaderRunnerPayment, NativeReaderStartupHold,
     NativeReaderValueSettlement,
