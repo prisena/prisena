@@ -558,20 +558,20 @@ async function replayBrowserCopy(origin: BrowserCopyOrigin, openRequestId: strin
 }
 
 /** Ordinary Browser rows replay their producer's recorded Open through the same view reference. */
-export async function browserOpenStorageSelection(selection: BrowserOpenSelection, openRequestId: string): Promise<SourceOpenResult> {
+export async function browserOpenStorageSelection(selection: BrowserOpenSelection, openRequestId: string, options: Pick<import("../types").StorageBrowserOpenOptions, "intent" | "formatId"> = {}): Promise<SourceOpenResult> {
   const view = browserStorageViews.get(selection.view.lease);
   const entry = view?.epoch === selection.view.epoch ? view.entries.find((item) => item.displayId === selection.displayId) : undefined;
   const root = browserBoundRoot;
   if (!root || root.rootId !== view?.rootId || !entry || entry.kind !== "file"
     || root.remote?.fileOpen.kind === "none" || root.remote?.fileOpen.kind === "copy"
-    || entry.recognition.kind !== "candidates" || entry.recognition.candidates.length !== 1) throw new Error("storageBrowserOpenUnavailable");
-  const format = entry.recognition.candidates[0]!.formatId;
-  if (!isBuiltFormatId(format)) throw new Error("storageBrowserOpenUnavailable");
+    || (!options.formatId && (entry.recognition.kind !== "candidates" || entry.recognition.candidates.length !== 1))) throw new Error("storageBrowserOpenUnavailable");
+  const format = options.formatId ?? (entry.recognition.kind === "candidates" ? entry.recognition.candidates[0]?.formatId : undefined);
+  if (!format || !isBuiltFormatId(format)) throw new Error("storageBrowserOpenUnavailable");
   const target = targetKindOfFormat(format);
   if (!target) throw new Error("storageBrowserOpenUnavailable");
   const key = JSON.stringify([root.rootId, root.remote?.connectionRevision, selection.view.lease, entry.displayId, entry.observationGeneration]);
   const existing = [...browserSessions.values()].find((item) => item.entryId === key);
-  if (existing?.overview.worker && existing.overview.sourceAccess) return { kind: "focusSession", attachment: {
+  if (options.intent !== "fresh" && existing?.overview.worker && existing.overview.sourceAccess) return { kind: "focusSession", attachment: {
     sessionHandle: existing.overview.sessionId, sourceReference: `mock-browser-source-${existing.overview.sessionId}`,
     worker: existing.overview.worker, sourceAccess: { kind: "direct" },
   } };

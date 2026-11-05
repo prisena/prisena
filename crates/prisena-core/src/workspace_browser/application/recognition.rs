@@ -350,6 +350,17 @@ impl ApplicationBrowser {
     }
 }
 
+/// Only the selected native file path is considered. The HDFS background
+/// scheduler still refuses recognition; this performs no body/namespace IO.
+pub(super) fn explicit_hdfs_file_hint(
+    recognizer: Option<&Recognizer>,
+    entry: &EntryWitness,
+) -> Option<BrowserRecognition> {
+    let recognizer = recognizer.filter(|r| matches!(r, Recognizer::Hdfs(_)))?;
+    (entry.native.kind == BrowserEntryKind::File)
+        .then(|| recognize_one(recognizer, None, None, entry))
+}
+
 fn recognize_one(
     recognizer: &Recognizer,
     root: Option<&Arc<RootHandle>>,

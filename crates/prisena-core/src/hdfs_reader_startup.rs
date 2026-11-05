@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod qualification;
-pub(crate) use qualification::SelectedNativeStartupQualification;
+pub(crate) use qualification::{NativeReadingIntent, SelectedNativeStartupQualification};
 mod open;
 pub(crate) use open::SourceImportSelection;
 

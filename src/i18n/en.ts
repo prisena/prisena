@@ -442,6 +442,7 @@ export const en = {
   "workerAvailability.resourceReportLastReported": "Last reported",
   "workerAvailability.resourceReportNotReported": "Not reported",
   "contextMenu.openFresh": "Open Fresh",
+  "contextMenu.openAs": "Open As",
   "contextMenu.openToSide": "Open Fresh to the Side",
   "contextMenu.expand": "Expand",
   "contextMenu.collapse": "Collapse",

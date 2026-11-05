@@ -461,6 +461,10 @@ describe("Workspace discovery browser adapter", () => {
       expect(opened.overview.document).toEqual(seed.overview.document);
       expect(opened.overview.sourceRevision).toBe(seed.overview.sourceRevision);
       expect((await inspectorApi.activateBrowserSelection(intention, "mock-browser-focus")).kind).toBe("focusSession");
+      const fresh = await inspectorApi.activateBrowserSelection(intention, "mock-browser-fresh", undefined, { intent: "fresh" });
+      if (fresh.kind !== "opened") throw new Error("Fresh must replay a new recorded Session");
+      expect(fresh.overview.sessionId).not.toBe(opened.overview.sessionId);
+      expect(fresh.overview.document).toEqual(seed.overview.document);
       await expect(inspectorApi.activateBrowserSelection({ ...intention, view: { ...intention.view, epoch: intention.view.epoch + 1 } }, "stale-browser-view"))
         .rejects.toThrow("storageBrowserOpenUnavailable");
       expect(await inspectorApi.removeWorkspaceRoot(picked.root.rootId)).toBe(true);

@@ -191,3 +191,26 @@ pub(crate) fn with_file_activation_fixture<T>(
         super::observation::tests::retained_source_metadata_for(&mut fixture);
     test(&mut fixture.authority, &mount, &account, observation)
 }
+
+/// Same current Binding with equal and changed full-content vectors, plus an
+/// independent Binding. Finite paid metadata only; no transport/Source proof.
+#[cfg(test)]
+pub(crate) fn with_file_activation_comparison_fixture<T>(
+    test: impl FnOnce(
+        HdfsFileObservation,
+        HdfsFileObservation,
+        HdfsFileObservation,
+        HdfsFileObservation,
+    ) -> T,
+) -> T {
+    let mut original = super::tests::Fixture::new();
+    let (old, _old) = super::observation::tests::retained_source_metadata_blocks(&mut original, 2);
+    let (fresh, _fresh) =
+        super::observation::tests::retained_source_metadata_blocks(&mut original, 2);
+    let (changed, _changed) =
+        super::observation::tests::retained_source_metadata_blocks(&mut original, 3);
+    let mut other = super::tests::Fixture::new();
+    let (foreign, _foreign) =
+        super::observation::tests::retained_source_metadata_blocks(&mut other, 2);
+    test(old, fresh, changed, foreign)
+}

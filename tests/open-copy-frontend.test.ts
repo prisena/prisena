@@ -198,3 +198,30 @@ for (const outcome of ["success", "failure"] as const) {
     }
   }, 10_000);
 }
+
+test("Open As remains generic and follows the native source gate for extensionless files", async () => {
+  const { storageBrowserOpenAsFormats } = await import("../src/components/explorer/storageBrowserRows");
+  const unknown = entry("opaque", "opaque", { kind: "file", recognition: { kind: "notTarget" } });
+  const unavailable = root(remote("hdfsGssapiPrivacy", { kind: "none" }));
+  expect(storageBrowserOpenAsFormats(unavailable, unknown)).toEqual([]);
+  expect(storageBrowserFileAction(unavailable, unknown)).toBeNull();
+  // Direct is a native fact for a qualified profile; the frontend grants none.
+  const direct = root(remote("hdfsGssapiPrivacy", { kind: "direct" }));
+  const choices = storageBrowserOpenAsFormats(direct, unknown);
+  expect(choices.some((manifest) => manifest.formatId === "parquet")).toBe(true);
+  expect(choices.every((manifest) => manifest.targetShape === "file" && manifest.sources.some((source) => source === "readerRange"))).toBe(true);
+  expect(storageBrowserFileAction(direct, unknown)?.kind).toBe("direct");
+  expect(storageBrowserOpenAsFormats(direct, { ...unknown, kind: "directory" })).toEqual([]);
+  let opened = 0;
+  const menu = storageBrowserEntryContextMenuEntries({ action: null, unavailable: false, description: "", onOpen: () => {},
+    openAs: [{ id: "explicit", label: "Selected format", run: () => { opened += 1; } }], t });
+  expect(menu).toHaveLength(1);
+  if (menu[0].kind !== "submenu" || menu[0].entries[0].kind !== "action") throw new Error("Open As submenu is required");
+  menu[0].entries[0].run();
+  expect(opened).toBe(1);
+  const disabled = storageBrowserEntryContextMenuEntries({ action: null, unavailable: true, description: "", onOpen: () => {},
+    openAs: [{ id: "explicit", label: "Selected format", run: () => { opened += 1; } }], t });
+  if (disabled[0].kind !== "submenu" || disabled[0].entries[0].kind !== "action") throw new Error("Disabled Open As submenu is required");
+  disabled[0].entries[0].run();
+  expect(opened).toBe(1);
+});

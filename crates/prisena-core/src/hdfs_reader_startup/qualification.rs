@@ -203,8 +203,7 @@ impl SelectedNativeStartupQualification {
     pub(crate) fn freeze_reading_intent(
         &self,
         started_at: std::time::Instant,
-    ) -> crate::hdfs_account::BudgetResult<crate::hdfs_account::reading::FrozenReadingOperation>
-    {
+    ) -> crate::hdfs_account::BudgetResult<NativeReadingIntent> {
         freeze_reading_intent(started_at, self.reading_request)
     }
     pub(crate) fn reader_transport(
@@ -246,16 +245,55 @@ impl SelectedNativeStartupQualification {
     }
 }
 
+/// A selected request and the original user intention's absolute expiry.
+/// No Reading account, assigned credit or Activation spending is stored here.
+pub(crate) struct NativeReadingIntent {
+    request: prisena_format_plugin_contract::hdfs_reader::Budget,
+    expires_at: std::time::Instant,
+}
+impl NativeReadingIntent {
+    pub(crate) fn expires_at(&self) -> std::time::Instant {
+        self.expires_at
+    }
+    /// Called only after the separate original Activation was accepted and the
+    /// final Browser fence selected a new source rather than an existing Tab.
+    pub(crate) fn begin_after_activation(
+        self,
+    ) -> crate::hdfs_account::BudgetResult<crate::hdfs_account::reading::FrozenReadingOperation>
+    {
+        let started_at = std::time::Instant::now();
+        let class_deadline = started_at
+            .checked_add(std::time::Duration::from_nanos(
+                self.request.operation.wall_nanos(),
+            ))
+            .ok_or(crate::hdfs_account::BudgetFailure::Deadline)?;
+        crate::hdfs_account::reading::FrozenReadingOperation::freeze(
+            started_at,
+            self.expires_at.min(class_deadline),
+            self.request,
+        )
+    }
+}
 fn freeze_reading_intent(
     started_at: std::time::Instant,
     request: prisena_format_plugin_contract::hdfs_reader::Budget,
-) -> crate::hdfs_account::BudgetResult<crate::hdfs_account::reading::FrozenReadingOperation> {
-    let deadline = started_at
+) -> crate::hdfs_account::BudgetResult<NativeReadingIntent> {
+    request
+        .validate()
+        .map_err(|_| crate::hdfs_account::BudgetFailure::InvalidClaim)?;
+    let now = std::time::Instant::now();
+    let expires_at = started_at
         .checked_add(std::time::Duration::from_nanos(
             request.operation.wall_nanos(),
         ))
         .ok_or(crate::hdfs_account::BudgetFailure::Deadline)?;
-    crate::hdfs_account::reading::FrozenReadingOperation::freeze(started_at, deadline, request)
+    if started_at > now || expires_at <= now {
+        return Err(crate::hdfs_account::BudgetFailure::Deadline);
+    }
+    Ok(NativeReadingIntent {
+        request,
+        expires_at,
+    })
 }
 
 #[cfg(test)]

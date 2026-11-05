@@ -1,7 +1,7 @@
-import type { BrowserOpenSelection, BrowserSourceCopy, LocalPickKind } from "../generated/wire/types";
+import type { BrowserOpenSelection, BrowserSourceCopy, BrowserSourceRequest, LocalPickKind } from "../generated/wire/types";
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
-import { formatIdOfTargetKind, targetKindOfFormat } from "../formats/frontend/catalog";
+import { type FormatId, formatIdOfTargetKind, targetKindOfFormat } from "../formats/frontend/catalog";
 import { openableFormatManifests, opensLocalFile } from "../formats/frontend/targetPresentation";
 /**
  * The command surface the frontend calls, and the module every consumer
@@ -792,12 +792,12 @@ export const inspectorApi = {
     }), request);
   },
 
-  async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceCopy): Promise<SourceOpenResult> {
+  async activateBrowserSelection(selection: BrowserOpenSelection, openRequestId: string, copy?: BrowserSourceCopy, options: { intent?: BrowserSourceRequest["intent"]; formatId?: FormatId } = {}): Promise<SourceOpenResult> {
     if (!isTauri()) {
       if (copy) return browserOpenStorageCopy(selection, openRequestId, copy);
-      return browserOpenStorageSelection(selection, openRequestId);
+      return browserOpenStorageSelection(selection, openRequestId, options);
     }
-    return native.activateBrowserSelection(selection, openRequestId, copy);
+    return native.activateBrowserSelection(selection, openRequestId, copy, options);
   },
 
   async removeWorkspaceRoot(rootId: string): Promise<boolean> {

@@ -738,3 +738,89 @@ async fn missing_expected_directory_file_id_refuses_listing() {
         .collect();
     assert_eq!(calls, vec![Rpc::GetFileInfo]);
 }
+
+#[test]
+fn native_file_locator_is_offline_and_keeps_directory_navigation_separate() {
+    let h = harness(vec![]);
+    let file = listing::project(&entry(
+        "part-λ.parquet",
+        EntryKind::RegularFileHint,
+        Some(2),
+    ))
+    .unwrap();
+    let locator = h.driver.entry_locator(&directory(), &file).unwrap();
+    assert_eq!(locator.bytes(), "/warehouse/part-λ.parquet".as_bytes());
+    assert!(h.driver.child_locator(&directory(), &file).is_err());
+    let child = listing::project(&entry("child", EntryKind::Directory, Some(3))).unwrap();
+    assert_eq!(
+        h.driver
+            .entry_locator(&directory(), &child)
+            .unwrap()
+            .bytes(),
+        h.driver
+            .child_locator(&directory(), &child)
+            .unwrap()
+            .bytes()
+    );
+    let mut root = directory();
+    root.locator = b"/".to_vec();
+    let root_driver = HdfsDriver::new(
+        Arc::clone(&h.runtime),
+        Arc::clone(&h.driver.binding),
+        root.clone(),
+        CapabilityEpoch(1),
+        PolicyEpoch(1),
+    );
+    assert_eq!(
+        root_driver.entry_locator(&root, &file).unwrap().bytes(),
+        "/part-λ.parquet".as_bytes()
+    );
+    assert!(h.runtime.fixture.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn native_file_locator_refuses_unsafe_names_kinds_and_foreign_parent_before_io() {
+    let h = harness(vec![]);
+    let file =
+        listing::project(&entry("part.parquet", EntryKind::RegularFileHint, Some(2))).unwrap();
+    for name in [
+        b".".as_slice(),
+        b"..",
+        b".snapshot",
+        b".reserved",
+        b"a/b",
+        b"a\0b",
+        b"a\nb",
+        b"\xff",
+    ] {
+        let mut invalid = file.clone();
+        invalid.key.name = RawName::new(name.to_vec(), 255).unwrap();
+        assert_eq!(
+            h.driver
+                .entry_locator(&directory(), &invalid)
+                .err()
+                .unwrap()
+                .code,
+            BrowserErrorCode::UnsupportedPath
+        );
+    }
+    for kind in [
+        BrowserEntryKind::Symlink,
+        BrowserEntryKind::Unsupported,
+        BrowserEntryKind::Prefix,
+    ] {
+        let mut invalid = file.clone();
+        invalid.kind = kind;
+        assert!(h.driver.entry_locator(&directory(), &invalid).is_err());
+    }
+    let mut foreign = directory();
+    foreign.mount_epoch = MountAuthorityEpoch(2);
+    assert!(h.driver.entry_locator(&foreign, &file).is_err());
+    foreign = directory();
+    foreign.locator = b"/outside".to_vec();
+    assert!(h.driver.entry_locator(&foreign, &file).is_err());
+    let mut object = file.clone();
+    object.key.facet = BrowserFacet::Object;
+    assert!(h.driver.entry_locator(&directory(), &object).is_err());
+    assert!(h.runtime.fixture.calls.lock().unwrap().is_empty());
+}
