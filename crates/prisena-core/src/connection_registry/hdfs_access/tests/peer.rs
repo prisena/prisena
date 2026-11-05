@@ -113,9 +113,15 @@ pub(in crate::connection_registry::hdfs_access) enum Case {
     WrongKey,
     Enctype,
 }
-fn reply(client: &Principal, tgs: bool, nonce: u32, case: Case) -> Vec<u8> {
+fn reply(
+    client: &Principal,
+    tgs: bool,
+    nonce: u32,
+    case: Case,
+    selected_service: &Principal,
+) -> Vec<u8> {
     let mut client = client.clone();
-    let mut service = service(tgs);
+    let mut service = selected_service.clone();
     match case {
         Case::Client => client.components[0] = "wrong-client".into(),
         Case::Realm => client.realm = "FOREIGN.TEST".into(),
@@ -243,6 +249,8 @@ pub(in crate::connection_registry::hdfs_access) struct Peer {
     pub gate: Gate,
     pub case: Case,
     pub case_at: usize,
+    allowed_services: Vec<Principal>,
+    pub requested_services: Mutex<Vec<Principal>>,
 }
 impl Peer {
     pub fn new(client: &str) -> Self {
@@ -257,7 +265,15 @@ impl Peer {
             gate: Gate::default(),
             case: Case::Normal,
             case_at: 1,
+            allowed_services: vec![service(true)],
+            requested_services: Mutex::new(Vec::new()),
         }
+    }
+    pub fn for_reader(client: &str) -> Self {
+        let mut peer = Self::new(client);
+        peer.allowed_services
+            .push(Principal::new(1, ["dn", "fixture.test"], "PRISENA.TEST"));
+        peer
     }
 }
 impl dispatch::TrackedIo for Peer {
@@ -284,7 +300,20 @@ impl HostIo for Peer {
         let outer = content(content(request, if tgs { 0x6c } else { 0x6a }), 0x30);
         let body = content(member(outer, 4), 0x30);
         assert_eq!(member(body, 8), seq(&[int(20)]));
-        assert_eq!(member(body, 3), name(&service(tgs)));
+        let selected_service = if tgs {
+            self.allowed_services
+                .iter()
+                .find(|service| member(body, 3) == name(service))
+                .expect("only the finite configured service peers may be requested")
+                .clone()
+        } else {
+            service(false)
+        };
+        assert_eq!(member(body, 3), name(&selected_service));
+        self.requested_services
+            .lock()
+            .unwrap()
+            .push(selected_service.clone());
         let client = Principal::new(1, [self.client.as_str()], "PRISENA.TEST");
         if !tgs {
             assert_eq!(member(body, 1), name(&client));
@@ -349,7 +378,7 @@ impl HostIo for Peer {
                 error_reply(&self.client, 24, false, Some(identity), tgs)
             }
             Case::EmptyEnctypes => error_reply(&self.client, 25, true, None, tgs),
-            _ => reply(&client, tgs, nonce, case),
+            _ => reply(&client, tgs, nonce, case, &selected_service),
         })
     }
 }

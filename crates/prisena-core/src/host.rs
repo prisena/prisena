@@ -12,8 +12,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 mod hdfs_open_funding;
-use hdfs_open_funding::HdfsOpenFundingOwner;
-pub use hdfs_open_funding::{HdfsOpenMetadataFrame, HdfsSourceCorrelation};
+pub(crate) use hdfs_open_funding::{HdfsOpenFundingOwner, OriginalHdfsSourceCustody};
+pub use hdfs_open_funding::{
+    HdfsOpenMetadataFrame, HdfsSourceCorrelation, PreparedNativeHdfsSource,
+};
 
 use prisena_format_plugin_contract::grpc::{EVIDENCE_CHUNK_BYTES, valid_wire_id};
 use prisena_format_plugin_contract::grpc_wire::{

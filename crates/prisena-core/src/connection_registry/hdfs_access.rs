@@ -12,6 +12,10 @@ mod kdc;
 mod mount;
 mod namenode;
 mod observation;
+mod reader_preparation;
+pub(crate) use reader_preparation::{
+    BoundReaderPreparation, PreparedReaderServices, ReservedReaderPreparation,
+};
 mod pins;
 pub(crate) mod reader_runner;
 pub mod supervisor;

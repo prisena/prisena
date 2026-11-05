@@ -5,6 +5,8 @@
 
 mod qualification;
 pub(crate) use qualification::SelectedNativeStartupQualification;
+mod open;
+pub(crate) use open::SourceImportSelection;
 
 pub(crate) const fn inspect_selected() -> qualification::CensusReport {
     qualification::inspect_selected()

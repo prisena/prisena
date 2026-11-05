@@ -25,8 +25,10 @@ fn admission() -> (Fixture, HdfsSourceOpenAdmission) {
     let identity = Identity {
         source_reference: "source.native.1".into(),
         worker_epoch: "worker.epoch.1".into(),
+        source_epoch: 1,
         readiness: [1; 32],
         release_nonce: [2; 32],
+        pregrant_nonce: [3; 32],
     };
     let control_bytes = shared_layout::<Debt>().unwrap()
         + MUTEX_BACKING_BYTES
@@ -149,6 +151,127 @@ fn source_admission_requires_the_original_open_to_remain_live() {
 }
 
 #[test]
+fn source_admission_rejects_unbound_native_epoch_and_pregrant_identity() {
+    let _serial = TEST_LOCK.blocking_lock();
+    for no_epoch in [false, true] {
+        let (fixture, mut admission) = admission();
+        if no_epoch {
+            admission.identity.source_epoch = 0;
+        } else {
+            admission.identity.pregrant_nonce = [0; 32];
+        }
+        assert!(matches!(
+            HdfsRetainedSourceOwner::from_open(admission),
+            Err(SourceRetirementFailure::Identity)
+        ));
+        assert_returned(&fixture);
+    }
+}
+
+#[test]
+fn source_receiver_debt_is_independent_in_every_local_remote_order() {
+    let _serial = TEST_LOCK.blocking_lock();
+    // These are the debt's internal state transitions, not fake native proof
+    // constructors or qualification. The real entrance accepts only the Host's
+    // opaque proof after its actual Node/Weak/frame storage is destroyed.
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let (fixture, source, mut retirement) = setup();
+        drop(retirement.begin_transfer(&source).unwrap());
+        let mut source = Some(source);
+        for (index, transition) in order.into_iter().enumerate() {
+            match transition {
+                0 => drop(source.take()),
+                1 => retirement
+                    .record_release("source.native.1", "worker.epoch.1", &[1; 32], &[2; 32])
+                    .unwrap(),
+                2 => retirement
+                    .record_receiver_retired("source.native.1", "worker.epoch.1", &[3; 32])
+                    .unwrap(),
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                retirement.ready(),
+                index == 2,
+                "debt order {order:?}, transition {index}"
+            );
+            if index < 2 {
+                assert!(fixture.source_account.retained().bytes > fixture.source_baseline.bytes);
+                assert_eq!(
+                    fixture.open_account.snapshot().live.queued_operations,
+                    fixture.open_baseline.queued_operations + 1
+                );
+            }
+        }
+        assert!(retirement.settle().is_ok());
+        assert_returned(&fixture);
+    }
+}
+
+#[test]
+fn receiver_retirement_refuses_foreign_or_duplicate_original_source_tuples() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let (fixture, source, mut retirement) = setup();
+    drop(retirement.begin_transfer(&source).unwrap());
+    let paid = fixture.source_account.retained();
+    for (source, epoch, nonce) in [
+        ("other-source", "worker.epoch.1", [3; 32]),
+        ("source.native.1", "other-epoch", [3; 32]),
+        ("source.native.1", "worker.epoch.1", [4; 32]),
+    ] {
+        assert_eq!(
+            retirement.record_receiver_retired(source, epoch, &nonce),
+            Err(SourceRetirementFailure::Identity)
+        );
+        assert_eq!(fixture.source_account.retained(), paid);
+    }
+    retirement
+        .record_receiver_retired("source.native.1", "worker.epoch.1", &[3; 32])
+        .unwrap();
+    assert_eq!(
+        retirement.record_receiver_retired("source.native.1", "worker.epoch.1", &[3; 32]),
+        Err(SourceRetirementFailure::AlreadyAttempted)
+    );
+    assert!(
+        !retirement.ready(),
+        "receiver retirement is not Source release"
+    );
+    retirement
+        .record_release("source.native.1", "worker.epoch.1", &[1; 32], &[2; 32])
+        .unwrap();
+    drop(source);
+    assert!(retirement.settle().is_ok());
+    assert_returned(&fixture);
+}
+
+#[test]
+fn real_format_epoch_exit_can_resolve_unknown_source_supervision_after_local_receiver_destruction()
+{
+    let _serial = TEST_LOCK.blocking_lock();
+    let (fixture, source, mut retirement) = setup();
+    drop(retirement.begin_transfer(&source).unwrap());
+    retirement.unresolved();
+    drop(source);
+    assert!(!retirement.ready());
+    retirement.record_worker_reap("worker.epoch.1").unwrap();
+    assert!(
+        !retirement.ready(),
+        "even a genuine epoch exit does not destroy its local receiver"
+    );
+    retirement
+        .record_receiver_retired("source.native.1", "worker.epoch.1", &[3; 32])
+        .unwrap();
+    assert!(retirement.settle().is_ok());
+    assert_returned(&fixture);
+}
+
+#[test]
 fn source_retirement_requires_actual_local_last_owner_and_remote_fact_in_either_order() {
     let _serial = TEST_LOCK.blocking_lock();
     for remote_first in [false, true] {
@@ -195,6 +318,13 @@ fn source_retirement_requires_actual_local_last_owner_and_remote_fact_in_either_
             assert!(!retirement.ready());
             retirement.record_worker_reap("worker.epoch.1").unwrap();
         }
+        assert!(
+            !retirement.ready(),
+            "remote source facts do not retire the local receiver"
+        );
+        retirement
+            .record_receiver_retired("source.native.1", "worker.epoch.1", &[3; 32])
+            .unwrap();
         assert!(retirement.ready());
         assert!(retirement.settle().is_ok());
         assert_returned(&fixture);
@@ -246,6 +376,10 @@ fn source_transfer_binds_the_exact_original_owner_and_rejects_wrong_or_replayed_
         "the sender's transfer owner is still a real local owner"
     );
     drop(transfer);
+    assert!(!retirement.ready());
+    retirement
+        .record_receiver_retired("source.native.1", "worker.epoch.1", &[3; 32])
+        .unwrap();
     assert!(retirement.settle().is_ok());
     assert_returned(&fixture);
 }
@@ -288,6 +422,10 @@ fn independently_authenticated_source_release_and_worker_reap_can_arrive_in_eith
             "neither remote fact retires a real local alias"
         );
         drop(source);
+        assert!(!retirement.ready());
+        retirement
+            .record_receiver_retired("source.native.1", "worker.epoch.1", &[3; 32])
+            .unwrap();
         assert!(retirement.settle().is_ok());
         assert_returned(&fixture);
     }
@@ -317,6 +455,10 @@ fn lost_or_faulted_source_release_watch_retains_real_worker_control_and_queue_de
                 panic!("fictitious source debt fault");
             }));
             assert!(!retirement.ready());
+        } else if mode == "receiver-lost" {
+            retirement
+                .record_release("source.native.1", "worker.epoch.1", &[1; 32], &[2; 32])
+                .unwrap();
         }
         drop(source);
         drop(retirement);
@@ -328,7 +470,7 @@ fn lost_or_faulted_source_release_watch_retains_real_worker_control_and_queue_de
         assert_observation_retired(&fixture);
         return;
     }
-    for mode in ["lost", "fault"] {
+    for mode in ["lost", "fault", "receiver-lost"] {
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("--exact").arg("hdfs_reader_export::retained_source::tests::lost_or_faulted_source_release_watch_retains_real_worker_control_and_queue_debt")
             .arg("--test-threads=1").env(MODE, mode)

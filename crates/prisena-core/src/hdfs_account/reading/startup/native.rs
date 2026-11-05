@@ -5,9 +5,12 @@ use super::{ReaderStartupDebit, ReadingOperationAccount, StartupInner};
 use crate::connection_registry::hdfs_access::reader_runner::{
     ReaderRunnerJoined, ReaderRunnerUnsubmitted,
 };
+use crate::hdfs_account::reading::producer::{
+    OriginalFormatProducer, ProducerControlTransfer, ProducerWorkTransfer,
+};
 use crate::hdfs_account::{
     AGGREGATE_LIMITS, ARC_HEADER_BYTES, AccountArc, BudgetFailure, BudgetResult, Live,
-    MUTEX_BACKING_BYTES, OPERATION_LIMITS, Permit, lock,
+    MUTEX_BACKING_BYTES, OPERATION_LIMITS, OperationAccount, Permit, lock,
 };
 use crate::hdfs_reader_startup::SelectedNativeStartupQualification;
 use prisena_format_plugin_contract::hdfs_reader::Correlation;
@@ -46,6 +49,14 @@ impl Domain {
         self.drop_payments();
         Ok(())
     }
+    fn retire_unused(&mut self) -> BudgetResult<()> {
+        if self.attempted || self.retired {
+            return Err(BudgetFailure::Closed);
+        }
+        self.retired = true;
+        self.drop_payments();
+        Ok(())
+    }
     fn unresolved(&self) -> bool {
         self.attempted && !self.retired
     }
@@ -58,6 +69,7 @@ impl Domain {
 struct State {
     domains: [Domain; 5],
     fault: bool,
+    format_epoch_reaped: bool,
     escrow_control: Option<Permit>,
 }
 pub(super) struct NativeState(Mutex<State>);
@@ -95,6 +107,7 @@ impl NativeState {
         original: &crate::hdfs_account::OperationAccount,
         debits: [Permit; 5],
         format_work: Live,
+        producer: Option<(ProducerWorkTransfer<'_>, NativeReaderValueSettlement)>,
     ) -> BudgetResult<()> {
         if debits.iter().any(|payment| !payment.belongs_to(original)) {
             return Err(BudgetFailure::InvalidClaim);
@@ -129,9 +142,15 @@ impl NativeState {
         let (work, values) = format
             .split_native_format(format_work)
             .map_err(|(error, _original)| error)?;
+        // Only after every fallible check/split: move the already-paid task
+        // into this WORK owner. It stays live; this transition is not a join.
+        let producer_task = producer.map(|(producer, owner)| producer.commit_with_owner(owner));
+        let producer_possible = producer_task.is_some();
         state.domains[PROCESS].payments[1] = Some(crypto);
         state.domains[PROCESS].payments[2] = Some(reader);
         state.domains[WORK].payments[0] = Some(work);
+        state.domains[WORK].payments[1] = producer_task;
+        state.domains[WORK].attempted = producer_possible;
         state.domains[VALUES].payments[0] = Some(values);
         state.domains[VALUES].payments[1] = Some(quarantine);
         state.escrow_control = Some(control);
@@ -182,6 +201,27 @@ impl ReadingOperationAccount {
         correlation: Correlation,
         selected: &SelectedNativeStartupQualification,
     ) -> BudgetResult<NativeReaderStartupHold> {
+        self.reserve_native_reader_startup_kind(correlation, selected, None)
+    }
+    /// The future Format receiver was prepaid before this Job's Submit.
+    /// Move it into this same startup; do not debit its bytes/queue again.
+    pub(crate) fn reserve_native_reader_startup_prepaid(
+        &self,
+        correlation: Correlation,
+        selected: &SelectedNativeStartupQualification,
+        producer: &OriginalFormatProducer,
+    ) -> BudgetResult<NativeReaderStartupHold> {
+        self.reserve_native_reader_startup_kind(correlation, selected, Some(producer))
+    }
+    fn reserve_native_reader_startup_kind(
+        &self,
+        correlation: Correlation,
+        selected: &SelectedNativeStartupQualification,
+        producer: Option<&OriginalFormatProducer>,
+    ) -> BudgetResult<NativeReaderStartupHold> {
+        let prepaid = producer
+            .map(|producer| producer.control_transfer(&self.original, selected))
+            .transpose()?;
         if selected.process_payment_layout()
             != std::alloc::Layout::new::<NativeReaderProcessPayment>()
         {
@@ -208,7 +248,7 @@ impl ReadingOperationAccount {
                 ..Live::default()
             },
         ];
-        self.reserve_native_domains(correlation, claims)
+        self.reserve_native_domains_prepaid(correlation, claims, prepaid)
     }
 
     // Private accounting seam; no external amount can create selected startup
@@ -217,6 +257,14 @@ impl ReadingOperationAccount {
         &self,
         correlation: Correlation,
         domains: [Live; 3],
+    ) -> BudgetResult<NativeReaderStartupHold> {
+        self.reserve_native_domains_prepaid(correlation, domains, None)
+    }
+    fn reserve_native_domains_prepaid(
+        &self,
+        correlation: Correlation,
+        domains: [Live; 3],
+        prepaid: Option<ProducerControlTransfer<'_>>,
     ) -> BudgetResult<NativeReaderStartupHold> {
         self.frozen.checkpoint()?;
         if self.original.0.root.is_some()
@@ -270,13 +318,20 @@ impl ReadingOperationAccount {
         let mut claims = [
             domains[PROCESS],
             domains[RUNNER],
-            domains[STARTUP_SETTLEMENT],
+            if prepaid.is_some() {
+                Live::default()
+            } else {
+                domains[STARTUP_SETTLEMENT]
+            },
             Live {
                 bytes: control,
                 ..Live::default()
             },
         ];
         for claim in &mut claims {
+            if *claim == Live::default() {
+                continue;
+            }
             claim.bytes = claim
                 .bytes
                 .checked_add(std::mem::size_of::<Permit>())
@@ -315,21 +370,25 @@ impl ReadingOperationAccount {
         operation.reading_transport = Some(transport);
         drop(operation);
         drop(aggregate);
-        let payments = claims.map(|claim| Permit {
-            operation: self.original.clone(),
-            claim,
-            nn_unreserved: 0,
+        let mut payments = claims.map(|claim| {
+            (claim != Live::default()).then(|| Permit {
+                operation: self.original.clone(),
+                claim,
+                nn_unreserved: 0,
+            })
         });
+        if let Some(prepaid) = prepaid {
+            payments[STARTUP_SETTLEMENT] = Some(prepaid.commit(correlation));
+        }
         let [process, runner, settlement, control] = payments;
         let native = NativeState(Mutex::new(State {
-            domains: [Some(process), Some(runner), None, None, Some(settlement)].map(|payment| {
-                Domain {
-                    attempted: false,
-                    retired: false,
-                    payments: [payment, None, None],
-                }
+            domains: [process, runner, None, None, settlement].map(|payment| Domain {
+                attempted: false,
+                retired: false,
+                payments: [payment, None, None],
             }),
             fault: false,
+            format_epoch_reaped: false,
             escrow_control: None,
         }));
         drop(native.state());
@@ -337,7 +396,7 @@ impl ReadingOperationAccount {
             original: self.original.clone(),
             correlation,
             native: Some(native),
-            payment: Some(control),
+            payment: control,
         }));
         Ok(NativeReaderStartupHold { debit })
     }
@@ -430,7 +489,9 @@ impl NativeReaderStartupHold {
         // receiver obligations. Validate all three before burning any of them.
         if [WORK, VALUES, SETTLEMENT_CONTROL].into_iter().any(|index| {
             let domain = &state.domains[index];
-            domain.attempted || domain.retired || domain.payments.iter().all(Option::is_none)
+            (domain.attempted && !(index == WORK && domain.payments[1].is_some()))
+                || domain.retired
+                || domain.payments.iter().all(Option::is_none)
         }) {
             return Err(BudgetFailure::Closed);
         }
@@ -440,6 +501,52 @@ impl NativeReaderStartupHold {
         Ok(NativeReaderValueSettlement {
             debit: self.debit.retain(),
         })
+    }
+    /// Prepare the original receiver owner before allocation. This does not
+    /// authorize or mark a possible range/partition dispatch.
+    pub(crate) fn prepare_values_settlement(&self) -> BudgetResult<NativeReaderValueSettlement> {
+        self.debit.0.original.checkpoint()?;
+        let state = self.native().state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if !state.domains[PROCESS].unresolved()
+            || !state.domains[RUNNER].unresolved()
+            || state.escrow_control.is_none()
+            || [WORK, VALUES, SETTLEMENT_CONTROL].into_iter().any(|index| {
+                state.domains[index].retired
+                    || state.domains[index].payments.iter().all(Option::is_none)
+            })
+            || state.domains[VALUES].attempted
+            || state.domains[SETTLEMENT_CONTROL].attempted
+        {
+            return Err(BudgetFailure::Closed);
+        }
+        Ok(NativeReaderValueSettlement {
+            debit: self.debit.retain(),
+        })
+    }
+    /// The actual native receiver is installed. Burn possible payload/value
+    /// delivery before the typed supply method can send RPC, partition or FD.
+    pub(crate) fn format_dispatch_possible(&self) -> BudgetResult<()> {
+        self.debit.0.original.checkpoint()?;
+        let mut state = self.native().state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if !state.domains[PROCESS].unresolved()
+            || !state.domains[RUNNER].unresolved()
+            || !state.domains[SETTLEMENT_CONTROL].unresolved()
+            || state.domains[WORK].retired
+            || state.domains[VALUES].attempted
+            || state.domains[VALUES].retired
+            || state.domains[VALUES].payments.iter().all(Option::is_none)
+        {
+            return Err(BudgetFailure::Closed);
+        }
+        state.domains[WORK].attempted = true;
+        state.domains[VALUES].attempted = true;
+        Ok(())
     }
     pub fn process_reaped(&self, proof: ReaderProcessReaped) -> BudgetResult<()> {
         self.retire(PROCESS, proof.correlation())
@@ -570,11 +677,77 @@ pub struct NativeReaderValueSettlement {
     debit: ReaderStartupDebit,
 }
 impl NativeReaderValueSettlement {
+    pub(super) fn debt_owner(debit: ReaderStartupDebit) -> Self {
+        Self { debit }
+    }
+    pub(in crate::hdfs_account::reading) fn record_import_work_retired(&self) -> BudgetResult<()> {
+        self.record_actual_work_join()
+    }
+    fn record_actual_work_join(&self) -> BudgetResult<()> {
+        let mut state = self
+            .debit
+            .0
+            .native
+            .as_ref()
+            .expect("native startup")
+            .state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if state.domains[WORK].retired {
+            return Ok(());
+        }
+        state.domains[WORK].retire()
+    }
+    /// Read-only identity of this actual original debtor. Neither this view
+    /// nor a matching tuple constructs another settlement or credit.
+    pub(crate) fn correlation(&self) -> &Correlation {
+        self.debit.correlation()
+    }
+    pub(crate) fn belongs_to(&self, original: &OperationAccount) -> bool {
+        self.debit.matches(original, self.debit.correlation())
+    }
+    /// Protect the actual original future-control debit before constructing
+    /// Node/keeper/native Weak backing. This is not a second reservation.
+    pub(crate) fn begin_receiver(&self, bytes: usize, ipc_bytes: usize) -> BudgetResult<()> {
+        self.debit.0.original.checkpoint()?;
+        let mut state = self
+            .debit
+            .0
+            .native
+            .as_ref()
+            .expect("native startup")
+            .state();
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        let domain = &mut state.domains[SETTLEMENT_CONTROL];
+        let claim = domain.payments[0]
+            .as_ref()
+            .ok_or(BudgetFailure::Closed)?
+            .claim();
+        if claim
+            .bytes
+            .checked_sub(std::mem::size_of::<Permit>())
+            .is_none_or(|available| available < bytes)
+            || claim.ipc_bytes < ipc_bytes
+            || claim.queued_operations != 1
+        {
+            return Err(BudgetFailure::Limit);
+        }
+        domain.begin()
+    }
     pub fn released(&self, proof: AuthenticatedReaderValuesReleased) -> BudgetResult<()> {
         retire(&self.debit, VALUES, proof.correlation())
     }
     pub fn work_retired(&self, proof: AuthenticatedReaderWorkRetired) -> BudgetResult<()> {
-        retire(&self.debit, WORK, proof.correlation())
+        if self.debit.correlation() != proof.correlation() {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        // Import and Format observe the same registered producer's actual
+        // join independently. A second genuine role fact never refunds twice;
+        // replay/ordinal checks remain on the authenticated native channel.
+        self.record_actual_work_join()
     }
     pub fn format_epoch_reaped(
         &self,
@@ -596,20 +769,21 @@ impl NativeReaderValueSettlement {
         if state.fault {
             return Err(BudgetFailure::Accounting);
         }
-        if [WORK, VALUES]
-            .into_iter()
-            .any(|index| !state.domains[index].attempted)
-            || [WORK, VALUES]
-                .into_iter()
-                .all(|index| state.domains[index].retired)
-        {
+        if state.format_epoch_reaped {
             return Err(BudgetFailure::Closed);
         }
         for index in [WORK, VALUES] {
             if !state.domains[index].retired {
-                state.domains[index].retire()?;
+                if state.domains[index].attempted {
+                    state.domains[index].retire()?;
+                } else {
+                    state.domains[index].retire_unused()?;
+                }
             }
         }
+        // Independent authenticated join/value facts may have retired either
+        // domain already. The physical epoch fact itself is still once-only.
+        state.format_epoch_reaped = true;
         Ok(())
     }
     pub fn local_control_retired(&self, proof: ReaderSettlementControlRetired) -> BudgetResult<()> {

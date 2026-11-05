@@ -23,10 +23,14 @@ pub use source::{HostSourceFrame, encode_source, observed_content_fingerprint};
 mod reservation;
 pub use reservation::{HostCapsuleEnvelope, HostCapsuleReservation};
 mod retained_source;
+pub(crate) use retained_source::{
+    FormatRetirementSink, SourceRetirementSink, SourceTransferController,
+};
 pub use retained_source::{
     HdfsRetainedSourceOwner, HdfsSourceOpenAdmission, HdfsSourceRetirement, HdfsSourceTransfer,
     SourceRetirementFailure,
 };
+pub(crate) use retained_source::{NativeSourceImport, SourceImportControl};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Failure {
@@ -40,6 +44,7 @@ pub enum Failure {
 
 /// Each service identity is independently selected by original native authority;
 /// it is not recovered from a ticket or mutable Connection lookup.
+#[derive(Clone, Copy)]
 pub struct HostMember<'a> {
     pub credential: &'a CheckedServiceCredential,
     pub service: Identity<'a>,

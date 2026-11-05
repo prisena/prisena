@@ -36,6 +36,14 @@ fn decode_case(operation: &HdfsCheckOperation, logical: &[u8]) -> metadata::Resu
 pub(crate) fn retained_source_metadata_fixture() -> (HdfsFileObservation, ledger::OperationAccount)
 {
     let mut fixture = Fixture::new();
+    retained_source_metadata_for(&mut fixture)
+}
+
+/// Same finite metadata decode under the caller's original current Binding.
+/// This is a unit fixture, not Source/Job or native close qualification.
+pub(in crate::connection_registry::hdfs_access) fn retained_source_metadata_for(
+    fixture: &mut Fixture,
+) -> (HdfsFileObservation, ledger::OperationAccount) {
     let operation = fixture.operation("alice");
     let account = operation.account();
     let Decoded {
