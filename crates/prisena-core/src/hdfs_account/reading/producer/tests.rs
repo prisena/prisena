@@ -330,3 +330,113 @@ fn lost_or_poisoned_producer_ownership_retains_actual_task_and_future_control_de
         }
     }
 }
+
+#[test]
+fn original_bootstrap_values_outlive_import_task_join_on_the_same_reading() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let aggregate = HdfsAggregate::global();
+    let parent_baseline = aggregate.snapshot().live;
+    let mut original = new_reading(Operation::Open);
+    let baseline = original.preparation_account().snapshot().live;
+    let bootstrap = original
+        .reserve_bootstrap_values(16 * 1024, 8 * 1024)
+        .unwrap();
+    let retained = original.preparation_account().snapshot().live;
+    assert_eq!(
+        bootstrap.claim().bytes,
+        16 * 1024 + std::mem::size_of::<Permit>()
+    );
+    assert_eq!(retained.bytes - baseline.bytes, bootstrap.claim().bytes);
+    assert_eq!(retained.ipc_bytes - baseline.ipc_bytes, 8 * 1024);
+    let producer =
+        OriginalFormatProducer::reserve_inner(original.preparation_account(), future(), Some(4096))
+            .unwrap();
+    producer.dispatch_possible().unwrap();
+    // Ledger-only transition standing for the separately authenticated actual
+    // import callback join. It cannot return this distinct bootstrap permit.
+    producer.test_record_retired().unwrap();
+    drop(producer);
+    assert_eq!(original.preparation_account().snapshot().live, retained);
+    drop(bootstrap);
+    assert_eq!(original.preparation_account().snapshot().live, baseline);
+    assert!(
+        matches!(
+            original.reserve_bootstrap_values(16384, 8192),
+            Err(BudgetFailure::Closed)
+        ),
+        "freeing old backing cannot mint another bootstrap share"
+    );
+    assert!(!original.preparation_account().snapshot().accounting_fault);
+    drop(original);
+    assert_eq!(
+        aggregate.snapshot().live,
+        parent_baseline,
+        "the final original account owner must physically retire its own control backing"
+    );
+}
+
+#[test]
+fn bootstrap_claim_respects_original_axes_without_a_new_task_or_credit() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let mut original = new_reading(Operation::Open);
+    let baseline = original.preparation_account().snapshot();
+    for (bytes, ipc) in [(0, 0), (1024, 0), (1024, 2048)] {
+        assert!(matches!(
+            original.reserve_bootstrap_values(bytes, ipc),
+            Err(BudgetFailure::InvalidClaim)
+        ));
+        assert_eq!(
+            original.preparation_account().snapshot().live,
+            baseline.live
+        );
+    }
+    assert!(matches!(
+        original.reserve_bootstrap_values(crate::hdfs_account::OPERATION_LIMITS.bytes, 1024),
+        Err(BudgetFailure::Limit)
+    ));
+    assert_eq!(
+        original.preparation_account().snapshot().live,
+        baseline.live
+    );
+    let permit = original.reserve_bootstrap_values(4096, 2048).unwrap();
+    let held = original.preparation_account().snapshot();
+    assert_eq!(held.live.tasks, baseline.live.tasks);
+    assert_eq!(held.live.queued_operations, baseline.live.queued_operations);
+    original.preparation_account().close_admission();
+    assert!(matches!(
+        original.reserve_bootstrap_values(4096, 2048),
+        Err(BudgetFailure::Closed)
+    ));
+    assert_eq!(original.preparation_account().snapshot().live, held.live);
+    drop(permit);
+    assert_eq!(
+        original.preparation_account().snapshot().live,
+        baseline.live
+    );
+}
+
+#[test]
+fn epoch_after_import_join_preserves_bootstrap_until_its_independent_retirement() {
+    let _serial = TEST_LOCK.blocking_lock();
+    let mut reading = new_reading(Operation::Open);
+    let original = reading.preparation_account().clone();
+    let baseline = original.snapshot().live;
+    let bootstrap = reading.reserve_bootstrap_values(16384, 8192).unwrap();
+    let producer = reading.prepay_format_producer(future()).unwrap();
+    producer.dispatch_possible().unwrap();
+    producer.record_retired().unwrap(); // actual join represented by the private ledger transition
+    assert_eq!(original.snapshot().live.tasks, baseline.tasks);
+    producer.unresolved();
+    producer.record_epoch_retired().unwrap(); // independently authenticated sole Format waiter in production
+    assert!(matches!(
+        producer.record_epoch_retired(),
+        Err(BudgetFailure::Closed)
+    ));
+    drop(producer);
+    assert_eq!(
+        original.snapshot().live.ipc_bytes,
+        baseline.ipc_bytes + 8192
+    );
+    drop(bootstrap); // separate bootstrap physical-values fact, never the join itself
+    assert_eq!(original.snapshot().live, baseline);
+}

@@ -38,6 +38,21 @@ expectation are internal implementation. They do not yet supply the before-decod
 private imported account, selected transport hooks, bootstrap live/IPC permit
 closure or native qualification; those gates remain open.
 
+
+Core's Reader importer now uses the independently selected native expectation
+rather than funding a descriptive RPC reply. Before metadata-FD construction,
+the same original Reading reserves one separate bootstrap VALUES/control
+retention permit with explicit live and simultaneous IPC dimensions. The
+once-only reservation survives unused-permit Drop as a consumed reservation;
+returning old backing cannot reserve a second bootstrap share. Import WORK and
+its actual join do not own or return this permit. Once delivery is possible,
+only the matched opaque
+bootstrap-values retirement fact, the separately authenticated actual Format
+epoch reap, or a consuming native proof that no delivery was ever attempted
+can resolve its respective debt. Receiver/control retirement remains separate,
+and poisoned or unknown ownership keeps the real original charges. These
+internal mechanisms grant no complete source/transport/native qualification.
+
 ## Owning API
 
 The native registry may create one `RootAccount` for an original Root generation
@@ -363,6 +378,13 @@ bytes are paid twice, and source/capsule/source-range overlaps cannot bypass the
 IPC cap. The cumulative Grant stream field remains range+terminal only; Host
 startup/delivery remains separately owned under the original operation, not a
 second copy of that range allowance.
+
+The native Host does not read the range lane. Its original operation burns the
+whole `reader-range-ipc-v1` assignment once into the actual Grant before private
+dispatch. Reader and Format enforce the forwarded request/frame counters at
+their real I/O boundaries; the Host keeps no parallel simulated I/O counter.
+Dropping the original assignment owner returns only its live controller loan,
+and never resets the original operation's consumed assignment.
 
 The fixed post-Start LayoutProfile comes only from the selected Reader's actual
 Layouts, authenticated by its inherited private FD, bootstrap/Start nonce and

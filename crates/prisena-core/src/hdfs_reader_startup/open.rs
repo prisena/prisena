@@ -1,9 +1,15 @@
-//! Bind an actual native Open description to an independently qualified source.
-//! No description, Layout subtotal or matching BUILD_ID constructs qualification.
+//! Borrow independent selected native Open expectations before any IPC.
+//! No description echo, Layout subtotal or BUILD_ID constructs qualification.
 use super::SelectedNativeStartupQualification;
+#[cfg(test)]
 use prisena_format_plugin_contract::grpc_wire::ReaderImportLayouts;
-use prisena_format_plugin_contract::reader_open_requirements::{self, ImportQuote};
-use prisena_format_plugin_host::{HdfsOpenDescription, WorkerConnection};
+#[cfg(test)]
+use prisena_format_plugin_contract::reader_open_requirements;
+use prisena_format_plugin_contract::reader_open_requirements::ImportQuote;
+use prisena_format_plugin_host::{
+    NativeReaderBootstrapRequirements, NativeReaderImportLayouts, NativeReaderOpenExpectation,
+    WorkerConnection,
+};
 use std::{alloc::Layout, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,6 +29,7 @@ pub(super) struct SelectedOpenProfile {
     pub(super) execution_digest: [u8; 32],
     pub(super) import_layouts: SelectedImportLayouts,
     pub(super) format_bytes: [usize; 6],
+    pub(super) bootstrap: NativeReaderBootstrapRequirements,
 }
 
 /// Each role is selected independently from the actual compiled source. Equal
@@ -37,6 +44,32 @@ pub(super) struct SelectedImportLayouts {
     pub(super) format_retirement: Layout,
 }
 impl SelectedImportLayouts {
+    fn native(&self) -> Result<NativeReaderImportLayouts, OpenSelectionFailure> {
+        if [
+            self.account,
+            self.source,
+            self.import_gate,
+            self.readiness,
+            self.source_retirement,
+            self.import_retirement,
+            self.format_retirement,
+        ]
+        .into_iter()
+        .any(|layout| layout.size() == 0)
+        {
+            return Err(OpenSelectionFailure::Layout);
+        }
+        Ok(NativeReaderImportLayouts {
+            account: self.account,
+            source: self.source,
+            import_gate: self.import_gate,
+            readiness: self.readiness,
+            source_retirement: self.source_retirement,
+            import_retirement: self.import_retirement,
+            format_retirement: self.format_retirement,
+        })
+    }
+    #[cfg(test)]
     fn check(&self, actual: &ReaderImportLayouts) -> Result<(), OpenSelectionFailure> {
         for (actual, expected) in [
             (actual.account_fixed.as_ref(), self.account),
@@ -56,12 +89,11 @@ impl SelectedImportLayouts {
 }
 
 /// A borrowed, native-only selection. Its constructor requires the otherwise
-/// unconstructible complete qualification, and retains the actual description
-/// and connection so a later reserve rechecks the same live native owner.
+/// unconstructible complete qualification. The exact native connection remains
+/// borrowed so a later reserve checks the same live process owner.
 pub(crate) struct SourceImportSelection<'a> {
     qualified: &'a SelectedNativeStartupQualification,
     connection: &'a Arc<WorkerConnection>,
-    description: &'a HdfsOpenDescription,
     quote: ImportQuote,
     metadata_bytes: usize,
 }
@@ -89,54 +121,115 @@ impl SelectedNativeStartupQualification {
         }
         Ok(())
     }
+    pub(crate) fn native_open_expectation(
+        &self,
+        operation_key: &str,
+    ) -> Result<NativeReaderOpenExpectation<'_>, OpenSelectionFailure> {
+        self.open.expectation(operation_key)
+    }
     pub(crate) fn bind_source_import<'a>(
         &'a self,
         connection: &'a Arc<WorkerConnection>,
-        description: &'a HdfsOpenDescription,
+        operation_key: &str,
         metadata_bytes: usize,
     ) -> Result<SourceImportSelection<'a>, OpenSelectionFailure> {
-        if !description.belongs_to_connection(connection) {
+        if !connection.is_live() || connection.process_epoch().is_none() {
             return Err(OpenSelectionFailure::Connection);
         }
-        let selected = &self.open;
-        if description.operation_key() != selected.operation {
-            return Err(OpenSelectionFailure::Operation);
-        }
-        let requirements = description.requirements();
-        if selected.metadata_digest == [0; 32]
-            || selected.execution_digest == [0; 32]
-            || description.metadata_profile_digest() != selected.metadata_digest
-            || requirements.execution_profile_digest.as_slice() != selected.execution_digest
-            || [
-                requirements.planning_bytes,
-                requirements.working_bytes,
-                requirements.quarantine_bytes,
-                requirements.control_bytes,
-                requirements.control_ipc_bytes,
-                requirements.output_ipc_bytes,
-            ]
-            .into_iter()
-            .zip(selected.format_bytes)
-            .any(|(actual, expected)| u64::try_from(expected).ok() != Some(actual))
-        {
-            return Err(OpenSelectionFailure::Profile);
-        }
-        let layouts = description
-            .native_reply()
-            .import_layouts
-            .as_ref()
-            .ok_or(OpenSelectionFailure::Layout)?;
-        selected.import_layouts.check(layouts)?;
-        let quote = description
+        let expected = self.native_open_expectation(operation_key)?;
+        let quote = expected
             .import_quote(metadata_bytes)
             .map_err(|_| OpenSelectionFailure::Capacity)?;
         Ok(SourceImportSelection {
             qualified: self,
             connection,
-            description,
             quote,
             metadata_bytes,
         })
+    }
+}
+
+impl SourceImportSelection<'_> {
+    pub(crate) fn metadata_profile_digest(&self) -> [u8; 32] {
+        self.qualified.open.metadata_digest
+    }
+    pub(crate) fn qualification(&self) -> &SelectedNativeStartupQualification {
+        self.qualified
+    }
+    pub(crate) fn check_current(&self) -> Result<(), OpenSelectionFailure> {
+        if self.connection.is_live() && self.connection.process_epoch().is_some() {
+            Ok(())
+        } else {
+            Err(OpenSelectionFailure::Connection)
+        }
+    }
+    pub(crate) fn connection(&self) -> &Arc<WorkerConnection> {
+        self.connection
+    }
+    pub(crate) fn metadata_bytes(&self) -> usize {
+        self.metadata_bytes
+    }
+    pub(crate) fn import_quote(&self) -> ImportQuote {
+        self.quote
+    }
+}
+impl SelectedOpenProfile {
+    fn execution(
+        &self,
+    ) -> Result<
+        prisena_format_plugin_contract::reader_metadata_header::ExecutionRequirements,
+        OpenSelectionFailure,
+    > {
+        let [
+            planning_bytes,
+            working_bytes,
+            quarantine_bytes,
+            control_bytes,
+            control_ipc_bytes,
+            output_ipc_bytes,
+        ] = self.format_bytes.map(u64::try_from);
+        Ok(
+            prisena_format_plugin_contract::reader_metadata_header::ExecutionRequirements {
+                profile_digest: self.execution_digest,
+                planning_bytes: planning_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                working_bytes: working_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                quarantine_bytes: quarantine_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                control_bytes: control_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                control_ipc_bytes: control_ipc_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+                output_ipc_bytes: output_ipc_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+            },
+        )
+    }
+}
+
+impl SelectedOpenProfile {
+    fn expectation(
+        &self,
+        operation_key: &str,
+    ) -> Result<NativeReaderOpenExpectation<'_>, OpenSelectionFailure> {
+        if operation_key != self.operation {
+            return Err(OpenSelectionFailure::Operation);
+        }
+        if self.metadata_digest == [0; 32] || self.execution_digest == [0; 32] {
+            return Err(OpenSelectionFailure::Profile);
+        }
+        Ok(NativeReaderOpenExpectation {
+            operation_key: self.operation,
+            metadata_profile_digest: self.metadata_digest,
+            execution: self.execution()?,
+            import_layouts: self.import_layouts.native()?,
+            bootstrap: self.bootstrap,
+        })
+    }
+}
+impl SelectedNativeStartupQualification {
+    pub(crate) fn metadata_execution(
+        &self,
+    ) -> Result<
+        prisena_format_plugin_contract::reader_metadata_header::ExecutionRequirements,
+        OpenSelectionFailure,
+    > {
+        self.open.execution()
     }
 }
 
@@ -174,7 +267,7 @@ mod tests {
         assert_eq!(quote.import_retirement_bytes, 48);
         assert_eq!(quote.format_retirement_bytes, 56);
         for role in 0..3 {
-            let mut wrong = actual.clone();
+            let mut wrong = actual;
             let replace = |wrong: &mut ReaderImportLayouts, value| match role {
                 0 => wrong.source_retirement = value,
                 1 => wrong.import_retirement = value,
@@ -200,56 +293,69 @@ mod tests {
         );
         assert_eq!(selected.check(&swapped), Err(OpenSelectionFailure::Layout));
     }
-}
-impl SourceImportSelection<'_> {
-    pub(crate) fn metadata_profile_digest(&self) -> [u8; 32] {
-        self.qualified.open.metadata_digest
-    }
-    pub(crate) fn qualification(&self) -> &SelectedNativeStartupQualification {
-        self.qualified
-    }
-    pub(crate) fn check_current(&self) -> Result<(), OpenSelectionFailure> {
-        if self.description.belongs_to_connection(self.connection) {
-            Ok(())
-        } else {
-            Err(OpenSelectionFailure::Connection)
-        }
-    }
-    pub(crate) fn connection(&self) -> &Arc<WorkerConnection> {
-        self.connection
-    }
-    pub(crate) fn metadata_bytes(&self) -> usize {
-        self.metadata_bytes
-    }
-    pub(crate) fn import_quote(&self) -> ImportQuote {
-        self.quote
-    }
-}
-impl SelectedNativeStartupQualification {
-    pub(crate) fn metadata_execution(
-        &self,
-    ) -> Result<
-        prisena_format_plugin_contract::reader_metadata_header::ExecutionRequirements,
-        OpenSelectionFailure,
-    > {
-        let [
-            planning_bytes,
-            working_bytes,
-            quarantine_bytes,
-            control_bytes,
-            control_ipc_bytes,
-            output_ipc_bytes,
-        ] = self.open.format_bytes.map(u64::try_from);
-        Ok(
-            prisena_format_plugin_contract::reader_metadata_header::ExecutionRequirements {
-                profile_digest: self.open.execution_digest,
-                planning_bytes: planning_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
-                working_bytes: working_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
-                quarantine_bytes: quarantine_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
-                control_bytes: control_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
-                control_ipc_bytes: control_ipc_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
-                output_ipc_bytes: output_ipc_bytes.map_err(|_| OpenSelectionFailure::Capacity)?,
+
+    #[test]
+    fn native_expectation_borrows_the_selected_operation_and_preserves_every_named_share() {
+        // Descriptive profile fixture only; no complete qualification, original
+        // account, Source, connection, Job or IPC entrance is constructed.
+        let layout = |bytes| Layout::from_size_align(bytes, 8).unwrap();
+        let mut profile = SelectedOpenProfile {
+            operation: "selected.open",
+            metadata_digest: [1; 32],
+            execution_digest: [2; 32],
+            import_layouts: SelectedImportLayouts {
+                account: layout(8),
+                source: layout(16),
+                import_gate: layout(24),
+                readiness: layout(32),
+                source_retirement: layout(40),
+                import_retirement: layout(48),
+                format_retirement: layout(56),
             },
-        )
+            format_bytes: [1024, 2048, 4096, 8192, 1024, 2048],
+            bootstrap: NativeReaderBootstrapRequirements {
+                live_bytes: 16384,
+                ipc_bytes: 8192,
+            },
+        };
+        let expected = profile.expectation("selected.open").unwrap();
+        assert_eq!(expected.operation_key.as_ptr(), profile.operation.as_ptr());
+        assert_eq!(expected.metadata_profile_digest, [1; 32]);
+        assert_eq!(
+            [
+                expected.import_layouts.account.size(),
+                expected.import_layouts.source.size(),
+                expected.import_layouts.import_gate.size(),
+                expected.import_layouts.readiness.size(),
+                expected.import_layouts.source_retirement.size(),
+                expected.import_layouts.import_retirement.size(),
+                expected.import_layouts.format_retirement.size()
+            ],
+            [8, 16, 24, 32, 40, 48, 56]
+        );
+        assert_eq!(
+            [
+                expected.execution.planning_bytes,
+                expected.execution.working_bytes,
+                expected.execution.quarantine_bytes,
+                expected.execution.control_bytes,
+                expected.execution.control_ipc_bytes,
+                expected.execution.output_ipc_bytes
+            ],
+            [1024, 2048, 4096, 8192, 1024, 2048]
+        );
+        let quote = expected.import_quote(128).unwrap();
+        assert_eq!(quote.bootstrap_values_bytes, 16384);
+        assert_eq!(quote.bootstrap_ipc_bytes, 8192);
+        assert_eq!(quote.format_retirement_bytes, 56);
+        assert!(matches!(
+            profile.expectation("other.open"),
+            Err(OpenSelectionFailure::Operation)
+        ));
+        profile.metadata_digest = [0; 32];
+        assert!(matches!(
+            profile.expectation("selected.open"),
+            Err(OpenSelectionFailure::Profile)
+        ));
     }
 }

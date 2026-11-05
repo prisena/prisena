@@ -15,12 +15,14 @@ struct ImportIdentity {
 pub(super) struct ImportState {
     pub(super) attempted: bool,
     pub(super) work_retired: bool,
+    bootstrap_values_retired: bool,
     pub(super) receiver_retired: bool,
     pub(super) fault: bool,
     pub(super) supervision_lost: bool,
     pub(super) epoch_reaped: bool,
     pub(super) capture_taken: bool,
     work: Option<Permit>,
+    _bootstrap_values: Option<Permit>,
     notification: Option<Permit>,
     pub(super) producer: crate::hdfs_account::reading::OriginalFormatProducer,
 }
@@ -56,11 +58,13 @@ impl Drop for ImportDebt {
         if state.fault
             || (state.attempted
                 && !(state.work_retired
+                    && state.bootstrap_values_retired
                     && state.receiver_retired
                     && (!state.supervision_lost || state.epoch_reaped)))
         {
             state.producer.unresolved();
             std::mem::forget(state.work.take());
+            std::mem::forget(state._bootstrap_values.take());
             std::mem::forget(state.notification.take());
             std::mem::forget(self.payment.take());
         }
@@ -125,6 +129,33 @@ impl SourceImportControl {
         state.work_retired = true;
         Ok(())
     }
+    pub(super) fn bootstrap_values_retired(
+        &self,
+        proof: prisena_format_plugin_host::AuthenticatedOpenImportBootstrapValuesRetired,
+    ) -> std::result::Result<(), prisena_format_plugin_host::WorkerConnectionError> {
+        let failure = prisena_format_plugin_host::WorkerConnectionError::ProtocolFailure;
+        if !self.matches(
+            proof.source_reference(),
+            proof.worker_epoch(),
+            proof.pregrant_nonce(),
+        ) {
+            return Err(failure);
+        }
+        let mut state = self.0.state();
+        if state.fault
+            || state.supervision_lost
+            || !state.attempted
+            || !state.work_retired
+            || state.bootstrap_values_retired
+        {
+            return Err(failure);
+        }
+        state.bootstrap_values_retired = true;
+        // The opaque fact follows physical retirement of the original remote
+        // buffers and controls. Import WORK/join never returns this share.
+        drop(state._bootstrap_values.take());
+        Ok(())
+    }
     pub(super) fn no_accepted_job(
         &self,
         proof: prisena_format_plugin_host::AuthenticatedNoAcceptedJobRetired,
@@ -177,6 +208,8 @@ impl SourceImportControl {
             .retired_after_epoch(epoch)
             .map_err(|_| failure)?;
         state.work_retired = true;
+        state.bootstrap_values_retired = true;
+        drop(state._bootstrap_values.take());
         state.epoch_reaped = true;
         Ok(())
     }
@@ -205,11 +238,14 @@ impl SourceImportControl {
                 .prepared_never_attempted(&proof)
                 .map_err(|_| failure)?;
             state.attempted = false;
+            state.bootstrap_values_retired = true;
+            drop(state._bootstrap_values.take());
             state.receiver_retired = true;
             return Ok(());
         }
         if state.fault
             || !state.work_retired
+            || !state.bootstrap_values_retired
             || state.receiver_retired
             || (state.supervision_lost && !state.epoch_reaped)
         {
@@ -223,7 +259,21 @@ impl SourceImportControl {
         identity: &Identity,
         quote: ImportQuote,
         producer: crate::hdfs_account::reading::OriginalFormatProducer,
+        bootstrap_values: Permit,
     ) -> Result<Self> {
+        if !bootstrap_values.belongs_to(original)
+            || bootstrap_values.claim()
+                != (crate::hdfs_account::Live {
+                    bytes: quote
+                        .bootstrap_values_bytes
+                        .checked_add(std::mem::size_of::<Permit>())
+                        .ok_or(SourceRetirementFailure::Funding)?,
+                    ipc_bytes: quote.bootstrap_ipc_bytes,
+                    ..crate::hdfs_account::Live::default()
+                })
+        {
+            return Err(SourceRetirementFailure::Funding);
+        }
         let bytes = shared_layout::<ImportDebt>()?
             .checked_add(MUTEX_BACKING_BYTES)
             .and_then(|n| n.checked_add(std::mem::size_of::<NativeSourceImport>()))
@@ -264,12 +314,14 @@ impl SourceImportControl {
             state: Some(Mutex::new(ImportState {
                 attempted: false,
                 work_retired: false,
+                bootstrap_values_retired: false,
                 receiver_retired: false,
                 fault: false,
                 supervision_lost: false,
                 epoch_reaped: false,
                 capture_taken: false,
                 work: Some(work),
+                _bootstrap_values: Some(bootstrap_values),
                 notification: None,
                 producer,
             })),
@@ -309,7 +361,7 @@ impl NativeSourceImport {
         let witness_fingerprint = parts.identity.witness_fingerprint();
         let (source_reference, worker_epoch) = parts.identity.into_ids();
         let observation = parts.observation;
-        let reading = parts.reading;
+        let mut reading = parts.reading;
         let source_account = parts.source_account;
         let original_job = parts.original_job;
         let quote = parts.quote;
@@ -344,8 +396,16 @@ impl NativeSourceImport {
         let retirement_queue = original_job
             .reserve_queue(std::mem::size_of::<HdfsSourceRetirement>())
             .map_err(|_| SourceRetirementFailure::Funding)?;
-        let control =
-            SourceImportControl::reserve(&original_job, &identity, quote, parts.producer)?;
+        let bootstrap_values = reading
+            .reserve_bootstrap_values(quote.bootstrap_values_bytes, quote.bootstrap_ipc_bytes)
+            .map_err(|_| SourceRetirementFailure::Funding)?;
+        let control = SourceImportControl::reserve(
+            &original_job,
+            &identity,
+            quote,
+            parts.producer,
+            bootstrap_values,
+        )?;
         original_job
             .checkpoint()
             .map_err(|_| SourceRetirementFailure::Unavailable)?;

@@ -189,24 +189,27 @@ alias qualification and paired native acceptance remain gates; this mechanism
 activates no renderer action. The [Worker checkpoint](research/hdfs-worker-original-open-static-checkpoint-20261104.md)
 records its exact scoped automated verification and remaining boundaries.
 
-The private `ControlLane.DescribeHdfsOpen(context, operation_key)` reads the
-same startup-frozen selected Open profile used by Submit and Readiness. It is
-available after both native lanes bind and the actual call epoch matches; an
-unknown operation, another operation class or an absent compiled HDFS profile
-is refused. It creates no Job, Source, FD, task or original payment. The reply
-independently reports BUILD_ID, contract/catalog identity, actual target cohort,
-metadata/execution profile digests, Format requirements and named Runtime
-account/source/import-gate/readiness/retirement-observer Layouts. Host checks
-those against its independently qualified selected source/profile and actual
-connection before its original predebit and before sending metadata FD/Submit.
-The shared `reader_open_requirements::import_quote` adds the exact metadata
-extent and accepted String backing-capacity bounds, keeping SourceRoot witness
-and original Open import-control requirements separate from Format WORK/P/Q.
-Runtime rejects decoded backing capacities above those bounds, including
-residual capacity from repeated protobuf fields. A reported Layout component
-or budget number is descriptive; it neither qualifies the complete caller nor
-closes the explicit outbound sender/encoded-writer gap. This new query remains
-static pending its next exclusive compile/unit window.
+The private `ControlLane.DescribeHdfsOpen(context, operation_key)` remains a
+diagnostic, descriptive query. It creates no Job, Source, FD, task, original
+payment or qualified profile. The actual Core Reader path does not call it.
+Instead, the otherwise closed complete native qualification owns the selected
+operation, metadata/execution digests, seven named requested Layouts, six Format
+requirements and the distinct bootstrap live/IPC invoice. Core borrows those
+values into `NativeReaderOpenExpectation` before metadata delivery, while the
+actual connection and original source/operation remain independently current.
+No reply, equal subtotal or matching build identity can construct that owner.
+
+Core's actual original Reading reserves the named bootstrap VALUES/control
+retention claim once before the metadata FD. This is separate from the existing
+import WORK/controller, future Format control, Q and output shares; all compete
+within the unchanged original account limits. The authoritative header describes
+both already-paid bootstrap dimensions. The reverse OpenImport subscription
+accepts independent authenticated WORK and bootstrap-values retirement facts;
+Ready, Rejected, Submit ACK and producer join cannot return bootstrap values.
+The actual sole Format waiter can substitute physical epoch retirement, once.
+Unknown ownership keeps the original debt. Selected transport/codec source hooks,
+complete constructor pricing and native qualification remain required; this
+Core ownership path enables no Source or Some profile by itself.
 
 These are concrete internal implementations with mandatory caller ownership
 adapters. HD-12 supplies the Reader producer and private import consumption;

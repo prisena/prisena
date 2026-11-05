@@ -764,14 +764,16 @@ pub(crate) struct HdfsReaderPreparationCompletion {
     control: ControlArc<AuthorityControl>,
 }
 impl HdfsReaderPreparationCompletion {
-    pub(crate) fn drain(&self) -> HdfsDrainReport {
-        self.drain
-    }
     pub(crate) fn publish<R>(
         self,
         authority: &ConnectionAuthority,
         publish: impl FnOnce(PreparedReaderServices) -> Result<R, HdfsAccessFailure>,
     ) -> Result<R, HdfsAccessFailure> {
+        if !self.drain.vault_owner_retired
+            || (self.drain.vault_read_requested && !self.drain.vault_future_completed)
+        {
+            return Err(HdfsAccessFailure::Authority);
+        }
         self.owner.with_hdfs_owner_current(|| {
             authority.require_current_hdfs_check(&self.result.identity)?;
             let now = self.control.publication_current()?;
