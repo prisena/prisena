@@ -95,3 +95,6 @@ spikes/hdfs-pure-rust-client/host-working-proof/stored/nn/v1-to-v2.patch whitesp
 
 # Preserve exact unified-diff blank context in the inventoried bytes source patch.
 third_party/bytes/native-funding.patch whitespace=-blank-at-eol
+third_party/h2/native-bootstrap.patch whitespace=-blank-at-eol
+third_party/hyper/native-bootstrap.patch whitespace=-blank-at-eol
+third_party/tonic/native-bootstrap.patch whitespace=-blank-at-eol

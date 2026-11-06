@@ -1,5 +1,7 @@
 # Native Host HDFS resource account
 
+[ADR-0264](decisions/0264-select-inventoried-native-transport-sources.md) selects complete inventoried Bytes/h2/Hyper/Tonic sources at the existing exact versions for build integration. Actual caller ownership, full source/profile qualification and native Reader acceptance remain open.
+
 [ADR-0263](decisions/0263-fund-selected-http-and-runtime-control-owners.md) authorizes narrow candidates for the existing HTTP header and Tokio/Tower control owners, sharing the same original scope. Exact source hooks, outer physical retirement, dependency selection and native qualification remain separate gates; it grants no framework exception, new account or Source/Some profile.
 
 [ADR-0262](decisions/0262-bind-retained-current-before-http2-header-allocation.md) refines the retained-current prelude to explicit version 2 with a genuine reserved HTTP/2 stream ID before header allocation. The 1,024-byte frame now has 817 meaningful bytes and 207 zero bytes. Actual reservation, codec ownership and paired native qualification remain open; no Source or Some profile is enabled.

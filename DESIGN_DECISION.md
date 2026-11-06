@@ -41,6 +41,8 @@ open and no application source is enabled.
 
 [ADR-0259](docs/decisions/0259-import-reader-pregrant-before-control-decoding.md) selects independently source-qualified expected Open profiles and the same-lane typed sealed metadata pregrant before HDFS-owned control decoding. Its pre-Job imported account creates no accepted Job or producer; the real Submit/ACK binds the actual Job once. Original bootstrap/IPC ownership, selected source hooks, complete qualification and native acceptance remain open; no Source or Some profile is enabled.
 
+[ADR-0264](docs/decisions/0264-select-inventoried-native-transport-sources.md) selects complete inventoried Bytes/h2/Hyper/Tonic sources at the existing exact versions for build integration. Actual caller ownership, full source/profile qualification and native Reader acceptance remain open.
+
 [ADR-0263](docs/decisions/0263-fund-selected-http-and-runtime-control-owners.md) authorizes narrow candidates for the existing HTTP header and Tokio/Tower control owners, sharing the same original scope. Exact source hooks, outer physical retirement, dependency selection and native qualification remain separate gates; it grants no framework exception, new account or Source/Some profile.
 
 [ADR-0262](docs/decisions/0262-bind-retained-current-before-http2-header-allocation.md) refines the retained-current prelude to explicit version 2 with a genuine reserved HTTP/2 stream ID before header allocation. The 1,024-byte frame now has 817 meaningful bytes and 207 zero bytes. Actual reservation, codec ownership and paired native qualification remain open; no Source or Some profile is enabled.

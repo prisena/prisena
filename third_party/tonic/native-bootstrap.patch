@@ -1,0 +1,512 @@
+--- a/src/transport/channel/mod.rs
++++ b/src/transport/channel/mod.rs
+@@ -15,25 +15,25 @@
+ use crate::body::Body;
+ use bytes::Bytes;
+ use http::{
++    uri::{InvalidUri, Uri},
+     Request, Response,
+-    uri::{InvalidUri, Uri},
+ };
+ use std::{
+     fmt,
+     future::Future,
+     hash::Hash,
+     pin::Pin,
+-    task::{Context, Poll},
++    task::{ready, Context, Poll},
+ };
+-use tokio::sync::mpsc::{Sender, channel};
++use tokio::sync::mpsc::{channel, Sender};
+ 
+ use hyper::rt;
+ use tower::balance::p2c::Balance;
+ use tower::{
+-    Service,
+-    buffer::{Buffer, future::ResponseFuture as BufferResponseFuture},
++    buffer::{future::ResponseFuture as BufferResponseFuture, Buffer},
+     discover::Discover,
+     util::BoxService,
++    Service, ServiceExt,
+ };
+ 
+ type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+@@ -65,17 +65,132 @@
+ /// cloning the `Channel` type is cheap and encouraged.
+ #[derive(Clone)]
+ pub struct Channel {
+-    svc: Buffer<Request<Body>, BoxFuture<'static, Result<Response<Body>, crate::BoxError>>>,
++    svc: Buffer<ChannelCommand, BoxFuture<'static, Result<ChannelReply, crate::BoxError>>>,
++}
++
++/// Genuine prior-original-prepaid fixed wake; no HTTP request or native qualifier.
++pub use hyper::client::conn::http2::{NativeBootstrapOwner, NativeBootstrapWake};
++/// Original-paid affine actual stream reservation and local write witness.
++pub use hyper::client::conn::http2::{
++    NativeCurrentHeadersDispatched, NativeCurrentStreamOwner, NativeCurrentStreamRequest,
++    NativeCurrentStreamReservation, NativeCurrentWriteError,
++};
++pub(crate) struct ChannelReply {
++    pub(crate) response: Option<Response<Body>>,
++    pub(crate) reservation: Option<NativeCurrentStreamReservation>,
++}
++impl ChannelReply {
++    pub(crate) fn response(response: Response<Body>) -> Self {
++        Self {
++            response: Some(response),
++            reservation: None,
++        }
++    }
++    pub(crate) fn reserved(reservation: NativeCurrentStreamReservation) -> Self {
++        Self {
++            response: None,
++            reservation: Some(reservation),
++        }
++    }
++    pub(crate) fn empty() -> Self {
++        Self {
++            response: None,
++            reservation: None,
++        }
++    }
++}
++// Both resource variants use the existing service queue. Fields are real
++// optional resources, not artificial enum padding or an additional channel.
++pub(crate) struct ChannelCommand {
++    pub(crate) request: Option<Request<Body>>,
++    pub(crate) bootstrap: Option<NativeBootstrapWake>,
++    pub(crate) reserve: Option<NativeCurrentStreamRequest>,
++    pub(crate) reserved: Option<NativeCurrentStreamReservation>,
++}
++impl ChannelCommand {
++    fn request(request: Request<Body>) -> Self {
++        Self {
++            request: Some(request),
++            bootstrap: None,
++            reserve: None,
++            reserved: None,
++        }
++    }
++    fn bootstrap(bootstrap: NativeBootstrapWake) -> Self {
++        Self {
++            request: None,
++            bootstrap: Some(bootstrap),
++            reserve: None,
++            reserved: None,
++        }
++    }
++    fn reserve(request: NativeCurrentStreamRequest) -> Self {
++        Self {
++            request: None,
++            bootstrap: None,
++            reserve: Some(request),
++            reserved: None,
++        }
++    }
++    fn reserved(request: Request<Body>, reserved: NativeCurrentStreamReservation) -> Self {
++        Self {
++            request: Some(request),
++            bootstrap: None,
++            reserve: None,
++            reserved: Some(reserved),
++        }
++    }
+ }
+ 
+ /// A future that resolves to an HTTP response.
+ ///
+ /// This is returned by the `Service::call` on [`Channel`].
+ pub struct ResponseFuture {
+-    inner: BufferResponseFuture<BoxFuture<'static, Result<Response<Body>, crate::BoxError>>>,
++    inner: BufferResponseFuture<BoxFuture<'static, Result<ChannelReply, crate::BoxError>>>,
+ }
+ 
+ impl Channel {
++    /// Reserve on THIS existing service/dispatch FIFO and actual h2 connection.
++    /// No HTTP request or HEADERS is emitted. Genuine payment precedes request.
++    pub async fn reserve_native_current_stream(
++        &mut self,
++        request: NativeCurrentStreamRequest,
++    ) -> Result<NativeCurrentStreamReservation, super::Error> {
++        let service = self.svc.ready().await.map_err(super::Error::from_source)?;
++        let mut reply = service
++            .call(ChannelCommand::reserve(request))
++            .await
++            .map_err(super::Error::from_source)?;
++        reply.reservation.take().ok_or_else(|| {
++            super::Error::from_source(std::io::Error::from(std::io::ErrorKind::InvalidData))
++        })
++    }
++    /// Affine service for the one reserved native RPC on this SAME transport.
++    /// The actual native caller must have accepted correlated peer Ready first.
++    pub fn for_native_current(
++        &self,
++        reservation: NativeCurrentStreamReservation,
++    ) -> NativeReservedChannel {
++        NativeReservedChannel {
++            channel: self.clone(),
++            reservation: Some(reservation),
++        }
++    }
++    /// Send one already-original-prepaid local fixed wake through the existing
++    /// service/dispatch/h2 writer. No HTTP request/stream is emitted. Local
++    /// completion is not peer Ready or a physical retirement receipt.
++    pub async fn request_native_bootstrap(
++        &mut self,
++        wake: NativeBootstrapWake,
++    ) -> Result<(), super::Error> {
++        let service = self.svc.ready().await.map_err(super::Error::from_source)?;
++        service
++            .call(ChannelCommand::bootstrap(wake))
++            .await
++            .map_err(super::Error::from_source)?;
++        Ok(())
++    }
++
+     /// Create an [`Endpoint`] builder that can create [`Channel`]s.
+     pub fn builder(uri: Uri) -> Endpoint {
+         Endpoint::from(uri)
+@@ -215,7 +330,7 @@
+     }
+ 
+     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+-        let inner = Service::call(&mut self.svc, request);
++        let inner = Service::call(&mut self.svc, ChannelCommand::request(request));
+ 
+         ResponseFuture { inner }
+     }
+@@ -225,9 +340,12 @@
+     type Output = Result<Response<Body>, super::Error>;
+ 
+     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+-        Pin::new(&mut self.inner)
+-            .poll(cx)
+-            .map_err(super::Error::from_source)
++        match ready!(Pin::new(&mut self.inner).poll(cx)) {
++            Ok(mut reply) => Poll::Ready(reply.response.take().ok_or_else(|| {
++                super::Error::from_source(std::io::Error::from(std::io::ErrorKind::InvalidData))
++            })),
++            Err(error) => Poll::Ready(Err(super::Error::from_source(error))),
++        }
+     }
+ }
+ 
+@@ -242,3 +360,72 @@
+         f.debug_struct("ResponseFuture").finish()
+     }
+ }
++
++/// Non-cloneable single native RPC service over the exact existing Channel.
++pub struct NativeReservedChannel {
++    channel: Channel,
++    reservation: Option<NativeCurrentStreamReservation>,
++}
++impl std::fmt::Debug for NativeReservedChannel {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("NativeReservedChannel")
++            .finish_non_exhaustive()
++    }
++}
++/// Actual affine response future; a second call has no ordinary fallback.
++pub struct NativeReservedResponseFuture {
++    inner: Option<ResponseFuture>,
++    error: Option<super::Error>,
++}
++impl std::fmt::Debug for NativeReservedResponseFuture {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("NativeReservedResponseFuture")
++            .finish_non_exhaustive()
++    }
++}
++impl Service<http::Request<Body>> for NativeReservedChannel {
++    type Response = Response<Body>;
++    type Error = super::Error;
++    type Future = NativeReservedResponseFuture;
++    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
++        if self.reservation.is_none() {
++            return Poll::Ready(Err(super::Error::from_source(std::io::Error::from(
++                std::io::ErrorKind::InvalidInput,
++            ))));
++        }
++        self.channel.poll_ready(cx)
++    }
++    fn call(&mut self, request: Request<Body>) -> Self::Future {
++        match self.reservation.take() {
++            Some(reservation) => NativeReservedResponseFuture {
++                inner: Some(ResponseFuture {
++                    inner: self
++                        .channel
++                        .svc
++                        .call(ChannelCommand::reserved(request, reservation)),
++                }),
++                error: None,
++            },
++            None => NativeReservedResponseFuture {
++                inner: None,
++                error: Some(super::Error::from_source(std::io::Error::from(
++                    std::io::ErrorKind::InvalidInput,
++                ))),
++            },
++        }
++    }
++}
++impl Future for NativeReservedResponseFuture {
++    type Output = Result<Response<Body>, super::Error>;
++    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
++        if let Some(error) = self.error.take() {
++            return Poll::Ready(Err(error));
++        }
++        match self.inner.as_mut() {
++            Some(inner) => Pin::new(inner).poll(cx),
++            None => Poll::Ready(Err(super::Error::from_source(std::io::Error::from(
++                std::io::ErrorKind::InvalidInput,
++            )))),
++        }
++    }
++}
+--- a/src/transport/channel/service/add_origin.rs
++++ b/src/transport/channel/service/add_origin.rs
+@@ -67,3 +67,31 @@
+         Box::pin(async move { fut.await.map_err(Into::into) })
+     }
+ }
++
++impl<T> Service<crate::transport::channel::ChannelCommand> for AddOrigin<T>
++where
++    T: Service<crate::transport::channel::ChannelCommand>,
++    T::Future: Send + 'static,
++    T::Error: Into<crate::BoxError>,
++{
++    type Response = T::Response;
++    type Error = crate::BoxError;
++    type Future = BoxFuture<'static, Result<Self::Response, Self::Error>>;
++    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
++        self.inner.poll_ready(cx).map_err(Into::into)
++    }
++    fn call(&mut self, mut command: crate::transport::channel::ChannelCommand) -> Self::Future {
++        if let Some(request) = command.request.as_mut() {
++            if self.scheme.is_none() || self.authority.is_none() {
++                let error = crate::transport::Error::new_invalid_uri();
++                return Box::pin(async move { Err(error.into()) });
++            }
++            let mut parts = std::mem::take(request.uri_mut()).into_parts();
++            parts.scheme = self.scheme.clone();
++            parts.authority = self.authority.clone();
++            *request.uri_mut() = Uri::from_parts(parts).expect("valid uri");
++        }
++        let future = self.inner.call(command);
++        Box::pin(async move { future.await.map_err(Into::into) })
++    }
++}
+--- a/src/transport/channel/service/connection.rs
++++ b/src/transport/channel/service/connection.rs
+@@ -1,9 +1,10 @@
+ use super::{AddOrigin, Reconnect, SharedExec, UserAgent};
++use crate::transport::channel::{ChannelCommand, ChannelReply};
+ use crate::{
+     body::Body,
+-    transport::{Endpoint, channel::BoxFuture, service::GrpcTimeout},
++    transport::{channel::BoxFuture, service::GrpcTimeout, Endpoint},
+ };
+-use http::{Request, Response, Uri};
++use http::{Response, Uri};
+ use hyper::rt;
+ use hyper::{client::conn::http2::Builder, rt::Executor};
+ use hyper_util::rt::TokioTimer;
+@@ -13,15 +14,15 @@
+ };
+ use tower::load::Load;
+ use tower::{
+-    ServiceBuilder, ServiceExt,
+     layer::Layer,
+     limit::{concurrency::ConcurrencyLimitLayer, rate::RateLimitLayer},
+     util::BoxService,
++    ServiceBuilder, ServiceExt,
+ };
+ use tower_service::Service;
+ 
+ pub(crate) struct Connection {
+-    inner: BoxService<Request<Body>, Response<Body>, crate::BoxError>,
++    inner: BoxService<ChannelCommand, ChannelReply, crate::BoxError>,
+ }
+ 
+ impl Connection {
+@@ -109,8 +110,8 @@
+     }
+ }
+ 
+-impl Service<Request<Body>> for Connection {
+-    type Response = Response<Body>;
++impl Service<ChannelCommand> for Connection {
++    type Response = ChannelReply;
+     type Error = crate::BoxError;
+     type Future = BoxFuture<'static, Result<Self::Response, Self::Error>>;
+ 
+@@ -118,7 +119,7 @@
+         Service::poll_ready(&mut self.inner, cx).map_err(Into::into)
+     }
+ 
+-    fn call(&mut self, req: Request<Body>) -> Self::Future {
++    fn call(&mut self, req: ChannelCommand) -> Self::Future {
+         self.inner.call(req)
+     }
+ }
+@@ -147,8 +148,8 @@
+     }
+ }
+ 
+-impl tower::Service<Request<Body>> for SendRequest {
+-    type Response = Response<Body>;
++impl tower::Service<ChannelCommand> for SendRequest {
++    type Response = ChannelReply;
+     type Error = crate::BoxError;
+     type Future = BoxFuture<'static, Result<Self::Response, Self::Error>>;
+ 
+@@ -156,10 +157,54 @@
+         self.inner.poll_ready(cx).map_err(Into::into)
+     }
+ 
+-    fn call(&mut self, req: Request<Body>) -> Self::Future {
+-        let fut = self.inner.send_request(req);
+-
+-        Box::pin(async move { fut.await.map_err(Into::into).map(|res| res.map(Body::new)) })
++    fn call(&mut self, req: ChannelCommand) -> Self::Future {
++        if let Some(request) = req.reserve {
++            let future = self.inner.reserve_native_current_stream(request);
++            return Box::pin(async move {
++                future
++                    .await
++                    .map(ChannelReply::reserved)
++                    .map_err(|error| Box::new(error) as crate::BoxError)
++            });
++        }
++        if let Some(wake) = req.bootstrap {
++            let future = self.inner.request_native_bootstrap(wake);
++            return Box::pin(async move {
++                match future.await {
++                    Ok(()) => Ok(ChannelReply::empty()),
++                    Err(refused) => {
++                        // Dropping a never-queued transient proves no remote
++                        // metadata/reader cleanup. Its independent debt stays.
++                        drop(refused.unused);
++                        Err(Box::new(refused.error) as crate::BoxError)
++                    }
++                }
++            });
++        }
++        let Some(request) = req.request else {
++            return Box::pin(async {
++                Err(
++                    Box::new(std::io::Error::from(std::io::ErrorKind::InvalidData))
++                        as crate::BoxError,
++                )
++            });
++        };
++        if let Some(reserved) = req.reserved {
++            let future = self.inner.send_request_reserved(request, reserved);
++            return Box::pin(async move {
++                future
++                    .await
++                    .map_err(Into::into)
++                    .map(|response| ChannelReply::response(response.map(Body::new)))
++            });
++        }
++        let future = self.inner.send_request(request);
++        Box::pin(async move {
++            future
++                .await
++                .map_err(Into::into)
++                .map(|response| ChannelReply::response(response.map(Body::new)))
++        })
+     }
+ }
+ 
+--- a/src/transport/channel/service/user_agent.rs
++++ b/src/transport/channel/service/user_agent.rs
+@@ -1,4 +1,4 @@
+-use http::{HeaderValue, Request, header::USER_AGENT};
++use http::{header::USER_AGENT, HeaderValue, Request};
+ use std::task::{Context, Poll};
+ use tower_service::Service;
+ 
+@@ -157,3 +157,33 @@
+         let _ = ua.call(req).await;
+     }
+ }
++
++impl<T> Service<crate::transport::channel::ChannelCommand> for UserAgent<T>
++where
++    T: Service<crate::transport::channel::ChannelCommand>,
++{
++    type Response = T::Response;
++    type Error = T::Error;
++    type Future = T::Future;
++    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
++        self.inner.poll_ready(cx)
++    }
++    fn call(&mut self, mut command: crate::transport::channel::ChannelCommand) -> Self::Future {
++        if let Some(request) = command.request.as_mut() {
++            if let Ok(Some(user_agent)) = request
++                .headers_mut()
++                .try_insert(USER_AGENT, self.user_agent.clone())
++            {
++                let mut buf = Vec::new();
++                buf.extend(user_agent.as_bytes());
++                buf.push(b' ');
++                buf.extend(self.user_agent.as_bytes());
++                request.headers_mut().insert(
++                    USER_AGENT,
++                    HeaderValue::from_bytes(&buf).expect("user-agent should be valid"),
++                );
++            }
++        }
++        self.inner.call(command)
++    }
++}
+--- a/src/transport/service/grpc_timeout.rs
++++ b/src/transport/service/grpc_timeout.rs
+@@ -1,10 +1,10 @@
+-use crate::{TimeoutExpired, metadata::GRPC_TIMEOUT_HEADER};
++use crate::{metadata::GRPC_TIMEOUT_HEADER, TimeoutExpired};
+ use http::{HeaderMap, HeaderValue, Request};
+ use pin_project::pin_project;
+ use std::{
+     future::Future,
+     pin::Pin,
+-    task::{Context, Poll, ready},
++    task::{ready, Context, Poll},
+     time::Duration,
+ };
+ use tokio::time::Sleep;
+@@ -260,3 +260,31 @@
+         String::from_utf8(bytes).unwrap()
+     }
+ }
++
++#[cfg(feature = "channel")]
++impl<S> Service<crate::transport::channel::ChannelCommand> for GrpcTimeout<S>
++where
++    S: Service<crate::transport::channel::ChannelCommand>,
++    S::Error: Into<crate::BoxError>,
++{
++    type Response = S::Response;
++    type Error = crate::BoxError;
++    type Future = ResponseFuture<S::Future>;
++    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
++        self.inner.poll_ready(cx).map_err(Into::into)
++    }
++    fn call(&mut self, command: crate::transport::channel::ChannelCommand) -> Self::Future {
++        let timeout = command.request.as_ref().and_then(|request| {
++            let client = try_parse_grpc_timeout(request.headers()).unwrap_or(None);
++            match (client, self.server_timeout) {
++                (None, None) => None,
++                (Some(d), None) | (None, Some(d)) => Some(d),
++                (Some(a), Some(b)) => Some(a.min(b)),
++            }
++        });
++        ResponseFuture {
++            inner: self.inner.call(command),
++            sleep: timeout.map(tokio::time::sleep),
++        }
++    }
++}

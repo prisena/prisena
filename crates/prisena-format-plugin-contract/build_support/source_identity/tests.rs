@@ -222,6 +222,10 @@ fn actual_native_owner_and_factory_sources_are_required_identity_inputs() {
 #[test]
 fn new_native_owner_modules_are_watched_and_hashed_once() {
     for directory in [
+        "../../third_party/bytes/src",
+        "../../third_party/h2/src",
+        "../../third_party/hyper/src",
+        "../../third_party/tonic/src",
         "../prisena-core/src/host",
         "../../src-tauri/src",
         "../prisena-core/src/hdfs_account",

@@ -79,6 +79,11 @@ tower = { version = "=0.5.3", features = ["util"] }
 # ambient system SQLite. The maintained fork owns the exact reviewed adapter;
 # pin its immutable commit rather than a branch or an in-tree source copy.
 [patch.crates-io]
+# ADR-0264: exact existing transport versions; native source/profile gates remain closed.
+bytes = { path = "third_party/bytes" }
+h2 = { path = "third_party/h2" }
+hyper = { path = "third_party/hyper" }
+tonic = { path = "third_party/tonic" }
 # ADR-0232: complete published krb5 archive and exact inventoried checked patch.
 krb5 = { path = "third_party/krb5" }
 libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }

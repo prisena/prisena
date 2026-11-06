@@ -1178,3 +1178,9 @@ Iceberg quotes 39424/45764 and OCF `before_schema=1` stay unchanged. No ordered-
 or full Read/Seek trace equality is inferred. The [verification record](research/value-key-guards-verification-20261024.md)
 retains all stage identities, original historical native bindings and explicit
 limits. Complete still excludes raw/AP; table-row/dependency migration remains separate.
+
+ADR-0264 selects the inventoried transport source patches for build integration.
+The shared identity now binds each selected Bytes/h2/Hyper/Tonic source directory,
+original manifest, immutable archive, full inventory and exact maintained patch.
+This selection and identity bind source only; complete caller/physical ownership
+and paired native Reader qualification still gate every positive Source profile.

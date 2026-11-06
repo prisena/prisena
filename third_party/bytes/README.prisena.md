@@ -1,5 +1,10 @@
 # Source-neutral native-funded bytes candidate
 
+Application build selection: [ADR-0264](../../docs/decisions/0264-select-inventoried-native-transport-sources.md)
+selects this exact maintained source through the root Cargo patch. This is build
+integration only; actual original-funded caller/outer ownership, positive
+Source/Some profiles and paired native Reader qualification remain closed gates.
+
 This directory preserves every file, mode, manifest and license of the published
 `bytes 1.12.1` archive. Its SHA-256 is
 `fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04`, matching
@@ -14,8 +19,8 @@ ADR-0257 authorizes this narrow source candidate. It is not application adoption
 a production payer, Source/profile qualification, native acceptance, an RSS or
 allocator-overhead guarantee. The original/current/future original reading escrow,
 disjoint output IPC debit, Host-versus-Worker retirement authority and selected
-Tonic/h2/Prost/caller/build cohort remain separate gates. No root Cargo patch or
-build-identity change is supplied here. The selected target is Rust 1.98.1 on
+Tonic/h2/Prost/caller/build cohort remain separate gates. Root selection and its source identity are recorded in ADR-0264; neither
+supplies a positive source or native qualification. The selected target is Rust 1.98.1 on
 macOS/Linux with native pointer atomics; portable-atomic/loom and other targets
 have not been qualified for this added API.
 

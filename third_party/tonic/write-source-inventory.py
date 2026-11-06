@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import difflib,hashlib,json,stat,tarfile
+ROOT=Path(__file__).resolve().parent
+ARCHIVE_NAME='tonic-0.14.6.crate'
+ARCHIVE_SHA='ac2a5518c70fa84342385732db33fb3f44bc4cc748936eb5833d2df34d6445ef'
+PATCHED=('src/transport/channel/mod.rs', 'src/transport/channel/service/add_origin.rs', 'src/transport/channel/service/connection.rs', 'src/transport/channel/service/user_agent.rs', 'src/transport/service/grpc_timeout.rs')
+def sha(x):return hashlib.sha256(x).hexdigest()
+def originals():
+ archive=ROOT/'upstream'/ARCHIVE_NAME;assert sha(archive.read_bytes())==ARCHIVE_SHA
+ entries={e['path']:e for e in json.loads((ROOT/'upstream/inventory.json').read_text())['inventory']};old={}
+ with tarfile.open(archive) as t:
+  for m in t.getmembers():
+   assert m.isfile();path='/'.join(m.name.split('/')[1:]);data=t.extractfile(m).read();item=entries[path]
+   assert m.mode==int(item['mode'],8) and len(data)==item['bytes'] and sha(data)==item['sha256'];old[path]=data
+ assert old.keys()==entries.keys()
+ return old,entries
+def patch(old):
+ out=[]
+ for path in PATCHED:out.extend(difflib.unified_diff(old.get(path,b'').decode().splitlines(keepends=True),(ROOT/path).read_text().splitlines(keepends=True),fromfile='a/'+path if path in old else '/dev/null',tofile='b/'+path))
+ return ''.join(out).encode()
+def files():return {str(p.relative_to(ROOT)):p for p in ROOT.rglob('*') if p.is_file() and 'target' not in p.relative_to(ROOT).parts and '__pycache__' not in p.relative_to(ROOT).parts and str(p.relative_to(ROOT))!='source-inventory.json'}
+
+if __name__=='__main__':
+ old,_=originals();(ROOT/'native-bootstrap.patch').write_bytes(patch(old));items={}
+ for name,p in sorted(files().items()):
+  assert not p.is_symlink();b=p.read_bytes();items[name]={'mode':oct(stat.S_IMODE(p.stat().st_mode)),'bytes':len(b),'sha256':sha(b)}
+ (ROOT/'source-inventory.json').write_text(json.dumps({'upstreamArchiveSha256':ARCHIVE_SHA,'maintained':items},indent=2)+'\n')
+ print(f'{ARCHIVE_NAME}: exact patch and {len(items)} maintained files inventoried')

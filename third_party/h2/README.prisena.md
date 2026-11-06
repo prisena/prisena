@@ -1,0 +1,87 @@
+# Native bootstrap and reserved-stream source candidate
+
+Application build selection: [ADR-0264](../../docs/decisions/0264-select-inventoried-native-transport-sources.md)
+selects this exact maintained source through the root Cargo patch. This is build
+integration only; actual original-funded caller/outer ownership, positive
+Source/Some profiles and paired native Reader qualification remain closed gates.
+
+The complete published h2 0.4.15 archive, all 67 original files/modes, manifests,
+lock and license are preserved. Archive SHA-256 is
+`6cb093c84e8bd9b188d4c4a8cb6579fc016968d14c99882163cd3ff402a4f155`;
+upstream commit is `21211d065f8acd96827414020b5f53b63653f406`.
+`upstream/` contains the immutable archive and full original inventory.
+`native-bootstrap.patch` records the exact maintained 15-source delta, including
+MSRV-preserving mechanical strict fixes. `verify-source.py` checks original
+bytes/modes, exact patch, all maintained hashes and unexpected files offline.
+The original published Rust 1.63 floor is retained; the independent source-test
+helper uses the selected toolchain and a Rust 1.63 Clippy configuration.
+
+The lazy fixed `BootstrapWake` uses the existing Streams.Actions, connection
+task, Codec and FramedWrite. Normal partial frames finish before its exact
+17-byte PING (`PRMPWAKE`). Partial/Pending/zero-write handling preserves the
+original owner. Its consuming destruction runs outside the Streams mutex.
+No new HTTP request, stream, queue, task, FD or lane is made by the wake.
+PONG, flush and local completion create no Ready, delivery or retirement fact.
+
+`reserve_native_current_stream` burns a real next client stream ID through the
+same h2 sender. It creates no request, stream-store entry or HEADERS. The
+non-cloneable token is matched to its private actual issuing-connection Arc and
+consumed once by `send_request_reserved`; equal stream numbers or application
+epochs cannot substitute for that origin. The epoch comes from the actual
+caller's independently authenticated connection owner; this library does not
+authenticate an application epoch from an integer, cast or peer echo.
+
+A reserved ID must not be overtaken by a higher stream's HEADERS. Before actual
+consumption, the application serializes reserve/Prepare/Ready/native enqueue on
+its real existing dispatch path. Cancellation burns the unused ID and wakes
+this same connection task. Once native HEADERS are queued, new stream admission
+waits until the real writer finishes their complete HEADERS/CONTINUATION bytes
+and downstream flush. Existing-stream body/response work is separate.
+`NativeCurrentHeadersDispatched::wait` observes that actual write boundary; it
+does not wait for server computation or response headers. The caller releases
+its dispatch guard at this boundary, preserving logical callback concurrency.
+
+Actual controller Box and private State Arc destruction precede the original
+controller owner's consuming `destroy`. A retained witness/marker keeps that
+controller alive. Unknown destruction cannot manufacture physical retirement.
+These exact controller layouts and the unsafe owner contract create no funding,
+Source, peer Ready or full-scope qualification. Complete queue/task/stream-store,
+HPACK, HTTP/prost/Tonic, error, buffer and alias payment/physical lifetimes still
+need their actual selected-source hooks. Host fees have no Worker-reap shortcut.
+Open's fixed 136-byte bootstrap does not gain a shared-stream payer proof from
+current v2's separate reserved-stream identity. Source/Some/native gates remain
+closed until the genuine caller, full source cohort and native workflow pass.
+
+Root's 2026-11-06 component evidence is separate from those open gates:
+
+- `reader-h2-r10-exact-source-gates-20261106-1.log`: fresh unique primary source
+  control, three private writer tests, strict checks and both compiled actual
+  behavioral mutants pass. The runner records exact source/dep-info/binary SHA;
+  a shared-target outside-package library previously returned a different
+  `fresh:true` artifact, which is explicitly refused as compilation evidence.
+- `reader262-genuine-stream-r4-20261106-1.log`: three public API tests pass,
+  including an actual partial HEADERS write with Pending witness, completion
+  before delayed server response, and another connection's token refusal even
+  when epoch and stream number match.
+- `reader262-genuine-stream-r4-20261106-2.log`: the paired forwarding source's
+  strict checks pass. No application payer or native result is implied.
+
+The public independent lock has 53 exact application registry selections. The
+source-test lock has 70 registry selections with only the two explicitly allowed
+upstream test-only packages, env_logger 0.10.2 and quickcheck 1.1.0. The normal
+application cohort is checked independently; original upstream locks remain
+unchanged. Never resolve a fresh latest lock to replace these seeds.
+
+Coordinator-only commands (serial target, jobs 2, incremental 0, disk floor):
+
+```sh
+python3 third_party/h2/verify-source.py
+cargo +1.98.1 test --manifest-path third_party/h2/checks/Cargo.toml --offline --locked -- --test-threads=1
+cargo +1.98.1 clippy --manifest-path third_party/h2/checks/Cargo.toml --all-targets --offline --locked -- -D warnings
+python3 third_party/h2/checks/run-source-gates.py --target-dir <serial-target> --work-root <persistent-provenance-directory>
+```
+
+Only Root owns application dependency selection, build identity and acceptance.
+The independent checks establish their named component behavior, not full ordinary
+upstream compatibility, original payment, complete native memory/RSS bounds,
+source authority, application feature/artifact admission or release promotion.

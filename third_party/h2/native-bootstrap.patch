@@ -1,0 +1,1821 @@
+--- a/src/client.rs
++++ b/src/client.rs
+@@ -354,6 +354,57 @@
+ where
+     B: Buf,
+ {
++    /// Queue a genuine already-original-prepaid fixed bootstrap wake on the
++    /// existing connection/task/writer. No HTTP request or new stream is made.
++    /// Refusal returns the exact original transient owner, without mutation.
++    pub fn request_native_bootstrap(
++        &self,
++        wake: crate::native_bootstrap::BootstrapWake,
++    ) -> Result<(), crate::native_bootstrap::BootstrapWake> {
++        self.inner.request_native_bootstrap(wake)
++    }
++    /// Reserve a real next stream ID on THIS actual connection without
++    /// creating an HTTP request, stream-store entry or HEADERS. The actual
++    /// caller supplies genuine prior original controller payment.
++    pub fn reserve_native_current_stream(
++        &self,
++        request: crate::native_current::NativeCurrentStreamRequest,
++    ) -> Result<
++        crate::native_current::NativeCurrentStreamReservation,
++        crate::native_current::NativeCurrentReserveRefused,
++    > {
++        self.inner
++            .reserve_native_current(request)
++            .map_err(
++                |(error, request)| crate::native_current::NativeCurrentReserveRefused {
++                    error: error.into(),
++                    unused: Some(request),
++                },
++            )
++    }
++    /// Consume the affine token on its exact issuing connection once. Peer
++    /// Ready must already be genuinely accepted by the native application;
++    /// this local API grants no remote/current/source authority.
++    pub fn send_request_reserved(
++        &mut self,
++        request: Request<()>,
++        end_of_stream: bool,
++        reservation: crate::native_current::NativeCurrentStreamReservation,
++    ) -> Result<(ResponseFuture, SendStream<B>), crate::Error> {
++        self.inner
++            .send_request_reserved(request, end_of_stream, self.pending.as_ref(), &reservation)
++            .map_err(Into::into)
++            .map(|(stream, is_full)| {
++                if stream.is_pending_open() && is_full {
++                    self.pending = Some(stream.clone_to_opaque());
++                }
++                let response = ResponseFuture {
++                    inner: stream.clone_to_opaque(),
++                    push_promise_consumed: false,
++                };
++                (response, SendStream::new(stream))
++            })
++    }
+     /// Returns `Ready` when the connection can initialize a new HTTP/2
+     /// stream.
+     ///
+--- a/src/codec/framed_write.rs
++++ b/src/codec/framed_write.rs
+@@ -26,6 +26,7 @@
+     final_flush_done: bool,
+ 
+     encoder: Encoder<B>,
++    native_current: Option<crate::native_current::WriteWatch>,
+ }
+ 
+ #[derive(Debug)]
+@@ -91,6 +92,7 @@
+         FramedWrite {
+             inner,
+             final_flush_done: false,
++            native_current: None,
+             encoder: Encoder {
+                 hpack: hpack::Encoder::default(),
+                 buf: Cursor::new(BytesMut::with_capacity(DEFAULT_BUFFER_CAPACITY)),
+@@ -103,6 +105,30 @@
+         }
+     }
+ 
++    pub(crate) fn register_native_current(&mut self, mut watch: crate::native_current::WriteWatch) {
++        if self.native_current.is_none() {
++            watch.arm();
++            self.native_current = Some(watch);
++        }
++    }
++    /// Flush normal buffered/partial frames before writing this one exact
++    /// prepaid fixed frame. It never enters an unfunded BytesMut/HPACK buffer.
++    pub(crate) fn poll_native_bootstrap(
++        &mut self,
++        cx: &mut Context,
++        wake: &mut crate::native_bootstrap::BootstrapWake,
++    ) -> Poll<io::Result<()>> {
++        ready!(self.flush(cx))?;
++        while !wake.remaining().is_empty() {
++            let written = ready!(Pin::new(&mut self.inner).poll_write(cx, wake.remaining()))?;
++            if written == 0 {
++                return Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero)));
++            }
++            wake.advance(written);
++        }
++        ready!(Pin::new(&mut self.inner).poll_flush(cx))?;
++        Poll::Ready(Ok(()))
++    }
+     /// Returns `Ready` when `send` is able to accept a frame
+     ///
+     /// Calling this function may result in the current contents of the buffer
+@@ -125,7 +151,17 @@
+     /// `poll_ready` must be called first to ensure that a frame may be
+     /// accepted.
+     pub fn buffer(&mut self, item: Frame<B>) -> Result<(), UserError> {
+-        self.encoder.buffer(item)
++        let native_headers = match (&item, self.native_current.as_ref()) {
++            (Frame::Headers(headers), Some(watch)) => watch.accepts(headers.stream_id().into()),
++            _ => false,
++        };
++        self.encoder.buffer(item)?;
++        if native_headers {
++            if let Some(watch) = self.native_current.as_mut() {
++                watch.buffered();
++            }
++        }
++        Ok(())
+     }
+ 
+     /// Flush buffered data to the wire
+@@ -162,6 +198,15 @@
+         // Flush the upstream
+         ready!(Pin::new(&mut self.inner).poll_flush(cx))?;
+ 
++        if self
++            .native_current
++            .as_ref()
++            .map_or(false, |watch| watch.completed())
++        {
++            if let Some(watch) = self.native_current.take() {
++                watch.written();
++            }
++        }
+         Poll::Ready(Ok(()))
+     }
+ 
+@@ -365,3 +410,251 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod native_bootstrap_tests {
++    use super::*;
++    use crate::native_bootstrap::{BootstrapOwner, BootstrapWake};
++    use std::sync::{
++        atomic::{AtomicBool, Ordering},
++        Arc, Mutex,
++    };
++    // The published h2 source floor is Rust 1.63. std::future::poll_fn and
++    // Waker::noop were stabilized later; do not silently raise that floor.
++    struct PollFn<F>(F);
++    impl<F, T> std::future::Future for PollFn<F>
++    where
++        F: FnMut(&mut Context<'_>) -> Poll<T> + Unpin,
++    {
++        type Output = T;
++        fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
++            (self.0)(cx)
++        }
++    }
++    fn poll_fn<F, T>(poll: F) -> PollFn<F>
++    where
++        F: FnMut(&mut Context<'_>) -> Poll<T> + Unpin,
++    {
++        PollFn(poll)
++    }
++    fn noop_waker() -> std::task::Waker {
++        struct Noop;
++        impl std::task::Wake for Noop {
++            fn wake(self: Arc<Self>) {}
++        }
++        std::task::Waker::from(Arc::new(Noop))
++    }
++    #[derive(Debug)]
++    struct Recording {
++        bytes: Arc<Mutex<Vec<u8>>>,
++        partial: usize,
++        pending: bool,
++    }
++    impl AsyncWrite for Recording {
++        fn poll_write(
++            mut self: Pin<&mut Self>,
++            cx: &mut Context<'_>,
++            bytes: &[u8],
++        ) -> Poll<io::Result<usize>> {
++            if self.pending {
++                self.pending = false;
++                cx.waker().wake_by_ref();
++                return Poll::Pending;
++            }
++            self.pending = true;
++            let written = self.partial.min(bytes.len());
++            self.bytes
++                .lock()
++                .unwrap()
++                .extend_from_slice(&bytes[..written]);
++            Poll::Ready(Ok(written))
++        }
++        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++            Poll::Ready(Ok(()))
++        }
++        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++            Poll::Ready(Ok(()))
++        }
++    }
++    struct Owner {
++        retired: Arc<AtomicBool>,
++        bytes: Arc<Mutex<Vec<u8>>>,
++    }
++    // SAFETY: this fixture models only transient lifetime/framing. It is not
++    // application funding or a Source/profile qualifier. Consuming unbox frees
++    // its actual owner Box before the observed retirement side effect.
++    unsafe impl BootstrapOwner for Owner {
++        fn destroy(self: Box<Self>) {
++            #[allow(clippy::boxed_local)]
++            fn unbox(value: Box<Owner>) -> Owner {
++                *value
++            }
++            let Owner { retired, bytes } = unbox(self);
++            assert!(bytes.lock().unwrap().ends_with(b"PRMPWAKE"));
++            retired.store(true, Ordering::Release);
++        }
++    }
++    #[tokio::test]
++    async fn fixed_wake_flushes_existing_partial_frames_then_writes_once_without_codec_buffering() {
++        let bytes = Arc::new(Mutex::new(Vec::new()));
++        let retired = Arc::new(AtomicBool::new(false));
++        let mut writer = FramedWrite::<_, bytes::Bytes>::new(Recording {
++            bytes: bytes.clone(),
++            partial: 3,
++            pending: false,
++        });
++        writer.buffer(frame::Settings::default().into()).unwrap();
++        // SAFETY: source-neutral fixture owner only, never a production payer.
++        let mut wake = unsafe {
++            BootstrapWake::from_prepaid_owner(Box::new(Owner {
++                retired: retired.clone(),
++                bytes: bytes.clone(),
++            }))
++        };
++        poll_fn(|cx| writer.poll_native_bootstrap(cx, &mut wake))
++            .await
++            .unwrap();
++        assert!(
++            !retired.load(Ordering::Acquire),
++            "successful write is not physical owner retirement"
++        );
++        let expected: [u8; 26] = [
++            0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0, 0, 0, b'P', b'R', b'M', b'P', b'W',
++            b'A', b'K', b'E',
++        ];
++        assert_eq!(&*bytes.lock().unwrap(), &expected);
++        // A completed fixed wake never retransmits when polled again.
++        poll_fn(|cx| writer.poll_native_bootstrap(cx, &mut wake))
++            .await
++            .unwrap();
++        assert_eq!(&*bytes.lock().unwrap(), &expected);
++        assert!(writer.encoder.buf.get_ref().is_empty());
++        drop(wake);
++        assert!(retired.load(Ordering::Acquire));
++    }
++    /// Normal frame flushing can itself yield before the native writer begins.
++    /// Keeping the same `wake` through every poll is required, including after
++    /// the last fixed byte while the actual downstream flush is still pending.
++    #[test]
++    fn pending_at_each_write_and_final_flush_preserves_exact_owner_and_wire_order() {
++        struct DelayedFlush {
++            inner: Recording,
++            block_flush: bool,
++        }
++        impl AsyncWrite for DelayedFlush {
++            fn poll_write(
++                mut self: Pin<&mut Self>,
++                cx: &mut Context<'_>,
++                bytes: &[u8],
++            ) -> Poll<io::Result<usize>> {
++                Pin::new(&mut self.inner).poll_write(cx, bytes)
++            }
++            fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++                if self.block_flush && self.inner.bytes.lock().unwrap().len() == 26 {
++                    Poll::Pending
++                } else {
++                    Poll::Ready(Ok(()))
++                }
++            }
++            fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++                Poll::Ready(Ok(()))
++            }
++        }
++        let bytes = Arc::new(Mutex::new(Vec::new()));
++        let retired = Arc::new(AtomicBool::new(false));
++        let mut writer = FramedWrite::<_, bytes::Bytes>::new(DelayedFlush {
++            inner: Recording {
++                bytes: bytes.clone(),
++                partial: 2,
++                pending: true,
++            },
++            block_flush: true,
++        });
++        writer.buffer(frame::Settings::default().into()).unwrap();
++        // SAFETY: test fixture models transient ownership only.
++        let mut wake = unsafe {
++            BootstrapWake::from_prepaid_owner(Box::new(Owner {
++                retired: retired.clone(),
++                bytes: bytes.clone(),
++            }))
++        };
++        let waker = noop_waker();
++        let mut cx = Context::from_waker(&waker);
++        // First actual downstream write is Pending, with no byte accepted.
++        assert!(writer
++            .poll_native_bootstrap(&mut cx, &mut wake)
++            .is_pending());
++        assert!(bytes.lock().unwrap().is_empty());
++        assert!(!retired.load(Ordering::Acquire));
++        for _ in 0..40 {
++            let result = writer.poll_native_bootstrap(&mut cx, &mut wake);
++            assert!(result.is_pending(), "final flush is deliberately blocked");
++            assert!(!retired.load(Ordering::Acquire));
++            let accepted = bytes.lock().unwrap().len();
++            if accepted == 26 {
++                break;
++            }
++        }
++        let expected = [
++            0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0, 0, 0, b'P', b'R', b'M', b'P', b'W',
++            b'A', b'K', b'E',
++        ];
++        assert_eq!(&*bytes.lock().unwrap(), &expected);
++        assert!(!retired.load(Ordering::Acquire));
++        // Completing downstream flush cannot retransmit any native bytes.
++        writer.inner.block_flush = false;
++        assert!(matches!(
++            writer.poll_native_bootstrap(&mut cx, &mut wake),
++            Poll::Ready(Ok(()))
++        ));
++        assert_eq!(&*bytes.lock().unwrap(), &expected);
++        drop(wake);
++        assert!(retired.load(Ordering::Acquire));
++    }
++
++    #[test]
++    fn zero_write_refuses_without_advancing_or_retiring_transient_owner() {
++        struct Zero;
++        impl AsyncWrite for Zero {
++            fn poll_write(
++                self: Pin<&mut Self>,
++                _: &mut Context<'_>,
++                _: &[u8],
++            ) -> Poll<io::Result<usize>> {
++                Poll::Ready(Ok(0))
++            }
++            fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++                Poll::Ready(Ok(()))
++            }
++            fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++                Poll::Ready(Ok(()))
++            }
++        }
++        struct ZeroOwner(Arc<AtomicBool>);
++        // SAFETY: fixture only. No production payment or backing qualification.
++        unsafe impl BootstrapOwner for ZeroOwner {
++            fn destroy(self: Box<Self>) {
++                #[allow(clippy::boxed_local)]
++                fn unbox(value: Box<ZeroOwner>) -> ZeroOwner {
++                    *value
++                }
++                unbox(self).0.store(true, Ordering::Release);
++            }
++        }
++        let retired = Arc::new(AtomicBool::new(false));
++        let mut writer = FramedWrite::<_, bytes::Bytes>::new(Zero);
++        // SAFETY: fixture only.
++        let mut wake =
++            unsafe { BootstrapWake::from_prepaid_owner(Box::new(ZeroOwner(retired.clone()))) };
++        let waker = noop_waker();
++        let mut cx = Context::from_waker(&waker);
++        let result = writer.poll_native_bootstrap(&mut cx, &mut wake);
++        assert!(
++            matches!(result, Poll::Ready(Err(ref error)) if error.kind() == io::ErrorKind::WriteZero)
++        );
++        assert_eq!(wake.remaining().len(), 17);
++        assert!(!retired.load(Ordering::Acquire));
++        drop(wake);
++        assert!(retired.load(Ordering::Acquire));
++    }
++}
+--- a/src/codec/mod.rs
++++ b/src/codec/mod.rs
+@@ -131,6 +131,16 @@
+     T: AsyncWrite + Unpin,
+     B: Buf,
+ {
++    pub(crate) fn register_native_current(&mut self, watch: crate::native_current::WriteWatch) {
++        self.framed_write().register_native_current(watch);
++    }
++    pub(crate) fn poll_native_bootstrap(
++        &mut self,
++        cx: &mut Context,
++        wake: &mut crate::native_bootstrap::BootstrapWake,
++    ) -> Poll<io::Result<()>> {
++        self.framed_write().poll_native_bootstrap(cx, wake)
++    }
+     /// Returns `Ready` when the codec can buffer a frame
+     pub fn poll_ready(&mut self, cx: &mut Context) -> Poll<io::Result<()>> {
+         self.framed_write().poll_ready(cx)
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -109,6 +109,9 @@
+ mod codec;
+ mod error;
+ mod hpack;
++/// Original-prepaid same-writer bootstrap wake; no native source qualification.
++pub mod native_bootstrap;
++pub mod native_current;
+ 
+ #[cfg(not(feature = "unstable"))]
+ mod proto;
+--- /dev/null
++++ b/src/native_bootstrap.rs
+@@ -0,0 +1,62 @@
++//! Narrow original-prepaid fixed bootstrap wake on the existing h2 writer.
++//! No Source, account, Job, permission, buffer adoption or retirement receipt.
++use std::{alloc::Layout, fmt};
++/// Actual original-paid transient owner, including its concrete Box.
++/// Persistent connection/task/store/HPACK/codec backing is independently paid
++/// and retained; this owner never proves that backing retired.
++///
++/// # Safety
++/// The concrete Box and transient constructor/queue/write storage must be
++/// prepaid by the SAME original native call before construction or IO. That
++/// original must separately prepay and retain the reader/bootstrap storage;
++/// completion of this writer cannot retire reader or persistent backing debt.
++/// destroy must physically free its actual Box before returning its own debt.
++/// Unknown/panic preserves debt. No amount, echo or fixture qualifies a payer.
++pub unsafe trait BootstrapOwner: Send + 'static {
++    /// Consume the actual concrete owner, physically freeing Box before debt.
++    fn destroy(self: Box<Self>);
++}
++/// One exact fixed bootstrap frame and its already-paid transient owner.
++pub struct BootstrapWake {
++    bytes: [u8; 17],
++    written: usize,
++    owner: Option<Box<dyn BootstrapOwner>>,
++}
++impl BootstrapWake {
++    /// # Safety
++    /// The caller supplies genuine prior original payment. This constructor
++    /// creates no credit and does not pay/adopt any persistent h2 backing.
++    pub unsafe fn from_prepaid_owner(owner: Box<dyn BootstrapOwner>) -> Self {
++        Self {
++            bytes: [
++                0, 0, 8, 6, 0, 0, 0, 0, 0, b'P', b'R', b'M', b'P', b'W', b'A', b'K', b'E',
++            ],
++            written: 0,
++            owner: Some(owner),
++        }
++    }
++    /// Actual transient value layout; no source, payment or backing qualifier.
++    pub fn requested_layout() -> Layout {
++        Layout::new::<Self>()
++    }
++    pub(crate) fn remaining(&self) -> &[u8] {
++        &self.bytes[self.written..]
++    }
++    pub(crate) fn advance(&mut self, written: usize) {
++        self.written += written;
++    }
++}
++impl fmt::Debug for BootstrapWake {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("BootstrapWake")
++            .field("written", &self.written)
++            .finish_non_exhaustive()
++    }
++}
++impl Drop for BootstrapWake {
++    fn drop(&mut self) {
++        if let Some(owner) = self.owner.take() {
++            owner.destroy();
++        }
++    }
++}
+--- a/src/proto/connection.rs
++++ b/src/proto/connection.rs
+@@ -189,6 +189,19 @@
+         let _e = self.inner.span.enter();
+         let span = tracing::trace_span!("poll_ready");
+         let _e = span.enter();
++        // Only the SAME connection task consumes retired concrete controls;
++        // actual Box/Arc destruction and original fee callbacks hold no Streams lock.
++        while let Some(slot) = self.inner.streams.take_retired_native_current() {
++            crate::native_current::Slot::destroy(slot);
++        }
++        // A fixed original-prepaid wake uses this SAME writer/task only.
++        // Existing partial frames flush first; transient owner drops only
++        // after Streams released its mutex. PONG/flush grants no credit.
++        let bootstrap = ready!(self
++            .inner
++            .streams
++            .poll_native_bootstrap(cx, &mut self.codec))?;
++        drop(bootstrap);
+         // The order of these calls don't really matter too much
+         ready!(self.inner.ping_pong.send_pending_pong(cx, &mut self.codec))?;
+         ready!(self.inner.ping_pong.send_pending_ping(cx, &mut self.codec))?;
+--- a/src/proto/streams/streams.rs
++++ b/src/proto/streams/streams.rs
+@@ -93,6 +93,10 @@
+ 
+     /// If the connection errors, a copy is kept for any StreamRefs.
+     conn_error: Option<proto::Error>,
++    // Lazy transient only; no startup HDFS owner/control allocation.
++    native_bootstrap: Option<crate::native_bootstrap::BootstrapWake>,
++    native_current: Option<Box<crate::native_current::Slot>>,
++    native_retired: Option<Box<crate::native_current::Slot>>,
+ }
+ 
+ /// Contains the buffer of frames to be written to the wire.
+@@ -153,6 +157,53 @@
+         })
+     }
+ 
++    pub(crate) fn take_retired_native_current(&self) -> Option<Box<crate::native_current::Slot>> {
++        let mut me = self.inner.lock().ok()?;
++        me.actions.retire_finished_native();
++        let mut link = &mut me.actions.native_retired;
++        while link.as_ref().map_or(false, |slot| !slot.can_retire()) {
++            link = &mut link.as_mut().expect("native retired slot").next;
++        }
++        let mut ready = link.take()?;
++        *link = ready.next.take();
++        Some(ready)
++    }
++    pub(crate) fn request_native_bootstrap(
++        &self,
++        wake: crate::native_bootstrap::BootstrapWake,
++    ) -> Result<(), crate::native_bootstrap::BootstrapWake> {
++        let mut me = match self.inner.lock() {
++            Ok(me) => me,
++            Err(_) => return Err(wake),
++        };
++        if me.actions.conn_error.is_some() || me.actions.native_bootstrap.is_some() {
++            return Err(wake);
++        }
++        me.actions.native_bootstrap = Some(wake);
++        if let Some(task) = &me.actions.task {
++            task.wake_by_ref();
++        }
++        Ok(())
++    }
++    pub(crate) fn poll_native_bootstrap<T>(
++        &mut self,
++        cx: &mut Context,
++        dst: &mut Codec<T, Prioritized<B>>,
++    ) -> Poll<io::Result<Option<crate::native_bootstrap::BootstrapWake>>>
++    where
++        T: AsyncWrite + Unpin,
++    {
++        let mut me = self
++            .inner
++            .lock()
++            .map_err(|_| io::Error::from(io::ErrorKind::Other))?;
++        if let Some(wake) = me.actions.native_bootstrap.as_mut() {
++            ready!(dst.poll_native_bootstrap(cx, wake))?;
++        }
++        // Return the actual transient owner to Connection: its consuming Drop
++        // and original loan callbacks must never run under the Streams mutex.
++        Poll::Ready(Ok(me.actions.native_bootstrap.take()))
++    }
+     pub fn send_pending_refusal<T>(
+         &mut self,
+         cx: &mut Context,
+@@ -215,11 +266,63 @@
+         me.actions.recv.apply_local_settings(frame, &mut me.store)
+     }
+ 
++    pub(crate) fn reserve_native_current(
++        &self,
++        request: crate::native_current::NativeCurrentStreamRequest,
++    ) -> Result<
++        crate::native_current::NativeCurrentStreamReservation,
++        (UserError, crate::native_current::NativeCurrentStreamRequest),
++    > {
++        if request.epoch() == 0 {
++            return Err((UserError::Rejected, request));
++        }
++        let mut me = match self.inner.lock() {
++            Ok(me) => me,
++            Err(_) => return Err((UserError::Rejected, request)),
++        };
++        me.actions.retire_finished_native();
++        if me.actions.native_current.is_some()
++            || me.actions.ensure_no_conn_error().is_err()
++            || me.counts.peer().is_server()
++        {
++            return Err((UserError::Rejected, request));
++        }
++        let id = match me.actions.send.reserve_local() {
++            Ok(id) => id,
++            Err(error) => return Err((error, request)),
++        };
++        let raw_id: u32 = id.into();
++        if raw_id == 0 || raw_id & 1 == 0 {
++            return Err((UserError::Rejected, request));
++        }
++        let (slot, reservation) =
++            crate::native_current::Slot::new(raw_id, request, me.actions.task.clone());
++        me.actions.native_current = Some(slot);
++        Ok(reservation)
++    }
++    pub(crate) fn send_request_reserved(
++        &mut self,
++        request: Request<()>,
++        end_of_stream: bool,
++        pending: Option<&OpaqueStreamRef>,
++        reservation: &crate::native_current::NativeCurrentStreamReservation,
++    ) -> Result<(StreamRef<B>, bool), SendError> {
++        self.send_request_inner(request, end_of_stream, pending, Some(reservation))
++    }
+     pub fn send_request(
++        &mut self,
++        request: Request<()>,
++        end_of_stream: bool,
++        pending: Option<&OpaqueStreamRef>,
++    ) -> Result<(StreamRef<B>, bool), SendError> {
++        self.send_request_inner(request, end_of_stream, pending, None)
++    }
++    fn send_request_inner(
+         &mut self,
+         mut request: Request<()>,
+         end_of_stream: bool,
+         pending: Option<&OpaqueStreamRef>,
++        reservation: Option<&crate::native_current::NativeCurrentStreamReservation>,
+     ) -> Result<(StreamRef<B>, bool), SendError> {
+         use super::stream::ContentLength;
+         use http::Method;
+@@ -241,7 +344,10 @@
+         let send_buffer = &mut *send_buffer;
+ 
+         me.actions.ensure_no_conn_error()?;
+-        me.actions.send.ensure_next_stream_id()?;
++        me.actions.retire_finished_native();
++        if reservation.is_none() {
++            me.actions.send.ensure_next_stream_id()?;
++        }
+ 
+         // The `pending` argument is provided by the `Client`, and holds
+         // a store `Key` of a `Stream` that may have been not been opened
+@@ -260,7 +366,23 @@
+             return Err(UserError::UnexpectedFrameType.into());
+         }
+ 
+-        let stream_id = me.actions.send.open()?;
++        let stream_id = match reservation {
++            Some(reservation) => {
++                let slot = me
++                    .actions
++                    .native_current
++                    .as_ref()
++                    .ok_or(UserError::Rejected)?;
++                let id = slot.consume(reservation).map_err(|_| UserError::Rejected)?;
++                frame::StreamId::from(id)
++            }
++            None => {
++                if me.actions.native_current.is_some() {
++                    return Err(UserError::Rejected.into());
++                }
++                me.actions.send.open()?
++            }
++        };
+ 
+         let mut stream = Stream::new(
+             stream_id,
+@@ -292,6 +414,10 @@
+             stream.unlink();
+             stream.remove();
+             return Err(err.into());
++        }
++
++        if let Some(reservation) = reservation {
++            reservation.queued();
+         }
+ 
+         // Given that the stream has been initialized, it should not be in the
+@@ -412,6 +538,9 @@
+                 send: Send::new(&config),
+                 task: None,
+                 conn_error: None,
++                native_bootstrap: None,
++                native_current: None,
++                native_retired: None,
+             },
+             store: Store::new(),
+             refs: 1,
+@@ -912,6 +1041,11 @@
+         T: AsyncWrite + Unpin,
+         B: Buf,
+     {
++        if let Some(slot) = self.actions.native_current.as_ref() {
++            if let Some(watch) = slot.write_watch() {
++                dst.register_native_current(watch);
++            }
++        }
+         let mut send_buffer = send_buffer.inner.lock().unwrap();
+         let send_buffer = &mut *send_buffer;
+ 
+@@ -1002,7 +1136,14 @@
+         let me = &mut *me;
+ 
+         me.actions.ensure_no_conn_error()?;
+-        me.actions.send.ensure_next_stream_id()?;
++        me.actions.retire_finished_native();
++        if let Some(slot) = me.actions.native_current.as_ref() {
++            if !slot.poll_admission(cx) {
++                return Poll::Pending;
++            }
++        } else {
++            me.actions.send.ensure_next_stream_id()?;
++        }
+ 
+         if let Some(pending) = pending {
+             let mut stream = me.store.resolve(pending.key);
+@@ -1636,6 +1777,18 @@
+ // ===== impl Actions =====
+ 
+ impl Actions {
++    fn retire_finished_native(&mut self) {
++        if self
++            .native_current
++            .as_ref()
++            .map_or(false, |slot| slot.phase_finished())
++        {
++            let mut slot = self.native_current.take().expect("finished native slot");
++            slot.next = self.native_retired.take();
++            self.native_retired = Some(slot);
++        }
++    }
++
+     fn send_reset<B>(
+         &mut self,
+         stream: store::Ptr,
+--- a/src/hpack/table.rs
++++ b/src/hpack/table.rs
+@@ -306,13 +306,10 @@
+ 
+         let pos_idx = 0usize.wrapping_sub(self.inserted);
+ 
+-        let prev = mem::replace(
+-            &mut self.indices[probe],
+-            Some(Pos {
+-                index: pos_idx,
+-                hash,
+-            }),
+-        );
++        let prev = self.indices[probe].replace(Pos {
++            index: pos_idx,
++            hash,
++        });
+ 
+         if let Some(mut prev) = prev {
+             // Shift forward
+@@ -321,7 +318,7 @@
+             probe_loop!(probe < self.indices.len(), {
+                 let pos = &mut self.indices[probe];
+ 
+-                prev = match mem::replace(pos, Some(prev)) {
++                prev = match pos.replace(prev) {
+                     Some(p) => p,
+                     None => break,
+                 };
+@@ -353,9 +350,7 @@
+         if size == 0 {
+             self.size = 0;
+ 
+-            for i in &mut self.indices {
+-                *i = None;
+-            }
++            self.indices.fill(None);
+ 
+             self.slots.clear();
+             self.inserted = 0;
+--- a/src/proto/streams/prioritize.rs
++++ b/src/proto/streams/prioritize.rs
+@@ -711,195 +711,189 @@
+         let _e = span.enter();
+ 
+         loop {
+-            match self.pending_send.pop(store) {
+-                Some(mut stream) => {
+-                    let span = tracing::trace_span!("popped", ?stream.id, ?stream.state);
+-                    let _e = span.enter();
+-
+-                    // It's possible that this stream, besides having data to send,
+-                    // is also queued to send a reset, and thus is already in the queue
+-                    // to wait for "some time" after a reset.
+-                    //
+-                    // To be safe, we just always ask the stream.
+-                    let is_pending_reset = stream.is_pending_reset_expiration();
+-
+-                    tracing::trace!(is_pending_reset);
+-
+-                    let frame = match stream.pending_send.pop_front(buffer) {
+-                        Some(Frame::Data(mut frame)) => {
+-                            if let Some(reason) = stream.state.get_scheduled_reset() {
+-                                // If a reset is scheduled due to cancellation or
+-                                // an error, discard buffered DATA and let the `None`
+-                                // arm emit the RST_STREAM on the next iteration.
+-                                //
+-                                // NO_ERROR is excluded. Per RFC 9113 §8.1, a NO_ERROR
+-                                // stream reset may only be sent after a complete
+-                                // response, which requires sending all queued DATA.
+-                                if reason != Reason::NO_ERROR {
+-                                    stream.pending_send.push_front(buffer, frame.into());
+-                                    self.clear_queue(buffer, &mut stream);
+-                                    self.reclaim_all_capacity(&mut stream, counts);
+-                                    self.pending_send.push(&mut stream);
+-                                    continue;
+-                                }
++            let mut stream = self.pending_send.pop(store)?;
++            let span = tracing::trace_span!("popped", ?stream.id, ?stream.state);
++            let _e = span.enter();
++
++            // It's possible that this stream, besides having data to send,
++            // is also queued to send a reset, and thus is already in the queue
++            // to wait for "some time" after a reset.
++            //
++            // To be safe, we just always ask the stream.
++            let is_pending_reset = stream.is_pending_reset_expiration();
++
++            tracing::trace!(is_pending_reset);
++
++            let frame = match stream.pending_send.pop_front(buffer) {
++                Some(Frame::Data(mut frame)) => {
++                    if let Some(reason) = stream.state.get_scheduled_reset() {
++                        // If a reset is scheduled due to cancellation or
++                        // an error, discard buffered DATA and let the `None`
++                        // arm emit the RST_STREAM on the next iteration.
++                        //
++                        // NO_ERROR is excluded. Per RFC 9113 §8.1, a NO_ERROR
++                        // stream reset may only be sent after a complete
++                        // response, which requires sending all queued DATA.
++                        if reason != Reason::NO_ERROR {
++                            stream.pending_send.push_front(buffer, frame.into());
++                            self.clear_queue(buffer, &mut stream);
++                            self.reclaim_all_capacity(&mut stream, counts);
++                            self.pending_send.push(&mut stream);
++                            continue;
++                        }
++                    }
++
++                    // Get the amount of capacity remaining for stream's
++                    // window.
++                    let stream_capacity = stream.send_flow.available();
++                    let sz = frame.payload().remaining();
++
++                    tracing::trace!(
++                        sz,
++                        eos = frame.is_end_stream(),
++                        window = %stream_capacity,
++                        available = %stream.send_flow.available(),
++                        requested = stream.requested_send_capacity,
++                        buffered = stream.buffered_send_data,
++                        "data frame"
++                    );
++
++                    // Zero length data frames always have capacity to
++                    // be sent.
++                    if sz > 0 && stream_capacity == 0 {
++                        tracing::trace!("stream capacity is 0");
++
++                        // Ensure that the stream is waiting for
++                        // connection level capacity
++                        //
++                        // TODO: uncomment
++                        // debug_assert!(stream.is_pending_send_capacity);
++
++                        // The stream has no more capacity, this can
++                        // happen if the remote reduced the stream
++                        // window. In this case, we need to buffer the
++                        // frame and wait for a window update...
++                        stream.pending_send.push_front(buffer, frame.into());
++
++                        continue;
++                    }
++
++                    // Only send up to the max frame length
++                    let len = cmp::min(sz, max_len);
++
++                    // Only send up to the stream's window capacity
++                    let len = cmp::min(len, stream_capacity.as_size() as usize) as WindowSize;
++
++                    // There *must* be be enough connection level
++                    // capacity at this point.
++                    debug_assert!(len <= self.flow.window_size());
++
++                    // Check if the stream level window the peer knows is available. In some
++                    // scenarios, maybe the window we know is available but the window which
++                    // peer knows is not.
++                    if len > 0 && len > stream.send_flow.window_size() {
++                        stream.pending_send.push_front(buffer, frame.into());
++                        continue;
++                    }
++
++                    tracing::trace!(len, "sending data frame");
++
++                    // Update the flow control
++                    tracing::trace_span!("updating stream flow").in_scope(|| {
++                        stream.send_data(len, self.max_buffer_size);
++
++                        // Assign the capacity back to the connection that
++                        // was just consumed from the stream in the previous
++                        // line.
++                        // TODO: proper error handling
++                        let _res = self.flow.assign_capacity(len);
++                        debug_assert!(_res.is_ok());
++                    });
++
++                    let (eos, len) =
++                        tracing::trace_span!("updating connection flow").in_scope(|| {
++                            // TODO: proper error handling
++                            let _res = self.flow.send_data(len);
++                            debug_assert!(_res.is_ok());
++
++                            // Wrap the frame's data payload to ensure that the
++                            // correct amount of data gets written.
++
++                            let eos = frame.is_end_stream();
++                            let len = len as usize;
++
++                            if frame.payload().remaining() > len {
++                                frame.set_end_stream(false);
+                             }
+-
+-                            // Get the amount of capacity remaining for stream's
+-                            // window.
+-                            let stream_capacity = stream.send_flow.available();
+-                            let sz = frame.payload().remaining();
+-
+-                            tracing::trace!(
+-                                sz,
+-                                eos = frame.is_end_stream(),
+-                                window = %stream_capacity,
+-                                available = %stream.send_flow.available(),
+-                                requested = stream.requested_send_capacity,
+-                                buffered = stream.buffered_send_data,
+-                                "data frame"
+-                            );
+-
+-                            // Zero length data frames always have capacity to
+-                            // be sent.
+-                            if sz > 0 && stream_capacity == 0 {
+-                                tracing::trace!("stream capacity is 0");
+-
+-                                // Ensure that the stream is waiting for
+-                                // connection level capacity
+-                                //
+-                                // TODO: uncomment
+-                                // debug_assert!(stream.is_pending_send_capacity);
+-
+-                                // The stream has no more capacity, this can
+-                                // happen if the remote reduced the stream
+-                                // window. In this case, we need to buffer the
+-                                // frame and wait for a window update...
+-                                stream.pending_send.push_front(buffer, frame.into());
+-
+-                                continue;
+-                            }
+-
+-                            // Only send up to the max frame length
+-                            let len = cmp::min(sz, max_len);
+-
+-                            // Only send up to the stream's window capacity
+-                            let len =
+-                                cmp::min(len, stream_capacity.as_size() as usize) as WindowSize;
+-
+-                            // There *must* be be enough connection level
+-                            // capacity at this point.
+-                            debug_assert!(len <= self.flow.window_size());
+-
+-                            // Check if the stream level window the peer knows is available. In some
+-                            // scenarios, maybe the window we know is available but the window which
+-                            // peer knows is not.
+-                            if len > 0 && len > stream.send_flow.window_size() {
+-                                stream.pending_send.push_front(buffer, frame.into());
+-                                continue;
+-                            }
+-
+-                            tracing::trace!(len, "sending data frame");
+-
+-                            // Update the flow control
+-                            tracing::trace_span!("updating stream flow").in_scope(|| {
+-                                stream.send_data(len, self.max_buffer_size);
+-
+-                                // Assign the capacity back to the connection that
+-                                // was just consumed from the stream in the previous
+-                                // line.
+-                                // TODO: proper error handling
+-                                let _res = self.flow.assign_capacity(len);
+-                                debug_assert!(_res.is_ok());
+-                            });
+-
+-                            let (eos, len) = tracing::trace_span!("updating connection flow")
+-                                .in_scope(|| {
+-                                    // TODO: proper error handling
+-                                    let _res = self.flow.send_data(len);
+-                                    debug_assert!(_res.is_ok());
+-
+-                                    // Wrap the frame's data payload to ensure that the
+-                                    // correct amount of data gets written.
+-
+-                                    let eos = frame.is_end_stream();
+-                                    let len = len as usize;
+-
+-                                    if frame.payload().remaining() > len {
+-                                        frame.set_end_stream(false);
+-                                    }
+-                                    (eos, len)
+-                                });
+-
+-                            Frame::Data(frame.map(|buf| Prioritized {
+-                                inner: buf.take(len),
+-                                end_of_stream: eos,
+-                                stream: stream.key(),
+-                            }))
++                            (eos, len)
++                        });
++
++                    Frame::Data(frame.map(|buf| Prioritized {
++                        inner: buf.take(len),
++                        end_of_stream: eos,
++                        stream: stream.key(),
++                    }))
++                }
++                Some(Frame::PushPromise(pp)) => {
++                    let mut pushed = stream.store_mut().find_mut(&pp.promised_id()).unwrap();
++                    pushed.is_pending_push = false;
++                    // Transition stream from pending_push to pending_open
++                    // if possible
++                    if !pushed.pending_send.is_empty() {
++                        if counts.can_inc_num_send_streams() {
++                            counts.inc_num_send_streams(&mut pushed);
++                            self.pending_send.push(&mut pushed);
++                        } else {
++                            self.queue_open(&mut pushed);
+                         }
+-                        Some(Frame::PushPromise(pp)) => {
+-                            let mut pushed =
+-                                stream.store_mut().find_mut(&pp.promised_id()).unwrap();
+-                            pushed.is_pending_push = false;
+-                            // Transition stream from pending_push to pending_open
+-                            // if possible
+-                            if !pushed.pending_send.is_empty() {
+-                                if counts.can_inc_num_send_streams() {
+-                                    counts.inc_num_send_streams(&mut pushed);
+-                                    self.pending_send.push(&mut pushed);
+-                                } else {
+-                                    self.queue_open(&mut pushed);
+-                                }
+-                            }
+-                            Frame::PushPromise(pp)
+-                        }
+-                        Some(frame) => frame.map(|_| {
+-                            unreachable!(
+-                                "Frame::map closure will only be called \
+-                                 on DATA frames."
+-                            )
+-                        }),
+-                        None => {
+-                            if let Some(reason) = stream.state.get_scheduled_reset() {
+-                                stream.set_reset(reason, Initiator::Library);
+-
+-                                let frame = frame::Reset::new(stream.id, reason);
+-                                Frame::Reset(frame)
+-                            } else {
+-                                // If the stream receives a RESET from the peer, it may have
+-                                // had data buffered to be sent, but all the frames are cleared
+-                                // in clear_queue(). Instead of doing O(N) traversal through queue
+-                                // to remove, lets just ignore the stream here.
+-                                tracing::trace!("removing dangling stream from pending_send");
+-                                // Since this should only happen as a consequence of `clear_queue`,
+-                                // we must be in a closed state of some kind.
+-                                debug_assert!(stream.state.is_closed());
+-                                counts.transition_after(stream, is_pending_reset);
+-                                continue;
+-                            }
+-                        }
+-                    };
+-
+-                    tracing::trace!("pop_frame; frame={:?}", frame);
+-
+-                    if cfg!(debug_assertions) && stream.state.is_idle() {
+-                        debug_assert!(stream.id > self.last_opened_id);
+-                        self.last_opened_id = stream.id;
+                     }
+-
+-                    if !stream.pending_send.is_empty() || stream.state.is_scheduled_reset() {
+-                        // TODO: Only requeue the sender IF it is ready to send
+-                        // the next frame. i.e. don't requeue it if the next
+-                        // frame is a data frame and the stream does not have
+-                        // any more capacity.
+-                        self.pending_send.push(&mut stream);
++                    Frame::PushPromise(pp)
++                }
++                Some(frame) => frame.map(|_| {
++                    unreachable!(
++                        "Frame::map closure will only be called \
++                         on DATA frames."
++                    )
++                }),
++                None => {
++                    if let Some(reason) = stream.state.get_scheduled_reset() {
++                        stream.set_reset(reason, Initiator::Library);
++
++                        let frame = frame::Reset::new(stream.id, reason);
++                        Frame::Reset(frame)
++                    } else {
++                        // If the stream receives a RESET from the peer, it may have
++                        // had data buffered to be sent, but all the frames are cleared
++                        // in clear_queue(). Instead of doing O(N) traversal through queue
++                        // to remove, lets just ignore the stream here.
++                        tracing::trace!("removing dangling stream from pending_send");
++                        // Since this should only happen as a consequence of `clear_queue`,
++                        // we must be in a closed state of some kind.
++                        debug_assert!(stream.state.is_closed());
++                        counts.transition_after(stream, is_pending_reset);
++                        continue;
+                     }
+-
+-                    counts.transition_after(stream, is_pending_reset);
+-
+-                    return Some(frame);
+                 }
+-                None => return None,
+-            }
++            };
++
++            tracing::trace!("pop_frame; frame={:?}", frame);
++
++            if cfg!(debug_assertions) && stream.state.is_idle() {
++                debug_assert!(stream.id > self.last_opened_id);
++                self.last_opened_id = stream.id;
++            }
++
++            if !stream.pending_send.is_empty() || stream.state.is_scheduled_reset() {
++                // TODO: Only requeue the sender IF it is ready to send
++                // the next frame. i.e. don't requeue it if the next
++                // frame is a data frame and the stream does not have
++                // any more capacity.
++                self.pending_send.push(&mut stream);
++            }
++
++            counts.transition_after(stream, is_pending_reset);
++
++            return Some(frame);
+         }
+     }
+ 
+--- a/src/proto/streams/recv.rs
++++ b/src/proto/streams/recv.rs
+@@ -153,6 +153,9 @@
+     /// Transition the stream state based on receiving headers
+     ///
+     /// The caller ensures that the frame represents headers and not trailers.
++    // Preserve upstream's owning, unboxed error handoff. Boxing this large
++    // value would introduce a new allocation before native source payment.
++    #[allow(clippy::result_large_err)]
+     pub fn recv_headers(
+         &mut self,
+         frame: frame::Headers,
+--- a/src/proto/streams/store.rs
++++ b/src/proto/streams/store.rs
+@@ -87,10 +87,7 @@
+     }
+ 
+     pub fn find_mut(&mut self, id: &StreamId) -> Option<Ptr<'_>> {
+-        let index = match self.ids.get(id) {
+-            Some(key) => *key,
+-            None => return None,
+-        };
++        let index = *self.ids.get(id)?;
+ 
+         Some(Ptr {
+             key: Key {
+--- a/src/proto/streams/stream.rs
++++ b/src/proto/streams/stream.rs
+@@ -341,11 +341,7 @@
+                 Some(val) => *rem = val,
+                 None => return Err(()),
+             },
+-            ContentLength::Head => {
+-                if len != 0 {
+-                    return Err(());
+-                }
+-            }
++            ContentLength::Head if len != 0 => return Err(()),
+             _ => {}
+         }
+ 
+--- a/src/frame/data.rs
++++ b/src/frame/data.rs
+@@ -150,6 +150,91 @@
+     }
+ }
+ 
++impl<T: Buf> Data<T> {
++    /// Encode the data frame into the `dst` buffer.
++    ///
++    /// # Panics
++    ///
++    /// Panics if `dst` cannot contain the data frame.
++    pub(crate) fn encode_chunk<U: BufMut>(&mut self, dst: &mut U) {
++        let len = self.data.remaining();
++
++        assert!(dst.remaining_mut() >= len);
++
++        self.head().encode(len, dst);
++        dst.put(&mut self.data);
++    }
++}
++
++impl<T> From<Data<T>> for Frame<T> {
++    fn from(src: Data<T>) -> Self {
++        Frame::Data(src)
++    }
++}
++
++impl<T> fmt::Debug for Data<T> {
++    fn fmt(&self, fmt: &mut fmt::Formatter) -> fmt::Result {
++        let mut f = fmt.debug_struct("Data");
++        f.field("stream_id", &self.stream_id);
++        if !self.flags.is_empty() {
++            f.field("flags", &self.flags);
++        }
++        if let Some(ref pad_len) = self.pad_len {
++            f.field("pad_len", pad_len);
++        }
++        // `data` bytes purposefully excluded
++        f.finish()
++    }
++}
++
++// ===== impl DataFlags =====
++
++impl DataFlags {
++    fn load(bits: u8) -> DataFlags {
++        DataFlags(bits & ALL)
++    }
++
++    fn is_empty(&self) -> bool {
++        self.0 == 0
++    }
++
++    fn is_end_stream(&self) -> bool {
++        self.0 & END_STREAM == END_STREAM
++    }
++
++    fn set_end_stream(&mut self) {
++        self.0 |= END_STREAM
++    }
++
++    fn unset_end_stream(&mut self) {
++        self.0 &= !END_STREAM
++    }
++
++    fn is_padded(&self) -> bool {
++        self.0 & PADDED == PADDED
++    }
++
++    #[cfg(feature = "unstable")]
++    fn set_padded(&mut self) {
++        self.0 |= PADDED
++    }
++}
++
++impl From<DataFlags> for u8 {
++    fn from(src: DataFlags) -> u8 {
++        src.0
++    }
++}
++
++impl fmt::Debug for DataFlags {
++    fn fmt(&self, fmt: &mut fmt::Formatter) -> fmt::Result {
++        util::debug_flags(fmt, self.0)
++            .flag_if(self.is_end_stream(), "END_STREAM")
++            .flag_if(self.is_padded(), "PADDED")
++            .finish()
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -191,88 +276,3 @@
+         assert_eq!(frame.flow_controlled_len(), 261);
+     }
+ }
+-
+-impl<T: Buf> Data<T> {
+-    /// Encode the data frame into the `dst` buffer.
+-    ///
+-    /// # Panics
+-    ///
+-    /// Panics if `dst` cannot contain the data frame.
+-    pub(crate) fn encode_chunk<U: BufMut>(&mut self, dst: &mut U) {
+-        let len = self.data.remaining();
+-
+-        assert!(dst.remaining_mut() >= len);
+-
+-        self.head().encode(len, dst);
+-        dst.put(&mut self.data);
+-    }
+-}
+-
+-impl<T> From<Data<T>> for Frame<T> {
+-    fn from(src: Data<T>) -> Self {
+-        Frame::Data(src)
+-    }
+-}
+-
+-impl<T> fmt::Debug for Data<T> {
+-    fn fmt(&self, fmt: &mut fmt::Formatter) -> fmt::Result {
+-        let mut f = fmt.debug_struct("Data");
+-        f.field("stream_id", &self.stream_id);
+-        if !self.flags.is_empty() {
+-            f.field("flags", &self.flags);
+-        }
+-        if let Some(ref pad_len) = self.pad_len {
+-            f.field("pad_len", pad_len);
+-        }
+-        // `data` bytes purposefully excluded
+-        f.finish()
+-    }
+-}
+-
+-// ===== impl DataFlags =====
+-
+-impl DataFlags {
+-    fn load(bits: u8) -> DataFlags {
+-        DataFlags(bits & ALL)
+-    }
+-
+-    fn is_empty(&self) -> bool {
+-        self.0 == 0
+-    }
+-
+-    fn is_end_stream(&self) -> bool {
+-        self.0 & END_STREAM == END_STREAM
+-    }
+-
+-    fn set_end_stream(&mut self) {
+-        self.0 |= END_STREAM
+-    }
+-
+-    fn unset_end_stream(&mut self) {
+-        self.0 &= !END_STREAM
+-    }
+-
+-    fn is_padded(&self) -> bool {
+-        self.0 & PADDED == PADDED
+-    }
+-
+-    #[cfg(feature = "unstable")]
+-    fn set_padded(&mut self) {
+-        self.0 |= PADDED
+-    }
+-}
+-
+-impl From<DataFlags> for u8 {
+-    fn from(src: DataFlags) -> u8 {
+-        src.0
+-    }
+-}
+-
+-impl fmt::Debug for DataFlags {
+-    fn fmt(&self, fmt: &mut fmt::Formatter) -> fmt::Result {
+-        util::debug_flags(fmt, self.0)
+-            .flag_if(self.is_end_stream(), "END_STREAM")
+-            .flag_if(self.is_padded(), "PADDED")
+-            .finish()
+-    }
+-}
+--- a/src/frame/headers.rs
++++ b/src/frame/headers.rs
+@@ -936,7 +936,7 @@
+                         }
+                         if !self.is_over_size {
+                             self.field_size += header_size;
+-                            if let Err(_) = self.fields.try_append(name, value) {
++                            if self.fields.try_append(name, value).is_err() {
+                                 // HeaderMap capacity exceeded — treat as over-size
+                                 // so the stream is rejected downstream (RST_STREAM / 431)
+                                 // instead of panicking on the 24,577th unique header.
+@@ -1234,16 +1234,13 @@
+         let num_headers = 25_000;
+ 
+         // Build the HPACK block
+-        let mut hpack = Vec::new();
+-
+-        // Pseudo-headers
+-        hpack.push(0x82u8); // :method GET (static index 2)
+-        hpack.push(0x86); // :scheme http (static index 6)
+-        hpack.push(0x84); // :path / (static index 4)
+-
+-        // :authority "localhost" — literal with incremental indexing
+-        hpack.push(0x41); // literal with indexing, name index 1 (= ":authority")
+-        hpack.push(0x09); // value length 9
++        let mut hpack = vec![
++            0x82u8, // :method GET (static index 2)
++            0x86,   // :scheme http (static index 6)
++            0x84,   // :path / (static index 4)
++            0x41,   // :authority literal with indexing, name index 1
++            0x09,   // "localhost" value length 9
++        ];
+         hpack.extend_from_slice(b"localhost");
+ 
+         // 25,000 unique headers: "literal without indexing, new name"
+--- /dev/null
++++ b/src/native_current.rs
+@@ -0,0 +1,393 @@
++//! Original-prepaid affine reservation on this actual existing h2 connection.
++//! Local stream identity/write observations grant no Ready, account, Source,
++//! funding qualification or remote physical retirement receipt.
++use std::{
++    alloc::{Layout, LayoutError},
++    fmt,
++    future::Future,
++    pin::Pin,
++    sync::{
++        atomic::{AtomicBool, AtomicU8, Ordering},
++        Arc,
++    },
++    task::{Context, Poll, Waker},
++};
++const RESERVED: u8 = 0;
++const QUEUED: u8 = 1;
++const WRITTEN: u8 = 2;
++const CANCELED: u8 = 3;
++const FAILED: u8 = 4;
++const CONSUMING: u8 = 5;
++/// Concrete actual original Host controller owner, including its real Box.
++///
++/// # Safety
++/// The caller must prepay this actual Box and requested controller layouts
++/// from the SAME real current before construction/IO. The returned epoch must
++/// come from the actual authenticated Host connection, never a worker-epoch
++/// cast/constant/peer echo. Persistent queues/tasks/codec backings have separate
++/// real original ownership; these layout descriptors do not qualify them.
++/// Destroy frees the actual owner Box before any of its genuine loans; unknown
++/// destruction/unwind preserves debt. No Source or extra allowance is issued.
++pub unsafe trait NativeCurrentStreamOwner: Send + 'static {
++    /// Actual independently authenticated application connection epoch.
++    fn connection_epoch(&self) -> u64;
++    /// Physically free this actual Box before returning its controller loans.
++    fn destroy(self: Box<Self>);
++}
++/// Already-paid controller request. Drop also uses consuming actual destruction.
++pub struct NativeCurrentStreamRequest {
++    owner: Option<Box<dyn NativeCurrentStreamOwner>>,
++}
++impl NativeCurrentStreamRequest {
++    /// # Safety
++    /// The caller supplies genuine prior original payment for its concrete Box
++    /// and all controller requirements. This constructor creates no money.
++    pub unsafe fn from_prepaid_owner(owner: Box<dyn NativeCurrentStreamOwner>) -> Self {
++        Self { owner: Some(owner) }
++    }
++    /// Actual private State Arc and intrusive controller Box requested layouts.
++    /// Caller Box/stack/future/queue/persistent backing remains independently paid.
++    pub fn requested_layouts() -> Result<[Layout; 2], LayoutError> {
++        let arc = Layout::new::<[usize; 2]>()
++            .extend(Layout::new::<State>())?
++            .0
++            .pad_to_align();
++        Ok([arc, Layout::new::<Slot>()])
++    }
++    pub(crate) fn epoch(&self) -> u64 {
++        self.owner
++            .as_ref()
++            .expect("live original controller")
++            .connection_epoch()
++    }
++}
++impl fmt::Debug for NativeCurrentStreamRequest {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("NativeCurrentStreamRequest")
++            .finish_non_exhaustive()
++    }
++}
++impl Drop for NativeCurrentStreamRequest {
++    fn drop(&mut self) {
++        if let Some(owner) = self.owner.take() {
++            owner.destroy();
++        }
++    }
++}
++struct State {
++    id: u32,
++    epoch: u64,
++    phase: AtomicU8,
++    witness_taken: AtomicBool,
++    writer: Option<Waker>,
++    headers_waiter: atomic_waker::AtomicWaker,
++    admission_waiter: atomic_waker::AtomicWaker,
++}
++impl State {
++    fn wake_writer(&self) {
++        if let Some(task) = &self.writer {
++            task.wake_by_ref();
++        }
++    }
++    fn end(&self, phase: u8) {
++        self.phase.store(phase, Ordering::Release);
++        self.headers_waiter.wake();
++        self.admission_waiter.wake();
++    }
++}
++/// Local reservation refusal retains its genuine still-unused request owner.
++/// It supplies no peer Ready, cleanup or physical retirement fact.
++pub struct NativeCurrentReserveRefused {
++    /// Actual issuing connection refusal.
++    pub error: crate::Error,
++    /// Exact not-installed original controller owner, when known.
++    pub unused: Option<NativeCurrentStreamRequest>,
++}
++impl fmt::Debug for NativeCurrentReserveRefused {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("NativeCurrentReserveRefused")
++            .field("error", &self.error)
++            .field("known_unused", &self.unused.is_some())
++            .finish()
++    }
++}
++/// Non-cloneable stream reservation. Only its actual issuing h2 connection can
++/// consume it once; no HTTP stream/HEADERS were created merely by reserving.
++pub struct NativeCurrentStreamReservation {
++    state: Option<Arc<State>>,
++}
++impl NativeCurrentStreamReservation {
++    /// Actual odd client stream id burned by this existing connection's sender.
++    pub fn stream_id(&self) -> u32 {
++        self.state.as_ref().expect("live reservation").id
++    }
++    /// Actual application epoch supplied by the genuine already-paid owner.
++    pub fn connection_epoch(&self) -> u64 {
++        self.state.as_ref().expect("live reservation").epoch
++    }
++    pub(crate) fn queued(&self) {
++        if let Some(state) = self.state.as_ref() {
++            let _ = state.phase.compare_exchange(
++                CONSUMING,
++                QUEUED,
++                Ordering::AcqRel,
++                Ordering::Acquire,
++            );
++        }
++    }
++    /// Take the one local actual-HEADERS-write observation; never peer Ready or
++    /// any physical-retirement receipt. Keeping it retains controller ownership.
++    pub fn take_headers_dispatched(&mut self) -> Option<NativeCurrentHeadersDispatched> {
++        let state = self.state.as_ref()?;
++        if state
++            .witness_taken
++            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
++            .is_err()
++        {
++            return None;
++        }
++        Some(NativeCurrentHeadersDispatched {
++            state: Some(Arc::clone(state)),
++        })
++    }
++}
++impl fmt::Debug for NativeCurrentStreamReservation {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("NativeCurrentStreamReservation")
++            .field("stream_id", &self.stream_id())
++            .finish_non_exhaustive()
++    }
++}
++impl Drop for NativeCurrentStreamReservation {
++    fn drop(&mut self) {
++        if let Some(state) = self.state.take() {
++            let phase = state.phase.load(Ordering::Acquire);
++            if (phase == RESERVED || phase == CONSUMING)
++                && state
++                    .phase
++                    .compare_exchange(phase, CANCELED, Ordering::AcqRel, Ordering::Acquire)
++                    .is_ok()
++            {
++                state.headers_waiter.wake();
++                state.admission_waiter.wake();
++            }
++            let writer = state.writer.clone();
++            drop(state);
++            if let Some(writer) = writer {
++                writer.wake();
++            }
++        }
++    }
++}
++/// Local ordered writer completion error. It carries no remote cleanup fact.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum NativeCurrentWriteError {
++    /// Reservation or actual transport ended.
++    Closed,
++}
++/// One affine observation of this actual writer's full HEADERS/CONTINUATION
++/// write+flush. It does not wait for server computation or response headers.
++pub struct NativeCurrentHeadersDispatched {
++    state: Option<Arc<State>>,
++}
++impl NativeCurrentHeadersDispatched {
++    /// Await this actual writer event without creating any new task/transport.
++    pub fn wait(self) -> Self {
++        self
++    }
++}
++impl fmt::Debug for NativeCurrentHeadersDispatched {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("NativeCurrentHeadersDispatched")
++            .finish_non_exhaustive()
++    }
++}
++impl Future for NativeCurrentHeadersDispatched {
++    type Output = Result<(), NativeCurrentWriteError>;
++    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
++        let state = match self.state.as_ref() {
++            Some(s) => s,
++            None => return Poll::Ready(Err(NativeCurrentWriteError::Closed)),
++        };
++        state.headers_waiter.register(cx.waker());
++        match state.phase.load(Ordering::Acquire) {
++            WRITTEN => Poll::Ready(Ok(())),
++            CANCELED | FAILED => Poll::Ready(Err(NativeCurrentWriteError::Closed)),
++            _ => Poll::Pending,
++        }
++    }
++}
++impl Drop for NativeCurrentHeadersDispatched {
++    fn drop(&mut self) {
++        if let Some(state) = self.state.take() {
++            drop(state.headers_waiter.take());
++            let writer = state.writer.clone();
++            drop(state);
++            if let Some(writer) = writer {
++                writer.wake();
++            }
++        }
++    }
++}
++pub(crate) struct WriteWatch {
++    state: Arc<State>,
++    buffered: bool,
++    armed: bool,
++}
++impl fmt::Debug for WriteWatch {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("NativeWriteWatch")
++            .field("id", &self.state.id)
++            .field("buffered", &self.buffered)
++            .finish()
++    }
++}
++impl WriteWatch {
++    pub(crate) fn arm(&mut self) {
++        self.armed = true;
++    }
++    pub(crate) fn accepts(&self, id: u32) -> bool {
++        self.state.id == id
++    }
++    pub(crate) fn buffered(&mut self) {
++        self.buffered = true;
++    }
++    pub(crate) fn completed(&self) -> bool {
++        self.buffered
++    }
++    pub(crate) fn written(&self) {
++        self.state.end(WRITTEN);
++        self.state.wake_writer();
++    }
++}
++impl Drop for WriteWatch {
++    fn drop(&mut self) {
++        if self.armed && self.state.phase.load(Ordering::Acquire) == QUEUED {
++            self.state.end(FAILED);
++        }
++    }
++}
++pub(crate) struct Slot {
++    state: Option<Arc<State>>,
++    owner: Option<NativeCurrentStreamRequest>,
++    pub(crate) next: Option<Box<Slot>>,
++    shell_retired: bool,
++}
++impl fmt::Debug for Slot {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("NativeCurrentSlot").finish_non_exhaustive()
++    }
++}
++impl Slot {
++    pub(crate) fn new(
++        id: u32,
++        owner: NativeCurrentStreamRequest,
++        writer: Option<Waker>,
++    ) -> (Box<Self>, NativeCurrentStreamReservation) {
++        let state = Arc::new(State {
++            id,
++            epoch: owner.epoch(),
++            phase: AtomicU8::new(RESERVED),
++            witness_taken: AtomicBool::new(false),
++            writer,
++            headers_waiter: atomic_waker::AtomicWaker::new(),
++            admission_waiter: atomic_waker::AtomicWaker::new(),
++        });
++        let reservation = NativeCurrentStreamReservation {
++            state: Some(Arc::clone(&state)),
++        };
++        (
++            Box::new(Self {
++                state: Some(state),
++                owner: Some(owner),
++                next: None,
++                shell_retired: false,
++            }),
++            reservation,
++        )
++    }
++    pub(crate) fn consume(&self, reservation: &NativeCurrentStreamReservation) -> Result<u32, ()> {
++        let state = self.state.as_ref().ok_or(())?;
++        let supplied = reservation.state.as_ref().ok_or(())?;
++        if !Arc::ptr_eq(state, supplied) || state.epoch != supplied.epoch {
++            return Err(());
++        }
++        state
++            .phase
++            .compare_exchange(RESERVED, CONSUMING, Ordering::AcqRel, Ordering::Acquire)
++            .map_err(|_| ())?;
++        Ok(state.id)
++    }
++    pub(crate) fn phase_finished(&self) -> bool {
++        matches!(
++            self.state.as_ref().map(|s| s.phase.load(Ordering::Acquire)),
++            Some(WRITTEN) | Some(CANCELED) | Some(FAILED)
++        )
++    }
++    pub(crate) fn poll_admission(&self, cx: &Context<'_>) -> bool {
++        let state = match self.state.as_ref() {
++            Some(s) => s,
++            None => return true,
++        };
++        let pending = |phase| phase == QUEUED || phase == CONSUMING;
++        if !pending(state.phase.load(Ordering::Acquire)) {
++            return true;
++        }
++        state.admission_waiter.register(cx.waker());
++        !pending(state.phase.load(Ordering::Acquire))
++    }
++    pub(crate) fn write_watch(&self) -> Option<WriteWatch> {
++        let state = self.state.as_ref()?;
++        if state.phase.load(Ordering::Acquire) == QUEUED {
++            Some(WriteWatch {
++                state: Arc::clone(state),
++                buffered: false,
++                armed: false,
++            })
++        } else {
++            None
++        }
++    }
++    pub(crate) fn can_retire(&self) -> bool {
++        match self.state.as_ref() {
++            Some(s) => self.phase_finished() && Arc::strong_count(s) == 1,
++            None => true,
++        }
++    }
++    #[allow(clippy::boxed_local)]
++    #[inline(never)]
++    fn unbox(value: Box<Self>) -> Self {
++        *value
++    }
++    pub(crate) fn destroy(value: Box<Self>) {
++        let mut slot = Self::unbox(value);
++        slot.shell_retired = true;
++        if let Some(state) = slot.state.take() {
++            match Arc::try_unwrap(state) {
++                Ok(state) => drop(state),
++                Err(state) => {
++                    std::mem::forget(state);
++                    if let Some(owner) = slot.owner.take() {
++                        std::mem::forget(owner);
++                    }
++                    return;
++                }
++            }
++        }
++        drop(slot.owner.take());
++    }
++}
++impl Drop for Slot {
++    fn drop(&mut self) {
++        if let Some(state) = self.state.as_ref() {
++            if state.phase.load(Ordering::Acquire) != WRITTEN {
++                state.end(FAILED);
++            }
++        }
++        if !self.shell_retired || std::thread::panicking() {
++            if let Some(owner) = self.owner.take() {
++                std::mem::forget(owner);
++            }
++        }
++    }
++}
