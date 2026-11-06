@@ -11,6 +11,8 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+[ADR-0268](docs/decisions/0268-bind-native-control-base-on-the-existing-lane.md) selects the explicit 512-byte zero-rights base binding and original preparation-owner order. Actual generation/import/caller qualification remains closed.
+
 [Proposed ADR-0267](docs/decisions/0267-bound-development-native-ui-through-public-apis.md) requests an explicit owner choice for the local development native UI resource boundary after the strict public-allocator probe failed. No exception or profile is selected.
 
 [ADR-0266](docs/decisions/0266-own-persistent-native-controls-on-the-connection.md) selects a single typed connection/epoch control lease inside the existing ledgers, preserving per-call values, active-four and outstanding-64 admission, and shared byte ceilings. Implementation and native qualification remain open.
@@ -675,7 +677,7 @@ original Source/import/Format payments and actual sender/receiver destruction.
 [ADR-0256](docs/decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md)
 selects authoritative non-secret header delivery in the same sealed metadata FD.
 Their implementation and native qualification remain separate. The next
-provisional unreserved record is **ADR-0268**. Coordinate against current main
+provisional unreserved record is **ADR-0269**. Coordinate against current main
 and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
