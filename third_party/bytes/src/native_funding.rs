@@ -23,6 +23,13 @@ pub struct RequestedLayout {
     /// Exact requested allocator layout.
     pub layout: Layout,
 }
+/// Match this source's complete actual byte backing, Shared and invoice family.
+/// This reconstructs its exact private control layouts without allocation. It
+/// neither classifies IPC nor proves origin, payment, ownership or authority.
+/// Selected callers must still supply their explicit original IPC subshares.
+pub fn matches_bytes_layouts(actual: &[RequestedLayout]) -> bool {
+    crate::bytes_mut::matches_native_layouts(actual)
+}
 /// Checked refusal, with the original backing unchanged.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {

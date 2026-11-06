@@ -66,6 +66,7 @@ arrow-array = "59.3.0"
 arrow-schema = "59.3.0"
 parquet = "59.3.0"
 futures-util = "=0.3.33"
+bytes = "=1.12.1"
 hyper-util = { version = "=0.1.20", features = ["tokio"] }
 prost = "=0.14.4"
 tokio = { version = "=1.53.1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }

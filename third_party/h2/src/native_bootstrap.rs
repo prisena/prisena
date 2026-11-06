@@ -21,6 +21,7 @@ pub struct BootstrapWake {
     bytes: [u8; 17],
     written: usize,
     owner: Option<Box<dyn BootstrapOwner>>,
+    physical_scope: Option<bytes::native_funding::ScopeRef>,
 }
 impl BootstrapWake {
     /// # Safety
@@ -33,7 +34,18 @@ impl BootstrapWake {
             ],
             written: 0,
             owner: Some(owner),
+            physical_scope: None,
         }
+    }
+    /// Attach the same genuine current scope used by the real reservation.
+    /// This link alone does not prove outer queue/future/backing destruction.
+    pub fn attach_physical_scope(mut self, scope: bytes::native_funding::ScopeRef) -> Self {
+        self.physical_scope = Some(scope);
+        self
+    }
+    /// Opaque current scope link; no account/currency/Source/retirement fact.
+    pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
+        self.physical_scope.clone()
     }
     /// Actual transient value layout; no source, payment or backing qualifier.
     pub fn requested_layout() -> Layout {
@@ -58,5 +70,6 @@ impl Drop for BootstrapWake {
         if let Some(owner) = self.owner.take() {
             owner.destroy();
         }
+        drop(self.physical_scope.take());
     }
 }

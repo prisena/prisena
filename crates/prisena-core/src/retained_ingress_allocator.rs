@@ -15,25 +15,42 @@ pub(crate) fn allocations() -> usize {
 fn observe_allocation() {
     let _ = ALLOCATIONS.try_with(|counter| counter.set(counter.get().saturating_add(1)));
 }
-static POINTER: AtomicUsize = AtomicUsize::new(0);
-static SIZE: AtomicUsize = AtomicUsize::new(0);
-static ALIGN: AtomicUsize = AtomicUsize::new(0);
-static FREED: AtomicBool = AtomicBool::new(false);
-
+const WATCHES: usize = 4;
+static POINTER: [AtomicUsize; WATCHES] = [const { AtomicUsize::new(0) }; WATCHES];
+static SIZE: [AtomicUsize; WATCHES] = [const { AtomicUsize::new(0) }; WATCHES];
+static ALIGN: [AtomicUsize; WATCHES] = [const { AtomicUsize::new(0) }; WATCHES];
+static FREED: [AtomicBool; WATCHES] = [const { AtomicBool::new(false) }; WATCHES];
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 pub(crate) fn watch(pointer: usize, layout: Layout) {
-    assert_ne!(pointer, 0);
-    assert_eq!(POINTER.load(Ordering::SeqCst), 0);
-    FREED.store(false, Ordering::SeqCst);
-    SIZE.store(layout.size(), Ordering::SeqCst);
-    ALIGN.store(layout.align(), Ordering::SeqCst);
-    POINTER.store(pointer, Ordering::SeqCst);
+    watch_all(&[(pointer, layout)]);
+}
+pub(crate) fn watch_all(actual: &[(usize, Layout)]) {
+    assert!(!actual.is_empty() && actual.len() <= WATCHES);
+    assert_eq!(ACTIVE.load(Ordering::SeqCst), 0);
+    for (index, (pointer, layout)) in actual.iter().copied().enumerate() {
+        assert_ne!(pointer, 0);
+        assert_eq!(POINTER[index].load(Ordering::SeqCst), 0);
+        FREED[index].store(false, Ordering::SeqCst);
+        SIZE[index].store(layout.size(), Ordering::SeqCst);
+        ALIGN[index].store(layout.align(), Ordering::SeqCst);
+        POINTER[index].store(pointer, Ordering::SeqCst);
+    }
+    ACTIVE.store(actual.len(), Ordering::SeqCst);
 }
 pub(crate) fn watched_allocation_freed() -> bool {
-    FREED.load(Ordering::SeqCst)
+    let count = ACTIVE.load(Ordering::SeqCst);
+    count > 0
+        && FREED[..count]
+            .iter()
+            .all(|freed| freed.load(Ordering::SeqCst))
 }
 pub(crate) fn clear() {
-    assert_eq!(POINTER.load(Ordering::SeqCst), 0);
-    assert!(FREED.swap(false, Ordering::SeqCst));
+    let count = ACTIVE.swap(0, Ordering::SeqCst);
+    assert!(count > 0);
+    for index in 0..count {
+        assert_eq!(POINTER[index].load(Ordering::SeqCst), 0);
+        assert!(FREED[index].swap(false, Ordering::SeqCst));
+    }
 }
 // SAFETY: every operation forwards the exact pointer/layout to System. This
 // observer uses only nonallocating atomics/const TLS and never unwinds in allocator code.
@@ -54,16 +71,22 @@ unsafe impl GlobalAlloc for ObservedSystem {
         // Capture and consume the exact allocation identity BEFORE free. A
         // concurrent allocation can immediately reuse pointer after System
         // returns; it cannot claim this already consumed watch afterward.
-        let watched = layout.size() == SIZE.load(Ordering::SeqCst)
-            && layout.align() == ALIGN.load(Ordering::SeqCst)
-            && POINTER
-                .compare_exchange(pointer as usize, 0, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok();
+        let count = ACTIVE.load(Ordering::SeqCst);
+        let captured: [bool; WATCHES] = std::array::from_fn(|index| {
+            index < count
+                && layout.size() == SIZE[index].load(Ordering::SeqCst)
+                && layout.align() == ALIGN[index].load(Ordering::SeqCst)
+                && POINTER[index]
+                    .compare_exchange(pointer as usize, 0, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+        });
         unsafe {
             System.dealloc(pointer, layout);
         }
-        if watched {
-            FREED.store(true, Ordering::SeqCst);
+        for (index, captured) in captured.into_iter().enumerate() {
+            if captured {
+                FREED[index].store(true, Ordering::SeqCst);
+            }
         }
     }
 }

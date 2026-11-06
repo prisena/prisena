@@ -231,6 +231,26 @@ impl JobChannel {
         self.retirement_changed.notify_one();
         Ok(())
     }
+    pub(super) fn install_retained_scope_keeper(
+        &self,
+        current: &super::retained_current::State,
+        keeper: Box<dyn super::retained_current::NativeRetainedCurrentScopeKeeper>,
+    ) -> Result<
+        (),
+        (
+            WorkerConnectionError,
+            Box<dyn super::retained_current::NativeRetainedCurrentScopeKeeper>,
+        ),
+    > {
+        // Retention-only poisoned-lock recovery, never dispatch/retirement proof.
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .retained_currents
+            .install_scope_keeper(current, keeper)
+    }
     pub(super) fn quarantine_retained_current(
         &self,
         node: Box<dyn super::retained_current::Pending>,

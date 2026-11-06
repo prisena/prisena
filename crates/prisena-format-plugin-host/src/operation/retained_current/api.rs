@@ -26,11 +26,43 @@ pub struct NativeRetainedCurrentProfile {
 pub trait NativeRetainedCurrentLoan: Send + 'static {
     fn poison_original(&self);
 }
+/// Actual outside keeper of ONE canonical original-paid source scope.
+///
+/// # Safety
+/// A successful consuming retirement must first prove no source aliases/Weak
+/// owners remain, physically free the canonical scope Arc and every covered
+/// source/charge controller, then physically unbox its Bridge before consuming
+/// the existing HostScope token. Counts are readiness, never a refund fact.
+/// Unknown/panic retains the exact owning Box and its original debt.
+pub unsafe trait NativeRetainedCurrentScopeKeeper: Send {
+    fn try_retire(self: Box<Self>) -> Result<(), Box<dyn NativeRetainedCurrentScopeKeeper>>;
+    fn poison_original(&self);
+}
+/// Paired actual source reference and its independently held concrete keeper.
+/// Both are created and prepaid by the SAME original/future escrow; no new
+/// account or second scope Arc/currency is constructed by this carrier.
+pub struct NativeRetainedCurrentSourceScope {
+    pub scope: bytes::native_funding::ScopeRef,
+    pub keeper: Box<dyn NativeRetainedCurrentScopeKeeper>,
+}
 /// Actual Core implementation retains ONE preexisting source-free original and
 /// actual retained Session binding. It cannot borrow Open/discovery/current of
 /// another caller or turn a descriptor/echo into currency. No method defaults.
 pub trait NativeRetainedCurrentFunding: Send + 'static {
     type Loan: NativeRetainedCurrentLoan;
+    /// Construct ONE actual concrete source scope/keeper using this original's
+    /// prepaid finite future escrow. Pay actual Arc/Bridge/controller layouts
+    /// before construction. Refusal returns the exact existing physical token.
+    fn prepare_source_scope(
+        &self,
+        physical: super::NativeRetainedCurrentHostScope<Self::Loan>,
+    ) -> Result<
+        NativeRetainedCurrentSourceScope,
+        (
+            WorkerConnectionError,
+            super::NativeRetainedCurrentHostScope<Self::Loan>,
+        ),
+    >;
     fn request(&self) -> NativeRetainedCurrentRequest<'_>;
     fn absolute_deadline_ns(&self) -> u64;
     fn expected_profile(&self) -> Option<NativeRetainedCurrentProfile>;

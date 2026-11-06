@@ -37,13 +37,37 @@ pub unsafe trait NativeCurrentStreamOwner: Send + 'static {
 /// Already-paid controller request. Drop also uses consuming actual destruction.
 pub struct NativeCurrentStreamRequest {
     owner: Option<Box<dyn NativeCurrentStreamOwner>>,
+    physical_scope: Option<bytes::native_funding::ScopeRef>,
+    scope_mismatch: bool,
 }
 impl NativeCurrentStreamRequest {
     /// # Safety
     /// The caller supplies genuine prior original payment for its concrete Box
     /// and all controller requirements. This constructor creates no money.
     pub unsafe fn from_prepaid_owner(owner: Box<dyn NativeCurrentStreamOwner>) -> Self {
-        Self { owner: Some(owner) }
+        Self {
+            owner: Some(owner),
+            physical_scope: None,
+            scope_mismatch: false,
+        }
+    }
+    /// Attach the SAME genuine current allocation scope. This is only a
+    /// lifetime link; visibility/identity creates no full-source qualification.
+    /// Unknown outer source paths must remain closed at the actual caller.
+    pub fn attach_physical_scope(mut self, scope: bytes::native_funding::ScopeRef) -> Self {
+        match self.physical_scope.as_ref() {
+            Some(old) if !old.is_same_scope(&scope) => self.scope_mismatch = true,
+            Some(_) => (),
+            None => self.physical_scope = Some(scope),
+        }
+        self
+    }
+    /// Opaque same-original scope link, not a price or retirement receipt.
+    pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
+        self.physical_scope.clone()
+    }
+    pub(crate) fn scope_valid(&self) -> bool {
+        !self.scope_mismatch
     }
     /// Actual private State Arc and intrusive controller Box requested layouts.
     /// Caller Box/stack/future/queue/persistent backing remains independently paid.
@@ -72,11 +96,13 @@ impl Drop for NativeCurrentStreamRequest {
         if let Some(owner) = self.owner.take() {
             owner.destroy();
         }
+        drop(self.physical_scope.take());
     }
 }
 struct State {
     id: u32,
     epoch: u64,
+    physical_scope: Option<bytes::native_funding::ScopeRef>,
     phase: AtomicU8,
     witness_taken: AtomicBool,
     writer: Option<Waker>,
@@ -124,6 +150,13 @@ impl NativeCurrentStreamReservation {
     /// Actual application epoch supplied by the genuine already-paid owner.
     pub fn connection_epoch(&self) -> u64 {
         self.state.as_ref().expect("live reservation").epoch
+    }
+    /// The exact opaque source scope attached to this issuing reservation.
+    /// Cloning the link creates no new scope allocation, currency or authority.
+    pub fn physical_scope(&self) -> Option<bytes::native_funding::ScopeRef> {
+        self.state
+            .as_ref()
+            .and_then(|state| state.physical_scope.clone())
     }
     pub(crate) fn queued(&self) {
         if let Some(state) = self.state.as_ref() {
@@ -287,6 +320,7 @@ impl Slot {
         let state = Arc::new(State {
             id,
             epoch: owner.epoch(),
+            physical_scope: owner.physical_scope(),
             phase: AtomicU8::new(RESERVED),
             witness_taken: AtomicBool::new(false),
             writer,

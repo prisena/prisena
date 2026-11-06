@@ -31,6 +31,15 @@ impl NativeHostBasePayer for Current {
 }
 impl NativeRetainedCurrentFunding for Current {
     type Loan = Loan;
+    fn prepare_source_scope(
+        &self,
+        physical: NativeRetainedCurrentHostScope<Self::Loan>,
+    ) -> std::result::Result<
+        NativeRetainedCurrentSourceScope,
+        (E, NativeRetainedCurrentHostScope<Self::Loan>),
+    > {
+        Err((E::FailedPrecondition, physical))
+    }
     fn request(&self) -> NativeRetainedCurrentRequest<'_> {
         self.0.borrowed.fetch_add(1, Ordering::AcqRel);
         NativeRetainedCurrentRequest {
@@ -174,6 +183,7 @@ fn pending(
         local: Some(debt.clone()),
         host: Some(ManuallyDrop::new(CountLoan(returned.clone()))),
         worker: Some(ManuallyDrop::new(CountLoan(returned.clone()))),
+        source_keeper: None,
     })
 }
 #[test]
@@ -499,6 +509,7 @@ fn physical_node(
         local: Some(local.clone()),
         host: Some(ManuallyDrop::new(PhysicalLoan(returned.clone()))),
         worker: Some(ManuallyDrop::new(PhysicalLoan(returned.clone()))),
+        source_keeper: None,
     })
 }
 fn arc_allocation<T>(value: &Arc<T>) -> usize {
@@ -570,6 +581,7 @@ fn actual_system_pending_box_is_freed_before_original_current_loans() {
         local: Some(local.clone()),
         host: Some(ManuallyDrop::new(PhysicalLoan(returned.clone()))),
         worker: Some(ManuallyDrop::new(PhysicalLoan(returned.clone()))),
+        source_keeper: None,
     });
     let node_pointer = (&*concrete as *const Node<PhysicalLoan>) as usize;
     let _watch = super::super::retirement::tests::watch_two(node_pointer, arc_allocation(&local));
@@ -686,5 +698,97 @@ fn never_prepared_source_debt_does_not_block_next_real_descriptor_prepare() {
     assert_eq!(worker.recv(&mut received).unwrap(), FRAME_BYTES);
     assert_eq!(received, *later.expected().unwrap());
     assert!(!earlier.host_physical.load(Ordering::Acquire));
+    assert_eq!(returned.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn existing_registry_drain_retains_the_actual_scope_keeper_box_while_physical_is_unknown() {
+    struct HeldKeeper {
+        polled: Arc<AtomicUsize>,
+        poisoned: Arc<AtomicUsize>,
+        dropped: Arc<AtomicUsize>,
+    }
+    impl Drop for HeldKeeper {
+        fn drop(&mut self) {
+            self.dropped.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+    // This fixture NEVER claims a physical success. It proves the actual
+    // opaque Box is retained by the existing registry while source proof lacks.
+    unsafe impl NativeRetainedCurrentScopeKeeper for HeldKeeper {
+        fn try_retire(
+            self: Box<Self>,
+        ) -> std::result::Result<(), Box<dyn NativeRetainedCurrentScopeKeeper>> {
+            self.polled.fetch_add(1, Ordering::AcqRel);
+            Err(self)
+        }
+        fn poison_original(&self) {
+            self.poisoned.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+    let state = state(original_frame("projection-1-1", 3));
+    let local = Arc::new(LocalDebt::new());
+    let returned = Arc::new(AtomicUsize::new(0));
+    let polled = Arc::new(AtomicUsize::new(0));
+    let poisoned = Arc::new(AtomicUsize::new(0));
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let mut registry = Registry::default();
+    assert!(registry.install(pending(&state, &local, &returned)).is_ok());
+    let keeper = Box::new(HeldKeeper {
+        polled: polled.clone(),
+        poisoned: poisoned.clone(),
+        dropped: dropped.clone(),
+    });
+    assert!(registry.install_scope_keeper(&state, keeper).is_ok());
+    local.accept(Fees { head: None });
+    state.values.store(true, Ordering::Release);
+    state.control.store(true, Ordering::Release);
+    state.host_physical.store(true, Ordering::Release);
+    drop(state);
+    drop(local);
+    for expected in 1..=2 {
+        assert!(registry.take_complete().is_none());
+        assert_eq!(polled.load(Ordering::Acquire), expected);
+        assert_eq!(dropped.load(Ordering::Acquire), 0);
+        assert_eq!(returned.load(Ordering::Acquire), 0);
+    }
+    drop(registry);
+    assert!(poisoned.load(Ordering::Acquire) > 0);
+    assert_eq!(dropped.load(Ordering::Acquire), 0);
+    assert_eq!(returned.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn panicking_original_poison_cannot_destroy_the_actual_keeper_envelope() {
+    struct PanickingKeeper(Arc<AtomicUsize>);
+    impl Drop for PanickingKeeper {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+    // This fixture never supplies physical proof or original currency. Its
+    // poison panic must leave the actual Keeper Box retained by the caller.
+    unsafe impl NativeRetainedCurrentScopeKeeper for PanickingKeeper {
+        fn try_retire(
+            self: Box<Self>,
+        ) -> std::result::Result<(), Box<dyn NativeRetainedCurrentScopeKeeper>> {
+            Err(self)
+        }
+        fn poison_original(&self) {
+            panic!("fixture original poison");
+        }
+    }
+    let state = state(original_frame("projection-1-1", 3));
+    let local = Arc::new(LocalDebt::new());
+    let returned = Arc::new(AtomicUsize::new(0));
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let mut node = pending(&state, &local, &returned);
+    assert!(
+        node.install_scope_keeper(Box::new(PanickingKeeper(dropped.clone())))
+            .is_ok()
+    );
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(node)));
+    assert!(panic.is_err());
+    assert_eq!(dropped.load(Ordering::Acquire), 0);
     assert_eq!(returned.load(Ordering::Acquire), 0);
 }

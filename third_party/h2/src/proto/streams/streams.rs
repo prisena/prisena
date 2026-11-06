@@ -273,7 +273,7 @@ where
         crate::native_current::NativeCurrentStreamReservation,
         (UserError, crate::native_current::NativeCurrentStreamRequest),
     > {
-        if request.epoch() == 0 {
+        if request.epoch() == 0 || !request.scope_valid() {
             return Err((UserError::Rejected, request));
         }
         let mut me = match self.inner.lock() {

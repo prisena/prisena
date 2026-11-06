@@ -135,6 +135,17 @@ fn native_layouts(capacity: usize) -> Result<[RequestedLayout; 3], NativeError> 
         },
     ])
 }
+pub(crate) fn matches_native_layouts(actual: &[RequestedLayout]) -> bool {
+    if actual.len() != 3 {
+        return false;
+    }
+    match native_layouts(actual[0].layout.size()) {
+        Ok(expected) => expected.iter().zip(actual).all(|(expected, actual)| {
+            expected.role == actual.role && expected.layout == actual.layout
+        }),
+        Err(_) => false,
+    }
+}
 // A fallible raw constructor, after original payment. No hidden RawVec growth.
 unsafe fn native_alloc<T>() -> Result<*mut T, NativeError> {
     let raw = alloc(Layout::new::<T>()).cast::<T>();

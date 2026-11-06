@@ -1,9 +1,11 @@
 //! The real retained-Session ingress boundary for ADR-0260.
 //! This slice owns only newly allocated Host request backing. Authenticated
 //! Worker import and typed native response custody remain closed.
+mod source_scope;
 use super::*;
 use crate::hdfs_account::{HdfsAggregate, OperationAccount, Permit};
 use prisena_format_plugin_contract::grpc::CONTROL_ENCODED_MESSAGE_BYTES;
+pub(crate) use source_scope::NativeScopePhysicalRetired;
 use std::{alloc::Layout, io::Write};
 
 const ID_BYTES: usize = 128;
@@ -24,6 +26,8 @@ pub struct PreparedRetainedProjectionIngress {
     control_payment: Option<Permit>,
     ipc_payment: Option<Permit>,
     original: OperationAccount,
+    absolute_deadline_ns: u64,
+    source_future: Option<crate::hdfs_account::RetainedFuturePlan>,
     #[cfg(test)]
     before_credit: Option<fn(&Self)>,
 }
@@ -230,6 +234,13 @@ impl PreparedRetainedProjectionIngress {
             return Err(current_error(SelectedHostErrorCode::InvalidIdentity));
         }
         // Exactly one existing source-free account; no Root/Open/Reader loan.
+        let absolute_start = prisena_format_plugin_host::diagnostic_monotonic_ns();
+        if absolute_start == 0 {
+            return Err(current_error(SelectedHostErrorCode::InvalidState));
+        }
+        let absolute_deadline_ns = absolute_start
+            .checked_add(15_000_000_000)
+            .ok_or_else(|| current_error(SelectedHostErrorCode::InvalidState))?;
         let original = HdfsAggregate::global()
             .begin_host_operation(Instant::now() + Duration::from_secs(15))
             .map_err(|_| current_error(SelectedHostErrorCode::CapacityExceeded))?;
@@ -263,6 +274,8 @@ impl PreparedRetainedProjectionIngress {
             control_payment: Some(control_payment),
             ipc_payment: Some(ipc_payment),
             original,
+            absolute_deadline_ns,
+            source_future: None,
             #[cfg(test)]
             before_credit: None,
         };
@@ -333,6 +346,131 @@ impl Workbench {
             object,
         )
         .map(Some)
+    }
+}
+
+impl prisena_format_plugin_host::NativeRetainedCurrentFunding
+    for PreparedRetainedProjectionIngress
+{
+    type Loan = crate::hdfs_account::CurrentNativeLoan;
+    fn request(&self) -> prisena_format_plugin_host::NativeRetainedCurrentRequest<'_> {
+        let backing = self
+            .backing
+            .as_deref()
+            .expect("actual paid retained request");
+        let id = |index: usize| {
+            std::str::from_utf8(&backing.ids[index][..backing.id_lengths[index]])
+                .expect("validated copied UTF8 ID")
+        };
+        prisena_format_plugin_host::NativeRetainedCurrentRequest {
+            worker_epoch: id(4),
+            window: id(0),
+            operation: id(1),
+            session: id(3),
+            private_json: &backing.json[..backing.json_length],
+        }
+    }
+    fn absolute_deadline_ns(&self) -> u64 {
+        self.absolute_deadline_ns
+    }
+    fn expected_profile(&self) -> Option<prisena_format_plugin_host::NativeRetainedCurrentProfile> {
+        None
+    }
+    fn check_current(&self) -> Result<(), prisena_format_plugin_host::WorkerConnectionError> {
+        let now = prisena_format_plugin_host::diagnostic_monotonic_ns();
+        if now == 0 || now >= self.absolute_deadline_ns {
+            return Err(prisena_format_plugin_host::WorkerConnectionError::ControlTimeout);
+        }
+        self.original
+            .checkpoint()
+            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::FailedPrecondition)
+    }
+    fn reserve_host(
+        &self,
+        layout: std::alloc::Layout,
+        ipc: usize,
+    ) -> Result<Self::Loan, prisena_format_plugin_host::WorkerConnectionError> {
+        <Self as prisena_format_plugin_host::NativeRetainedCurrentFunding>::check_current(self)?;
+        self.original
+            .reserve_retained_current(layout, ipc)
+            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)
+    }
+    fn reserve_worker(
+        &self,
+        live: usize,
+        ipc: usize,
+    ) -> Result<Self::Loan, prisena_format_plugin_host::WorkerConnectionError> {
+        let layout = std::alloc::Layout::from_size_align(live, 1)
+            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)?;
+        <Self as prisena_format_plugin_host::NativeRetainedCurrentFunding>::check_current(self)?;
+        self.original
+            .reserve_retained_current(layout, ipc)
+            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)
+    }
+    fn reserve_future_host(
+        &self,
+        layout: std::alloc::Layout,
+        ipc: usize,
+    ) -> Result<Self::Loan, prisena_format_plugin_host::WorkerConnectionError> {
+        self.original
+            .reserve_retained_future(layout, ipc)
+            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)
+    }
+    fn seal_new_reservations(&mut self) {
+        self.original.close_admission();
+    }
+    fn poison_original(&self) {
+        self.original.poison_retained_current();
+    }
+    fn prepare_source_scope(
+        &self,
+        physical: prisena_format_plugin_host::NativeRetainedCurrentHostScope<Self::Loan>,
+    ) -> Result<
+        prisena_format_plugin_host::NativeRetainedCurrentSourceScope,
+        (
+            prisena_format_plugin_host::WorkerConnectionError,
+            prisena_format_plugin_host::NativeRetainedCurrentHostScope<Self::Loan>,
+        ),
+    > {
+        // No static source/profile has been independently qualified yet. No
+        // profile/escrow is minted from descriptors, peers or desired amounts.
+        if self.expected_profile().is_none() {
+            return Err((
+                prisena_format_plugin_host::WorkerConnectionError::FailedPrecondition,
+                physical,
+            ));
+        }
+        if let Err(error) =
+            <Self as prisena_format_plugin_host::NativeRetainedCurrentFunding>::check_current(self)
+        {
+            return Err((error, physical));
+        }
+        let Some(plan) = self.source_future else {
+            return Err((
+                prisena_format_plugin_host::WorkerConnectionError::FailedPrecondition,
+                physical,
+            ));
+        };
+        source_scope::prepare(&self.original, plan, physical)
+    }
+}
+impl prisena_format_plugin_host::NativeHostBasePayer for PreparedRetainedProjectionIngress {
+    type Loan = crate::hdfs_account::CurrentNativeLoan;
+    fn check_current(&self) -> Result<(), prisena_format_plugin_host::WorkerConnectionError> {
+        <Self as prisena_format_plugin_host::NativeRetainedCurrentFunding>::check_current(self)
+    }
+    fn matches(&self, loan: &dyn std::any::Any) -> bool {
+        loan.downcast_ref::<Self::Loan>()
+            .is_some_and(|loan| loan.belongs_to(&self.original))
+    }
+    fn reserve(
+        &self,
+        layout: std::alloc::Layout,
+    ) -> Result<Self::Loan, prisena_format_plugin_host::WorkerConnectionError> {
+        <Self as prisena_format_plugin_host::NativeHostBasePayer>::check_current(self)?;
+        self.original
+            .reserve_retained_current(layout, 0)
+            .map_err(|_| prisena_format_plugin_host::WorkerConnectionError::CapacityExceeded)
     }
 }
 

@@ -24,6 +24,7 @@ pub use hdfs_open_funding::{
 };
 pub(crate) use hdfs_open_funding::{NativeReaderDispatchAck, NativeReaderIntentionCapture};
 use job_hold::HostJobHold;
+pub(crate) use retained_current::NativeScopePhysicalRetired;
 pub use retained_current::PreparedRetainedProjectionIngress;
 
 use prisena_format_plugin_contract::grpc::{EVIDENCE_CHUNK_BYTES, valid_wire_id};

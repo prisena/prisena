@@ -12,6 +12,7 @@ publish = false
 storage-browser-measurements = []
 
 [dependencies]
+bytes.workspace = true
 prisena-worker-diagnostics = { path = "../prisena-worker-diagnostics" }
 hyper-util.workspace = true
 getrandom = "0.3.4"

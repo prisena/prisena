@@ -197,3 +197,9 @@ Arc, account, lane or allowance. Existing entry points remain unclassified
 legacy calls and never silently choose Control or all-IPC. Read-only
 native_requested_layouts quotes exact already-funded full backing and private
 controls, not an alias length, Source/payment/retirement authority or raw owner.
+
+The readonly matches_bytes_layouts family validator reconstructs this source's
+complete full-capacity u8 backing, private Shared and invoice Layouts. Core may
+call it only as an explicitly selected source-family check; it never infers IPC,
+payment, provenance, ownership or Source authority from the matching layouts.
+Caller-supplied Control/Subshares remain independent and mandatory.

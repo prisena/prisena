@@ -5,7 +5,8 @@ mod api;
 use super::{WorkerConnection, WorkerConnectionError as E};
 pub use api::{
     NativeRetainedCurrentFunding, NativeRetainedCurrentLoan, NativeRetainedCurrentProfile,
-    NativeRetainedCurrentRequest,
+    NativeRetainedCurrentRequest, NativeRetainedCurrentScopeKeeper,
+    NativeRetainedCurrentSourceScope,
 };
 use prisena_format_plugin_contract::retained_current::{FRAME_BYTES, Frame, Kind};
 use sha2::Digest;
@@ -219,6 +220,11 @@ impl State {
     }
 }
 pub(super) trait Pending: Send {
+    fn advance_physical(&mut self);
+    fn install_scope_keeper(
+        &mut self,
+        keeper: Box<dyn NativeRetainedCurrentScopeKeeper>,
+    ) -> std::result::Result<(), (E, Box<dyn NativeRetainedCurrentScopeKeeper>)>;
     fn poison_original(&self);
     fn nonce(&self) -> Result<[u8; 32]>;
     fn state(&self) -> &State;
@@ -236,18 +242,43 @@ struct Node<L: NativeRetainedCurrentLoan> {
     local: Option<Arc<LocalDebt<L>>>,
     host: Option<ManuallyDrop<L>>,
     worker: Option<ManuallyDrop<L>>,
+    source_keeper: Option<Box<dyn NativeRetainedCurrentScopeKeeper>>,
 }
 impl<L: NativeRetainedCurrentLoan> Drop for Node<L> {
     fn drop(&mut self) {
-        if let Some(next) = self.next.take() {
-            std::mem::forget(next);
+        // Protect every complete owning envelope before any external poison
+        // callback can unwind. Forget-after-callback is too late on panic.
+        let _next = ManuallyDrop::new(self.next.take());
+        if let Some(keeper) = self.source_keeper.take() {
+            let keeper = ManuallyDrop::new(keeper);
+            keeper.poison_original();
         }
     }
 }
 impl<L: NativeRetainedCurrentLoan> Pending for Node<L> {
+    fn advance_physical(&mut self) {
+        if let Some(keeper) = self.source_keeper.take()
+            && let Err(keeper) = keeper.try_retire()
+        {
+            self.source_keeper = Some(keeper);
+        }
+    }
+    fn install_scope_keeper(
+        &mut self,
+        keeper: Box<dyn NativeRetainedCurrentScopeKeeper>,
+    ) -> std::result::Result<(), (E, Box<dyn NativeRetainedCurrentScopeKeeper>)> {
+        if self.source_keeper.is_some() || self.state().published.load(Ordering::Acquire) {
+            return Err((E::Conflict, keeper));
+        }
+        self.source_keeper = Some(keeper);
+        Ok(())
+    }
     fn poison_original(&self) {
         for loan in [&self.host, &self.worker].into_iter().flatten() {
             loan.poison_original();
+        }
+        if let Some(keeper) = &self.source_keeper {
+            keeper.poison_original();
         }
     }
     fn state(&self) -> &State {
@@ -265,6 +296,9 @@ impl<L: NativeRetainedCurrentLoan> Pending for Node<L> {
         result
     }
     fn can_finish(&self) -> bool {
+        if self.source_keeper.is_some() {
+            return false;
+        }
         self.state.as_ref().is_some_and(|s| {
             s.values.load(Ordering::Acquire)
                 && s.control.load(Ordering::Acquire)
@@ -354,12 +388,12 @@ impl Drop for Registry {
         // Unknown/poisoned shutdown keeps the exact owning envelope and its
         // original loans; ordinary recursive Box Drop cannot erase custody.
         if let Some(head) = self.head.take() {
+            let head = ManuallyDrop::new(head);
             let mut node = Some(head.as_ref());
             while let Some(pending) = node {
                 pending.poison_original();
                 node = pending.next();
             }
-            std::mem::forget(head);
         }
     }
 }
@@ -391,6 +425,20 @@ impl Registry {
         node.state().phase.store(QUARANTINED, Ordering::Release);
         *node.next_mut() = self.head.take();
         self.head = Some(node);
+    }
+    pub(super) fn install_scope_keeper(
+        &mut self,
+        wanted: &State,
+        keeper: Box<dyn NativeRetainedCurrentScopeKeeper>,
+    ) -> std::result::Result<(), (E, Box<dyn NativeRetainedCurrentScopeKeeper>)> {
+        let mut next = self.head.as_mut();
+        while let Some(node) = next {
+            if std::ptr::eq(node.state(), wanted) {
+                return node.install_scope_keeper(keeper);
+            }
+            next = node.next_mut().as_mut();
+        }
+        Err((E::PermissionDenied, keeper))
     }
     pub(super) fn try_send(&self, wanted: &State, lane: &UnixDatagram) -> Result<bool> {
         let expected = wanted.expected()?;
@@ -460,7 +508,15 @@ impl Registry {
     }
     pub(super) fn take_complete(&mut self) -> Option<Box<dyn Pending>> {
         let mut link = &mut self.head;
-        while link.as_ref().is_some_and(|n| !n.can_finish()) {
+        loop {
+            let ready = {
+                let node = link.as_mut()?;
+                node.advance_physical();
+                node.can_finish()
+            };
+            if ready {
+                break;
+            }
             link = link.as_mut()?.next_mut();
         }
         let mut node = link.take()?;
@@ -474,6 +530,7 @@ pub struct NativeRetainedCurrentFailure<F: NativeRetainedCurrentFunding> {
     current: F,
     _state: Option<Arc<State>>,
     _host_scope: Option<NativeRetainedCurrentHostScope<F::Loan>>,
+    _source_scope: Option<bytes::native_funding::ScopeRef>,
 }
 impl<F: NativeRetainedCurrentFunding> NativeRetainedCurrentFailure<F> {
     pub fn error(&self) -> E {
@@ -494,6 +551,7 @@ pub struct PreparedNativeRetainedCurrent<'connection, F: NativeRetainedCurrentFu
     host_scope: Option<NativeRetainedCurrentHostScope<F::Loan>>,
     reservation: Option<tonic::transport::channel::NativeCurrentStreamReservation>,
     headers: Option<tonic::transport::channel::NativeCurrentHeadersDispatched>,
+    source_scope: Option<bytes::native_funding::ScopeRef>,
     bulk_gate: Option<
         std::sync::MutexGuard<
             'connection,
@@ -557,6 +615,7 @@ impl<L: NativeRetainedCurrentLoan> Backing<L> {
 }
 pub struct NativeRetainedCurrentResponse<F: NativeRetainedCurrentFunding> {
     current: F,
+    _source_scope: Option<bytes::native_funding::ScopeRef>,
     _state: Arc<State>,
     backing: Option<BackingOwner<F::Loan>>,
     host_scope: Option<NativeRetainedCurrentHostScope<F::Loan>>,
@@ -682,6 +741,7 @@ impl WorkerConnection {
     {
         let mut installed: Option<Arc<State>> = None;
         let mut host_scope = None;
+        let mut source_scope = None;
         let build = (|| -> Result<_> {
             <F as NativeRetainedCurrentFunding>::check_current(&current)?;
             let profile = current.expected_profile().ok_or(E::FailedPrecondition)?;
@@ -868,6 +928,7 @@ impl WorkerConnection {
                 local: Some(local),
                 host: Some(ManuallyDrop::new(host)),
                 worker: Some(ManuallyDrop::new(worker)),
+                source_keeper: None,
             });
             // The actual ChannelState lock may observe a simultaneous end/reap.
             // Refusal returns the unpublished node so its concrete backing and
@@ -887,6 +948,25 @@ impl WorkerConnection {
                 state: state.clone(),
                 debt: backing.local.as_ref().ok_or(E::ProtocolFailure)?.clone(),
             });
+            let physical = host_scope.take().ok_or(E::ProtocolFailure)?;
+            let paired = match current.prepare_source_scope(physical) {
+                Ok(paired) => paired,
+                Err((error, physical)) => {
+                    host_scope = Some(physical);
+                    return Err(error);
+                }
+            };
+            let NativeRetainedCurrentSourceScope { scope, keeper } = paired;
+            if let Err((error, keeper)) = channel.install_retained_scope_keeper(&state, keeper) {
+                let keeper = ManuallyDrop::new(keeper);
+                current.poison_original();
+                keeper.poison_original();
+                // This internal identity/poison failure occurred before source
+                // IO. Preserve the COMPLETE actual owning Bridge envelope;
+                // ordinary Box Drop must not erase its scope/token/debt custody.
+                return Err(error);
+            }
+            source_scope = Some(scope);
             let mut reservation_layout =
                 Layout::from_size_align(0, 1).map_err(|_| E::CapacityExceeded)?;
             for layout in tonic::transport::channel::NativeCurrentStreamRequest::requested_layouts()
@@ -912,7 +992,8 @@ impl WorkerConnection {
             // census proves all dispatch/control transients above this source.
             let reservation_request = unsafe {
                 tonic::transport::channel::NativeCurrentStreamRequest::from_prepaid_owner(owner)
-            };
+            }
+            .attach_physical_scope(source_scope.as_ref().ok_or(E::ProtocolFailure)?.clone());
             let mut native_channel = self.inner.native_bulk_channel.clone();
             let remaining = current_remaining(current.absolute_deadline_ns())?;
             let mut reservation = self
@@ -930,6 +1011,15 @@ impl WorkerConnection {
             if reservation.connection_epoch() != self.inner.call_context.connection_epoch {
                 return Err(E::PermissionDenied);
             }
+            let bound_scope = reservation.physical_scope().ok_or(E::FailedPrecondition)?;
+            if !source_scope
+                .as_ref()
+                .ok_or(E::ProtocolFailure)?
+                .is_same_scope(&bound_scope)
+            {
+                return Err(E::PermissionDenied);
+            }
+            drop(bound_scope);
             <F as NativeRetainedCurrentFunding>::check_current(&current)?;
             let headers = reservation
                 .take_headers_dispatched()
@@ -967,6 +1057,7 @@ impl WorkerConnection {
                     host_scope: host_scope.take(),
                     reservation: Some(reservation),
                     headers: Some(headers),
+                    source_scope: source_scope.take(),
                     bulk_gate: Some(bulk_gate),
                 })
             }
@@ -980,6 +1071,7 @@ impl WorkerConnection {
                     current,
                     _state: installed.take(),
                     _host_scope: host_scope.take(),
+                    _source_scope: source_scope.take(),
                 })
             }
         }
@@ -1096,14 +1188,20 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
             let owner = Box::new(WakeOwner {
                 loan: Some(ManuallyDrop::new(loan)),
             });
-            if self.host_scope.is_none() || !state_is_published(&self.state, backing.published) {
+            if self.source_scope.is_none() || !state_is_published(&self.state, backing.published) {
                 return Err(E::ProtocolFailure);
             }
             // The shared static profile is closed until its full selected source/caller
             // census can justify the unsafe original-prepayment contract above.
             let wake = unsafe {
                 tonic::transport::channel::NativeBootstrapWake::from_prepaid_owner(owner)
-            };
+            }
+            .attach_physical_scope(
+                self.source_scope
+                    .as_ref()
+                    .ok_or(E::ProtocolFailure)?
+                    .clone(),
+            );
             let mut channel = connection.inner.native_bulk_channel.clone();
             let remaining = current_remaining(
                 self.current
@@ -1175,7 +1273,7 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
                 .max_encoding_message_size(
                     prisena_format_plugin_contract::grpc::BULK_ENCODED_MESSAGE_BYTES,
                 );
-            if self.host_scope.is_none() || !state_is_published(&self.state, backing.published) {
+            if self.source_scope.is_none() || !state_is_published(&self.state, backing.published) {
                 return Err(E::ProtocolFailure);
             }
             // This is a distinct owned request/result path, never the ordinary Vec API.
@@ -1261,6 +1359,7 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
                 let host_scope = self.host_scope.take();
                 Ok(NativeRetainedCurrentResponse {
                     current,
+                    _source_scope: self.source_scope.take(),
                     _state: state,
                     backing,
                     host_scope,
@@ -1278,6 +1377,7 @@ impl<F: NativeRetainedCurrentFunding> PreparedNativeRetainedCurrent<'_, F> {
                     current,
                     _state: Some(state),
                     _host_scope: host_scope,
+                    _source_scope: self.source_scope.take(),
                 })
             }
         }

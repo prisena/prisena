@@ -5,6 +5,9 @@
 #![forbid(unsafe_code)]
 
 mod host_native_base;
+mod retained_future;
+pub use retained_future::CurrentNativeLoan;
+pub(crate) use retained_future::RetainedFuturePlan;
 pub mod reading;
 pub(crate) use host_native_base::OriginalHostBasePayer;
 
@@ -369,6 +372,7 @@ struct OperationState {
     assigned: AssignedSnapshot,
     reading_transport: Option<reading::ReadingTransportState>,
     preparation_issued: bool,
+    retained_future: Option<retained_future::State>,
     closed: bool,
     fault: bool,
 }
@@ -1199,7 +1203,15 @@ impl OperationAccount {
             _channel: channel,
         }
     }
-    fn reserve_live(&self, mut claim: Live, reservation: Reservation) -> BudgetResult<Permit> {
+    fn reserve_live(&self, claim: Live, reservation: Reservation) -> BudgetResult<Permit> {
+        self.reserve_live_with_ipc_ceiling(claim, reservation, OPERATION_LIMITS.ipc_bytes)
+    }
+    fn reserve_live_with_ipc_ceiling(
+        &self,
+        mut claim: Live,
+        reservation: Reservation,
+        ipc_ceiling: usize,
+    ) -> BudgetResult<Permit> {
         // Inline permit bookkeeping is also paid, separately from provider bytes.
         claim.bytes = claim
             .bytes
@@ -1226,7 +1238,7 @@ impl OperationAccount {
         let op_next = operation
             .live
             .add(claim)
-            .filter(|n| n.fits(OPERATION_LIMITS))
+            .filter(|n| n.fits(OPERATION_LIMITS) && n.ipc_bytes <= ipc_ceiling)
             .ok_or(BudgetFailure::Limit)?;
         let root_claim = claim.root_projection();
         let root_next = if root_claim != Live::default() {

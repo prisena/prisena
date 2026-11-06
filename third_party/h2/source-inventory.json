@@ -123,8 +123,8 @@
     },
     "native-bootstrap.patch": {
       "mode": "0o644",
-      "bytes": 69723,
-      "sha256": "6aa32e5d1d2251429eaf497da2b574b46de3abad02091ca522c8d507a2da227c"
+      "bytes": 71956,
+      "sha256": "3aa54a616c36e6569ab2ce7205de6dcae837f375712a8dbf0ef984da69b87961"
     },
     "src/client.rs": {
       "mode": "0o644",
@@ -288,13 +288,13 @@
     },
     "src/native_bootstrap.rs": {
       "mode": "0o644",
-      "bytes": 2442,
-      "sha256": "9af134446d0eeb9a74ebc1741367e703ba1fd2c6bfb20d192620f9f08259a217"
+      "bytes": 3088,
+      "sha256": "048532bdec6f551a132e4e8e439b8b4ec0e8ba3318756a5bb7b8657ea9602842"
     },
     "src/native_current.rs": {
       "mode": "0o644",
-      "bytes": 13502,
-      "sha256": "c592faaf19fea6291b543177d5f7a6bbf8eba0be1f8352be306e9fabeced1b79"
+      "bytes": 15016,
+      "sha256": "2c2f5b5d2da09307fddbf2d01a6e350900e0cbf06ff91e2d121c4651fcfb425b"
     },
     "src/proto/connection.rs": {
       "mode": "0o644",
@@ -383,8 +383,8 @@
     },
     "src/proto/streams/streams.rs": {
       "mode": "0o644",
-      "bytes": 63990,
-      "sha256": "924f85609cbf829267c25f8c5868c13fa57e2c5eb1f85151277192c675aae574"
+      "bytes": 64016,
+      "sha256": "7914306929abf24bd3372cb1acb1ae891d32ccf66ad00e649952fd48ed61f615"
     },
     "src/server.rs": {
       "mode": "0o644",

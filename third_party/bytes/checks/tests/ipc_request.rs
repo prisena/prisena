@@ -239,3 +239,30 @@ fn legacy_scope_default_request_is_refusal_and_tagged_adoption_preserves_actual_
     drop(alias);
     assert_eq!(current.live.load(Ordering::SeqCst), 0);
 }
+
+
+#[test]
+fn bytes_family_uses_exact_source_private_controls_and_full_backing_layout() {
+    use bytes::native_funding::matches_bytes_layouts;
+    let current = Arc::new(Current::default());
+    let source = scope(&current);
+    let value = BytesMut::try_with_native_capacity_request(53, &source, IpcCharge::Control).unwrap();
+    let actual = value.native_requested_layouts().unwrap();
+    assert!(matches_bytes_layouts(&actual));
+    assert!(!matches_bytes_layouts(&actual[..2]));
+    let mut wrong = actual;
+    wrong[0].layout = Layout::from_size_align(53, 2).unwrap();
+    assert!(!matches_bytes_layouts(&wrong));
+    wrong = actual;
+    wrong[1].layout = Layout::new::<u8>();
+    assert!(!matches_bytes_layouts(&wrong));
+    wrong = actual;
+    wrong[2].role = Role::Shared;
+    assert!(!matches_bytes_layouts(&wrong));
+    wrong = actual;
+    wrong[2].layout = Layout::new::<u8>();
+    assert!(!matches_bytes_layouts(&wrong));
+    assert_eq!(current.calls.load(Ordering::SeqCst), 1);
+    drop(value);
+    assert_eq!(current.live.load(Ordering::SeqCst), 0);
+}

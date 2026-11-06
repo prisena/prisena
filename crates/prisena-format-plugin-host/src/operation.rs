@@ -74,7 +74,8 @@ pub(crate) mod retained_current;
 pub use retained_current::{
     NativeRetainedCurrentFailure, NativeRetainedCurrentFunding, NativeRetainedCurrentHostScope,
     NativeRetainedCurrentLoan, NativeRetainedCurrentProfile, NativeRetainedCurrentRequest,
-    NativeRetainedCurrentResponse, PreparedNativeRetainedCurrent,
+    NativeRetainedCurrentResponse, NativeRetainedCurrentScopeKeeper,
+    NativeRetainedCurrentSourceScope, PreparedNativeRetainedCurrent,
 };
 mod reader_delivery;
 mod reader_description;
