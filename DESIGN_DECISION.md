@@ -11,6 +11,8 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+[ADR-0270](docs/decisions/0270-inventory-the-native-cancellation-control-source.md) authorizes a narrow existing-version cancellation-control source candidate to close the real pre-Job first-constructor gap. It selects no dependency or profile.
+
 [ADR-0269](docs/decisions/0269-select-the-inventoried-http-control-source.md) selects inventoried HTTP 1.4.2 at its unchanged version after primary implementation and real behavioral mutation gates. Full caller/native qualification remains open.
 
 [ADR-0268](docs/decisions/0268-bind-native-control-base-on-the-existing-lane.md) selects the explicit 512-byte zero-rights base binding and original preparation-owner order. Actual generation/import/caller qualification remains closed.
@@ -679,7 +681,7 @@ original Source/import/Format payments and actual sender/receiver destruction.
 [ADR-0256](docs/decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md)
 selects authoritative non-secret header delivery in the same sealed metadata FD.
 Their implementation and native qualification remain separate. The next
-provisional unreserved record is **ADR-0270**. Coordinate against current main
+provisional unreserved record is **ADR-0271**. Coordinate against current main
 and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work
