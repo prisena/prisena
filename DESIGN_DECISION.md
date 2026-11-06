@@ -11,6 +11,8 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+[ADR-0265](docs/decisions/0265-keep-native-http2-fields-out-of-shared-hpack-state.md) selects never-indexed native HTTP/2 fields and rejection before native HPACK table mutation, preserving ordinary connection compression. Source/caller implementation and native qualification remain open.
+
 HD-10's token-free Host observation storage is governed by
 [ADR-0248](docs/decisions/0248-borrow-token-free-host-observations-under-requested-layout-funding.md):
 the leaf borrows caller-paid slices; the Host retains exact requested-layout
@@ -669,7 +671,7 @@ original Source/import/Format payments and actual sender/receiver destruction.
 [ADR-0256](docs/decisions/0256-carry-authoritative-reader-header-in-original-sealed-metadata-fd.md)
 selects authoritative non-secret header delivery in the same sealed metadata FD.
 Their implementation and native qualification remain separate. The next
-provisional unreserved record is **ADR-0260**. Coordinate against current main
+provisional unreserved record is **ADR-0266**. Coordinate against current main
 and active work before allocation. Archived numbers remain reserved.
 [ADR-0235](docs/decisions/0235-freeze-storage-browser-observation-contract.md)
 freezes Storage Browser's native/wire observation contract for downstream work

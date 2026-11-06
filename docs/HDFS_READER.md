@@ -1,5 +1,7 @@
 # HDFS Reader role and private handoff
 
+[ADR-0265](decisions/0265-keep-native-http2-fields-out-of-shared-hpack-state.md) selects never-indexed fields for the private native HTTP/2 path. Native decoding rejects incremental indexing before mutation and uses separately paid copies of eligible ordinary table entries. Actual codec/caller ownership and paired native qualification remain open.
+
 [ADR-0264](decisions/0264-select-inventoried-native-transport-sources.md) selects complete inventoried Bytes/h2/Hyper/Tonic sources at the existing exact versions for build integration. Actual caller ownership, full source/profile qualification and native Reader acceptance remain open.
 
 [ADR-0263](decisions/0263-fund-selected-http-and-runtime-control-owners.md) authorizes narrow candidates for the existing HTTP header and Tokio/Tower control owners, sharing the same original scope. Exact source hooks, outer physical retirement, dependency selection and native qualification remain separate gates; it grants no framework exception, new account or Source/Some profile.
