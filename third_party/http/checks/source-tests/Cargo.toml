@@ -1,0 +1,104 @@
+[package]
+name = "prisena-http-source-checks"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.57.0"
+publish = false
+
+[workspace]
+
+[lib]
+name = "http"
+path = "../../src/lib.rs"
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
+bytes = "=1.12.1"
+itoa = "=1.0.18"
+
+[dev-dependencies]
+doc-comment = "=0.3.4"
+# Test-only logging is disabled; fuzz generation/property semantics are retained.
+quickcheck = { version = "=1.1.0", default-features = false }
+rand = "=0.10.2"
+serde = "=1.0.229"
+serde_json = "=1.0.151"
+
+[[test]]
+name = "upstream_header_map"
+path = "../../tests/header_map.rs"
+[[test]]
+name = "upstream_header_map_fuzz"
+path = "../../tests/header_map_fuzz.rs"
+[[test]]
+name = "upstream_status_code"
+path = "../../tests/status_code.rs"
+[[test]]
+name = "native_headers"
+path = "../tests/native_headers.rs"
+[[test]]
+name = "tagged_headers"
+path = "../tests/tagged_headers.rs"
+
+# Inactive constraints preserve the actual application's entire reachable
+# version/source/checksum cohort without activating unrelated optional features.
+[target.'cfg(target_os = "none")'.dependencies]
+app_graph_allocator_api2_0_2_21 = { package = "allocator-api2", version = "=0.2.21", default-features = false }
+app_graph_block_buffer_0_12_1 = { package = "block-buffer", version = "=0.12.1", default-features = false }
+app_graph_block_padding_0_4_2 = { package = "block-padding", version = "=0.4.2", default-features = false }
+app_graph_bumpalo_3_20_3 = { package = "bumpalo", version = "=3.20.3", default-features = false }
+app_graph_cfg_if_1_0_4 = { package = "cfg-if", version = "=1.0.4", default-features = false }
+app_graph_chacha20_0_10_1 = { package = "chacha20", version = "=0.10.1", default-features = false }
+app_graph_cipher_0_5_2 = { package = "cipher", version = "=0.5.2", default-features = false }
+app_graph_cmov_0_5_4 = { package = "cmov", version = "=0.5.4", default-features = false }
+app_graph_cpufeatures_0_3_0 = { package = "cpufeatures", version = "=0.3.0", default-features = false }
+app_graph_crypto_common_0_2_2 = { package = "crypto-common", version = "=0.2.2", default-features = false }
+app_graph_ctutils_0_4_7 = { package = "ctutils", version = "=0.4.7", default-features = false }
+app_graph_equivalent_1_0_2 = { package = "equivalent", version = "=1.0.2", default-features = false }
+app_graph_foldhash_0_2_0 = { package = "foldhash", version = "=0.2.0", default-features = false }
+app_graph_futures_channel_0_3_33 = { package = "futures-channel", version = "=0.3.33", default-features = false }
+app_graph_futures_core_0_3_33 = { package = "futures-core", version = "=0.3.33", default-features = false }
+app_graph_futures_io_0_3_33 = { package = "futures-io", version = "=0.3.33", default-features = false }
+app_graph_futures_macro_0_3_33 = { package = "futures-macro", version = "=0.3.33", default-features = false }
+app_graph_futures_sink_0_3_33 = { package = "futures-sink", version = "=0.3.33", default-features = false }
+app_graph_futures_task_0_3_33 = { package = "futures-task", version = "=0.3.33", default-features = false }
+app_graph_futures_util_0_3_33 = { package = "futures-util", version = "=0.3.33", default-features = false }
+app_graph_getrandom_0_4_3 = { package = "getrandom", version = "=0.4.3", default-features = false }
+app_graph_hashbrown_0_17_1 = { package = "hashbrown", version = "=0.17.1", default-features = false }
+app_graph_hybrid_array_0_4_13 = { package = "hybrid-array", version = "=0.4.13", default-features = false }
+app_graph_indexmap_2_14_0 = { package = "indexmap", version = "=2.14.0", default-features = false }
+app_graph_inout_0_2_5 = { package = "inout", version = "=0.2.5", default-features = false }
+itoa = { package = "itoa", version = "=1.0.18", default-features = false }
+app_graph_js_sys_0_3_98 = { package = "js-sys", version = "=0.3.98", default-features = false }
+app_graph_libc_0_2_189 = { package = "libc", version = "=0.2.189", default-features = false }
+app_graph_memchr_2_8_3 = { package = "memchr", version = "=2.8.3", default-features = false }
+app_graph_once_cell_1_21_4 = { package = "once_cell", version = "=1.21.4", default-features = false }
+app_graph_pin_project_lite_0_2_17 = { package = "pin-project-lite", version = "=0.2.17", default-features = false }
+app_graph_proc_macro2_1_0_107 = { package = "proc-macro2", version = "=1.0.107", default-features = false }
+app_graph_quote_1_0_47 = { package = "quote", version = "=1.0.47", default-features = false }
+app_graph_r_efi_6_0_0 = { package = "r-efi", version = "=6.0.0", default-features = false }
+rand = { package = "rand", version = "=0.10.2", default-features = false }
+app_graph_rand_core_0_10_1 = { package = "rand_core", version = "=0.10.1", default-features = false }
+app_graph_rustversion_1_0_23 = { package = "rustversion", version = "=1.0.23", default-features = false }
+serde = { package = "serde", version = "=1.0.229", default-features = false }
+app_graph_serde_core_1_0_229 = { package = "serde_core", version = "=1.0.229", default-features = false }
+app_graph_serde_derive_1_0_229 = { package = "serde_derive", version = "=1.0.229", default-features = false }
+serde_json = { package = "serde_json", version = "=1.0.151", default-features = false }
+app_graph_slab_0_4_12 = { package = "slab", version = "=0.4.12", default-features = false }
+app_graph_subtle_2_6_1 = { package = "subtle", version = "=2.6.1", default-features = false }
+app_graph_syn_2_0_119 = { package = "syn", version = "=2.0.119", default-features = false }
+app_graph_syn_3_0_3 = { package = "syn", version = "=3.0.3", default-features = false }
+app_graph_typenum_1_20_1 = { package = "typenum", version = "=1.20.1", default-features = false }
+app_graph_unicode_ident_1_0_24 = { package = "unicode-ident", version = "=1.0.24", default-features = false }
+app_graph_wasm_bindgen_0_2_121 = { package = "wasm-bindgen", version = "=0.2.121", default-features = false }
+app_graph_wasm_bindgen_macro_0_2_121 = { package = "wasm-bindgen-macro", version = "=0.2.121", default-features = false }
+app_graph_wasm_bindgen_macro_support_0_2_121 = { package = "wasm-bindgen-macro-support", version = "=0.2.121", default-features = false }
+app_graph_wasm_bindgen_shared_0_2_121 = { package = "wasm-bindgen-shared", version = "=0.2.121", default-features = false }
+app_graph_zeroize_1_9_0 = { package = "zeroize", version = "=1.9.0", default-features = false }
+app_graph_zmij_1_0_23 = { package = "zmij", version = "=1.0.23", default-features = false }
+
+[patch.crates-io]
+bytes = { path = "../../../bytes" }
