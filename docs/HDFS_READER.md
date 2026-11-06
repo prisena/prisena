@@ -1,5 +1,7 @@
 # HDFS Reader role and private handoff
 
+[ADR-0266](decisions/0266-own-persistent-native-controls-on-the-connection.md) assigns source-enumerated persistent controls to one connection/epoch base in the existing ledgers; per-call data/IPC and temporary owners keep their original current. Defaults remain four active callbacks, 64 outstanding payload operations and 64 MiB shared bytes. Implementation, source/caller and native qualification remain open.
+
 [ADR-0265](decisions/0265-keep-native-http2-fields-out-of-shared-hpack-state.md) selects never-indexed fields for the private native HTTP/2 path. Native decoding rejects incremental indexing before mutation and uses separately paid copies of eligible ordinary table entries. Actual codec/caller ownership and paired native qualification remain open.
 
 [ADR-0264](decisions/0264-select-inventoried-native-transport-sources.md) selects complete inventoried Bytes/h2/Hyper/Tonic sources at the existing exact versions for build integration. Actual caller ownership, full source/profile qualification and native Reader acceptance remain open.

@@ -1,3 +1,8 @@
+> **Persistent-control refinement (2026-11-06):** [ADR-0266](0266-own-persistent-native-controls-on-the-connection.md)
+> selects one typed connection/epoch base in the existing ledgers for actual
+> persistent structural controls. Per-call data, IPC and temporary owners stay
+> on their original current. The earlier accepted body below remains verbatim.
+
 # Adopt selected existing backing before HDFS ownership
 
 **Status:** Accepted design, 2026-11-05, by the coordinator under the owner's
