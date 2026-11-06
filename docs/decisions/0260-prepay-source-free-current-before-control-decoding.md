@@ -1,3 +1,7 @@
+> **Protocol refinement (2026-11-06):** [ADR-0262](0262-bind-retained-current-before-http2-header-allocation.md)
+> selects explicit version 2 with the actual reserved HTTP/2 stream ID before
+> header allocation. The accepted original body below is preserved verbatim.
+
 # Prepay the same source-free current before control decoding
 
 **Status:** Accepted design, 2026-11-06, by the coordinator under the owner's

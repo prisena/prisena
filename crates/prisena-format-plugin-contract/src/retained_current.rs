@@ -5,9 +5,9 @@ pub const FRAME_BYTES: usize = 1024;
 const MAGIC: &[u8; 8] = b"PRCPRE01";
 const ID_BYTES: usize = 128;
 const ID_FIELD_BYTES: usize = 1 + ID_BYTES;
-const FIXED_BYTES: usize = 32 + 5 * ID_FIELD_BYTES + 3 * 32 + 5 * 8;
-const RESERVED_BYTES: usize = 211;
-const _: () = assert!(FIXED_BYTES == 813 && FIXED_BYTES + RESERVED_BYTES == FRAME_BYTES);
+const FIXED_BYTES: usize = 32 + 5 * ID_FIELD_BYTES + 3 * 32 + 5 * 8 + 4;
+const RESERVED_BYTES: usize = 207;
+const _: () = assert!(FIXED_BYTES == 817 && FIXED_BYTES + RESERVED_BYTES == FRAME_BYTES);
 pub const ORIGINAL_LIVE_CEILING: u64 = 128 * 1024 * 1024;
 pub const CURRENT_IPC_CEILING: u64 = 64 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -40,6 +40,7 @@ pub enum Error {
     Deadline,
     Extent,
     Capacity,
+    Stream,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Frame<'a> {
@@ -61,6 +62,9 @@ pub struct Frame<'a> {
     pub live_predebited_bytes: u64,
     pub ipc_predebited_bytes: u64,
     pub connection_epoch: u64,
+    /// Genuine reservation from this actual paired BULK h2 connection. The
+    /// descriptor is not currency or a substitute for its non-clone owner.
+    pub reserved_stream_id: u32,
 }
 impl Frame<'_> {
     fn ids(&self) -> [&str; 5] {
@@ -93,6 +97,12 @@ impl Frame<'_> {
         {
             return Err(Error::Nonce);
         }
+        if self.reserved_stream_id == 0
+            || self.reserved_stream_id & 1 == 0
+            || self.reserved_stream_id > 0x7fff_ffff
+        {
+            return Err(Error::Stream);
+        }
         if self.absolute_deadline_ns == 0 {
             return Err(Error::Deadline);
         }
@@ -119,7 +129,7 @@ impl Frame<'_> {
         out.fill(0);
         out[..4].copy_from_slice(&1020u32.to_be_bytes());
         out[4..12].copy_from_slice(MAGIC);
-        out[12..14].copy_from_slice(&1u16.to_be_bytes());
+        out[12..14].copy_from_slice(&2u16.to_be_bytes());
         out[14] = self.kind as u8;
         out[15] = self.ordinal;
         out[16..32].copy_from_slice(crate::BUILD_ID.as_bytes());
@@ -147,6 +157,8 @@ impl Frame<'_> {
             out[at..at + 8].copy_from_slice(&value.to_be_bytes());
             at += 8;
         }
+        out[at..at + 4].copy_from_slice(&self.reserved_stream_id.to_be_bytes());
+        at += 4;
         debug_assert_eq!(at, FIXED_BYTES);
         Ok(())
     }
@@ -162,6 +174,7 @@ impl Frame<'_> {
             && self.live_predebited_bytes == expected.live_predebited_bytes
             && self.ipc_predebited_bytes == expected.ipc_predebited_bytes
             && self.connection_epoch == expected.connection_epoch
+            && self.reserved_stream_id == expected.reserved_stream_id
     }
 }
 impl<'a> Frame<'a> {
@@ -172,7 +185,7 @@ impl<'a> Frame<'a> {
         let input: &[u8; FRAME_BYTES] = input.try_into().map_err(|_| Error::Frame)?;
         if input[..4] != 1020u32.to_be_bytes()
             || &input[4..12] != MAGIC
-            || input[12..14] != 1u16.to_be_bytes()
+            || input[12..14] != 2u16.to_be_bytes()
             || input[FIXED_BYTES..].iter().any(|byte| *byte != 0)
         {
             return Err(Error::Frame);
@@ -227,6 +240,8 @@ impl<'a> Frame<'a> {
         let live_predebited_bytes = u64at()?;
         let ipc_predebited_bytes = u64at()?;
         let connection_epoch = u64at()?;
+        let reserved_stream_id =
+            u32::from_be_bytes(input[at..at + 4].try_into().map_err(|_| Error::Frame)?);
         let value = Self {
             kind,
             ordinal: input[15],
@@ -243,6 +258,7 @@ impl<'a> Frame<'a> {
             live_predebited_bytes,
             ipc_predebited_bytes,
             connection_epoch,
+            reserved_stream_id,
         };
         value.validate()?;
         Ok(value)
@@ -268,6 +284,7 @@ mod tests {
             live_predebited_bytes: 32768,
             ipc_predebited_bytes: 16384,
             connection_epoch: 7,
+            reserved_stream_id: 3,
         }
     }
     #[test]
@@ -299,7 +316,7 @@ mod tests {
     fn malformed_unknown_old_metadata_and_misordered_kinds_refuse() {
         let mut bytes = [0; FRAME_BYTES];
         original(Kind::Prepare).encode(&mut bytes).unwrap();
-        for at in [0, 4, 12, 14, 15, 16, 32, 677, 709, 813, 1023] {
+        for at in [0, 4, 12, 14, 15, 16, 32, 677, 709, 813, 817, 1023] {
             let mut bad = bytes;
             if matches!(at, 677 | 709) {
                 bad[at..at + 32].fill(0);
@@ -308,6 +325,9 @@ mod tests {
             }
             assert!(Frame::decode(&bad, 0).is_err(), "offset {at}");
         }
+        let mut old_version = bytes;
+        old_version[12..14].copy_from_slice(&1u16.to_be_bytes());
+        assert!(Frame::decode(&old_version, 0).is_err());
         assert!(Frame::decode(&bytes[..crate::reader_pregrant::PREGRANT_FRAME_BYTES], 0).is_err());
         assert!(crate::reader_pregrant::PregrantFrame::decode(&bytes, 0).is_err());
         for kind in [
@@ -328,7 +348,7 @@ mod tests {
         let expected = original(Kind::Prepare);
         let ready = original(Kind::Ready);
         assert!(ready.same_current(&expected));
-        for case in 0..13 {
+        for case in 0..14 {
             let mut bad = ready;
             match case {
                 0 => bad.worker_epoch = "different-epoch",
@@ -343,14 +363,15 @@ mod tests {
                 9 => bad.encoded_request_sha256[0] ^= 1,
                 10 => bad.live_predebited_bytes += 1,
                 11 => bad.ipc_predebited_bytes += 1,
-                _ => bad.connection_epoch += 1,
+                12 => bad.connection_epoch += 1,
+                _ => bad.reserved_stream_id += 2,
             }
             assert!(!bad.same_current(&expected));
         }
     }
     #[test]
     fn unsupported_caps_deadlines_and_unpriced_shapes_refuse_before_output_mutation() {
-        for case in 0..8 {
+        for case in 0..11 {
             let mut bad = original(Kind::Prepare);
             match case {
                 0 => bad.live_predebited_bytes = 0,
@@ -363,7 +384,10 @@ mod tests {
                 }
                 5 => bad.absolute_deadline_ns = 0,
                 6 => bad.encoded_request_bytes = CONTROL_ENCODED_MESSAGE_BYTES as u64 + 1,
-                _ => bad.connection_epoch = 0,
+                7 => bad.connection_epoch = 0,
+                8 => bad.reserved_stream_id = 0,
+                9 => bad.reserved_stream_id = 2,
+                _ => bad.reserved_stream_id = 0x8000_0001,
             }
             let mut bytes = [0x55; FRAME_BYTES];
             assert!(bad.encode(&mut bytes).is_err());
