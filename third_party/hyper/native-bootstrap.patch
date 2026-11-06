@@ -272,6 +272,15 @@
                              debug!("client send request error: {}", err);
 --- a/src/client/dispatch.rs
 +++ b/src/client/dispatch.rs
+@@ -3,7 +3,7 @@
+ use std::{future::Future, pin::Pin};
+ 
+ #[cfg(feature = "http2")]
+-use http::{Request, Response};
++use http::Response;
+ #[cfg(feature = "http2")]
+ use http_body::Body;
+ #[cfg(feature = "http2")]
 @@ -154,6 +154,21 @@
              .map_err(|mut e| (e.0).0.take().expect("envelope not dropped").0)
      }

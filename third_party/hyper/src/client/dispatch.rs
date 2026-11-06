@@ -3,7 +3,7 @@ use std::task::{Context, Poll};
 use std::{future::Future, pin::Pin};
 
 #[cfg(feature = "http2")]
-use http::{Request, Response};
+use http::Response;
 #[cfg(feature = "http2")]
 use http_body::Body;
 #[cfg(feature = "http2")]

@@ -4,7 +4,7 @@ use crate::{
     body::Body,
     transport::{channel::BoxFuture, service::GrpcTimeout, Endpoint},
 };
-use http::{Response, Uri};
+use http::Uri;
 use hyper::rt;
 use hyper::{client::conn::http2::Builder, rt::Executor};
 use hyper_util::rt::TokioTimer;
