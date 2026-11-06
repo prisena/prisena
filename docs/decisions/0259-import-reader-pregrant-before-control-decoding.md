@@ -1,3 +1,5 @@
+> **Partially refined by [ADR-0271](0271-order-original-pregrants-with-a-connection-local-ordinal.md), 2026-11-06:** The current private pregrant syntax is explicit version 2, 144 bytes, with a connection-local dispatch ordinal for bounded replay refusal. The earlier accepted body below is preserved verbatim.
+
 # Import the original Reader pregrant before control decoding
 
 **Status:** Accepted design direction, 2026-11-06, by the coordinator under the

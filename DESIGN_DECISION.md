@@ -11,6 +11,8 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+[ADR-0271](docs/decisions/0271-order-original-pregrants-with-a-connection-local-ordinal.md) selects explicit pregrant version 2 with a connection-local dispatch ordinal, preserving bounded replay refusal across sequential Opens. Implementation and source/caller/native qualification remain open.
+
 [ADR-0270](docs/decisions/0270-inventory-the-native-cancellation-control-source.md) authorizes a narrow existing-version cancellation-control source candidate to close the real pre-Job first-constructor gap. It selects no dependency or profile.
 
 [ADR-0269](docs/decisions/0269-select-the-inventoried-http-control-source.md) selects inventoried HTTP 1.4.2 at its unchanged version after primary implementation and real behavioral mutation gates. Full caller/native qualification remains open.
