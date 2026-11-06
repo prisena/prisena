@@ -118,7 +118,13 @@ impl ScopeRef {
     pub unsafe fn from_prepaid_scope(scope: Arc<dyn AllocationScope>) -> Self {
         Self(scope)
     }
-    pub(crate) fn reserve(&self, actual: &[RequestedLayout]) -> Result<Charge, Error> {
+    /// Spend this already attached original scope for exact source-owned layouts.
+    ///
+    /// Only a qualified source caller may use this before its actual constructors.
+    /// The caller retains the returned charge until the covered backing and outer
+    /// control shells have physically freed. Public visibility supplies no Source,
+    /// account, allowance, adoption or physical-retirement authority.
+    pub fn reserve(&self, actual: &[RequestedLayout]) -> Result<Charge, Error> {
         self.0.reserve(actual)
     }
     /// Compare only opaque scope identity for checked ownership transitions.

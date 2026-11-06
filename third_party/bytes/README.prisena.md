@@ -164,3 +164,12 @@ copy because its original manifest must remain intact. Mutation gates move the
 payment hook after allocation and move refund before byte backing destruction;
 both modified actual sources must compile but fail the behavioral tests. A
 source/inventory rejection alone is not counted as a behavioral mutation result.
+
+`ScopeRef::reserve` is public for independently source-qualified HTTP, transport
+and queue constructors to share the SAME already-paid original scope. It forwards
+exact source-owned `RequestedLayout` values; private HTTP Backing/Invoice requests
+are not forced into the bytes Backing/Shared/Invoice shape. This visibility adds
+no scope Arc, account, allowance, Source/adoption permission or retirement fact.
+The actual caller must reserve before its actual constructors and retain each
+charge until every covered backing and outer controller shell is physically freed.
+A scope field's inner Drop is not proof that its containing Box/Arc has freed.
