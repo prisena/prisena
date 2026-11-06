@@ -1,3 +1,10 @@
+> **Accepted by the owner, 2026-11-06:** The owner explicitly selected
+> “采用开发边界，继续完成（推荐）”. The local development native UI
+> resource boundary below is authorized for implementation and qualification.
+> This does not pass source/native gates, enable a profile, authorize unfinished
+> merge or promote default/release/remote scope. The original proposal body is
+> preserved verbatim below; its former proposed status is historical.
+
 # Bound development native UI through public APIs
 
 **Status:** Proposed, 2026-11-06. Owner decision required before implementation
