@@ -11,6 +11,10 @@ and its current successor. Archival does not revoke surviving constraints:
 where an old composition was replaced, the successor and current guide own them.
 Numbered navigation notices are not decision bodies.
 
+[ADR-0277](docs/decisions/0277-bind-native-ping-wakes-to-their-original-descriptors.md) binds the eight-byte native PING selector to an already validated actual original, with exact fixed staging and independent payment. It creates no authority or readiness.
+
+[ADR-0276](docs/decisions/0276-separate-known-structural-funding-from-reader-readiness.md) permits independently compiled, original-backed known structural funding while full Source/Ready admission stays closed. Partial installation never authorizes reading or refinancing.
+
 [ADR-0275](docs/decisions/0275-confine-native-tower-operations-to-one-source-boundary.md) preserves ordinary Tower unsafe-code denial and confines candidate native pointer operations to one explicit source boundary. Actual source gates, adoption and native qualification remain separate.
 
 [ADR-0274](docs/decisions/0274-own-prejob-replay-state-on-one-original-until-epoch-reap.md) assigns the persistent dispatch word once to the first genuine original until epoch reap, excluding duplicate bootstrap/base charges. Exact source split, warm baseline and native qualification remain required.
